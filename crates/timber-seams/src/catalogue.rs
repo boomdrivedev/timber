@@ -73,16 +73,17 @@ fn catalogued(kind: ClaimKind) -> Option<&'static str> {
         | ClaimKind::Report
         | ClaimKind::PolicyChange
         | ClaimKind::Fetch
-        | ClaimKind::PolicyLanding => None,
+        | ClaimKind::PolicyLanding
+        | ClaimKind::Check => None,
     }
 }
 
 /// The type that stays of `kind`: the catalogue's where it has the kind,
 /// else timber's own; none for an acceptance, which is read only as it was
-/// signed before.
+/// signed before, and none for a check, which no claim is of.
 pub fn type_that_stays(kind: ClaimKind) -> Option<String> {
     match (kind, catalogued(kind)) {
-        (ClaimKind::Acceptance, _) => None,
+        (ClaimKind::Acceptance | ClaimKind::Check, _) => None,
         (_, Some(catalogued)) => Some(catalogued.into()),
         (_, None) => Some(format!("{OWN}{}/v1", kind.name())),
     }
@@ -94,7 +95,7 @@ pub(crate) fn kind_of(predicate_type: &str) -> Option<(ClaimKind, Layout)> {
     let before = predicate_type
         .strip_prefix(PREDICATES)
         .and_then(|rest| rest.strip_suffix("/v1"));
-    ClaimKind::ALL.into_iter().find_map(|kind| {
+    ClaimKind::CLAIMED.into_iter().find_map(|kind| {
         if before == Some(kind.name()) {
             return Some((kind, Layout::Own));
         }
@@ -471,7 +472,7 @@ mod tests {
             assert_eq!(stays, read(&kind.predicate_type(), &predicate), "{name}");
         }
         // Four of the catalogue's, and an acceptance, are the rest.
-        assert_eq!(own.len() + 5, ClaimKind::ALL.len());
+        assert_eq!(own.len() + 5, ClaimKind::CLAIMED.len());
     }
 
     /// A type that timber never signs is no claim of its own.
@@ -484,6 +485,7 @@ mod tests {
             "https://timber.dev/claim/rebuild/v1",
             "https://timber.dev/claim/test/v1",
             "https://timber.dev/claim/link/v1",
+            "https://timber.dev/claim/check/v1",
             "https://timber.dev/claim/promotion/v2",
             "https://timber.dev/claim/promotion",
             "https://slsa.dev/provenance/v0.2",
@@ -492,6 +494,7 @@ mod tests {
             assert_eq!(read(predicate_type, &predicate), None, "{predicate_type}");
         }
         assert_eq!(type_that_stays(ClaimKind::Acceptance), None);
+        assert_eq!(type_that_stays(ClaimKind::Check), None);
         assert_eq!(
             read(&ClaimKind::Acceptance.predicate_type(), &predicate).map(|c| c.kind),
             Some(ClaimKind::Acceptance)

@@ -12,7 +12,8 @@ use serde_json::Value;
 use crate::catalogue::{self, Layout};
 use crate::{
     canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName,
-    InstallationName, Revision, Upstream, Version, REPOSITORY_COMPONENT,
+    InstallationName, Revision, SeamError, SeamResult, Source, Upstream, Version, Why,
+    REPOSITORY_COMPONENT,
 };
 
 /// The payload type of an envelope holding an in-toto statement.
@@ -103,10 +104,17 @@ pub enum ClaimKind {
     /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it,
     /// timber-signs-under-the-public-catalogue-of-claim-kinds).
     PolicyLanding,
+    /// A check that a channel requires of a version, which a signed result
+    /// at the version's revision meets: a kind a policy requires, that no
+    /// claim is of, no predicate type reads as and timber signs none of
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    Check,
 }
 
 impl ClaimKind {
-    pub const ALL: [ClaimKind; 14] = [
+    /// Every kind a claim is of, so every one a predicate type reads as:
+    /// each but [`ClaimKind::Check`], which is required and never claimed.
+    pub const CLAIMED: [ClaimKind; 14] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -139,6 +147,7 @@ impl ClaimKind {
             ClaimKind::PolicyChange => "policy_change",
             ClaimKind::Fetch => "fetch",
             ClaimKind::PolicyLanding => "policy_landing",
+            ClaimKind::Check => "check",
         }
     }
 
@@ -222,6 +231,24 @@ fn names_none(revision: &Revision) -> bool {
 }
 
 impl Claim {
+    /// Whether timber signs the claim, asked by each signer profile before
+    /// it signs: refused in `source`'s name for one of the kind `check`,
+    /// which a policy requires and no claim is of
+    /// (timber-signs-under-the-public-catalogue-of-claim-kinds).
+    pub fn signable(&self, source: &Source) -> SeamResult<()> {
+        if self.kind != ClaimKind::Check {
+            return Ok(());
+        }
+        Err(SeamError::refused(
+            source,
+            Why::Said,
+            Some(
+                "no claim is of the kind check: a channel requires a check, and a signed result at the version's revision meets it"
+                    .into(),
+            ),
+        ))
+    }
+
     /// The bytes a signer signs: the claim as an in-toto statement whose
     /// subject is the digest, whose predicate type is the kind, and whose
     /// predicate is the revision, the build and the body, so every signer
@@ -1102,6 +1129,54 @@ mod tests {
         crate::round_trip(body);
     }
 
+    /// No predicate type reads as `check`, neither one the public catalogue
+    /// names nor one in timber's own form, whose every other kind reads as
+    /// itself; and a claim of the kind is one timber signs none of
+    /// (timber-signs-under-the-public-catalogue-of-claim-kinds).
+    #[test]
+    fn no_predicate_type_reads_as_a_check() {
+        let catalogue = [
+            "https://slsa.dev/provenance/v1",
+            "https://slsa.dev/verification_summary/v1",
+            "https://in-toto.io/attestation/test-result/v0.1",
+            "https://in-toto.io/attestation/vulns/v0.1",
+            "https://in-toto.io/attestation/release/v0.1",
+            "https://in-toto.io/attestation/link/v0.3",
+            "https://in-toto.io/attestation/scai/attribute-report/v0.3",
+            "https://in-toto.io/attestation/runtime-trace/v0.1",
+            "https://spdx.dev/Document/v2.3",
+            "https://cyclonedx.org/bom",
+        ];
+        let read = |predicate_type: &str| catalogue::kind_of(predicate_type).map(|(kind, _)| kind);
+        for predicate_type in catalogue {
+            assert_ne!(read(predicate_type), Some(ClaimKind::Check));
+        }
+        for kind in ClaimKind::CLAIMED {
+            assert_ne!(kind, ClaimKind::Check);
+            assert_eq!(read(&kind.predicate_type()), Some(kind));
+        }
+        assert_eq!(ClaimKind::Check.name(), "check");
+        assert_eq!(
+            serde_json::to_value(ClaimKind::Check).unwrap(),
+            json!("check")
+        );
+        let own = ClaimKind::Check.predicate_type();
+        assert_eq!(read(&own), None);
+        assert_eq!(read(&format!("{}check/v1", catalogue::OWN)), None);
+
+        let source = Source::new(crate::Seam::Signer, "fake");
+        let check = Claim {
+            kind: ClaimKind::Check,
+            ..claim(None)
+        };
+        assert_eq!(Claim::from_envelope(&sealed(&check, "forge")), None);
+        assert!(matches!(
+            check.signable(&source),
+            Err(SeamError::Refused(_))
+        ));
+        assert_eq!(claim(None).signable(&source), Ok(()));
+    }
+
     fn tested(body: Value) -> Claim {
         Claim {
             kind: ClaimKind::Test,
@@ -1229,7 +1304,7 @@ mod tests {
             ("fetch", ClaimKind::Fetch, &artifact, false),
             ("policy_landing", ClaimKind::PolicyLanding, &policy, false),
         ];
-        for kind in ClaimKind::ALL {
+        for kind in ClaimKind::CLAIMED {
             assert!(held.iter().any(|(_, k, ..)| *k == kind), "{kind}");
         }
         for (name, kind, subject, built) in held {

@@ -670,6 +670,23 @@ record each call and let a test script its answer unreadable.
 - **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and an apply reads the policy
 - **THEN** the fake policy answers that commit, and its calls name the revision
 
+### Requirement: The fake landing answers scripted results at a revision
+
+The fake landing SHALL answer checks-at with the results a test recorded
+at a revision, apart from the verdicts recorded for it, SHALL record each
+ask of it as a call of its own, and SHALL answer it as last fetched once
+made unreachable, as it answers its other operations.
+
+#### Scenario: Results beside verdicts
+
+- **WHEN** a test records a verdict of `lint` for a revision and a result of `cli:test-tools` at it
+- **THEN** verdicts-of answers `lint` alone, checks-at `cli:test-tools` alone, and the calls name each operation once
+
+#### Scenario: Made unreachable
+
+- **WHEN** checks-at answered once and the fake landing is then made unreachable with the words `no route`
+- **THEN** checks-at answers the same results as last fetched, with `no route`
+
 ### Requirement: The fakes answer the store and the kept address a test sets
 
 The fake policy SHALL answer, at every revision or at one, the store and the
@@ -777,6 +794,24 @@ set.
 
 - **WHEN** a test sets one unknown key at a revision and none at another
 - **THEN** the channels of the first are unreadable naming the key, those of the first as of an older revision are answered, and the second is answered in both ways
+
+### Requirement: The fake landing answers scripted asks
+
+The fake landing SHALL answer an ask for checks with the state a test
+scripted for each check, and waiting for one it scripted none for. It
+SHALL record each ask as a call of its own, with its branch, its revision
+and its checks, SHALL refuse one as a test scripts it, and SHALL answer
+unreadable with its words once made unreachable, never from its copy.
+
+#### Scenario: One check scripted
+
+- **WHEN** a test scripts `shop:load-test` running, and it is asked for with `shop:accessibility`
+- **THEN** the answer gives the first running and the second waiting, and one call names both
+
+#### Scenario: Made unreachable
+
+- **WHEN** the fake landing is made unreachable with the words `no route`, and a check is asked for
+- **THEN** the ask is unreadable with `no route`
 
 ### Requirement: The fake policy answers the tools a test sets
 

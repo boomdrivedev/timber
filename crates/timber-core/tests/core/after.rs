@@ -1,7 +1,9 @@
 //! An installation's newest report read from the reports the drive store holds,
 //! over the fakes: one property over every record of reports, and the
 //! drive store's reports as last read never acted on
-//! (a-pushed-machines-report-is-a-claim-beside-its-version). The newest
+//! (a-pushed-machines-report-is-a-claim-beside-its-version); and a channel
+//! that waits for checks alone moved by the policy's move
+//! (stable-moves-once-every-requirement-of-its-policy-holds). The newest
 //! report across a rollback is the conformance suite's scenario.
 
 use std::cell::Cell;
@@ -497,4 +499,125 @@ fn a_move_on_reports_judges_the_reported_index_in_its_recorded_store() {
         "the bound store was asked of the index: {:?}",
         bound_store.calls()
     );
+}
+
+// Requirement: A channel that waits for checks alone moves by itself
+
+/// An auto `stable` bound to `beta` and requiring two checks, and nothing
+/// else, moved by the policy's move with no person's act.
+mod on_checks {
+    use crate::follow::on_requirements::{cause_of, grown, moved_on, stable_on, the_one, Held};
+    use crate::follow::{chain_of, counts, followed, moved_to, of, written_since, AT, HOUR};
+    use crate::world::{required_check, World, E2E, FORGE, TOOLS};
+    use timber_core::{After, Promoted};
+    use timber_seams::{Cause, Digest, Envelope, Outcome, Seam, SeamError, SeamResult};
+
+    use super::WORDS;
+
+    /// `stable` at the first of four versions, `beta` having moved to each
+    /// since: the world, the versions, oldest first, and `beta`'s
+    /// promotion to each.
+    fn four_on_beta() -> (World, Vec<Held>, Vec<Envelope>) {
+        let (world, held) = grown(2);
+        stable_on(&world, [TOOLS, E2E].map(required_check).to_vec(), true);
+        moved_on(&world, "stable", &held[0], AT - 24 * HOUR);
+        let promotions = held
+            .iter()
+            .zip(0..)
+            .map(|(version, n)| moved_on(&world, "beta", version, AT + n * HOUR))
+            .collect();
+        (world, held, promotions)
+    }
+
+    /// Both checks passed at `version`'s revision, `cli:test-e2e` first; the
+    /// two results in the policy's order.
+    fn passes(world: &World, version: &Held) -> [Digest; 2] {
+        let e2e = world.checked(&version.revision, E2E, Outcome::Pass, FORGE);
+        let tools = world.checked(&version.revision, TOOLS, Outcome::Pass, FORGE);
+        [tools, e2e]
+    }
+
+    /// `stable`'s answer to `timber follow` with no version.
+    fn stable_followed(world: &World) -> SeamResult<After> {
+        the_one(followed(world, AT + 24 * HOUR), "stable")
+    }
+
+    /// The newest version lacks one check, so `stable` moves to the one
+    /// before it, its cause `beta`'s promotion to that version and then
+    /// each result that met a check, in the policy's order.
+    #[test]
+    fn stable_moves_on_checks_alone_to_the_newest_version_meeting_each() {
+        let (world, held, promotions) = four_on_beta();
+        passes(&world, &held[1]);
+        let [tools, e2e] = passes(&world, &held[2]);
+        world.checked(&held[3].revision, TOOLS, Outcome::Pass, FORGE);
+        let answer = stable_followed(&world);
+        assert_eq!(moved_to(&answer).1, held[2].index);
+        assert_eq!(
+            cause_of(&world, "stable"),
+            Some(Cause::Requirements(vec![
+                promotions[2].digest(),
+                tools.clone(),
+                e2e.clone()
+            ]))
+        );
+        let made = chain_of(&world, &of("stable")).pop().unwrap();
+        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert_eq!(made.policy.claims[..2], [tools, e2e]);
+    }
+
+    /// A version that failed a check is passed over for the one before it.
+    #[test]
+    fn stable_moves_on_checks_alone_past_a_version_that_failed() {
+        let (world, held, _) = four_on_beta();
+        passes(&world, &held[1]);
+        passes(&world, &held[2]);
+        world.checked(&held[2].revision, E2E, Outcome::Fail, FORGE);
+        assert_eq!(moved_to(&stable_followed(&world)).1, held[1].index);
+    }
+
+    /// Where no version meets both, `stable` waits on the newest, naming
+    /// each check it lacks; once they pass, the next run moves it.
+    #[test]
+    fn stable_waits_then_moves_on_checks_alone_once_they_pass() {
+        let (world, held, _) = four_on_beta();
+        let before = counts(&world);
+        let Ok(After::Waits { waits, .. }) = stable_followed(&world) else {
+            panic!("stable did not wait")
+        };
+        assert_eq!(waits.index, held[3].index);
+        assert_eq!(waits.checks.len(), 2, "{waits}");
+        assert_eq!(written_since(&world, before), (0, 0));
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+        passes(&world, &held[3]);
+        assert_eq!(moved_to(&stable_followed(&world)).1, held[3].index);
+        assert!(matches!(
+            stable_followed(&world),
+            Ok(After::Promoted(Promoted::There { .. }))
+        ));
+    }
+
+    /// The landing answering the results as last fetched leaves `stable`
+    /// unreadable with its words, whatever the copy holds: nothing is
+    /// signed, appended or recorded.
+    #[test]
+    fn stable_never_moves_on_checks_alone_read_as_last_fetched() {
+        let (world, held, _) = four_on_beta();
+        for version in &held {
+            passes(&world, version);
+        }
+        world.fakes.landing.unreachable(WORDS);
+        let before = counts(&world);
+        match stable_followed(&world) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source.seam, Seam::Landing);
+                assert!(u.what.contains(held[3].revision.as_str()), "{}", u.what);
+                assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
+            }
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+        assert_eq!(written_since(&world, before), (0, 0));
+        assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+        assert_eq!(chain_of(&world, &of("stable")).len(), 1);
+    }
 }

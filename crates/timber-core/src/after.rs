@@ -51,7 +51,10 @@
 //! of the act's moment, and it moves to the first whose every requirement
 //! holds, naming as its cause the bound channel's promotion to it and each
 //! claim that met a requirement of its own, in the policy's order, a soak
-//! by the report that started it. Where none holds it waits on the
+//! by the report that started it and a check by its signed result, so a
+//! channel that requires checks alone moves with no person's act. A
+//! check's results the landing answers as last fetched make the channel
+//! unreadable, since a copy proves no absence. Where none holds it waits on the
 //! newest, naming the first requirement that version wants, recording
 //! nothing; where none is newer it is there already; and where it holds
 //! none and its bound channel's chain holds none it is not answered.
@@ -70,7 +73,7 @@ use timber_seams::{
     UnknownKey, Why,
 };
 
-use crate::check::{self, Asked, Chained, Count, Gathered, Subject};
+use crate::check::{self, Asked, Chained, Gathered, Subject};
 use crate::promotion::{moved, Asking, Move, Moving, Wants};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
@@ -295,8 +298,8 @@ pub enum After {
         reports: Vec<(InstallationName, SeamResult<Newest>)>,
     },
     /// The version judged wants a requirement that may yet hold: named,
-    /// with the version and for a soak the time it ran; nothing was
-    /// signed, appended or recorded (57).
+    /// with the version, for a soak the time it ran, and for checks each
+    /// one not met; nothing was signed, appended or recorded (57).
     Waits {
         #[serde(flatten)]
         waits: timber_seams::Waits,
@@ -562,7 +565,7 @@ fn on_requirements(
                 refusing,
             )? {
                 Moving::Promoted(promoted) => Some(After::Promoted(promoted)),
-                Moving::Wants(wants) => Some(wants.answered(true)?),
+                Moving::Wants(wants) => Some(wants.answered(channel, true)?),
             },
         )
     };
@@ -647,31 +650,23 @@ fn on_requirements(
             },
         );
         let judging = gathered.read()?;
-        match judging.judge_own(&gathered.checking(), &required)? {
-            (Count::Counted { .. }, met) => {
+        let (count, met) = judging.judge_own(&gathered.checking(), &required)?;
+        match count.claims() {
+            Ok(_) => {
                 let cause = Cause::Requirements(std::iter::once(promotion).chain(met).collect());
                 return policys_move(&to, &cause, refusing);
             }
-            (
-                Count::Wanting {
-                    artifact,
-                    wanting,
-                    why,
-                },
-                _,
-            ) => {
+            Err(lacks) => {
                 newest.get_or_insert(Wants {
                     to,
-                    artifact,
-                    wanting,
-                    why,
+                    lacks,
                     unknown_keys: judging.unknown_keys.clone(),
                 });
             }
         }
     }
     let wants = newest.expect("a version was judged");
-    Ok(Some(wants.answered(true)?))
+    Ok(Some(wants.answered(channel, true)?))
 }
 
 /// What every channel that comes after the installation is followed with.
@@ -771,7 +766,7 @@ fn one(
         refusing,
     )? {
         Moving::Promoted(promoted) => Ok(After::Promoted(promoted)),
-        Moving::Wants(wants) => wants.answered(false),
+        Moving::Wants(wants) => wants.answered(channel, false),
     }
 }
 

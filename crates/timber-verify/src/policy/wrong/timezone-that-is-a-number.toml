@@ -1,0 +1,5 @@
+# A time zone written as hours from UTC.
+[channels.live]
+bound_to = "beta"
+check_schedule = "0 2 * * *"
+timezone = -5

@@ -16,12 +16,12 @@ use timber_fakes::form::signed_in;
 use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
-    DriveStore, Envelope, Held, Manifest, Moved, Promotion, PromotionPolicy, Publish, Read, Record,
-    Required, Revision, Satisfied, Seam, SeamError, SeamResult, SetupName, Signer, SignerId,
-    Source, Store, TargetProfile, Version, Why,
+    DriveStore, Envelope, Held, Manifest, Moved, Outcome, Promotion, PromotionPolicy, Publish,
+    Read, Record, Required, Revision, Satisfied, Seam, SeamError, SeamResult, SetupName, Signer,
+    SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
-fn entry(component: &str, version: &str, revision: &str) -> Publish {
+pub(crate) fn entry(component: &str, version: &str, revision: &str) -> Publish {
     Publish {
         component: ComponentName::new(component),
         version: Version::new(version),
@@ -250,7 +250,7 @@ fn declare(world: &World, channel: &ChannelId, bound_to: Option<&str>) {
     );
 }
 
-fn moved(version: &str) -> Moved {
+pub(crate) fn moved(version: &str) -> Moved {
     Moved {
         version: Version::new(version),
         index: Digest::of(format!("{version}'s index").as_bytes()),
@@ -296,7 +296,11 @@ fn sealed_to(
 
 /// `channel` promoted in the fake drive store to each version in turn, each
 /// from the one before: every promotion with its envelope's digest.
-fn promoted(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, Promotion)> {
+pub(crate) fn promoted(
+    world: &World,
+    channel: &ChannelId,
+    versions: &[&str],
+) -> Vec<(Digest, Promotion)> {
     let moves: Vec<Moved> = versions.iter().map(|v| moved(v)).collect();
     promoted_to(world, channel, &moves)
 }
@@ -327,7 +331,7 @@ fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Dige
     chain
 }
 
-fn ask(world: &World) -> OverviewAsk {
+pub(crate) fn ask(world: &World) -> OverviewAsk {
     OverviewAsk {
         branch: world.main.clone(),
         component: None,
@@ -336,12 +340,12 @@ fn ask(world: &World) -> OverviewAsk {
     }
 }
 
-fn asked(world: &World, ask: &OverviewAsk) -> Overview {
+pub(crate) fn asked(world: &World, ask: &OverviewAsk) -> Overview {
     let history = world.history();
     overview(&world.fakes.seams(), &history, ask)
 }
 
-fn channels_of(overview: &Overview) -> &[ChannelStatus] {
+pub(crate) fn channels_of(overview: &Overview) -> &[ChannelStatus] {
     match &overview.channels {
         Ok(channels) => &channels.channels,
         Err(not) => panic!("the channels answered {not:?}"),
@@ -1901,6 +1905,456 @@ fn where_a_version_runs_carries_the_installations_refusal_for_a_head_not_landed(
         world.fakes.signer.calls().len(),
         calls,
         "status reached the signer"
+    );
+}
+
+// Requirement: Status shows each required check of the newest version; the
+// newest version is of the channel followed; a channel's checks are an
+// answer of their own
+
+const PERF: &str = "cli:test-perf";
+
+/// `channel` declared at every revision, moved by `chuck`, requiring each of
+/// `checks` from `forge`.
+fn requires_checks(world: &World, channel: &ChannelId, bound_to: Option<&str>, checks: &[&str]) {
+    world.fakes.policy.require(
+        Audience::Channel(channel.clone()),
+        Required::Channel {
+            claims: checks.iter().map(|c| world::required_check(c)).collect(),
+            bound_to: bound_to.map(ChannelName::new),
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        },
+    );
+}
+
+/// The publish of `version` of `lib` at `revision` recorded, its index
+/// [`moved`]'s.
+fn recorded(world: &World, version: &str, revision: &Revision) {
+    let publish = Publish {
+        index: moved(version).index,
+        ..entry("lib", version, revision.as_str())
+    };
+    kept(world, publish);
+}
+
+/// The checks of the channel `name` in `overview`.
+fn checks_of<'o>(
+    overview: &'o Overview,
+    name: &str,
+) -> Option<&'o SeamResult<timber_core::ChannelChecks>> {
+    channels_of(overview)
+        .iter()
+        .find(|c| c.name().as_str() == name)
+        .expect("the channel is listed")
+        .checks
+        .as_ref()
+}
+
+/// The version of `stable`'s checks, and each check in words.
+fn stables_checks(overview: &Overview) -> (String, Vec<String>) {
+    match checks_of(overview, "stable") {
+        Some(Ok(checks)) => (
+            checks.version.to_string(),
+            checks.checks.iter().map(ToString::to_string).collect(),
+        ),
+        other => panic!("stable's checks answered {other:?}"),
+    }
+}
+
+/// `beta`, which requires no check, at 0.2.0, published at the head, and
+/// `stable`, bound to it and requiring `checks`.
+fn stable_after_beta(world: &World, checks: &[&str]) {
+    declare(world, &beta(), None);
+    requires_checks(world, &stable(), Some("beta"), checks);
+    recorded(world, "0.1.0", &world.start);
+    recorded(world, "0.2.0", &world.head);
+    promoted(world, &beta(), &["0.1.0", "0.2.0"]);
+}
+
+/// How many times the landing was asked for the results at a revision.
+fn results_asked(world: &World) -> usize {
+    let calls = world.fakes.landing.calls();
+    calls.iter().filter(|c| c.op == LandingOp::ChecksAt).count()
+}
+
+#[test]
+fn a_channels_checks_are_each_passed_missing_or_failed_for_the_newest_version() {
+    let world = World::new();
+    stable_after_beta(&world, &[world::TOOLS, world::E2E, PERF]);
+    world.checked(&world.start, world::E2E, Outcome::Pass, world::FORGE);
+    world.checked(&world.head, world::TOOLS, Outcome::Pass, world::FORGE);
+    world.checked(&world.head, PERF, Outcome::Fail, world::FORGE);
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    let answer = asked(&world, &ask(&world));
+    let Some(Ok(checks)) = checks_of(&answer, "stable") else {
+        panic!("{:?}", checks_of(&answer, "stable"))
+    };
+    assert_eq!(checks.revision, world.head);
+    assert_eq!(checks.landing, Read::Source);
+    assert_eq!(
+        stables_checks(&answer),
+        (
+            "0.2.0".into(),
+            vec![
+                "check cli:test-tools passed by forge".into(),
+                "check cli:test-e2e missing (counted from forge)".into(),
+                "check cli:test-perf failed by forge".into(),
+            ]
+        )
+    );
+
+    // beta requires none: it carries no such part, and the landing was
+    // asked for stable's alone. The store was asked nothing and nothing
+    // was recorded.
+    assert_eq!(checks_of(&answer, "beta"), None);
+    assert_eq!(results_asked(&world), 1);
+    assert_eq!(world.fakes.store.calls(), []);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), refusals);
+    let json = serde_json::to_value(&answer).unwrap();
+    let listed = &json["channels"]["value"]["channels"];
+    assert!(listed[0].get("checks").is_none(), "{json}");
+    assert_eq!(listed[1]["checks"]["answer"], "ok", "{json}");
+    let shown = &listed[1]["checks"]["value"];
+    assert_eq!(shown["version"], "0.2.0", "{json}");
+    assert_eq!(shown["checks"][0]["standing"], "passed", "{json}");
+}
+
+#[test]
+fn a_channels_checks_are_of_the_newest_version_the_channel_followed_held() {
+    let world = World::new();
+    declare(&world, &beta(), None);
+    requires_checks(&world, &stable(), Some("beta"), &[world::TOOLS]);
+    recorded(&world, "1.4.2", &world.start);
+    recorded(&world, "1.4.3", &world.head);
+    promoted(&world, &beta(), &["1.4.2", "1.4.3", "1.4.2"]);
+    world.checked(&world.head, world::TOOLS, Outcome::Pass, world::FORGE);
+    let (version, checks) = stables_checks(&asked(&world, &ask(&world)));
+    assert_eq!(version, "1.4.3");
+    assert_eq!(checks, ["check cli:test-tools passed by forge"]);
+}
+
+/// A channel bound to none shows the newest version its component's record
+/// holds, by semantic version, whichever was recorded last.
+#[test]
+fn a_channels_checks_bound_to_none_are_of_the_newest_version_published() {
+    let world = World::new();
+    requires_checks(&world, &stable(), None, &[world::TOOLS]);
+    let answer = asked(&world, &ask(&world));
+    match checks_of(&answer, "stable") {
+        Some(Err(SeamError::Absent(a))) => assert!(a.what.contains("lib"), "{}", a.what),
+        other => panic!("no version published answered {other:?}"),
+    }
+    recorded(&world, "0.10.0", &world.head);
+    recorded(&world, "0.9.0", &world.start);
+    assert_eq!(stables_checks(&asked(&world, &ask(&world))).0, "0.10.0");
+}
+
+#[test]
+fn a_channels_checks_are_absent_naming_the_channel_followed_where_it_holds_none() {
+    let world = World::new();
+    declare(&world, &beta(), None);
+    requires_checks(&world, &stable(), Some("beta"), &[world::TOOLS]);
+    recorded(&world, "0.2.0", &world.head);
+    let answer = asked(&world, &ask(&world));
+    match checks_of(&answer, "stable") {
+        Some(Err(SeamError::Absent(a))) => assert!(a.what.contains("beta"), "{}", a.what),
+        other => panic!("stable's checks answered {other:?}"),
+    }
+    assert_eq!(results_asked(&world), 0);
+}
+
+// Requirement: Status gives the command for a missing check
+
+/// 2.4.0 published at the head and `live`, of `component` where one is
+/// named, requiring two checks, the results of which `outcomes` records:
+/// the command its checks carry, as status and its JSON give it.
+fn live_asks(component: Option<&str>, outcomes: [Option<Outcome>; 2]) -> Option<String> {
+    let checks = ["shop:load-test", "shop:accessibility"];
+    let world = World::with_policy(component.map_or(world::UNDECLARED, |_| world::POLICY));
+    let live = ChannelId::new(component.map(ComponentName::new), ChannelName::new("live"));
+    requires_checks(&world, &live, None, &checks);
+    let of = live.component_name();
+    kept(&world, entry(of.as_str(), "2.4.0", world.head.as_str()));
+    for (check, outcome) in checks.iter().zip(outcomes) {
+        if let Some(outcome) = outcome {
+            world.checked(&world.head, check, outcome, world::FORGE);
+        }
+    }
+    let overview = asked(&world, &ask(&world));
+    let Some(Ok(checks)) = checks_of(&overview, "live") else {
+        panic!("live's checks answered {:?}", checks_of(&overview, "live"))
+    };
+    let json = serde_json::to_value(checks).unwrap();
+    assert_eq!(
+        json.get("ask").and_then(|a| a.as_str()),
+        checks.ask.as_deref()
+    );
+    checks.ask.clone()
+}
+
+#[test]
+fn a_missing_checks_command_names_the_component_that_the_channel_names() {
+    let command = "timber qualify 2.4.0 --for live --component lib";
+    for outcomes in [
+        [Some(Outcome::Pass), None],
+        [Some(Outcome::Fail), None],
+        [None, None],
+    ] {
+        assert_eq!(live_asks(Some("lib"), outcomes).as_deref(), Some(command));
+    }
+}
+
+#[test]
+fn a_missing_checks_command_names_no_component_where_none_is_declared() {
+    let command = live_asks(None, [None, Some(Outcome::Pass)]);
+    assert_eq!(command.as_deref(), Some("timber qualify 2.4.0 --for live"));
+}
+
+#[test]
+fn a_missing_checks_command_is_not_given_where_none_is_missing() {
+    let (pass, fail) = (Some(Outcome::Pass), Some(Outcome::Fail));
+    for outcomes in [[pass, fail], [fail, fail], [pass, pass]] {
+        assert_eq!(live_asks(Some("lib"), outcomes), None);
+    }
+}
+
+/// A move of `channel` to `to` from `from`, in the form a person's move
+/// takes, naming the world's head and the result `pass`, signed by
+/// `signer` on a device of its own, and appended at the chain's end however
+/// it was made, as a drive store holds any envelope it is given.
+pub(crate) fn moved_by(
+    world: &World,
+    channel: &ChannelId,
+    signer: &str,
+    from: Option<&Moved>,
+    to: &Moved,
+    pass: &Digest,
+) {
+    let (mut promotion, _) = sealed_to(world, channel, to, from, None, AT);
+    promotion.asked_by = None;
+    promotion.asker = Some(timber_seams::Asker::Person);
+    promotion.policy.claims = vec![pass.clone()];
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(signer));
+    let envelope = device
+        .sign(&promotion.claim(world.head.clone()), &SignerId::new(signer))
+        .unwrap();
+    let store = &world.fakes.drive_store;
+    store.append(channel, &envelope, None).unwrap();
+}
+
+/// [`stable_after_beta`] requiring [`world::TOOLS`], which `forge` passed
+/// at 0.2.0's revision: that result.
+fn stable_with_a_pass(world: &World) -> Digest {
+    stable_after_beta(world, &[world::TOOLS]);
+    world.checked(&world.head, world::TOOLS, Outcome::Pass, world::FORGE)
+}
+
+/// `forge` failed [`world::TOOLS`] at 0.2.0's revision, after its pass.
+fn fails_later(world: &World) {
+    world.checked(&world.head, world::TOOLS, Outcome::Fail, world::FORGE);
+}
+
+/// Why an apply of an installation that follows `stable` refuses the move
+/// at the head of its chain.
+fn an_apply_refuses(mut world: World) -> Why {
+    let fake = TargetProfile::new("fake");
+    world.fakes.target(&fake);
+    world.fakes.policy.declares_at(
+        &world.head,
+        timber_seams::DeclaredInstallation {
+            name: inst("production"),
+            channel: stable(),
+            waits: false,
+            approvers: vec![],
+            target: Some(timber_seams::TargetTable {
+                profile: fake,
+                settings: serde_json::json!({}),
+                definition: None,
+            }),
+            applied_by: None,
+            setup: vec![],
+            address: None,
+            agents: timber_seams::AgentRules::default(),
+        },
+    );
+    let ask = timber_core::ApplyAsk {
+        branch: world.main.clone(),
+        component: Some(ComponentName::new("lib")),
+        installation: inst("production"),
+        signer: SignerId::new(world::HOST),
+        at: AT + 100,
+    };
+    match timber_core::apply(&world.fakes.seams(), &world.history(), &ask) {
+        Err(SeamError::Refused(refused)) => refused.why,
+        other => panic!("the apply answered {other:?}, not refused"),
+    }
+}
+
+/// What the head's move counted keeps counting, as an apply counts it: a
+/// failure recorded after `stable` moved leaves the check passed.
+#[test]
+fn a_channels_checks_keep_what_its_heads_move_counted() {
+    let world = World::new();
+    let pass = stable_with_a_pass(&world);
+    moved_by(
+        &world,
+        &stable(),
+        world::CHUCK,
+        None,
+        &moved("0.2.0"),
+        &pass,
+    );
+    fails_later(&world);
+    let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
+    assert_eq!(checks, ["check cli:test-tools passed by forge"]);
+}
+
+/// A head that no one the policy names signed counts no result: a failure
+/// recorded since shows, as it stands for a move made now, and an apply
+/// refuses the head
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
+#[test]
+fn a_channels_checks_count_no_forged_moves_pass_beside_a_failure() {
+    let world = World::new();
+    let pass = stable_with_a_pass(&world);
+    moved_by(&world, &stable(), "stranger", None, &moved("0.2.0"), &pass);
+    fails_later(&world);
+    let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
+    assert_eq!(checks, ["check cli:test-tools failed by forge"]);
+    let why = an_apply_refuses(world);
+    assert!(matches!(&why, Why::NotApprover { .. }), "{why:?}");
+}
+
+/// Nor does such a head bring back the pass of a signer that has expired.
+#[test]
+fn a_channels_checks_count_no_forged_moves_pass_by_an_expired_signer() {
+    let world = World::new();
+    let pass = stable_with_a_pass(&world);
+    moved_by(&world, &stable(), "stranger", None, &moved("0.2.0"), &pass);
+    world.fakes.signer.expire(&SignerId::new(world::FORGE));
+    let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
+    assert_eq!(
+        checks,
+        ["check cli:test-tools missing (counted from forge; forge passed it, and its identity has expired)"]
+    );
+    let why = an_apply_refuses(world);
+    assert!(matches!(&why, Why::NotApprover { .. }), "{why:?}");
+}
+
+/// A move that a member signed from a version `stable` was not at counts
+/// no result either
+/// (a-channel-moves-only-from-the-version-it-is-at).
+#[test]
+fn a_channels_checks_count_no_move_from_a_version_the_channel_was_not_at() {
+    let world = World::new();
+    let pass = stable_with_a_pass(&world);
+    let (from, to) = (moved("0.1.0"), moved("0.2.0"));
+    moved_by(&world, &stable(), world::CHUCK, Some(&from), &to, &pass);
+    fails_later(&world);
+    let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
+    assert_eq!(checks, ["check cli:test-tools failed by forge"]);
+    let why = an_apply_refuses(world);
+    assert!(matches!(&why, Why::MovesFrom { .. }), "{why:?}");
+}
+
+/// A move to a version that `beta` never held is of no version whose
+/// checks status shows, and the pass that it names counts for none
+/// (a-channel-is-its-component-and-its-name).
+#[test]
+fn a_channels_checks_count_no_move_to_a_version_the_channel_followed_never_held() {
+    let world = World::new();
+    let pass = stable_with_a_pass(&world);
+    recorded(&world, "0.3.0", &world.head);
+    moved_by(
+        &world,
+        &stable(),
+        world::CHUCK,
+        None,
+        &moved("0.3.0"),
+        &pass,
+    );
+    fails_later(&world);
+    let (version, checks) = stables_checks(&asked(&world, &ask(&world)));
+    assert_eq!(version, "0.2.0");
+    assert_eq!(checks, ["check cli:test-tools failed by forge"]);
+    let why = an_apply_refuses(world);
+    assert!(matches!(&why, Why::NeverHeld { .. }), "{why:?}");
+}
+
+/// Where what tells who signed the move cannot be read, no check is told
+/// passed or missing, and the rest of status answers
+/// (absent-refused-and-unreadable-are-three-answers).
+#[test]
+fn a_channels_checks_are_unreadable_where_its_heads_move_cannot_be_told() {
+    let world = World::new();
+    let pass = stable_with_a_pass(&world);
+    moved_by(
+        &world,
+        &stable(),
+        world::CHUCK,
+        None,
+        &moved("0.2.0"),
+        &pass,
+    );
+    world.fakes.drive_store.fault(
+        DriveStoreOp::SignedPolicies,
+        Fault::Unreadable("no route".into()),
+        Times::UntilHealed,
+    );
+    world.fakes.policy.first_policy(&world.head);
+    let answer = asked(&world, &ask(&world));
+    match checks_of(&answer, "stable") {
+        Some(Err(SeamError::Unreadable(u))) => assert_eq!(u.said.as_deref(), Some("no route")),
+        other => panic!("stable's checks answered {other:?}"),
+    }
+    assert!(channels_of(&answer).iter().all(|c| c.at.is_ok()));
+}
+
+#[test]
+fn a_channels_checks_that_cannot_be_read_leave_the_rest_answered() {
+    let world = World::new();
+    stable_after_beta(&world, &[world::TOOLS]);
+    promoted(&world, &stable(), &["0.1.0"]);
+    let before = asked(&world, &ask(&world));
+    world.fakes.landing.fault(
+        LandingOp::ChecksAt,
+        Fault::Unreadable("no route".into()),
+        Times::UntilHealed,
+    );
+    let answer = asked(&world, &ask(&world));
+    match checks_of(&answer, "stable") {
+        Some(Err(SeamError::Unreadable(u))) => assert_eq!(u.said.as_deref(), Some("no route")),
+        other => panic!("stable's checks answered {other:?}"),
+    }
+    for (was, is) in channels_of(&before).iter().zip(channels_of(&answer)) {
+        assert_eq!((&was.at, &was.notes), (&is.at, &is.notes));
+    }
+    assert_eq!(answer.published, before.published);
+}
+
+#[test]
+fn a_channels_checks_as_last_fetched_are_shown_with_when_and_the_landings_words() {
+    let world = World::new();
+    stable_after_beta(&world, &[world::TOOLS]);
+    world.checked(&world.head, world::TOOLS, Outcome::Pass, world::FORGE);
+    asked(&world, &ask(&world));
+    world.fakes.landing.unreachable(UNREACHABLE);
+    let answer = asked(&world, &ask(&world));
+    let Some(Ok(checks)) = checks_of(&answer, "stable") else {
+        panic!("{:?}", checks_of(&answer, "stable"))
+    };
+    assert_eq!(
+        checks.landing,
+        Read::Kept {
+            at: NOW,
+            said: UNREACHABLE.into()
+        }
+    );
+    assert_eq!(
+        checks.checks[0].to_string(),
+        "check cli:test-tools passed by forge"
     );
 }
 

@@ -17,8 +17,8 @@ use timber_core::{
 };
 use timber_fakes::form::signed_in;
 use timber_fakes::{
-    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, Form, PolicyOp, SignerOp,
-    StoreOp, Times, NOW,
+    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, Form, PolicyOp, Recording,
+    SignerOp, StoreOp, Times, NOW,
 };
 use timber_seams::DriveStore as _;
 use timber_seams::{
@@ -1456,6 +1456,53 @@ fn a_publish_of_one_component_records_the_whole_policy() {
     let policy = publish.policy.expect("the policy was recorded");
     assert_eq!(policy.installations, [named(&srv), named(&www)]);
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+}
+
+/// The drive store refuses the landed policy, whose `stable` requires a
+/// check: that is the publish's policy, `lib` is published and recorded
+/// as it would be otherwise, and no refusal of an act is recorded.
+#[test]
+fn a_policy_the_store_refuses_for_a_check_stops_no_component() {
+    let world = World::new();
+    world.fakes.policy.require(
+        Audience::Channel(lib("stable")),
+        Required::Channel {
+            claims: vec![world::required_check(world::TOOLS)],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    );
+    let why = Why::CheckNotKept {
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new("stable"),
+        check: Check::new(world::TOOLS),
+    };
+    world.fakes.drive_store.fault_recording(
+        Recording::Policy,
+        Fault::Refused(why.to_string()),
+        Times::UntilHealed,
+    );
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let Err(SeamError::Refused(refusal)) = &publish.policy else {
+        panic!("the policy answered {:?}", publish.policy)
+    };
+    assert_eq!(refusal.source.seam, Seam::DriveStore);
+    let words = publish.policy.as_ref().unwrap_err().to_string();
+    for named in ["stable of lib", world::TOOLS, "take the entry out"] {
+        assert!(words.contains(named), "{named} is not in {words}");
+    }
+    let [(component, Ok(published))] = publish.components.as_slice() else {
+        panic!("{:?}", publish.components)
+    };
+    assert_eq!(component, &ComponentName::new("lib"));
+    let (version, _) = version_of(published);
+    assert_eq!(version, &Version::new("0.2.0"));
+    let held = world.fakes.drive_store.published(None).unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(&held[0].version, version);
+    assert_eq!(world.fakes.drive_store.policies_recorded(), []);
+    assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
 }
 
 /// A signer listed by a key, which may make claims of `kind`.

@@ -3,9 +3,10 @@
 //! holds it, and no landing records verdicts. It names no judging
 //! revision, whatever trailers a commit carries: on a plain branch a
 //! commit's author writes its message, so a landed revision is judged
-//! under its own policy (the-policy-is-read-from-a-landed-revision).
+//! under its own policy (the-policy-is-read-from-a-landed-revision). It
+//! runs no check when asked, so it refuses every ask with nothing read.
 //!
-//! Where a remote is bound, every operation begins by reading the
+//! Where a remote is bound, every read begins by reading the
 //! remote's branches, and each branch fetched from it is kept in the
 //! host's copy, remade at the fetch so it says when
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where
@@ -15,14 +16,15 @@
 //! does not hold is unreadable with those words, never not landed
 //! (absent-refused-and-unreadable-are-three-answers). With no remote
 //! bound, the repository's own branches are the landing, and a
-//! repository that cannot be read answers every operation unreadable
+//! repository that cannot be read answers every read unreadable
 //! with git's words.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source, Verdicts,
+    AsksAnswered, Branch, Check, IsLanded, Landing, NoAsk, Read, Revision, Seam, SeamError,
+    SeamResult, Source, Verdicts, Why,
 };
 
 use super::copy::{Refs, HEADS};
@@ -244,5 +246,55 @@ impl Landing for PlainBranch {
             }
         }
         self.no_verdicts(revision, Read::Source)
+    }
+
+    /// An empty set, answered as [`Landing::verdicts_of`] answers: a plain
+    /// branch records no result at a revision.
+    fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
+        self.verdicts_of(revision)
+    }
+
+    /// Refused, naming each check, and nothing read: a plain branch has
+    /// nothing that runs one.
+    fn ask_checks(
+        &self,
+        _: &Branch,
+        revision: &Revision,
+        checks: &[Check],
+    ) -> SeamResult<AsksAnswered> {
+        let why = Why::NotAsked {
+            revision: revision.clone(),
+            checks: checks.to_vec(),
+            because: NoAsk::NoAct,
+        };
+        Err(SeamError::refused(self.source(), why, None))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An ask is refused naming the landing, the revision and each check,
+    /// with a remote bound and with none, and git is not run: no stand-in
+    /// answers it here, so a run of it would panic.
+    #[test]
+    fn a_plain_branch_refuses_an_ask_naming_each_check() {
+        let revision = Revision::new("4f1c9ae");
+        let checks = [
+            Check::new("shop:load-test"),
+            Check::new("shop:accessibility"),
+        ];
+        for remote in [None, Some("https://git.example/shop.git".to_string())] {
+            let landing = PlainBranch::new("/shop", remote);
+            let refused = landing.ask_checks(&Branch::new("main"), &revision, &checks);
+            let why = Why::NotAsked {
+                revision: revision.clone(),
+                checks: checks.to_vec(),
+                because: NoAsk::NoAct,
+            };
+            let expected = SeamError::refused(&Source::new(Seam::Landing, "branch"), why, None);
+            assert_eq!(refused, Err(expected));
+        }
     }
 }

@@ -6,9 +6,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    ActRefused, Asker, Audience, Chain, ChannelId, Claim, ComponentName, DeclaredChannel, Digest,
-    Envelope, HeldReports, IndexMeta, InstallationName, Read, Seam, SeamError, SeamResult, Signer,
-    Source, Why, BOUND,
+    ActRefused, Asker, Audience, Chain, ChannelId, Check, Claim, ComponentName, DeclaredChannel,
+    Digest, Envelope, HeldReports, IndexMeta, InstallationName, Read, Revision, Seam, SeamError,
+    SeamResult, Signer, Source, Verdicts, Why, BOUND,
 };
 
 use super::order::{Given, Link};
@@ -216,6 +216,19 @@ impl Versions for Of<'_, '_> {
     fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         let claims = self.judge.claims.get(digest);
         Ok(claims.into_iter().flatten().map(|e| (*e).clone()).collect())
+    }
+
+    /// Refused [`Why::NoSignedHead`] naming the checks: a failure beside a
+    /// pass leaves a check failed, and the publisher's heads cover no
+    /// check's results, so the records given cannot show that no failure
+    /// was left out.
+    fn checks_at(&self, revision: &Revision, checks: &[Check]) -> SeamResult<Verdicts> {
+        let named: Vec<&str> = checks.iter().map(Check::as_str).collect();
+        let checks = if named.len() == 1 { "check" } else { "checks" };
+        Err(no_signed_head(format!(
+            "the required {checks} {} at {revision}, whose results the publisher's heads do not cover,",
+            named.join(", ")
+        )))
     }
 }
 

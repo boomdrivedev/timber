@@ -384,14 +384,15 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
 /// test of its suite on its installation, each part where it names it, a
 /// report of its installation, and a soak as `soak of <installation> for
 /// <soak time>`; then the signers that may make it, and that it is asked
-/// of built artifacts alone where the policy says so, nothing where it is
-/// asked of every artifact
+/// of built artifacts alone, or of the version once, where the policy says
+/// so, nothing where it is asked of every artifact
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
 /// a-soak-names-an-installation-and-a-duration-in-timber-and-weir).
 fn claim(claim: &RequiredClaim) -> String {
     let asked = match claim.asked_of {
         AskedOf::Every => "",
         AskedOf::Built => ", of built artifacts alone",
+        AskedOf::Version => ", of the version once",
     };
     format!("{} by {}{asked}", claim.words(), signers(&claim.signers))
 }

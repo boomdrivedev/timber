@@ -268,9 +268,11 @@ mod tests {
             }),
             ClaimKind::PolicyChange | ClaimKind::PolicyLanding => json!({ "roots": [] }),
             ClaimKind::LayoutPolicy => json!({ "claims": [] }),
-            ClaimKind::Review | ClaimKind::Acceptance | ClaimKind::Carried | ClaimKind::Report => {
-                json!({})
-            }
+            ClaimKind::Review
+            | ClaimKind::Acceptance
+            | ClaimKind::Carried
+            | ClaimKind::Report
+            | ClaimKind::Check => json!({}),
         }
     }
 
@@ -299,7 +301,7 @@ mod tests {
     /// subject, kind, revision and build, under the type of that form.
     #[test]
     fn claim_form_seals_each_kind_in_each_form() {
-        for kind in ClaimKind::ALL {
+        for kind in ClaimKind::CLAIMED {
             let claim = made(kind);
             for form in Form::ALL {
                 let envelope = sealed(&claim, form, "host");

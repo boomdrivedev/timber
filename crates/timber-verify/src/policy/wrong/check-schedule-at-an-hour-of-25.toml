@@ -1,0 +1,4 @@
+# The times of a channel's checks at an hour that no day has.
+[channels.live]
+bound_to = "beta"
+check_schedule = "0 25 * * *"

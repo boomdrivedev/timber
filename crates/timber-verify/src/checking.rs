@@ -7,8 +7,8 @@
 //! Each read is asked call by call, as the judgment reaches it.
 
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, HeldReports, IndexMeta,
-    InstallationName, Policy, Read, Revision, SeamResult, Signer,
+    ActRefused, Chain, ChannelId, Check, ComponentName, Digest, Envelope, HeldReports, IndexMeta,
+    InstallationName, Policy, Read, Revision, SeamResult, Signer, Verdicts,
 };
 
 use crate::landed::{Judging, Landed};
@@ -39,6 +39,14 @@ pub trait Versions {
     fn landed(&self, _revision: &Revision) -> SeamResult<Option<Landed>> {
         Ok(None)
     }
+    /// Every signed result recorded at `revision` itself, and how they were
+    /// read, asked for `checks`, which a channel requires of the version
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    /// It has no answer of its own here: records that cannot show that no
+    /// result was left out refuse it, naming the checks, since one left out
+    /// could be a failure
+    /// (a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record).
+    fn checks_at(&self, revision: &Revision, checks: &[Check]) -> SeamResult<Verdicts>;
 }
 
 /// The channels' chains and what the installations did, as the drive store

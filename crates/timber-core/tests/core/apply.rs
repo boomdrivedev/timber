@@ -6,7 +6,10 @@
 
 use std::cell::Cell;
 
-use crate::world::{acme, build_of, chuck, seams_keyed, version_of, World, CHUCK, MEMBER};
+use crate::world::{
+    acme, build_of, chuck, required_check, seams_keyed, version_of, World, CHUCK, FORGE, MEMBER,
+    TOOLS,
+};
 use serde_json::{json, Value};
 use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
 use timber_fakes::form::signed_in;
@@ -2067,6 +2070,96 @@ fn the_drive_store_is_let_go_while_the_target_applies_and_the_report_recorded_af
         "an apply that applied nothing let its store go: {:?}",
         seen.lock().unwrap()
     );
+}
+
+// Requirement: A move that was made keeps the results it names
+
+/// `stable`'s policy requiring each of `checks` from `forge`.
+fn stable_requires(world: &World, checks: &[&str]) {
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: checks.iter().map(|c| required_check(c)).collect(),
+            bound_to: None,
+            promoted_by: vec![gate(), builder()],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+}
+
+/// [`applying`], `stable` requiring [`TOOLS`], which `forge` passed at
+/// both versions' revisions, and moved back to 0.1.0 and on to 0.2.0 under
+/// it, so its head names the pass at 0.2.0's revision.
+fn moved_on_a_check() -> Applying {
+    let applying = applying();
+    let world = &applying.world;
+    stable_requires(world, &[TOOLS]);
+    world.checked(&world.start, TOOLS, Outcome::Pass, FORGE);
+    let pass = world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    promote_to(world, To::Version(Version::new("0.1.0")), AT + 60);
+    promote_to(world, To::Version(Version::new("0.2.0")), AT + 120);
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let head = chain
+        .last()
+        .and_then(Claim::from_envelope)
+        .and_then(|claim| timber_seams::Promotion::of(&claim))
+        .expect("stable's head is a promotion");
+    assert_eq!(head.policy.claims, [pass]);
+    applying
+}
+
+/// That the apply counted `stable`'s head and handed 0.2.0 to the target.
+fn handed_over(applying: &Applying) {
+    let applied = applied(&applying.world).expect("the apply answered");
+    assert_eq!(applied.index, applying.second);
+    assert!(ops(&applying.target).contains(&TargetOp::Apply));
+}
+
+#[test]
+fn an_apply_keeps_a_check_that_failed_since_the_move() {
+    let applying = moved_on_a_check();
+    let world = &applying.world;
+    world.checked(&world.head, TOOLS, Outcome::Fail, FORGE);
+    handed_over(&applying);
+}
+
+#[test]
+fn an_apply_keeps_a_check_whose_signer_has_expired_since_the_move() {
+    let applying = moved_on_a_check();
+    applying.world.fakes.signer.expire(&SignerId::new(FORGE));
+    handed_over(&applying);
+}
+
+#[test]
+fn an_apply_keeps_a_check_the_landing_answers_as_last_fetched() {
+    let applying = moved_on_a_check();
+    applying.world.fakes.landing.unreachable("no route");
+    handed_over(&applying);
+}
+
+/// A check the landed policy came to require since the move is asked of
+/// the version as any claim is: the apply is refused naming it missing,
+/// the check the move counted not among those wanting, and the target is
+/// asked nothing.
+#[test]
+fn an_apply_keeps_a_check_and_is_refused_for_one_required_since_the_move() {
+    let applying = moved_on_a_check();
+    let world = &applying.world;
+    stable_requires(world, &[TOOLS, "cli:test-e2e"]);
+    let why = refused(applied(world));
+    let Why::ChecksWanting {
+        channel,
+        version,
+        checks,
+        ..
+    } = why
+    else {
+        panic!("{why:?}")
+    };
+    assert_eq!((channel, version), (stable(), Version::new("0.2.0")));
+    let words: Vec<String> = checks.iter().map(ToString::to_string).collect();
+    assert_eq!(words, ["check cli:test-e2e missing (counted from forge)"]);
+    assert_eq!(ops(&applying.target), Vec::<TargetOp>::new());
 }
 
 /// The address of the installation's place, held to the one kept where the

@@ -154,6 +154,7 @@ impl Signer for FakeSigner {
                 if s.identity.as_ref() != Some(identity) {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
+                claim.signable(source)?;
                 let payload = form::payload(claim, form::in_force());
                 let key = if s.stray.contains(identity) {
                     SignerId::new(format!("{identity}'s stray key"))
