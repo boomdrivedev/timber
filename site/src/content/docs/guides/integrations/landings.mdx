@@ -14,7 +14,7 @@ its own after `timber publish`, and that moves `beta`.
 
 ## The contract
 
-The seam is two operations (77, 78). **landed** takes a branch and a
+The seam's first two operations are what a publish rests on (77, 78). **landed** takes a branch and a
 revision and answers whether the branch has landed it, and with a yes the
 revision whose gate judged the landing, where the landed commit names one.
 **verdicts-of**
@@ -25,11 +25,16 @@ landing has not landed before anything is read or offered, and where the
 landing has verdicts, offers only outputs whose build identity a verdict
 names.
 
+A landing may name its verdicts in the landed commit itself, by the hash
+of each signed result. Three more operations are for that: what a
+revision's landing says of its results, what a signed result's bytes
+say, and the command that makes a lost one again.
+
 ## Members
 
 | member | profile | how | status |
 |---|---|---|---|
-| sluice | C.5 | a revision is landed when it is one of sluice's landing commits on the first-parent line of the branch's head: a commit with two parents whose message carries the `Sluice-Submission` trailer; landed names the revision whose gate judged the landing, the one the commit's `Sluice-Judged-At` trailer names, or none where it carries none; verdicts are the signed results under `refs/sluice/runs/<signer>` for the combination that landed it, each an in-toto statement in a DSSE envelope with the test's key and system as its subject and moon's hash as its digest, bare from a host or in a Sigstore bundle from a pool; a signed run may also name each file that a test made, by the test's key and the file's SHA-256, each a subject after its test's, and may say whether the run pushed them; timber holds such a run to sluice's form, and a publish takes each output by its build identity either way; a result sluice replayed is carried as the signed pass that ran on the same key and system, and every record is carried whole as sluice wrote it, a host's envelope with each signature and its key id, a pool's bundle with its certificate and log entry | built |
+| sluice | C.5 | a revision is landed when it is one of sluice's landing commits on the first-parent line of the branch's head: a commit with two parents whose message carries the `Sluice-Submission` trailer; landed names the revision whose gate judged the landing, the one the commit's `Sluice-Judged-At` trailer names, or none where it carries none; a landing commit names each signed result by its hash, in a line `Sluice-Signed-Result: <check>@<system> sha256:<hash>`, or `none` where no required check makes files; a release reads each result from the store by that hash, takes it only where a signer that the policy names made it and it says that the check passed on that system, and takes each output by the digest in it; where the store has lost a result or its file, the release is refused with the whole command that makes both again, `sluice check <commit> --check <name> --again`; a landing with no such line after one that has one is refused, since an older sluice made it; the verdicts of a landing from before the first line are the signed results under `refs/sluice/runs/<signer>` for the combination that landed it, each an in-toto statement in a DSSE envelope with the test's key and system as its subject and moon's hash as its digest, bare from a host or in a Sigstore bundle from a pool; a signed run may also name each file that a test made, by the test's key and the file's SHA-256, each a subject after its test's, and may say whether the run pushed them; timber holds such a run to sluice's form, and a publish takes each output by its build identity either way; a result sluice replayed is carried as the signed pass that ran on the same key and system, and every record is carried whole as sluice wrote it, a host's envelope with each signature and its key id, a pool's bundle with its certificate and log entry | built |
 | a plain git branch | C.6 | where sluice does not run a branch, a revision is landed when the branch's history contains it, and there are no verdicts | built |
 
 The landing is bound for a host by its bindings file (see

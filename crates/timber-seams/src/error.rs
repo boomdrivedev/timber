@@ -475,6 +475,25 @@ pub enum Why {
     /// every-outputs-outcome-is-read-before-anything-is-offered,
     /// a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     NotInStore { output: OutputName, build: BuildId },
+    /// The store lacks the signed `result` that a landing names for
+    /// `check`, or, where `file` is given, the file at that digest that the
+    /// result names for it; `again` is the landing's whole command that
+    /// makes both again
+    /// (absent-refused-and-unreadable-are-three-answers).
+    ResultNotStored {
+        check: Check,
+        result: Digest,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<Digest>,
+        again: String,
+    },
+    /// `landing` says nothing of signed results, and `earlier`, a landing
+    /// of the branch before it, does, so an older merge queue made it
+    /// (absent-refused-and-unreadable-are-three-answers).
+    NoResults {
+        landing: Revision,
+        earlier: Revision,
+    },
     /// A target answered `desired` as what `channel` names, with its
     /// component (a-channel-is-its-component-and-its-name), and the
     /// channel's chain has its head at `head`, so the installation is
@@ -1047,6 +1066,31 @@ impl fmt::Display for Why {
             Why::NotInStore { output, build } => {
                 write!(f, "{output} from {build}: no cache entry in the store")
             }
+            Why::ResultNotStored {
+                check,
+                result,
+                file,
+                again,
+            } => {
+                match file {
+                    Some(file) => write!(
+                        f,
+                        "the store lacks the file {file} that the signed result {result} names for {check}"
+                    )?,
+                    None => write!(f, "the store lacks {check}'s signed result {result}")?,
+                }
+                write!(
+                    f,
+                    ". This commit stays without a release. To make its files and its result \
+                     again, run `{again}`: the next landing carries this commit's changes, where \
+                     it comes within 7 days of that run"
+                )
+            }
+            Why::NoResults { landing, earlier } => write!(
+                f,
+                "the landing {landing} says nothing of signed results, and the earlier landing \
+                 {earlier} does: an older sluice made {landing}"
+            ),
             Why::Desired {
                 channel,
                 head,
@@ -1268,6 +1312,33 @@ mod tests {
         assert_eq!(
             not.to_string(),
             format!("the store (fake) refused: the name is at {at}; it said: {WORDS}")
+        );
+    }
+
+    #[test]
+    fn a_lost_result_names_the_command_and_the_next_landing() {
+        let (result, file) = (Digest::of(b"the result"), Digest::of(b"the file"));
+        let again = "sluice check 4f2a9c1 --check web:dist --again";
+        let lost = |file: Option<Digest>| Why::ResultNotStored {
+            check: Check::new("web:dist"),
+            result: result.clone(),
+            file,
+            again: again.into(),
+        };
+        let next = format!(
+            ". This commit stays without a release. To make its files and its result again, run \
+             `{again}`: the next landing carries this commit's changes, where it comes within 7 \
+             days of that run"
+        );
+        assert_eq!(
+            lost(None).to_string(),
+            format!("the store lacks web:dist's signed result {result}{next}")
+        );
+        assert_eq!(
+            lost(Some(file.clone())).to_string(),
+            format!(
+                "the store lacks the file {file} that the signed result {result} names for web:dist{next}"
+            )
         );
     }
 

@@ -9,15 +9,16 @@
 //! suite's scenario.
 
 use crate::common::Fixture;
-use crate::world::{misspelled, World};
+use crate::world::{file_in, line, misspelled, passed, result_in, signed_run, World};
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::{cache_name, cache_name_at, prune, Fate, PruneAsk};
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    Keeping, Manifest, Name, NewestLanding, Outcome, Pushed, Put, Revision, Seam, SeamError,
-    SeamResult, Signer, SignerId, Source, Store, TargetProfile, Verdict, Version, Why,
+    result_name, Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName,
+    Envelope, Held, Keeping, LandedResult, LandedResults, Manifest, Name, NewestLanding, Outcome,
+    Pushed, Put, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
+    TargetProfile, Verdict, Version, Why,
 };
 
 /// The moment every prune here runs at.
@@ -346,7 +347,14 @@ proptest! {
         }
         prop_assert_eq!(
             &landing_ops,
-            &[LandingOp::Landed, LandingOp::Newest, LandingOp::VerdictsOf, LandingOp::VerdictsOf]
+            &[
+                LandingOp::Landed,
+                LandingOp::Newest,
+                LandingOp::ResultsOf,
+                LandingOp::VerdictsOf,
+                LandingOp::ResultsOf,
+                LandingOp::VerdictsOf,
+            ]
         );
         let pruned = answer.unwrap_or_else(|not| panic!("prune answered {not:?}"));
         prop_assert_eq!(pruned.keeping, Keeping { days, given: matches!(keeping, Keep::Given) });
@@ -505,6 +513,101 @@ fn the_entry_at_the_digest_a_pass_names_is_kept_and_another_of_its_build_removed
 
     assert_eq!(store.resolve(&kept), Ok(file));
     assert!(store.resolve(&gone).is_err());
+}
+
+/// The world whose head names a signed result of `web:dist`, whose one file
+/// and another run's of the same build were pushed ninety days ago; the
+/// result's line, and the names of the two files.
+fn naming_a_result() -> (World, LandedResult, [Name; 2]) {
+    let world = World::new();
+    let (build, store) = (BuildId::new("b7e1"), &world.fakes.store);
+    let [file, other] = ["the run that passed", "another run"].map(|bytes| {
+        let file = file_in(store, &build, bytes);
+        let name = cache_name_at(&build, &file);
+        let listed = name.as_str().strip_prefix("cache/").unwrap();
+        store.pushed(&BuildId::new(listed), Some(NOW - 90 * DAY));
+        (name, file)
+    });
+    let ran = passed("web:dist", &build, &[file.1]);
+    let run = result_in(store, &signed_run(&[ran], "anyone"));
+    let line = line("web:dist", &run);
+    let named = LandedResults::Named(vec![line.clone()]);
+    world.fakes.landing.results(&world.head, named);
+    (world, line, [file.0, other.0])
+}
+
+fn pruned(world: &World) -> SeamResult<timber_core::Pruned> {
+    let ask = PruneAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        now: NOW,
+    };
+    prune(&world.fakes.seams(), &world.history(), &ask)
+}
+
+#[test]
+fn an_entry_that_a_named_result_names_is_kept_and_another_runs_is_not() {
+    let (world, line, [kept, gone]) = naming_a_result();
+    let pruned = pruned(&world).unwrap();
+    let fate = |name: &Name| {
+        let mut entries = pruned.entries.iter();
+        let entry = entries.find(|(build, _)| cache_name(build) == *name);
+        entry.unwrap().1.clone().unwrap()
+    };
+    let Fate::Named { branches, .. } = fate(&kept) else {
+        panic!("{pruned:?}")
+    };
+    assert_eq!(branches, std::slice::from_ref(&world.main));
+    assert!(matches!(fate(&gone), Fate::Removed { .. }), "{pruned:?}");
+    let store = &world.fakes.store;
+    assert!(store.resolve(&kept).is_ok());
+    assert!(store.resolve(&gone).is_err());
+    assert_eq!(
+        store.resolve(&result_name(&line.digest)),
+        Ok(line.digest.clone())
+    );
+}
+
+#[test]
+fn a_named_result_that_is_gone_refuses_the_prune() {
+    let (world, line, _) = naming_a_result();
+    world.fakes.store.forget(&result_name(&line.digest));
+    let before = world.fakes.store.contents();
+    match pruned(&world) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::ResultNotStored {
+                check: Check::new("web:dist"),
+                result: line.digest,
+                file: None,
+                again: format!("fake again main {} web:dist", world.head),
+            }
+        ),
+        other => panic!("answered {other:?}"),
+    }
+    assert_eq!(world.fakes.store.contents(), before);
+}
+
+#[test]
+fn a_newest_landing_that_says_nothing_of_its_results_refuses_the_prune() {
+    let (world, _, _) = naming_a_result();
+    let earlier = world.start.clone();
+    let silent = LandedResults::Silent {
+        earlier: earlier.clone(),
+    };
+    world.fakes.landing.results(&world.head, silent);
+    let before = world.fakes.store.contents();
+    match pruned(&world) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::NoResults {
+                landing: world.head.clone(),
+                earlier,
+            }
+        ),
+        other => panic!("answered {other:?}"),
+    }
+    assert_eq!(world.fakes.store.contents(), before);
 }
 
 /// A prune at the head, whose policy holds a key that timber does not

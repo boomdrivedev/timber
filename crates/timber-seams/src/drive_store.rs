@@ -186,6 +186,18 @@ pub fn cache_name_at(build: &BuildId, digest: &Digest) -> Name {
     Name::new(format!("{CACHE}{build}-{digest}"))
 }
 
+/// What every signed result's name in the store begins with: a place of its
+/// own under `cache/`, which no build's entry is listed from.
+pub const RUNS: &str = "cache/runs/";
+
+/// The store's name for the signed result whose bytes have `digest`:
+/// `cache/runs/sha256-` and the digest's 64 hex digits, the one spelling
+/// that the core and every store profile call
+/// (a-channels-store-name-is-made-by-the-seams-one-function).
+pub fn result_name(digest: &Digest) -> Name {
+    Name::new(format!("{RUNS}sha256-{}", digest.hex()))
+}
+
 impl Name {
     /// [`channel_name`] read back: after `channel/`, the component up to
     /// the first `/` and the channel's name after it, or the channel's

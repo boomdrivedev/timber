@@ -2,14 +2,15 @@
 //! test lands them, the judging revision each landing names, and the
 //! verdicts recorded for each, as a test scripts them, and what it held
 //! when it last answered, which it answers as last fetched once made
-//! unreachable.
+//! unreachable; and the signed results that a test says a landing names,
+//! which it reads in a form of its own.
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Branch, IsLanded, Landing, Newest, NewestLanding, Read, Revision, Seam, SeamError, SeamResult,
-    Source, Verdict, Verdicts,
+    canonical, Branch, Check, Digest, IsLanded, LandedResults, Landing, Newest, NewestLanding,
+    Read, Revision, Seam, SeamError, SeamResult, SignedResult, SignerId, Source, Verdict, Verdicts,
 };
 
 use crate::{Fake, NOW};
@@ -20,6 +21,9 @@ pub enum LandingOp {
     Landed,
     VerdictsOf,
     Newest,
+    ResultsOf,
+    ReadResult,
+    Again,
 }
 
 /// What each branch landed, in the order landed, each revision with the
@@ -64,13 +68,16 @@ impl Held {
 /// What the landing holds; its copy, what it held when it last answered
 /// and when, by the fakes' clock, [`NOW`]; the words it answers with
 /// once unreachable; and the operation whose next answer from the remote
-/// is the last, with the words it is unreachable with from then on.
+/// is the last, with the words it is unreachable with from then on; and
+/// what each landing says of its signed results, which is in the commit
+/// and so answered whether the remote answers or not.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
     copy: Option<(Held, u64)>,
     unreachable: Option<String>,
     unreachable_after: Option<(LandingOp, String)>,
+    results: BTreeMap<Revision, LandedResults>,
 }
 
 impl LandingState {
@@ -158,6 +165,19 @@ impl FakeLanding {
             .push(verdict);
     }
 
+    /// `revision`'s landing says `results` of its signed results; a
+    /// landing that a test says nothing of is one from before any landing
+    /// said something of them.
+    pub fn results(&self, revision: &Revision, results: LandedResults) {
+        self.state().results.insert(revision.clone(), results);
+    }
+
+    /// `result` in the fake's own form, as [`Landing::read_result`] reads
+    /// it back.
+    pub fn written(result: &SignedResult) -> Vec<u8> {
+        canonical(result)
+    }
+
     /// The landing's remote no longer answers, for `words`, its own:
     /// every question is answered from what the landing held when it
     /// last answered, [`Read::Kept`] with the time of that answer and the
@@ -216,10 +236,49 @@ impl Landing for FakeLanding {
             Ok(Newest { landings, read })
         })
     }
+
+    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+        let given = json!({ "revision": revision });
+        let what = format!("the results of {revision}");
+        self.ask(LandingOp::ResultsOf, given, what, |s, _| {
+            let said = s.results.get(revision).cloned();
+            Ok(said.unwrap_or(LandedResults::Before))
+        })
+    }
+
+    /// The result as [`FakeLanding::written`] wrote it, each signature's
+    /// signer left out.
+    fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult> {
+        let digest = Digest::of(bytes);
+        let what = format!("the signed result {digest}");
+        self.ask(
+            LandingOp::ReadResult,
+            json!({ "digest": digest }),
+            what.clone(),
+            |_, source| {
+                let mut read: SignedResult = serde_json::from_slice(bytes)
+                    .map_err(|e| SeamError::unreadable(source, what, Some(e.to_string())))?;
+                for signature in &mut read.envelope.signatures {
+                    signature.signer = SignerId::new("");
+                }
+                Ok(read)
+            },
+        )
+    }
+
+    fn again(&self, branch: &Branch, revision: &Revision, check: &Check) -> SeamResult<String> {
+        let given = json!({ "branch": branch, "revision": revision, "check": check });
+        let what = format!("the command for {check}");
+        self.ask(LandingOp::Again, given, what, |_, _| {
+            Ok(format!("fake again {branch} {revision} {check}"))
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use timber_seams::{Envelope, LandedResult, Signature, IN_TOTO};
+
     use super::*;
 
     /// A test lands `r1` and then `r2` on `main` and `r3` on `bolt/x`,
@@ -294,6 +353,65 @@ mod tests {
         landing.reachable();
         assert!(answer(&landing, "b0172a").landed);
         assert_eq!(landing.newest().unwrap().read, Read::Source);
+    }
+
+    #[test]
+    fn a_result_that_a_test_sets_is_answered_read_and_made_again() {
+        let landing = FakeLanding::new();
+        let (at, check) = (Revision::new("4f2a9c1"), Check::new("app:build"));
+        let result = SignedResult {
+            envelope: Envelope::signed(
+                IN_TOTO,
+                b"a run".to_vec(),
+                Signature {
+                    signer: SignerId::new("box"),
+                    keyid: "b0x".into(),
+                    sig: vec![1],
+                    material: None,
+                },
+            ),
+            system: "linux-x64".into(),
+            checks: vec![],
+        };
+        let bytes = FakeLanding::written(&result);
+        let named = LandedResults::Named(vec![LandedResult {
+            check: check.clone(),
+            system: "linux-x64".into(),
+            digest: Digest::of(&bytes),
+        }]);
+        landing.results(&at, named.clone());
+        assert_eq!(landing.results_of(&at), Ok(named));
+
+        let mut unnamed = result;
+        unnamed.envelope.signatures[0].signer = SignerId::new("");
+        assert_eq!(landing.read_result(&bytes), Ok(unnamed));
+        assert!(matches!(
+            landing.read_result(b"not a result"),
+            Err(SeamError::Unreadable(_))
+        ));
+        assert_eq!(
+            landing.again(&Branch::new("bolt/x"), &at, &check),
+            Ok("fake again bolt/x 4f2a9c1 app:build".into())
+        );
+        let asked: Vec<LandingOp> = landing.calls().iter().map(|c| c.op).collect();
+        assert_eq!(
+            asked,
+            [
+                LandingOp::ResultsOf,
+                LandingOp::ReadResult,
+                LandingOp::ReadResult,
+                LandingOp::Again
+            ]
+        );
+    }
+
+    #[test]
+    fn a_landing_that_a_test_sets_no_result_for_is_from_before_any() {
+        let landing = landed();
+        assert_eq!(
+            landing.results_of(&Revision::new("7b0e3d9")),
+            Ok(LandedResults::Before)
+        );
     }
 
     fn answer(landing: &FakeLanding, revision: &str) -> IsLanded {

@@ -506,6 +506,15 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         prop::collection::vec(component(), 0..3)
             .prop_map(|declared| Why::WhichComponent { declared }),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
+        (check(), digest(), of(digest()), words()).prop_map(|(check, result, file, again)| {
+            Why::ResultNotStored {
+                check,
+                result,
+                file,
+                again,
+            }
+        }),
+        (revision(), revision()).prop_map(|(landing, earlier)| Why::NoResults { landing, earlier }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         Just(Why::Said),
     ]

@@ -3,7 +3,9 @@
 //! holds it, and no landing records verdicts. It names no judging
 //! revision, whatever trailers a commit carries: on a plain branch a
 //! commit's author writes its message, so a landed revision is judged
-//! under its own policy (the-policy-is-read-from-a-landed-revision).
+//! under its own policy (the-policy-is-read-from-a-landed-revision). For the
+//! same reason no landing here says anything of signed results, whatever a
+//! message carries.
 //!
 //! Where a remote is bound, every operation begins by reading the
 //! remote's branches, and each branch fetched from it is kept in the
@@ -26,8 +28,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Branch, IsLanded, Landing, Newest, NewestLanding, Read, Revision, Seam, SeamError, SeamResult,
-    Source, Verdicts,
+    Branch, Check, IsLanded, LandedResults, Landing, Newest, NewestLanding, Read, Revision, Seam,
+    SeamError, SeamResult, SignedResult, Source, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
@@ -315,5 +317,31 @@ impl Landing for PlainBranch {
             landings: heads(listed),
             read: Read::Source,
         })
+    }
+
+    /// That no landing of the branch says anything of signed results,
+    /// whatever the commit's message carries; absent for a revision the
+    /// repository does not hold.
+    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults> {
+        match self.commit(revision.as_str())? {
+            Some(_) => Ok(LandedResults::Before),
+            None => Err(SeamError::absent(
+                self.source(),
+                format!("revision {revision}"),
+            )),
+        }
+    }
+
+    /// Absent: a plain branch has no signed result.
+    fn read_result(&self, _: &[u8]) -> SeamResult<SignedResult> {
+        Err(SeamError::absent(self.source(), "form of a signed result"))
+    }
+
+    /// Absent: nothing here makes a signed result.
+    fn again(&self, _: &Branch, _: &Revision, _: &Check) -> SeamResult<String> {
+        Err(SeamError::absent(
+            self.source(),
+            "command that makes a signed result again",
+        ))
     }
 }

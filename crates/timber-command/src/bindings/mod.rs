@@ -218,11 +218,11 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Adapters, Branch, BuildId, Chain, ChannelId, CredentialName, Digest, DriveStore, Ecosystem,
-    EcosystemName, Envelope, Given, Held, Installation, IsLanded, Landing, Manifest, Name,
-    NamedSigner, Newest, Pushed, Put, Revision, RootLeft, Roots, Seam, SeamError, SeamResult,
-    Seams, SignerId, Source, Store, Stores, Target, TargetProfile, Upstream, Verdicts, Version,
-    Why,
+    Adapters, Branch, BuildId, Chain, ChannelId, Check, CredentialName, Digest, DriveStore,
+    Ecosystem, EcosystemName, Envelope, Given, Held, Installation, IsLanded, LandedResults,
+    Landing, Manifest, Name, NamedSigner, Newest, Pushed, Put, Revision, RootLeft, Roots, Seam,
+    SeamError, SeamResult, Seams, SignedResult, SignerId, Source, Store, Stores, Target,
+    TargetProfile, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -891,6 +891,18 @@ impl Landing for NoLanding {
     fn newest(&self) -> SeamResult<Newest> {
         Err(NoLanding::absent())
     }
+
+    fn results_of(&self, _: &Revision) -> SeamResult<LandedResults> {
+        Err(NoLanding::absent())
+    }
+
+    fn read_result(&self, _: &[u8]) -> SeamResult<SignedResult> {
+        Err(NoLanding::absent())
+    }
+
+    fn again(&self, _: &Branch, _: &Revision, _: &Check) -> SeamResult<String> {
+        Err(NoLanding::absent())
+    }
 }
 
 /// The maker of targets from definitions of every command but apply, which
@@ -1514,8 +1526,9 @@ pub fn bind_in(
 /// the checkout's as [`repository_named`] answered it, its absent or
 /// unreadable answer among them, and none for a layout, which places no
 /// name by repository; and a root left bound with the store `[store]`
-/// names under the same registry and root, carrying to the bound
-/// repository, and the drive store of the root left's records in the same
+/// names under the same registry and root, carrying to the root that the
+/// repository left it for and reading its cache entries and signed results,
+/// and the drive store of the root left's records in the same
 /// drive's store, apart from the bound root's, with the store's source
 /// (a-root-left-refuses-every-write-of-history). Where no store is bound,
 /// as for a drive whose account names no registry, every act answers as
@@ -1538,10 +1551,10 @@ impl Roots for HostRoots {
         }
     }
 
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+    fn left(&self, from: &RepositoryName, to: &RepositoryName) -> SeamResult<RootLeft> {
         let table = self.store.as_ref().map_err(Clone::clone)?;
-        let to = self.repository.clone()?;
-        let store = profiles::store::left(table, from, &to, &self.sign_in)?;
+        let build = profiles::build::name();
+        let store = profiles::store::left(table, from, to, build, &self.sign_in)?;
         Ok(RootLeft {
             store,
             drive_store: Box::new(self.drive_store.for_root(from)),

@@ -556,6 +556,22 @@ impl StandIn {
         ]
     }
 
+    /// `statement` signed by the job's run, as sluice signs a pool's run:
+    /// the Sigstore bundle, as text, that holds it.
+    pub fn signs(&self, statement: &[u8]) -> Vec<u8> {
+        let token = self.job().identity_token("sigstore").unwrap();
+        let token = sigstore_sign::oidc::IdentityToken::from_jwt(&token).unwrap();
+        let services = sigstore_sign::SigningServices::new(&*self.address, &*self.address);
+        let context = sigstore_sign::SigningContext::new(services);
+        let bundle = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(context.signer(token).sign_raw_statement(statement))
+            .unwrap();
+        bundle.to_json().unwrap().into_bytes()
+    }
+
     /// The identity a run of the job on `reference` signs as.
     pub fn identity_on(reference: &str) -> String {
         format!("https://github.com/{WORKFLOW}@{reference}")

@@ -73,6 +73,53 @@ pub struct Newest {
     pub read: Read,
 }
 
+/// A signed result that a landing commit names: the check it is of, the
+/// system it ran on, and the digest of the result's bytes, which the store
+/// holds under [`result_name`](crate::result_name).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandedResult {
+    pub check: Check,
+    pub system: String,
+    pub digest: Digest,
+}
+
+/// What a landing says of the signed results that let it land.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandedResults {
+    /// The results that its landing commit names, in its order; empty where
+    /// it says that there is none.
+    Named(Vec<LandedResult>),
+    /// Neither it nor any landing of the branch before it says anything of
+    /// results.
+    Before,
+    /// It says nothing of results, and `earlier`, the newest landing before
+    /// it that does, says something.
+    Silent { earlier: Revision },
+}
+
+/// A check that ran in a signed run: its build identity, its outcome, and
+/// the digest of each file that it made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanCheck {
+    pub check: Check,
+    pub build: BuildId,
+    pub outcome: Outcome,
+    pub files: Vec<Digest>,
+}
+
+/// A signed result as the landing reads its bytes: its envelope whole, the
+/// system it ran on, and each check that ran in it. Its signatures are
+/// verified by no one yet and name no signer: each has the empty
+/// [`SignerId`], and who made it is the policy's to say
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedResult {
+    pub envelope: Envelope,
+    pub system: String,
+    pub checks: Vec<RanCheck>,
+}
+
 /// Each answer says how it was read: [`Read::Source`] from the landing's
 /// remote, or from the repository itself where no remote is bound; and
 /// where the remote does not answer, [`Read::Kept`] from the host's copy
@@ -100,6 +147,23 @@ pub trait Landing {
     /// the repository no longer holds, is not answered (77, 61,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn newest(&self) -> SeamResult<Newest>;
+
+    /// What the landing of `revision` says of its signed results, read from
+    /// the branch's commits alone, so it says no way it was read; absent
+    /// where the repository holds no such revision, and unreadable where its
+    /// commit names a result in no form of the landing's, never no result
+    /// (absent-refused-and-unreadable-are-three-answers).
+    fn results_of(&self, revision: &Revision) -> SeamResult<LandedResults>;
+
+    /// The signed result that `bytes` hold, with no signature verified and
+    /// no signer named; unreadable, with why, where they are in no form of
+    /// the landing's.
+    fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult>;
+
+    /// The whole command that makes the files and the signed result of
+    /// `check` again, for `revision` as `branch` landed it: a refusal gives
+    /// it as it is run, and the core names no landing's program.
+    fn again(&self, branch: &Branch, revision: &Revision, check: &Check) -> SeamResult<String>;
 }
 
 #[cfg(test)]

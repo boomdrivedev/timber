@@ -134,7 +134,11 @@ impl StoreRig for UnconditionalRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.store.inner.contents().now()
+    }
+
+    fn later(&self) {
+        self.store.inner.clock(self.now() + 1);
     }
 }
 

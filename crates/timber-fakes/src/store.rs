@@ -12,7 +12,7 @@ use serde_json::json;
 use timber_seams::{
     artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
     Held, Manifest, Name, Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store,
-    Stores, Version, Why, BOUND, CACHE,
+    Stores, Version, Why, BOUND, CACHE, RUNS,
 };
 
 use crate::{Fake, NOW, PROFILE};
@@ -61,7 +61,7 @@ impl StoreState {
     }
 
     /// The store's clock: the moment a test set, or [`NOW`].
-    fn now(&self) -> u64 {
+    pub fn now(&self) -> u64 {
         self.clock.unwrap_or(NOW)
     }
 }
@@ -131,6 +131,12 @@ impl FakeStore {
             Some(at) => state.pushed.insert(name, at),
             None => state.pushed.remove(&name),
         };
+    }
+
+    /// The moment that `name`, a cache entry's or a signed result's, was
+    /// made at; none where it has none.
+    pub fn made_at(&self, name: &Name) -> Option<u64> {
+        self.state().pushed.get(name).copied()
     }
 
     /// Everything the store holds now.
@@ -299,6 +305,7 @@ impl Store for FakeStore {
             |s, _| {
                 Ok(s.names
                     .iter()
+                    .filter(|(name, _)| !name.as_str().starts_with(RUNS))
                     .filter_map(|(name, digest)| {
                         let build = name.as_str().strip_prefix(CACHE)?;
                         let pushed = Pushed {
@@ -448,5 +455,27 @@ impl<S: Store + Clone + 'static> Stores for OneStore<S> {
 
     fn open_for(&self, store: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
         self.open(store)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::result_name;
+
+    use super::*;
+
+    #[test]
+    fn a_signed_result_is_listed_as_no_entry_and_its_moment_is_read() {
+        let store = FakeStore::new();
+        let bytes = store.put_bytes(b"a signed result").unwrap().digest;
+        let (result, entry) = (result_name(&bytes), cache_name(&BuildId::new("b7e1")));
+        store.clock(NOW + 60);
+        store.name(&result, &bytes, None).unwrap();
+        store.name(&entry, &bytes, None).unwrap();
+        let entries = store.cache_entries().unwrap();
+        let builds: Vec<&str> = entries.iter().map(|(build, _)| build.as_str()).collect();
+        assert_eq!(builds, ["b7e1"]);
+        assert_eq!(store.made_at(&result), Some(NOW + 60));
+        assert_eq!(store.made_at(&Name::new("cache/c9d2")), None);
     }
 }

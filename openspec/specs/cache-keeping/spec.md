@@ -98,11 +98,10 @@ before, and prune SHALL keep nothing (145, 54, 22, 34, 61).
 ### Requirement: Prune reads each branch's newest landing before the store
 
 After the keeping time, prune SHALL ask the landing for each branch's
-newest landing and for the verdicts of each, before the store is asked
-(145, 77, 78,
+newest landing and for the verdicts of each, or the signed results that it
+names, before the store lists or removes an entry (145, 77, 78,
 `prune-removes-each-cache-entry-once-its-keeping-time-has-passed`).
-Any answer but those SHALL end prune with that answer, the store asked
-nothing and nothing removed.
+Any answer but those SHALL end prune with that answer, and nothing removed.
 
 #### Scenario: Newest landings that cannot be read
 
@@ -177,3 +176,22 @@ nothing.
 
 - **WHEN** the landing records no verdicts, and an entry was pushed thirty-one days before prune runs
 - **THEN** that entry is removed, as an entry no landing names
+
+### Requirement: A named result tells which entries a newest landing names
+
+Where a branch's newest landing names signed results, the cache entries
+that it names SHALL be those of each named check's build and of each file
+that the result gives for that check, read from the result in the store by
+its hash, whoever signed it. A result that cannot be read so, and a newest
+landing that says nothing of its results where an earlier one does, SHALL
+refuse a prune, with nothing removed.
+
+#### Scenario: An entry that only a named result names
+
+- **WHEN** `main`'s newest landing names a result whose `web:dist` made one file, and that file was pushed ninety days ago, beside another run's file of the same build under its own digest
+- **THEN** prune answers the file's entry kept, named by `main`, and removes the other run's
+
+#### Scenario: A result that is gone
+
+- **WHEN** the store lacks a result that a newest landing names
+- **THEN** prune is refused naming the check and the hash, and removes nothing

@@ -107,10 +107,7 @@ impl Recorded {
                 let registry = registry
                     .for_repository(repository)
                     .signing_in(&self.sign_in);
-                Ok(Box::new(match build {
-                    Some(build) => registry.bound_for(build, false),
-                    None => registry,
-                }))
+                Ok(Box::new(registry.bound_for_any(build, false)?))
             }
             Some(("layout", at)) if Path::new(at).is_absolute() => Ok(Box::new(Layout::open(at)?)),
             Some(("layout", at)) => Err(other(format!(

@@ -119,6 +119,7 @@ use timber_seams::{
     Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
+use crate::cache::not_taken_json;
 use crate::check::{self, channel_of};
 use crate::{
     also, answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History,
@@ -2092,7 +2093,7 @@ pub struct CheckoutAsk {
 }
 
 /// What sync answers of a checkout: the cache's entries as the cache
-/// answers them, each layout of a projection that pins something, in
+/// answers them, with each signed result it did not take, each layout of a projection that pins something, in
 /// ecosystem order, and, for each of those layouts whose projection
 /// serves it, the address its clients read it at, or why the repository
 /// has none (one-serving-process-answers-a-host,
@@ -2102,6 +2103,7 @@ pub struct CheckoutSynced {
     pub branch: Branch,
     pub revision: Revision,
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
+    pub not_taken: Vec<(Check, SeamError)>,
     pub layouts: Vec<(Ecosystem, SeamResult<Refresh>)>,
     pub served: BTreeMap<Ecosystem, SeamResult<String>>,
     /// Each key that timber does not know and that the policy of an
@@ -2146,6 +2148,9 @@ impl Serialize for CheckoutSynced {
             "entries": entries,
             "layouts": layouts,
         });
+        if !self.not_taken.is_empty() {
+            value["not_taken"] = not_taken_json(&self.not_taken);
+        }
         if !self.unknown_keys.is_empty() {
             value["unknown_keys"] = json!(self.unknown_keys);
         }
@@ -2329,6 +2334,7 @@ pub fn sync_checkout(
         branch: synced.branch,
         revision: synced.revision,
         entries: synced.entries,
+        not_taken: synced.not_taken,
         layouts,
         served,
         unknown_keys,

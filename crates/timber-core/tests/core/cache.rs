@@ -6,15 +6,17 @@
 //! scenarios.
 
 use crate::common::Fixture;
+use crate::world;
 use serde_json::json;
 use timber_core::cache::Written;
 use timber_core::{cache_name, cache_name_at, sync, write, Filled, SyncAsk, Synced, BOUND};
 use timber_fakes::{Call, FakeSigner, Fakes, LandingOp, StoreOp};
 use timber_seams::{
-    Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest, Ecosystem,
-    EcosystemName, Fetched, Layout, Miss, NamedSigner, Outcome, Output, OutputName, PackAt, Packed,
-    Pin, Pinned, Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, Store, Upstream, Verdict, Version, Why,
+    result_name, Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents,
+    Digest, Ecosystem, EcosystemName, Fetched, LandedResult, LandedResults, Layout, Miss,
+    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
+    Rendered, Request, Requirement, Response, Revision, Seam, SeamError, SeamResult, Signer,
+    SignerId, Store, Upstream, Verdict, Version, Why,
 };
 
 fn site() -> Output {
@@ -335,4 +337,101 @@ fn a_build_whose_run_pushed_its_files_is_synced_only_at_a_digest_that_its_pass_n
     let name = cache_name_at(&b7e1(), &named);
     store.name(&name, &named, None).unwrap();
     assert_eq!(filled(&synced(&fakes).entries[0].1).digest, named);
+}
+
+// Requirement: Sync takes the passes that a landing names
+
+/// The fakes with the revision landed, naming a result of `web:dist` and
+/// one of `web:docs`, each of a run signed by `landing` that made one file;
+/// the policy listing `signers`; and the two lines.
+fn landed_naming(signers: &[NamedSigner]) -> (Fakes, Vec<LandedResult>) {
+    let fakes = fakes();
+    fakes.landing.land(&main(), &landed());
+    let lines: Vec<LandedResult> = ["web:dist", "web:docs"]
+        .iter()
+        .map(|check| {
+            let build = BuildId::new(format!("{check}'s build"));
+            let file = world::file_in(&fakes.store, &build, &format!("{check}'s file"));
+            let ran = world::passed(check, &build, &[file]);
+            let bytes = world::signed_run(&[ran], "landing");
+            world::line(check, &world::result_in(&fakes.store, &bytes))
+        })
+        .collect();
+    let named = LandedResults::Named(lines.clone());
+    fakes.landing.results(&landed(), named);
+    fakes.policy.signers(signers);
+    (fakes, lines)
+}
+
+/// The one entry of `answer`, the file of `web:dist`, is rendered.
+fn dist_alone_is_rendered(answer: &Synced) {
+    let [(build, entry)] = answer.entries.as_slice() else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(*build, BuildId::new("web:dist's build"));
+    assert_eq!(filled(entry).digest, Digest::of(b"web:dist's file"));
+}
+
+#[test]
+fn a_result_that_is_gone_is_answered_and_stops_no_other() {
+    let both = ["web:dist", "web:docs"].map(Check::new).to_vec();
+    let (fakes, lines) = landed_naming(&[world::verdicts_by("landing", both)]);
+    let gone = &lines[1].digest;
+    fakes.store.forget(&result_name(gone));
+    let since = fakes.store.calls().len();
+    let answer = synced(&fakes);
+    dist_alone_is_rendered(&answer);
+    let [(check, SeamError::Refused(refusal))] = answer.not_taken.as_slice() else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(*check, Check::new("web:docs"));
+    assert_eq!(
+        refusal.why,
+        Why::ResultNotStored {
+            check: check.clone(),
+            result: gone.clone(),
+            file: None,
+            again: format!("fake again main {LANDED} web:docs"),
+        }
+    );
+    let json = serde_json::to_value(&answer).unwrap();
+    assert_eq!(json["not_taken"][0]["check"], json!("web:docs"), "{json}");
+    let ops: Vec<StoreOp> = store_since(&fakes, since).iter().map(|c| c.op).collect();
+    let reads = |op: &StoreOp| matches!(op, StoreOp::Resolve | StoreOp::Read);
+    assert!(ops.iter().all(reads), "{ops:?}");
+}
+
+#[test]
+fn a_strangers_result_renders_nothing() {
+    let (fakes, lines) = landed_naming(&[
+        world::verdicts_by("landing", vec![Check::new("web:dist")]),
+        world::verdicts_by("stranger", vec![Check::new("web:docs")]),
+    ]);
+    let answer = synced(&fakes);
+    dist_alone_is_rendered(&answer);
+    let [(check, not @ SeamError::Refused(_))] = answer.not_taken.as_slice() else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(*check, Check::new("web:docs"));
+    assert!(not.to_string().contains(lines[1].digest.as_str()), "{not}");
+}
+
+#[test]
+fn a_sync_of_a_landing_that_says_nothing_after_one_that_does_is_refused() {
+    let fakes = landed_with(&[("b7e1", Outcome::Pass)], &["b7e1"]);
+    let earlier = Revision::new("0a1b2c3");
+    let silent = LandedResults::Silent {
+        earlier: earlier.clone(),
+    };
+    fakes.landing.results(&landed(), silent);
+    match asked(&fakes) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::NoResults {
+                landing: landed(),
+                earlier,
+            }
+        ),
+        other => panic!("answered {other:?}"),
+    }
 }

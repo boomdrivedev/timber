@@ -39,9 +39,14 @@ decided, and pushes what its own run left.
 `timber push <folder>`, with an absolute path, pushes the files that a
 run of the merge queue hands over. The queue names each file by its task
 hash, and timber writes each one under that hash and the digest of its
-bytes. The command exits 0 only once the store gives every file back. A
-publish or a sync of a run that pushed its files this way takes only the
-bytes whose digest the run's signed pass names.
+bytes. The file `signed-result.json` is the run's signed result. timber
+writes it last, under the hash of its bytes, once the store has given
+back every other file, so a result in the store never stands without the
+files that it names. The push stops at the first file that is not held,
+and the command exits 0 only once the store gives every file back; a
+second push writes what is missing. A publish or a sync of a run that
+pushed its files this way takes only the bytes whose digest the run's
+signed pass names.
 
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it

@@ -81,7 +81,27 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
                 "the judging revision as the landing named it",
                 [77].as_slice(),
                 "the landing names no judging revision"
-            )
+            ),
+            (
+                "the signed results a landing names",
+                [77, 78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "a landing that says nothing after one that names its results",
+                [77, 78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "a signed result read from its bytes",
+                [78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "the command that makes a result again",
+                [78].as_slice(),
+                "the landing names no signed result"
+            ),
         ],
         "{report}"
     );

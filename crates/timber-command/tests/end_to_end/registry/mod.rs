@@ -368,6 +368,10 @@ impl Prefixed {
         if let Some((ecosystem, artifact, version)) = name.as_artifact() {
             return timber_seams::artifact_name(&ecosystem, &self.artifact(&artifact), &version);
         }
+        // A run's result is named by its bytes, which hold the prefix.
+        if name.as_str().starts_with(timber_seams::RUNS) {
+            return name.clone();
+        }
         match name.as_str().strip_prefix("cache/") {
             Some(identity) => Name::new(format!("cache/{}{identity}", self.prefix)),
             None => Name::new(format!("{}{name}", self.prefix)),
@@ -658,6 +662,26 @@ pub fn cache_manifest(bytes: &[u8], name: &str, at: u64) -> Vec<u8> {
     .into_bytes()
 }
 
+/// A run's signed result as `timber push` keeps one: its bytes put, named
+/// by their digest under `cache/runs/`, read back by that name and hash,
+/// and pushed again, which the registry holds already and which moves
+/// nothing.
+fn signed_result(store: &dyn Store, within: Duration, bytes: &[u8]) {
+    let digest = Digest::of(bytes);
+    let name = timber_seams::result_name(&digest);
+    let resolved =
+        |was: &[Option<&Digest>]| settled(store, within, &std::thread::sleep, &name, &digest, was);
+    assert_eq!(store.put_bytes(bytes).unwrap().digest, digest);
+    store.name(&name, &digest, None).unwrap();
+    assert_eq!(resolved(&[None]).as_ref(), Ok(&digest));
+    assert_eq!(store.read(&digest), Ok(Held::Bytes(bytes.to_vec())));
+
+    assert_eq!(store.put_bytes(bytes).unwrap().digest, digest);
+    store.name(&name, &digest, Some(&digest)).unwrap();
+    assert_eq!(resolved(&[None]).as_ref(), Ok(&digest));
+    assert_eq!(store.read(&digest), Ok(Held::Bytes(bytes.to_vec())));
+}
+
 /// The cache manifest's scenarios a registry plays through the store
 /// alone: bytes named from nothing resolve to their digest, and so do two
 /// names at the same bytes; a name at bytes moved with their digest as
@@ -674,6 +698,9 @@ pub fn cache_manifest(bytes: &[u8], name: &str, at: u64) -> Vec<u8> {
 /// the cache manifest's own digest is known
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
+    let result = format!("the signed result of {prefix}");
+    signed_result(store, within, result.as_bytes());
+
     let (entry, other): (&[u8], &[u8]) = (b"a cache entry", b"another cache entry");
     let bytes = store.put_bytes(entry).unwrap().digest;
     let moved = store.put_bytes(other).unwrap().digest;
