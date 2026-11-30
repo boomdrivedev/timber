@@ -12,16 +12,20 @@ context: |
   An artifact that rests on a clause cites it by bare number, (71), and
   never restates it.
 
-  Rules that bind every diff are docs/architecture/core.md (core.1 to
-  core.37); decisions are docs/adr/ (MADR, numbered, adrs.toml). A change
-  that departs from a rule says which and why; a clause that no longer
-  holds is changed in the statement first, never worked around here
-  (core.23).
+  timber's rules and decisions are claims in Boom, and this repository
+  keeps none of its own: `boom query --repository timber` gives them, and
+  `boom query --path timber:<file>` gives the claims that bind a file. A
+  change that relies on a claim names it; one that departs from a claim
+  names it and says why. A new rule or decision is proposed to Boom as a
+  claim, or as a new version of the claim that covers it, and never
+  written as a file. A clause that no longer holds is changed by a claim
+  in Boom, never worked around here
+  (new-design-goes-into-boom-not-blueprints).
 
   The words are the statement's vocabulary (its section 3): specs, design
   and code use its terms as it defines them and redefine none. Nothing
   commercial, no pricing, tier, hosted plan or customer, appears in this
-  repository (core.24).
+  repository (nothing-commercial).
 
   Every cargo and moon command runs inside devenv shell. Commit by
   pathspec only: git add <paths>; git commit -m "<subject>" -- <paths>.
@@ -34,6 +38,6 @@ rules:
   specs:
     - Requirements use the statement's words; a scenario is checkable by the conformance suite or a crate's tests
   tasks:
-    - Every task names its verification; site pages and ADRs land with the group that changes the behaviour they describe
-    - A change that adds a language, a file type, a crate, a plugin directory or a directory under site/ has a task that puts it under treefmt, its linter and a check-fast moon task (core.25); a verification is a moon task the gate runs, or the task says why it can only be run by hand
-    - A crate, a plugin directory and site/ are each a moon project of their own in .moon/workspace.yml, with its language declared and a task per check; none of its checks is a task of the root or another project (core.25)
+    - Every task names its verification; site pages land with the group that changes the behaviour they describe, and a rule or decision the change makes is proposed to Boom as a claim
+    - A change that adds a language, a file type, a crate, a plugin directory or a directory under site/ has a task that puts it under treefmt, its linter and a check-fast moon task (each-tracked-file-has-a-formatter, every-language-with-a-linter-is-linted); a verification is a moon task the gate runs, or the task says why it can only be run by hand
+    - A crate, a plugin directory and site/ are each a moon project of their own in .moon/workspace.yml, with its language declared and a task per check; none of its checks is a task of the root or another project (each-part-is-a-moon-project, one-task-per-check)
