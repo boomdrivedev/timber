@@ -1,4 +1,7 @@
-_: {
+{ pkgs, ... }:
+{
+  # treefmt formats alone: the linters run in tasks of their own, the
+  # root's lint-shellcheck, lint-actionlint and lint-biome (one-task-per-check).
   # A tracked file no formatter claims and no exclude names fails the check
   # (core.25): a new file type is decided in the change that adds it.
   settings.on-unmatched = "fatal";
@@ -49,15 +52,9 @@ _: {
   settings.formatter.nixfmt.pipeline = "nix";
   settings.formatter.nixfmt.priority = 2;
 
-  programs.shellcheck.enable = true;
   programs.shfmt.enable = true;
   programs.shfmt.indent_size = 2;
-  settings.formatter.shellcheck.pipeline = "shell";
-  settings.formatter.shellcheck.priority = 1;
-  settings.formatter.shfmt.pipeline = "shell";
-  settings.formatter.shfmt.priority = 2;
   # The herdr plugin's stand-ins: #!/bin/sh scripts with no extension.
-  settings.formatter.shellcheck.includes = [ "plugins/herdr/tests/fake/*" ];
   settings.formatter.shfmt.includes = [ "plugins/herdr/tests/fake/*" ];
 
   # .prototools is TOML and .versionrc convco's YAML, under names with no
@@ -71,27 +68,31 @@ _: {
     retain_line_breaks_single = true;
   };
 
-  # Biome formats and lints the TypeScript, JavaScript, CSS and JSON in
-  # one pass (`biome check`), its recommended rules and nothing more; a
-  # lint error fails `treefmt --ci`. Its settings are here, not in a
-  # biome.json, since treefmt-nix hands Biome a generated one.
-  programs.biome.enable = true;
-  programs.biome.formatCommand = "check";
-  programs.biome.settings = {
-    formatter = {
-      indentStyle = "space";
-      indentWidth = 2;
-      lineWidth = 100;
-    };
-    javascript.formatter = {
-      quoteStyle = "double";
-      trailingCommas = "all";
-      semicolons = "always";
-    };
-    json.formatter.trailingCommas = "none";
-    linter.rules.recommended = true;
+  # Biome lays out the TypeScript, JavaScript, CSS and JSON by the
+  # settings biome.json holds, the ones root:lint-biome lints by, so the
+  # two never differ, as boomdrivedev/boom's treefmt and lint tasks share
+  # one biome.json. Biome reads biome.json from the tree's root, where
+  # treefmt runs it, and leaves out what its `files.includes` leaves out.
+  # Biome is the package devenv.nix puts in the shell.
+  settings.formatter.biome = {
+    command = "${pkgs.biome}/bin/biome";
+    options = [
+      "format"
+      "--write"
+      "--no-errors-on-unmatched"
+    ];
+    includes = [
+      "*.js"
+      "*.ts"
+      "*.mjs"
+      "*.mts"
+      "*.cjs"
+      "*.cts"
+      "*.jsx"
+      "*.tsx"
+      "*.json"
+      "*.jsonc"
+      "*.css"
+    ];
   };
-  # actionlint reads the workflows' keys and expressions, which yamlfmt
-  # only lays out.
-  programs.actionlint.enable = true;
 }

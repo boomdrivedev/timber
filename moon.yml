@@ -33,6 +33,72 @@ tasks:
       - '!/.claude/settings.json'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # The tree's linters, each in a task of its own and none inside
+  # root:format (one-task-per-check, every-language-with-a-linter-is-linted),
+  # each the version devenv.nix pins. Each crate lints its Rust in its own
+  # project's lint task. Each one's inputs leave out what git ignores, as
+  # root:format's do.
+  #
+  # shellcheck over every tracked shell script, the files treefmt.nix's
+  # shfmt lays out: the `.sh`, `.bash` and `.envrc` files, and the herdr
+  # plugin's stand-ins, which have no extension.
+  lint-shellcheck:
+    script: "git ls-files -z -- '*.sh' '*.bash' '*.envrc' '*.envrc.*' 'plugins/herdr/tests/fake/*' | xargs -0 shellcheck"
+    inputs:
+      - '/**/*.sh'
+      - '/**/*.bash'
+      - '/**/*.envrc'
+      - '/**/*.envrc.*'
+      - '/plugins/herdr/tests/fake/*'
+      - '!/target/**'
+      - '!/**/.devenv/**'
+      - '!/**/.moon/cache/**'
+      - '!/result/**'
+      - '!/site/node_modules/**'
+      - '!/site/dist/**'
+      - '!/site/.astro/**'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # actionlint over the workflows, their keys and expressions, which
+  # yamlfmt only lays out.
+  lint-actionlint:
+    command: 'actionlint'
+    inputs: ['/.github/workflows/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # Biome's recommended rules over the TypeScript, JavaScript, CSS and
+  # JSON that biome.json includes, the files treefmt.nix's Biome lays out.
+  lint-biome:
+    command: 'biome lint'
+    inputs:
+      - '/**/*.js'
+      - '/**/*.ts'
+      - '/**/*.mjs'
+      - '/**/*.mts'
+      - '/**/*.cjs'
+      - '/**/*.cts'
+      - '/**/*.jsx'
+      - '/**/*.tsx'
+      - '/**/*.json'
+      - '/**/*.jsonc'
+      - '/**/*.css'
+      - '!/target/**'
+      - '!/**/.devenv/**'
+      - '!/**/.moon/cache/**'
+      - '!/result/**'
+      - '!/site/node_modules/**'
+      - '!/site/dist/**'
+      - '!/site/.astro/**'
+      - '!/.mcp.json'
+      - '!/.claude/settings.json'
+      - '/biome.json'
+      - '/.gitignore'
+      - '/devenv.nix'
+      - '/devenv.lock'
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
   # openspec the release devenv.nix pins, on whichever host runs the gate
   # (core.26; ADR 0030). It reads the tools it checks from outside the
