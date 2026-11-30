@@ -235,7 +235,8 @@ impl Signer for Kms {
     /// signers none of whom is listed by a KMS key, is refused reaching
     /// nothing, so the core asks the next signer bound; a key whose public
     /// half or state cannot be read is unreadable, never refused (design
-    /// D7). Bound to reach no service, as status binds it, the first key
+    /// D7), and so is a key whose material left KMS, read from the
+    /// answer that gives its state (C.7). Bound to reach no service, as status binds it, the first key
     /// listed is unreadable where its public half would be read, saying
     /// status reaches no key service (60, C.7, rule core.42).
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
@@ -317,6 +318,21 @@ impl Signer for Kms {
             let described = session
                 .run(client.describe_key().key_id(key.as_str()).send())
                 .map_err(|e| unreadable(Failure::of(e).words()))?;
+            // C.7: a key whose material was imported, or is held in an
+            // external key store, left the service, so its signature is
+            // never the signer's. The origin is read from the answer
+            // that gives the key's state.
+            match described.key_metadata().and_then(KeyMetadata::origin) {
+                Some(OriginType::AwsKms | OriginType::AwsCloudhsm) => {}
+                origin => {
+                    return Err(unreadable(format!(
+                        "KMS gives the key the origin {}: its key material left KMS, and a \
+                         KMS key's signatures are told only with key material KMS made, the \
+                         origin AWS_KMS or AWS_CLOUDHSM",
+                        origin.map_or("none", OriginType::as_str)
+                    )))
+                }
+            }
             let expired = match described.key_metadata().and_then(KeyMetadata::key_state) {
                 Some(KeyState::Enabled) => false,
                 Some(KeyState::Disabled) => true,

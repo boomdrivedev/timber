@@ -580,6 +580,22 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
 }
 
 #[test]
+fn a_listed_key_whose_material_left_kms_is_unreadable_naming_its_origin() {
+    for origin in ["EXTERNAL", "EXTERNAL_KEY_STORE"] {
+        let world = World::new();
+        let envelope = world.signed(&world.key, &provenance());
+        world.stand_in.set_origin(&world.key, origin);
+        let said = unreadable(
+            world
+                .verifying()
+                .verify(&envelope, &[listed("fleet", &world.key)]),
+            &listing(&world.key, "fleet"),
+        );
+        assert!(said.contains(&format!("origin {origin}")), "{said}");
+    }
+}
+
+#[test]
 fn a_key_pending_deletion_is_unreadable_carrying_kmss_words() {
     let world = World::new();
     let envelope = world.signed(&world.key, &provenance());

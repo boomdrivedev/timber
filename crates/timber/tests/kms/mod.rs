@@ -123,6 +123,13 @@ impl StandIn {
         self.state.lock().unwrap().keys.get_mut(arn).unwrap().state = state;
     }
 
+    /// The key at `arn` described from now as from `origin`, as
+    /// `EXTERNAL` or `EXTERNAL_KEY_STORE`: a key whose signature was made
+    /// with material that left KMS, which the profile never signs with.
+    pub fn set_origin(&self, arn: &str, origin: &'static str) {
+        self.state.lock().unwrap().keys.get_mut(arn).unwrap().origin = origin;
+    }
+
     /// The key at `arn`'s state.
     pub fn state_of(&self, arn: &str) -> &'static str {
         self.state.lock().unwrap().keys[arn].state
