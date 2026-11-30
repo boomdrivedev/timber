@@ -1687,6 +1687,19 @@ impl Store for Registry {
     /// for no repository (1, 5, 67, C.1).
     fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
         let own = self.own()?;
+        // C.1: a declared component's index is held in its own
+        // repository under the repository's own too, from the publish
+        // that puts it (design D3). That repository is made, and a path
+        // past 255 characters refused, before anything is put.
+        let component = match manifest {
+            Manifest::Index(index) if index.component().as_str() != REPOSITORY_COMPONENT => {
+                Some(self.under_own(
+                    &[index.component().as_str()],
+                    &format!("the index of the component {}", index.component()),
+                )?)
+            }
+            _ => None,
+        };
         let size = |digest: &Digest| -> Answer<u64> {
             let held = match manifest {
                 Manifest::Artifact { .. } => self.blob_size(own, digest)?,
@@ -1703,17 +1716,8 @@ impl Store for Registry {
             }
             self.put_manifest(own, digest.as_str(), written.media_type, &written.bytes)?;
         }
-        // C.1: a declared component's index is held in its own
-        // repository under the repository's own too, from the publish
-        // that puts it (design D3).
-        if let Manifest::Index(index) = manifest {
-            if index.component().as_str() != REPOSITORY_COMPONENT {
-                let repository = self.under_own(
-                    &[index.component().as_str()],
-                    &format!("the index of the component {}", index.component()),
-                )?;
-                self.hold(&repository, &digest)?;
-            }
+        if let Some(repository) = component {
+            self.hold(&repository, &digest)?;
         }
         Ok(Put {
             digest,
@@ -4355,6 +4359,54 @@ mod tests {
             other => panic!("a path past 255 characters answered {other:?}"),
         }
         assert_eq!(stub.asked().len(), before, "a request was sent");
+    }
+
+    #[test]
+    fn an_index_whose_components_repository_runs_past_255_characters_is_refused_before_any_put() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let store = store(&stub);
+        let component = "c".repeat(240);
+        let layer = store.put_bytes(b"eco site").unwrap().digest;
+        let artifact = store
+            .put_artifact(&Manifest::Artifact {
+                meta: meta("eco", "site"),
+                layers: vec![layer],
+            })
+            .unwrap()
+            .digest;
+        let index = IndexMeta::new(
+            ComponentName::new(&component),
+            Version::new("1.3.0"),
+            vec![Artifact {
+                digest: artifact,
+                meta: meta("eco", "site"),
+            }],
+        )
+        .unwrap();
+        let before = stub.asked().len();
+        match store.put_artifact(&Manifest::Index(index)) {
+            Err(Not::Refused(r)) => {
+                let said = r.said.unwrap();
+                assert!(
+                    said.starts_with(&format!("the index of the component {component} ")),
+                    "{said}"
+                );
+                assert!(
+                    said.contains(&format!(
+                        "{}/acme/site/{component}",
+                        stub.repository("acme/store")
+                    )),
+                    "{said}"
+                );
+            }
+            other => panic!("a path past 255 characters answered {other:?}"),
+        }
+        let writes: Vec<String> = stub.asked()[before..]
+            .iter()
+            .filter(|a| a.method == "PUT" || a.method == "POST")
+            .map(|a| a.path.clone())
+            .collect();
+        assert_eq!(writes, Vec::<String>::new(), "the index was written");
     }
 
     fn refused(answer: Answer<Registry>) -> String {
