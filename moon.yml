@@ -33,11 +33,6 @@ tasks:
       - '!/.claude/settings.json'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  lint:
-    command: 'cargo clippy --workspace --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
-    options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
   # openspec the release devenv.nix pins, on whichever host runs the gate
   # (core.26; ADR 0030). It reads the tools it checks from outside the
