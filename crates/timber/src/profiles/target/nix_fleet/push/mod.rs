@@ -27,8 +27,9 @@
 //!    `nixosConfigurations` or else `darwinConfigurations`, which must be
 //!    the root.
 //! 4. The root realised in this host's Nix store from its substituters
-//!    alone, `nix-store --realise <root> --option max-jobs 0`, so a path
-//!    no substituter holds refuses the apply in Nix's words.
+//!    alone, `nix-store --realise <root> --option max-jobs 0 --option
+//!    builders ''`, so a path no substituter holds refuses the apply in
+//!    Nix's words, and no builder the host's Nix names builds it.
 //! 5. One `clan machines update <machine> --flake <worktree> --build-host
 //!    localhost --host-key-check strict`, which finds the root realised,
 //!    copies it to the machine, uploads its vars and switches it.

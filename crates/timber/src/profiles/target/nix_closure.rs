@@ -59,6 +59,12 @@ impl StorePath {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// `path` as a store path, unchecked, for a test.
+    #[cfg(test)]
+    pub(crate) fn unchecked(path: &str) -> StorePath {
+        StorePath(path.to_string())
+    }
 }
 
 impl fmt::Display for StorePath {
