@@ -1,7 +1,9 @@
 //! The policy seam (B.5) bound to the policy file (C.10):
 //! `.config/timber.toml` read with git from the tree of the revision
 //! asked, never from a checkout (65, rule core.22; design D3, D4). It
-//! reads its own tables, the `name` of each `[[component]]`, and of each
+//! reads its own tables, the `name` and `prefix` of each `[[component]]`,
+//! the prefix only to keep a channel's name from reading as a tag of its
+//! component's versions, and of each
 //! environment its `channel`, `policy`, `after`, `approvers` and the one
 //! key of its `target`, carrying that key's table to the target as
 //! written, and leaves the core's other keys (`outputs`, `[version]`,
@@ -295,11 +297,13 @@ struct File {
     component: Vec<ComponentEntry>,
 }
 
-/// A `[[component]]` table, of which this profile reads the name alone
-/// (123).
+/// A `[[component]]` table, of which this profile reads the name, and
+/// the prefix its tags carry, which the core requires (123).
 #[derive(Deserialize)]
 struct ComponentEntry {
     name: ComponentName,
+    #[serde(default)]
+    prefix: Option<String>,
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
@@ -1210,6 +1214,35 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 break;
             }
         }
+    }
+    // 7: a registry holds a declared component's channel `<name>` and
+    // its version `<component>:<tag>` as tags of one repository, so no
+    // channel's name reads as a tag of its component's versions, the
+    // component's prefix and a version (C.1, rule core.48).
+    for (id, entry) in &resolved {
+        let Some(component) = &id.component else {
+            continue;
+        };
+        let Some(prefix) = table
+            .file
+            .component
+            .iter()
+            .find(|c| c.name == *component)
+            .and_then(|c| c.prefix.as_deref())
+        else {
+            continue;
+        };
+        let name = id.name.as_str();
+        let Some(version) = name
+            .strip_prefix(prefix)
+            .and_then(|rest| semver::Version::parse(rest).ok())
+        else {
+            continue;
+        };
+        return Err(format!(
+            "{} names a channel {name} of {component}, which reads as the tag {name} of version {version} of {component}, whose tags carry the prefix {prefix}: a registry holds a component's channel and its versions as tags of one repository, so a channel never shares a version's tag (C.1)",
+            entry.table
+        ));
     }
     declared.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
     Ok(Resolution {
