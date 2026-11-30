@@ -149,10 +149,19 @@ impl Signer for Kms {
     /// every identity where no key is bound, with nothing reached (11,
     /// rule core.8). A key the host may not sign with now is no identity
     /// at hand, and a key of the wrong kind is refused (design D4). Bound
-    /// to reach no service, as status binds it, every identity is absent
-    /// (60).
+    /// to reach no service, as status and prune bind it, every identity
+    /// is absent in the decision's words, with nothing reached (60).
     fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope> {
         let source = Kms::source();
+        if matches!(self.reach, Reach::None) {
+            return Err(Not::absent(
+                &source,
+                format!(
+                    "identity {identity}: no identity is at hand, since status reaches no key \
+                     service"
+                ),
+            ));
+        }
         let Some(key) = &self.signing else {
             return Err(Not::absent(
                 &source,
@@ -169,11 +178,6 @@ impl Signer for Kms {
         let unreadable =
             |words: String| Not::unreadable(&source, format!("the key {key}"), Some(words));
         let failed = |failure: Failure| match failure {
-            Failure::NoService => absent(
-                "no identity is at hand, since status reaches no key \
-                                          service"
-                    .into(),
-            ),
             Failure::NoCredentials(words) => absent(words),
             Failure::Kms { code, words } if STANDING.contains(&code.as_str()) => absent(words),
             other => unreadable(other.words()),
