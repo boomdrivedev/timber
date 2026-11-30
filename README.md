@@ -26,6 +26,9 @@ account.
 - **The design book:** https://boomdrivedev.github.io/blueprints/timber/
 - **The statement**, timber's invariants as numbered clauses, is
   `design/timber/requirements.md` in boomdrivedev/blueprints.
+- **The rules and decisions** are claims in Boom, which
+  `boom query --repository timber` gives. The narrative
+  `timbers-delivery` explains them whole.
 
 ## What it does
 
@@ -94,8 +97,6 @@ neither of them knows timber exists.
 | `nix/` | the flake's `services.timber` modules for nix-darwin and NixOS, and their checks, evaluated against no store |
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
 | `site/` | the site, Astro with Starlight (`site/README.md`) |
-| `docs/architecture/core.md` | the rules every change here holds to |
-| `docs/adr/` | the decisions behind the rules, one record each |
 | `devenv.nix` | the shell: moon through proto, bun, and Playwright with its Chromium |
 | `set-version.sh` | writes a release's version into every file that carries timber's |
 | `release-commit.sh` | makes a release's commit, one id wherever it runs |

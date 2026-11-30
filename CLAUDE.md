@@ -3,24 +3,27 @@
 Delivers what the merge queue lands: versions, packages, signs and pushes
 the build's output as OCI artifacts with attestations into a registry the
 user owns, keeps channels and environments, and serves consumers under a
-policy. The design is the statement of invariants in boomdrivedev/blueprints,
-`design/timber/requirements.md`; this repository cites its clauses by
-number and never restates them. The design book is at
-https://boomdrivedev.github.io/blueprints/timber/.
+policy. The design is in Boom: the narrative `timbers-delivery` and the
+claims that it includes, which `boom query --repository timber` gives.
+The statement of invariants in boomdrivedev/blueprints,
+`design/timber/requirements.md`, holds the clauses that the specs and the
+code cite by number. Nothing new goes into the statement
+(`new-design-goes-into-boom-not-blueprints`).
 
-The scaffold is built and nothing of the design yet (ADR 0011): five
-crates as sluice's under `crates/`, the gate, the flake and the release
-workflow. The language is Rust. Every cargo and moon command runs inside
+The code takes sluice's shape
+(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): five
+crates under `crates/`, the gate, the flake and the release workflow.
+The language is Rust. Every cargo and moon command runs inside
 `devenv shell`.
 
 ## The family
 
 **The family.** This tool works with the others of the Boomdrive family:
 sluice (the merge queue), Flume (places and their agents), Boomdrive (the
-runner), timber, weir and boom. Each tool's statement is in
-boomdrivedev/blueprints, `design/<tool>/requirements.md`. Before designing or
-fixing a behavior here, look at how the related tools do the same thing,
-in their code and their statements: readiness, configuration,
+runner), timber, weir and boom. Each tool's claims are in Boom:
+`boom query --repository <tool>`. Before designing or fixing a behavior
+here, look at how the related tools do the same thing, in their code and
+their claims: readiness, configuration,
 credentials, retries, what a place is. Where two tools do one thing,
 reconcile them into one design with one owner the others call or cite,
 and say so in the design. Never fix one tool alone when the cause is that
@@ -35,15 +38,23 @@ the spec reconciles. This holds for a fix or a chore too. Where the work
 changes a requirement, it carries that change in the same branch. Never
 edit a spec file directly.
 
-## Rules
+## Rules and decisions
 
-The rules a change here must keep are in `docs/architecture/`. A design
-or a commit that relies on a rule cites its id; one that departs from a
-rule says which and why. Where `docs/architecture/` and any narrative
-document disagree, `docs/architecture/` wins. The decisions behind the
-rules are in `docs/adr/`, one record each.
+**Rules and decisions.** timber's rules and decisions are claims in
+Boom, and this repository keeps none of its own. Before you change a
+file, read the claims that bind it: `boom query --path timber:<file>`.
+`boom query --repository timber` gives every claim that stands for
+timber, and `boom search <words>` finds a claim by its words. Only an
+accepted version binds work. A design or a commit that relies on a claim
+names it. One that departs from a claim names it and says why. Where a
+claim and any other document disagree, the claim wins.
 
-@docs/architecture/core.md
+A new rule or decision is proposed to Boom as a claim, with
+`boom propose` and its provenance. A change to one is a new version of
+the claim that covers it. A claim cites another claim by its name, never
+by a number (`claims-cite-claims-by-name`). The claim stays proposed
+until the person accepts it in Boom. No one writes a rule or a decision
+as a file.
 
 ## Layers
 
@@ -68,8 +79,9 @@ its pages and diagram live.
 each approved by name, so a session in a trusted folder starts them
 unasked. devenv writes `.mcp.json` and `.claude/settings.json` on
 entering the shell, and as a place's readiness sources it, and git
-ignores both (ADR 0030): a Claude Code setting of the repository's goes
-into devenv's options, never into those files. OpenSpec's skills and
+ignores both (`timbers-shell-declares-and-approves-its-mcp-servers`): a
+Claude Code setting of the repository's goes into devenv's options, never
+into those files. OpenSpec's skills and
 commands under `.claude/` are tracked as the pinned OpenSpec writes them
 (`openspec init --tools claude --profile custom`), and written again
 when its pin moves.
