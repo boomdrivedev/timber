@@ -65,8 +65,8 @@ mod tests;
 use std::path::PathBuf;
 
 use timber_seams::{
-    version_name, Answer, Digest, Environment, Head, IndexMeta, Not, RepositoryName, Revision,
-    Running, Seam, Source, Store, Target, Verified, Why,
+    version_name, Answer, Digest, Environment, Head, Held, IndexMeta, Manifest, Not,
+    RepositoryName, Revision, Running, Seam, Source, Store, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -184,9 +184,11 @@ impl GithubRelease {
 
     /// The release GitHub marks latest in the checkout's repository, and
     /// the index the store resolves the environment's component's version
-    /// of its tag to; unread naming why where GitHub marks none latest, or
-    /// where its tag names no version of the component (89, 119; design
-    /// D9).
+    /// of its tag to; unread naming why where GitHub marks none latest,
+    /// where its tag names no version of the component, and where GitHub
+    /// holds the tag at no commit or at another than the index names,
+    /// since the index is answered only once GitHub's tag is read and
+    /// peeled (89, 119, rule core.79; design D9).
     fn running(&self, environment: &Environment) -> Answer<(Digest, Latest)> {
         let table = Table::read(environment, &self.source)?;
         let repository = self.repository.clone()?;
@@ -209,15 +211,41 @@ impl GithubRelease {
         };
         let component = environment.channel.component_name();
         let name = version_name(&component, &latest.tag);
-        match self.store.resolve(&name) {
-            Ok(digest) => Ok((digest, latest)),
-            Err(Not::Absent(_)) => Err(unread(format!(
-                "the release {HOST}/{repository} marks latest is of the tag {}, which names no \
-                 version of {component} in the store: a release made by hand, or another \
-                 component's",
+        let digest = match self.store.resolve(&name) {
+            Ok(digest) => digest,
+            Err(Not::Absent(_)) => {
+                return Err(unread(format!(
+                    "the release {HOST}/{repository} marks latest is of the tag {}, which names \
+                     no version of {component} in the store: a release made by hand, or another \
+                     component's",
+                    latest.tag
+                )))
+            }
+            Err(not) => return Err(not),
+        };
+        let revision = match self.store.read(&digest)? {
+            Held::Manifest(Manifest::Index(meta)) => meta.revision().cloned(),
+            _ => None,
+        };
+        let Some(revision) = revision else {
+            return Err(unread(format!(
+                "the store resolves the tag {} of the release {HOST}/{repository} marks latest \
+                 to {digest}, which is no index naming a revision, so the tag cannot be checked \
+                 against it on GitHub",
+                latest.tag
+            )));
+        };
+        match self.backend.tag(&at, &latest.tag)? {
+            Some(held) if held == revision => Ok((digest, latest)),
+            Some(held) => Err(unread(format!(
+                "{HOST}/{repository} holds the tag {} of its latest release at {held}, and the \
+                 index the store resolves the tag to names the revision {revision}",
                 latest.tag
             ))),
-            Err(not) => Err(not),
+            None => Err(unread(format!(
+                "{HOST}/{repository} holds no tag {}, which its latest release is of",
+                latest.tag
+            ))),
         }
     }
 

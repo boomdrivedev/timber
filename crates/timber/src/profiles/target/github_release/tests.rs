@@ -362,7 +362,7 @@ mod credential {
         world.target.current(&github()).unwrap();
         world.target.report(&github()).unwrap();
         let tokens = world.github.tokens();
-        assert_eq!(tokens.len(), 7, "{:?}", world.github.ran());
+        assert_eq!(tokens.len(), 9, "{:?}", world.github.ran());
         assert!(tokens.iter().all(|t| t == TOKEN), "{tokens:?}");
     }
 
@@ -511,6 +511,28 @@ mod reads {
                 converged_at: CLOCK.into(),
             })
         );
+    }
+
+    #[test]
+    fn a_latest_release_whose_tag_github_holds_elsewhere_is_unread_naming_both_revisions() {
+        let world = World::new();
+        converged(&world, "0.31.0");
+        let other = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
+        world.github.holds_tag("v0.31.0", other);
+        for (what, said) in [
+            unreadable(world.target.current(&github())),
+            unreadable(world.target.report(&github())),
+        ] {
+            assert_eq!(what, "what environment github of flume runs");
+            assert!(
+                said.starts_with(&format!(
+                    "github.com/boomdrivedev/flume holds the tag v0.31.0 of its latest release \
+                     at {other}, and the index the store resolves the tag to names the revision \
+                     {REVISION}"
+                )),
+                "{said}"
+            );
+        }
     }
 
     #[test]
