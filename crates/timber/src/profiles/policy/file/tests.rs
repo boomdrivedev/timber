@@ -10,6 +10,14 @@ use super::*;
 /// A host key's listing, as a policy names one.
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
 
+/// Two givens held off, laid after the shipped fragment for the tests of
+/// a held given: `canary`, following every accepted version, prereleases
+/// too, and `extended`, bound to stable. The shipped fragment holds none
+/// off (a-channel-is-its-component-and-its-name).
+const HELD: &str =
+    "\n[channels.canary]\nheld = true\non_each_publish = true\nprereleases = true\n\n\
+                    [channels.extended]\nheld = true\nbound_to = \"stable\"\n";
+
 /// The policy file's text at each revision made, as git answers it, and
 /// the text written and not yet committed.
 struct Repo {
@@ -59,6 +67,12 @@ impl Repo {
     /// The profile over this repository, with the fragment it ships.
     fn policy(&self) -> Judged<'_> {
         self.with_givens(GIVENS)
+    }
+
+    /// The profile over this repository with the fragment it ships and
+    /// [`HELD`]'s two givens held off.
+    fn holding(&self) -> Judged<'_> {
+        self.with_givens(&format!("{GIVENS}{HELD}"))
     }
 
     /// The profile over this repository with the fragment `givens`.
@@ -512,8 +526,12 @@ fn sorted(mut channels: Vec<DeclaredChannel>) -> Vec<DeclaredChannel> {
 }
 
 fn channel_policy(repo: &Repo, at: &Revision, channel: &ChannelId) -> Answer<Required> {
-    repo.policy()
-        .policy_for(at, &Audience::Channel(channel.clone()))
+    channel_policy_in(&repo.policy(), at, channel)
+}
+
+/// The policy `policy` answers for `channel` at `at`.
+fn channel_policy_in(policy: &Judged, at: &Revision, channel: &ChannelId) -> Answer<Required> {
+    policy.policy_for(at, &Audience::Channel(channel.clone()))
 }
 
 /// The gate's acceptance, by the signers that may claim it.
@@ -530,8 +548,13 @@ fn by_the_gate(signers: Vec<NamedSigner>) -> RequiredClaim {
 /// The words of the channels' answer and of `channel`'s policy, which
 /// are one.
 fn both_unreadable(repo: &Repo, at: &Revision, channel: &ChannelId) -> String {
-    let said = unreadable(repo.policy().channels(at), at);
-    assert_eq!(unreadable(channel_policy(repo, at, channel), at), said);
+    both_unreadable_in(&repo.policy(), at, channel)
+}
+
+/// [`both_unreadable`] for the profile `policy`.
+fn both_unreadable_in(policy: &Judged, at: &Revision, channel: &ChannelId) -> String {
+    let said = unreadable(policy.channels(at), at);
+    assert_eq!(unreadable(channel_policy_in(policy, at, channel), at), said);
     said
 }
 
@@ -932,20 +955,21 @@ fn a_line_under_one_components_given_is_that_components_alone() {
 }
 
 #[test]
-fn stable_is_rebound_to_alpha_by_the_same_line() {
+fn stable_is_rebound_to_a_held_given_switched_on_by_the_same_line() {
     let repo = Repo::new();
-    let at = repo.at("[channels.alpha]\n\n[channels.stable]\nbound_to = \"alpha\"\n");
+    let at = repo.at("[channels.canary]\n\n[channels.stable]\nbound_to = \"canary\"\n");
+    let policy = repo.holding();
     assert_eq!(
-        repo.policy().listed(&at),
+        policy.listed(&at),
         Ok(vec![
-            declared(id(None, "alpha"), Moves::EachPublish { prereleases: true }),
             declared(id(None, "beta"), Moves::EachPublish { prereleases: false }),
-            declared(id(None, "stable"), bound("alpha")),
+            declared(id(None, "canary"), Moves::EachPublish { prereleases: true }),
+            declared(id(None, "stable"), bound("canary")),
         ])
     );
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "stable")).map(|r| r.bound_to().cloned()),
-        Ok(Some(ChannelName::new("alpha")))
+        channel_policy_in(&policy, &at, &id(None, "stable")).map(|r| r.bound_to().cloned()),
+        Ok(Some(ChannelName::new("canary")))
     );
 }
 
@@ -1081,7 +1105,7 @@ fn a_givens_line_naming_another_promoter_never_widens_who_signs() {
     let repo = Repo::new();
     let at = repo.at(&format!(
         "{}[signers.release]\nssh = \"ssh-ed25519 RRRR\"\nkinds = [\"promotion\"]\n\n\
-         [channels.alpha]\nrequire = [{{ kind = \"promotion\", signers = [\"release\"] }}]\n",
+         [channels.canary]\nrequire = [{{ kind = \"promotion\", signers = [\"release\"] }}]\n",
         gate_table(false)
     ));
     let release = NamedSigner {
@@ -1091,7 +1115,7 @@ fn a_givens_line_naming_another_promoter_never_widens_who_signs() {
         checks: vec![],
     };
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "alpha")),
+        channel_policy_in(&repo.holding(), &at, &id(None, "canary")),
         Ok(given_policy(
             vec![RequiredClaim {
                 kind: ClaimKind::Promotion,
@@ -1860,11 +1884,11 @@ fn a_manual_environment_named_beta_is_unreadable_naming_it() {
 #[test]
 fn a_manual_environment_named_for_a_held_given_is_unreadable_naming_it() {
     let repo = Repo::new();
-    let at = repo.at("[environments.lts]\nchannel = \"stable\"\npolicy = \"manual\"\n");
-    let said = both_unreadable(&repo, &at, &id(None, "lts"));
+    let at = repo.at("[environments.extended]\nchannel = \"stable\"\npolicy = \"manual\"\n");
+    let said = both_unreadable_in(&repo.holding(), &at, &id(None, "extended"));
     assert_eq!(
         said,
-        "[environments.lts] makes a channel named lts, which the givens hold, held off or not (C.10)"
+        "[environments.extended] makes a channel named extended, which the givens hold, held off or not (C.10)"
     );
 }
 
@@ -1912,7 +1936,7 @@ fn a_line_under_prod_that_rebinds_it_is_unreadable_naming_it() {
 // Requirement: The table in force lays the fragment beneath the file
 
 #[test]
-fn the_shipped_fragment_declares_beta_and_stable_and_holds_alpha_and_lts() {
+fn the_shipped_fragment_declares_beta_and_stable_and_holds_nothing_off() {
     let givens = Givens::read(GIVENS).expect("the shipped fragment parses");
     let read: Vec<(&str, bool, Moves)> = givens
         .channels
@@ -1929,9 +1953,7 @@ fn the_shipped_fragment_declares_beta_and_stable_and_holds_alpha_and_lts() {
     assert_eq!(
         read,
         [
-            ("alpha", true, Moves::EachPublish { prereleases: true }),
             ("beta", false, Moves::EachPublish { prereleases: false }),
-            ("lts", true, bound("stable")),
             ("stable", false, bound("beta")),
         ]
     );
@@ -2026,65 +2048,69 @@ fn a_fragment_of_other_names_is_read_with_a_line_under_one() {
 // Requirement: One line switches a held given on
 
 #[test]
-fn alpha_is_switched_on_by_an_empty_table() {
+fn a_held_given_following_each_publish_is_switched_on_by_an_empty_table() {
     let repo = Repo::new();
-    let at = repo.at(&format!("{}[channels.alpha]\n", gate_table(false)));
+    let at = repo.at(&format!("{}[channels.canary]\n", gate_table(false)));
+    let policy = repo.holding();
     let mut all = givens(None);
     all.push(declared(
-        id(None, "alpha"),
+        id(None, "canary"),
         Moves::EachPublish { prereleases: true },
     ));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
+    assert_eq!(policy.listed(&at), Ok(sorted(all)));
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "alpha")),
+        channel_policy_in(&policy, &at, &id(None, "canary")),
         Ok(given_policy(vec![], None))
     );
 }
 
 #[test]
-fn lts_is_switched_on_by_an_empty_table_its_keys_the_fragments() {
+fn a_held_bound_given_is_switched_on_by_an_empty_table_its_keys_the_fragments() {
     let repo = Repo::new();
-    let at = repo.at(&format!("{}[channels.lts]\n", gate_table(false)));
+    let at = repo.at(&format!("{}[channels.extended]\n", gate_table(false)));
+    let policy = repo.holding();
     let mut all = givens(None);
-    all.push(declared(id(None, "lts"), bound("stable")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
+    all.push(declared(id(None, "extended"), bound("stable")));
+    assert_eq!(policy.listed(&at), Ok(sorted(all)));
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "lts")),
+        channel_policy_in(&policy, &at, &id(None, "extended")),
         Ok(given_policy(vec![], Some("stable")))
     );
 }
 
 #[test]
-fn lts_is_switched_on_for_one_component_alone() {
+fn a_held_given_is_switched_on_for_one_component_alone() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[channels.lib.lts]\n",
+        "{}{}[channels.lib.extended]\n",
         component("lib"),
         component("web")
     ));
+    let policy = repo.holding();
     let mut all = [givens(Some("lib")), givens(Some("web"))].concat();
-    all.push(declared(id(Some("lib"), "lts"), bound("stable")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
+    all.push(declared(id(Some("lib"), "extended"), bound("stable")));
+    assert_eq!(policy.listed(&at), Ok(sorted(all)));
     absent(
-        channel_policy(&repo, &at, &id(Some("web"), "lts")),
-        "the channel web/lts",
+        channel_policy_in(&policy, &at, &id(Some("web"), "extended")),
+        "the channel web/extended",
     );
 }
 
 #[test]
 fn a_channel_held_off_is_no_channel() {
     let repo = Repo::new();
-    let at = repo.at("[environments.prod]\nchannel = \"alpha\"\n");
-    let said = both_unreadable(&repo, &at, &id(None, "alpha"));
+    let policy = repo.holding();
+    let at = repo.at("[environments.prod]\nchannel = \"canary\"\n");
+    let said = both_unreadable_in(&policy, &at, &id(None, "canary"));
     assert_eq!(
         said,
-        "[environments.prod] follows alpha, which the givens hold off until [channels.alpha] is written, and a channel held off is no channel (C.10)"
+        "[environments.prod] follows canary, which the givens hold off until [channels.canary] is written, and a channel held off is no channel (C.10)"
     );
     let at = repo.at(&signers());
-    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
+    assert_eq!(policy.listed(&at), Ok(givens(None)));
     absent(
-        channel_policy(&repo, &at, &id(None, "alpha")),
-        "the channel alpha",
+        channel_policy_in(&policy, &at, &id(None, "canary")),
+        "the channel canary",
     );
 }
 
@@ -2301,54 +2327,65 @@ fn none_in_both(policy: &Judged, at: &Revision) {
 }
 
 #[test]
-fn with_nothing_switched_on_alpha_and_lts_are_held_off_with_their_lines() {
+fn with_nothing_switched_on_the_held_givens_are_held_off_with_their_lines() {
     let repo = Repo::new();
     let at = repo.at(&signers());
-    let answer = repo.policy().channels(&at).unwrap();
+    let policy = repo.holding();
+    let answer = policy.channels(&at).unwrap();
     assert_eq!(
         answer.held,
         [
             held(
-                id(None, "alpha"),
+                id(None, "canary"),
                 Moves::EachPublish { prereleases: true },
-                "[channels.alpha]"
+                "[channels.canary]"
             ),
-            held(id(None, "lts"), bound("stable"), "[channels.lts]"),
+            held(id(None, "extended"), bound("stable"), "[channels.extended]"),
         ]
     );
     assert_eq!(answer.in_force, givens(None));
-    none_in_both(&repo.policy(), &at);
+    none_in_both(&policy, &at);
     repo.remove();
     let none = repo.commit();
-    assert_eq!(repo.policy().channels(&none), Ok(answer));
+    assert_eq!(policy.channels(&none), Ok(answer));
 }
 
 #[test]
-fn one_components_alpha_switched_on_leaves_the_held_givens_and_joins_the_channels() {
+fn the_shipped_fragment_holds_no_channel_off() {
+    let repo = Repo::new();
+    let at = repo.at(&signers());
+    let answer = repo.policy().channels(&at).unwrap();
+    assert!(answer.held.is_empty(), "{answer:?}");
+    assert_eq!(answer.in_force, givens(None));
+}
+
+#[test]
+fn one_components_held_given_switched_on_leaves_the_held_givens_and_joins_the_channels() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[channels.lib.alpha]\n",
+        "{}{}[channels.lib.canary]\n",
         component("lib"),
         component("web")
     ));
-    let answer = repo.policy().channels(&at).unwrap();
+    let policy = repo.holding();
+    let answer = policy.channels(&at).unwrap();
     assert_eq!(
         answer.held,
         [
             held(
-                id(Some("web"), "alpha"),
+                id(Some("web"), "canary"),
                 Moves::EachPublish { prereleases: true },
-                "[channels.web.alpha]"
+                "[channels.web.canary]"
             ),
             held(
-                id(Some("lib"), "lts"),
+                id(Some("lib"), "extended"),
                 bound("stable"),
-                "[channels.lib.lts]"
+                "[channels.lib.extended]"
             ),
             held(
-                id(Some("web"), "lts"),
+                id(Some("web"), "extended"),
                 bound("stable"),
-                "[channels.web.lts]"
+                "[channels.web.extended]"
             ),
         ]
     );
@@ -2356,10 +2393,10 @@ fn one_components_alpha_switched_on_leaves_the_held_givens_and_joins_the_channel
         answer
             .in_force
             .iter()
-            .any(|c| c.channel == id(Some("lib"), "alpha")),
+            .any(|c| c.channel == id(Some("lib"), "canary")),
         "{answer:?}"
     );
-    none_in_both(&repo.policy(), &at);
+    none_in_both(&policy, &at);
 }
 
 #[test]

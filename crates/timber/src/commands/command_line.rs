@@ -2033,17 +2033,17 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     host.fakes.policy.follows(&beta, false);
     channel_policy(&host, "stable", Some("beta"), &["gate"], &[]);
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("alpha")),
+        &ChannelId::new(None, ChannelName::new("canary")),
         Moves::EachPublish { prereleases: true },
-        "[channels.alpha]",
+        "[channels.canary]",
     );
     host.fakes.policy.holds(
-        &ChannelId::new(None, ChannelName::new("lts")),
+        &ChannelId::new(None, ChannelName::new("extended")),
         Moves::Bound {
             to: ChannelName::new("stable"),
             after: vec![],
         },
-        "[channels.lts]",
+        "[channels.extended]",
     );
 
     let (lines, json) = policy_lines(&host);
@@ -2060,8 +2060,8 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     assert_eq!(
         lines[held + 1..],
         [
-            "  alpha, each publish, prereleases too, switch on with [channels.alpha]",
-            "  lts, bound to stable, switch on with [channels.lts]",
+            "  canary, each publish, prereleases too, switch on with [channels.canary]",
+            "  extended, bound to stable, switch on with [channels.extended]",
         ],
         "{printed}"
     );
@@ -2071,14 +2071,14 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
         channels["held"],
         serde_json::json!([
             {
-                "channel": { "component": null, "name": "alpha" },
+                "channel": { "component": null, "name": "canary" },
                 "moves": { "by": "each_publish", "prereleases": true },
-                "switch": "[channels.alpha]",
+                "switch": "[channels.canary]",
             },
             {
-                "channel": { "component": null, "name": "lts" },
+                "channel": { "component": null, "name": "extended" },
                 "moves": { "by": "bound", "to": "stable" },
-                "switch": "[channels.lts]",
+                "switch": "[channels.extended]",
             },
         ])
     );
