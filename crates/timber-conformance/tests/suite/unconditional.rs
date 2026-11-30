@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Duration;
 
 use timber_conformance::fakes::WORDS;
 use timber_conformance::seams::store::{self, StoreRig};
@@ -103,6 +104,10 @@ impl StoreRig for UnconditionalRig {
                 .fault(op, Fault::Unreadable(WORDS.into()), Times::UntilHealed);
         }
         WORDS.into()
+    }
+
+    fn settles_within(&self) -> Duration {
+        Duration::ZERO
     }
 
     fn names_conditional(&self) -> bool {

@@ -35,21 +35,21 @@ pub trait StoreRig: Rig {
     fn unreachable(&self) -> String;
 
     /// How long, after a move, the profile may still resolve the name to
-    /// a place it was at, as the profile declares; none by default, for
-    /// a store whose every read shows a move at once (C.1, 36).
-    fn settles_within(&self) -> Duration {
-        Duration::ZERO
-    }
+    /// a place it was at, as the profile declares: zero for a store whose
+    /// every read shows a move at once (C.1, 36). Every rig declares it,
+    /// so no profile passes the group without its bound
+    /// (a-store-profile-declares-whether-its-names-take-a-condition).
+    fn settles_within(&self) -> Duration;
 
     /// Whether the profile's names are conditional, as the profile
     /// declares: a move refused by the store itself unless the name is at
-    /// the expected digest; yes by default. A profile whose names take no
-    /// condition, a registry's, refuses a move from a place the name has
-    /// left only by best effort, and the group runs the repair from the
-    /// ledger in place of that refusal (C.1, 109).
-    fn names_conditional(&self) -> bool {
-        true
-    }
+    /// the expected digest. A profile whose names take no condition, a
+    /// registry's, refuses a move from a place the name has left only by
+    /// best effort, and the group runs the repair from the ledger in place
+    /// of that refusal (C.1, 109). Every rig declares it, so no profile
+    /// passes the group without saying which
+    /// (a-store-profile-declares-whether-its-names-take-a-condition).
+    fn names_conditional(&self) -> bool;
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {

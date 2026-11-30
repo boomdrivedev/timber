@@ -5,6 +5,7 @@
 //! unreadable, with [`WORDS`], until healed.
 
 use std::cell::Cell;
+use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::{
@@ -89,6 +90,18 @@ impl StoreRig for FakeStoreRig {
             |op, f, t| store.fault(op, f, t),
             &[PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read],
         )
+    }
+
+    /// The fake store answers every read from its one state, so a read
+    /// shows a move at once.
+    fn settles_within(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    /// The fake store refuses a move unless the name is at the expected
+    /// digest.
+    fn names_conditional(&self) -> bool {
+        true
     }
 }
 
@@ -842,6 +855,18 @@ impl StoreRig for OtherBytesRig {
             |op, f, t| store.fault(op, f, t),
             &[PutBytes, PutArtifact, Attach, ClaimsOf, Name, Resolve, Read],
         )
+    }
+
+    /// The fake store answers every read from its one state, so a read
+    /// shows a move at once.
+    fn settles_within(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    /// The fake store refuses a move unless the name is at the expected
+    /// digest.
+    fn names_conditional(&self) -> bool {
+        true
     }
 }
 

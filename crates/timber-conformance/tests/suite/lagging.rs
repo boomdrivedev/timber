@@ -123,6 +123,10 @@ impl StoreRig for LaggingRig {
     fn settles_within(&self) -> Duration {
         self.within
     }
+
+    fn names_conditional(&self) -> bool {
+        true
+    }
 }
 
 /// The report's words over a lagging store whose rig declares `within`,
