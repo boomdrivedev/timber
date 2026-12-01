@@ -2,7 +2,7 @@
 //! for the history every publisher shares and a clone of it, in a
 //! temporary directory, made with the git command under no configuration
 //! of the host's and a fixed author, committer and date, so the same
-//! steps give the same revisions on every run (design D4).
+//! steps give the same revisions on every run.
 
 use std::fs;
 use std::path::{Path, PathBuf};

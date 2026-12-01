@@ -1,5 +1,6 @@
 //! Every group of the suite over the fakes: one test per group, each run
-//! with the runner and reported as any profile is (93; design D9).
+//! with the runner and reported as any profile is
+//! (every-profile-passes-the-one-conformance-suite).
 
 use timber_conformance::core::{
     after, apply, cache, copy, gate, layouts, ledger, naming, publish, record, status, verify,
@@ -195,7 +196,9 @@ fn a_fake_target_holding_no_marker_keeps_a_targets_contract() {
 }
 
 /// A fake target told to read the foreign key as well breaks the group's
-/// "a table with a key the target does not read" (45, 93).
+/// "a table with a key the target does not read"
+/// (timber-keeps-no-credential,
+/// every-profile-passes-the-one-conformance-suite).
 #[test]
 fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
     let report = run(target::GROUP, &target::scenarios(), &|| {
@@ -219,7 +222,7 @@ fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
 
 /// The fake keeper, made unreachable as a ledger whose source is gone
 /// is: a chain it answered before answered as last read, and every other
-/// operation unreadable with the words (C.13, C.14).
+/// operation unreadable with the words.
 struct KeptKeeperRig(FakeKeeperRig);
 
 impl Rig for KeptKeeperRig {

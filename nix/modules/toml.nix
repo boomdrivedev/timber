@@ -1,13 +1,14 @@
 # timber's bindings file, rendered from services.timber.settings at
-# evaluation (record 0035): so the gate compares the text the module
-# writes without building it, and one `settings` gives one text on either
-# platform. Top-level keys come before tables, each sorted by name. A key
-# whose value is null is unset, and left out, so the given binding holds.
-# A table holding only tables is named by theirs, and a table that holds
-# nothing by its header alone. Any value but a string, a boolean, an
-# integer, a list of strings, a table or a list of tables fails, naming
-# its path. boomdrivedev/sluice's nix/modules/toml.nix at 7ce112b4, its
-# header and its failure naming timber's module.
+# evaluation (timbers-flake-gives-a-module-for-the-bindings-file): so the
+# gate compares the text the module writes without building it, and one
+# `settings` gives one text on either platform. Top-level keys come
+# before tables, each sorted by name. A key whose value is null is unset,
+# and left out, so the given binding holds. A table holding only tables
+# is named by theirs, and a table that holds nothing by its header alone.
+# Any value but a string, a boolean, an integer, a list of strings, a
+# table or a list of tables fails, naming its path. boomdrivedev/sluice's
+# nix/modules/toml.nix at 7ce112b4, its header and its failure naming
+# timber's module.
 { lib }:
 let
   inherit (builtins)

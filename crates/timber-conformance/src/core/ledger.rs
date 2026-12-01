@@ -1,8 +1,10 @@
 //! The ledger's group: a race lost on a channel's name repaired from the
-//! ledger (109; design D11), and below the marker bolt 4's unit of the
-//! keeper and promotion adds promotion, the ledger and bound channels,
-//! and a version published before a move promoted after it (35, 105,
-//! C.1).
+//! ledger (a-store-profile-declares-whether-its-names-take-a-condition),
+//! and below the marker bolt 4's unit of the keeper and promotion adds
+//! promotion, the ledger and bound channels, and a version published
+//! before a move promoted after it
+//! (a-channel-moves-only-from-the-version-it-is-at,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -733,9 +735,12 @@ fn a_channel_read_from_the_ledger_alone(world: &FakeWorld) {
     );
 }
 
-/// 32, 9, 125: `stable` whose policy names the gate, which may claim
-/// acceptance alone, as its one promoter, as the policy gives `stable`
-/// with no line written, bound to `beta`; and the version `beta` held.
+/// `stable` whose policy names the gate, which may claim acceptance
+/// alone, as its one promoter, as the policy gives `stable` with no
+/// line written, bound to `beta`; and the version `beta` held
+/// (offering-is-never-trusting,
+/// a-claim-counts-only-through-a-signer-the-policy-names,
+/// a-channel-is-its-component-and-its-name).
 fn given_stable(world: &FakeWorld) {
     two_versions(world);
     world.channel_policy(BETA, false, None);
@@ -804,8 +809,10 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     );
 }
 
-/// 32, 33: stable, given and promoted by the gate's signer, naming
-/// `approvers` as who may ask for it; the host's signer asks.
+/// Stable, given and promoted by the gate's signer, naming `approvers`
+/// as who may ask for it; the host's signer asks
+/// (offering-is-never-trusting,
+/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
     let named = |id: &str, kinds: Vec<ClaimKind>| timber_seams::NamedSigner {
         id: SignerId::new(id),

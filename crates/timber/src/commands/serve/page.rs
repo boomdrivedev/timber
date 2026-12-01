@@ -1,9 +1,12 @@
-//! The serving process's pages (57, 59, 98, 132, 134; design D8): each one
-//! HTML document, its styles inline and no script, rendered from one
-//! answer of the core and nothing else (rule core.31), every environment
-//! with the notes between among it. Every string is escaped,
-//! and every refusal and unreadable answer is shown with the source's
-//! own words in a `<pre>` of their own.
+//! The serving process's pages
+//! (absent-refused-and-unreadable-are-three-answers,
+//! status-reads-what-an-environment-runs-from-its-reports,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool): each one HTML
+//! document, its styles inline and no script, rendered from one answer of
+//! the core and nothing else (every-surface-renders-the-one-cores-answer),
+//! every environment with the notes between among it. Every string is
+//! escaped, and every refusal and unreadable answer is shown with the
+//! source's own words in a `<pre>` of their own.
 
 use std::fmt::Write as _;
 
@@ -51,7 +54,8 @@ fn document(title: &str, body: &str) -> String {
 }
 
 /// `not` as a person reads it: timber's reason, then the source's own
-/// words, unchanged, in a `<pre>` of their own (59).
+/// words, unchanged, in a `<pre>` of their own
+/// (absent-refused-and-unreadable-are-three-answers).
 pub fn not(not: &Not) -> String {
     let mut reason = not.clone();
     let said = match &mut reason {
@@ -75,10 +79,10 @@ fn link(repository: &RepositoryName) -> String {
     )
 }
 
-/// 132: the root's page, from every repository the host knows: one row
-/// each, the repository linked to its own page, every channel's head,
-/// and the environments' four counts or the answer given in their place;
-/// a row's own answer spanning the row.
+/// The root's page, from every repository the host knows: one row each,
+/// the repository linked to its own page, every channel's head, and the
+/// environments' four counts or the answer given in their place; a row's
+/// own answer spanning the row.
 pub fn root(answer: &Answer<Repositories>) -> String {
     let mut body = String::from("<h1>Every repository on this host</h1>\n");
     match answer {
@@ -151,12 +155,14 @@ fn row_html(body: &mut String, row: &Row) {
     );
 }
 
-/// 132: `repository`'s page, from its status answer: its channels by
+/// `repository`'s page, from its status answer: its channels by
 /// component, each with its version or empty or its own answer and its
 /// chain newest first, each promotion with the notes of the version it
 /// moved to, then every environment with the notes between beside one
 /// that is behind, and what this host published, each version with its
-/// notes beneath it (98, 134).
+/// notes beneath it
+/// (status-reads-what-an-environment-runs-from-its-reports,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub fn repository(repository: &RepositoryName, answer: &Answer<Overview>) -> String {
     let mut body = String::from("<p><a href=\"/\">Every repository on this host</a></p>\n");
     let _ = writeln!(body, "<h1>{}</h1>", escape(&repository.to_string()));
@@ -196,10 +202,11 @@ fn overview_html(body: &mut String, overview: &Overview) {
     published(body, &overview.published);
 }
 
-/// 77: how the landing read the branch's head, as the command line
-/// says it: nothing where it read itself, and where it read the host's
-/// copy, when that was fetched and the remote's words, unchanged, in a
-/// `<pre>` of their own (59; design D6).
+/// How the landing read the branch's head, as the command line says it:
+/// nothing where it read itself, and where it read the host's copy,
+/// when that was fetched and the remote's words, unchanged, in a
+/// `<pre>` of their own
+/// (absent-refused-and-unreadable-are-three-answers).
 fn landing_html(body: &mut String, read: &Read) {
     if let Read::Kept { at, said } = read {
         let _ = writeln!(
@@ -280,9 +287,11 @@ fn channel_html(body: &mut String, channel: &ChannelStatus) {
     );
 }
 
-/// 33, 105: one promotion of a chain, where it moved the channel from,
-/// who asked, the policy revision it was judged under with the claims
-/// that satisfied it, when, and its claim and its predecessor's.
+/// One promotion of a chain, where it moved the channel from, who
+/// asked, the policy revision it was judged under with the claims that
+/// satisfied it, when, and its claim and its predecessor's
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn promoted(claim: &Digest, promotion: &Promotion) -> String {
     let from = promotion.from.as_ref().map_or_else(
         || "the first".to_string(),
@@ -318,8 +327,9 @@ fn promoted(claim: &Digest, promotion: &Promotion) -> String {
     )
 }
 
-/// 134: the notes of the version `promotion` moved its channel to, as
-/// `notes` answers them, beneath the promotion (design D4).
+/// The notes of the version `promotion` moved its channel to, as
+/// `notes` answers them, beneath the promotion
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn logged(notes: &[Logged], promotion: &Promotion) -> String {
     let to = &promotion.to;
     notes
@@ -328,8 +338,10 @@ fn logged(notes: &[Logged], promotion: &Promotion) -> String {
         .map_or_else(String::new, |l| notes_html(&l.notes))
 }
 
-/// 134: a version's notes, escaped in a `<pre>` of their own, or why they
-/// cannot be read with the source's own words (58, 59).
+/// A version's notes, escaped in a `<pre>` of their own, or why they
+/// cannot be read with the source's own words
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn notes_html(notes: &Answer<String>) -> String {
     match notes {
         Ok(text) => format!("<pre>{}</pre>", escape(text)),
@@ -337,11 +349,13 @@ fn notes_html(notes: &Answer<String>) -> String {
     }
 }
 
-/// 98, 132, 134: the environments' four counts, then a table of every
-/// environment: the channel it follows, its state, what it runs and since
-/// when, what it should run and what its channel moves on, and beside one
-/// that is behind the versions between, each with its notes escaped in
-/// a `<pre>`; or the part's own answer (design D10).
+/// The environments' four counts, then a table of every environment: the
+/// channel it follows, its state, what it runs and since when, what it
+/// should run and what its channel moves on, and beside one that is
+/// behind the versions between, each with its notes escaped in a `<pre>`;
+/// or the part's own answer
+/// (status-reads-what-an-environment-runs-from-its-reports,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn environments_html(body: &mut String, answer: &Answer<Environments>) {
     body.push_str("<h2>Environments</h2>\n");
     let part = match answer {
@@ -366,10 +380,12 @@ fn environments_html(body: &mut String, answer: &Answer<Environments>) {
     body.push_str("</table>\n");
 }
 
-/// 41, 43, 97, 98: one environment's row, each answer in its own cell
-/// with its source's words, a reason its state gives that no other cell
-/// shows beside the state; then, where it is behind, the versions
-/// between on a row of their own (58, 59).
+/// One environment's row, each answer in its own cell with its source's
+/// words, a reason its state gives that no other cell shows beside the
+/// state; then, where it is behind, the versions between on a row of
+/// their own (absent-refused-and-unreadable-are-three-answers,
+/// an-environment-that-waits-converges-only-by-a-promotion,
+/// status-reads-what-an-environment-runs-from-its-reports).
 fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
     let mut shown: Vec<&Not> = Vec::new();
     let runs = match &environment.runs {
@@ -470,9 +486,10 @@ fn head_html(at: &HeadAt) -> String {
     }
 }
 
-/// 23, 134: the versions between, each by its version and its tag's
-/// revision with its notes escaped in a `<pre>` beneath, or why they
-/// cannot be read (58; design D8).
+/// The versions between, each by its version and its tag's revision
+/// with its notes escaped in a `<pre>` beneath, or why they cannot be
+/// read (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn between_html(answer: &Answer<Between>) -> String {
     let between = match answer {
         Ok(between) => between,
@@ -499,7 +516,8 @@ fn between_html(answer: &Answer<Between>) -> String {
     html
 }
 
-/// 98: the environments' four counts, or the part's own answer.
+/// The environments' four counts, or the part's own answer
+/// (status-reads-what-an-environment-runs-from-its-reports).
 pub fn environments(answer: &Answer<EnvironmentCounts>) -> String {
     match answer {
         Ok(counts) => format!(

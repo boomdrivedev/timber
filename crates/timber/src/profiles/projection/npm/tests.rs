@@ -1,5 +1,5 @@
 //! The npm projection's operations over tarballs a test makes and a fake
-//! store, needing no npm (design D12).
+//! store, needing no npm.
 
 use std::fs;
 

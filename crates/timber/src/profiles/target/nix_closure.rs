@@ -1,22 +1,22 @@
-//! A Nix closure's form, read here for every Nix target profile (C.12;
-//! design D6). A machine's build task leaves one file naming its
-//! closure's roots, one absolute store path per line,
-//! `<store dir>/<32 characters of Nix's base32>-<name>`, as `nix build
-//! --print-out-paths` prints them; the component declares it as an
-//! output, and the file projection packs it as the output's one file.
-//! The store holds that artifact and no store path of the closure: the
-//! paths are the Nix binary cache's (section 10).
+//! A Nix closure's form, read here for every Nix target profile. A
+//! machine's build task leaves one file naming its closure's roots, one
+//! absolute store path per line, `<store dir>/<32 characters of Nix's
+//! base32>-<name>`, as `nix build --print-out-paths` prints them; the
+//! component declares it as an output, and the file projection packs it
+//! as the output's one file. The store holds that artifact and no store
+//! path of the closure: the paths are the Nix binary cache's.
 //!
 //! A profile reads the verified version's index with [`index`], finds the
 //! artifact of an output in it with [`artifact_of`] or [`file_of`], reads
 //! its bytes with [`bytes`], each through the profile's own store binding
-//! by digest (42, rule core.4), and reads them into the closure's roots
-//! with [`roots`]; each answers what it found wanting, in the asking
-//! profile's name. The first three are the target family's
+//! by digest (a-reconciler-verifies-before-every-apply,
+//! every-act-resolves-a-name-to-a-digest-first), and reads them into the
+//! closure's roots with [`roots`]; each answers what it found wanting, in
+//! the asking profile's name. The first three are the target family's
 //! [`file_artifact`], called with a closure file's words; the closure's
-//! form is this module's.
-//! The profiles share this module so that none calls another (rule
-//! core.2). It is the profile's own code and links no crate of Nix's.
+//! form is this module's. The profiles share this module so that none
+//! calls another (each-seam-is-reached-through-one-interface). It is the
+//! profile's own code and links no crate of Nix's.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -89,7 +89,9 @@ fn store_dir_of(given: Option<String>) -> String {
 }
 
 /// The index `version` names, read through `store` by its digest, as
-/// the family module reads it (42, rule core.4).
+/// the family module reads it
+/// (a-reconciler-verifies-before-every-apply,
+/// every-act-resolves-a-name-to-a-digest-first).
 pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> Answer<IndexMeta> {
     file_artifact::index(store, version, source)
 }
@@ -102,7 +104,7 @@ pub fn file_of<'a>(index: &'a IndexMeta, output: &OutputName) -> Option<&'a Arti
 
 /// The file projection's artifact of `output` among those `index`
 /// names, refused naming the output and the version where it names none,
-/// so it carries no closure of it (design D8).
+/// so it carries no closure of it.
 pub fn artifact_of<'a>(
     index: &'a IndexMeta,
     output: &OutputName,
@@ -113,7 +115,9 @@ pub fn artifact_of<'a>(
 
 /// The bytes of the closure file `artifact`, read through `store` by the
 /// one layer its manifest names and checked against that layer's digest,
-/// as the family module reads a file's (42, rule core.5).
+/// as the family module reads a file's
+/// (a-reconciler-verifies-before-every-apply,
+/// bytes-are-written-only-under-their-own-digest).
 pub fn bytes(store: &dyn Store, artifact: &Artifact, source: &Source) -> Answer<Vec<u8>> {
     file_artifact::bytes(store, artifact, WORDS, source)
 }
@@ -122,7 +126,7 @@ pub fn bytes(store: &dyn Store, artifact: &Artifact, source: &Source) -> Answer<
 /// lines give them, each a store path under `store_dir`. The last line
 /// may end with a newline. Refused naming the artifact where it holds no
 /// line, and naming the artifact and the line where a line is empty,
-/// repeats one before it, or is no store path (design D6).
+/// repeats one before it, or is no store path.
 pub fn roots(
     artifact: &Artifact,
     bytes: &[u8],

@@ -1,6 +1,5 @@
 //! Spec host-key-signer: the conformance suite's signer group over a host
-//! key, a fresh key in a temporary directory for each scenario (design
-//! D9).
+//! key, a fresh key in a temporary directory for each scenario.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;

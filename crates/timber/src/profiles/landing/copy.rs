@@ -2,12 +2,13 @@
 //! timber's own refs under `refs/timber/landing/`, each the remote's
 //! ref name with its `refs/` dropped, remade at every fetch so its
 //! reflog's newest entry says when it was fetched and none older is kept
-//! (60, 77, C.5, C.6; design D2). A copy the remote still lists is never
-//! deleted, so two reads of one checkout at once both answer. The fetch
-//! writes the copy and nothing else: no remote-tracking ref, no
-//! `FETCH_HEAD` and no branch. The copy is the repository's own refs,
-//! readable with git and no timber process, and rebuilt by the next
-//! read that reaches the remote (62, 63).
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A copy
+//! the remote still lists is never deleted, so two reads of one checkout
+//! at once both answer. The fetch writes the copy and nothing else: no
+//! remote-tracking ref, no `FETCH_HEAD` and no branch. The copy is the
+//! repository's own refs, readable with git and no timber process, and
+//! rebuilt by the next read that reaches the remote
+//! (every-record-is-readable-with-no-timber-process-running).
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;

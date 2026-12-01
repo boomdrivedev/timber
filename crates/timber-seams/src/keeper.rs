@@ -1,9 +1,11 @@
-//! B.8 The keeper: where the ledger is held, a chain of promotion claims
-//! per channel (120 to 122), and what crosses it: the body every
-//! promotion claim holds (33, 39, 105), the name a channel takes in the
-//! store, and how a chain was read, from the source holding it or as the
-//! host last read it where that source does not answer (60, 61, C.13,
-//! C.14).
+//! The keeper: where the ledger is held, a chain of promotion claims per
+//! channel, and what crosses it: the body every promotion claim holds
+//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head), the
+//! name a channel takes in the store, and how a chain was read, from the
+//! source holding it or as the host last read it where that source does
+//! not answer
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +15,9 @@ use crate::{
 };
 
 /// A version and the index its name resolved to, which a promotion
-/// moves a channel to or from (3, 33).
+/// moves a channel to or from
+/// (every-act-resolves-a-name-to-a-digest-first,
+/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Moved {
     pub version: Version,
@@ -21,19 +25,23 @@ pub struct Moved {
 }
 
 /// The revision a channel's policy was read at, and the digests of the
-/// envelopes that satisfied it (33, 65).
+/// envelopes that satisfied it
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+/// the-policy-is-read-from-a-landed-revision).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Satisfied {
     pub revision: Revision,
     pub claims: Vec<Digest>,
 }
 
-/// 33, 39, 105: the body of every promotion claim: the channel and the
-/// component, the version and index moved to, the version and index
-/// moved from or none for the channel's first, the digest of the
-/// promotion it follows or none, who asked, the policy it was judged
-/// under, and when, in seconds since the Unix epoch. It is defined with
-/// the seam because a ledger profile walks by it (C.14).
+/// The body of every promotion claim: the channel and the component,
+/// the version and index moved to, the version and index moved from or
+/// none for the channel's first, the digest of the promotion it follows
+/// or none, who asked, the policy it was judged under, and when, in
+/// seconds since the Unix epoch
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head). It
+/// is defined with the seam because a ledger profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -58,9 +66,10 @@ impl Promotion {
         (promotion.to.index == claim.subject).then_some(promotion)
     }
 
-    /// 39, 13: the claim about the index moved to, made for `revision`,
-    /// the revision that version's tag names, with no build identity,
-    /// which a promotion has none of (rule core.9).
+    /// The claim about the index moved to, made for `revision`, the
+    /// revision that version's tag names, with no build identity, which
+    /// a promotion has none of
+    /// (every-claim-names-its-revision-and-its-build).
     pub fn claim(&self, revision: Revision) -> Claim {
         Claim {
             subject: self.to.index.clone(),
@@ -72,25 +81,29 @@ impl Promotion {
     }
 }
 
-/// 3, 125, C.14: the name `channel` takes in the store, `channel/` and
-/// the channel as it is spelled, `channel/<name>` where no component is
-/// declared and `channel/<component>/<name>` where one is, which no
-/// version's name, a component's prefix and a version, nor a cache
-/// entry's, `cache/` and a build identity, can be.
+/// The name `channel` takes in the store, `channel/` and the channel as
+/// it is spelled, `channel/<name>` where no component is declared and
+/// `channel/<component>/<name>` where one is, which no version's name,
+/// a component's prefix and a version, nor a cache entry's, `cache/`
+/// and a build identity, can be
+/// (every-act-resolves-a-name-to-a-digest-first,
+/// a-channel-is-its-component-and-its-name).
 pub fn channel_name(channel: &ChannelId) -> Name {
     Name::new(format!("{CHANNEL}{}", channel.spelled()))
 }
 
-/// What every channel's name in the store begins with (125, C.14).
+/// What every channel's name in the store begins with
+/// (a-channel-is-its-component-and-its-name).
 pub const CHANNEL: &str = "channel/";
 
 /// What every cache entry's name in the store begins with, and no other
-/// name does (52, rule core.48).
+/// name does (a-channels-store-name-is-made-by-the-seams-one-function).
 pub const CACHE: &str = "cache/";
 
-/// 52: the store's name for the cache entry of `build`, `cache/` and the
+/// The store's name for the cache entry of `build`, `cache/` and the
 /// build identity, the one spelling the core and every store profile
-/// call, as [`channel_name`] is a channel's (rule core.48).
+/// call, as [`channel_name`] is a channel's
+/// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub fn cache_name(build: &BuildId) -> Name {
     Name::new(format!("{CACHE}{build}"))
 }
@@ -99,7 +112,7 @@ impl Name {
     /// [`channel_name`] read back: after `channel/`, the component up to
     /// the first `/` and the channel's name after it, or the channel's
     /// name alone with no component where no `/` follows; none for a name
-    /// outside `channel/` or with a part empty (C.1; design D10).
+    /// outside `channel/` or with a part empty.
     pub fn as_channel(&self) -> Option<ChannelId> {
         let rest = self.as_str().strip_prefix(CHANNEL)?;
         let (component, name) = match rest.split_once('/') {
@@ -116,22 +129,22 @@ impl Name {
     }
 }
 
-/// 121: a channel's promotion claims in order from the first, and how
-/// they were read.
+/// A channel's promotion claims in order from the first, and how they
+/// were read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chain {
     pub claims: Vec<Envelope>,
     pub read: Read,
 }
 
-/// 122: a keeper never removes or reorders a claim, and answers the same
+/// A keeper never removes or reorders a claim, and answers the same
 /// chain to every reader for as long as it holds it. A chain is a
-/// channel's with its component, so two components' channels of one
-/// name are two chains (125).
+/// channel's with its component, so two components' channels of one name
+/// are two chains (a-channel-is-its-component-and-its-name).
 pub trait Keeper {
-    /// 120: `promotion` held at the head of `channel`'s chain, answering
-    /// its envelope's digest, when `predecessor` is the digest of the
-    /// claim at the head, or `None` and the chain is empty; refused
+    /// `promotion` held at the head of `channel`'s chain, answering its
+    /// envelope's digest, when `predecessor` is the digest of the claim
+    /// at the head, or `None` and the chain is empty; refused
     /// [`Why::NotHead`](crate::Why::NotHead) naming the claim at the head
     /// otherwise, and the chain is unchanged. Never held by a copy alone:
     /// where the source holding the ledger does not answer, unreadable
@@ -143,14 +156,16 @@ pub trait Keeper {
         predecessor: Option<&Digest>,
     ) -> Answer<Digest>;
 
-    /// 121: every promotion claim of `channel` in order from the first;
-    /// absent only where the source itself answers that it holds none,
-    /// and refused [`Why::Fork`](crate::Why::Fork) naming the claims when
-    /// two name one predecessor, never answered by choosing one (105).
+    /// Every promotion claim of `channel` in order from the first; absent
+    /// only where the source itself answers that it holds none, and
+    /// refused [`Why::Fork`](crate::Why::Fork) naming the claims when two
+    /// name one predecessor, never answered by choosing one
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     /// Where the source does not answer, the chain as this host last read
     /// it, [`Read::Kept`] saying when and with the source's words, a
     /// channel last read holding none answered as a chain of no claims so
-    /// read, never absent (60, 61).
+    /// read, never absent
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn chain(&self, channel: &ChannelId) -> Answer<Chain>;
 }
 

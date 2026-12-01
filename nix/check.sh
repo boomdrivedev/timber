@@ -1,5 +1,6 @@
 #!/bin/sh
-# The nix project's type check and test (record 0035): the nix devenv.nix
+# The nix project's type check and test
+# (timbers-flake-gives-a-module-for-the-bindings-file): the nix devenv.nix
 # pins, TIMBER_FLAKE_NIX, evaluates nix/tests, offline and read-only,
 # against a dummy store whose store directory is none of the host's. So it
 # computes every path and writes none, reads the flake's inputs where the
@@ -8,9 +9,11 @@
 # denies. Its configuration, caches and state are a scratch folder's,
 # never the host's or the home's. The test also runs the activation's
 # cases, nix/tests/activate.sh, by sh in scratch folders. Each failure is
-# one line, nix: <case>: <what>. boomdrivedev/sluice's nix/check.sh at 7ce112b4, for
-# timber's inputs, nix and store; timber's version is the tree's, which
-# root:release holds (record 0031), so it sets no version of its own.
+# one line, nix: <case>: <what>. boomdrivedev/sluice's nix/check.sh at
+# 7ce112b4, for timber's inputs, nix and store; timber's version is the
+# tree's, which root:release holds
+# (timbers-own-github-release-tags-a-release-commit), so it sets no
+# version of its own.
 set -eu
 
 case ${1:-} in

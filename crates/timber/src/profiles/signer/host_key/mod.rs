@@ -1,19 +1,18 @@
-//! The signer seam (B.4) over an SSH key file on the host, held as
-//! sluice's signers hold theirs (C.8): an Ed25519 key in OpenSSH's
-//! format, with no passphrase, that only its owner may read. A claim is
-//! signed as the host's own identity with an SSH signature over the
-//! envelope's DSSE pre-authentication encoding, in timber's own
-//! namespace, and told apart by the public key the policy lists for each
-//! signer (79, 80).
+//! The signer seam over an SSH key file on the host, held as sluice's
+//! signers hold theirs: an Ed25519 key in OpenSSH's format, with no
+//! passphrase, that only its owner may read. A claim is signed as the
+//! host's own identity with an SSH signature over the envelope's DSSE
+//! pre-authentication encoding, in timber's own namespace, and told
+//! apart by the public key the policy lists for each signer.
 //!
 //! The profile is a signer's name and a path, and whether the key is the
-//! host's given one, and nothing else (design D1): the key is read at
-//! the moment it signs and dropped before sign answers, so no credential
-//! is kept (64, rule core.21). The given key, which a host whose
+//! host's given one, and nothing else: the key is read at the moment it
+//! signs and dropped before sign answers, so no credential is kept
+//! (timber-keeps-no-credential). The given key, which a host whose
 //! bindings file names no `[signing]` signs with, is made the first time
-//! it signs, with its public half beside it as a policy lists it (118,
-//! C.8). A host that only verifies binds it with neither, and signs
-//! nothing (79, 80).
+//! it signs, with its public half beside it as a policy lists it
+//! (the-host-binds-its-seams-in-one-file). A host that only verifies
+//! binds it with neither, and signs nothing.
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -37,7 +36,7 @@ mod tests;
 
 /// The SSH signature namespace every claim is signed in, so a signature
 /// made for anything else, a run of sluice's or a commit of git's, never
-/// verifies as a claim (design D3).
+/// verifies as a claim.
 pub const NAMESPACE: &str = "timber-claim";
 
 /// A signer bound to the key file at a path, signing as one identity, or
@@ -78,10 +77,11 @@ impl HostKey {
         }
     }
 
-    /// The host's given key at `key`, signing as `signer` (118, C.8;
-    /// design D3): a named key but for one thing, that a sign which finds
-    /// no file at `key` makes one, and its public half beside it, first.
-    /// Nothing is read or made until a claim is signed.
+    /// The host's given key at `key`, signing as `signer`
+    /// (the-host-binds-its-seams-in-one-file): a named key but for one
+    /// thing, that a sign which finds no file at `key` makes one, and its
+    /// public half beside it, first. Nothing is read or made until a
+    /// claim is signed.
     pub fn given(signer: SignerId, key: impl Into<PathBuf>) -> HostKey {
         HostKey {
             signing: Some(Signing {
@@ -92,8 +92,8 @@ impl HostKey {
         }
     }
 
-    /// The profile on a host that binds no key (design D6): it verifies
-    /// as a profile with a key does, by the keys the policy lists, and
+    /// The profile on a host that binds no key: it verifies as a
+    /// profile with a key does, by the keys the policy lists, and
     /// answers every sign absent, reading no file.
     pub fn verifying() -> HostKey {
         HostKey { signing: None }
@@ -117,13 +117,13 @@ impl HostKey {
 }
 
 impl Signing {
-    /// The given key made where no file is at its path (design D3): its
-    /// directory made with its parents, mode 0700 where it is made; an
-    /// Ed25519 key with no passphrase, named for the signer, written to a
-    /// fresh file beside it, mode 0600, and linked into place, so of two
-    /// first signs at once one key is kept and both read it; then its
-    /// public half the same way, by the sign whose key was kept. A file
-    /// that is there, whatever it holds, is never replaced.
+    /// The given key made where no file is at its path: its directory
+    /// made with its parents, mode 0700 where it is made; an Ed25519 key
+    /// with no passphrase, named for the signer, written to a fresh file
+    /// beside it, mode 0600, and linked into place, so of two first signs
+    /// at once one key is kept and both read it; then its public half the
+    /// same way, by the sign whose key was kept. A file that is there,
+    /// whatever it holds, is never replaced.
     fn make(&self, source: &Source) -> Answer<()> {
         match fs::metadata(&self.key) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -167,9 +167,9 @@ impl Signing {
         Ok(())
     }
 
-    /// The key from its file, read now and checked in sluice's order
-    /// (design D2): there, a regular file, only its owner may read it, an
-    /// OpenSSH private key, no passphrase, Ed25519.
+    /// The key from its file, read now and checked in sluice's order:
+    /// there, a regular file, only its owner may read it, an OpenSSH
+    /// private key, no passphrase, Ed25519.
     fn read_key(&self, source: &Source) -> Answer<PrivateKey> {
         let path = self.key.display();
         let meta = match fs::metadata(&self.key) {
@@ -280,18 +280,20 @@ fn fresh_beside(path: &Path) -> PathBuf {
 
 /// The key file's text overwritten before it is dropped, as ssh-key's own
 /// read of a key file does, so nothing of the key outlives the signature
-/// (64).
+/// (timber-keeps-no-credential).
 fn wipe(text: &mut [u8]) {
     text.fill(0);
     std::hint::black_box(text);
 }
 
 impl Signer for HostKey {
-    /// 79: `claim` signed as the bound signer, with the key read now and
-    /// dropped before the envelope is answered (64), the given key made
-    /// first where no file is at its path (118); absent for any other
-    /// identity, and for every identity where no key is bound, with no
-    /// file touched (11, rule core.8).
+    /// `claim` signed as the bound signer, with the key read now and
+    /// dropped before the envelope is answered
+    /// (timber-keeps-no-credential), the given key made first where no
+    /// file is at its path (the-host-binds-its-seams-in-one-file);
+    /// absent for any other identity, and for every identity where no
+    /// key is bound, with no file touched
+    /// (timber-signs-only-what-its-own-party-observed).
     fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope> {
         let source = HostKey::source();
         let Some(signing) = &self.signing else {
@@ -325,14 +327,17 @@ impl Signer for HostKey {
         ))
     }
 
-    /// 80: the first of `signers`, in order, whose listed key made a
-    /// valid signature in timber's namespace over exactly this envelope,
-    /// whichever of the envelope's signatures that is (12, C.5), expired
-    /// once its listing's `valid-before` has passed (81). No key file is
+    /// The first of `signers`, in order, whose listed key made a valid
+    /// signature in timber's namespace over exactly this envelope,
+    /// whichever of the envelope's signatures that is
+    /// (timber-signs-only-what-its-own-party-observed), expired once its
+    /// listing's `valid-before` has passed
+    /// (a-lapsed-signers-signature-is-made-and-expired). No key file is
     /// read and nothing is reached, and the name the envelope gives a
-    /// signer decides nothing (rule core.7). A signature this profile
-    /// cannot read is refused, never unreadable, so the core asks the next
-    /// signer bound (design D7).
+    /// signer decides nothing
+    /// (a-claim-counts-only-through-a-signer-the-policy-names). A
+    /// signature this profile cannot read is refused, never unreadable, so
+    /// the core asks the next signer bound.
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
         let source = HostKey::source();
         let mut keys = Vec::new();
@@ -421,8 +426,8 @@ fn now() -> i64 {
 }
 
 /// DSSE's pre-authentication encoding of a payload and its type, the
-/// bytes a signature is made over (design D4):
-/// `DSSEv1 <len(type)> <type> <len(payload)> <payload>`.
+/// bytes a signature is made over: `DSSEv1 <len(type)> <type>
+/// <len(payload)> <payload>`.
 pub fn pae(payload_type: &str, payload: &[u8]) -> Vec<u8> {
     let mut bytes = format!(
         "DSSEv1 {} {payload_type} {} ",

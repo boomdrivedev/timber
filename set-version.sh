@@ -1,17 +1,17 @@
 #!/bin/sh
-# shellcheck disable=SC2016 # awk programs name their own $fields.
-# Writes a release's version into every file of the tree that carries
-# timber's version: the workspace's in Cargo.toml, which each of the five
-# crates takes, and Cargo.lock's entries for timber's own crates; the
-# Claude Code plugin's manifest; and the herdr plugin's manifest. main
-# gives 0.0.0 in each. release-commit.sh runs this on the commit it
-# releases and commits the files `--files` lists as the release commit,
-# which the version, binaries and release jobs each make and the release's
-# tag names (.github/workflows/ci.yml). It writes every file or none: a
-# file it finds no version in is refused, naming it, before any file is
-# moved. root:versions holds each file to the workspace's version, and
-# runs this on a scratch copy of them (check-versions.sh). Record 0031;
-# rule core.74.
+# shellcheck disable=SC2016 # awk programs name their own $fields. Writes
+# a release's version into every file of the tree that carries timber's
+# version: the workspace's in Cargo.toml, which each of the five crates
+# takes, and Cargo.lock's entries for timber's own crates; the Claude Code
+# plugin's manifest; and the herdr plugin's manifest. main gives 0.0.0 in
+# each. release-commit.sh runs this on the commit it releases and commits
+# the files `--files` lists as the release commit, which the version,
+# binaries and release jobs each make and the release's tag names
+# (.github/workflows/ci.yml). It writes every file or none: a file it
+# finds no version in is refused, naming it, before any file is moved.
+# root:versions holds each file to the workspace's version, and runs this
+# on a scratch copy of them (check-versions.sh;
+# timbers-own-github-release-tags-a-release-commit).
 #
 #   sh set-version.sh <major.minor.patch> [<root>]
 #   sh set-version.sh --files

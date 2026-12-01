@@ -1,6 +1,9 @@
 //! `timber verify <version>`: which signer the policy names made each
-//! attestation on a version, and whether each counts (80, 81, 116), and
-//! the notes it carries (134).
+//! attestation on a version, and whether each counts
+//! (a-lapsed-signers-signature-is-made-and-expired,
+//! a-claim-counts-only-through-a-signer-the-policy-names), and the
+//! notes it carries
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool).
 
 use std::io::{self, Write};
 use std::path::Path;

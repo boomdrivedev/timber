@@ -1,17 +1,20 @@
-//! npm's registry protocol served from a layout (86, 46, 115, 99; design
-//! D9). The request's path, its `%2f` and `%40` unescaped, names
+//! npm's registry protocol served from a layout
+//! (sync-renders-each-ecosystems-own-layout-under-the-policy,
+//! a-layout-holds-only-versions-its-policy-satisfies). The request's
+//! path, its `%2f` and `%40` unescaped, names
 //!
 //! - `<name>`: the packument, from the layout alone, each version's
 //!   `dist.tarball` made absolute under the base it is served at;
 //! - `<name>/-/<base>-<version>.tgz`: the tarball's bytes, a version the
 //!   layout lacks asked of the core once and then answered from the
-//!   layout (50).
+//!   layout.
 //!
 //! Every answer that is not the bytes asked for is a JSON object whose
 //! `error` npm prints after its status line: `404` absent, `403` refused,
 //! `502` unreadable, the words the answer's own rendering, the source's
-//! words verbatim (58, 59, 99). A method other than `GET` or `HEAD` is
-//! `405`.
+//! words verbatim (absent-refused-and-unreadable-are-three-answers,
+//! a-layout-holds-only-versions-its-policy-satisfies). A method other
+//! than `GET` or `HEAD` is `405`.
 
 use std::fs;
 use std::io;
@@ -145,7 +148,7 @@ fn packument(root: &Path, name: &str, base: &str) -> Response {
 
 /// The tarball of `pin` from the layout at `root`; one the layout lacks
 /// asked of the core once through `miss`, and answered from the layout
-/// once the core holds it (115, 50).
+/// once the core holds it.
 fn tarball(root: &Path, pin: &Pinned, miss: Miss<'_>) -> Response {
     let path = root.join(tarball_path(pin.name.as_str(), pin.version.as_str()));
     let read = |path: &Path| match fs::read(path) {
@@ -182,8 +185,9 @@ fn tarball(root: &Path, pin: &Pinned, miss: Miss<'_>) -> Response {
     }
 }
 
-/// 86, 46, 115, 99: `request` of the layout at `layout`, answered in
-/// npm's registry protocol.
+/// `request` of the layout at `layout`, answered in npm's registry
+/// protocol (sync-renders-each-ecosystems-own-layout-under-the-policy,
+/// a-layout-holds-only-versions-its-policy-satisfies).
 pub(super) fn serve(layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
     if request.method != "GET" && request.method != "HEAD" {
         return Ok(error(

@@ -8,8 +8,8 @@ layer: 'application'
 
 tasks:
   # bun is the version the Pages workflow pins, on whichever host runs the
-  # gate (core.26). It reads the tool it checks from outside the tree, so
-  # it never replays.
+  # gate (tools-at-their-pinned-versions). It reads the tool it checks
+  # from outside the tree, so it never replays.
   toolchain:
     command: 'sh check-toolchain.sh'
     tags: [check-fast]

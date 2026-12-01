@@ -1,7 +1,8 @@
-//! The build's group: 74 to 76 (B.2), and what a checkout's run left
-//! (139, cited as 74 and 75 until the suite's statement list holds it).
-//! Each output is handed with the build task the rig makes it by, as the
-//! core hands it from the policy's declarations
+//! The build's group: an output ensured and reported with its build
+//! identity, the same on every host, and what a checkout's run left
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Each output is
+//! handed with the build task the rig makes it by, as the core hands it
+//! from the policy's declarations
 //! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use timber_seams::{Build, BuildTask, Not, Outcome, OutputName, OutputTask, Revision, Seam, Why};

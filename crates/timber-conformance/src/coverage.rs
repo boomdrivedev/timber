@@ -1,8 +1,10 @@
 //! The coverage check: every clause of Parts A and B cited by a scenario
 //! or named in the register, and nothing else, and every part the
-//! register names of a clause a scenario cites (section 12, rule core.33,
-//! ADR 0012; design D8). It finds what is missing or malformed; whether a
-//! citation is honest is the reviewer's to judge.
+//! register names of a clause a scenario cites
+//! (every-profile-passes-the-one-conformance-suite,
+//! the-suites-register-names-each-uncited-clause-as-pending). It finds
+//! what is missing or malformed; whether a citation is honest is the
+//! reviewer's to judge.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

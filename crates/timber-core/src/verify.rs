@@ -1,9 +1,12 @@
 //! `timber verify`: which signer the policy names made each
 //! attestation attached to a version's index and artifacts, and each
-//! verdict a provenance carries, and whether each counts (3, 9, 80, 81,
-//! 116, 117, rules core.4, core.7; design D10), and the notes the index
-//! names, read from the store (134). It reaches no verdict of the gate's,
-//! and writes nothing.
+//! verdict a provenance carries, and whether each counts
+//! (every-act-resolves-a-name-to-a-digest-first,
+//! a-claim-counts-only-through-a-signer-the-policy-names,
+//! a-lapsed-signers-signature-is-made-and-expired), and the notes the
+//! index names, read from the store
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). It reaches
+//! no verdict of the gate's, and writes nothing.
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
@@ -19,7 +22,8 @@ use crate::{
 
 /// What verify is asked: the version, of the one component named or the
 /// only one declared, on the branch, under the policy for an audience; a
-/// channel by its name, whose component is the version's (125).
+/// channel by its name, whose component is the version's
+/// (a-channel-is-its-component-and-its-name).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerifyAsk {
     pub branch: Branch,
@@ -28,28 +32,31 @@ pub struct VerifyAsk {
     pub audience: Audience,
 }
 
-/// 80: a version's attestations, each told by the signer that made it.
+/// A version's attestations, each told by the signer that made it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Verified {
     pub component: ComponentName,
     pub version: Version,
     pub tag: String,
-    /// The revision the version's tag names, the policy read at it (65).
+    /// The revision the version's tag names, the policy read at it
+    /// (the-policy-is-read-from-a-landed-revision).
     pub revision: Revision,
-    /// The digest the version's name resolved to (3, rule core.4).
+    /// The digest the version's name resolved to
+    /// (every-act-resolves-a-name-to-a-digest-first).
     pub index: Digest,
     pub artifacts: Vec<Artifact>,
     pub audience: Audience,
     pub claims: Vec<Told>,
-    /// The notes the index names, in the one answer form (57); none for
-    /// an index that names none (134).
+    /// The notes the index names, in the one answer form; none for an
+    /// index that names none
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     #[serde(serialize_with = "notes_json", skip_serializing_if = "Option::is_none")]
     pub notes: Option<Answer<VerifiedNotes>>,
 }
 
-/// 134: a version's notes as verify shows them: the digest of their
-/// artifact, which the index names, and their text as the store holds it
-/// (design D10).
+/// A version's notes as verify shows them: the digest of their artifact,
+/// which the index names, and their text as the store holds it
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct VerifiedNotes {
     pub digest: Digest,
@@ -65,10 +72,12 @@ fn notes_json<S: Serializer>(
 
 /// One attestation told: the digest it is attached to, its envelope's
 /// digest, its kind and check where timber reads them, and for a report
-/// the environment it reports (C.12), which named signer made it and
-/// whether that identity has expired (81), whether it counts (9, 116),
-/// the signers it was checked against, and the provenance it was carried
-/// in, for a verdict carried (12).
+/// the environment it reports, which named signer made it and whether
+/// that identity has expired
+/// (a-lapsed-signers-signature-is-made-and-expired), whether it counts
+/// (a-claim-counts-only-through-a-signer-the-policy-names), the signers
+/// it was checked against, and the provenance it was carried in, for a
+/// verdict carried (timber-signs-only-what-its-own-party-observed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Told {
     pub on: Digest,
@@ -88,9 +97,12 @@ fn local() -> Source {
     Source::history(LOCAL)
 }
 
-/// 3, 80, 81, 116: the version `ask` names, resolved to its index, each
-/// attestation on it told by the signer that made it under the policy at
-/// the version's own landed revision (65; design D10).
+/// The version `ask` names, resolved to its index, each attestation on
+/// it told by the signer that made it under the policy at the version's
+/// own landed revision (the-policy-is-read-from-a-landed-revision,
+/// every-act-resolves-a-name-to-a-digest-first,
+/// a-lapsed-signers-signature-is-made-and-expired,
+/// a-claim-counts-only-through-a-signer-the-policy-names).
 pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verified> {
     // 1: the component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
@@ -99,10 +111,12 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
-    // 2: the name resolved in the store (rule core.4).
+    // 2: the name resolved in the store
+    // (every-act-resolves-a-name-to-a-digest-first).
     let index = seams.store.resolve(&version_name(&component.name, &tag))?;
 
-    // 3: the tag's revision, landed, and the policy at it (65).
+    // 3: the tag's revision, landed, and the policy at it
+    // (the-policy-is-read-from-a-landed-revision).
     let revision = history
         .tags(&at_head, &component.prefix)?
         .into_iter()
@@ -111,7 +125,8 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
         .ok_or_else(|| Not::absent(&local(), format!("tag {tag} reached from {head}")))?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &revision)?;
     // A channel asked by its name alone is the version's component's, as
-    // the policy at the revision lists it (125, 131).
+    // the policy at the revision lists it
+    // (a-channel-is-its-component-and-its-name).
     let audience = match &ask.audience {
         Audience::Channel(asked) => {
             Audience::Channel(listed(seams, &landed, &asked.name, &component.name)?.channel)
@@ -189,9 +204,11 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
     })
 }
 
-/// 134: the notes whose artifact is `digest`, its one layer read from the
+/// The notes whose artifact is `digest`, its one layer read from the
 /// store as text; unreadable naming the digest when the store holds no
-/// artifact of one layer there, or bytes that are not text (58).
+/// artifact of one layer there, or bytes that are not text
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn notes_at(seams: &Seams, digest: &Digest) -> Answer<VerifiedNotes> {
     let store = Source::new(Seam::Store, BOUND);
     let what = format!("the notes {digest}");
@@ -221,8 +238,9 @@ fn notes_at(seams: &Seams, digest: &Digest) -> Answer<VerifiedNotes> {
 }
 
 /// The signers `required` names, one each, with all it lets each claim
-/// across the claims it requires (82, 116). A promotion's judgment tells
-/// by them too.
+/// across the claims it requires
+/// (a-claim-counts-only-through-a-signer-the-policy-names). A
+/// promotion's judgment tells by them too.
 pub(crate) fn merged(required: &Required) -> Vec<NamedSigner> {
     let mut signers: Vec<NamedSigner> = Vec::new();
     for named in required.claims().iter().flat_map(|c| &c.signers) {
@@ -245,9 +263,10 @@ pub(crate) fn merged(required: &Required) -> Vec<NamedSigner> {
     signers
 }
 
-/// 123: the component `named`, or the only one `declared` holds at
-/// `head`; absent naming it where none is so named, and refused
-/// [`Why::WhichComponent`] where several are declared and none named.
+/// The component `named`, or the only one `declared` holds at `head`;
+/// absent naming it where none is so named, and refused
+/// [`Why::WhichComponent`] where several are declared and none named
+/// (a-version-belongs-to-a-declared-component).
 pub(crate) fn chosen<'d>(
     declared: &'d Declarations,
     named: Option<&ComponentName>,
@@ -277,18 +296,21 @@ pub(crate) fn chosen<'d>(
     }
 }
 
-/// 80: which of `signers` made `envelope`, asked of each bound signer in
-/// turn until one says; none saying is no named signer, and one that
-/// cannot be read ends the verify unreadable (58). Before any is asked,
+/// Which of `signers` made `envelope`, asked of each bound signer in turn
+/// until one says; none saying is no named signer, and one that cannot be
+/// read ends the verify unreadable
+/// (absent-refused-and-unreadable-are-three-answers). Before any is asked,
 /// each of `signers` must be read by some bound signer profile: the first
 /// listing that none reads ends it unreadable, naming the listing and its
 /// signer, and nothing is told
 /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). For a report, the
-/// environment it reports of `on`. It counts only when
-/// its maker may claim its kind, and for a verdict its check (9, 116,
-/// rule core.7); an expired maker is reported beside and still counts
-/// (81, 117). The gate tells by it too, and adds the joins acceptance
-/// needs, and a promotion's judgment tells by it unchanged.
+/// environment it reports of `on`. It counts only when its maker may claim
+/// its kind, and for a verdict its check
+/// (a-claim-counts-only-through-a-signer-the-policy-names); an expired
+/// maker is reported beside and still counts
+/// (a-lapsed-signers-signature-is-made-and-expired). The gate tells by it
+/// too, and adds the joins acceptance needs, and a promotion's judgment
+/// tells by it unchanged.
 pub(crate) fn tell(
     seams: &Seams,
     signers: &[NamedSigner],
@@ -330,8 +352,8 @@ pub(crate) fn tell(
                     || check.as_ref().is_some_and(|c| s.checks.contains(c)))
         })
     });
-    // A report names the environment it reports, as a verdict its check
-    // (C.12); one whose body is no report's of `on` names none.
+    // A report names the environment it reports, as a verdict its
+    // check; one whose body is no report's of `on` names none.
     let environment = match kind {
         Some(ClaimKind::Report) => Claim::from_envelope(envelope)
             .as_ref()

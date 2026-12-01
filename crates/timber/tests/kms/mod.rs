@@ -1,12 +1,12 @@
 //! A stand-in for KMS's JSON API, reached through the SDK as its HTTP
-//! client (design D9): keys by ARN, each a P-256 signing key with a
-//! state, a spec, a usage and an origin; `Sign`, `GetPublicKey`,
-//! `DescribeKey`, `EnableKey` and `DisableKey` answered as KMS's API
-//! reference has them, errors as a `__type` and a `message`; an error
-//! told to answer an operation; a count of the requests it was sent; and
-//! credentials that can be switched off. Beside it, what both runs of
-//! the signer group share: a signer the rig swaps for another, and a
-//! policy's listing of a key.
+//! client: keys by ARN, each a P-256 signing key with a state, a spec, a
+//! usage and an origin; `Sign`, `GetPublicKey`, `DescribeKey`,
+//! `EnableKey` and `DisableKey` answered as KMS's API reference has
+//! them, errors as a `__type` and a `message`; an error told to answer
+//! an operation; a count of the requests it was sent; and credentials
+//! that can be switched off. Beside it, what both runs of the signer
+//! group share: a signer the rig swaps for another, and a policy's
+//! listing of a key.
 
 #![allow(dead_code)]
 

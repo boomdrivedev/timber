@@ -1,19 +1,21 @@
-//! The request path (design D3, D4): a request sent as asked and its
-//! answer read whole, a 4xx or 5xx answered as a response so the
-//! registry's words reach the caller verbatim (59); a request the
-//! registry challenges answered once with the host's Docker credential,
-//! reached at that moment through the host's Docker configuration and
-//! the helper it names, as `Basic` or as a `Bearer` token asked of the
-//! challenge's realm: a read for the scope the challenge names, a delete
-//! for `repository:<repository>:pull,delete`, and any other write, any
-//! method but `GET`, `HEAD` and `DELETE`, for
+//! The request path: a request sent as asked and its answer read whole,
+//! a 4xx or 5xx answered as a response so the registry's words reach the
+//! caller verbatim (absent-refused-and-unreadable-are-three-answers); a
+//! request the registry challenges answered once with the host's Docker
+//! credential, reached at that moment through the host's Docker
+//! configuration and the helper it names, as `Basic` or as a `Bearer`
+//! token asked of the challenge's realm: a read for the scope the
+//! challenge names, a delete for `repository:<repository>:pull,delete`,
+//! and any other write, any method but `GET`, `HEAD` and `DELETE`, for
 //! `repository:<repository>:pull,push`, whatever the challenge names, as
 //! a registry that names `pull` alone for a write would answer a token
-//! that cannot push (64, 145, C.1; record 0039). `service` is the
-//! challenge's either way. What authorizes the next
+//! that cannot push (timber-keeps-no-credential,
+//! prune-removes-each-cache-entry-once-its-keeping-time-has-passed;
+//! the-registry-store-on-githubs-registry-asks-to-pull-and-push).
+//! `service` is the challenge's either way. What authorizes the next
 //! request to each repository is held in memory by the one handle and
 //! written nowhere, so a token scoped to one repository is kept beside
-//! another's (64, rule core.21; design D8).
+//! another's.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -54,7 +56,7 @@ impl Answered {
     }
 }
 
-/// A challenge a registry answers a request with (design D4).
+/// A challenge a registry answers a request with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Challenge {
     Basic,
@@ -153,7 +155,7 @@ fn closed(error: &ureq::Error) -> bool {
     ))
 }
 
-/// A token a realm answers (design D4).
+/// A token a realm answers.
 #[derive(Deserialize)]
 struct Token {
     #[serde(default)]
@@ -190,9 +192,9 @@ impl Client {
     /// once with the host's credential and the request sent once more,
     /// what authorized it kept under `repository` as the caller names it,
     /// never as read back from `url`, whose path a repository's own may
-    /// hold an operation's word in (design D8). Unreadable naming `url` in
-    /// the client's words where no connection is made or the answer cannot
-    /// be read.
+    /// hold an operation's word in. Unreadable naming `url` in the
+    /// client's words where no connection is made or the answer cannot be
+    /// read.
     pub(super) fn send(
         &self,
         repository: &str,
@@ -220,7 +222,8 @@ impl Client {
 
     /// `method` of `url`, a request to another service than the registry,
     /// as GitHub's API, sent as asked with `authorization` where given and
-    /// no challenge answered, its answer read whole (145; design D5).
+    /// no challenge answered, its answer read whole
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub(super) fn plain(
         &self,
         method: Method,
@@ -233,8 +236,9 @@ impl Client {
 
     /// The token the host's Docker credential for the registry holds,
     /// reached now and kept nowhere: its password, or its identity token;
-    /// none where the host holds no credential for the registry (64, rule
-    /// core.21; record 0015).
+    /// none where the host holds no credential for the registry
+    /// (timber-keeps-no-credential;
+    /// the-registry-store-checks-a-tag-before-and-after-its-put).
     pub(super) fn token(&self) -> Answer<Option<String>> {
         Ok(self.credential()?.map(|credential| match credential {
             DockerCredential::UsernamePassword(_, password) => password,
@@ -411,7 +415,8 @@ impl Client {
         let named = std::env::var_os("DOCKER_CONFIG").filter(|d| !d.is_empty());
         // A test that read the host's configuration would ask the helper
         // it names, the keychain among them, which no gate check may
-        // (rule core.38): each names a configuration of its own.
+        // (no-gate-check-needs-a-persons-sign-in): each names a
+        // configuration of its own.
         #[cfg(test)]
         assert!(
             named.is_some(),
@@ -693,8 +698,9 @@ pub(super) mod tests {
 
     /// What `f` answers with DOCKER_CONFIG at `dir`, the client reading
     /// that configuration alone and never the host's or the helper it
-    /// names (rule core.38); one test at a time, since the variable is the
-    /// process's, and the variable as it was after.
+    /// names (no-gate-check-needs-a-persons-sign-in); one test at a time,
+    /// since the variable is the process's, and the variable as it was
+    /// after.
     pub(in crate::profiles::store::registry) fn under_docker_config<T>(
         dir: &std::path::Path,
         f: impl FnOnce() -> T,

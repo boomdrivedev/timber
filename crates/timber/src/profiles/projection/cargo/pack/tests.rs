@@ -1,5 +1,5 @@
 //! pack's own steps over checkouts written as text and crates made in
-//! memory, with no cargo run (design D11).
+//! memory, with no cargo run.
 
 use tempfile::TempDir;
 use timber_fakes::{FakeStore, Fault, StoreOp, Times};
@@ -55,7 +55,7 @@ fn refused<T: std::fmt::Debug>(answer: Answer<T>) -> String {
     }
 }
 
-// Requirement: A crate packed by Cargo's own packager, design D1
+// Requirement: A crate packed by Cargo's own packager
 
 #[test]
 fn the_one_crate_file_names_the_package_and_the_manifest_it_was_packed_from() {
@@ -140,7 +140,7 @@ fn a_crate_file_that_is_no_crate_is_unreadable_in_the_readers_words() {
 }
 
 // Requirement: A crate packed by Cargo's own packager, and a crate of
-// another component depended on as the manifest writes, design D3
+// another component depended on as the manifest writes
 
 /// The workspace's manifest: its members, the version they inherit and a
 /// dependency they may inherit.
@@ -372,7 +372,7 @@ fn a_crate_of_another_component_with_no_version_is_refused_naming_it() {
 }
 
 // Requirement: A crate of another component is depended on as the
-// manifest writes, design D3: the store's listing read before cargo runs
+// manifest writes: the store's listing read before cargo runs
 
 /// A store naming `base-c` at each of `versions`.
 fn holding(versions: &[&str]) -> FakeStore {

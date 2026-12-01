@@ -1,14 +1,15 @@
 //! The profile's runs of Dash0's CLI, behind a trait of the profile's own,
-//! which is no seam: the target seam stays the one interface (rule core.2;
-//! design D1, D4). [`Cli`] runs `dash0` as found on `PATH`, which where the
-//! host runs `timber apply` in the repository's shell is the CLI the
-//! repository pins and checks its dashboards with. A test's scripted Dash0
-//! answers in its place.
+//! which is no seam: the target seam stays the one interface
+//! (each-seam-is-reached-through-one-interface). [`Cli`] runs `dash0` as
+//! found on `PATH`, which where the host runs `timber apply` in the
+//! repository's shell is the CLI the repository pins and checks its
+//! dashboards with. A test's scripted Dash0 answers in its place.
 //!
-//! Every run is given each setting and nothing of the host's (record
-//! 0033, rule core.21): it runs in a folder the operation makes under the
-//! system's temporary directory and removes when it ends, holding an
-//! empty `config/`, and is given
+//! Every run is given each setting and nothing of the host's
+//! (a-targets-credential-is-a-file-the-host-names,
+//! timber-keeps-no-credential): it runs in a folder the operation makes
+//! under the system's temporary directory and removes when it ends, holding
+//! an empty `config/`, and is given
 //!
 //! ```text
 //! dash0 --agent-mode --no-skill-hint --config-dir <run>/config \
@@ -22,7 +23,8 @@
 //! read; timber never opens the token's file, which the CLI alone reads.
 //! `--agent-mode` gives JSON output and JSON errors with no prompt. A run
 //! that exits other than as its operation allows is unreadable, naming the
-//! command run and carrying the CLI's stderr verbatim (59, rule core.19).
+//! command run and carrying the CLI's stderr verbatim
+//! (absent-refused-and-unreadable-are-three-answers).
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -63,23 +65,20 @@ pub(super) struct Document {
 pub(super) trait Backend {
     /// Every document of `files`, read by one dry run of the CLI, which
     /// reaches no API and is handed no token, address or dataset; the
-    /// CLI's words where it refuses one (design D5).
+    /// CLI's words where it refuses one.
     fn validate(&self, files: &[Vec<u8>]) -> Answer<Vec<Document>>;
 
     /// The dashboard `id`, the marker, as Dash0 at `at` holds it, deleted
-    /// or not; none where Dash0 says it holds no such dashboard (design
-    /// D6).
+    /// or not; none where Dash0 says it holds no such dashboard.
     fn marker(&self, at: &At<'_>, id: &str) -> Answer<Option<Held>>;
 
-    /// The marker written, holding `record` (design D6).
+    /// The marker written, holding `record`.
     fn put_marker(&self, at: &At<'_>, marker: &Marker, record: &Record) -> Answer<()>;
 
-    /// Every document of `files` applied by its identifier, in one run
-    /// (90).
+    /// Every document of `files` applied by its identifier, in one run.
     fn apply(&self, at: &At<'_>, files: &[Vec<u8>]) -> Answer<()>;
 
-    /// The dashboard `id` deleted; one already gone counts as deleted
-    /// (C.12).
+    /// The dashboard `id` deleted; one already gone counts as deleted.
     fn delete(&self, at: &At<'_>, id: &str) -> Answer<()>;
 }
 

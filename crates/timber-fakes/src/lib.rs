@@ -1,7 +1,8 @@
 //! In-memory fakes of the eight seams, one per trait of `timber_seams`,
-//! each implementing that trait and no other (rule core.2), so the core
-//! and the conformance suite run with no registry, build, landing, key or
-//! target on the host (93, rule core.33).
+//! each implementing that trait and no other
+//! (each-seam-is-reached-through-one-interface), so the core and the
+//! conformance suite run with no registry, build, landing, key or target
+//! on the host (every-profile-passes-the-one-conformance-suite).
 //!
 //! | seam | fake | holds |
 //! |---|---|---|
@@ -14,8 +15,8 @@
 //! | a target | [`FakeTarget`] | per environment, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
 //! | the keeper | [`FakeKeeper`] | per channel and its component, a chain of promotion claims |
 //!
-//! Beside them, [`FakeRoots`] answers the binding's roots (C.1): the root
-//! a test binds, none by default, and a store and a keeper per root left.
+//! Beside them, [`FakeRoots`] answers the binding's roots: the root a
+//! test binds, none by default, and a store and a keeper per root left.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -23,10 +24,11 @@
 //! scripting methods, makes any operation refused or unreadable with
 //! [`Fake::fault`], and reads every operation asked, in order, with
 //! [`Fake::calls`]. [`Fakes`] keeps a handle on each and binds clones of
-//! them as one [`Seams`] (92).
+//! them as one [`Seams`] (the-host-binds-its-seams-in-one-file).
 //!
-//! The fakes are no profile of Part C: they bind no host, and count for
-//! no seam under rule core.3 (design D10).
+//! The fakes are no profile of Part C: they bind no host, and count as
+//! no seam's second profile
+//! (a-seam-with-one-profile-says-why-one-is-enough).
 
 use std::collections::BTreeMap;
 
@@ -56,7 +58,8 @@ pub use signer::*;
 pub use store::*;
 pub use target::*;
 
-/// A fake of every seam with a handle kept on each, ready to bind (92).
+/// A fake of every seam with a handle kept on each, ready to bind
+/// (the-host-binds-its-seams-in-one-file).
 pub struct Fakes {
     pub store: FakeStore,
     pub build: FakeBuild,

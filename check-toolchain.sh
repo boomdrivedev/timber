@@ -1,11 +1,13 @@
 #!/bin/sh
 # Every Rust tool the gate runs is the build .prototools pins, on every
-# host (rule core.26): rust-toolchain.toml names the same version, and
-# rustc, cargo, clippy and rustfmt each report it. OpenSpec is the release
-# devenv.nix pins (ADR 0030). It reads no Markdown file, OpenSpec's Claude
-# Code skills among them, whose release is their writers' to keep (ADR
-# 0036). A tool found in another toolchain, a runner's rustup default say,
-# fails here rather than holding the tree to another version's rules.
+# host (tools-at-their-pinned-versions): rust-toolchain.toml names the
+# same version, and rustc, cargo, clippy and rustfmt each report it.
+# OpenSpec is the release devenv.nix pins
+# (timbers-shell-declares-and-approves-its-mcp-servers). It reads no
+# Markdown file, OpenSpec's Claude Code skills among them, whose release
+# is their writers' to keep (timbers-writers-keep-what-a-page-says). A
+# tool found in another toolchain, a runner's rustup default say, fails
+# here rather than holding the tree to another version's rules.
 set -eu
 
 fail() {

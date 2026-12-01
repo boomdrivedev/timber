@@ -1,26 +1,28 @@
 #!/bin/sh
 # shellcheck disable=SC2016 # the workflow's lines, read as written.
 # A release's tag names the release commit release-commit.sh makes, and a
-# build of it takes timber's version from its tree alone (record 0031;
-# rule core.74). release-commit.sh, run in scratch repositories, makes one
-# commit wherever it runs: two clones of one commit, one of them under a
-# host's settings that would sign, hook and name another author, make one
-# id, the bot's, dated at its parent's commit time, changing exactly the
-# files set-version.sh lists. It refuses a tree that differs from its
-# commit and a version that is not major.minor.patch, moving nothing. The
-# flake versions its package by Cargo.toml's [workspace.package] alone.
-# And CI's workflow releases from the release commit: its runs of pushes
-# go one at a time in one group, queued and never cancelled for a later
-# push's, and no job names a group of its own, which would wait on its
-# own run; the version job reckons with next-version.sh, which
-# root:next-version tests, makes the commit and hands on its id; the
-# binaries job makes it again, holds it to that id and builds it with
-# nothing given; the release job does too, tags it, pushes the tag alone
-# and publishes on it; the build job holds main's package to 0.0.0 and
-# its binary to the commit built; neither job's binary names a version
-# (timbers-binary-names-its-revision-and-its-build); and the
-# conventional job starts at the newest tag by version. It needs git and
-# jq, the shell's, and no credential (core.26, core.38).
+# build of it takes timber's version from its tree alone
+# (timbers-own-github-release-tags-a-release-commit). release-commit.sh,
+# run in scratch repositories, makes one commit wherever it runs: two
+# clones of one commit, one of them under a host's settings that would
+# sign, hook and name another author, make one id, the bot's, dated at its
+# parent's commit time, changing exactly the files set-version.sh lists.
+# It refuses a tree that differs from its commit and a version that is not
+# major.minor.patch, moving nothing. The flake versions its package by
+# Cargo.toml's [workspace.package] alone. And CI's workflow releases from
+# the release commit: its runs of pushes go one at a time in one group,
+# queued and never cancelled for a later push's, and no job names a group
+# of its own, which would wait on its own run; the version job reckons
+# with next-version.sh, which root:next-version tests, makes the commit
+# and hands on its id; the binaries job makes it again, holds it to that
+# id and builds it with nothing given; the release job does too, tags it,
+# pushes the tag alone and publishes on it; the build job holds main's
+# package to 0.0.0 and its binary to the commit built; neither job's
+# binary names a version
+# (timbers-binary-names-its-revision-and-its-build); and the conventional
+# job starts at the newest tag by version. It needs git and jq, the
+# shell's, and no credential (tools-at-their-pinned-versions,
+# no-gate-check-needs-a-persons-sign-in).
 set -u
 root=$(cd "$(dirname "$0")" && pwd)
 cd "$root" || exit 1

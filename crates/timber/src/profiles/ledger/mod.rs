@@ -1,5 +1,5 @@
-//! The ledger seam's profiles (B.8), the git ref (C.13) and the store
-//! (C.14), and the binding of the one the host's `[ledger]` names.
+//! The ledger seam's profiles, the git ref and the store, and the
+//! binding of the one the host's `[ledger]` names.
 
 pub mod git_ref;
 pub mod store;
@@ -15,7 +15,7 @@ use git_ref::GitRef;
 use store::InStore;
 
 /// What `[ledger] git_ref` is given: the remote holding the refs, where
-/// one does (C.13).
+/// one does.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GitRefOptions {
@@ -27,14 +27,16 @@ struct GitRefOptions {
 #[serde(deny_unknown_fields)]
 struct StoreOptions {}
 
-/// The ledger `[ledger]` names (92, C.13, C.14) for the repository at
-/// `repository`: `git_ref`, with its optional remote, the repository
-/// holding the refs where it names none; or `store`, the chain held in
-/// the store `[store]` names, written or given, through the binding of
-/// its own `open` makes, which never makes it but where a publish or a
-/// push makes the layout at its first operation, and kept under the
-/// repository's common git directory (61, 62). Unreadable naming any
-/// other key, or an option its profile does not read.
+/// The ledger `[ledger]` names (the-host-binds-its-seams-in-one-file)
+/// for the repository at `repository`: `git_ref`, with its optional
+/// remote, the repository holding the refs where it names none; or
+/// `store`, the chain held in the store `[store]` names, written or
+/// given, through the binding of its own `open` makes, which never
+/// makes it but where a publish or a push makes the layout at its first
+/// operation, and kept under the repository's common git directory
+/// (every-record-is-readable-with-no-timber-process-running).
+/// Unreadable naming any other key, or an option its profile does not
+/// read.
 pub fn bind(
     table: &Table,
     repository: &Path,
@@ -54,13 +56,14 @@ pub fn bind(
     }
 }
 
-/// C.1: the ledger over `from`, a root the repository left, as the host
-/// binds its own (design D2): `[ledger]`'s, `table`, or the given where
-/// the file names none. The git ref ledger, written or given, is bound as
-/// [`bind`] and [`given`] bind it, its refs the repository's, which move
-/// with it; the store ledger over `open`'s store, the root left's, its
-/// chains kept under `timber/left/<owner>/<name>` in the repository's
-/// common git directory, apart from the bound root's (61, 62).
+/// The ledger over `from`, a root the repository left, as the host binds
+/// its own: `[ledger]`'s, `table`, or the given where the file names
+/// none. The git ref ledger, written or given, is bound as [`bind`] and
+/// [`given`] bind it, its refs the repository's, which move with it; the
+/// store ledger over `open`'s store, the root left's, its chains kept
+/// under `timber/left/<owner>/<name>` in the repository's common git
+/// directory, apart from the bound root's
+/// (every-record-is-readable-with-no-timber-process-running).
 pub fn left(
     table: Option<&Table>,
     repository: &Path,
@@ -86,19 +89,20 @@ pub fn left(
     }
 }
 
-/// The ledger a host binds where its file names no `[ledger]` (118,
-/// C.13): the git ref over the repository at `repository`, kept on the
-/// landing's remote, `remote`, fetched from it before each read and
-/// pushed to it on each append as the branch is, so every checkout of
-/// the repository reads one chain; and in the repository's own refs,
-/// where it keeps its branch, with nothing pushed, where the landing has
-/// none.
+/// The ledger a host binds where its file names no `[ledger]`
+/// (the-host-binds-its-seams-in-one-file): the git ref over the
+/// repository at `repository`, kept on the landing's remote, `remote`,
+/// fetched from it before each read and pushed to it on each append as
+/// the branch is, so every checkout of the repository reads one chain;
+/// and in the repository's own refs, where it keeps its branch, with
+/// nothing pushed, where the landing has none.
 pub fn given(repository: &Path, remote: Option<String>) -> Box<dyn Keeper> {
     Box::new(GitRef::new(repository, remote))
 }
 
 /// The common git directory of the repository at `repository`, which
-/// every worktree of it on the host shares and no push carries (62).
+/// every worktree of it on the host shares and no push carries
+/// (every-record-is-readable-with-no-timber-process-running).
 fn common_dir(repository: &Path) -> Answer<PathBuf> {
     let git = Tool::new("git", Source::new(Seam::Keeper, "store"));
     let ran = git.output(

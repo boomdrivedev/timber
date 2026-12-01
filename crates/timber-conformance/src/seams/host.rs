@@ -1,5 +1,5 @@
-//! The host's group: 118, the operator's bindings kept in one file
-//! beside the landing's own (B.9; design D7).
+//! The host's group: the operator's bindings kept in one file beside the
+//! landing's own (the-host-binds-its-seams-in-one-file).
 
 use std::fs;
 use std::path::{Path, PathBuf};

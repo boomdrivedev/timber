@@ -1,5 +1,4 @@
-//! Consumer layouts rendered under a policy, over the fakes (design D2
-//! to D7).
+//! Consumer layouts rendered under a policy, over the fakes.
 
 use crate::common;
 use std::fs;
@@ -1755,7 +1754,8 @@ fn a_revision_not_landed_is_refused_before_a_lockfile_is_read() {
 
 // Requirement: A layout holds the lockfile's versions and no other; a
 // range is held at the newest admitted version within it; what a held
-// version requires is held through every level (137, 140; design D7)
+// version requires is held through every level
+// (the-core-closes-a-layout-through-the-projection-and-the-store)
 
 impl Checkout {
     /// `version` of `name` published, accepted by the gate where

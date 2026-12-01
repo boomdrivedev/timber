@@ -3,31 +3,35 @@
 //! sync`, `timber push`, `timber rebuild`, `timber promote`, `timber
 //! apply` and `timber policy` each turn their arguments into one question
 //! to the one core and render its answer, as text for a person or, with `--json`, as the answer itself
-//! for a program; none reads a seam, the record or the history itself,
-//! or computes a version, a digest, a signer or a channel of its own (56,
-//! 57, rule core.31). Absent, refused and unreadable are three answers
-//! with three exit codes, and a refusal prints the source's own words
-//! beside timber's (58, 59, rule core.19).
+//! for a program; none reads a seam, the record or the history itself, or
+//! computes a version, a digest, a signer or a channel of its own
+//! (every-surface-renders-the-one-cores-answer). Absent, refused and
+//! unreadable are three answers with three exit codes, and a refusal
+//! prints the source's own words beside timber's
+//! (absent-refused-and-unreadable-are-three-answers).
 //!
 //! `publish`, `verify`, `sync`, `push`, `rebuild` and `promote` are bound
-//! by the host's bindings file (118) and the repository's policy file
-//! ([`bindings`]): on a host with no bindings file they answer absent
-//! naming it, and a broken one unreadable, each in its own form and with
-//! its own exit. `status` is bound to the landing, the policy, the ledger
-//! and the store, opened and never made, a store that cannot be opened
-//! answering every operation with the opening's words, and every signer
-//! verify-only, reaching no service; on a host with no bindings file as
-//! 118 binds such a host; a binding it cannot make is its channels'
-//! answer, and the host's record answers beside it (60, 61). `policy` is
-//! bound to the landing, the policy and the ledger, with no store and no
-//! signer, and a binding it cannot make is its answer. `apply` is bound
-//! to the landing, the policy and the ledger, signing its report as the
-//! host's signer, with the store opened and never made and every target
-//! profile built beside it (43, 92), and a binding it cannot make is its
-//! answer. `timber serve` is the host's one serving process, timber's
-//! second surface: it binds nothing itself, and answers each request from
-//! the one core over the binding of the checkout that named the
-//! repository (57, 114, 132).
+//! by the host's bindings file (the-host-binds-its-seams-in-one-file) and
+//! the repository's policy file ([`bindings`]): on a host with no
+//! bindings file they answer absent naming it, and a broken one
+//! unreadable, each in its own form and with its own exit. `status` is
+//! bound to the landing, the policy, the ledger and the store, opened and
+//! never made, a store that cannot be opened answering every operation
+//! with the opening's words, and every signer verify-only, reaching no
+//! service; on a host with no bindings file, to the givens
+//! (a-host-with-no-bindings-file-is-bound-to-the-givens); a binding it
+//! cannot make is its channels' answer, and the host's record answers
+//! beside it
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//! `policy` is bound to the landing, the policy and the ledger, with no
+//! store and no signer, and a binding it cannot make is its answer.
+//! `apply` is bound to the landing, the policy and the ledger, signing
+//! its report as the host's signer, with the store opened and never made
+//! and every target profile built beside it, and a binding it cannot make
+//! is its answer. `timber serve` is the host's one serving process,
+//! timber's second surface: it binds nothing itself, and answers each
+//! request from the one core over the binding of the checkout that named
+//! the repository (one-serving-process-answers-a-host).
 
 use std::io::Write;
 use std::path::Path;
@@ -118,15 +122,17 @@ pub enum Command {
     Serve(commands::serve::ServeArgs),
 }
 
-/// What a host binds (92): the seams; the store as the host's bindings
-/// name it, which the host's record keeps of each version (61, 118);
-/// the identity of the party running timber, which signs what it
-/// observed (11, 79), `None` on a host that binds no key and only
-/// verifies; what tells the host's gate of a version a publish offered,
-/// which only publish reads (130); and the signers the host trusts for
-/// reading, its own signer for a sync and those `[trust]` names, through
-/// whom a consumer reads every claim its policy file names no signer for
-/// (118, C.10).
+/// What a host binds (the-host-binds-its-seams-in-one-file): the seams;
+/// the store as the host's bindings name it, which the host's record
+/// keeps of each version; the identity of the party running timber,
+/// which signs what it observed
+/// (timber-signs-only-what-its-own-party-observed), `None` on a host
+/// that binds no key and only verifies; what tells the host's gate of a
+/// version a publish offered, which only publish reads
+/// (the-core-starts-nothing-after-an-offer-or-a-landing); and the
+/// signers the host trusts for reading, its own signer for a sync and
+/// those `[trust]` names, through whom a consumer reads every claim its
+/// policy file names no signer for.
 pub struct Binding {
     pub seams: Seams,
     pub store: Source,
@@ -134,7 +140,8 @@ pub struct Binding {
     pub gate: bindings::Teller,
     pub trust: Vec<NamedSigner>,
     /// How a history reaches the shared history its remotes hold: with
-    /// the git command, as [`bindings::bind`] binds it (rule core.21).
+    /// the git command, as [`bindings::bind`] binds it
+    /// (timber-keeps-no-credential).
     pub shared: Arc<dyn SharedHistory>,
 }
 
@@ -175,7 +182,7 @@ pub fn run(cli: &Cli, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write)
     }
 }
 
-/// 79: what publish and promote answer where the host binds no signer,
+/// What publish and promote answer where the host binds no signer,
 /// before anything is read: each signs what it makes, and no identity is
 /// at hand.
 pub(crate) fn unsigned() -> Not {

@@ -1,6 +1,5 @@
 //! The GitHub release target over a scripted GitHub: the token read at
-//! use, its reads, its refusals, its applies and the target group (design
-//! D11).
+//! use, its reads, its refusals, its applies and the target group.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -914,7 +913,7 @@ mod group {
     /// the target holds a marker, the release GitHub marks latest; each
     /// environment is one of its own over the one repository, the
     /// unreadable one naming a credential whose token GitHub refuses, and
-    /// the foreign settings add a `token` (119, 45; design D11).
+    /// the foreign settings add a `token` (timber-keeps-no-credential).
     struct GithubRig {
         world: World,
         environments: Cell<u32>,
@@ -960,7 +959,7 @@ mod group {
         /// and read at `digest` as a store holds an index at its own, the
         /// store resolving its version's name to `digest`: the suite
         /// stands in the core's place, which makes a `Verified` after its
-        /// verify (42).
+        /// verify (a-reconciler-verifies-before-every-apply).
         fn verified(&self, digest: &Digest) -> Verified {
             let published = self.world.version("1.4.0");
             let store = &self.world.store;

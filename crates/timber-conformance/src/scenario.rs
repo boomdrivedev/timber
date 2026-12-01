@@ -1,6 +1,6 @@
 //! A scenario and its citations, a group run over a rig made new for each
-//! scenario, and the one report every profile gets, a fake included (93,
-//! rule core.33; design D1, D3).
+//! scenario, and the one report every profile gets, a fake included
+//! (every-profile-passes-the-one-conformance-suite).
 
 use std::fmt;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -46,9 +46,8 @@ pub struct NotApplicable(pub String);
 
 /// Ends the scenario as not applicable to its rig, for `why`. A scenario
 /// calls it only on what the rig says of its profile, such as a landing
-/// that records no verdicts (C.6), never on a setup that went wrong,
-/// which is a failure. It unwinds without a panic, so no panic hook
-/// prints it.
+/// that records no verdicts, never on a setup that went wrong, which is
+/// a failure. It unwinds without a panic, so no panic hook prints it.
 pub fn not_applicable(why: impl Into<String>) -> ! {
     resume_unwind(Box::new(NotApplicable(why.into())))
 }
@@ -146,7 +145,7 @@ impl Report {
 
     /// Returns when every scenario passed, and panics with the whole
     /// report when any failed, so a profile that fails the suite fails
-    /// its test (93).
+    /// its test (every-profile-passes-the-one-conformance-suite).
     pub fn assert(&self) {
         if !self.passed() {
             panic!("{self}");

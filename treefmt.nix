@@ -3,10 +3,12 @@
   # treefmt formats alone: the linters run in tasks of their own, the
   # root's lint-shellcheck, lint-actionlint and lint-biome (one-task-per-check).
   # A tracked file no formatter claims and no exclude names fails the check
-  # (core.25): a new file type is decided in the change that adds it.
+  # (each-tracked-file-has-a-formatter): a new file type is decided in the
+  # change that adds it.
   settings.on-unmatched = "fatal";
 
-  # What no formatter owns, each with its reason (core.25).
+  # What no formatter owns, each with its reason
+  # (each-tracked-file-has-a-formatter).
   settings.excludes = [
     # Prose: no formatter here rewraps it.
     "*.md"
@@ -38,7 +40,8 @@
     # The herdr plugin's documents and frames, compared byte for byte.
     "plugins/herdr/tests/docs/**"
     # The module's rendered files, compared byte for byte by the flake's
-    # cases; taplo would rewrite them (record 0035).
+    # cases; taplo would rewrite them
+    # (timbers-flake-gives-a-module-for-the-bindings-file).
     "nix/tests/files/**"
   ];
 

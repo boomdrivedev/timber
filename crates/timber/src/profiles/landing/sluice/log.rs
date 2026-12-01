@@ -1,8 +1,8 @@
 //! A branch's log as sluice keeps it, `log.jsonl`, one event per line,
 //! and the landings it records done: a `landing` line written before
 //! sluice moves the branch and a `landed` line with the same `ids` and
-//! `to` after (77, C.5; sluice 23, 24; design D5). Every other event, and
-//! every other field, is sluice's own.
+//! `to` after (the-version-is-derived-from-history-after-the-landing).
+//! Every other event, and every other field, is sluice's own.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -83,10 +83,10 @@ impl Sluice {
     /// `branch`'s log: `log.jsonl` of the commit `refs/sluice/state/<branch>`
     /// names on the remote, as `opened` lists it, where it lists it;
     /// otherwise, where the remote answered, the host's own, under the
-    /// common directory, empty where sluice keeps no log of the branch,
-    /// which has landed nothing (sluice C.6). From the copy, a log it
-    /// does not hold is the remote's failure, since the copy cannot say
-    /// whether the remote held one (design D4).
+    /// common directory, empty where sluice keeps no log of the branch, which
+    /// has landed nothing. From the copy, a log it does not hold is the
+    /// remote's failure, since the copy cannot say whether the remote held
+    /// one.
     pub(super) fn log(&self, opened: &Opened, branch: &Branch) -> Answer<Log> {
         let state = format!("refs/sluice/state/{branch}");
         if let (Some(remote), Some(commit)) = (&self.remote, opened.listed.get(&state)) {

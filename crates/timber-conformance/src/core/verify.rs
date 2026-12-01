@@ -1,6 +1,6 @@
 //! The verify group: which named signer made each attestation on a
 //! version, and whether it counts, S5 and S13 as far as verify's answer
-//! (record 0012).
+//! (the-suites-register-names-each-uncited-clause-as-pending).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -170,14 +170,16 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
 
     let verified = verified(world);
 
-    // 3: the name resolved to its index first, and every act on it.
+    // The name resolved to its index first, and every act on it
+    // (every-act-resolves-a-name-to-a-digest-first).
     assert_eq!(&verified.index, index, "verify named another index");
     let calls = &world.fakes.store.calls()[asked..];
     assert_eq!(calls[0].op, StoreOp::Resolve, "{calls:?}");
     assert_eq!(calls[0].given["name"], TAG);
 
-    // 9, 80: the stranger's verdict listed, made by no signer the policy
-    // names, checked against those it names, and not counted.
+    // The stranger's verdict listed, made by no signer the policy names,
+    // checked against those it names, and not counted
+    // (a-claim-counts-only-through-a-signer-the-policy-names).
     let theirs = told(&verified, &stranger.envelope);
     assert_eq!(theirs.kind, Some(ClaimKind::Verdict));
     assert_eq!(theirs.made_by, None, "{theirs:?}");

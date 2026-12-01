@@ -1,13 +1,13 @@
 //! The one conformance suite that holds every profile to Parts A and B of
-//! the statement (93): a profile that fails it is not one. Every scenario
-//! cites the clauses of Parts A and B it exercises, as data the coverage
-//! check reads, and asserts what each clause it cites requires of the
-//! case it sets up (rule core.33; design D1).
+//! the statement (every-profile-passes-the-one-conformance-suite): a
+//! profile that fails it is not one. Every scenario cites the clauses of
+//! Parts A and B it exercises, as data the coverage check reads, and
+//! asserts what each clause it cites requires of the case it sets up.
 //!
 //! # The groups
 //!
-//! Scenarios sit in groups (design D2), each a module whose `scenarios()`
-//! lists them in order and whose `GROUP` names it:
+//! Scenarios sit in groups, each a module whose `scenarios()` lists them in
+//! order and whose `GROUP` names it:
 //!
 //! | group | module | runs over |
 //! |---|---|---|
@@ -37,10 +37,9 @@
 //! | after | [`core::after`] | the `FakeWorld` |
 //!
 //! A seam's group runs over a rig: the seam's profile, what a scenario
-//! sets up through it, and how it makes the source unreachable. The
-//! core's groups run over one world of fakes and a real git history
-//! (design D4), since many of them script what no real profile can be
-//! told to do.
+//! sets up through it, and how it makes the source unreachable. The core's
+//! groups run over one world of fakes and a real git history, since many of
+//! them script what no real profile can be told to do.
 //!
 //! # Adding to a group
 //!
@@ -51,7 +50,8 @@
 //! side without touching each other's lines. A unit that builds a new
 //! part of the core adds its module and one line at the end of
 //! [`groups`]. A clause a scenario cites for the first time leaves the
-//! register in the same commit (`register`, rule core.33).
+//! register in the same commit (`register`,
+//! every-profile-passes-the-one-conformance-suite).
 //!
 //! # Running a seam's group over a profile
 //!
@@ -69,9 +69,10 @@
 //!
 //! [`Report::assert`] fails the test with one report naming the profile,
 //! the group, and per failed scenario what it plays, its clauses and why,
-//! the same for a fake as for any profile (93). A scenario that stages what
-//! the rig says its profile does not do calls [`not_applicable`], and the
-//! report names it as not applicable with the rig's reason, counting it
+//! the same for a fake as for any profile
+//! (every-profile-passes-the-one-conformance-suite). A scenario that stages
+//! what the rig says its profile does not do calls [`not_applicable`], and
+//! the report names it as not applicable with the rig's reason, counting it
 //! neither passed nor failed. The fakes run every group here, in
 //! `tests/fakes.rs`; the command line runs the surfaces' group and the
 //! host's in its own crate's tests.
@@ -128,7 +129,7 @@ fn group<R: ?Sized>(name: &'static str, scenarios: Vec<Scenario<R>>) -> Group {
     }
 }
 
-/// Every group of the suite, in order (design D2).
+/// Every group of the suite, in order.
 pub fn groups() -> Vec<Group> {
     use crate::core::{
         after, apply, cache, copy, gate, layouts, ledger, naming, publish, record, status,
@@ -174,8 +175,8 @@ pub fn citations() -> Vec<Cited> {
 mod tests {
     use super::*;
 
-    /// The groups of design D2: one per seam, the binding, the host's
-    /// bindings file, and one per part of the core.
+    /// One per seam, the binding, the host's bindings file, and one per
+    /// part of the core.
     const DESIGNED: [&str; 24] = [
         "store",
         "build",

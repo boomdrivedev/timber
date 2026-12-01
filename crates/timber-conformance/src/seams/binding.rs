@@ -1,4 +1,6 @@
-//! The binding's group: 92, and 93 held of the suite itself (B.9).
+//! The binding's group: each seam bound by naming its profiles
+//! (the-host-binds-its-seams-in-one-file), and the one suite held of itself
+//! (every-profile-passes-the-one-conformance-suite).
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 

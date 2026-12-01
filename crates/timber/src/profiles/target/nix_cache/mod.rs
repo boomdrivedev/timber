@@ -1,15 +1,13 @@
-//! The Nix cache target (C.12's Nix binary cache row), bound as
-//! `nix_cache`: a version's closures pushed to a Nix binary cache, the
-//! fleet's with attic or one on Cachix with cachix, from the host that
-//! holds them, so a closure built on one host is realised on another from
-//! the cache alone.
+//! The Nix cache target, bound as `nix_cache`: a version's closures pushed
+//! to a Nix binary cache, the fleet's with attic or one on Cachix with
+//! cachix, from the host that holds them, so a closure built on one host
+//! is realised on another from the cache alone.
 //!
 //! An environment names it in its `target` table, which names the cache
-//! once and the outputs whose artifacts name closures, and nothing else
-//! (C.10; design D7; the Cachix change's design D3): an attic cache as
-//! attic's own command names it, `<server>:<cache>`, or a Cachix cache by
-//! its name on Cachix with `credential`, the name of the host's
-//! credential holding its token:
+//! once and the outputs whose artifacts name closures, and nothing else:
+//! an attic cache as attic's own command names it, `<server>:<cache>`, or
+//! a Cachix cache by its name on Cachix with `credential`, the name of the
+//! host's credential holding its token:
 //!
 //! ```toml
 //! [environments.swancloud-srv.cache]
@@ -23,31 +21,34 @@
 //!
 //! Any other key, both caches or neither, a `credential` beside `attic`,
 //! a `cachix` with none, an empty `closures`, or a cache or credential of
-//! another form is unreadable naming the environment and the key, at
-//! every operation, so no token is written where timber reads (45, rule
-//! core.21).
+//! another form is unreadable naming the environment and the key, at every
+//! operation, so no token is written where timber reads
+//! (timber-keeps-no-credential).
 //!
 //! A closure is one artifact naming its roots: a machine's build task
 //! leaves a file of its closure's root store paths, one per line, which
 //! its component declares as an output and the file projection packs.
-//! Its form is read by [`nix_closure`], which the Nix
-//! profiles share (design D6). The store holds that file and no store
-//! path of the closure; the paths are the cache's (section 10).
+//! Its form is read by [`nix_closure`], which the Nix profiles share. The
+//! store holds that file and no store path of the closure; the paths are
+//! the cache's.
 //!
 //! Apply reads the verified version's index and each closure's file
-//! through the store by digest (42, rule core.4), then checks every root
+//! through the store by digest (a-reconciler-verifies-before-every-apply,
+//! every-act-resolves-a-name-to-a-digest-first), then checks every root
 //! valid in this host's Nix store with `nix-store --check-validity`,
 //! refusing the first it does not hold, naming it and the host: the host
 //! that applies is the host that built, and nothing is built, substituted
-//! or fetched (15, I3; design D8). Then the cache is pushed each root
-//! with its closure, skipping what it holds already, and the pushing
-//! tool's words on a failure are the answer, unreadable, verbatim (59).
+//! or fetched
+//! (publish-offers-only-what-the-verdicts-name-and-moves-nothing). Then
+//! the cache is pushed each root with its closure, skipping what it holds
+//! already, and the pushing tool's words on a failure are the answer,
+//! unreadable, verbatim (absent-refused-and-unreadable-are-three-answers).
 //!
 //! - **attic**: `attic push <server>:<cache> <roots…>`. attic reads its
 //!   servers and the environment's token from its own configuration on
 //!   that host, `$XDG_CONFIG_HOME/attic/config.toml`, at the push: timber
 //!   passes it no token, sets none of its variables and reads nothing of
-//!   its configuration (45).
+//!   its configuration (timber-keeps-no-credential).
 //! - **Cachix**: `cachix --config <folder>/cachix.dhall push <name>
 //!   <roots…>`. The token is the host's: the bindings file's
 //!   `[credentials]` names the path of the file holding it, by the name
@@ -56,19 +57,21 @@
 //!   the store is asked anything, reads the file through the family's
 //!   [`token`](super::token) once every root is held, and hands the token
 //!   to that one run of `cachix` alone, in `CACHIX_AUTH_TOKEN`, writing it
-//!   nowhere (64, record 0044, rule core.21; the Cachix change's design
-//!   D5, D7). The run has every `CACHIX_*` variable of timber's own
-//!   environment removed, and its `--config` names a file never made, in
-//!   an empty folder the operation makes under the system's temporary
-//!   directory and removes when apply answers, so no token, signing key
-//!   or configuration of the host's own cachix,
-//!   `~/.config/cachix/cachix.dhall` among them, is read.
+//!   nowhere (timber-keeps-no-credential,
+//!   the-nix-cache-target-pushes-to-cachix-and-to-attic). The run has
+//!   every `CACHIX_*` variable of timber's own environment removed, and
+//!   its `--config` names a file never made, in an empty folder the
+//!   operation makes under the system's temporary directory and removes
+//!   when apply answers, so no token, signing key or configuration of the
+//!   host's own cachix, `~/.config/cachix/cachix.dhall` among them, is
+//!   read.
 //!
 //! A Nix binary cache holds store paths by their hash and keeps no name a
 //! marker could be held under, so current and report are unread, saying
 //! so and naming the cache, never the digest last pushed and never
-//! converged, and read no credential (119, 89, 98; design D9). desired
-//! answers the head the core hands it (88), and apply runs whenever it is
+//! converged, and read no credential
+//! (status-reads-what-an-environment-runs-from-its-reports). desired
+//! answers the head the core hands it, and apply runs whenever it is
 //! asked.
 
 mod table;
@@ -143,8 +146,8 @@ impl NixCache {
         Source::new(Seam::Target, PROFILE)
     }
 
-    /// 119: what the environment runs, unread, since the cache keeps no
-    /// marker of what was pushed to it (design D9).
+    /// What the environment runs, unread, since the cache keeps no
+    /// marker of what was pushed to it.
     fn no_marker(&self, environment: &Environment, table: &Table) -> Not {
         Not::unreadable(
             &self.source,
@@ -164,7 +167,8 @@ impl NixCache {
 
     /// Every root of `roots` valid in this host's Nix store, or refused
     /// naming the first it does not hold and the host; nothing is built,
-    /// substituted or fetched (15, I3; design D8).
+    /// substituted or fetched
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
     fn held(&self, roots: &[StorePath]) -> Answer<()> {
         let mut args = vec!["--check-validity", "--print-invalid"];
         args.extend(roots.iter().map(StorePath::as_str));
@@ -184,7 +188,7 @@ impl NixCache {
     /// `attic push <server>:<cache> <roots…>`: attic reads the cache's
     /// server and token from its own configuration and pushes each root
     /// with its closure; timber passes it no token and sets none of its
-    /// variables (45, rule core.21; design D7). attic's words on a
+    /// variables (timber-keeps-no-credential). attic's words on a
     /// failure are the answer, unreadable.
     fn push_attic(&self, attic: &str, roots: &[StorePath]) -> Answer<()> {
         let mut args = vec!["push", attic];
@@ -197,9 +201,9 @@ impl NixCache {
     /// directory, empty and removed once the run ends, whatever it
     /// answered; the run has every `CACHIX_*` variable of timber's own
     /// environment removed and `token` in `CACHIX_AUTH_TOKEN`, and in no
-    /// argument (45, 64, rule core.21; the Cachix change's design D5, D7).
-    /// cachix pushes each root with its closure, skipping what the cache
-    /// holds; its words on a failure are the answer, unreadable.
+    /// argument (timber-keeps-no-credential). cachix pushes each root with
+    /// its closure, skipping what the cache holds; its words on a failure
+    /// are the answer, unreadable.
     fn push_cachix(&self, name: &str, token: &Token, roots: &[StorePath]) -> Answer<()> {
         let folder = tempfile::Builder::new()
             .prefix("timber-cachix-")
@@ -234,7 +238,7 @@ impl NixCache {
     /// How apply pushes to `cache`: an attic cache, or a Cachix cache with
     /// the path of the file holding its token, looked up in the host's
     /// credentials by the name the table gives it, the file never opened
-    /// (118).
+    /// (the-host-binds-its-seams-in-one-file).
     fn push_of<'a>(&'a self, environment: &Environment, cache: &'a Cache) -> Answer<Push<'a>> {
         match cache {
             Cache::Attic(attic) => Ok(Push::Attic(attic)),
@@ -296,8 +300,8 @@ fn host() -> String {
 }
 
 impl Target for NixCache {
-    /// 88: the head the core handed, as a target that is pushed to
-    /// answers it, once the table is read.
+    /// The head the core handed, as a target that is pushed to answers
+    /// it, once the table is read.
     fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
         Table::read(environment, &self.source)?;
         head()
@@ -308,12 +312,12 @@ impl Target for NixCache {
         Err(self.no_marker(environment, &table))
     }
 
-    /// 90: the roots of every closure the table names, read from the
-    /// version's index through the store, checked held in this host's Nix
-    /// store, and pushed with attic or cachix; a Cachix cache's credential
-    /// is looked up before the store is asked and its token read once
-    /// every root is held; nothing runs before every closure is read, and
-    /// neither attic nor cachix runs before every root is held.
+    /// The roots of every closure the table names, read from the version's
+    /// index through the store, checked held in this host's Nix store, and
+    /// pushed with attic or cachix; a Cachix cache's credential is looked
+    /// up before the store is asked and its token read once every root is
+    /// held; nothing runs before every closure is read, and neither attic
+    /// nor cachix runs before every root is held.
     fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
         let table = Table::read(environment, &self.source)?;
         let push = self.push_of(environment, &table.cache)?;

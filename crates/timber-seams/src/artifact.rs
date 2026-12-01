@@ -1,8 +1,8 @@
 //! What a build leaves and what an artifact says of its bytes: the
 //! revision and branch, the component and its outputs, the build identity
-//! and outcome, the version, the ecosystem, artifact and index metadata
-//! (4, 6), the manifest the store is handed (67), what a digest holds (72)
-//! and the names that point at digests (3).
+//! and outcome, the version, the ecosystem, artifact and index metadata,
+//! the manifest the store is handed, what a digest holds and the names
+//! that point at digests (every-act-resolves-a-name-to-a-digest-first).
 
 use std::fmt;
 
@@ -16,24 +16,28 @@ text! {
 }
 
 text! {
-    /// A branch a revision lands on (77).
+    /// A branch a revision lands on.
     Branch
 }
 
 text! {
-    /// The name the authors give a component (123).
+    /// The name the authors give a component
+    /// (a-version-belongs-to-a-declared-component).
     ComponentName
 }
 
 /// What the one component of a repository that declares none is named
-/// (123), so every profile and the core name it alike.
+/// (a-version-belongs-to-a-declared-component), so every profile and
+/// the core name it alike.
 pub const REPOSITORY_COMPONENT: &str = "repository";
 
-/// 22, 123, C.1: the name a version takes in the store, its tag as the
-/// authors spell it where the repository declares no component, and
+/// The name a version takes in the store, its tag as the authors spell
+/// it where the repository declares no component, and
 /// `<component>:<tag>` where it declares one, so every store can tell
-/// whose version it is. No git tag holds a `:`, so the one is never the
-/// other (design D18).
+/// whose version it is
+/// (the-version-is-derived-and-claimed-before-anything-is-packed,
+/// a-version-belongs-to-a-declared-component). No git tag holds a `:`,
+/// so the one is never the other.
 pub fn version_name(component: &ComponentName, tag: &str) -> Name {
     if component.as_str() == REPOSITORY_COMPONENT {
         Name::new(tag)
@@ -43,7 +47,8 @@ pub fn version_name(component: &ComponentName, tag: &str) -> Name {
 }
 
 /// The outputs the authors declare to take one version together, the
-/// paths whose changes version it, and the prefix its tags carry (123).
+/// paths whose changes version it, and the prefix its tags carry
+/// (a-version-belongs-to-a-declared-component).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Component {
     pub name: ComponentName,
@@ -57,7 +62,7 @@ text! {
     OutputName
 }
 
-/// An output a build left: its name and where its files are (75).
+/// An output a build left: its name and where its files are.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Output {
     pub name: OutputName,
@@ -66,11 +71,13 @@ pub struct Output {
 
 text! {
     /// The name a build gives the inputs it ran over, by which two parties
-    /// name the same build without seeing each other (13, 76).
+    /// name the same build without seeing each other
+    /// (every-claim-names-its-revision-and-its-build).
     BuildId
 }
 
-/// How a build, or a check over it, ended (16, 75, 78).
+/// How a build, or a check over it, ended
+/// (every-outputs-outcome-is-read-before-anything-is-offered).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
@@ -80,43 +87,47 @@ pub enum Outcome {
 
 text! {
     /// The name a publish gives a component's artifacts, in the
-    /// ecosystem's own version rules (21).
+    /// ecosystem's own version rules
+    /// (the-version-is-derived-from-history-after-the-landing).
     Version
 }
 
 text! {
-    /// An ecosystem, by the name a projection is bound under (92).
+    /// An ecosystem, by the name a projection is bound under
+    /// (the-host-binds-its-seams-in-one-file).
     Ecosystem
 }
 
 text! {
-    /// An artifact's name in its ecosystem (4).
+    /// An artifact's name in its ecosystem.
     EcosystemName
 }
 
 text! {
     /// A name the store moves to a digest: a version's, an ecosystem
     /// name's or a channel's, each a pointer to a digest and never the
-    /// other way (3, 70).
+    /// other way (every-act-resolves-a-name-to-a-digest-first).
     Name
 }
 
 /// What every name of a version's index by ecosystem, name and version
-/// begins with (138).
+/// begins with (an-artifacts-name-points-at-its-versions-index).
 pub const ARTIFACT: &str = "artifact/";
 
-/// 138: the store's name for the index of `version` of `name` in
-/// `ecosystem`, spelled from the three alone, so it names no host, store,
-/// component, prefix or repository (49, rule core.18; design D1).
+/// The store's name for the index of `version` of `name` in `ecosystem`,
+/// spelled from the three alone, so it names no host, store, component,
+/// prefix or repository
+/// (an-address-a-client-records-names-no-host-and-no-owner,
+/// an-artifacts-name-points-at-its-versions-index).
 pub fn artifact_name(ecosystem: &Ecosystem, name: &EcosystemName, version: &Version) -> Name {
     Name::new(format!("{ARTIFACT}{ecosystem}/{name}@{version}"))
 }
 
 impl Name {
-    /// 138: [`artifact_name`] read back: after [`ARTIFACT`], the
-    /// ecosystem up to the first `/`, the version after the last `@` and
-    /// the name between; none for a name outside the space or with a part
-    /// empty (design D1).
+    /// [`artifact_name`] read back: after [`ARTIFACT`], the ecosystem up
+    /// to the first `/`, the version after the last `@` and the name
+    /// between; none for a name outside the space or with a part empty
+    /// (an-artifacts-name-points-at-its-versions-index).
     pub fn as_artifact(&self) -> Option<(Ecosystem, EcosystemName, Version)> {
         let rest = self.as_str().strip_prefix(ARTIFACT)?;
         let (ecosystem, rest) = rest.split_once('/')?;
@@ -131,11 +142,11 @@ impl Name {
         ))
     }
 
-    /// C.1: [`version_name`] read back for a declared component: for a
-    /// name outside the artifact, cache and channel spaces holding a `:`,
-    /// the component before the first `:` and the tag after it; none for
-    /// any other name, the undeclared component's bare tag among them,
-    /// and none where either part is empty (design D18).
+    /// [`version_name`] read back for a declared component: for a name
+    /// outside the artifact, cache and channel spaces holding a `:`, the
+    /// component before the first `:` and the tag after it; none for any
+    /// other name, the undeclared component's bare tag among them, and
+    /// none where either part is empty.
     pub fn as_version(&self) -> Option<(ComponentName, String)> {
         let text = self.as_str();
         if [ARTIFACT, "cache/", "channel/"]
@@ -153,14 +164,16 @@ impl Name {
 }
 
 text! {
-    /// A channel, by name (31).
+    /// A channel, by name.
     ChannelName
 }
 
-/// 125: a channel as every seam that takes one knows it, its component
-/// and its name together; the component none where the repository
-/// declares no component (123), so two components' channels of one name
-/// are two channels. Ordered by name, then component.
+/// A channel as every seam that takes one knows it, its component and
+/// its name together; the component none where the repository declares
+/// no component (a-version-belongs-to-a-declared-component), so two
+/// components' channels of one name are two channels
+/// (a-channel-is-its-component-and-its-name). Ordered by name, then
+/// component.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ChannelId {
     pub component: Option<ComponentName>,
@@ -172,9 +185,8 @@ impl ChannelId {
         ChannelId { component, name }
     }
 
-    /// C.13, C.14: the channel as a ref and a store name spell it: its
-    /// name where no component is declared, `<component>/<name>` where
-    /// one is.
+    /// The channel as a ref and a store name spell it: its name where
+    /// no component is declared, `<component>/<name>` where one is.
     pub fn spelled(&self) -> String {
         match &self.component {
             None => self.name.to_string(),
@@ -183,7 +195,8 @@ impl ChannelId {
     }
 
     /// The component the channel is of: the one declared, or the one
-    /// named [`REPOSITORY_COMPONENT`] where none is (123).
+    /// named [`REPOSITORY_COMPONENT`] where none is
+    /// (a-version-belongs-to-a-declared-component).
     pub fn component_name(&self) -> ComponentName {
         self.component
             .clone()
@@ -209,7 +222,7 @@ impl fmt::Display for ChannelId {
     }
 }
 
-/// 4: what an artifact's bytes are: the ecosystem whose form they take,
+/// What an artifact's bytes are: the ecosystem whose form they take,
 /// their name in it and their version. None of the three is ever empty.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawArtifactMeta")]
@@ -236,7 +249,7 @@ impl TryFrom<RawArtifactMeta> for ArtifactMeta {
 
 impl ArtifactMeta {
     /// Metadata that names all three, or rejected naming the first that
-    /// is empty (4).
+    /// is empty.
     pub fn new(
         ecosystem: Ecosystem,
         name: EcosystemName,
@@ -279,9 +292,12 @@ pub struct Artifact {
     pub meta: ArtifactMeta,
 }
 
-/// 114, 138: a repository by its owner and name, the last two parts of
-/// the path of its landing's remote, whatever host holds it, as the
-/// serving process's path and an index name it (49).
+/// A repository by its owner and name, the last two parts of the path
+/// of its landing's remote, whatever host holds it, as the serving
+/// process's path and an index name it
+/// (an-address-a-client-records-names-no-host-and-no-owner,
+/// one-serving-process-answers-a-host,
+/// an-artifacts-name-points-at-its-versions-index).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RepositoryName {
     pub owner: String,
@@ -331,7 +347,7 @@ impl RepositoryName {
     }
 
     /// The owner and name each lowercased, as a store spells a root, so
-    /// two roots are one where they differ only in case (C.1).
+    /// two roots are one where they differ only in case.
     pub fn lowercased(&self) -> RepositoryName {
         RepositoryName {
             owner: self.owner.to_lowercase(),
@@ -346,12 +362,14 @@ impl fmt::Display for RepositoryName {
     }
 }
 
-/// 6, 110: an index's metadata: one component, one version, and every
-/// artifact of the component at that version by digest and metadata,
-/// each carrying the index's version; and, where it has them, the
-/// revision it was published from and the publishing repository (13,
-/// 138). An index put before it named either still reads, naming
-/// neither, and is written in the same form (design D4).
+/// An index's metadata: one component, one version, and every artifact
+/// of the component at that version by digest and metadata, each
+/// carrying the index's version; and, where it has them, the revision
+/// it was published from and the publishing repository
+/// (every-claim-names-its-revision-and-its-build,
+/// an-artifacts-name-points-at-its-versions-index). An index put before
+/// it named either still reads, naming neither, and is written in the
+/// same form.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawIndexMeta")]
 pub struct IndexMeta {
@@ -386,7 +404,7 @@ impl TryFrom<RawIndexMeta> for IndexMeta {
 
 impl IndexMeta {
     /// An index naming `artifacts`, or rejected naming an empty component
-    /// or version, or the first artifact of another version (110).
+    /// or version, or the first artifact of another version.
     pub fn new(
         component: ComponentName,
         version: Version,
@@ -414,8 +432,10 @@ impl IndexMeta {
         })
     }
 
-    /// 13, 138: the index naming the revision a publish put it from and
-    /// the publishing repository, where its remote gives one.
+    /// The index naming the revision a publish put it from and the
+    /// publishing repository, where its remote gives one
+    /// (every-claim-names-its-revision-and-its-build,
+    /// an-artifacts-name-points-at-its-versions-index).
     pub fn published_from(self, revision: Revision, repository: Option<RepositoryName>) -> Self {
         self.with(Some(revision), repository)
     }
@@ -456,10 +476,9 @@ impl IndexMeta {
     }
 }
 
-/// What put-artifact is handed (67): an artifact's metadata and the
-/// digests of its bytes, or an index, an artifact whose bytes are the
-/// artifacts it names (6). The store chooses the digest it names either
-/// by (design D4).
+/// What put-artifact is handed: an artifact's metadata and the digests
+/// of its bytes, or an index, an artifact whose bytes are the artifacts
+/// it names. The store chooses the digest it names either by.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Manifest {
@@ -470,9 +489,9 @@ pub enum Manifest {
     Index(IndexMeta),
 }
 
-/// What a digest holds, as read answers it (72): the bytes put-bytes
-/// held, or the manifest put-artifact held, so an index is read back to
-/// name its artifacts (design D4).
+/// What a digest holds, as read answers it: the bytes put-bytes held,
+/// or the manifest put-artifact held, so an index is read back to name
+/// its artifacts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Held {
@@ -483,10 +502,9 @@ pub enum Held {
 /// Metadata that cannot be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BadMeta {
-    /// 4, 6: a part the metadata must name is empty.
+    /// A part the metadata must name is empty.
     Empty(Part),
-    /// 110: an artifact the index names carries a version not the
-    /// index's.
+    /// An artifact the index names carries a version not the index's.
     OtherVersion {
         artifact: Digest,
         version: Version,

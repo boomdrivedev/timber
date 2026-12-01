@@ -1,24 +1,28 @@
 //! `timber apply <environment>`: one environment converged on its
 //! channel's head, the claims the channel's policy requires of the head's
 //! index judged before its target is handed the version, and the report
-//! of what the host observed it run after signed as the host and
-//! attached beside the index (11, 40, 42, 43, 88 to 91, 136; design D5,
-//! D6). It is bound as status is, with the host's signer to sign that
-//! report, the store opened and never made and every target profile built
-//! beside it, the repository's environments picking among them (92);
-//! timber keeps no credential that reaches a target (45, rule core.21).
+//! of what the host observed it run after signed as the host and attached
+//! beside the index (timber-signs-only-what-its-own-party-observed,
+//! a-channel-moves-only-from-the-version-it-is-at,
+//! a-reconciler-verifies-before-every-apply). It is bound as status is,
+//! with the host's signer to sign that report, the store opened and never
+//! made and every target profile built beside it, the repository's
+//! environments picking among them
+//! (the-host-binds-its-seams-in-one-file); timber keeps no credential
+//! that reaches a target (timber-keeps-no-credential).
 //!
 //! After the core's apply has answered a report claim, the command tells
 //! the host's gate of it as the publish command tells it of a version:
 //! where the bindings file names this host's own steps as what tells it,
-//! or names no `[gate]` (118), it asks the core to move each channel that
-//! comes after the environment, in the same run, and prints each
-//! channel's answer beside the apply's; where the file names a job, it
-//! says so and asks the gate nothing (95, 130; design D9). The core's
+//! or names no `[gate]` (the-host-binds-its-seams-in-one-file), it asks
+//! the core to move each channel that comes after the environment, in the
+//! same run, and prints each channel's answer beside the apply's; where
+//! the file names a job, it says so and asks the gate nothing
+//! (the-core-starts-nothing-after-an-offer-or-a-landing). The core's
 //! apply reaches nothing of the gate: this step, the host's binding of
-//! what tells it, calls one and then the other (rule core.52). Its exit
-//! is the worst of the apply's, the report's and each channel's, a
-//! channel held counting as refused (58).
+//! what tells it, calls one and then the other. Its exit is the worst of
+//! the apply's, the report's and each channel's, a channel held counting
+//! as refused (absent-refused-and-unreadable-are-three-answers).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -53,7 +57,7 @@ pub struct ApplyArgs {
 
 /// The core's apply answer and, where it answered a report claim, what
 /// tells the gate of it; none where the report is not one, so no gate is
-/// asked (design D9).
+/// asked.
 struct Converged {
     applied: Applied,
     after: Option<Gate>,
@@ -71,7 +75,7 @@ enum Gate {
 }
 
 impl Gate {
-    /// 57: the apply's `after` member, in the core's one form.
+    /// The apply's `after` member, in the core's one form.
     fn json(&self) -> Value {
         match self {
             Gate::Told(answer) => {
@@ -136,7 +140,8 @@ fn ask(args: &ApplyArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Converg
     };
     let applied = apply(&binding.seams, &history, &ask)?;
     // Only once the apply has answered a report claim: the gate, told of
-    // it, where this host's own steps are what tell it (130).
+    // it, where this host's own steps are what tell it
+    // (the-core-starts-nothing-after-an-offer-or-a-landing).
     let after = applied.report.is_ok().then(|| match &binding.gate {
         Teller::Publish => Gate::Told(follow(
             &binding.seams,
@@ -155,7 +160,7 @@ fn ask(args: &ApplyArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Converg
 }
 
 /// The answer as one JSON document: the apply's, in the core's one form,
-/// with its `after` member where the gate was told (57).
+/// with its `after` member where the gate was told.
 fn json(out: &mut dyn Write, answer: &Answer<Converged>) -> io::Result<()> {
     let value = match answer {
         Ok(converged) => {
@@ -172,7 +177,8 @@ fn json(out: &mut dyn Write, answer: &Answer<Converged>) -> io::Result<()> {
 }
 
 /// One part of the answer under its label: its value, or its own answer
-/// on the lines beneath with the source's words unchanged (59, 119).
+/// on the lines beneath with the source's words unchanged
+/// (absent-refused-and-unreadable-are-three-answers).
 fn part<T>(
     out: &mut dyn Write,
     label: &str,
@@ -191,10 +197,10 @@ fn part<T>(
 /// The environment, its component and channel, the version and index
 /// its chain's head names and whether it was applied; then what the
 /// environment ran before and what the target's report says it runs
-/// after, each its digest or its unread answer (43, 91, 119); and the
-/// report claim's digest, or the answer given in its place (design D6);
-/// and where the gate was told, what it answered for each channel that
-/// comes after the environment, or the job that tells it (design D9).
+/// after, each its digest or its unread answer; and the report claim's
+/// digest, or the answer given in its place; and where the gate was
+/// told, what it answered for each channel that comes after the
+/// environment, or the job that tells it.
 fn text(out: &mut dyn Write, answer: &Answer<Converged>) -> io::Result<()> {
     let (applied, after) = match answer {
         Ok(converged) => (&converged.applied, &converged.after),

@@ -1,12 +1,11 @@
-//! The clan push profile (C.12's Nix fleet push row), bound as `clan`:
-//! one machine of a clan fleet converged on the closure its version
-//! names, from the host that holds the machine's key, with clan's own
-//! deploy (design D2 to D5).
+//! The clan push profile, bound as `clan`: one machine of a clan fleet
+//! converged on the closure its version names, from the host that holds
+//! the machine's key, with clan's own deploy.
 //!
 //! An environment names it in its `target` table, which names the
 //! machine as the fleet's inventory names it and the component's output
 //! whose closure file names the machine's closure, and nothing else
-//! (45, C.10; design D2):
+//! (timber-keeps-no-credential):
 //!
 //! ```toml
 //! [environments.swancloud-srv.srv]
@@ -15,12 +14,13 @@
 //! ```
 //!
 //! Apply runs these steps, and nothing runs on the machine before every
-//! check before it holds (42, I3; design D3):
+//! check before it holds (a-reconciler-verifies-before-every-apply):
 //!
 //! 1. The verified version's index, read through the profile's own store
 //!    by digest, and the revision and the publishing repository it names
-//!    (rule core.60); the closure file of the table's output, read by
-//!    digest through [`nix_closure`], naming exactly one root.
+//!    (an-artifacts-name-points-at-its-versions-index); the closure file
+//!    of the table's output, read by digest through [`nix_closure`],
+//!    naming exactly one root.
 //! 2. A detached worktree of the checkout at that revision, under
 //!    `<common>/timber/fleet/<commit>`, made once and reused.
 //! 3. The machine's toplevel evaluated from the worktree's flake, under
@@ -39,14 +39,13 @@
 //! clan reaches the machine through the host's own ssh configuration and
 //! keys, checking its host key against the host's known hosts and asking
 //! no person; timber reads, writes and passes no key and keeps nothing of
-//! the session (45, 64, rule core.21).
+//! the session (timber-keeps-no-credential).
 //!
 //! current and report read what the machine runs and the environment's
 //! marker in one `clan ssh`, through the checkout's flake, and answer the
 //! marker's index where the machine runs the closure the marker names;
 //! otherwise they answer unread, naming what runs and what the marker
-//! says, and never guess (89, 91, 119; design D4). desired answers the
-//! head the core hands it (88).
+//! says, and never guess. desired answers the head the core hands it.
 //!
 //! The marker's path names the repository this checkout is of, as its
 //! landing's remote names it; an index naming another publishing
@@ -144,7 +143,7 @@ impl ClanPush {
 
     /// The marker `read` holds, where the machine runs the closure it
     /// names; otherwise unread naming what the machine runs and what the
-    /// marker says, or that it holds none (89, 119).
+    /// marker says, or that it holds none.
     fn held(
         &self,
         environment: &Environment,
@@ -192,7 +191,7 @@ impl ClanPush {
 
     /// The one root the closure file of the table's output names in
     /// `index`: absent where the index names no file of the output, and
-    /// refused where its file names no root or several (design D3).
+    /// refused where its file names no root or several.
     fn root(&self, table: &Table, version: &Verified, index: &IndexMeta) -> Answer<StorePath> {
         let artifact = nix_closure::file_of(index, &table.closure).ok_or_else(|| {
             Not::absent(
@@ -234,7 +233,7 @@ impl ClanPush {
     /// The checkout of `revision`: a detached worktree under the
     /// checkout's common git directory, `<common>/timber/fleet/<commit>`,
     /// made by `git worktree add --detach` the first time and reused
-    /// after; absent where the checkout holds no such revision (design D3).
+    /// after; absent where the checkout holds no such revision.
     fn worktree(&self, revision: &Revision) -> Answer<PathBuf> {
         let common = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -290,22 +289,22 @@ fn words(not: &Not) -> String {
 }
 
 impl Target for ClanPush {
-    /// 88: the head the core handed, as a target that is pushed to
-    /// answers it, once the table is read.
+    /// The head the core handed, as a target that is pushed to answers
+    /// it, once the table is read.
     fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
         Table::read(environment, &self.source)?;
         head()
     }
 
-    /// 89: the marker's index, where the machine runs the closure the
+    /// The marker's index, where the machine runs the closure the
     /// marker names.
     fn current(&self, environment: &Environment) -> Answer<Digest> {
         self.running(environment).map(|marker| marker.index)
     }
 
-    /// 90: the version's one root, checked against the revision's flake
-    /// and realised from substituters alone, switched to with one update
-    /// of the machine, then marked and read back (design D3).
+    /// The version's one root, checked against the revision's flake and
+    /// realised from substituters alone, switched to with one update of
+    /// the machine, then marked and read back.
     fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
         let table = Table::read(environment, &self.source)?;
         let (repository, path) = self.marker(environment)?;
@@ -370,7 +369,7 @@ impl Target for ClanPush {
         Ok(())
     }
 
-    /// 91: the marker's index and the time it was written, where the
+    /// The marker's index and the time it was written, where the
     /// machine runs the closure the marker names.
     fn report(&self, environment: &Environment) -> Answer<Running> {
         self.running(environment).map(|marker| Running {

@@ -1,19 +1,24 @@
-//! The projection for a file (C.11; design D4): an output the build left
-//! as one file, packed as that file's own bytes, so the bytes the checks
-//! passed are the bytes offered. It runs no packager and opens no
-//! archive; the version is in the metadata and never in the bytes, so
-//! one output packs to the same bytes under every version (24, 84, 87).
-//! A directory is published by a task that leaves an archive of it,
-//! since timber builds nothing (15).
+//! The projection for a file: an output the build left as one file,
+//! packed as that file's own bytes, so the bytes the checks passed are
+//! the bytes offered. It runs no packager and opens no archive; the
+//! version is in the metadata and never in the bytes, so one output
+//! packs to the same bytes under every version
+//! (the-version-is-derived-from-history-after-the-landing). A directory
+//! is published by a task that leaves an archive of it, since timber
+//! builds nothing
+//! (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 //!
 //! It packs no cache entries: a pack with no version and a render of
-//! cache entries answer absent naming them, and read and write nothing
-//! (84, 85). Its render of artifacts is not built and answers absent.
-//! Its clients read files, so serve answers absent naming serving for
-//! every request and asks the core nothing (86). A file has no lockfile, so pinned answers absent naming the
-//! lockfile for every checkout, and reads nothing (137). A file has no
-//! manifest either, so requires and satisfying answer none, an empty
-//! list, and read nothing (140).
+//! cache entries answer absent naming them, and read and write nothing.
+//! Its render of artifacts is not built and answers absent. Its clients
+//! read files, so serve answers absent naming serving for every request
+//! and asks the core nothing
+//! (sync-renders-each-ecosystems-own-layout-under-the-policy). A file
+//! has no lockfile, so pinned answers absent naming the lockfile for
+//! every checkout, and reads nothing
+//! (the-core-closes-a-layout-through-the-projection-and-the-store). A
+//! file has no manifest either, so requires and satisfying answer none,
+//! an empty list, and read nothing.
 
 use timber_seams::{
     no_cache_entries, no_lockfile, no_serving, Answer, Artifact, BuildId, Contents, Layout, Miss,
@@ -43,9 +48,9 @@ impl FileProjection {
 }
 
 impl Projection for FileProjection {
-    /// 84, 87: the output's one file's bytes unchanged, named by the
-    /// output and the version, packing the same again at every build
-    /// identity; absent for a cache entry, which it packs none of.
+    /// The output's one file's bytes unchanged, named by the output and
+    /// the version, packing the same again at every build identity;
+    /// absent for a cache entry, which it packs none of.
     fn pack(&self, output: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
         let source = FileProjection::source();
         let Some(&PackAt { version, .. }) = version else {
@@ -68,26 +73,30 @@ impl Projection for FileProjection {
         }
     }
 
-    /// 86: absent naming serving for every request, since the
-    /// ecosystem's clients read files; the core is asked nothing.
+    /// Absent naming serving for every request, since the ecosystem's
+    /// clients read files; the core is asked nothing
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
     fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
         Err(no_serving(&FileProjection::source()))
     }
 
-    /// 137: absent naming the lockfile for every checkout, since a file
-    /// has no lockfile.
+    /// Absent naming the lockfile for every checkout, since a file has
+    /// no lockfile
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
         Err(no_lockfile(&FileProjection::source()))
     }
 
-    /// 140: none for every artifact, since a file has no manifest; it
-    /// reads nothing.
+    /// None for every artifact, since a file has no manifest; it reads
+    /// nothing
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
-    /// 140: none for any range and any versions, since a file has no
-    /// manifest to require a range.
+    /// None for any range and any versions, since a file has no
+    /// manifest to require a range
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
         Ok(Vec::new())
     }

@@ -11,7 +11,8 @@ lib=$root/lib
 mkdir -p "$state"
 
 # The core's address, where the host's one serving process answers: no
-# setting, flag or variable moves it (114, core.36).
+# setting, flag or variable moves it
+# (one-serving-process-answers-a-host).
 address=127.0.0.1:7420
 
 # What this pane keeps while it is open: the documents last asked, and
@@ -32,7 +33,8 @@ verbatim() {
 
 # One GET of the path $1 at the address, its body into the file $2: the
 # HTTP status in $code, curl's exit in $rc and its words in $2.err. curl
-# is not told to fail on a 404 or a 500, which carry an answer (58).
+# is not told to fail on a 404 or a 500, which carry an answer
+# (absent-refused-and-unreadable-are-three-answers).
 ask() {
   code=$(curl --silent --show-error --max-time 2 --output "$2" --write-out '%{http_code}' "http://$address$1" 2>"$2.err")
   rc=$?
@@ -65,14 +67,15 @@ unasked() {
   verbatim <"$2.err"
 }
 
-# 114: the host's serving process, found by its /serving.json, or
-# started where nothing answers, as any asker starts it: `timber serve`
-# once, detached from the pane's terminal and its hangup, its working
-# directory this plugin's state, never a checkout; then asked every
-# 100 ms for up to five seconds. The core's lock keeps it to one process
-# however many askers start one. Prints nothing where timber's process
-# answers; otherwise says why not and fails. A process this pane started
-# that never answered is not started again.
+# The host's serving process, found by its /serving.json, or started
+# where nothing answers, as any asker starts it: `timber serve` once,
+# detached from the pane's terminal and its hangup, its working
+# directory this plugin's state, never a checkout; then asked every 100
+# ms for up to five seconds (one-serving-process-answers-a-host). The
+# core's lock keeps it to one process however many askers start one.
+# Prints nothing where timber's process answers; otherwise says why not
+# and fails. A process this pane started that never answered is not
+# started again.
 find_or_start() {
   ask /serving.json "$pane/serving"
   timber_answers && return 0

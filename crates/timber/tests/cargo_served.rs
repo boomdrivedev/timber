@@ -1,15 +1,19 @@
-//! Spec cargo-projection, the proof as one loop (design D11): a
-//! publisher's family crates, `fam-a` depending by path on `fam-b`,
-//! packed by the Cargo projection at four versions and put in a layout
-//! store as a publish writes them, one version's index lacking the
-//! acceptance the consumer's policy requires; the host's one serving
-//! process run in the test at an address of the test's own over the
-//! test's host state; and a consumer checkout with no lockfile, synced
-//! against that process and built by Cargo, which resolves, downloads and
-//! writes its lockfile from the process alone; then synced and built
-//! again from the lockfile Cargo wrote (137, 140, 86, 99, 114, 115, 49).
-//! cargo runs under a `CARGO_HOME` and `HOME` of the test's own. Needs
-//! cargo, so it is in the tools layer.
+//! Spec cargo-projection, the proof as one loop: a publisher's family
+//! crates, `fam-a` depending by path on `fam-b`, packed by the Cargo
+//! projection at four versions and put in a layout store as a publish
+//! writes them, one version's index lacking the acceptance the consumer's
+//! policy requires; the host's one serving process run in the test at an
+//! address of the test's own over the test's host state; and a consumer
+//! checkout with no lockfile, synced against that process and built by
+//! Cargo, which resolves, downloads and writes its lockfile from the
+//! process alone; then synced and built again from the lockfile Cargo
+//! wrote (the-core-closes-a-layout-through-the-projection-and-the-store,
+//! sync-renders-each-ecosystems-own-layout-under-the-policy,
+//! a-layout-holds-only-versions-its-policy-satisfies,
+//! one-serving-process-answers-a-host,
+//! an-address-a-client-records-names-no-host-and-no-owner). cargo runs
+//! under a `CARGO_HOME` and `HOME` of the test's own. Needs cargo, so it
+//! is in the tools layer.
 
 #![cfg(feature = "tools")]
 

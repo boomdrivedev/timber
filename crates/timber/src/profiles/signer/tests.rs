@@ -431,9 +431,9 @@ fn a_key_service_alone_signs_through_it_into_the_given_layout_and_makes_no_host_
     assert_eq!(names(file.parent().unwrap()), ["config.toml"]);
 }
 
-/// The host's own signer as the host trusts it for reading (118, C.10):
-/// read from its key's public half, over keys made fresh in a temporary
-/// directory.
+/// The host's own signer as the host trusts it for reading
+/// (the-host-binds-its-seams-in-one-file): read from its key's public
+/// half, over keys made fresh in a temporary directory.
 mod own {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;

@@ -1,7 +1,7 @@
-//! The fake roots (B.9, C.1): the root the binding's store is bound for,
-//! none until a test binds one, and per root the repository left a fake
-//! store and a fake keeper the test binds, handed out as clones so the
-//! test's handles see every asking (design D2, D8).
+//! The fake roots: the root the binding's store is bound for, none until
+//! a test binds one, and per root the repository left a fake store and a
+//! fake keeper the test binds, handed out as clones so the test's
+//! handles see every asking.
 
 use std::collections::BTreeMap;
 
@@ -18,14 +18,15 @@ pub enum RootsOp {
 }
 
 /// The root bound, and each root left's store and keeper by the root
-/// lowercased, as two roots differing only in case are one (C.1).
+/// lowercased, as two roots differing only in case are one.
 #[derive(Clone, Default)]
 pub struct RootsState {
     bound: Option<RepositoryName>,
     left: BTreeMap<RepositoryName, (FakeStore, FakeKeeper)>,
 }
 
-/// Roots in memory, answering as the host's bindings (92).
+/// Roots in memory, answering as the host's bindings
+/// (the-host-binds-its-seams-in-one-file).
 pub type FakeRoots = Fake<RootsState, RootsOp>;
 
 impl Default for FakeRoots {

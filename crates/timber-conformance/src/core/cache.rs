@@ -1,14 +1,17 @@
 //! The cache's group: cache entries written by one host and rendered on
 //! another, held once, never an artifact, and removable at any time with
-//! nothing accepted or released the worse for it, S14 among them (52 to
-//! 54, 100; design D8); the push after a landing, which writes the
-//! entries of a landing's passing builds and offers and keeps nothing
-//! (52 to 54, 77); the push before one, which writes what a checkout's
-//! run left with the landing asked nothing, for a host that holds none
-//! of it to publish (52 to 54); and prune, which removes each entry once
+//! nothing accepted or released the worse for it, S14 among them
+//! (only-a-publish-makes-an-artifact-of-a-cache-entry); the push after a
+//! landing, which writes the entries of a landing's passing builds and
+//! offers and keeps nothing; the push before one, which writes what a
+//! checkout's run left with the landing asked nothing, for a host that
+//! holds none of it to publish; and prune, which removes each entry once
 //! the keeping time the policy gives at a landed revision has passed
 //! since its push, and nothing accepted or released, no record of a
-//! claimed version and no ledger (145, 54, 22, 34).
+//! claimed version and no ledger
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+//! the-version-is-derived-and-claimed-before-anything-is-packed,
+//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 
 use timber_core::{
     cache_name, prune, push, push_left, sync, write, Entry, Fate, Filled, LeftAsk, PruneAsk,
@@ -916,9 +919,10 @@ fn pushed_at(world: &FakeWorld, site: Option<u64>, server: Option<u64>) -> (Buil
     (s, v)
 }
 
-/// 145: the policy's thirty days given, an entry pushed thirty-one days
-/// ago is removed and one pushed twenty-nine days ago kept until a day
-/// after the prune.
+/// The policy's thirty days given, an entry pushed thirty-one days ago
+/// is removed and one pushed twenty-nine days ago kept until a day
+/// after the prune
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn an_entry_past_its_keeping_time_removed_one_within_kept(world: &FakeWorld) {
     let (old, recent) = (NOW - 31 * DAY, NOW - 29 * DAY);
     let (site, server) = pushed_at(world, Some(old), Some(recent));
@@ -944,9 +948,9 @@ fn an_entry_past_its_keeping_time_removed_one_within_kept(world: &FakeWorld) {
     assert_eq!(listed(world), [server], "the store lists otherwise");
 }
 
-/// 145, 54: an entry with no push moment, pushed before moments were
-/// written, is removed, and the revision's sync answers it absent,
-/// refusing nothing.
+/// An entry with no push moment, pushed before moments were written, is
+/// removed, and the revision's sync answers it absent, refusing nothing
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn an_entry_with_no_push_moment_removed(world: &FakeWorld) {
     let (site, server) = pushed_at(world, None, Some(NOW));
     let pruned = pruned(world, &world.head);
@@ -967,9 +971,11 @@ fn an_entry_with_no_push_moment_removed(world: &FakeWorld) {
     );
 }
 
-/// 145, 22: the keeping time is read at the landed revision prune is
-/// asked, never at another, and prune claims no version: the record of
-/// the versions claimed, the history's tags, is as it was.
+/// The keeping time is read at the landed revision prune is asked,
+/// never at another, and prune claims no version: the record of the
+/// versions claimed, the history's tags, is as it was
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// the-version-is-derived-and-claimed-before-anything-is-packed).
 fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
     let at = NOW - 8 * DAY;
     let (site, server) = pushed_at(world, Some(at), Some(at));
@@ -1009,12 +1015,15 @@ fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
     );
 }
 
-/// 145, 54, 22, 34: a version published from the entries its landing
-/// pushed, accepted by the gate and promoted to `beta`, reads back whole
-/// once prune has removed those entries: every name outside `cache/` at
-/// the digest it was, every claim as it was, the chain as it was and the
-/// history's tags too; and prune asked the store only to list and remove
-/// cache entries, and nothing of the ledger or a signer.
+/// A version published from the entries its landing pushed, accepted by
+/// the gate and promoted to `beta`, reads back whole once prune has
+/// removed those entries: every name outside `cache/` at the digest it
+/// was, every claim as it was, the chain as it was and the history's
+/// tags too; and prune asked the store only to list and remove cache
+/// entries, and nothing of the ledger or a signer
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// the-version-is-derived-and-claimed-before-anything-is-packed,
+/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     let beta = timber_seams::ChannelId::new(None, timber_seams::ChannelName::new("beta"));
     let gate = NamedSigner {

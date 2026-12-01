@@ -1,9 +1,11 @@
-//! What the host keeps for its one serving process (62, 114, 132; design
-//! D5, D7): the state directory, `$XDG_STATE_HOME/timber` or
-//! `~/.local/state/timber`; in it the file of the repositories a
-//! checkout named, owner and name with the path of the checkout that
-//! last named each, a TOML file any reader opens; and the serving
-//! process found at its address, or started where none answers.
+//! What the host keeps for its one serving process
+//! (every-record-is-readable-with-no-timber-process-running,
+//! one-serving-process-answers-a-host): the state directory,
+//! `$XDG_STATE_HOME/timber` or `~/.local/state/timber`; in it the file
+//! of the repositories a checkout named, owner and name with the path of
+//! the checkout that last named each, a TOML file any reader opens; and
+//! the serving process found at its address, or started where none
+//! answers.
 //!
 //! The file is read on each request and written only by a checkout
 //! naming its repository, under a lock of its own, by a temporary file
@@ -48,9 +50,9 @@ const STARTING: Duration = Duration::from_secs(5);
 /// The host as the serving process and its askers read it: the state
 /// directory, the bindings file's path, the home its `~/` paths are
 /// expanded against, and the data directory the given layout is under
-/// (118). `timber serve` and `timber status --page` read
-/// them from the environment once; a test gives temporary directories,
-/// so it reads no file of the host running it.
+/// (the-host-binds-its-seams-in-one-file). `timber serve` and `timber
+/// status --page` read them from the environment once; a test gives
+/// temporary directories, so it reads no file of the host running it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Host {
     pub state: PathBuf,
@@ -94,15 +96,17 @@ impl Host {
     }
 
     /// Status's binding in the checkout at `checkout`, from this host's
-    /// bindings file or, where it has none, as 118 binds such a host.
+    /// bindings file or, where it has none, from the givens
+    /// (a-host-with-no-bindings-file-is-bound-to-the-givens).
     pub fn bind(&self, checkout: &Path) -> Answer<Binding> {
         self.bind_for(checkout, For::Status)
     }
 
     /// The binding `command` is made in the checkout at `checkout`, from
-    /// this host's bindings file or, where it has none, as 118 binds such
-    /// a host: a served layout's is sync's, whose projections and trust
-    /// render a version the layout lacks as a sync would (design D2).
+    /// this host's bindings file or, where it has none, from the givens
+    /// (a-host-with-no-bindings-file-is-bound-to-the-givens): a served
+    /// layout's is sync's, whose projections and trust render a version
+    /// the layout lacks as a sync would.
     pub fn bind_for(&self, checkout: &Path, command: For) -> Answer<Binding> {
         bindings::bind(
             &self.config,
@@ -173,8 +177,8 @@ fn written(path: &Path, e: io::Error) -> Not {
     )
 }
 
-/// 132: `repository` named to the host's serving process by the checkout
-/// at `checkout`, the one entry for it naming that checkout; under the
+/// `repository` named to the host's serving process by the checkout at
+/// `checkout`, the one entry for it naming that checkout; under the
 /// naming lock, held for the read and the write.
 pub fn name(host: &Host, repository: &RepositoryName, checkout: &Path) -> Answer<()> {
     fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
@@ -204,13 +208,13 @@ pub fn name(host: &Host, repository: &RepositoryName, checkout: &Path) -> Answer
     Ok(())
 }
 
-/// 114: the repository the checkout at `checkout` is of, by the owner and
-/// name its landing's remote ends in: the remote `[landing]` names in
-/// `host`'s bindings file, else the given landing's. Absent where the
-/// landing has no remote or the remote no address, and unreadable naming
-/// the remote and its address where it ends in no owner and name. It
-/// reads the bindings file and the checkout's history, and writes
-/// nothing.
+/// The repository the checkout at `checkout` is of, by the owner and name
+/// its landing's remote ends in: the remote `[landing]` names in `host`'s
+/// bindings file, else the given landing's
+/// (one-serving-process-answers-a-host). Absent where the landing has no
+/// remote or the remote no address, and unreadable naming the remote and
+/// its address where it ends in no owner and name. It reads the bindings
+/// file and the checkout's history, and writes nothing.
 pub fn repository_of(host: &Host, checkout: &Path) -> Answer<RepositoryName> {
     let remote = bindings::landing_remote(&host.config, host.home.as_deref(), checkout)?;
     bindings::repository_named(checkout, remote.as_deref())
@@ -248,10 +252,11 @@ fn checkout(repository: &RepositoryName, entry: &Entry) -> Answer<PathBuf> {
     }
 }
 
-/// 58, 132: the checkout that last named `repository`: absent where none
-/// did, unreadable naming the file with the parser's words where it
-/// cannot be read, and naming the path where the checkout is gone. It
-/// takes no lock and writes nothing.
+/// The checkout that last named `repository`: absent where none did,
+/// unreadable naming the file with the parser's words where it cannot be
+/// read, and naming the path where the checkout is gone
+/// (absent-refused-and-unreadable-are-three-answers). It takes no lock
+/// and writes nothing.
 pub fn checkout_of(host: &Host, repository: &RepositoryName) -> Answer<PathBuf> {
     let path = host.repositories();
     let named = read(&path)?;
@@ -261,13 +266,15 @@ pub fn checkout_of(host: &Host, repository: &RepositoryName) -> Answer<PathBuf> 
     checkout(repository, entry)
 }
 
-/// 114, 115: whether any checkout the host's file names holds a rendered
-/// layout whose projection serves it: each checkout bound for sync by
-/// `bind`, and each projection it binds that serves (the probe of design
-/// D10) asked whether its layout's place is present with its record. A
-/// checkout gone or that cannot be bound, or a file that cannot be read,
-/// holds none, so removing a worktree or its layout lets the process end
-/// (design D11). It reads files and opens no connection (60).
+/// Whether any checkout the host's file names holds a rendered layout
+/// whose projection serves it: each checkout bound for sync by `bind`,
+/// and each projection it binds that serves asked whether its layout's
+/// place is present with its record
+/// (one-serving-process-answers-a-host). A checkout gone or that cannot
+/// be bound, or a file that cannot be read, holds none, so removing a
+/// worktree or its layout lets the process end. It reads files and opens
+/// no connection
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 pub fn serves_a_layout(host: &Host, bind: Bind<'_>) -> bool {
     let Ok(named) = named(host) else {
         return false;
@@ -299,9 +306,9 @@ pub fn serves_a_layout(host: &Host, bind: Bind<'_>) -> bool {
     })
 }
 
-/// 132: every repository the file names, ordered by owner and name, each
-/// with its checkout or why it cannot be read; none where there is no
-/// file, and unreadable with the parser's words where it cannot be read.
+/// Every repository the file names, ordered by owner and name, each with
+/// its checkout or why it cannot be read; none where there is no file,
+/// and unreadable with the parser's words where it cannot be read.
 pub fn named(host: &Host) -> Answer<Vec<(RepositoryName, Answer<PathBuf>)>> {
     let path = host.repositories();
     let mut all: Vec<(RepositoryName, Answer<PathBuf>)> = Vec::new();
@@ -327,7 +334,8 @@ pub fn named(host: &Host) -> Answer<Vec<(RepositoryName, Answer<PathBuf>)>> {
     Ok(all)
 }
 
-/// The serving process as it names itself at its address (114).
+/// The serving process as it names itself at its address
+/// (one-serving-process-answers-a-host).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Serving {
     pub serving: String,
@@ -359,7 +367,8 @@ fn ask(address: SocketAddr) -> Answer<Found> {
         // or left unanswered for the second, which is how macOS answers a
         // connection to a socket bound and not yet listening, as a
         // starting process's is between its bind and its listen, where
-        // Linux refuses it. None answers there yet (114).
+        // Linux refuses it. None answers there yet
+        // (one-serving-process-answers-a-host).
         Err(e)
             if matches!(
                 e.kind(),
@@ -417,9 +426,10 @@ fn ask(address: SocketAddr) -> Answer<Found> {
     }
 }
 
-/// 114: the serving process at `address`, found by its `/serving.json`;
-/// where nothing answers, `start` is run once and the address asked
-/// again every 100 ms for up to five seconds. Anything else answering is
+/// The serving process at `address`, found by its `/serving.json`; where
+/// nothing answers, `start` is run once and the address asked again
+/// every 100 ms for up to five seconds
+/// (one-serving-process-answers-a-host). Anything else answering is
 /// unreadable naming the address and what it answered, and starts
 /// nothing; a process started that has not answered in five seconds is
 /// unreadable saying so.

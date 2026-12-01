@@ -1,7 +1,8 @@
-//! The fake store (B.1): what it holds by digest, the attestations beside
-//! each, its names, and when each cache entry's name was made or moved,
-//! in memory. A cache entry is listed with that moment and removed by its
-//! build identity, its bytes kept (145, 54; design D6).
+//! The fake store: what it holds by digest, the attestations beside each,
+//! its names, and when each cache entry's name was made or moved, in
+//! memory. A cache entry is listed with that moment and removed by its
+//! build identity, its bytes kept
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -38,8 +39,9 @@ pub struct StoreState {
     /// attached.
     pub attached: BTreeMap<Digest, Vec<Envelope>>,
     pub names: BTreeMap<Name, Digest>,
-    /// 145: when each name under `cache/` was made or last moved, in
-    /// seconds since the Unix epoch; a name with none here has no moment.
+    /// When each name under `cache/` was made or last moved, in seconds
+    /// since the Unix epoch; a name with none here has no moment
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub pushed: BTreeMap<Name, u64>,
     /// The moment a test set the store's clock to, the system's where
     /// none.
@@ -67,7 +69,7 @@ impl StoreState {
 }
 
 /// A store in memory. A manifest's digest is the digest of its canonical
-/// JSON (design D4).
+/// JSON.
 pub type FakeStore = Fake<StoreState, StoreOp>;
 
 impl Default for FakeStore {
@@ -81,15 +83,16 @@ impl FakeStore {
         Fake::with(Seam::Store, StoreState::default())
     }
 
-    /// 2: `bytes`, not its own, held under `digest`, so read answers them
-    /// and the core can refuse naming both.
+    /// `bytes`, not its own, held under `digest`, so read answers them
+    /// and the core can refuse naming both
+    /// (bytes-are-written-only-under-their-own-digest).
     pub fn corrupt(&self, digest: &Digest, bytes: &[u8]) {
         self.state()
             .held
             .insert(digest.clone(), Held::Bytes(bytes.to_vec()));
     }
 
-    /// 54: `name` removed and what it named left held, standing in for a
+    /// `name` removed and what it named left held, standing in for a
     /// store's own retention, which removes a cache entry's name behind
     /// timber's back; timber's own removal is
     /// [`Store::remove_cache_entry`], which names a build identity and is
@@ -100,15 +103,17 @@ impl FakeStore {
         state.pushed.remove(name);
     }
 
-    /// 145: the store's clock set to `seconds` since the Unix epoch, the
+    /// The store's clock set to `seconds` since the Unix epoch, the
     /// moment every cache entry's name made or moved from now on is
-    /// stamped with.
+    /// stamped with
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub fn clock(&self, seconds: u64) {
         self.state().clock = Some(seconds);
     }
 
-    /// 145: the cache entry of `build` stamped with `at`, or with no
-    /// moment, as an entry pushed before moments were written lists.
+    /// The cache entry of `build` stamped with `at`, or with no moment,
+    /// as an entry pushed before moments were written lists
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub fn pushed(&self, build: &BuildId, at: Option<u64>) {
         let name = cache_name(build);
         let mut state = self.state();
@@ -231,8 +236,9 @@ impl Store for FakeStore {
         )
     }
 
-    /// 138: the version of every name it holds that reads back as an
-    /// artifact's of `ecosystem` and `name`, in the order of its names.
+    /// The version of every name it holds that reads back as an
+    /// artifact's of `ecosystem` and `name`, in the order of its names
+    /// (an-artifacts-name-points-at-its-versions-index).
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
         let given = json!({ "ecosystem": ecosystem, "name": name });
         let of = artifact_name(ecosystem, name, &Version::new(""));
@@ -251,8 +257,9 @@ impl Store for FakeStore {
         )
     }
 
-    /// 145: every name under `cache/`, in the order of its names, with
-    /// the digest it is at and its moment, none where it has none.
+    /// Every name under `cache/`, in the order of its names, with the
+    /// digest it is at and its moment, none where it has none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
         self.ask(
             StoreOp::CacheEntries,
@@ -274,8 +281,9 @@ impl Store for FakeStore {
         )
     }
 
-    /// 145, 54: the name of `build`'s entry removed where it is at `at`,
-    /// its moment with it, and the bytes it named kept.
+    /// The name of `build`'s entry removed where it is at `at`, its
+    /// moment with it, and the bytes it named kept
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
         let name = cache_name(build);
         let given = json!({ "build": build, "at": at });

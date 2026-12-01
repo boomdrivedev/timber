@@ -1,71 +1,83 @@
 //! Consumer layouts: each version a checkout's lockfile pins, found in
 //! the store by its ecosystem, name and version alone, judged under the
-//! layout's policy, and rendered into the checkout when its claims
-//! satisfy it (47 to 51, 113, 138; design D2). A pin is resolved
+//! layout's policy, and rendered into the checkout when its claims satisfy
+//! it (a-layout-holds-only-versions-its-policy-satisfies,
+//! an-address-a-client-records-names-no-host-and-no-owner,
+//! a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+//! an-artifacts-name-points-at-its-versions-index). A pin is resolved
 //! through the name `artifact/<ecosystem>/<name>@<version>` to the
 //! version's index, and the artifact of that ecosystem and name found in
 //! the index by its metadata; the digests resolved are the ones acted on
-//! (rule core.4). A name the store does not hold is absent, as most of a
-//! lockfile's pins are, and never a refusal (51, 58).
+//! (every-act-resolves-a-name-to-a-digest-first). A name the store does
+//! not hold is absent, as most of a lockfile's pins are, and never a
+//! refusal (absent-refused-and-unreadable-are-three-answers).
 //!
-//! A layout's policy is stacked (113; design D3). The consuming
-//! repository's policy for layouts is read once at the landed revision
-//! sync runs for, never from the checkout (65, rule core.22), and where
-//! its file writes a layout line, that line judges every version. Where
-//! it writes none, with a file whose layout policy is the given or with
-//! no policy file, each version is judged under its publisher's, read
-//! from the one layout-policy claim on the version's index that counts,
-//! each claim it requires counted only through a signer the consumer
-//! reads it through too (C.10); and where no such claim counts, under the
-//! given, acceptance by the gate the consumer's file names (116). Every
-//! version thus has a policy, so no layout holds a version judged under
-//! none (rule core.17).
+//! A layout's policy is stacked
+//! (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
+//! The consuming repository's policy for layouts is read once at the
+//! landed revision sync runs for, never from the checkout
+//! (the-policy-is-read-from-a-landed-revision), and where its file writes
+//! a layout line, that line judges every version. Where it writes none,
+//! with a file whose layout policy is the given or with no policy file,
+//! each version is judged under its publisher's, read from the one
+//! layout-policy claim on the version's index that counts, each claim it
+//! requires counted only through a signer the consumer reads it through
+//! too; and where no such claim counts, under the given, acceptance by the
+//! gate the consumer's file names
+//! (a-claim-counts-only-through-a-signer-the-policy-names). Every version
+//! thus has a policy, so no layout holds a version judged under none
+//! (a-layout-holds-only-versions-its-policy-satisfies).
 //!
 //! A consumer reads each claim, the layout-policy claim among them,
 //! through the signers its file names that may make it, since a
 //! repository whose file names signers reads under its file alone; and
 //! only for a claim its file names no signer for, or with no policy file,
 //! through the host's trusted signers: its own signer and the signers its
-//! bindings name, so a host consumes what it published itself (C.10, 118).
-//! The one host 108 admits as the gate is for publishing, not reading. A
-//! version is held only when each claim the policy requires, in its
-//! order, is satisfied by a claim attached to its index or its artifact
-//! that a signer the policy names made and may make (47, 9, 116, rule
-//! core.7); the first that none satisfies is the refusal, naming it (99;
-//! design D4).
+//! bindings name, so a host consumes what it published itself
+//! (the-host-binds-its-seams-in-one-file). The one host a policy may name
+//! both offerer and gate is for publishing, not reading. A version is
+//! held only when each claim the policy requires, in its order, is
+//! satisfied by a claim attached to its index or its artifact that a
+//! signer the policy names made and may make
+//! (a-layout-holds-only-versions-its-policy-satisfies,
+//! a-claim-counts-only-through-a-signer-the-policy-names); the first that
+//! none satisfies is the refusal, naming it.
 //!
-//! The core closes a layout (137, 140; design D7). Each version the
-//! lockfile pins is judged; then each range the checkout's manifest
-//! declares for a name no lockfile pins, and, level by level, each range
-//! the versions held the level before require, each name and range once.
-//! A range is met by a version of its name the layout holds that the
-//! projection answers is within it; otherwise the store's listing of the
-//! name is given to the projection, and the versions it answers within
-//! the range, newest first, are judged as a pin is until one is held. The
-//! projection answers which versions are within a range, their order and
-//! what a version requires; the core reads no manifest and orders no
-//! version (rule core.1).
+//! The core closes a layout
+//! (the-core-closes-a-layout-through-the-projection-and-the-store). Each
+//! version the lockfile pins is judged; then each range the checkout's
+//! manifest declares for a name no lockfile pins, and, level by level,
+//! each range the versions held the level before require, each name and
+//! range once. A range is met by a version of its name the layout holds
+//! that the projection answers is within it; otherwise the store's listing
+//! of the name is given to the projection, and the versions it answers
+//! within the range, newest first, are judged as a pin is until one is
+//! held. The projection answers which versions are within a range, their
+//! order and what a version requires; the core reads no manifest and
+//! orders no version (the-core-names-no-outside-system).
 //!
 //! A layout lives at `.timber/layouts/<ecosystem>/` under the
-//! checkout's working tree, the same place on every host, and
-//! `.timber/` ignores itself to git (49, rule core.18). Every read of a
-//! layout comes before any write: the projection renders exactly the
-//! versions held, so a version refused now leaves the layout (47), and a
-//! read its source cannot answer, or a render that fails, leaves the
-//! layout as it was, answered from the host's record of what it holds
-//! (51; design D5, D6). The record is one file per layout under the
-//! checkout's own git directory, rewritten whole by each render (61 to
-//! 63, rule core.20; design D7). One render of a layout runs at a time:
-//! each holds the layout's lock beside its record from its first read to
-//! the record's write, so the record always names what the layout holds
-//! (48, 62).
+//! checkout's working tree, the same place on every host, and `.timber/`
+//! ignores itself to git
+//! (an-address-a-client-records-names-no-host-and-no-owner). Every read of
+//! a layout comes before any write: the projection renders exactly the
+//! versions held, so a version refused now leaves the layout
+//! (a-layout-holds-only-versions-its-policy-satisfies), and a read its
+//! source cannot answer, or a render that fails, leaves the layout as it
+//! was, answered from the host's record of what it holds. The record is
+//! one file per layout under the checkout's own git directory, rewritten
+//! whole by each render
+//! (every-record-is-readable-with-no-timber-process-running). One render
+//! of a layout runs at a time: each holds the layout's lock beside its
+//! record from its first read to the record's write, so the record always
+//! names what the layout holds.
 //!
 //! A served layout's client may ask for a version the layout lacks: the
 //! core resolves and judges that one version as a pin, under the policy
 //! a sync in the checkout would use, and where the policy admits it,
-//! renders the layout holding what its record holds and it, and records
-//! it (115, 50, 47; design D4). A version refused, absent or unreadable
-//! leaves the layout and its record as they were.
+//! renders the layout holding what its record holds and it, and records it
+//! (a-layout-holds-only-versions-its-policy-satisfies). A version refused,
+//! absent or unreadable leaves the layout and its record as they were.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -87,32 +99,34 @@ use crate::{
     RepositoryName, SyncAsk, BOUND,
 };
 
-/// 138: the artifact space, spelled once in the seams and read back
-/// there (design D1).
+/// The artifact space, spelled once in the seams and read back there
+/// (an-artifacts-name-points-at-its-versions-index).
 pub use timber_seams::{artifact_name, ARTIFACT};
 
 /// A pin's own answer inside the answer of the reads it took. A read its
 /// source answered unreadable or refused is the outer answer, and leaves
-/// the layout as it was (51; design D6). Absent, refused under the
-/// policy, and unreadable for what the core found in what the store held
-/// are the pin's own, inner answer, and every other pin is judged and
-/// rendered all the same.
+/// the layout as it was. Absent, refused under the policy, and
+/// unreadable for what the core found in what the store held are the
+/// pin's own, inner answer, and every other pin is judged and rendered
+/// all the same.
 pub type Pinning<T> = Answer<Answer<T>>;
 
-/// 138, 4: a pin found: the index its name resolved to, and the one
-/// artifact of the pin's ecosystem, name and version the index names.
+/// A pin found: the index its name resolved to, and the one artifact of
+/// the pin's ecosystem, name and version the index names
+/// (an-artifacts-name-points-at-its-versions-index).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     pub index: Digest,
     pub artifact: Artifact,
 }
 
-/// 138, 4: `pin` of `ecosystem` resolved to its index and the artifact in
-/// it (rule core.4). A name the store does not hold is absent naming the
-/// name (51); a name at a digest holding no index, or at an index naming
-/// no one artifact of that ecosystem, name and version, is unreadable
-/// naming the name and the digest. A resolve or read its source answers
-/// unreadable or refused is the outer answer.
+/// `pin` of `ecosystem` resolved to its index and the artifact in it
+/// (every-act-resolves-a-name-to-a-digest-first,
+/// an-artifacts-name-points-at-its-versions-index). A name the store does
+/// not hold is absent naming the name; a name at a digest holding no
+/// index, or at an index naming no one artifact of that ecosystem, name
+/// and version, is unreadable naming the name and the digest. A resolve
+/// or read its source answers unreadable or refused is the outer answer.
 pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning<Located> {
     let name = artifact_name(ecosystem, &pin.name, &pin.version);
     let index = match store.resolve(&name) {
@@ -156,13 +170,13 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
     }
 }
 
-/// 113: the consuming repository's own policy for layouts: the landed
-/// revision it was read at, the claims it requires in its order, whether
-/// it is the given its file answers where it writes no layout line
-/// (C.10), which lies beneath the publisher's, or a line it writes, which
-/// judges every version; and the signers its file names, each with what
-/// it may claim, through whom alone it reads a claim its file names one
-/// for (C.10).
+/// The consuming repository's own policy for layouts: the landed revision
+/// it was read at, the claims it requires in its order, whether it is the
+/// given its file answers where it writes no layout line, which lies
+/// beneath the publisher's, or a line it writes, which judges every
+/// version; and the signers its file names, each with what it may claim,
+/// through whom alone it reads a claim its file names one for
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Own {
     pub revision: Revision,
@@ -171,11 +185,12 @@ pub struct Own {
     pub signers: Vec<NamedSigner>,
 }
 
-/// 113: which policy judged a version, as the answer and the record name
-/// it: the consumer's own layout line at the landed revision, its
-/// publisher's at the revision the publisher's claim names, or the given
-/// (C.10), at the consumer's landed revision where its file gave it and
-/// at none where it has no policy file.
+/// Which policy judged a version, as the answer and the record name it:
+/// the consumer's own layout line at the landed revision, its
+/// publisher's at the revision the publisher's claim names, or the
+/// given, at the consumer's landed revision where its file gave it and
+/// at none where it has no policy file
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PolicyOf {
@@ -184,11 +199,12 @@ pub enum PolicyOf {
     Given { revision: Option<Revision> },
 }
 
-/// 113, 65: the consuming repository's policy for layouts at `landed`,
-/// its written layout line or its file's given, marked so, never the
-/// checkout's (C.10, rule core.22); none where the policy answers
-/// absent, a repository with no policy file; the policy's own answer
-/// where it cannot say.
+/// The consuming repository's policy for layouts at `landed`, its
+/// written layout line or its file's given, marked so, never the
+/// checkout's (the-policy-is-read-from-a-landed-revision); none where
+/// the policy answers absent, a repository with no policy file; the
+/// policy's own answer where it cannot say
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
 pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> Answer<Option<Own>> {
     match policy_at(policy, landed, &Audience::Layout) {
         Ok(Required::Layout {
@@ -212,8 +228,9 @@ pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> Answer<Option<Own>> {
     }
 }
 
-/// 113: the body of the publisher's layout-policy claim: the claims a
-/// layout must require, in the policy's order (design D8).
+/// The body of the publisher's layout-policy claim: the claims a layout
+/// must require, in the policy's order
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
 pub fn layout_policy_body(claims: &[RequiredClaim]) -> Value {
     json!({ "claims": claims })
 }
@@ -223,13 +240,14 @@ struct LayoutPolicyBody {
     claims: Vec<RequiredClaim>,
 }
 
-/// C.10, 118: the signers a consumer reads a claim of `kind`, for
-/// `check` where it is a verdict, through: those `own`'s file names that
-/// may make it, where it names one, since a repository whose file names
-/// signers reads under its file alone; otherwise `trusted`, the host's
-/// own signer and the signers its bindings name, each allowed that claim
-/// alone, as for a consumer with no policy file. The one host 108 admits
-/// as the gate is for publishing, not reading.
+/// The signers a consumer reads a claim of `kind`, for `check` where it
+/// is a verdict, through: those `own`'s file names that may make it,
+/// where it names one, since a repository whose file names signers reads
+/// under its file alone; otherwise `trusted`, the host's own signer and
+/// the signers its bindings name, each allowed that claim alone, as for
+/// a consumer with no policy file
+/// (the-host-binds-its-seams-in-one-file). The one host a policy may
+/// name both offerer and gate is for publishing, not reading.
 pub fn readers(
     own: Option<&Own>,
     trusted: &[NamedSigner],
@@ -259,8 +277,8 @@ pub fn readers(
         .collect()
 }
 
-/// C.10: `claims`, of the consumer's own file, each naming no signer
-/// read through the signers the consumer reads its claim through
+/// `claims`, of the consumer's own file, each naming no signer read
+/// through the signers the consumer reads its claim through
 /// ([`readers`]); each naming signers kept as its file names them.
 fn read_through(
     own: Option<&Own>,
@@ -281,12 +299,14 @@ fn read_through(
         .collect()
 }
 
-/// C.10, rule core.7: `claims`, a publisher's policy, each narrowed to
-/// the signers it names that the consumer reads its claim through
-/// ([`readers`]), each verified by the key the consumer reads it by and
-/// allowed what the publisher's policy lets it claim; a claim naming no
-/// signer read through the consumer's. A claim none of whose signers the
-/// consumer reads it through names none, and so is found wanting.
+/// `claims`, a publisher's policy, each narrowed to the signers it names
+/// that the consumer reads its claim through ([`readers`]), each
+/// verified by the key the consumer reads it by and allowed what the
+/// publisher's policy lets it claim; a claim naming no signer read
+/// through the consumer's
+/// (a-claim-counts-only-through-a-signer-the-policy-names). A claim none
+/// of whose signers the consumer reads it through names none, and so is
+/// found wanting.
 fn narrowed(
     own: Option<&Own>,
     trusted: &[NamedSigner],
@@ -320,11 +340,12 @@ fn narrowed(
         .collect()
 }
 
-/// C.10, rule core.17: the given policy for a layout and its claims:
-/// acceptance by the gate, as the consumer's file, `own`, gives it, its
-/// gate the file's (116); where the file names no signer that may claim
-/// acceptance, or with no policy file, read through the host's trusted
-/// signers ([`read_through`]).
+/// The given policy for a layout and its claims: acceptance by the
+/// gate, as the consumer's file, `own`, gives it, its gate the file's
+/// (a-claim-counts-only-through-a-signer-the-policy-names); where the
+/// file names no signer that may claim acceptance, or with no policy
+/// file, read through the host's trusted signers ([`read_through`])
+/// (a-layout-holds-only-versions-its-policy-satisfies).
 fn given(own: Option<&Own>, trusted: &[NamedSigner]) -> (PolicyOf, Vec<RequiredClaim>) {
     let (revision, claims) = match own {
         Some(own) => (Some(own.revision.clone()), own.claims.clone()),
@@ -345,19 +366,23 @@ fn given(own: Option<&Own>, trusted: &[NamedSigner]) -> (PolicyOf, Vec<RequiredC
     )
 }
 
-/// 113, rule core.17: the policy `version`, whose index is `index`, is
-/// judged under, and the claims it requires, as a stack (design D3): the
-/// consumer's `own` layout line where its file writes one; otherwise its
-/// publisher's, the one layout-policy claim about the index among
-/// `on_index`, the index's attestations, that verify's telling says a
-/// signer the consumer reads a layout-policy claim through made, its
-/// claims each counted only through a signer the consumer reads it
-/// through too ([`readers`]: its file's signers for it, else `trusted`,
-/// the host's; C.10, 118, rule core.7); and where none counts, the given
-/// beneath both. A layout-policy claim by any other signer stays attached
-/// and does not count (9). Two of different content are unreadable
-/// naming both, and neither is chosen, as a fork is never chosen between
-/// (rule core.34). A signer that cannot say is the outer answer.
+/// The policy `version`, whose index is `index`, is judged under, and the
+/// claims it requires, as a stack: the consumer's `own` layout line where
+/// its file writes one; otherwise its publisher's, the one layout-policy
+/// claim about the index among `on_index`, the index's attestations, that
+/// verify's telling says a signer the consumer reads a layout-policy
+/// claim through made, its claims each counted only through a signer the
+/// consumer reads it through too ([`readers`]: its file's signers for it,
+/// else `trusted`, the host's); and where none counts, the given beneath
+/// both
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+/// a-layout-holds-only-versions-its-policy-satisfies). A layout-policy
+/// claim by any other signer stays attached and does not count
+/// (a-claim-counts-only-through-a-signer-the-policy-names). Two of
+/// different content are unreadable naming both, and neither is chosen,
+/// as a fork is never chosen between
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
+/// signer that cannot say is the outer answer.
 pub fn policy_for(
     seams: &Seams,
     own: Option<&Own>,
@@ -431,25 +456,28 @@ pub fn policy_for(
 }
 
 /// Whether `told` satisfies `wanted`: it counts, by a signer the claim
-/// names and may make it (rule core.7), and is of the claim's kind and,
-/// for a verdict, its check (116).
+/// names and may make it
+/// (a-claim-counts-only-through-a-signer-the-policy-names), and is of
+/// the claim's kind and, for a verdict, its check.
 fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
     told.counts
         && told.kind == Some(wanted.kind)
         && (wanted.kind != ClaimKind::Verdict || told.check == wanted.check)
 }
 
-/// 47, 9, 116, rule core.7: whether the version at `located` satisfies
-/// `required`, the claims its policy requires, by `on_index` and
-/// `on_artifact`, the attestations attached to its index and its
-/// artifact (design D4). Each required claim, in the policy's order, is
-/// satisfied by an attestation, or a verdict carried in a provenance
-/// among them, that verify's telling says a signer the claim names made
-/// and may make. The first that none satisfies is refused
-/// [`Why::VersionWanting`], naming it and the signers checked (99). A claim by an
-/// expired signer counts, and the answer names the expired signers whose
-/// claims counted (81, 117). A signer that cannot say is the outer
-/// answer.
+/// Whether the version at `located` satisfies `required`, the claims its
+/// policy requires, by `on_index` and `on_artifact`, the attestations
+/// attached to its index and its artifact
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// a-claim-counts-only-through-a-signer-the-policy-names). Each required
+/// claim, in the policy's order, is satisfied by an attestation, or a
+/// verdict carried in a provenance among them, that verify's telling
+/// says a signer the claim names made and may make. The first that none
+/// satisfies is refused [`Why::VersionWanting`], naming it and the
+/// signers checked. A claim by an expired signer counts, and the answer
+/// names the expired signers whose claims counted
+/// (a-lapsed-signers-signature-is-made-and-expired). A signer that
+/// cannot say is the outer answer.
 pub fn judge(
     seams: &Seams,
     required: &[RequiredClaim],
@@ -529,22 +557,25 @@ pub fn judge(
 }
 
 /// The directory under a checkout's working tree that holds its layouts
-/// and ignores itself to git (49; design D5).
+/// and ignores itself to git
+/// (an-address-a-client-records-names-no-host-and-no-owner).
 pub const TIMBER_DIR: &str = ".timber";
 
-/// 49, rule core.18: where the layout of `ecosystem` is rendered in the
-/// checkout whose working tree is `tree`: `.timber/layouts/<ecosystem>`
-/// under it, a place that names no host.
+/// Where the layout of `ecosystem` is rendered in the checkout whose
+/// working tree is `tree`: `.timber/layouts/<ecosystem>` under it, a
+/// place that names no host
+/// (an-address-a-client-records-names-no-host-and-no-owner).
 pub fn place(tree: &Path, ecosystem: &Ecosystem) -> PathBuf {
     tree.join(TIMBER_DIR)
         .join("layouts")
         .join(ecosystem.as_str())
 }
 
-/// 113: the policy a layout was rendered under: the consumer's own layout
-/// line at the landed revision, or, where it writes none, each version's
+/// The policy a layout was rendered under: the consumer's own layout line
+/// at the landed revision, or, where it writes none, each version's
 /// publisher's with the given beneath it, which each version's answer
-/// names.
+/// names
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Under {
@@ -567,11 +598,11 @@ impl Under {
 /// projection read in the checkout; the consumer's own policy for layouts, its
 /// layout line or its file's given, none where it has no policy file;
 /// the signers the host trusts, its own and those its bindings name,
-/// through whom the consumer reads every claim its file names no signer
-/// for, and every claim where it has no policy file (C.10, 118); the
-/// checkout's working tree;
-/// and when, in seconds since the Unix epoch by the asker's clock, since
-/// the core reads none.
+/// through whom the consumer reads every claim its file names no signer for,
+/// and every claim where it has no policy file
+/// (the-host-binds-its-seams-in-one-file); the checkout's working tree; and
+/// when, in seconds since the Unix epoch by the asker's clock, since the core
+/// reads none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderAsk {
     pub ecosystem: Ecosystem,
@@ -583,8 +614,9 @@ pub struct RenderAsk {
 }
 
 /// A pin held: the digests of the index and the artifact the layout
-/// holds (rule core.4), and the expired signers whose claims counted
-/// (81, 117).
+/// holds (every-act-resolves-a-name-to-a-digest-first), and the expired
+/// signers whose claims counted
+/// (a-lapsed-signers-signature-is-made-and-expired).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldPin {
     pub index: Digest,
@@ -592,9 +624,10 @@ pub struct HeldPin {
     pub expired: Vec<SignerId>,
 }
 
-/// 58, 99: one pin's answer, held, absent, refused naming the claim found
+/// One pin's answer, held, absent, refused naming the claim found
 /// wanting, or unreadable, and the policy that judged it, none where it
-/// was not judged.
+/// was not judged (absent-refused-and-unreadable-are-three-answers,
+/// a-layout-holds-only-versions-its-policy-satisfies).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinAnswer {
     pub pin: Pinned,
@@ -612,10 +645,12 @@ impl Serialize for PinAnswer {
     }
 }
 
-/// 137, 99: one range's answer: the name and range, the held version
-/// whose manifest requires it, none for the checkout's own manifest, and
-/// the version held for it, none where none within it was admitted, or
-/// the projection's refusal to read it.
+/// One range's answer: the name and range, the held version whose
+/// manifest requires it, none for the checkout's own manifest, and the
+/// version held for it, none where none within it was admitted, or the
+/// projection's refusal to read it
+/// (the-core-closes-a-layout-through-the-projection-and-the-store,
+/// a-layout-holds-only-versions-its-policy-satisfies).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RangeAnswer {
     pub range: Requirement,
@@ -633,9 +668,11 @@ impl Serialize for RangeAnswer {
     }
 }
 
-/// 47, 85, 137: a layout rendered now: where, when, under which policy,
-/// every pin's answer in the order pinned, every version judged for a
-/// range in the order asked, and every range's answer in the order met.
+/// A layout rendered now: where, when, under which policy, every pin's
+/// answer in the order pinned, every version judged for a range in the
+/// order asked, and every range's answer in the order met
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// the-core-closes-a-layout-through-the-projection-and-the-store).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Refreshed {
     pub at: String,
@@ -646,11 +683,11 @@ pub struct Refreshed {
     pub ranges: Vec<RangeAnswer>,
 }
 
-/// 51, S10: a layout that could not be refreshed, left as it was: where,
-/// what it holds, when it was last rendered and under which policy, from
-/// the host's record, none of them where it was never rendered; and
-/// `because`, what could not be read, with its source's own words (58,
-/// 59).
+/// A layout that could not be refreshed, left as it was: where, what it
+/// holds, when it was last rendered and under which policy, from the
+/// host's record, none of them where it was never rendered; and
+/// `because`, what could not be read, with its source's own words
+/// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Kept {
     pub at: String,
@@ -660,7 +697,8 @@ pub struct Kept {
     pub because: Not,
 }
 
-/// 47, 51: one layout's answer: refreshed, or kept as it was.
+/// One layout's answer: refreshed, or kept as it was
+/// (a-layout-holds-only-versions-its-policy-satisfies).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refresh {
@@ -668,7 +706,7 @@ pub enum Refresh {
     Kept(Kept),
 }
 
-/// 61: one version a layout holds, as the record keeps it: its name and
+/// One version a layout holds, as the record keeps it: its name and
 /// version, its index's and its artifact's digests, and the policy that
 /// judged it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -680,9 +718,10 @@ pub struct HeldEntry {
     pub policy: PolicyOf,
 }
 
-/// 61, 99: one version a layout's policy refused, as the record keeps it:
-/// its name and version, its index's digest, the claim found wanting, and
-/// the policy that refused it, none where none was found.
+/// One version a layout's policy refused, as the record keeps it: its
+/// name and version, its index's digest, the claim found wanting, and the
+/// policy that refused it, none where none was found
+/// (a-layout-holds-only-versions-its-policy-satisfies).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefusedEntry {
     pub name: EcosystemName,
@@ -692,9 +731,9 @@ pub struct RefusedEntry {
     pub policy: Option<PolicyOf>,
 }
 
-/// 61: the host's record of one layout: its ecosystem and place, when it
-/// was rendered and under which policy, each version it holds and each
-/// its policy refused. A pin the store does not name is not kept: the
+/// The host's record of one layout: its ecosystem and place, when it was
+/// rendered and under which policy, each version it holds and each its
+/// policy refused. A pin the store does not name is not kept: the
 /// lockfile and the store answer it again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutRecord {
@@ -706,16 +745,18 @@ pub struct LayoutRecord {
     pub refused: Vec<RefusedEntry>,
 }
 
-/// 48, 62: a layout held by one render, an exclusive lock on the host's
-/// file beside its record, let go when this is dropped.
+/// A layout held by one render, an exclusive lock on the host's file
+/// beside its record, let go when this is dropped
+/// (every-record-is-readable-with-no-timber-process-running).
 #[derive(Debug)]
 pub struct LayoutLock {
     _held: fs::File,
 }
 
-/// 61 to 63: what the host keeps of a checkout's layouts, one file per
-/// layout, readable with a file reader and no timber process, holding
-/// no credential (64), and rebuilt by the next sync (rule core.20).
+/// What the host keeps of a checkout's layouts, one file per layout,
+/// readable with a file reader and no timber process, holding no
+/// credential (timber-keeps-no-credential), and rebuilt by the next
+/// sync (every-record-is-readable-with-no-timber-process-running).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layouts {
     dir: PathBuf,
@@ -724,7 +765,8 @@ pub struct Layouts {
 impl Layouts {
     /// The record of the checkout `history` opens, under its own git
     /// directory, `timber/layouts/` there, since two worktrees pin
-    /// apart and no push carries it (50, 62; design D7).
+    /// apart and no push carries it
+    /// (every-record-is-readable-with-no-timber-process-running).
     pub fn at(history: &History) -> Layouts {
         Layouts::open(history.git_dir().join("timber").join("layouts"))
     }
@@ -773,12 +815,14 @@ impl Layouts {
         })
     }
 
-    /// 48, 62: the layout of `ecosystem` held by one render at a time:
+    /// The layout of `ecosystem` held by one render at a time:
     /// `<ecosystem>.lock` beside its record, made where it is not there,
     /// locked exclusively, waiting while another process or thread holds
     /// it; unreadable naming the file with the system's words where it
-    /// cannot be made or locked. A sync and a render on a miss each hold
-    /// it from their first read to the record's write.
+    /// cannot be made or locked
+    /// (every-record-is-readable-with-no-timber-process-running). A sync
+    /// and a render on a miss each hold it from their first read to the
+    /// record's write.
     pub fn lock(&self, ecosystem: &Ecosystem) -> Answer<LayoutLock> {
         fs::create_dir_all(&self.dir).map_err(|e| self.cannot(&self.dir, e))?;
         let path = self.dir.join(format!("{ecosystem}.lock"));
@@ -794,7 +838,8 @@ impl Layouts {
 
     /// The record of the layout of `ecosystem`: absent naming its file
     /// where none is kept; unreadable naming the file, with the parser's
-    /// words where it is no record (58, 59).
+    /// words where it is no record
+    /// (absent-refused-and-unreadable-are-three-answers).
     pub fn read(&self, ecosystem: &Ecosystem) -> Answer<LayoutRecord> {
         let path = self.path(ecosystem);
         let text = match fs::read_to_string(&path) {
@@ -886,7 +931,7 @@ fn written(path: &Path, e: io::Error) -> Not {
 
 /// `.timber/` under `tree`, with `.gitignore` holding `*` written where
 /// it holds none, so the layouts ignore themselves to git and the
-/// consumer's repository needs no line of its own (design D5).
+/// consumer's repository needs no line of its own.
 fn ignored(tree: &Path) -> Answer<()> {
     let dir = tree.join(TIMBER_DIR);
     let ignore = dir.join(".gitignore");
@@ -897,20 +942,24 @@ fn ignored(tree: &Path) -> Answer<()> {
     fs::write(&ignore, "*\n").map_err(|e| written(&ignore, e))
 }
 
-/// 47 to 50, 85, 113, 137: the layout `ask` names, rendered from the
-/// pins its policy admits, the version held for each range, and the
-/// versions what is held requires, and no other (design D5 to D7), under
-/// the layout's lock from the first pin's read to the record's write.
-/// Every version is resolved, its claims read and judged before anything
-/// is written, in a fixed order, so the same store under the same policy
-/// holds the same versions (48); a pin is asked of the store by its own
-/// name alone, and a name's versions are listed only for a range nothing
-/// held meets (50, S4). A read its source answers unreadable or refused,
-/// the store's or the projection's, is the answer, and nothing is
-/// written. Then `.timber/` is made to ignore itself, the bound
-/// projection renders exactly the held versions' artifacts at [`place`],
-/// so a version refused now leaves the layout (47), and the layout's
-/// record is written; a render or a record that fails is the answer.
+/// The layout `ask` names, rendered from the pins its policy admits, the
+/// version held for each range, and the versions what is held requires,
+/// and no other, under the layout's lock from the first pin's read to
+/// the record's write
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// an-address-a-client-records-names-no-host-and-no-owner,
+/// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+/// the-core-closes-a-layout-through-the-projection-and-the-store). Every
+/// version is resolved, its claims read and judged before anything is
+/// written, in a fixed order, so the same store under the same policy
+/// holds the same versions; a pin is asked of the store by its own name
+/// alone, and a name's versions are listed only for a range nothing held
+/// meets. A read its source answers unreadable or refused, the store's
+/// or the projection's, is the answer, and nothing is written. Then
+/// `.timber/` is made to ignore itself, the bound projection renders
+/// exactly the held versions' artifacts at [`place`], so a version
+/// refused now leaves the layout, and the layout's record is written; a
+/// render or a record that fails is the answer.
 pub fn render(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> Answer<Refreshed> {
     let projection = seams.projection(&ask.ecosystem).ok_or_else(|| {
         Not::absent(
@@ -984,9 +1033,11 @@ pub fn render(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> Answer<Refre
     })
 }
 
-/// A layout being closed (137, 140; design D7): every pin's answer, every
-/// version judged for a range, every range's answer, and the versions
-/// held, each with the artifact the layout takes, in the order held.
+/// A layout being closed
+/// (the-core-closes-a-layout-through-the-projection-and-the-store): every
+/// pin's answer, every version judged for a range, every range's answer,
+/// and the versions held, each with the artifact the layout takes, in the
+/// order held.
 struct Closing<'a> {
     seams: &'a Seams,
     projection: &'a dyn Projection,
@@ -1135,11 +1186,11 @@ fn refused_entry(pin: &PinAnswer) -> Option<RefusedEntry> {
     })
 }
 
-/// 51, S10: the layout of `ecosystem` at `at` left as it was beside
-/// `because`, what could not be read: what it holds, when it was last
-/// rendered and under which policy, from the host's record; holding
-/// nothing and never rendered where no record is kept. Where the record
-/// cannot be read either, `because` is the answer.
+/// The layout of `ecosystem` at `at` left as it was beside `because`,
+/// what could not be read: what it holds, when it was last rendered and
+/// under which policy, from the host's record; holding nothing and
+/// never rendered where no record is kept. Where the record cannot be
+/// read either, `because` is the answer.
 pub fn kept(layouts: &Layouts, ecosystem: &Ecosystem, at: String, because: Not) -> Answer<Refresh> {
     let (holds, rendered_at, policy) = match layouts.read(ecosystem) {
         Ok(record) => (record.held, Some(record.rendered_at), Some(record.policy)),
@@ -1155,9 +1206,9 @@ pub fn kept(layouts: &Layouts, ecosystem: &Ecosystem, at: String, because: Not) 
     }))
 }
 
-/// 47, 51: the layout `ask` names rendered, or, where a read, the render
-/// or the record could not be made, left as it was and answered from the
-/// host's record (design D6).
+/// The layout `ask` names rendered, or, where a read, the render or the
+/// record could not be made, left as it was and answered from the host's
+/// record (a-layout-holds-only-versions-its-policy-satisfies).
 pub fn refresh(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> Answer<Refresh> {
     match render(seams, layouts, ask) {
         Ok(refreshed) => Ok(Refresh::Refreshed(refreshed)),
@@ -1168,10 +1219,10 @@ pub fn refresh(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> Answer<Refr
     }
 }
 
-/// 115: what a render on a miss is asked: the branch and the revision a
-/// sync with no argument takes in the checkout, the layout's ecosystem,
-/// the checkout's working tree, the one version its client asked for and
-/// the layout lacks, the signers the host trusts, its own and those its
+/// What a render on a miss is asked: the branch and the revision a sync
+/// with no argument takes in the checkout, the layout's ecosystem, the
+/// checkout's working tree, the one version its client asked for and the
+/// layout lacks, the signers the host trusts, its own and those its
 /// bindings name, and when, in seconds since the Unix epoch by the
 /// asker's clock, since the core reads none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1202,20 +1253,22 @@ fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> Answe
     })
 }
 
-/// 115, 50, 47, 99, 113: the one version `ask` names, which a served
-/// layout's client asked for and the layout lacks, rendered into the
-/// layout where the policy admits it (design D4). Under the layout's
-/// lock: a version the record already holds is answered held at once, a
-/// second request having raced the first; otherwise the revision is
-/// checked landed, the consumer's own policy read at it, and the one pin
-/// resolved and judged exactly as [`render`] judges a pin, so it is
-/// judged under the consumer's layout line, else its publisher's, else
-/// the given (C.10). Held, the layout is closed over it by the loop
+/// The one version `ask` names, which a served layout's client asked for
+/// and the layout lacks, rendered into the layout where the policy admits
+/// it (a-layout-holds-only-versions-its-policy-satisfies,
+/// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
+/// Under the layout's lock: a version the record already holds is answered
+/// held at once, a second request having raced the first; otherwise the
+/// revision is checked landed, the consumer's own policy read at it, and
+/// the one pin resolved and judged exactly as [`render`] judges a pin, so
+/// it is judged under the consumer's layout line, else its publisher's,
+/// else the given. Held, the layout is closed over it by the loop
 /// [`render`] runs: what it requires, level by level, met by a version the
 /// layout holds or held at the newest admitted version within it, a name
-/// none of whose versions is admitted leaving the pin held and its
-/// refused versions kept as a sync keeps them (137, 140). Then the
-/// projection renders the record's held artifacts, this one and those,
+/// none of whose versions is admitted leaving the pin held and its refused
+/// versions kept as a sync keeps them
+/// (the-core-closes-a-layout-through-the-projection-and-the-store). Then
+/// the projection renders the record's held artifacts, this one and those,
 /// and the record is written with them added and the rest as they were.
 /// Absent, refused naming the claim found wanting, or unreadable with the
 /// source's own words, nothing is written. Only the one version, and the
@@ -1261,7 +1314,8 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> Answer<HeldPin> 
 
     // Closed over what the layout holds by the loop render runs: what the
     // version requires, level by level, met by a version the layout holds
-    // or the newest admitted within it (137, 140).
+    // or the newest admitted within it
+    // (the-core-closes-a-layout-through-the-projection-and-the-store).
     let holding = entries
         .iter()
         .map(|e| {
@@ -1320,10 +1374,11 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> Answer<HeldPin> 
 /// What sync asks of a checkout: the revision whose verdicts name the
 /// cache entries and whose policy judges the layouts, the branch that
 /// landed it, the checkout's working tree, when, in seconds since the Unix
-/// epoch by the asker's clock, since the core reads none, the signers
-/// the host trusts, its own and those its bindings name (C.10, 118;
-/// design D5), and the repository the checkout is of, by its landing's
-/// remote, or why the remote names none (114).
+/// epoch by the asker's clock, since the core reads none, the signers the
+/// host trusts, its own and those its bindings name
+/// (the-host-binds-its-seams-in-one-file), and the repository the checkout
+/// is of, by its landing's remote, or why the remote names none
+/// (one-serving-process-answers-a-host).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckoutAsk {
     pub branch: Branch,
@@ -1334,11 +1389,12 @@ pub struct CheckoutAsk {
     pub repository: Answer<RepositoryName>,
 }
 
-/// 57: what sync answers of a checkout: the cache's entries as the cache
+/// What sync answers of a checkout: the cache's entries as the cache
 /// answers them, each layout of a projection that pins something, in
 /// ecosystem order, and, for each of those layouts whose projection
 /// serves it, the address its clients read it at, or why the repository
-/// has none (114, 49).
+/// has none (one-serving-process-answers-a-host,
+/// an-address-a-client-records-names-no-host-and-no-owner).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckoutSynced {
     pub branch: Branch,
@@ -1349,8 +1405,9 @@ pub struct CheckoutSynced {
 }
 
 impl CheckoutSynced {
-    /// 114: the address the layout of `ecosystem` is served at, or why
-    /// there is none; `None` where its projection serves none.
+    /// The address the layout of `ecosystem` is served at, or why there
+    /// is none; `None` where its projection serves none
+    /// (one-serving-process-answers-a-host).
     pub fn served(&self, ecosystem: &Ecosystem) -> Option<&Answer<String>> {
         self.served.get(ecosystem)
     }
@@ -1387,13 +1444,19 @@ impl Serialize for CheckoutSynced {
     }
 }
 
-/// 47 to 51, 113, 137: every layout of the checkout `ask` names: each
-/// bound projection asked what the working tree's lockfile pins and its
-/// manifest's ranges, one answering absent passed over, so no layout of it is rendered or recorded (50).
-/// The consumer's policy is read at `landed` once, and only where
-/// something is pinned, and judges every layout (65, rule core.22). A
-/// layout whose pins or policy cannot be read is left as it was and
-/// answered from the record; every other is rendered (design D5, D6).
+/// Every layout of the checkout `ask` names: each bound projection
+/// asked what the working tree's lockfile pins and its manifest's
+/// ranges, one answering absent passed over, so no layout of it is
+/// rendered or recorded
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// an-address-a-client-records-names-no-host-and-no-owner,
+/// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+/// the-core-closes-a-layout-through-the-projection-and-the-store). The
+/// consumer's policy is read at `landed` once, and only where something
+/// is pinned, and judges every layout
+/// (the-policy-is-read-from-a-landed-revision). A layout whose pins or
+/// policy cannot be read is left as it was and answered from the
+/// record; every other is rendered.
 pub fn layouts(
     seams: &Seams,
     record: &Layouts,
@@ -1442,12 +1505,15 @@ pub fn layouts(
         .collect()
 }
 
-/// 86, 114, 49: where the layout of `ecosystem` at `at` is served: its
-/// projection asked once to serve the empty path, whose answer absent
-/// naming serving says it serves none, `None`; otherwise the repository's
-/// address for the ecosystem ([`layout_address`]), or the repository's
-/// own answer where its remote names none (design D10). The probe asks
-/// the core for no version.
+/// Where the layout of `ecosystem` at `at` is served: its projection
+/// asked once to serve the empty path, whose answer absent naming serving
+/// says it serves none, `None`; otherwise the repository's address for
+/// the ecosystem ([`layout_address`]), or the repository's own answer
+/// where its remote names none
+/// (sync-renders-each-ecosystems-own-layout-under-the-policy,
+/// one-serving-process-answers-a-host,
+/// an-address-a-client-records-names-no-host-and-no-owner). The probe
+/// asks the core for no version.
 fn served_at(
     seams: &Seams,
     ecosystem: &Ecosystem,
@@ -1466,10 +1532,12 @@ fn served_at(
     serves(projection, at, &base).then_some(address)
 }
 
-/// 86: whether `projection` serves the layout at `at`: asked once to
-/// serve the empty path under `base`, whose answer absent naming serving
-/// says it serves none (design D10, D11). The probe asks the core for no
-/// version and reads nothing but what the projection reads to answer it.
+/// Whether `projection` serves the layout at `at`: asked once to serve
+/// the empty path under `base`, whose answer absent naming serving says
+/// it serves none
+/// (sync-renders-each-ecosystems-own-layout-under-the-policy). The probe
+/// asks the core for no version and reads nothing but what the
+/// projection reads to answer it.
 pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
     let probe = Request {
         method: "GET".into(),
@@ -1492,13 +1560,17 @@ pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
     )
 }
 
-/// 52 to 54, 47 to 51, 114: the one question sync asks of a checkout:
-/// the cache filled as the cache fills it, reading no policy (53), then
-/// the checkout's layouts rendered under the policy at the same landed
-/// revision (design D5), and each layout rendered or kept whose
-/// projection serves it answered with its address (design D10). A
-/// revision its branch has not landed is the answer, before anything is
-/// read (rule core.11).
+/// The one question sync asks of a checkout: the cache filled as the
+/// cache fills it, reading no policy
+/// (only-a-publish-makes-an-artifact-of-a-cache-entry), then the
+/// checkout's layouts rendered under the policy at the same landed
+/// revision, and each layout rendered or kept whose projection serves
+/// it answered with its address
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// an-address-a-client-records-names-no-host-and-no-owner,
+/// one-serving-process-answers-a-host). A revision its branch has not
+/// landed is the answer, before anything is read
+/// (publish-refuses-a-revision-that-has-not-landed).
 pub fn sync_checkout(seams: &Seams, record: &Layouts, ask: &CheckoutAsk) -> Answer<CheckoutSynced> {
     let synced = sync(
         seams,

@@ -1,6 +1,7 @@
 //! Spec command-line: `timber prune` as the built binary, over a scratch
 //! repository whose landing is its own `main`, a host's file naming a
-//! layout, and a policy file writing `keep_days` (145; design D7).
+//! layout, and a policy file writing `keep_days`
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use std::fs;
 use std::path::{Path, PathBuf};

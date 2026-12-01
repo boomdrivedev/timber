@@ -1,14 +1,18 @@
-//! Spec npm-projection, npm against a served layout (design D12): a
-//! publisher's family packages, `@family/widget`, each version requiring
-//! `@family/base` by a range, packed by npm's own packager through the
-//! npm projection and put in a layout store as a publish writes them,
-//! each with the publisher's provenance but one; and a consumer whose
-//! policy file names the publisher's host key signer for provenance,
-//! whose `package.json` declares `@family/widget` by a range, with no
-//! lockfile, and whose `.npmrc` sends `@family` to the served address.
-//! `timber sync` starts each host's serving process at an address of
-//! the test's own, with an idle of moments, and `npm install` and `npm ci`
-//! run against it (137, 140, 86, 99, 114, 115, 49).
+//! Spec npm-projection, npm against a served layout: a publisher's family
+//! packages, `@family/widget`, each version requiring `@family/base` by a
+//! range, packed by npm's own packager through the npm projection and put
+//! in a layout store as a publish writes them, each with the publisher's
+//! provenance but one; and a consumer whose policy file names the
+//! publisher's host key signer for provenance, whose `package.json`
+//! declares `@family/widget` by a range, with no lockfile, and whose
+//! `.npmrc` sends `@family` to the served address. `timber sync` starts
+//! each host's serving process at an address of the test's own, with an
+//! idle of moments, and `npm install` and `npm ci` run against it
+//! (the-core-closes-a-layout-through-the-projection-and-the-store,
+//! sync-renders-each-ecosystems-own-layout-under-the-policy,
+//! a-layout-holds-only-versions-its-policy-satisfies,
+//! one-serving-process-answers-a-host,
+//! an-address-a-client-records-names-no-host-and-no-owner).
 //!
 //! npm runs under a home, a cache and a configuration of each host's own,
 //! its public registry an address nothing answers at, so nothing of the
@@ -16,7 +20,8 @@
 //! `.npmrc` names the core's address, as a consumer writes it and as the
 //! projection reads it; the test's npm configuration sends the scope to
 //! the test's own address in its place, since a test starts no process at
-//! the core's (rule core.36). Needs npm, so it is in the tools layer.
+//! the core's (one-serving-process-answers-a-host). Needs npm, so it is in
+//! the tools layer.
 
 #![cfg(feature = "tools")]
 

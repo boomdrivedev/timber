@@ -1,10 +1,11 @@
 //! The push profile's commands against the fleet, Nix and the machine,
 //! behind a trait of the profile's own, which is no seam: the target seam
-//! stays the one interface (rule core.2; design D5). [`Clan`] runs
-//! `clan`, `nix` and `nix-store` from the host's `PATH`, which on a
-//! deployer is the fleet's own shell, so each is the version the fleet
-//! pins; what each prints on a failure is the answer, verbatim (59). A
-//! test's scripted fleet answers in their place.
+//! stays the one interface (each-seam-is-reached-through-one-interface).
+//! [`Clan`] runs `clan`, `nix` and `nix-store` from the host's `PATH`,
+//! which on a deployer is the fleet's own shell, so each is the version
+//! the fleet pins; what each prints on a failure is the answer, verbatim
+//! (absent-refused-and-unreadable-are-three-answers). A test's scripted
+//! fleet answers in their place.
 
 use std::path::Path;
 
@@ -15,7 +16,7 @@ use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::nix_closure::StorePath;
 
 /// The configurations a fleet's flake names its machines' systems
-/// under, in the order the toplevel is looked for in them (design D3).
+/// under, in the order the toplevel is looked for in them.
 pub(super) const CONFIGURATIONS: [&str; 2] = ["nixosConfigurations", "darwinConfigurations"];
 
 /// What the push profile asks of the fleet.
@@ -26,20 +27,19 @@ pub(super) trait Fleet {
 
     /// `root` realised in this host's Nix store from its substituters
     /// alone, building nothing; refused in Nix's words where it cannot be
-    /// (42, I3).
+    /// (a-reconciler-verifies-before-every-apply).
     fn realise(&self, root: &StorePath) -> Answer<()>;
 
     /// One `clan machines update` of `machine` from the flake at `flake`,
-    /// with this host as the build host and host keys checked strictly
-    /// (90, C.12).
+    /// with this host as the build host and host keys checked strictly.
     fn update(&self, flake: &Path, machine: &str) -> Answer<()>;
 
     /// What `machine` runs and its marker at `marker`, read in one run on
-    /// it as the fleet at `flake` reaches it (89, 119).
+    /// it as the fleet at `flake` reaches it.
     fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> Answer<Read>;
 
     /// The marker at `marker` on `machine` written whole: `head`, the
-    /// marker's JSON up to its time, and the machine's time (119).
+    /// marker's JSON up to its time, and the machine's time.
     fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> Answer<()>;
 }
 

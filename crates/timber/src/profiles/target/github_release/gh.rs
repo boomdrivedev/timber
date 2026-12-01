@@ -1,18 +1,19 @@
 //! The profile's runs of `gh`, GitHub's own CLI, behind a trait of the
 //! profile's own, which is no seam: the target seam stays the one
-//! interface (rule core.2; design D1, D4). [`Gh`] runs `gh` as found on
-//! `PATH`, which where the host runs `timber apply` in the repository's
-//! shell is the `gh` the repository pins. A test's scripted GitHub
-//! answers in its place.
+//! interface (each-seam-is-reached-through-one-interface). [`Gh`] runs
+//! `gh` as found on `PATH`, which where the host runs `timber apply` in
+//! the repository's shell is the `gh` the repository pins. A test's
+//! scripted GitHub answers in its place.
 //!
 //! `gh` reads no token file, so the target reads the credential's file
 //! at the moment of use and hands the token to each run of the operation
-//! in `GH_TOKEN` alone, never in an argument (record 0033, rule core.21;
-//! design D4). Every run is given nothing of the host's: it runs in a
-//! folder the operation makes under the system's temporary directory and
-//! removes when it ends, holding an empty `config/`; every variable whose
-//! name begins `GH_` or `GITHUB_` is removed from its environment; and it
-//! is given
+//! in `GH_TOKEN` alone, never in an argument
+//! (a-targets-credential-is-a-file-the-host-names,
+//! timber-keeps-no-credential). Every run is given nothing of the host's:
+//! it runs in a folder the operation makes under the system's temporary
+//! directory and removes when it ends, holding an empty `config/`; every
+//! variable whose name begins `GH_` or `GITHUB_` is removed from its
+//! environment; and it is given
 //!
 //! ```text
 //! GH_CONFIG_DIR=<run>/config GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
@@ -22,8 +23,9 @@
 //! read. Each run names the host: `--repo github.com/<owner>/<name>` for
 //! `gh release`, and `--hostname github.com` for `gh api`. A run that
 //! exits other than as its operation allows is unreadable, naming the
-//! command run and carrying `gh`'s stderr verbatim (59, rule core.19); the
-//! command holds no token, since none is an argument.
+//! command run and carrying `gh`'s stderr verbatim
+//! (absent-refused-and-unreadable-are-three-answers); the command holds no
+//! token, since none is an argument.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -91,7 +93,7 @@ pub(super) struct Upload<'a> {
     pub bytes: &'a [u8],
 }
 
-/// What the GitHub release target asks of GitHub (design D1).
+/// What the GitHub release target asks of GitHub.
 pub(super) trait Backend {
     /// The commit `tag` names in the repository on GitHub, peeled through
     /// any tag object; none where GitHub holds no such tag.

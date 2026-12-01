@@ -1,7 +1,9 @@
 # What every case reads: flake.nix imported as an attribute set, and its
 # outputs called with the lock's inputs and `self` as this tree, as
-# flake-compat calls them (record 0035). boomdrivedev/sluice's
-# nix/tests/lib.nix at 7ce112b4, for timber's flake.
+# flake-compat calls them
+# (timbers-flake-gives-a-module-for-the-bindings-file).
+# boomdrivedev/sluice's nix/tests/lib.nix at 7ce112b4, for timber's
+# flake.
 { paths }:
 let
   inherit ((import ../inputs.nix { inherit paths; })) inputs;

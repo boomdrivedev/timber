@@ -4,12 +4,10 @@
 //! the repository `timber-checks/store`, so the creation templates cover
 //! `<root>/timber-checks/store/` and `<root>/artifact/`, reached with the
 //! host's Docker credentials, ECR's helper among them, every name they
-//! pass prefixed by the run so no run's names meet an earlier one's
-//! (design D12, D14), through the live rig the run against GitHub's
-//! registry shares, in `registry/mod.rs` (the change
-//! each-repositorys-spaces-sit-under-its-own-root's design D7). It refuses
-//! to run, naming the setting, on a host that names no root, rather than
-//! pass without running.
+//! pass prefixed by the run so no run's names meet an earlier one's,
+//! through the live rig the run against GitHub's registry shares, in
+//! `registry/mod.rs`. It refuses to run, naming the setting, on a host
+//! that names no root, rather than pass without running.
 
 #![cfg(feature = "tools")]
 
@@ -40,11 +38,12 @@ fn ecr_keeps_the_stores_contract() {
     store_group_against(&repository());
 }
 
-/// What the run records in ADR 0023 (design D8, D13): an artifact's name
-/// made at an index in the repository the templates make for it, with
-/// whether ECR took each cross-repository mount, and a put into a
-/// repository no template covers, a sibling of the host's, refused in
-/// ECR's words naming it. Run with `-- --nocapture` to read both.
+/// What the run records: an artifact's name made at an index in the
+/// repository the templates make for it, with whether ECR took each
+/// cross-repository mount, and a put into a repository no template
+/// covers, a sibling of the host's, refused in ECR's words naming it
+/// (a-registry-keeps-names-artifacts-and-cache-entries-in-spaces-of-their-own).
+/// Run with `-- --nocapture` to read both.
 #[test]
 fn ecr_mounts_into_an_artifacts_repository_and_refuses_one_nobody_made() {
     let repository = repository();

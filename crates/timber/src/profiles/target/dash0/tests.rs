@@ -1,5 +1,5 @@
 //! The Dash0 target over a scripted Dash0: its reads, its refusals, its
-//! applies and the target group (design D9).
+//! applies and the target group.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -857,8 +857,8 @@ mod group {
     /// The target group's rig over the profile and the scripted Dash0: the
     /// target holds a marker, each environment is one of its own in the
     /// one dataset, the unreadable one in a dataset whose marker read
-    /// fails, and the foreign settings add a `token` (119, 45; design
-    /// D9).
+    /// fails, and the foreign settings add a `token`
+    /// (timber-keeps-no-credential).
     struct Dash0Rig {
         world: World,
         environments: Cell<u32>,
@@ -902,7 +902,8 @@ mod group {
 
         /// A version of two dashboards published, and read at `digest` as
         /// a store holds an index at its own: the suite stands in the
-        /// core's place, which makes a `Verified` after its verify (42).
+        /// core's place, which makes a `Verified` after its verify
+        /// (a-reconciler-verifies-before-every-apply).
         fn verified(&self, digest: &Digest) -> Verified {
             let published = self.world.version("1.4.0", &["overview", "sluice"]);
             let mut aliases = self.world.store.aliases.borrow_mut();

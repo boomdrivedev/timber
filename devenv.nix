@@ -136,7 +136,8 @@ let
   # /private/tmp (/tmp on Linux); from 1.4.4 that directory is the running
   # user's own (bun-node-<uid>-<sha>), where 1.4.2's was one for every user
   # of the host and refused to the users who did not make it, as to a gate
-  # that runs as a user of its own (ADR 0026). The checksums are the
+  # that runs as a user of its own
+  # (timbers-shell-carries-buns-own-release-build). The checksums are the
   # release's SHASUMS256.txt, signed by bun's release key
   # (F3DCC08A8572C0749B3E18888EAB4D40A7B22B59); x64 takes the baseline
   # build, which asks for no AVX2. Linux takes the build's dynamic loader
@@ -235,15 +236,17 @@ let
   };
 
   # OpenSpec, which writes this repository's changes and the Claude Code
-  # skills and commands the tree tracks under .claude/ (ADR 0030): the
-  # release flume, sluice and boomdrive pin, built as nixpkgs builds its
-  # older one. Bump the version, then each hash from the mismatch the build
-  # reports, then write the skills and commands again with it:
-  # `openspec init --tools claude --profile custom`, with the user's
-  # OpenSpec configuration naming the family's ten workflows, propose,
-  # explore, new, continue, apply, ff, sync, archive, bulk-archive and
-  # verify. root:toolchain fails while openspec is not this release; the
-  # release the skills name is their writers' to keep (ADR 0036).
+  # skills and commands the tree tracks under .claude/
+  # (timbers-shell-declares-and-approves-its-mcp-servers): the release
+  # flume, sluice and boomdrive pin, built as nixpkgs builds its older one.
+  # Bump the version, then each hash from the mismatch the build reports,
+  # then write the skills and commands again with it: `openspec init
+  # --tools claude --profile custom`, with the user's OpenSpec
+  # configuration naming the family's ten workflows, propose, explore, new,
+  # continue, apply, ff, sync, archive, bulk-archive and verify.
+  # root:toolchain fails while openspec is not this release; the release
+  # the skills name is their writers' to keep
+  # (timbers-writers-keep-what-a-page-says).
   openspecVersion = "1.14.3";
   openspec = pkgs.openspec.overrideAttrs (
     finalAttrs: _: {
@@ -291,11 +294,13 @@ let
     eval "$(${proto}/bin/proto activate bash --export --no-bin --config-mode upwards 2>/dev/null)"
   '';
 
-  # The flake's checks' tools (record 0035): the nix nix:typecheck and
-  # nix:test evaluate with, and the statix nix:lint runs. nixpkgs' builds,
-  # pinned by devenv.lock and asserted to be these versions, so every host
-  # that runs the gate runs the same (core.26). treefmt.nix's nixfmt and
-  # deadnix are from the same nixpkgs. The nix is reached by its path,
+  # The flake's checks' tools
+  # (timbers-flake-gives-a-module-for-the-bindings-file): the nix
+  # nix:typecheck and nix:test evaluate with, and the statix nix:lint
+  # runs. nixpkgs' builds, pinned by devenv.lock and asserted to be these
+  # versions, so every host that runs the gate runs the same
+  # (tools-at-their-pinned-versions). treefmt.nix's nixfmt and deadnix are
+  # from the same nixpkgs. The nix is reached by its path,
   # TIMBER_FLAKE_NIX, and is not on PATH: the tools layer's Nix cache and
   # fleet tests run the host's own nix, which devenv runs on.
   flakeNix =
@@ -311,7 +316,7 @@ let
   # TypeScript, JavaScript, CSS and JSON by biome.json, the Biome
   # treefmt.nix formats with. nixpkgs' builds, pinned by devenv.lock and
   # asserted to be these versions, so every host that runs the gate runs
-  # the same (core.26).
+  # the same (tools-at-their-pinned-versions).
   shellcheck =
     assert pkgs.shellcheck.version == "0.11.0";
     pkgs.shellcheck;
@@ -467,7 +472,9 @@ in
   # this shell outside the gate's sandbox and given to nix:typecheck and
   # nix:test by their store paths, which they read with no network and no
   # nix daemon, so every host evaluates the flake against the inputs the
-  # lock pins (core.26, core.38; record 0035).
+  # lock pins (tools-at-their-pinned-versions,
+  # no-gate-check-needs-a-persons-sign-in;
+  # timbers-flake-gives-a-module-for-the-bindings-file).
   env.TIMBER_FLAKE_NIX = "${flakeNix}/bin/nix";
   env.TIMBER_FLAKE_INPUTS = builtins.toJSON (import ./nix/inputs.nix { }).paths;
 
@@ -491,25 +498,27 @@ in
   # devenv.lock's pin by this path, never the `gh` on a person's path, so
   # the gh proved is the tree's; it is not on the shell's PATH. timber
   # itself runs the `gh` on PATH, the repository's own where a host runs
-  # `timber apply` in its shell (rule core.26).
+  # `timber apply` in its shell (tools-at-their-pinned-versions).
   env.TIMBER_TOOLS_GH_CLI = "${pkgs.gh}/bin/gh";
   # The Nix cache target's proof against Cachix by hand (crates/timber/
   # tests/cachix.rs, `check-cachix`) runs nixpkgs' cachix at devenv.lock's
   # pin by this path, never the `cachix` on a person's path, so the cachix
   # proved is the tree's; it is added to none of the shell's packages.
   # timber itself runs the `cachix` on PATH, the repository's own where a
-  # host runs `timber apply` in its shell (rule core.26).
+  # host runs `timber apply` in its shell
+  # (tools-at-their-pinned-versions).
   env.TIMBER_TOOLS_CACHIX_CLI = "${pkgs.cachix}/bin/cachix";
 
-  # Claude Code's project files (ADR 0030, after agentplot/boomdrive's
-  # record 0022): .mcp.json from the servers below and
-  # .claude/settings.json, each a link devenv makes into the store and git
-  # ignores. A Claude Code setting of the repository's goes here, never
-  # into those files. devenv's hosted server searches packages and devenv's
-  # options and starts no process on the host; it is named because a list
-  # of the repository's own replaces devenv's default. Every server named
-  # is approved by name in the settings, so a session in a trusted folder,
-  # a place among them, starts them and asks nothing.
+  # Claude Code's project files
+  # (timbers-shell-declares-and-approves-its-mcp-servers): .mcp.json from
+  # the servers below and .claude/settings.json, each a link devenv makes
+  # into the store and git ignores. A Claude Code setting of the
+  # repository's goes here, never into those files. devenv's hosted server
+  # searches packages and devenv's options and starts no process on the
+  # host; it is named because a list of the repository's own replaces
+  # devenv's default. Every server named is approved by name in the
+  # settings, so a session in a trusted folder, a place among them, starts
+  # them and asks nothing.
   claude.code = {
     enable = true;
     mcpServers."mcp.devenv.sh" = {
@@ -538,12 +547,15 @@ in
   # hands a run the server's variables (sluice 0.43.0), none to a run holding
   # a check the policy marks cold, and a session's own shell inherits the
   # same from the host, which exports them into every shell. Where the host
-  # declares none, rustc runs unwrapped (clause 133; check-compile-server.sh).
+  # declares none, rustc runs unwrapped
+  # (timber-carries-no-compilation-cache-between-hosts;
+  # check-compile-server.sh).
   #
   # devenv's files, Claude Code's above, are made here as well as by
   # devenv's own task: a place's readiness is sluice's equip, which sources
   # this script from `devenv print-dev-env` and runs no task, and the agent
-  # started after it reads them as it starts (ADR 0030). Their words go to
+  # started after it reads them as it starts
+  # (timbers-shell-declares-and-approves-its-mcp-servers). Their words go to
   # no output a caller reads the environment from, and a working copy where
   # they cannot be written still gets its shell.
   enterShell = ''

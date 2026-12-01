@@ -1,17 +1,21 @@
-//! The ledger seam (B.8) held in the store (C.14): a channel's chain is
-//! the promotion claims of that channel and component attached to the
-//! indexes they move to, walked back by predecessor from the index the
-//! channel's name in the store names, `channel/<channel>` where no
-//! component is declared and `channel/<component>/<channel>` where one
-//! is, through the store seam alone (105, 120 to 122, 125, rule core.2;
-//! design D10).
+//! The ledger seam held in the store: a channel's chain is the promotion
+//! claims of that channel and component attached to the indexes they move
+//! to, walked back by predecessor from the index the channel's name in the
+//! store names, `channel/<channel>` where no component is declared and
+//! `channel/<component>/<channel>` where one is, through the store seam
+//! alone (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+//! a-channel-is-its-component-and-its-name,
+//! each-seam-is-reached-through-one-interface).
 //!
 //! Each chain read from the store is kept, with when it was read, under
 //! the repository's common git directory beside the record of published
 //! versions, an empty one as any other, and is answered as last read
 //! where the store does not answer, saying when, with the store's words;
-//! append is then unreadable (60 to 62). What is kept is the chain alone: no
-//! credential, and nothing else the store holds (64).
+//! append is then unreadable
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! every-record-is-readable-with-no-timber-process-running). What is kept is
+//! the chain alone: no credential, and nothing else the store holds
+//! (timber-keeps-no-credential).
 
 use std::fs;
 use std::io;
@@ -62,9 +66,9 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// 105: the fork of two walks neither of which holds the other: the claim
-/// both follow, where they share one, and the first claim of each after
-/// it.
+/// The fork of two walks neither of which holds the other: the claim both
+/// follow, where they share one, and the first claim of each after it
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn fork(a: &[Link], b: &[Link]) -> Not {
     let shared = a
         .iter()
@@ -91,7 +95,8 @@ impl InStore {
     }
 
     /// The promotion claims of `channel` attached to `index`, each naming
-    /// its name and its component (125), in the order attached.
+    /// its name and its component
+    /// (a-channel-is-its-component-and-its-name), in the order attached.
     fn on(&self, channel: &ChannelId, index: &Digest) -> Answer<Vec<Link>> {
         Ok(self
             .store
@@ -115,7 +120,8 @@ impl InStore {
     /// digest of the claim it follows, until a claim that follows none:
     /// the chain to it, from the first. A predecessor not attached to its
     /// index is unreadable naming both digests; two claims met on one
-    /// index naming one predecessor are a fork (105).
+    /// index naming one predecessor are a fork
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     fn walk_back(&self, channel: &ChannelId, head: Link) -> Answer<Vec<Link>> {
         let mut walk = vec![head];
         loop {
@@ -161,11 +167,12 @@ impl InStore {
         Ok(walk)
     }
 
-    /// 121, C.14: the chain of `channel` as the store holds it now,
-    /// walked from the index the channel's name names; `None` where the
-    /// name names nothing. Of the channel's claims on that index, the
-    /// head is the one whose walk holds every other; two neither of which
-    /// holds the other are a fork (105, 122).
+    /// The chain of `channel` as the store holds it now, walked from the
+    /// index the channel's name names; `None` where the name names
+    /// nothing. Of the channel's claims on that index, the head is the
+    /// one whose walk holds every other; two neither of which holds the
+    /// other are a fork
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     fn walk(&self, channel: &ChannelId) -> Answer<Option<Vec<Link>>> {
         let name = channel_name(channel);
         let index = match self.store.resolve(&name) {
@@ -221,7 +228,7 @@ impl InStore {
         )
     }
 
-    /// 61: `claims` kept as the chain of `channel` last read, now, written
+    /// `claims` kept as the chain of `channel` last read, now, written
     /// beside the last and renamed over it, so a reader never sees half a
     /// chain.
     fn keep(&self, channel: &ChannelId, claims: &[Envelope]) -> Answer<()> {
@@ -242,9 +249,10 @@ impl InStore {
         })
     }
 
-    /// 60, C.14: the store not answering, for `failed`, its own words:
-    /// the chain of `channel` as kept, saying when; unreadable with the
-    /// store's words where nothing is kept.
+    /// The store not answering, for `failed`, its own words: the chain
+    /// of `channel` as kept, saying when; unreadable with the store's
+    /// words where nothing is kept
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn kept(&self, channel: &ChannelId, failed: Unreadable) -> Answer<Chain> {
         let path = self.path(channel);
         let text = match fs::read(&path) {
@@ -295,13 +303,14 @@ impl InStore {
 }
 
 impl Keeper for InStore {
-    /// 120: held when `predecessor` is the head of the chain as walked now
-    /// and the claim's own, and the claim moves from the head's index:
-    /// the claim attached to the index it is about, then the channel's
-    /// name moved there from the head's index (39, 70). A move the store
-    /// refuses is refused naming the head as walked again; the claim
-    /// attached before it stays, and a walk that meets it reports the
-    /// fork it is (105, 109).
+    /// Held when `predecessor` is the head of the chain as walked now and
+    /// the claim's own, and the claim moves from the head's index: the
+    /// claim attached to the index it is about, then the channel's name
+    /// moved there from the head's index. A move the store refuses is
+    /// refused naming the head as walked again; the claim attached before
+    /// it stays, and a walk that meets it reports the fork it is
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+    /// a-store-profile-declares-whether-its-names-take-a-condition).
     fn append(
         &self,
         channel: &ChannelId,
@@ -353,10 +362,12 @@ impl Keeper for InStore {
         }
     }
 
-    /// 121: every claim of `channel` from the first, walked in the store,
-    /// or as last read where the store does not answer, a channel last
-    /// read holding none a chain of no claims so read (60); absent where
-    /// the store answers that the channel's name names nothing.
+    /// Every claim of `channel` from the first, walked in the store, or
+    /// as last read where the store does not answer, a channel last read
+    /// holding none a chain of no claims so read
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
+    /// absent where the store answers that the channel's name names
+    /// nothing.
     fn chain(&self, channel: &ChannelId) -> Answer<Chain> {
         let chain = self.read(channel)?;
         if chain.claims.is_empty() && chain.read == Read::Source {

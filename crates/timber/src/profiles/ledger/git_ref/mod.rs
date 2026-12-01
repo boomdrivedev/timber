@@ -1,28 +1,33 @@
-//! The ledger seam (B.8) held as git refs (C.13): one ref per channel,
+//! The ledger seam held as git refs: one ref per channel,
 //! `refs/timber/ledger/<channel>` where the repository declares no
 //! component and `refs/timber/ledger/<component>/<channel>` where it
-//! declares components (125), each commit holding one promotion claim
-//! and naming as its one parent the commit of the claim before it, the
-//! first a commit with no parent (105, 120 to 122; design D9).
+//! declares components (a-channel-is-its-component-and-its-name), each
+//! commit holding one promotion claim and naming as its one parent the
+//! commit of the claim before it, the first a commit with no parent
+//! (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 //!
 //! Where a remote is bound, every chain and append first reads the
 //! remote's ref into the repository's own copy, which moves only forward:
 //! a remote that no longer extends what this repository read is a fork,
 //! or a loss of the claims it no longer holds, reported and never chosen
-//! between (105, 122, rule core.34). Append is a push that only
-//! fast-forwards, never forced, and a push refused is answered after a
-//! read again, never retried (120, rule core.6). A remote that does not
-//! answer leaves the chain answered from the repository's copy as last
-//! fetched, saying when, with git's words, and nothing appended (60). The
+//! between
+//! (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+//! Append is a push that only fast-forwards, never forced, and a push
+//! refused is answered after a read again, never retried
+//! (a-name-moves-only-from-the-digest-it-is-expected-at). A remote that
+//! does not answer leaves the chain answered from the repository's copy
+//! as last fetched, saying when, with git's words, and nothing appended
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). The
 //! copy keeps an empty read as any other: beside the fetched refs, in the
 //! repository's common git directory, `timber/fetched/<channel>` holds
 //! when the remote last held none of the channel, so a channel read empty
-//! is answered as a chain of no claims as last read, never absent.
-//! With no remote, the repository's own ref is the ledger, moved only
-//! from the commit it was read at.
+//! is answered as a chain of no claims as last read, never absent. With
+//! no remote, the repository's own ref is the ledger, moved only from the
+//! commit it was read at.
 //!
-//! The push reaches the remote with the host's own git credentials at
-//! the moment of use, and the profile keeps none (64, rule core.21).
+//! The push reaches the remote with the host's own git credentials at the
+//! moment of use, and the profile keeps none
+//! (timber-keeps-no-credential).
 
 use std::ffi::OsStr;
 use std::fs;
@@ -57,8 +62,7 @@ fn source() -> Source {
 }
 
 /// The ref holding `channel`'s chain, the channel as it is spelled: a
-/// component's slash is a segment of the ref's path, which git allows
-/// (C.13).
+/// component's slash is a segment of the ref's path, which git allows.
 fn ledger(channel: &ChannelId) -> String {
     format!("refs/timber/ledger/{}", channel.spelled())
 }
@@ -202,9 +206,9 @@ impl GitRef {
         })
     }
 
-    /// 121: every claim from the first commit to `tip`, in order;
-    /// unreadable naming the first commit with two parents, or holding no
-    /// claim, never answered in part.
+    /// Every claim from the first commit to `tip`, in order; unreadable
+    /// naming the first commit with two parents, or holding no claim,
+    /// never answered in part.
     fn walk(&self, channel: &ChannelId, tip: &str) -> Answer<Vec<(String, Envelope)>> {
         let ran = self.git(&["rev-list", "--reverse", "--parents", tip], &[0])?;
         let mut links = Vec::new();
@@ -254,9 +258,10 @@ impl GitRef {
         Ok(newest)
     }
 
-    /// 60, C.13: where the copy keeps when the remote last held none of
+    /// Where the copy keeps when the remote last held none of
     /// `channel`, in the repository's common git directory beside the
-    /// fetched refs.
+    /// fetched refs
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn empty_mark(&self, channel: &ChannelId) -> Answer<PathBuf> {
         let ran = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -277,9 +282,10 @@ impl GitRef {
         )
     }
 
-    /// 60: the remote answered that it holds none of `channel`, now: kept
+    /// The remote answered that it holds none of `channel`, now: kept
     /// beside the fetched refs, so a later read the remote does not
-    /// answer is that empty chain as last read.
+    /// answer is that empty chain as last read
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn keep_empty(&self, channel: &ChannelId) -> Answer<()> {
         let path = self.empty_mark(channel)?;
         if let Some(dir) = path.parent() {
@@ -305,10 +311,11 @@ impl GitRef {
         }
     }
 
-    /// 60, C.13: the remote not answering, for `failed`, git's own words:
-    /// the repository's copy of `channel`'s chain as last fetched or
+    /// The remote not answering, for `failed`, git's own words: the
+    /// repository's copy of `channel`'s chain as last fetched or
     /// appended, saying when, a channel last read holding none a chain of
-    /// no claims; `failed` itself where the copy holds nothing of it.
+    /// no claims; `failed` itself where the copy holds nothing of it
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn kept(&self, channel: &ChannelId, failed: Not) -> Answer<Held> {
         let said = match &failed {
             Not::Unreadable(u) => u.said.clone().unwrap_or_default(),
@@ -337,8 +344,9 @@ impl GitRef {
     /// listed, and fetched, into the repository's copy where it extends
     /// what was read; a remote holding less than was read unreadable
     /// naming the claims it lost, and a remote and a copy that part a
-    /// fork naming the first claim of each side, the copy kept (105,
-    /// 122). With none, the repository's own ref.
+    /// fork naming the first claim of each side, the copy kept
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+    /// With none, the repository's own ref.
     fn read(&self, channel: &ChannelId) -> Answer<Held> {
         let name = ledger(channel);
         let Some(remote) = &self.remote else {
@@ -435,8 +443,8 @@ impl GitRef {
         ))
     }
 
-    /// 122: `remote` no longer holds `claims`, which this repository read
-    /// from it.
+    /// `remote` no longer holds `claims`, which this repository read from
+    /// it.
     fn lost(&self, channel: &ChannelId, remote: &str, claims: &[(String, Envelope)]) -> Not {
         Not::unreadable(
             self.source(),
@@ -481,12 +489,13 @@ impl GitRef {
 }
 
 impl Keeper for GitRef {
-    /// 120: the claim's commit on the head's, held when `predecessor` is
-    /// the head as the remote holds it; pushed so the remote takes only a
+    /// The claim's commit on the head's, held when `predecessor` is the
+    /// head as the remote holds it; pushed so the remote takes only a
     /// fast-forward. A push refused is read again: refused naming the
     /// remote's head where it moved, and with git's words where it did
-    /// not (59). Unreadable with git's words where the remote does not
-    /// answer, never appended to the copy alone.
+    /// not (absent-refused-and-unreadable-are-three-answers). Unreadable
+    /// with git's words where the remote does not answer, never appended
+    /// to the copy alone.
     fn append(
         &self,
         channel: &ChannelId,
@@ -536,11 +545,12 @@ impl Keeper for GitRef {
         Err(Not::refused(self.source(), why, Some(words)))
     }
 
-    /// 121: every claim of `channel` from the first, read from the remote
+    /// Every claim of `channel` from the first, read from the remote
     /// where one is bound and answers, and from the repository's copy as
     /// last fetched where it does not, a channel last read holding none a
-    /// chain of no claims so read (60); absent where the source holds
-    /// none.
+    /// chain of no claims so read
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
+    /// absent where the source holds none.
     fn chain(&self, channel: &ChannelId) -> Answer<Chain> {
         let held = self.read(channel)?;
         if held.links.is_empty() && held.read == Read::Source {

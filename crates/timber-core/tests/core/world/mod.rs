@@ -1,5 +1,5 @@
 //! A repository with a shared history, two components and the fakes
-//! bound, for the tests of publish, status and verify (design D12).
+//! bound, for the tests of publish, status and verify.
 
 #![allow(dead_code)]
 
@@ -38,7 +38,8 @@ projections = { site = "eco-a" }
 "#;
 
 /// A policy declaring no component: the one component's `site`, packed
-/// in `eco-a`, versioned under the rule's prefix `v` (123).
+/// in `eco-a`, versioned under the rule's prefix `v`
+/// (a-version-belongs-to-a-declared-component).
 pub const UNDECLARED: &str = "outputs = [\"site\"]\n[projections]\nsite = \"eco-a\"\n";
 
 /// What [`POLICY`] declares, as the policy seam answers it: `lib` and
@@ -103,7 +104,7 @@ pub const HOST: &str = "host";
 pub const LANDING: &str = "landing";
 
 /// The store as the host's bindings name it, which the record keeps of
-/// each version (61, 118).
+/// each version (the-host-binds-its-seams-in-one-file).
 pub fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
 }
@@ -153,7 +154,8 @@ impl World {
 
     /// The world under `policy` whose head is one commit on `lib` with
     /// the message `subject`: a feature makes `lib` a release, and a chore
-    /// a prerelease (21).
+    /// a prerelease
+    /// (the-version-is-derived-from-history-after-the-landing).
     pub fn with_head(policy: &str, subject: &str) -> World {
         World::founded(policy, declarations_of(policy), subject)
     }
@@ -329,7 +331,8 @@ impl World {
 
     /// The cache entry of each of `outputs`' build identities at the head
     /// held in the store under `cache/<build identity>`, as a check job's
-    /// push before the landing leaves it (52, 135).
+    /// push before the landing leaves it
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     pub fn pushed(&self, outputs: &[&str]) {
         for o in outputs {
             let build = build_of(o, &self.head);

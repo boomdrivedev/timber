@@ -1,7 +1,8 @@
 //! A DSSE envelope as sluice writes a run record: the payload and each
 //! signature in base64, the standard alphabet with padding, read into
 //! the seams' envelope whole and written back in DSSE's own form, so
-//! every byte sluice wrote is carried (12, C.5; design D7).
+//! every byte sluice wrote is carried
+//! (timber-signs-only-what-its-own-party-observed).
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;

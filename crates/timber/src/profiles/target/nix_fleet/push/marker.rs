@@ -1,6 +1,6 @@
-//! The marker the push profile leaves on a machine after a switch (119;
-//! design D4): one JSON object, `{ "index", "version", "closure", "at" }`,
-//! in the state directory of the user the fleet deploys as,
+//! The marker the push profile leaves on a machine after a switch: one
+//! JSON object, `{ "index", "version", "closure", "at" }`, in the state
+//! directory of the user the fleet deploys as,
 //! `${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/<owner>/<name>/<component>/<environment>.json`,
 //! so a machine that is an environment of two repositories keeps one
 //! marker for each. It is written to a temporary file renamed into place,

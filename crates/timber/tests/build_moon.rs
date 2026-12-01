@@ -1,7 +1,7 @@
 //! Spec moon-build: the build seam bound to moon, each test on a scratch
-//! repository of its own, and the suite's build group over it (design
-//! D9). Each output is handed with the task that makes it, as the core
-//! hands it from the policy's declarations, and no policy file names it
+//! repository of its own, and the suite's build group over it. Each
+//! output is handed with the task that makes it, as the core hands it
+//! from the policy's declarations, and no policy file names it
 //! (`the-policy-seam-answers-the-repositorys-declarations`). Needs moon,
 //! so it is in the tools layer.
 

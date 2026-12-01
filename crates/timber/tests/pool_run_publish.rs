@@ -1,12 +1,13 @@
 //! Spec cache-push: a check job's push replays on a fresh host after the
-//! landing (52, 135, 139; design D6). A clone runs a candidate's check
-//! tasks in one `moon exec`, as a pool's run job does on a runner that
-//! keeps nothing, and the built binary's `timber push --left` there,
-//! bound by a file naming a layout and nothing else, writes what the run
-//! left; the clone is deleted; sluice lands the candidate; and a fresh
-//! clone bound to the same layout, sluice, a key and the job that tells
-//! the gate publishes the landed revision, offering the bytes the first
-//! clone's tasks wrote, with moon running none of them. With one archive gone before the push, the
+//! landing (a-host-pushes-only-the-cache-entries-of-its-own-tasks). A
+//! clone runs a candidate's check tasks in one `moon exec`, as a pool's
+//! run job does on a runner that keeps nothing, and the built binary's
+//! `timber push --left` there, bound by a file naming a layout and
+//! nothing else, writes what the run left; the clone is deleted; sluice
+//! lands the candidate; and a fresh clone bound to the same layout,
+//! sluice, a key and the job that tells the gate publishes the landed
+//! revision, offering the bytes the first clone's tasks wrote, with moon
+//! running none of them. With one archive gone before the push, the
 //! publish is refused naming its output. The tasks write random bytes,
 //! so bytes a task made again would differ. The hosts are homes and
 //! configuration directories in the scratch directory, and the binary
@@ -212,8 +213,9 @@ impl Pool {
 
     /// A fresh clone, bound to the layout, sluice on `origin`, a key of
     /// its own and the job that tells the gate, since the policy lets the
-    /// publisher offer and names no acceptance (130), publishing `landed`;
-    /// the clone, and the publish's exit and answer.
+    /// publisher offer and names no acceptance
+    /// (the-core-starts-nothing-after-an-offer-or-a-landing), publishing
+    /// `landed`; the clone, and the publish's exit and answer.
     fn publish(&self, landed: &str) -> (Repo, Option<i32>, Value) {
         let clone = self.scratch.clone_as("publisher");
         let host = Host::new(&self.scratch, PUBLISHER);

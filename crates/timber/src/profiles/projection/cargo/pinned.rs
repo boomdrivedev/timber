@@ -1,10 +1,12 @@
-//! pinned (137; design D5): the versions a checkout's root `Cargo.lock`
-//! pins from a registry, as the lockfile spells them, and the range each
-//! workspace member's manifest declares in the registry `timber` for a
-//! name no lockfile pins, as the manifest writes it, so a checkout with a
-//! manifest and no lockfile answers its ranges and a first install needs
-//! no lockfile written by hand. It reads the files alone: no cargo runs,
-//! since cargo may write the lockfile, and nothing is written.
+//! pinned
+//! (the-core-closes-a-layout-through-the-projection-and-the-store): the
+//! versions a checkout's root `Cargo.lock` pins from a registry, as the
+//! lockfile spells them, and the range each workspace member's manifest
+//! declares in the registry `timber` for a name no lockfile pins, as the
+//! manifest writes it, so a checkout with a manifest and no lockfile
+//! answers its ranges and a first install needs no lockfile written by
+//! hand. It reads the files alone: no cargo runs, since cargo may write
+//! the lockfile, and nothing is written.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -23,7 +25,7 @@ const LOCKFILE: &str = "Cargo.lock";
 const MANIFEST: &str = "Cargo.toml";
 
 /// The name a checkout's cargo configuration gives the registry the
-/// host's serving process answers (C.11).
+/// host's serving process answers.
 const REGISTRY_NAME: &str = "timber";
 
 /// The prefixes of a lockfile package's `source` that name a registry,
@@ -36,12 +38,13 @@ const REGISTRY: [&str; 2] = ["registry+", "sparse+"];
 const DEPENDENCIES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
 impl CargoProjection {
-    /// 137: the pins of the lockfile at the root of the checkout at
+    /// The pins of the lockfile at the root of the checkout at
     /// `checkout`, under the projection's own where it is relative, then
-    /// each range its members declare in `timber` for a name the
-    /// lockfile pins at no version from a registry, each name and range
-    /// once; absent naming the lockfile where the checkout holds none and
-    /// declares nothing in `timber`, or holds neither file.
+    /// each range its members declare in `timber` for a name the lockfile
+    /// pins at no version from a registry, each name and range once;
+    /// absent naming the lockfile where the checkout holds none and
+    /// declares nothing in `timber`, or holds neither file
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     pub(super) fn pins_and_ranges(&self, checkout: &str) -> Answer<Vec<Pin>> {
         let root = self.under_root(checkout);
         let lockfile = root.join(LOCKFILE);

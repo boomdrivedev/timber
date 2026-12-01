@@ -1,6 +1,6 @@
 //! Spec component-versions: the name is claimed in the shared history
 //! before anything is packed, and a name another revision holds refuses
-//! the publish (design D6).
+//! the publish.
 
 use std::fs;
 

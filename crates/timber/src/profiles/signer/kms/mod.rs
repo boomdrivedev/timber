@@ -1,18 +1,20 @@
-//! The signer seam (B.4) over a key in AWS KMS that the host uses
-//! through its own role and can never export (C.7): an asymmetric
+//! The signer seam over a key in AWS KMS that the host uses through its
+//! own role and can never export
+//! (the-key-service-signer-takes-a-p-256-key-by-its-arn): an asymmetric
 //! `ECC_NIST_P256` signing key named by its key ARN, which is the
 //! signer's name. A claim is signed by KMS over the digest of the
 //! envelope's DSSE pre-authentication encoding, and told apart by the
 //! key's public half, read from KMS at each verify; a disabled key's
-//! signatures are told as expired (79 to 81). Bound for status, it
-//! reaches no service, and a claim only the key's public half could tell
-//! is unreadable naming the key until the policy carries that half (60,
-//! C.7).
+//! signatures are told as expired
+//! (a-lapsed-signers-signature-is-made-and-expired). Bound for status,
+//! it reaches no service, and a claim only the key's public half could
+//! tell is unreadable naming the key until the policy carries that half
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 //!
 //! The profile is the key's ARN and how it reaches KMS, and nothing
 //! else: the host's credentials are found as the AWS tools find them at
 //! each call and dropped before it answers, so no credential is kept
-//! (64, rule core.21).
+//! (timber-keeps-no-credential).
 
 use aws_sdk_kms::primitives::Blob;
 use aws_sdk_kms::types::{
@@ -40,8 +42,8 @@ pub use reach::{https, Reach};
 
 /// The codes KMS answers a sign with when the host may not sign with the
 /// key now: the role may not use it, no key has the ARN, or the key is
-/// disabled or pending deletion. 79 answers each as no identity at hand
-/// (design D4).
+/// disabled or pending deletion. A sign answers each as no identity at
+/// hand.
 const STANDING: [&str; 4] = [
     "AccessDeniedException",
     "NotFoundException",
@@ -69,7 +71,7 @@ impl Kms {
 
     /// The profile on a host that binds no KMS key: it verifies as a
     /// profile with a key does, by the keys the policy lists, and answers
-    /// every sign absent, reaching nothing (79, 80).
+    /// every sign absent, reaching nothing.
     pub fn verifying() -> Kms {
         Kms {
             signing: None,
@@ -110,7 +112,8 @@ impl Failure {
 
 /// Why the key `key` is not one this profile signs with, from what
 /// DescribeKey answers of it: a usage but signing, a spec but P-256, or
-/// key material that was ever outside KMS (C.7; design D2, D3).
+/// key material that was ever outside KMS
+/// (the-key-service-signer-takes-a-p-256-key-by-its-arn).
 fn unfit(key: &KeyArn, metadata: &KeyMetadata) -> Option<String> {
     let named = |value: Option<&str>| value.unwrap_or("none").to_string();
     if metadata.key_usage() != Some(&KeyUsageType::SignVerify) {
@@ -143,14 +146,16 @@ fn unfit(key: &KeyArn, metadata: &KeyMetadata) -> Option<String> {
 }
 
 impl Signer for Kms {
-    /// 79: `claim` signed by KMS as the bound key's ARN, through the
-    /// host's role, over the SHA-256 of the envelope's pre-authentication
-    /// encoding (design D2, D3); absent for any other identity, and for
-    /// every identity where no key is bound, with nothing reached (11,
-    /// rule core.8). A key the host may not sign with now is no identity
-    /// at hand, and a key of the wrong kind is refused (design D4). Bound
-    /// to reach no service, as status and prune bind it, every identity
-    /// is absent in the decision's words, with nothing reached (60).
+    /// `claim` signed by KMS as the bound key's ARN, through the host's
+    /// role, over the SHA-256 of the envelope's pre-authentication
+    /// encoding; absent for any other identity, and for every identity
+    /// where no key is bound, with nothing reached
+    /// (timber-signs-only-what-its-own-party-observed). A key the host
+    /// may not sign with now is no identity at hand, and a key of the
+    /// wrong kind is refused. Bound to reach no service, as status and
+    /// prune bind it, every identity is absent in the decision's words,
+    /// with nothing reached
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope> {
         let source = Kms::source();
         if matches!(self.reach, Reach::None) {
@@ -226,19 +231,25 @@ impl Signer for Kms {
         ))
     }
 
-    /// 80: the first of `signers`, in order, listed by a KMS key whose
-    /// public half, read from KMS now, verifies one of the envelope's
-    /// signatures over exactly its payload and payload type, whichever
-    /// signature that is (12, C.5); expired where the key is disabled now
-    /// (81). The name the envelope gives a signer decides nothing (rule
-    /// core.7). An envelope with no signature of this profile's form, or
-    /// signers none of whom is listed by a KMS key, is refused reaching
-    /// nothing, so the core asks the next signer bound; a key whose public
-    /// half or state cannot be read is unreadable, never refused (design
-    /// D7), and so is a key whose material left KMS, read from the
-    /// answer that gives its state (C.7). Bound to reach no service, as status binds it, the first key
-    /// listed is unreadable where its public half would be read, saying
-    /// status reaches no key service (60, C.7, rule core.42).
+    /// The first of `signers`, in order, listed by a KMS key whose public
+    /// half, read from KMS now, verifies one of the envelope's signatures
+    /// over exactly its payload and payload type, whichever signature that
+    /// is (timber-signs-only-what-its-own-party-observed); expired where
+    /// the key is disabled now
+    /// (a-lapsed-signers-signature-is-made-and-expired). The name the
+    /// envelope gives a signer decides nothing
+    /// (a-claim-counts-only-through-a-signer-the-policy-names). An
+    /// envelope with no signature of this profile's form, or signers none
+    /// of whom is listed by a KMS key, is refused reaching nothing, so the
+    /// core asks the next signer bound; a key whose public half or state
+    /// cannot be read is unreadable, never refused, and so is a key whose
+    /// material left KMS, read from the answer that gives its state
+    /// (the-key-service-signer-takes-a-p-256-key-by-its-arn). Bound to
+    /// reach no service, as status binds it, the first key listed is
+    /// unreadable where its public half would be read, saying status
+    /// reaches no key service
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+    /// a-listed-signer-that-cannot-be-read-is-unreadable).
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
         let source = Kms::source();
         let mut keys = Vec::new();
@@ -318,10 +329,12 @@ impl Signer for Kms {
             let described = session
                 .run(client.describe_key().key_id(key.as_str()).send())
                 .map_err(|e| unreadable(Failure::of(e).words()))?;
-            // C.7: a key whose material was imported, or is held in an
+            // A key whose material was imported, or is held in an
             // external key store, left the service, so its signature is
-            // never the signer's. The origin is read from the answer
-            // that gives the key's state.
+            // never the signer's
+            // (the-key-service-signer-takes-a-p-256-key-by-its-arn).
+            // The origin is read from the answer that gives the key's
+            // state.
             match described.key_metadata().and_then(KeyMetadata::origin) {
                 Some(OriginType::AwsKms | OriginType::AwsCloudhsm) => {}
                 origin => {
@@ -379,7 +392,8 @@ fn read_sig(held: &Signature) -> Result<p256::ecdsa::Signature, String> {
 
 /// The words of a refusal no listed key made: each signature's key id
 /// and signer as the envelope gives them, so whoever reads the refusal
-/// can tell whose claim it says it was (S5, 9).
+/// can tell whose claim it says it was
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 fn not_made(attestation: &Envelope, sigs: &[Result<p256::ecdsa::Signature, String>]) -> String {
     let said: Vec<String> = attestation
         .signatures

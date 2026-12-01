@@ -22,7 +22,7 @@ use timber_seams::{
 };
 
 /// The identity the host signs promotions as, which the policy names
-/// for acceptance and promotion (108).
+/// for acceptance and promotion.
 const GATE: &str = "gate";
 
 /// The second signer, whose rebuild the policy for `stable` requires.
@@ -573,7 +573,8 @@ fn a_host_the_policy_does_not_let_promote_is_refused_before_anything_is_signed()
 
 /// `stable` as the policy gives it with no line written: the gate's
 /// acceptance required, and the gate, named for acceptance alone, its one
-/// promoter (32, C.10); with `line` after the acceptance where one is.
+/// promoter (offering-is-never-trusting); with `line` after the
+/// acceptance where one is.
 fn given_stable(line: Vec<RequiredClaim>) -> Required {
     let gate = named(GATE, &[ClaimKind::Acceptance]);
     let mut claims = vec![wanted(ClaimKind::Acceptance, vec![gate.clone()])];
@@ -642,7 +643,8 @@ fn a_lines_promotion_signer_is_refused_and_nothing_is_appended() {
 // Requirement: Only an approver asks for a channel that names approvers
 
 /// `stable` as the policy gives it, who may ask for it named by
-/// `approvers`, none meaning any asker the gate verifies (32, C.10).
+/// `approvers`, none meaning any asker the gate verifies
+/// (offering-is-never-trusting).
 fn stable_asked_by(world: &World, approvers: &[&str]) {
     let required = match given_stable(vec![]) {
         Required::Channel {
@@ -1291,7 +1293,7 @@ fn the_answers_render_in_the_one_form() {
 }
 
 // Requirement: A report counts only through a signer the policy lets
-// claim one (environment-reports; design D9)
+// claim one (environment-reports)
 
 /// The deployer, which the policy lets claim a report.
 const DEPLOYER: &str = "deployer";

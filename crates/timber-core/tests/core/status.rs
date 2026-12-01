@@ -471,7 +471,7 @@ fn an_entry_that_cannot_be_read_is_unreadable_with_the_parsers_words() {
 const AT: u64 = 1_793_000_000;
 
 /// The channel `name` of `component`, as the world declares components
-/// (125).
+/// (a-channel-is-its-component-and-its-name).
 fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
@@ -648,7 +648,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     };
     assert_eq!(a.source, Source::host(world.kept().dir()));
 
-    // Each inner answer is in the one form every surface renders (57).
+    // Each inner answer is in the one form every surface renders.
     let json = serde_json::to_value(&answer).unwrap();
     assert_eq!(json["asked_at"], AT + 100);
     assert_eq!(json["channels"]["answer"], "ok", "{json}");
@@ -1031,7 +1031,7 @@ fn a_channel_promoted_to_two_versions_answers_each_versions_notes_as_its_index_h
     );
     assert_ne!(stable.notes[0].notes, stable.notes[1].notes);
 
-    // Beside the channel, each version's notes in the one form (57).
+    // Beside the channel, each version's notes in the one form.
     let json = serde_json::to_value(&answer).unwrap();
     let notes = &json["channels"]["value"]["channels"][0]["notes"];
     assert_eq!(notes[0]["version"], "0.2.0", "{json}");
@@ -1260,7 +1260,7 @@ fn deployer() -> timber_seams::NamedSigner {
 }
 
 /// The policy for a layout lists the deployer, letting it claim a report
-/// (116).
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 fn lets_report(world: &World) {
     world.fakes.policy.require(
         Audience::Layout,
@@ -2312,7 +2312,8 @@ fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
 // Requirement (environment-status): The reports are fetched into the
 // host's copy
 
-/// A store's own words, carried verbatim (59).
+/// A store's own words, carried verbatim
+/// (absent-refused-and-unreadable-are-three-answers).
 const WORDS: &str = "referrers of the index: 503 Service Unavailable\n\t\u{fc} ";
 
 /// The signer whose reports the policy lets count.

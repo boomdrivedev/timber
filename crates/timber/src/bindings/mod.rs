@@ -1,9 +1,10 @@
-//! The host's bindings (92, 118; design D1, D2): one TOML file the
-//! operator keeps beside the landing's own, at
-//! `$XDG_CONFIG_HOME/timber/config.toml`, or under `~/.config` where
-//! that variable is unset or empty, readable with any file reader (62).
-//! It binds what the operator binds for a host, and nothing the
-//! repository's authors bind:
+//! The host's bindings (the-host-binds-its-seams-in-one-file): one TOML
+//! file the operator keeps beside the landing's own, at
+//! `$XDG_CONFIG_HOME/timber/config.toml`, or under `~/.config` where that
+//! variable is unset or empty, readable with any file reader
+//! (every-record-is-readable-with-no-timber-process-running). It binds
+//! what the operator binds for a host, and nothing the repository's
+//! authors bind:
 //!
 //! ```toml
 //! [store]
@@ -36,33 +37,34 @@
 //! one key, so a later profile is a new key and not a new shape;
 //! `[signing]` names the host's signer and its key file, in the
 //! landing's own `[signing]` shape, or a key in a key service by the
-//! key's own name. `[gate]` names what tells the host's gate of a
-//! version a publish offered, by one key in the same form (130, C.16):
-//! `publish`, this host's own publish step, or `job`, the operator's
-//! words for a job outside timber, which timber carries and never
-//! runs. A file with no `[gate]` binds `publish`, the host's default
-//! (118): the publish's own host tells its gate. `[trust.<signer>]` names
-//! a signer the host trusts, one table each, by its one key, whose text
-//! is what the signer's profile verifies it by, as the policy file's
+//! key's own name. `[gate]` names what tells the host's gate of a version
+//! a publish offered, by one key in the same form
+//! (the-core-starts-nothing-after-an-offer-or-a-landing,
+//! the-host-names-what-tells-its-gate): `publish`, this host's own
+//! publish step, or `job`, the operator's words for a job outside timber,
+//! which timber carries and never runs. A file with no `[gate]` binds
+//! `publish`, the host's default (the-host-binds-its-seams-in-one-file):
+//! the publish's own host tells its gate. `[trust.<signer>]` names a
+//! signer the host trusts, one table each, by its one key, whose text is
+//! what the signer's profile verifies it by, as the policy file's
 //! `[signers]` names one but with no `kinds` or `checks`: a public key,
-//! never a credential (64, rule core.21). For reading, the host trusts
-//! its own signer, the one `[signing]` names, by what its profile
+//! never a credential (timber-keeps-no-credential). For reading, the host
+//! trusts its own signer, the one `[signing]` names, by what its profile
 //! verifies it by, a host key's public half beside the key, and the
 //! signers `[trust]` names, so a host consumes what it published itself;
 //! a consumer reads through them every claim its policy file names no
 //! signer for, and every claim where it has no policy file, what each may
-//! claim being the reader's to say (118, C.10; design D12).
-//! `[credentials]` names each credential a target's own tool reads, by
-//! the name an environment's target table gives it, as the path of a
-//! file holding only that credential: the file never holds a credential,
-//! and the binding never opens the file a path names, handing the path to
-//! the target, which hands it to its tool, or, where its tool takes a
-//! credential only in a variable, reads it at the moment of use for that
-//! operation's runs alone (45, 64, rule core.21; the Dash0 target's
-//! design D3; record 0043). A path is
+//! claim being the reader's to say. `[credentials]` names each credential
+//! a target's own tool reads, by the name an environment's target table
+//! gives it, as the path of a file holding only that credential: the file
+//! never holds a credential, and the binding never opens the file a path
+//! names, handing the path to the target, which hands it to its tool, or,
+//! where its tool takes a credential only in a variable, reads it at the
+//! moment of use for that operation's runs alone
+//! (a-github-release-target-runs-gh-with-a-token-read-at-use). A path is
 //! absolute or begins `~/`, expanded against the home directory. This
-//! module reads each table generically and names no
-//! tool or service (rule core.1): the key of each seam's table is
+//! module reads each table generically and names no tool or service
+//! (the-core-names-no-outside-system): the key of each seam's table is
 //! matched to its profile by the `bind` function of that seam's profile
 //! family, `[signing]` is read whole by the signer profiles' family, and
 //! `[credentials]` is handed whole to the target profiles' family, under
@@ -70,76 +72,78 @@
 //!
 //! A host with no file is bound as one whose file is empty, and a table
 //! the file leaves out is bound to the binding its seam's profile family
-//! gives in its place (118, design D1, D2): the store a layout at
-//! `timber/layout` under the user's data directory (C.2); the landing
-//! the repository's `HEAD` commit is set up for (C.5, C.6), over the
-//! checkout's `origin` or its one remote; the ledger the git ref on the
-//! landing's remote, written or given, or in the repository's own refs
-//! where the landing has none (C.13); for a publish, a promote or an
-//! apply, the host key at `timber/host/signing.key` under the same data
-//! directory, made on its first sign and signing as the host's name
-//! (C.8); and the host's own publish as what tells its gate (130). A
-//! file that is there is
-//! never guessed past: a broken one is unreadable naming the file and the
-//! table or key, with the parser's words where it has them (58, 59, rule
-//! core.19), and binds nothing given in its place.
+//! gives in its place (the-host-binds-its-seams-in-one-file): the store a
+//! layout at `timber/layout` under the user's data directory; the landing
+//! the repository's `HEAD` commit is set up for, over the checkout's
+//! `origin` or its one remote; the ledger the git ref on the landing's
+//! remote, written or given, or in the repository's own refs where the
+//! landing has none; for a publish, a promote or an apply, the host key
+//! at `timber/host/signing.key` under the same data directory, made on
+//! its first sign and signing as the host's name; and the host's own
+//! publish as what tells its gate
+//! (the-core-starts-nothing-after-an-offer-or-a-landing). A file that is
+//! there is never guessed past: a broken one is unreadable naming the
+//! file and the table or key, with the parser's words where it has them
+//! (absent-refused-and-unreadable-are-three-answers), and binds nothing
+//! given in its place.
 //!
 //! A registry store is bound for the repository the checkout is of, by
 //! the owner and name the address of its landing's remote ends in, the
 //! landing as the file names it or as given, `push --left`'s among them,
-//! as the serving process names the repository (114, 118, C.1): its own
-//! repository under the root holds its versions, channels and cache
-//! entries. Where that answer is absent or unreadable, as for a checkout
-//! with no remote, the store is bound all the same and answers it for
-//! every write and every name of the repository's own spaces, so a sync
-//! still reads an artifact's name (the change
-//! each-repositorys-spaces-sit-under-its-own-root's design D2).
+//! as the serving process names the repository
+//! (one-serving-process-answers-a-host,
+//! the-host-binds-its-seams-in-one-file): its own repository under the
+//! root holds its versions, channels and cache entries. Where that answer
+//! is absent or unreadable, as for a checkout with no remote, the store
+//! is bound all the same and answers it for every write and every name of
+//! the repository's own spaces, so a sync still reads an artifact's name.
 //!
 //! The binding binds the store, the landing, the ledger and the signers,
 //! written or given, carries the signers it trusts, its own among them
 //! for a sync, the one command that reads through them, and from the
 //! repository the command runs in the
 //! build, the policy and every projection built, which the repository's
-//! policy file picks among (92, C.10); the moon cache reads cache entries
-//! through a second binding of the store, and Cargo's projection crates
-//! and npm's tarballs through a third and a fourth, each opened and
-//! never made (design D6). What tells the gate is bound for every
-//! command. Every target profile built is bound for an apply, each
-//! reading through a store binding of its own, opened and never made,
-//! the repository's environments picking among them (92, C.10; the Nix
-//! cache unit's design D3); no other command binds a target. An apply
-//! binds the host's signer to sign its report, as a promote binds it, and
-//! every other signer profile verify-only (11, 43). Only a
-//! publish and the two pushes
-//! make the layout, the given one with its parents, at the first
-//! operation asked of the store and never in binding it, so a publish
-//! refused before it asks the store anything leaves nothing behind; a
-//! push signs nothing, and a push before a landing binds no landing
-//! where the file names none, since it asks the landing nothing, so a
-//! check job needs no table of it (60, 139, rules core.11, core.32);
-//! every other command opens it, and a promote makes nothing (C.13,
-//! C.14).
+//! policy file picks among (the-host-binds-its-seams-in-one-file); the
+//! moon cache reads cache entries through a second binding of the store,
+//! and Cargo's projection crates and npm's tarballs through a third and a
+//! fourth, each opened and never made. What tells the gate is bound for
+//! every command. Every target profile built is bound for an apply, each
+//! reading through a store binding of its own, opened and never made, the
+//! repository's environments picking among them; no other command binds a
+//! target. An apply binds the host's signer to sign its report, as a
+//! promote binds it, and every other signer profile verify-only
+//! (timber-signs-only-what-its-own-party-observed). Only a publish and
+//! the two pushes make the layout, the given one with its parents, at the
+//! first operation asked of the store and never in binding it, so a
+//! publish refused before it asks the store anything leaves nothing
+//! behind; a push signs nothing, and a push before a landing binds no
+//! landing where the file names none, since it asks the landing nothing,
+//! so a check job needs no table of it
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! a-host-pushes-only-the-cache-entries-of-its-own-tasks,
+//! publish-refuses-a-revision-that-has-not-landed); every other command
+//! opens it, and a promote makes nothing.
 //!
 //! Status asks the landing, the policy, the ledger and the store, and
-//! reaches no signer (60; design D8; the design D5 and D11 of the change
-//! that reads environments in status): it is bound by the same path with
-//! no signer, both signer profiles verify-only and the key service
-//! profile reaching no service, whatever `[signing]` names, and the store
-//! `[store]` names, or the given layout, opened and never made, for the
-//! environments' reports and for a ledger held in it. A store that cannot
-//! be opened, as a host that never published has no given layout, is
-//! bound as one whose every operation answers with the opening's words,
-//! unreadable, so the channels are read and each environment is answered
-//! from the host's copy (61); so status on a host with nothing written
-//! reads the given landing and the given ledger and makes nothing. The
-//! policy command is bound with no store whether or not the file names
-//! one, every operation of it absent naming the binding (the channels
-//! unit's design D11). Apply binds the host's signer to sign
-//! its report and the gate's moves on it, every other profile
-//! verify-only, with the store opened and never made, since it judges the
-//! claims attached to the head's index, and the targets beside (11, 42,
-//! 43, 91; the Nix cache unit's design D5; the clan push profile's design
-//! D6 and D9).
+//! reaches no signer
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target): it is
+//! bound by the same path with no signer, both signer profiles
+//! verify-only and the key service profile reaching no service, whatever
+//! `[signing]` names, and the store `[store]` names, or the given layout,
+//! opened and never made, for the environments' reports and for a ledger
+//! held in it. A store that cannot be opened, as a host that never
+//! published has no given layout, is bound as one whose every operation
+//! answers with the opening's words, unreadable, so the channels are read
+//! and each environment is answered from the host's copy; so status on a
+//! host with nothing written reads the given landing and the given ledger
+//! and makes nothing. The policy command is bound with no store whether
+//! or not the file names one, every operation of it absent naming the
+//! binding. Apply binds the host's signer to sign its report and the
+//! gate's moves on it, every other profile verify-only, with the store
+//! opened and never made, since it judges the claims attached to the
+//! head's index, and the targets beside
+//! (timber-signs-only-what-its-own-party-observed,
+//! a-reconciler-verifies-before-every-apply).
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -175,9 +179,9 @@ pub fn path(xdg_config_home: Option<&OsStr>, home: Option<&Path>) -> Option<Path
 }
 
 /// The user's data directory, where the given layout and the given host
-/// key are made (118, C.2, C.8): under `xdg_data_home` where it is set
-/// and not empty, else `home`'s `.local/share`; `None` where neither is
-/// set.
+/// key are made (the-host-binds-its-seams-in-one-file): under
+/// `xdg_data_home` where it is set and not empty, else `home`'s
+/// `.local/share`; `None` where neither is set.
 pub fn data(xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBuf> {
     match xdg_data_home {
         Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
@@ -201,15 +205,17 @@ pub struct Bindings {
     pub credentials: Credentials,
 }
 
-/// The credentials the bindings file's `[credentials]` names (118): each
-/// credential's name, as an environment's target table gives it, and the
-/// path of the file that holds only it, `~/` expanded; none where the file
-/// holds no `[credentials]`. `file` is the bindings file's path, which a
-/// target names where a table names a credential the file does not. No
-/// credential is here, and the binding opens no file a path names: a
-/// target reaches it at use, its own tool reading it, or, where that tool
-/// takes a credential only in a variable, the target reading it for that
-/// operation's runs alone (64, rule core.21; record 0043).
+/// The credentials the bindings file's `[credentials]` names
+/// (the-host-binds-its-seams-in-one-file): each credential's name, as an
+/// environment's target table gives it, and the path of the file that
+/// holds only it, `~/` expanded; none where the file holds no
+/// `[credentials]`. `file` is the bindings file's path, which a target
+/// names where a table names a credential the file does not. No credential
+/// is here, and the binding opens no file a path names: a target reaches
+/// it at use, its own tool reading it, or, where that tool takes a
+/// credential only in a variable, the target reading it for that
+/// operation's runs alone (timber-keeps-no-credential;
+/// a-github-release-target-runs-gh-with-a-token-read-at-use).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Credentials {
     pub file: PathBuf,
@@ -224,12 +230,15 @@ impl Credentials {
     }
 }
 
-/// What tells this host's gate of a version a publish offered (95, 130,
-/// C.16): the one key of `[gate]`, or the host's own publish where the
-/// file holds none (118).
+/// What tells this host's gate of a version a publish offered
+/// (the-core-starts-nothing-after-an-offer-or-a-landing,
+/// the-host-names-what-tells-its-gate): the one key of `[gate]`, or the
+/// host's own publish where the file holds none
+/// (the-host-binds-its-seams-in-one-file).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Teller {
-    /// `[gate] publish = {}`, or no `[gate]` (118): this host's publish
+    /// `[gate] publish = {}`, or no `[gate]`
+    /// (the-host-binds-its-seams-in-one-file): this host's publish
     /// tells its own gate.
     Publish,
     /// `[gate] job = "<words>"`: a job outside timber tells it, the
@@ -241,7 +250,8 @@ impl Teller {
     /// The teller `gate`, the file's `[gate]`, names: `publish` an empty
     /// table, `job` a string with words in it, and any other key
     /// unreadable naming the two the table reads; the host's publish
-    /// where the file holds no `[gate]` (118).
+    /// where the file holds no `[gate]`
+    /// (the-host-binds-its-seams-in-one-file).
     pub fn of(gate: Option<&Table>) -> Answer<Teller> {
         let Some(table) = gate else {
             return Ok(Teller::Publish);
@@ -263,7 +273,8 @@ impl Teller {
 
 /// A seam's table: the one key naming its profile, and that key's value,
 /// as the file names it or, where the file names no such table, as its
-/// seam's profile family gives it (118).
+/// seam's profile family gives it
+/// (the-host-binds-its-seams-in-one-file).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     file: PathBuf,
@@ -313,9 +324,10 @@ pub(crate) fn path_of(file: &Path, home: Option<&Path>, at: &str, text: &str) ->
 
 impl Table {
     /// The table `[name]` the file at `file` leaves out, made by its
-    /// seam's profile family as the binding it gives in its place (118):
-    /// `key` naming its profile and `value` that key's value, a path in
-    /// it absolute. Its answers name the file and the table as given.
+    /// seam's profile family as the binding it gives in its place
+    /// (the-host-binds-its-seams-in-one-file): `key` naming its profile
+    /// and `value` that key's value, a path in it absolute. Its answers
+    /// name the file and the table as given.
     pub fn given(file: &Path, name: &'static str, key: &str, value: toml::Value) -> Table {
         Table {
             file: file.to_path_buf(),
@@ -401,10 +413,10 @@ impl Table {
 }
 
 /// The bindings file at `file`, its `~/` paths expanded against `home`:
-/// every table `None` where there is no file, as for an empty one (118;
-/// design D1), and unreadable where it cannot be read, is not well
-/// formed, or names a table this file does not bind or a seam's table
-/// naming no profile or several.
+/// every table `None` where there is no file, as for an empty one
+/// (the-host-binds-its-seams-in-one-file), and unreadable where it
+/// cannot be read, is not well formed, or names a table this file does
+/// not bind or a seam's table naming no profile or several.
 pub fn read(file: &Path, home: Option<&Path>) -> Answer<Bindings> {
     let text = match fs::read(file) {
         Ok(bytes) => String::from_utf8(bytes).map_err(|e| unreadable(file, None, e.to_string()))?,
@@ -523,7 +535,7 @@ fn seam(
 /// whose text is what the signer's profile verifies it by, with no claim
 /// of its own to make, since a reader allows it the one claim it reads
 /// through it; unreadable naming the table where it names no key, two, or
-/// a key that is not a string (118, C.10).
+/// a key that is not a string (the-host-binds-its-seams-in-one-file).
 fn trusted(file: &Path, id: &str, value: &toml::Value) -> Answer<NamedSigner> {
     let at = format!("[trust.{id}]");
     let cannot = |said: String| unreadable(file, Some(&at), said);
@@ -560,8 +572,8 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> Answer<NamedSigner> {
 /// `name`, absolute or beginning `~/` and expanded against `home` as the
 /// file's other paths are; unreadable naming the file and the key where
 /// it is no string or a path of neither form, its value in no words,
-/// since a value of another form may be the credential itself (64, rule
-/// core.21). The file at the path is never opened.
+/// since a value of another form may be the credential itself
+/// (timber-keeps-no-credential). The file at the path is never opened.
 fn credential(
     file: &Path,
     home: Option<&Path>,
@@ -598,12 +610,15 @@ fn credential(
 /// makes the layout; status, which asks the landing, the policy, the
 /// ledger and the store, opened and never made, and reaches no signer;
 /// policy, which asks the landing, the policy and the ledger, with no
-/// store; apply, bound with the store opened and the targets beside,
-/// and signing its report as promote signs (11, 43); or prune, which asks
+/// store; apply, bound with the store opened and the targets beside, and
+/// signing its report as promote signs
+/// (timber-signs-only-what-its-own-party-observed); or prune, which asks
 /// the landing, the policy and the store's cache alone: the store bound
 /// for the build profile's cache repository as a push's is, a layout
 /// opened and never made, and no keeper, projection, target or signer
-/// reached (145, 135).
+/// reached
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum For {
     Publish,
@@ -611,7 +626,8 @@ pub enum For {
     Sync,
     Push,
     /// `push --left`, the push before a landing, which binds with no
-    /// `[landing]` (139).
+    /// `[landing]`
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     Left,
     Rebuild,
     Promote,
@@ -619,7 +635,8 @@ pub enum For {
     Policy,
     Apply,
     /// `prune`, which removes cache entries and binds nothing else that
-    /// writes (145).
+    /// writes
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     Prune,
 }
 
@@ -627,7 +644,8 @@ pub enum For {
 /// operation absent naming the binding; and status's where the store
 /// cannot be opened, every operation answering the opening's own answer,
 /// unreadable with its words, so the channels are read and each
-/// environment is answered from the host's copy (60, 61).
+/// environment is answered from the host's copy
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 struct Unopened {
     not: Not,
 }
@@ -690,7 +708,8 @@ impl Store for Unopened {
 
 /// The landing of a push before a landing on a host whose file names no
 /// `[landing]`, as a check job's names none: every operation absent
-/// naming its binding, and the push asks it nothing (139).
+/// naming its binding, and the push asks it nothing
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 struct NoLanding;
 
 impl NoLanding {
@@ -713,7 +732,8 @@ impl Landing for NoLanding {
 }
 
 /// The ledger of prune, which asks none: every operation absent naming
-/// the binding (145).
+/// the binding
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 struct NoKeeper;
 
 impl NoKeeper {
@@ -736,46 +756,43 @@ impl Keeper for NoKeeper {
 }
 
 /// The binding the bindings file at `file` names for `command`, in the
-/// repository at `repository`, its `~/` paths expanded against `home`,
-/// and the given layout placed under `xdg_data_home` or `home` (118;
-/// design D1, D2). Each table the file names binds what it names, and
-/// each it leaves out, or every table where there is no file, binds what
-/// its seam's profile family gives: the layout under the data directory,
-/// the landing the repository is set up for over the checkout's remote,
-/// the git ref on the landing's remote, and for a publish, a promote or
-/// an apply the given host key under the same data directory, signing as
-/// the name its public half gives, made at its first sign (C.2, C.5, C.6,
-/// C.8, C.13); a push before a
-/// landing binds none where the file names no `[landing]`, every
-/// operation of it absent, since it asks the landing nothing (139);
-/// status binds both signers verify-only, the key service profile
-/// reaching no service, whatever `[signing]` names, and the store opened,
-/// one that cannot be opened answering every operation with the
-/// opening's words (60, 61); prune binds its signers as status does, the
-/// store as a push's is, bound for the build profile's cache repository,
-/// opened and never made, one that cannot be opened answering every
-/// operation with the opening's words, and no keeper, projection or
-/// target, the keeper absent naming the binding (145, 135); every other
-/// command binds both signers verify-only. A sync trusts the host's
-/// own signer, the one `[signing]` names, before the signers `[trust]`
-/// names, what verifies it read before the store is bound. An apply binds
-/// every target profile built beside the store, each through a store
-/// binding of its own (92; the Nix cache unit's design D3), and each
-/// handed the credentials `[credentials]` names (118; the Dash0 target's
-/// design D3). Every table is read, `[gate]` among them, and nothing is made: a
-/// publish or a push makes the layout at its store's first operation, so
-/// path with `~/` expanded, so the record names a directory a reader
-/// finds whoever's home it was written under (61, 118; design D9). Every
-/// store is bound for the repository [`repository_named`] answers for the
-/// landing's remote, written or given, the given one's for a push before
-/// a landing whose file names no `[landing]`, the answer kept and not
-/// required (114, C.1). Every command's binding answers the roots of its
-/// store: the repository a registry is bound for, none for a layout, and
-/// a root left's store and ledger, carrying to the bound repository (C.1;
-/// design D2). The
-/// signers are bound in the signer family's order: the one the host
-/// signs with first, and every other bound profile after it,
-/// verify-only (92).
+/// repository at `repository`, its `~/` paths expanded against `home`, and the
+/// given layout placed under `xdg_data_home` or `home`
+/// (the-host-binds-its-seams-in-one-file). Each table the file names binds what
+/// it names, and each it leaves out, or every table where there is no file,
+/// binds what its seam's profile family gives: the layout under the data
+/// directory, the landing the repository is set up for over the checkout's
+/// remote, the git ref on the landing's remote, and for a publish, a promote or
+/// an apply the given host key under the same data directory, signing as the
+/// name its public half gives, made at its first sign; a push before a landing
+/// binds none where the file names no `[landing]`, every operation of it
+/// absent, since it asks the landing nothing
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); status binds both
+/// signers verify-only, the key service profile reaching no service, whatever
+/// `[signing]` names, and the store opened, one that cannot be opened answering
+/// every operation with the opening's words
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); prune binds
+/// its signers as status does, the store as a push's is, bound for the build
+/// profile's cache repository, opened and never made, one that cannot be opened
+/// answering every operation with the opening's words, and no keeper,
+/// projection or target, the keeper absent naming the binding
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); every
+/// other command binds both signers verify-only. A sync trusts the host's own
+/// signer, the one `[signing]` names, before the signers `[trust]` names, what
+/// verifies it read before the store is bound. An apply binds every target
+/// profile built beside the store, each through a store binding of its own, and
+/// each handed the credentials `[credentials]` names. Every table is read,
+/// `[gate]` among them, and nothing is made: a publish or a push makes the
+/// layout at its store's first operation, so path with `~/` expanded, so the
+/// record names a directory a reader finds whoever's home it was written under.
+/// Every store is bound for the repository [`repository_named`] answers for the
+/// landing's remote, written or given, the given one's for a push before a
+/// landing whose file names no `[landing]`, the answer kept and not required
+/// (one-serving-process-answers-a-host). Every command's binding answers the
+/// roots of its store: the repository a registry is bound for, none for a
+/// layout, and a root left's store and ledger, carrying to the bound
+/// repository. The signers are bound in the signer family's order: the one the
+/// host signs with first, and every other bound profile after it, verify-only.
 pub fn bind(
     file: &Path,
     home: Option<&Path>,
@@ -823,7 +840,7 @@ pub fn bind(
         _ => profiles::store::named(store)?,
     };
     // The landing's remote, as the file writes it or as the checkout
-    // gives it, is where the given ledger is kept (C.13).
+    // gives it, is where the given ledger is kept.
     let (landing, remote): (Box<dyn Landing>, _) = match &bindings.landing {
         Some(landing) => (
             profiles::landing::bind(landing, repository)?,
@@ -835,7 +852,7 @@ pub fn bind(
     // The repository the checkout is of, by its landing's remote, the
     // given landing's for a push before a landing whose file names none,
     // as the serving process names it: every store is bound for it, the
-    // answer kept and not required (114, C.1; design D2).
+    // answer kept and not required (one-serving-process-answers-a-host).
     let named_repository = match (&bindings.landing, command) {
         (None, For::Left) => profiles::landing::given_remote(file, repository)
             .and_then(|given| repository_named(repository, given.as_deref())),
@@ -853,7 +870,8 @@ pub fn bind(
         // Status reads the environments' reports and a ledger held in the
         // store; a store that cannot be opened answers why at each
         // operation, so every other ledger's chains are read and each
-        // environment is answered from the host's copy (60, 61).
+        // environment is answered from the host's copy
+        // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
         let open = || -> Answer<Box<dyn Store>> {
             Ok(
                 profiles::store::bind(store, false, named_repository.clone())
@@ -865,7 +883,9 @@ pub fn bind(
     } else if command == For::Prune {
         // Prune lists and removes cache entries alone: its store reaches
         // the build profile's cache repository as a push's does, and a
-        // layout is opened, never made (145, 135; design D7).
+        // layout is opened, never made
+        // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+        // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
         let build = Some(profiles::build::name());
         let bound = profiles::store::bind_for(store, false, build, true, named_repository.clone())
             .unwrap_or_else(Unopened::answering);
@@ -877,7 +897,8 @@ pub fn bind(
         (bound, keeper, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Apply {
         // Apply judges the claims attached to the head's index, and each
-        // target reads through a store of its own; neither is made (42).
+        // target reads through a store of its own; neither is made
+        // (a-reconciler-verifies-before-every-apply).
         let bound = profiles::store::bind(store, false, named_repository.clone())?;
         let targets = profiles::target::bound(
             &|| profiles::store::bind(store, false, named_repository.clone()),
@@ -890,7 +911,8 @@ pub fn bind(
     } else {
         // A push's store, after a landing or of what a checkout left,
         // writes cache entries alone, into the bound build profile's cache
-        // repository on a registry (135; design D9).
+        // repository on a registry
+        // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
         let build = Some(profiles::build::name());
         let push = matches!(command, For::Push | For::Left);
         let bind = || profiles::store::bind_for(store, make, build, push, named_repository.clone());
@@ -936,13 +958,13 @@ pub fn bind(
     })
 }
 
-/// C.1: the roots of the host's store (design D2): the repository a
-/// registry is bound for, the checkout's as [`repository_named`] answered
-/// it, its absent or unreadable answer among them, and none for a layout,
-/// which places no name by repository; and a root left bound with the
-/// store `[store]` names under the same registry and root, carrying to
-/// the bound repository, and the ledger the file names, or the given,
-/// over it, with the store's source.
+/// The roots of the host's store: the repository a registry is bound for,
+/// the checkout's as [`repository_named`] answered it, its absent or
+/// unreadable answer among them, and none for a layout, which places no
+/// name by repository; and a root left bound with the store `[store]`
+/// names under the same registry and root, carrying to the bound
+/// repository, and the ledger the file names, or the given, over it, with
+/// the store's source.
 struct HostRoots {
     store: Table,
     repository: Answer<RepositoryName>,
@@ -979,10 +1001,12 @@ impl Roots for HostRoots {
     }
 }
 
-/// 114: the remote of the landing the host binds in the repository at
+/// The remote of the landing the host binds in the repository at
 /// `repository`: the one `[landing]` names where the file at `file`
 /// names it, and the given landing's remote where it names none or there
-/// is no file (118; design D5, D8). It reads the file and binds nothing.
+/// is no file (the-host-binds-its-seams-in-one-file,
+/// one-serving-process-answers-a-host). It reads the file and binds
+/// nothing.
 pub fn landing_remote(
     file: &Path,
     home: Option<&Path>,
@@ -994,11 +1018,12 @@ pub fn landing_remote(
     }
 }
 
-/// 114: the repository the checkout at `checkout` is of, by the owner and
-/// name the address of its landing's remote, `remote`, ends in. Absent
-/// where the landing has no remote or the remote no address, and
-/// unreadable naming the remote and its address where it ends in no owner
-/// and name. It reads the checkout's history and writes nothing.
+/// The repository the checkout at `checkout` is of, by the owner and name
+/// the address of its landing's remote, `remote`, ends in
+/// (one-serving-process-answers-a-host). Absent where the landing has no
+/// remote or the remote no address, and unreadable naming the remote and
+/// its address where it ends in no owner and name. It reads the
+/// checkout's history and writes nothing.
 pub fn repository_named(checkout: &Path, remote: Option<&str>) -> Answer<RepositoryName> {
     let remote = remote.ok_or_else(|| {
         Not::absent(

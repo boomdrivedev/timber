@@ -1,8 +1,9 @@
 # The host-bindings-module spec's settings, each rendered to its file
-# under nix/tests/files (record 0035). Between them, laptop and fleet hold
-# every key the module declares but `credentials`, each seam's two
-# profiles split across them, since a seam's table names one; timber's
-# reader reads both (the_modules_files_are_read_as_written).
+# under nix/tests/files
+# (timbers-flake-gives-a-module-for-the-bindings-file). Between them,
+# laptop and fleet hold every key the module declares but `credentials`,
+# each seam's two profiles split across them, since a seam's table names
+# one; timber's reader reads both (the_modules_files_are_read_as_written).
 {
   # "No settings": nothing set.
   empty = { };

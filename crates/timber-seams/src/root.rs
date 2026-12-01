@@ -1,7 +1,6 @@
-//! C.1: the mark a root the repository left holds, naming the root its
+//! The mark a root the repository left holds, naming the root its
 //! history moved to: one name of the repository's own spaces, at bytes
-//! saying where (statement C.1 as amended at `boomdrivedev/blueprints`
-//! e8700c8; record 0040 as amended on 2026-11-18; design D4).
+//! saying where (each-repository-keeps-its-own-root-in-the-store).
 
 use serde::{Deserialize, Serialize};
 
@@ -9,19 +8,21 @@ use crate::{canonical, Name, RepositoryName};
 
 /// What the mark's name is: no version's name, which is a prefix and a
 /// version; no channel's, under `channel/`; no cache entry's, under
-/// `cache/`; and no artifact's, under `artifact/` (rule core.48).
+/// `cache/`; and no artifact's, under `artifact/`
+/// (a-channels-store-name-is-made-by-the-seams-one-function).
 const MOVED: &str = "moved";
 
-/// C.1: the name of the mark in a root the repository left, `moved`, the
-/// one function that makes it. No version's name can be it, since a
-/// version's is a component's prefix then a semantic version, and none of
-/// a channel's, a cache entry's or an artifact's, each under its own
-/// space, `channel/`, `cache/` or `artifact/` (rule core.48).
+/// The name of the mark in a root the repository left, `moved`, the one
+/// function that makes it. No version's name can be it, since a version's
+/// is a component's prefix then a semantic version, and none of a
+/// channel's, a cache entry's or an artifact's, each under its own space,
+/// `channel/`, `cache/` or `artifact/`
+/// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub fn moved_name() -> Name {
     Name::new(MOVED)
 }
 
-/// C.1: what the mark says: the root the repository's history moved to.
+/// What the mark says: the root the repository's history moved to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovedTo {
     pub to: RepositoryName,

@@ -2,8 +2,8 @@
 //! bindings file, a configuration directory in a temporary directory
 //! holding sluice's own `sluice/config.toml` beside it, sluice's records
 //! of a scratch repository's landing kept in the host's own files, and a
-//! host key made fresh (118; design D7). Needs git alone, so it is in the
-//! fast layer.
+//! host key made fresh (the-host-binds-its-seams-in-one-file). Needs git
+//! alone, so it is in the fast layer.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Each task that builds a binary of the workspace builds it in a target
-# folder of its own (core.25), copied from boomdrivedev/flume's
-# check-targets.sh at 99fb79ed. cargo writes `<folder>/debug/<binary>`
-# again at each build, a build with nothing to do among them, and a gate
-# runs its tasks at once in one checkout: a test that runs the binary
-# while another task's cargo writes it finds no file there, or finds the
+# folder of its own, copied from boomdrivedev/flume's check-targets.sh
+# at 99fb79ed. cargo writes `<folder>/debug/<binary>` again at each
+# build, a build with nothing to do among them, and a gate runs its
+# tasks at once in one checkout: a test that runs the binary while
+# another task's cargo writes it finds no file there, or finds the
 # binary another task built with other features.
 #
 # A task builds a package's binaries where its command or script, or a

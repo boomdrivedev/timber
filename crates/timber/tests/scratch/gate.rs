@@ -1,7 +1,7 @@
-//! sluice itself, gating a scratch repository's `main` (design D9): the
-//! branch's policy requires moon tasks and trusts the signer `box`, the
-//! host signs as `box`, and a submission is landed by `sluice submit`
-//! and `sluice step`, as a host lands one, each place prepared by the
+//! sluice itself, gating a scratch repository's `main`: the branch's
+//! policy requires moon tasks and trusts the signer `box`, the host
+//! signs as `box`, and a submission is landed by `sluice submit` and
+//! `sluice step`, as a host lands one, each place prepared by the
 //! toolchain a test gives it, if any, and released by the release
 //! command a test gives it, if any. sluice runs with a home, a
 //! configuration, a state and a cache of its own in the scratch

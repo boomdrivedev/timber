@@ -1,22 +1,30 @@
 //! `timber publish <revision>`: a landed revision offered as a version
-//! of each component it publishes (14 to 22). It takes no version: the
-//! core derives it (21, rule core.13). The landing's cache entries are
-//! rendered into the working tree of the checkout it runs in, and a
-//! repository with none is absent before the core is asked (135).
+//! of each component it publishes
+//! (publish-refuses-a-revision-that-has-not-landed,
+//! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+//! every-outputs-outcome-is-read-before-anything-is-offered,
+//! the-version-is-derived-from-history-after-the-landing,
+//! the-version-is-derived-and-claimed-before-anything-is-packed). It
+//! takes no version: the core derives it. The landing's cache entries
+//! are rendered into the working tree of the checkout it runs in, and a
+//! repository with none is absent before the core is asked
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
 //! After the core's publish has answered, the command tells the host's
 //! gate of each version it offered where the bindings file names this
-//! host's publish as what tells it, or names no `[gate]` (118), in the
-//! same run, and prints the gate's answer beside the version's; where
-//! the file names a job, it says so and asks the gate nothing (95, 108,
-//! 130; design D2, D5). The core's publish reaches nothing of the gate:
-//! this step, the host's binding of what tells it, calls one and then
-//! the other. It reads the moment of the gate's act from the clock and
-//! hands it to the core, which reads none.
+//! host's publish as what tells it, or names no `[gate]`
+//! (the-host-binds-its-seams-in-one-file), in the same run, and prints
+//! the gate's answer beside the version's; where the file names a job,
+//! it says so and asks the gate nothing
+//! (the-core-starts-nothing-after-an-offer-or-a-landing). The core's
+//! publish reaches nothing of the gate: this step, the host's binding
+//! of what tells it, calls one and then the other. It reads the moment
+//! of the gate's act from the clock and hands it to the core, which
+//! reads none.
 //!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
-//! core's answer carries it (C.1; design D6).
+//! core's answer carries it.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -57,8 +65,7 @@ struct Offered {
     gate: Vec<Option<Gate>>,
 }
 
-/// What became of telling the gate of one version a publish offered
-/// (design D5).
+/// What became of telling the gate of one version a publish offered.
 #[derive(Clone, Debug, PartialEq)]
 enum Gate {
     /// This host's publish told its own gate, and this is its answer.
@@ -69,7 +76,7 @@ enum Gate {
 }
 
 impl Gate {
-    /// 57: the version's `gate` member, in the core's one form.
+    /// The version's `gate` member, in the core's one form.
     fn json(&self) -> Value {
         match self {
             Gate::Told(answer) => {
@@ -142,7 +149,8 @@ fn ask(args: &PublishArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Offer
     };
     let publish = publish(&binding.seams, &history, &Kept::at(&history), &ask)?;
     // Only once the publish has answered: the gate, told of each version
-    // it offered, where this host's publish is what tells it (130).
+    // it offered, where this host's publish is what tells it
+    // (the-core-starts-nothing-after-an-offer-or-a-landing).
     let gate = publish
         .components
         .iter()
@@ -175,7 +183,7 @@ fn ask(args: &PublishArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Offer
 }
 
 /// The answer as one JSON document: the publish's, in the core's one
-/// form, each offered version's entry with its `gate` member (57).
+/// form, each offered version's entry with its `gate` member.
 fn json(out: &mut dyn Write, answer: &Answer<Offered>) -> io::Result<()> {
     let value = match answer {
         Ok(offered) => {
@@ -283,8 +291,8 @@ fn gate(out: &mut dyn Write, version: &str, gate: &Gate) -> io::Result<()> {
 }
 
 /// The root a publish recorded, or the history it carried, before its
-/// components (C.1; design D6): a line per version the root left did not
-/// hold and per channel whose name the carry made.
+/// components: a line per version the root left did not hold and per
+/// channel whose name the carry made.
 fn root(out: &mut dyn Write, rooted: &Rooted) -> io::Result<()> {
     let carried = match rooted {
         Rooted::Recorded { root } => return writeln!(out, "recorded the root {root}"),

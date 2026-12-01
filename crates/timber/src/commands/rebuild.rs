@@ -1,8 +1,10 @@
 //! `timber rebuild [revision]`: the host's record of the versions it
 //! published, rebuilt from what the store and git hold, for the
 //! components the policy file declares at a landed revision; by default
-//! the local branch's head (61 to 63). It writes nothing but the record,
-//! and never rewrites or deletes an entry the record holds.
+//! the local branch's head
+//! (every-record-is-readable-with-no-timber-process-running). It writes
+//! nothing but the record, and never rewrites or deletes an entry the
+//! record holds.
 
 use std::io::{self, Write};
 use std::path::Path;

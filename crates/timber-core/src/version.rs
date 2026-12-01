@@ -1,7 +1,11 @@
 //! The version a landed revision takes per component, derived from the
 //! history alone by the authors' rule, and which components a landing
-//! touched, and the claim of its name in the shared history (21 to 24,
-//! 123, 124, rules core.6, core.13, core.37; design D5, D6). Nothing here
+//! touched, and the claim of its name in the shared history
+//! (the-version-is-derived-from-history-after-the-landing,
+//! the-version-is-derived-and-claimed-before-anything-is-packed,
+//! a-version-belongs-to-a-declared-component,
+//! a-version-is-derived-for-one-declared-component,
+//! a-name-moves-only-from-the-digest-it-is-expected-at). Nothing here
 //! takes the build seam: the build never learns the version.
 
 use git_cliff_core::changelog::Changelog;
@@ -29,7 +33,8 @@ pub struct Versioned {
     pub component: ComponentName,
     /// The version, bare of the component's prefix.
     pub version: Named,
-    /// The version's name, the component's prefix then the version (22).
+    /// The version's name, the component's prefix then the version
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed).
     pub name: String,
     pub kind: Kind,
     /// The component's last release tag before this version.
@@ -37,7 +42,8 @@ pub struct Versioned {
     /// The commits the version is derived from: those the landed
     /// revision reaches since `last` that touch the component's paths, in
     /// the order the history gives them, the same on a revision a tag
-    /// already names as on its first publish (134; design D1).
+    /// already names as on its first publish
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     pub since: Vec<Commit>,
     /// Whether a tag of this name already names the landed revision.
     pub claimed: bool,
@@ -48,7 +54,8 @@ pub struct Versioned {
 pub enum Derived {
     Versioned(Versioned),
     /// No commit since the component's last release tag touched its
-    /// paths, so it gets no new version (124).
+    /// paths, so it gets no new version
+    /// (a-version-is-derived-for-one-declared-component).
     Unchanged {
         component: ComponentName,
         last: Option<Tag>,
@@ -64,17 +71,19 @@ fn rule_failed(component: &Component, said: String) -> Not {
 }
 
 /// The highest of `tags` by semantic version precedence, never by time,
-/// spelling or the order git lists them (23).
+/// spelling or the order git lists them.
 fn highest<'a>(tags: impl Iterator<Item = &'a Tag>) -> Option<&'a Tag> {
     tags.max_by(|a, b| a.version.cmp_precedence(&b.version))
 }
 
-/// 21: the version of `component` at the landed revision under `rule`,
-/// from the history alone. The commits since the highest release tag the
-/// revision reaches below it that touch the component's paths are read
-/// first, and the version keeps them (134). Then, in order: a tag
-/// carrying the component's prefix at the revision itself gives its
-/// version (18); otherwise those commits decide it, none giving no
+/// The version of `component` at the landed revision under `rule`, from
+/// the history alone
+/// (the-version-is-derived-from-history-after-the-landing). The commits
+/// since the highest release tag the revision reaches below it that touch
+/// the component's paths are read first, and the version keeps them
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool). Then, in
+/// order: a tag carrying the component's prefix at the revision itself
+/// gives its version; otherwise those commits decide it, none giving no
 /// version, a feature, a fix or a breaking change a release by git-cliff's
 /// bump, and anything else a prerelease of the next patch numbered by how
 /// many there are.
@@ -149,8 +158,9 @@ pub fn derive(
     }))
 }
 
-/// 21, C.10: whether `version` is a prerelease: it parses as a semantic
-/// version with a prerelease part, the test [`derive`] makes of a tag.
+/// Whether `version` is a prerelease: it parses as a semantic version
+/// with a prerelease part, the test [`derive`] makes of a tag
+/// (the-version-is-derived-from-history-after-the-landing).
 pub fn is_prerelease(version: &Named) -> bool {
     Version::parse(version.as_str()).is_ok_and(|v| !v.pre.is_empty())
 }
@@ -177,7 +187,7 @@ pub(crate) fn cliff_commit(commit: &Commit) -> CliffCommit<'static> {
 }
 
 /// git-cliff's conventional bump of `last` over `since`, with the rule's
-/// bump settings (section 9, ADR 0010).
+/// bump settings (a-version-belongs-to-a-declared-component).
 fn bump(rule: &VersionRule, last: &Version, since: &[Commit]) -> Result<Version, String> {
     let config = Config {
         changelog: ChangelogConfig::default(),
@@ -215,10 +225,10 @@ fn bump(rule: &VersionRule, last: &Version, since: &[Commit]) -> Result<Version,
     Version::parse(&next).map_err(|e| format!("{next}: {e}"))
 }
 
-/// 124: every component the landed revision touched since its last
-/// release tag, each with its version; a commit under a path two
-/// components name versions both, and a component no such commit touched
-/// is not answered (S15).
+/// Every component the landed revision touched since its last release
+/// tag, each with its version; a commit under a path two components name
+/// versions both, and a component no such commit touched is not answered
+/// (a-version-is-derived-for-one-declared-component).
 pub fn touched(
     history: &History,
     landed: &Landed,
@@ -243,13 +253,15 @@ pub struct Claimed {
     pub shared: Option<String>,
 }
 
-/// 22: claims `versioned`'s name as a tag at the landed revision, in the
-/// local history and then the shared one, before anything is packed. A
+/// Claims `versioned`'s name as a tag at the landed revision, in the
+/// local history and then the shared one, before anything is packed
+/// (the-version-is-derived-and-claimed-before-anything-is-packed). A
 /// lightweight tag is made without force and pushed without force, so a
 /// name the same revision already holds is claimed again with nothing
 /// changed, and a name another revision holds, in either history, is
 /// refused [`Why::NameHeld`] naming both with git's words, the local tag
-/// this claim made removed and no tag moved (rule core.6). A shared
+/// this claim made removed and no tag moved
+/// (a-name-moves-only-from-the-digest-it-is-expected-at). A shared
 /// history that cannot be reached is unreadable with git's words, and the
 /// local tag stays for a later claim at the revision to push again.
 pub fn claim(history: &History, landed: &Landed, versioned: &Versioned) -> Answer<Claimed> {

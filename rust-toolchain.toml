@@ -1,8 +1,9 @@
 # The Rust that rustup runs anywhere in this tree: the version .prototools
 # pins, with the tools the gate runs. Without it a tool the pinned
 # toolchain lacks is found further along PATH, in rustup's default
-# toolchain, at whatever version that host has (rule core.26).
-# check-toolchain.sh holds the channel to .prototools.
+# toolchain, at whatever version that host has
+# (tools-at-their-pinned-versions). check-toolchain.sh holds the channel
+# to .prototools.
 [toolchain]
 channel = "1.98.1"
 components = ["clippy", "rustfmt"]

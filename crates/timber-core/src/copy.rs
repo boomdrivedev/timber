@@ -1,17 +1,21 @@
 //! A version copied from one store to another through the store seam
-//! alone (103, design D10): its name resolved in the source to its index,
-//! then into the target every artifact's bytes, each artifact and every
-//! attestation on it, the index last and every attestation on it, and
-//! the version's name made from nothing (3, 6, 8, rules core.4, core.12,
-//! core.27). Every digest the target answers is the source's, so a copy
-//! changes no digest and loses no claim (1, 2). A channel's name is never
-//! copied: a channel is the repository's, not a store's (103).
+//! alone: its name resolved in the source to its index, then into the
+//! target every artifact's bytes, each artifact and every attestation on
+//! it, the index last and every attestation on it, and the version's name
+//! made from nothing (every-act-resolves-a-name-to-a-digest-first,
+//! an-attestation-is-kept-only-beside-its-digest,
+//! every-outputs-outcome-is-read-before-anything-is-offered). Every
+//! digest the target answers is the source's, so a copy changes no digest
+//! and loses no claim (bytes-are-written-only-under-their-own-digest). A
+//! channel's name is never copied: a channel is the repository's, not a
+//! store's.
 
 use serde::Serialize;
 use timber_seams::{Answer, Digest, Held, Manifest, Name, Not, Source, Store, Why};
 
 /// One end of a copy: a store, and the source the copy's own answers
-/// name it by, as the host's bindings name it (61, 118).
+/// name it by, as the host's bindings name it
+/// (the-host-binds-its-seams-in-one-file).
 #[derive(Clone, Copy)]
 pub struct End<'a> {
     pub store: &'a dyn Store,
@@ -52,7 +56,8 @@ pub enum CopiedKind {
 }
 
 /// That the target named what it was handed by `answered`, the source's
-/// `expected`; refused naming both otherwise (1, 2).
+/// `expected`; refused naming both otherwise
+/// (bytes-are-written-only-under-their-own-digest).
 fn same(to: End, expected: &Digest, answered: Digest) -> Answer<Digest> {
     if &answered != expected {
         return Err(Not::refused(
@@ -67,12 +72,12 @@ fn same(to: End, expected: &Digest, answered: Digest) -> Answer<Digest> {
     Ok(answered)
 }
 
-/// 103: the version `name` names in `from` copied whole into `to`. A
-/// digest `from` does not hold makes the copy absent naming it, and the
-/// target then holds no index for the version; a name `to` holds at the
-/// index already is answered held already, and at another digest is
-/// refused naming it, after everything else is held, with nothing
-/// retried (70, rule core.6).
+/// The version `name` names in `from` copied whole into `to`. A digest
+/// `from` does not hold makes the copy absent naming it, and the target
+/// then holds no index for the version; a name `to` holds at the index
+/// already is answered held already, and at another digest is refused
+/// naming it, after everything else is held, with nothing retried
+/// (a-name-moves-only-from-the-digest-it-is-expected-at).
 pub fn copy(from: End, to: End, name: &Name) -> Answer<Copied> {
     let index = from.store.resolve(name)?;
     let not_a = |what: &str, digest: &Digest| {
@@ -146,7 +151,7 @@ pub fn copy(from: End, to: End, name: &Name) -> Answer<Copied> {
 }
 
 /// Every attestation `from` holds on `digest` attached beside it in `to`,
-/// as made (8, rule core.27).
+/// as made (an-attestation-is-kept-only-beside-its-digest).
 fn attach(from: End, to: End, digest: &Digest, written: &mut Vec<CopiedDigest>) -> Answer<()> {
     for envelope in from.store.claims_of(digest)? {
         let put = to.store.attach(digest, &envelope)?;

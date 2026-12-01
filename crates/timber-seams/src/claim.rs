@@ -1,6 +1,7 @@
 //! A claim about one digest by one signer, and the envelope that carries
-//! it signed (7, 8, 13): an in-toto statement in DSSE's shape, the form
-//! section 9 fixes for every attestation (design D5).
+//! it signed (an-attestation-is-kept-only-beside-its-digest,
+//! every-claim-names-its-revision-and-its-build): an in-toto statement
+//! in DSSE's shape, the form of every attestation.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -21,43 +22,46 @@ pub const STATEMENT: &str = "https://in-toto.io/Statement/v1";
 pub const PREDICATES: &str = "https://agentplot.github.io/timber/claim/";
 
 text! {
-    /// A signer, by the identity it signs as (79), and by which a policy
-    /// names it (82, 104).
+    /// A signer, by the identity it signs as, and by which a policy
+    /// names it.
     SignerId
 }
 
 text! {
-    /// A check, by the name the landing gives it (78, 116).
+    /// A check, by the name the landing gives it
+    /// (a-claim-counts-only-through-a-signer-the-policy-names).
     Check
 }
 
-/// What a claim says of its digest (section 3, claim).
+/// What a claim says of its digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClaimKind {
     /// A build produced it from a revision.
     Provenance,
-    /// Checks passed on a build (78).
+    /// Checks passed on a build.
     Verdict,
     /// A test ran.
     Test,
     /// A reviewer approved.
     Review,
-    /// A verifier rebuilt it and the digests matched or did not (30).
+    /// A verifier rebuilt it and the digests matched or did not.
     Rebuild,
-    /// The gate accepted it (26).
+    /// The gate accepted it.
     Acceptance,
-    /// A channel moved to it (39, 105).
+    /// A channel moved to it
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     Promotion,
     /// Another party's claim, carried as made, and where it was found
-    /// (12).
+    /// (timber-signs-only-what-its-own-party-observed).
     Carried,
     /// The publisher's policy for layouts, about a version's index: the
     /// claims a layout must require, as the publishing repository
-    /// declared them at the revision the claim names (113).
+    /// declared them at the revision the claim names
+    /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
     LayoutPolicy,
     /// An environment runs a version's index, as the host that ran the
-    /// apply observed it after the target converged (43, 91, C.12).
+    /// apply observed it after the target converged.
     Report,
 }
 
@@ -107,9 +111,10 @@ impl fmt::Display for ClaimKind {
     }
 }
 
-/// 7, 13: a statement about exactly one digest, of one kind, made for one
-/// revision and for the build identity where it has one. `body` is what
-/// the claim's kind says, fixed by the units that make each kind.
+/// A statement about exactly one digest, of one kind, made for one
+/// revision and for the build identity where it has one
+/// (every-claim-names-its-revision-and-its-build). `body` is what the
+/// claim's kind says, fixed by the units that make each kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim {
     pub subject: Digest,
@@ -167,9 +172,10 @@ impl Claim {
     }
 
     /// The claim an envelope holds, or `None` for an envelope in any other
-    /// form, such as another party's, which is carried as made (12) and
-    /// never read as a claim of timber's form, and for one holding any
-    /// number of signatures but one (7).
+    /// form, such as another party's, which is carried as made
+    /// (timber-signs-only-what-its-own-party-observed) and never read as a
+    /// claim of timber's form, and for one holding any number of
+    /// signatures but one.
     pub fn from_envelope(envelope: &Envelope) -> Option<Claim> {
         if envelope.payload_type != IN_TOTO || envelope.sole().is_none() {
             return None;
@@ -192,11 +198,13 @@ impl Claim {
     }
 }
 
-/// 7, 8, 12: a payload signed, in DSSE's shape: the payload's type, the
-/// payload, and the signatures over them. A claim of timber's form holds
-/// exactly one signature, its one signer's (7); an envelope carried from
-/// another party holds every signature it was made with, in the order
-/// made, each with its key id as written (12, C.5).
+/// A payload signed, in DSSE's shape: the payload's type, the payload,
+/// and the signatures over them
+/// (an-attestation-is-kept-only-beside-its-digest,
+/// timber-signs-only-what-its-own-party-observed). A claim of timber's
+/// form holds exactly one signature, its one signer's; an envelope
+/// carried from another party holds every signature it was made with, in
+/// the order made, each with its key id as written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Envelope {
     pub payload_type: String,
@@ -217,7 +225,7 @@ pub struct Signature {
 
 impl Envelope {
     /// `payload` of `payload_type` under `signature` alone: the form of
-    /// every claim timber signs (7).
+    /// every claim timber signs.
     pub fn signed(
         payload_type: impl Into<String>,
         payload: Vec<u8>,
@@ -239,15 +247,18 @@ impl Envelope {
     }
 
     /// The envelope's own digest, by which a promotion names the one it
-    /// follows (105, 120): the digest of its canonical JSON.
+    /// follows
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head):
+    /// the digest of its canonical JSON.
     pub fn digest(&self) -> Digest {
         Digest::of(&canonical(self))
     }
 }
 
-/// 82: a signer as a policy names it: its identity, what verifies it (a
-/// text its signer profile reads, a public key or a key's name), and the
-/// kinds of claim, and for a verdict the checks, it may claim (116).
+/// A signer as a policy names it: its identity, what verifies it (a text
+/// its signer profile reads, a public key or a key's name), and the
+/// kinds of claim, and for a verdict the checks, it may claim
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSigner {
     pub id: SignerId,

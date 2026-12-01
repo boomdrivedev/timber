@@ -1,5 +1,10 @@
-//! The policy's group: 82, 83, 123, 131 and 136, and 116 and 125 as a
-//! policy keeps them (B.5), and the declarations the policy answers
+//! The policy's group: the claims an audience requires, the channels and
+//! the environments a policy declares, and its components
+//! (a-version-belongs-to-a-declared-component,
+//! a-channel-is-its-component-and-its-name), each signer bound to the
+//! claims it may make as a policy keeps it
+//! (a-claim-counts-only-through-a-signer-the-policy-names), and the
+//! declarations the policy answers
 //! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use serde_json::json;
@@ -24,7 +29,9 @@ pub trait PolicyRig: Rig {
     /// A landed revision at which the policy declares what each audience
     /// of `policies` requires, and nothing for any other audience but a
     /// channel one of them is bound to, which a profile that binds a
-    /// channel only to one it declares (37) declares requiring no claim.
+    /// channel only to one it declares
+    /// (a-channel-is-its-component-and-its-name) declares requiring no
+    /// claim.
     fn at(&self, policies: &[(Audience, Required)]) -> Revision;
 
     /// A landed revision at which the repository declares `components`
@@ -32,26 +39,27 @@ pub trait PolicyRig: Rig {
     /// component it names, moving as it says and requiring no claim.
     fn declaring(&self, components: &[ComponentName], channels: &[DeclaredChannel]) -> Revision;
 
-    /// 131: the channels the profile lists for a repository declaring
+    /// The channels the profile lists for a repository declaring
     /// `components` with no channel declared, which it lists beside the
-    /// declared like any of them; none where it gives none.
+    /// declared like any of them; none where it gives none
+    /// (a-channel-is-its-component-and-its-name).
     fn given(&self, components: &[ComponentName]) -> Vec<DeclaredChannel>;
 
-    /// C.10: the givens the profile holds off for a repository declaring
+    /// The givens the profile holds off for a repository declaring
     /// `components` with no channel declared, each with how it would move
     /// and the line that switches it on, in the order the channels answer
     /// carries them; none where it holds none.
     fn held(&self, components: &[ComponentName]) -> Vec<HeldChannel>;
 
-    /// 136: a landed revision at which the repository, declaring no
-    /// component, declares each of `environments` as written, and each
-    /// channel one of them names that its profile does not give, moving by
-    /// a promotion alone and requiring no claim.
+    /// A landed revision at which the repository, declaring no component,
+    /// declares each of `environments` as written, and each channel one of
+    /// them names that its profile does not give, moving by a promotion
+    /// alone and requiring no claim.
     fn environments(&self, environments: &[Declares]) -> Revision;
 
-    /// 123, C.3, C.10: a landed revision at which the repository declares
-    /// `declarations`: its components, each output's build task, its
-    /// version rule and its projections.
+    /// A landed revision at which the repository declares `declarations`:
+    /// its components, each output's build task, its version rule and its
+    /// projections (a-version-belongs-to-a-declared-component).
     fn declares(&self, declarations: &Declarations) -> Revision;
 
     /// The policy made unreachable, every operation answering unreadable,
@@ -59,9 +67,9 @@ pub trait PolicyRig: Rig {
     fn unreachable(&self) -> String;
 }
 
-/// 136, C.10: an environment as a repository declares it: its name, the
-/// channel it names, the signers it waits on where it waits, none where it
-/// moves on its own, and its target.
+/// An environment as a repository declares it: its name, the channel it
+/// names, the signers it waits on where it waits, none where it moves on
+/// its own, and its target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declares {
     pub name: EnvironmentName,
@@ -71,9 +79,10 @@ pub struct Declares {
 }
 
 impl Declares {
-    /// 41, 136, C.10: the environment as the policy answers it: following
-    /// the channel it names where it moves on its own, and where it waits
-    /// the channel made for it, named for it, waiting on its signers.
+    /// The environment as the policy answers it: following the channel it
+    /// names where it moves on its own, and where it waits the channel
+    /// made for it, named for it, waiting on its signers
+    /// (an-environment-that-waits-converges-only-by-a-promotion).
     pub fn answered(&self) -> DeclaredEnvironment {
         let channel = match self.waits_on {
             Some(_) => ChannelName::new(self.name.as_str()),
@@ -186,7 +195,8 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
 }
 
 /// `id` named for `kinds`, and for a verdict the `checks`, by the names
-/// the landing gives them (116).
+/// the landing gives them
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
     NamedSigner {
         id: SignerId::new(id),
@@ -197,7 +207,8 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
 }
 
 /// A provenance from the host of every artifact, and a verdict of `test`
-/// from the landing of built artifacts alone (134).
+/// from the landing of built artifacts alone
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn claims() -> Vec<RequiredClaim> {
     vec![
         RequiredClaim {
@@ -289,8 +300,8 @@ fn no_policy_for_an_audience(rig: &dyn PolicyRig) {
         Required::Acceptance { claims: claims() },
     )]);
     // The policy's absence names the audience alone; the revision beside
-    // it is verify's to name (82). A channel, since a layout with no
-    // policy written has the given (C.10).
+    // it is verify's to name. A channel, since a layout with no policy
+    // written has the given.
     absent(
         rig.policy().policy_for(
             &at,
@@ -332,7 +343,8 @@ fn bound(to: &str) -> Moves {
 }
 
 /// `declared` and what the rig's profile gives `components`, once each
-/// by name and then component, as the channels answer them (131).
+/// by name and then component, as the channels answer them
+/// (a-channel-is-its-component-and-its-name).
 fn with_given(
     rig: &dyn PolicyRig,
     components: &[ComponentName],
@@ -469,10 +481,10 @@ fn the_channels_of_a_policy_that_cannot_be_reached(rig: &dyn PolicyRig) {
     unreadable(rig.policy().channels(&at), Seam::Policy, &words, "channels");
 }
 
-/// 131, as C.10 has a profile hold givens off: the channels answer
-/// carries, apart from the channels in force, what the profile holds off,
-/// each with how it would move and the line that switches it on, and no
-/// channel is both.
+/// As the policy file holds givens off, the channels answer carries,
+/// apart from the channels in force, what the profile holds off, each
+/// with how it would move and the line that switches it on, and no
+/// channel is both (a-channel-is-its-component-and-its-name).
 fn the_givens_held_off(rig: &dyn PolicyRig) {
     let components = [ComponentName::new("lib"), ComponentName::new("web")];
     let at = rig.declaring(
@@ -510,7 +522,7 @@ fn target(profile: &str, settings: serde_json::Value) -> Option<TargetTable> {
     })
 }
 
-/// 136: a policy answers each environment it declares, by name, with the
+/// A policy answers each environment it declares, by name, with the
 /// channel it follows, the one made for it where it waits, whom it waits
 /// on, and its target's profile and settings as written.
 fn environments_declared(rig: &dyn PolicyRig) {
@@ -539,7 +551,7 @@ fn environments_declared(rig: &dyn PolicyRig) {
     );
 }
 
-/// 136: a policy that declares no environment answers an empty list, not
+/// A policy that declares no environment answers an empty list, not
 /// absent.
 fn none_declared(rig: &dyn PolicyRig) {
     let at = rig.at(&[(
@@ -582,9 +594,10 @@ fn lib_and_app() -> Declarations {
     }
 }
 
-/// 123, C.3, C.10: the declarations at a revision are the components it
-/// declares, each with its outputs, paths and prefix, each output's task
-/// where one is named, the rule and each output's ecosystem.
+/// The declarations at a revision are the components it declares, each
+/// with its outputs, paths and prefix, each output's task where one is
+/// named, the rule and each output's ecosystem
+/// (a-version-belongs-to-a-declared-component).
 fn the_declarations_a_policy_answers(rig: &dyn PolicyRig) {
     let declared = lib_and_app();
     let at = rig.declares(&declared);
@@ -595,8 +608,9 @@ fn the_declarations_a_policy_answers(rig: &dyn PolicyRig) {
     );
 }
 
-/// 123: a revision that declares no component declares the one component
-/// `repository` over every path under the given rule.
+/// A revision that declares no component declares the one component
+/// `repository` over every path under the given rule
+/// (a-version-belongs-to-a-declared-component).
 fn no_component_declared(rig: &dyn PolicyRig) {
     let at = rig.at(&[(
         Audience::Acceptance,
@@ -611,8 +625,9 @@ fn no_component_declared(rig: &dyn PolicyRig) {
     );
 }
 
-/// 58, 59: declarations that cannot be reached are unreadable with the
-/// source's words, never the one component.
+/// Declarations that cannot be reached are unreadable with the source's
+/// words, never the one component
+/// (absent-refused-and-unreadable-are-three-answers).
 fn declarations_that_cannot_be_reached(rig: &dyn PolicyRig) {
     let at = rig.declares(&lib_and_app());
     let words = rig.unreachable();

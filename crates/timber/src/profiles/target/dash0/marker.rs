@@ -1,8 +1,10 @@
-//! The marker (119; design D6): one dashboard of timber's own in the
-//! dataset, beside the dashboards it records, so what timber applied there
-//! is read with no timber process running (20) and lasts with them. A
-//! dashboard's metadata keeps no field of timber's, and the write token
-//! writes dashboards alone, so the record is the marker's description:
+//! The marker: one dashboard of timber's own in the dataset, beside the
+//! dashboards it records, so what timber applied there is read with no
+//! timber process running
+//! (publish-offers-only-what-the-verdicts-name-and-moves-nothing) and
+//! lasts with them. A dashboard's metadata keeps no field of timber's, and
+//! the write token writes dashboards alone, so the record is the marker's
+//! description:
 //!
 //! - Its identifier is `timber-` and the first 32 hexadecimal characters
 //!   of the SHA-256 of `<owner>/<name>/<component>/<environment>`, the
@@ -173,7 +175,7 @@ impl Marker {
 
     /// The record `held` holds, where its description is a record of the
     /// form `timber/dash0/v1` naming this marker's repository, component
-    /// and environment; otherwise what it holds, never guessed (119).
+    /// and environment; otherwise what it holds, never guessed.
     pub fn read(&self, held: &Held) -> Result<Record, String> {
         let Some(description) = held.description.as_deref() else {
             return Err(format!(

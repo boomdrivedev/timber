@@ -3,9 +3,10 @@
 //! `[credentials]` gives the path of; and `assets`, the component's
 //! outputs whose file artifacts the release carries, each under its
 //! output's name, possibly none. Both are required, and no other key is
-//! read, so no token, path, host or repository sits in the table (45,
-//! C.10, C.12; design D3). A key found wanting is named with the two the
-//! table reads, and a value that may be a credential is in no words.
+//! read, so no token, path, host or repository sits in the table
+//! (timber-keeps-no-credential). A key found wanting is named with the
+//! two the table reads, and a value that may be a credential is in no
+//! words.
 
 use std::collections::BTreeMap;
 use std::fmt;

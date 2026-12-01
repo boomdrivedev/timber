@@ -1,29 +1,33 @@
-//! The projection for moon's cache (C.11; design D5): a task's output
-//! archive, the one file moon leaves for a task that passed at
-//! `.moon/cache/outputs/<task hash>.tar.gz`, packed as a cache entry by
-//! its task hash, and moon's outputs directory rendered from cache
-//! entries, so moon replays a task another host ran.
+//! The projection for moon's cache: a task's output archive, the one
+//! file moon leaves for a task that passed at `.moon/cache/outputs/<task
+//! hash>.tar.gz`, packed as a cache entry by its task hash, and moon's
+//! outputs directory rendered from cache entries, so moon replays a task
+//! another host ran.
 //!
 //! pack answers the archive's bytes unchanged with no metadata, and says
 //! it cannot promise the same bytes again, since moon writes each file's
-//! time and owner into the archive (84, 87, 100). render reads each
-//! entry's bytes through the store seam, checks they are the entry's
-//! digest, and writes them as the archive of its task hash, following a
-//! link at the outputs directory and leaving an archive already there as
-//! it is (85). A build identity that is no task hash, a non-empty string
-//! of lower-case hexadecimal digits, is refused before anything is read
-//! or written, so no verdict places a file outside moon's directory.
+//! time and owner into the archive. render reads each entry's bytes
+//! through the store seam, checks they are the entry's digest, and
+//! writes them as the archive of its task hash, following a link at the
+//! outputs directory and leaving an archive already there as it is. A
+//! build identity that is no task hash, a non-empty string of lower-case
+//! hexadecimal digits, is refused before anything is read or written, so
+//! no verdict places a file outside moon's directory.
 //!
 //! It packs no artifact: a pack given a version and a render of
-//! artifacts answer absent naming artifacts and read nothing (53). It
-//! reaches the store only through the store seam it is handed (rule
-//! core.2), and serves nothing, since moon reads its outputs directory
-//! before any remote: serve answers absent naming serving for every
-//! request and asks the core nothing (86). Moon's cache has no lockfile: pinned answers
-//! absent naming the lockfile for every checkout and reads nothing, and
-//! sync fills the cache from the landing's verdicts, never from a pin
-//! (137). Nor has it a manifest: requires and satisfying answer none, an
-//! empty list, and reach neither the store nor the checkout (140).
+//! artifacts answer absent naming artifacts and read nothing
+//! (only-a-publish-makes-an-artifact-of-a-cache-entry). It reaches the
+//! store only through the store seam it is handed
+//! (each-seam-is-reached-through-one-interface), and serves nothing,
+//! since moon reads its outputs directory before any remote: serve
+//! answers absent naming serving for every request and asks the core
+//! nothing (sync-renders-each-ecosystems-own-layout-under-the-policy).
+//! Moon's cache has no lockfile: pinned answers absent naming the
+//! lockfile for every checkout and reads nothing, and sync fills the
+//! cache from the landing's verdicts, never from a pin
+//! (the-core-closes-a-layout-through-the-projection-and-the-store). Nor
+//! has it a manifest: requires and satisfying answer none, an empty
+//! list, and reach neither the store nor the checkout.
 
 use std::fs;
 use std::io;
@@ -158,10 +162,10 @@ fn no_artifacts() -> Not {
 }
 
 impl Projection for MoonCache {
-    /// 84, 87: the archive moon left for the task hash `at`, its bytes
-    /// unchanged with no metadata, never promised the same again; absent
-    /// naming the archive's path where moon left none. `output` is not
-    /// read: the archive holds the task's outputs as moon declared them.
+    /// The archive moon left for the task hash `at`, its bytes unchanged
+    /// with no metadata, never promised the same again; absent naming
+    /// the archive's path where moon left none. `output` is not read:
+    /// the archive holds the task's outputs as moon declared them.
     fn pack(&self, _: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
         if version.is_some() {
             return Err(no_artifacts());
@@ -181,7 +185,7 @@ impl Projection for MoonCache {
         })
     }
 
-    /// 85: each entry's archive in the outputs directory of the checkout
+    /// Each entry's archive in the outputs directory of the checkout
     /// `at`, and the build identities given, in the order given.
     fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
         let Contents::CacheEntries(entries) = contents else {
@@ -203,27 +207,31 @@ impl Projection for MoonCache {
         })
     }
 
-    /// 86: absent naming serving for every request, since moon reads its
-    /// outputs directory itself; the core is asked nothing.
+    /// Absent naming serving for every request, since moon reads its
+    /// outputs directory itself; the core is asked nothing
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
     fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
         Err(no_serving(&MoonCache::source()))
     }
 
-    /// 137: absent naming the lockfile for every checkout, since moon's
-    /// cache has no lockfile: sync fills it from the landing's verdicts,
-    /// never from a pin.
+    /// Absent naming the lockfile for every checkout, since moon's cache
+    /// has no lockfile: sync fills it from the landing's verdicts, never
+    /// from a pin
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
         Err(no_lockfile(&MoonCache::source()))
     }
 
-    /// 140: none for every artifact, since moon's cache has no manifest;
-    /// it reaches neither the store nor the checkout.
+    /// None for every artifact, since moon's cache has no manifest; it
+    /// reaches neither the store nor the checkout
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
-    /// 140: none for any range and any versions, since moon's cache has
-    /// no manifest to require a range.
+    /// None for any range and any versions, since moon's cache has no
+    /// manifest to require a range
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
         Ok(Vec::new())
     }

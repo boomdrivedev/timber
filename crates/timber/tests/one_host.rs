@@ -4,14 +4,15 @@
 //! by one `timber publish`, move `beta` twice in the ledger and the
 //! layout, each acceptance saying one host offered and accepted; the same
 //! host with no `[gate]` does exactly the same, its file binding the
-//! host's publish as what tells its gate (95, 108, 118, 130, C.6; design
-//! D7). Where the policy names two publishers and no gate, the publish
-//! offers the version and the gate accepts nothing, refused in the
-//! policy's words, and no channel moves (C.10; design D7a). The binary
-//! runs with
-//! its home and its configuration in the scratch directory, and none of
-//! the `SLUICE_*` or `MOON_*` variables of a gate that may be running
-//! these tests. Needs moon, so it is in the tools layer.
+//! host's publish as what tells its gate
+//! (the-host-binds-its-seams-in-one-file,
+//! the-core-starts-nothing-after-an-offer-or-a-landing). Where the policy
+//! names two publishers and no gate, the publish offers the version and
+//! the gate accepts nothing, refused in the policy's words, and no
+//! channel moves. The binary runs with its home and its configuration in
+//! the scratch directory, and none of the `SLUICE_*` or `MOON_*`
+//! variables of a gate that may be running these tests. Needs moon, so it
+//! is in the tools layer.
 
 #![cfg(feature = "tools")]
 
@@ -69,7 +70,8 @@ impl OneHost {
     fn under(gate: &str, policy: impl Fn(&str) -> String) -> OneHost {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
-        // The shared history the version's name is claimed in (22).
+        // The shared history the version's name is claimed in
+        // (the-version-is-derived-and-claimed-before-anything-is-packed).
         repo.git(&["config", "branch.main.remote", "origin"]);
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
 
@@ -120,7 +122,7 @@ impl OneHost {
     }
 
     /// Everything written committed with `message` and pushed: landed on
-    /// the plain branch (C.6); the commit.
+    /// the plain branch; the commit.
     fn land(&self, message: &str) -> String {
         let revision = self.repo().commit(message);
         self.repo().push();

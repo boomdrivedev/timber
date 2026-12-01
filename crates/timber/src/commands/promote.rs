@@ -1,8 +1,13 @@
 //! `timber promote <version> --to <channel>`: a channel moved to a
 //! version of its component by a promotion the host's signer makes, held
 //! by the ledger before the store follows; `--back` moves it to the
-//! version its head moved from (31 to 39, 105). It reads the asker's time
-//! from the clock and hands it to the core, which reads none.
+//! version its head moved from (offering-is-never-trusting,
+//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! a-channel-moves-only-from-the-version-it-is-at,
+//! a-channel-is-its-component-and-its-name,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head). It
+//! reads the asker's time from the clock and hands it to the core, which
+//! reads none.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -108,7 +113,7 @@ fn store(out: &mut dyn Write, store: &Answer<Mirrored>) -> io::Result<()> {
 }
 
 /// A promotion's answer as a person reads it, the gate's move on reports
-/// among them (design D9).
+/// among them.
 pub(crate) fn text(out: &mut dyn Write, answer: &Answer<Promoted>) -> io::Result<()> {
     match answer {
         Err(not) => render::not(out, "", not),

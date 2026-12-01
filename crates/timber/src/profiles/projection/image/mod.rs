@@ -1,22 +1,26 @@
-//! The projection for an image (C.11; design D5): an output the build
-//! left as an OCI image archive, the image as it would be pushed: a tar
-//! holding an OCI image layout at its root, as `docker save` writes one
-//! since Docker Engine 25 and as `skopeo copy … oci-archive:` and buildah
-//! write. pack checks the file is such a tar by reading its members'
-//! names from the POSIX ustar headers until it has seen `oci-layout` and
-//! `index.json` at the root, and answers the file's bytes unchanged; the
-//! version is in the metadata and never in the bytes (24, 84, 87). A pax
-//! or GNU long-name header is skipped by its size like any member, and an
+//! The projection for an image: an output the build left as an OCI image
+//! archive, the image as it would be pushed: a tar holding an OCI image
+//! layout at its root, as `docker save` writes one since Docker Engine 25
+//! and as `skopeo copy … oci-archive:` and buildah write. pack checks the
+//! file is such a tar by reading its members' names from the POSIX ustar
+//! headers until it has seen `oci-layout` and `index.json` at the root,
+//! and answers the file's bytes unchanged; the version is in the metadata
+//! and never in the bytes
+//! (the-version-is-derived-from-history-after-the-landing). A pax or GNU
+//! long-name header is skipped by its size like any member, and an
 //! archive that hides the two names is refused, never accepted.
 //!
 //! It packs no cache entries: a pack with no version and a render of
-//! cache entries answer absent naming them, and read and write nothing
-//! (84, 85). Its render of artifacts is not built and answers absent.
-//! Its clients read files, so serve answers absent naming serving for
-//! every request and asks the core nothing (86). An image has no lockfile, so pinned answers absent naming the
-//! lockfile for every checkout, and reads nothing (137). An image has no
-//! manifest either, so requires and satisfying answer none, an empty
-//! list, and read nothing (140).
+//! cache entries answer absent naming them, and read and write nothing.
+//! Its render of artifacts is not built and answers absent. Its clients
+//! read files, so serve answers absent naming serving for every request
+//! and asks the core nothing
+//! (sync-renders-each-ecosystems-own-layout-under-the-policy). An image
+//! has no lockfile, so pinned answers absent naming the lockfile for
+//! every checkout, and reads nothing
+//! (the-core-closes-a-layout-through-the-projection-and-the-store). An
+//! image has no manifest either, so requires and satisfying answer none,
+//! an empty list, and read nothing.
 
 use timber_seams::{
     no_cache_entries, no_lockfile, no_serving, Answer, Artifact, BuildId, Contents, Layout, Miss,
@@ -180,11 +184,11 @@ fn holds_a_layout(bytes: &[u8]) -> Result<(), NotAnImage> {
 }
 
 impl Projection for ImageProjection {
-    /// 84, 87: the output's one file's bytes unchanged once it is a tar
-    /// holding an OCI image layout at its root, named by the output and
-    /// the version, packing the same again at every build identity;
-    /// refused naming the output and what the file holds instead; absent
-    /// for a cache entry, which it packs none of.
+    /// The output's one file's bytes unchanged once it is a tar holding
+    /// an OCI image layout at its root, named by the output and the
+    /// version, packing the same again at every build identity; refused
+    /// naming the output and what the file holds instead; absent for a
+    /// cache entry, which it packs none of.
     fn pack(&self, output: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
         let source = ImageProjection::source();
         let Some(&PackAt { version, .. }) = version else {
@@ -229,26 +233,30 @@ impl Projection for ImageProjection {
         }
     }
 
-    /// 86: absent naming serving for every request, since the
-    /// ecosystem's clients read files; the core is asked nothing.
+    /// Absent naming serving for every request, since the ecosystem's
+    /// clients read files; the core is asked nothing
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
     fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
         Err(no_serving(&ImageProjection::source()))
     }
 
-    /// 137: absent naming the lockfile for every checkout, since an image
-    /// has no lockfile.
+    /// Absent naming the lockfile for every checkout, since an image has
+    /// no lockfile
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
         Err(no_lockfile(&ImageProjection::source()))
     }
 
-    /// 140: none for every artifact, since an image has no manifest; it
-    /// reads nothing.
+    /// None for every artifact, since an image has no manifest; it
+    /// reads nothing
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
-    /// 140: none for any range and any versions, since an image has no
-    /// manifest to require a range.
+    /// None for any range and any versions, since an image has no
+    /// manifest to require a range
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
         Ok(Vec::new())
     }

@@ -1,14 +1,16 @@
-//! A moved repository's history carried from the root it left to the
-//! root its store is bound for (C.1 as amended at `boomdrivedev/blueprints`
-//! e8700c8; record 0040 as amended on 2026-11-18; design D4, D5): the root
-//! left marked with where it went before anything else, each version the
-//! record claims copied with every claim on its digests (103), and each
-//! channel's name made at its chain's head so the chain goes on from it
-//! (105). Each step writes only what the bound root lacks, so a carry
-//! again writes nothing, and a carry that stopped partway is carried
-//! again by the next (rule core.6). No cache entry is carried, and the
-//! store and the ledger are reached through their seams alone (rules
-//! core.1, core.2).
+//! A moved repository's history carried from the root it left to the root
+//! its store is bound for
+//! (each-repository-keeps-its-own-root-in-the-store): the root left marked
+//! with where it went before anything else, each version the record claims
+//! copied with every claim on its digests, and each channel's name made at
+//! its chain's head so the chain goes on from it
+//! (a-promotion-is-appended-only-after-its-predecessor-is-the-head). Each
+//! step writes only what the bound root lacks, so a carry again writes
+//! nothing, and a carry that stopped partway is carried again by the next
+//! (a-name-moves-only-from-the-digest-it-is-expected-at). No cache entry is
+//! carried, and the store and the ledger are reached through their seams
+//! alone (the-core-names-no-outside-system,
+//! each-seam-is-reached-through-one-interface).
 
 use serde::Serialize;
 use timber_seams::{
@@ -19,8 +21,8 @@ use timber_seams::{
 use crate::repair::{from_source, head_of};
 use crate::{channels_at, copy, End, History, Landed, BOUND};
 
-/// 57: what a publish answers of its root (design D6): the root the
-/// record named first, or the history carried to the root bound.
+/// What a publish answers of its root: the root the record named first,
+/// or the history carried to the root bound.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "rooted", rename_all = "snake_case")]
 pub enum Rooted {
@@ -30,16 +32,16 @@ pub enum Rooted {
     Carried(Carried),
 }
 
-/// C.1, design D3, D7: a move read, once per publish, after the landing
-/// check and the policy's declarations and before any component is
-/// derived. The root the store is bound for first, none ending it with
-/// nothing read or written; then the bound root's mark, a mark there
-/// refusing the publish naming where that root went (D7); then the record
-/// of claimed versions: empty, the bound root recorded; its last root the
-/// bound one, compared lowercased, nothing; another, the history carried
-/// from that root, every version each declared component's tags reach at
-/// the landed revision and every channel in force or followed by an
-/// environment, and the bound root recorded only after the carry answers.
+/// A move read, once per publish, after the landing check and the
+/// policy's declarations and before any component is derived. The root
+/// the store is bound for first, none ending it with nothing read or
+/// written; then the bound root's mark, a mark there refusing the publish
+/// naming where that root went; then the record of claimed versions:
+/// empty, the bound root recorded; its last root the bound one, compared
+/// lowercased, nothing; another, the history carried from that root,
+/// every version each declared component's tags reach at the landed
+/// revision and every channel in force or followed by an environment, and
+/// the bound root recorded only after the carry answers.
 pub fn root(
     seams: &Seams,
     history: &History,
@@ -89,10 +91,10 @@ pub fn root(
     Ok(Some(Rooted::Carried(carried)))
 }
 
-/// 22, design D5: the store name of every version the record claims, per
-/// component the policy declares at the landed revision, each tag
-/// carrying its prefix that the landed revision reaches, in version
-/// order.
+/// The store name of every version the record claims, per component the
+/// policy declares at the landed revision, each tag carrying its prefix
+/// that the landed revision reaches, in version order
+/// (the-version-is-derived-and-claimed-before-anything-is-packed).
 fn versions_of(history: &History, landed: &Landed, declared: &Declarations) -> Answer<Vec<Name>> {
     let mut names = Vec::new();
     for component in &declared.components {
@@ -106,9 +108,9 @@ fn versions_of(history: &History, landed: &Landed, declared: &Declarations) -> A
     Ok(names)
 }
 
-/// 131, 136, design D5: each channel the policy answers in force at the
-/// landed revision, then each environment's channel, once each; a policy
-/// that declares none, none.
+/// Each channel the policy answers in force at the landed revision, then
+/// each environment's channel, once each; a policy that declares none,
+/// none (a-channel-is-its-component-and-its-name).
 fn channels_of(seams: &Seams, landed: &Landed) -> Answer<Vec<ChannelId>> {
     let mut channels: Vec<ChannelId> = Vec::new();
     let in_force = match channels_at(seams.policy.as_ref(), landed) {
@@ -133,8 +135,8 @@ fn channels_of(seams: &Seams, landed: &Landed) -> Answer<Vec<ChannelId>> {
     Ok(channels)
 }
 
-/// D4, D7: `from`, whose `moved` names `at`, refused naming the root its
-/// mark names; unreadable naming the mark where its bytes are no mark.
+/// `from`, whose `moved` names `at`, refused naming the root its mark
+/// names; unreadable naming the mark where its bytes are no mark.
 fn moved_away(store: &dyn Store, source: &Source, from: &RepositoryName, at: &Digest) -> Not {
     let mark = match store.read(at) {
         Ok(Held::Bytes(bytes)) => MovedTo::of_bytes(&bytes),
@@ -177,7 +179,7 @@ impl<'a> Root<'a> {
     }
 }
 
-/// 57: what a carry answers: the root left and the root carried to, the
+/// What a carry answers: the root left and the root carried to, the
 /// mark, each version by its name and each channel with its head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Carried {
@@ -203,8 +205,8 @@ pub struct CarriedVersion {
     pub carried: VersionCarried,
 }
 
-/// 103: a version copied into the bound root, held there already whole,
-/// or not held at the root left and passed over.
+/// A version copied into the bound root, held there already whole, or
+/// not held at the root left and passed over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VersionCarried {
@@ -223,9 +225,10 @@ pub struct CarriedChannel {
     pub name: ChannelCarried,
 }
 
-/// 105: the channel's name made at its head's index in the bound root,
-/// there already, or moved on past the head left by a promotion after an
-/// earlier carry and left where it is.
+/// The channel's name made at its head's index in the bound root, there
+/// already, or moved on past the head left by a promotion after an
+/// earlier carry and left where it is
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChannelCarried {
@@ -234,16 +237,17 @@ pub enum ChannelCarried {
     MovedOn,
 }
 
-/// C.1, 103, 105, design D5: the history at `from`, the root left, carried
-/// to `to`, the root bound: `versions`, the names the record claims, and
-/// `channels`, each the policy answers, in order. The mark is written into
-/// the root left first, `moved` from nothing at bytes naming `to`; one
-/// naming another root refuses the carry naming it. Each version is then
-/// copied, one the root left does not hold passed over; and each
-/// channel's chain read from the root left's keeper, as its source holds
-/// it, its name made in the bound store at its head's index, and the
-/// bound keeper's chain checked to hold that head. It reads no git and no
-/// policy, and nothing of the cache.
+/// The history at `from`, the root left, carried to `to`, the root bound:
+/// `versions`, the names the record claims, and `channels`, each the
+/// policy answers, in order
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). The
+/// mark is written into the root left first, `moved` from nothing at bytes
+/// naming `to`; one naming another root refuses the carry naming it. Each
+/// version is then copied, one the root left does not hold passed over;
+/// and each channel's chain read from the root left's keeper, as its
+/// source holds it, its name made in the bound store at its head's index,
+/// and the bound keeper's chain checked to hold that head. It reads no git
+/// and no policy, and nothing of the cache.
 pub fn history(from: Root, to: Root, versions: &[Name], channels: &[ChannelId]) -> Answer<Carried> {
     let mark = mark(from, to)?;
 
@@ -283,10 +287,10 @@ pub fn history(from: Root, to: Root, versions: &[Name], channels: &[ChannelId]) 
     })
 }
 
-/// D4, step 1: the mark naming `to` put into the root left as bytes and
-/// `moved` named at them from nothing; a mark at the same bytes is a carry
-/// again, and one at other bytes refused naming the root it names, or
-/// unreadable naming it where its bytes are no mark.
+/// The carry's first step: the mark naming `to` put into the root left as
+/// bytes and `moved` named at them from nothing; a mark at the same bytes
+/// is a carry again, and one at other bytes refused naming the root it
+/// names, or unreadable naming it where its bytes are no mark.
 fn mark(from: Root, to: Root) -> Answer<Marked> {
     let bytes = MovedTo {
         to: to.repository.lowercased(),
@@ -305,13 +309,14 @@ fn mark(from: Root, to: Root) -> Answer<Marked> {
     Err(moved_away(from.store, from.source, from.repository, &at))
 }
 
-/// D5, step 3: `channel` carried: its chain read from the root left's
-/// keeper, `None` where it holds none; its name made at the head's index
-/// in the bound store from nothing; a name elsewhere left where it is
-/// where the bound keeper's chain holds the head left; the bound keeper's
-/// chain then read, which must hold the head left, or the carry is
-/// refused as a fork naming both heads, whether the name was made now,
-/// held already or found elsewhere (105).
+/// The carry's last step: `channel` carried: its chain read from the root
+/// left's keeper, `None` where it holds none; its name made at the head's
+/// index in the bound store from nothing; a name elsewhere left where it
+/// is where the bound keeper's chain holds the head left; the bound
+/// keeper's chain then read, which must hold the head left, or the carry
+/// is refused as a fork naming both heads, whether the name was made now,
+/// held already or found elsewhere
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> Answer<Option<CarriedChannel>> {
     let left = match from_source(from.keeper, channel) {
         Ok(claims) => claims,
@@ -351,9 +356,10 @@ fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> Answer<Option<Car
     }))
 }
 
-/// 105: the chain at the root left and the bound one part: refused as a
-/// fork naming both heads, after the last claim they share, none where
-/// they share none.
+/// The chain at the root left and the bound one part: refused as a fork
+/// naming both heads, after the last claim they share, none where they
+/// share none
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn fork(source: &Source, left: &[Envelope], bound: &[Envelope]) -> Not {
     let shared = left
         .iter()

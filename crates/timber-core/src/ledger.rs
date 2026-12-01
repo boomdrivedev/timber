@@ -3,16 +3,26 @@
 //! the channel's policy and its binding, held by the ledger before
 //! anything is written to the store, and undone by a promotion back; the
 //! store rewritten from the ledger; and a channel read from the ledger
-//! alone (9, 31 to 39, 58, 101, 105, 106, 109, rules core.4, core.6,
-//! core.7, core.15, core.16, core.34; design D4 to D8).
+//! alone (a-claim-counts-only-through-a-signer-the-policy-names,
+//! offering-is-never-trusting,
+//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! a-channel-moves-only-from-the-version-it-is-at,
+//! a-channel-is-its-component-and-its-name,
+//! absent-refused-and-unreadable-are-three-answers,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+//! a-store-profile-declares-whether-its-names-take-a-condition,
+//! every-act-resolves-a-name-to-a-digest-first,
+//! a-name-moves-only-from-the-digest-it-is-expected-at).
 //!
 //! The chain is reached through the ledger seam alone, and nothing here
 //! names how a ledger holds it, a ref, a table or the store's own claims
-//! (rules core.1, core.2). The channel, how it moves and who may sign its
-//! promotion are learned through the policy seam alone, its channels
-//! answer and the policy for the channel (131). A chain the ledger
-//! answers as last read is never moved from, and moves nothing in the
-//! store (60, 61).
+//! (the-core-names-no-outside-system,
+//! each-seam-is-reached-through-one-interface). The channel, how it moves
+//! and who may sign its promotion are learned through the policy seam
+//! alone, its channels answer and the policy for the channel
+//! (a-channel-is-its-component-and-its-name). A chain the ledger answers
+//! as last read is never moved from, and moves nothing in the store
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
@@ -30,7 +40,8 @@ use crate::{
 };
 
 /// Where a promotion moves its channel: to a version of its component,
-/// or back to the version the channel's head moved from (34).
+/// or back to the version the channel's head moved from
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum To {
@@ -41,10 +52,12 @@ pub enum To {
 /// What a promotion is asked: the channel and where it moves it, of the
 /// one component named or the only one declared, the branch whose landed
 /// head holds the policy, the version the asker expects the channel at
-/// where it expects one (35), the identity of the party running it, which
-/// signs and is recorded as who asked (33, 79; design D7), and the moment
-/// of the act, in seconds since the Unix epoch, so the core reads no
-/// clock.
+/// where it expects one (a-channel-moves-only-from-the-version-it-is-at),
+/// the identity of the party running it, which signs and is recorded as
+/// who asked
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved), and
+/// the moment of the act, in seconds since the Unix epoch, so the core
+/// reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PromoteAsk {
     pub branch: Branch,
@@ -56,9 +69,10 @@ pub struct PromoteAsk {
     pub at: u64,
 }
 
-/// 33, 57: what a promotion answers, with how the store was brought to
-/// the ledger beside it, which a store write that failed after the
-/// ledger held the promotion does not undo.
+/// What a promotion answers, with how the store was brought to the
+/// ledger beside it, which a store write that failed after the ledger
+/// held the promotion does not undo
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "promoted", rename_all = "snake_case")]
 pub enum Promoted {
@@ -86,19 +100,21 @@ pub enum Promoted {
     },
 }
 
-/// 106, 109: the store brought to a channel's chain: the envelopes of
-/// the claims it did not hold, attached to the indexes they are about,
-/// and how the channel's name followed the head.
+/// The store brought to a channel's chain: the envelopes of the claims
+/// it did not hold, attached to the indexes they are about, and how the
+/// channel's name followed the head
+/// (a-store-profile-declares-whether-its-names-take-a-condition).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Mirrored {
     pub attached: Vec<Digest>,
     pub name: Followed,
 }
 
-/// 31, 101: a channel as its chain holds it: empty, which is an answer
-/// and not an error, or at its head's version, with every promotion in
-/// order by its envelope's digest; either with how the chain was read,
-/// an empty one from the source or as last read, saying when (60).
+/// A channel as its chain holds it: empty, which is an answer and not
+/// an error, or at its head's version, with every promotion in order by
+/// its envelope's digest; either with how the chain was read, an empty
+/// one from the source or as last read, saying when
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Channel {
@@ -112,7 +128,7 @@ pub enum Channel {
     },
 }
 
-/// 57: the store's answer in the one form every surface renders.
+/// The store's answer in the one form every surface renders.
 fn one_answer<S: Serializer>(answer: &Answer<Mirrored>, serializer: S) -> Result<S::Ok, S::Error> {
     answer_json(answer).serialize(serializer)
 }
@@ -121,8 +137,9 @@ fn keeper() -> Source {
     Source::new(Seam::Keeper, BOUND)
 }
 
-/// 125, 131: the channel named `name` of `component` as the policy lists
-/// it at `landed`; absent naming both where it lists none.
+/// The channel named `name` of `component` as the policy lists it at
+/// `landed`; absent naming both where it lists none
+/// (a-channel-is-its-component-and-its-name).
 pub(crate) fn listed(
     seams: &Seams,
     landed: &Landed,
@@ -142,9 +159,12 @@ pub(crate) fn listed(
 
 /// The claims of `channel`'s chain as the ledger holds them now, none
 /// for a channel never promoted, refused naming a fork as the ledger
-/// answers it (105); unreadable naming the chain, with the ledger's
-/// words, where the ledger answered it as last read, whose head may be
-/// behind the one held (60, rule core.6).
+/// answers it
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head);
+/// unreadable naming the chain, with the ledger's words, where the
+/// ledger answered it as last read, whose head may be behind the one
+/// held (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// a-name-moves-only-from-the-digest-it-is-expected-at).
 pub(crate) fn held(ledger: &dyn Keeper, channel: &ChannelId) -> Answer<Vec<Envelope>> {
     match ledger.chain(channel) {
         Ok(Chain {
@@ -179,14 +199,20 @@ pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> Answer<P
         })
 }
 
-/// 31 to 39, 105: the promotion `ask` names, in the order of design D4:
-/// the channel found among those the policy lists for the component
-/// (125, 131) and its policy read at the branch's landed head, then the
-/// move an asker asks of it ([`moved`]). A refusal at any step is the
-/// answer, nothing after it is done, and nothing is retried (rules
-/// core.6, core.34).
+/// The promotion `ask` names, in this order: the channel found among
+/// those the policy lists for the component
+/// (a-channel-is-its-component-and-its-name) and its policy read at the
+/// branch's landed head, then the move an asker asks of it ([`moved`])
+/// (offering-is-never-trusting,
+/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+/// a-channel-moves-only-from-the-version-it-is-at,
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
+/// refusal at any step is the answer, nothing after it is done, and
+/// nothing is retried
+/// (a-name-moves-only-from-the-digest-it-is-expected-at).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> Answer<Promoted> {
-    // 1: the branch's head, landed (65, 77), and the component it
+    // 1: the branch's head, landed
+    // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
@@ -194,8 +220,9 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> Answer<Pro
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
 
     // 2: the channel among those the policy lists for the component,
-    // absent naming both where it lists none (125, 131), and its policy
-    // at the head; absent where none is declared for it (82).
+    // absent naming both where it lists none
+    // (a-channel-is-its-component-and-its-name), and its policy at the
+    // head; absent where none is declared for it.
     let listed = listed(seams, &at_head, &ask.channel, &component.name)?;
     let audience = Audience::Channel(listed.channel.clone());
     let required =
@@ -224,21 +251,24 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> Answer<Pro
     )
 }
 
-/// Who asks a move of a channel, and how the asking is judged (design
-/// D9).
+/// Who asks a move of a channel, and how the asking is judged.
 pub(crate) enum Asked<'a> {
-    /// 32, 34, 35, C.10: a promotion `to` a version or back, the channel
-    /// expected at `from` where given, asked by `asker`, which must be one
-    /// the channel's approvers admit and is recorded as who asked.
+    /// A promotion `to` a version or back, the channel expected at `from`
+    /// where given, asked by `asker`, which must be one the channel's
+    /// approvers admit and is recorded as who asked
+    /// (offering-is-never-trusting,
+    /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+    /// a-channel-moves-only-from-the-version-it-is-at).
     By {
         to: &'a To,
         from: Option<&'a Version>,
         asker: &'a SignerId,
     },
-    /// 43, 95, 129, C.10: the gate's own act, `to` the version and index
-    /// the reports of the environments the channel comes after name, the
-    /// version's name resolving to that index; `gate`, the host's signer,
-    /// recorded as who asked, whatever approvers the channel names.
+    /// The gate's own act, `to` the version and index the reports of the
+    /// environments the channel comes after name, the version's name
+    /// resolving to that index; `gate`, the host's signer, recorded as
+    /// who asked, whatever approvers the channel names
+    /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
     Gate { to: &'a Moved, gate: &'a SignerId },
 }
 
@@ -256,20 +286,26 @@ pub(crate) struct Move<'a> {
     pub at: u64,
 }
 
-/// 31 to 39, 105: the one move of a channel a promotion and the gate's
-/// move on reports share (design D9): an asked move of a channel an
-/// `after` makes refused, since the gate alone moves it (rule core.72),
-/// the chain's head read from the
-/// ledger itself, the version's name resolved in the store before
-/// anything of it is read (rule core.4), the channel moved only from
-/// where it is (35) and, where bound, only to a version its bound
-/// channel held (37), the asker one the channel's approvers admit where
-/// an asker asks (32), judged (D5), the host's signer one of the
+/// The one move of a channel a promotion and the gate's move on reports
+/// share: an asked move of a channel an `after` makes refused, since the
+/// gate alone moves it
+/// (an-after-channel-moves-only-to-what-every-environment-last-reported),
+/// the chain's head read from the ledger itself, the version's name
+/// resolved in the store before anything of it is read
+/// (every-act-resolves-a-name-to-a-digest-first), the channel moved only
+/// from where it is (a-channel-moves-only-from-the-version-it-is-at)
+/// and, where bound, only to a version its bound channel held
+/// (a-channel-is-its-component-and-its-name), the asker one the
+/// channel's approvers admit where an asker asks
+/// (offering-is-never-trusting), judged, the host's signer one of the
 /// channel's promoters, signed, and appended naming the head as
-/// predecessor before anything is written to the store (33, rule
-/// core.15), the store brought to the ledger last. A refusal at any step
-/// is the answer, nothing after it is done, and nothing is retried
-/// (rules core.6, core.34).
+/// predecessor before anything is written to the store
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved), the
+/// store brought to the ledger last
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
+/// refusal at any step is the answer, nothing after it is done, and
+/// nothing is retried
+/// (a-name-moves-only-from-the-digest-it-is-expected-at).
 pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Promoted> {
     let channel = &m.listed.channel;
     let component = m.component;
@@ -277,7 +313,9 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
 
     // 2: a channel an `after` makes moved by no asking but the gate's
     // own, on the reports of the environments it comes after, refused
-    // before anything of it is read (37, 43, C.10, rule core.72).
+    // before anything of it is read
+    // (a-channel-is-its-component-and-its-name,
+    // an-after-channel-moves-only-to-what-every-environment-last-reported).
     if let (Asked::By { .. }, Moves::Bound { after, .. }) = (&m.asked, &m.listed.moves) {
         if !after.is_empty() {
             return Err(Not::refused(
@@ -291,7 +329,8 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
         }
     }
 
-    // 3: the chain, read from the ledger itself, and its head (105, 121).
+    // 3: the chain, read from the ledger itself, and its head
+    // (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     let chain = held(seams.keeper.as_ref(), channel)?;
     let last = match chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
@@ -299,9 +338,11 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
     };
     let at = last.as_ref().map(|(_, p)| p.to.clone());
 
-    // 4: the version, its name resolved in the store (rule core.4), the
-    // index the reports named where the gate moves on them, and its
-    // tag's revision, landed (14).
+    // 4: the version, its name resolved in the store
+    // (every-act-resolves-a-name-to-a-digest-first), the index the
+    // reports named where the gate moves on them, and its tag's
+    // revision, landed
+    // (publish-refuses-a-revision-that-has-not-landed).
     let version = match &m.asked {
         Asked::By {
             to: To::Version(version),
@@ -342,7 +383,8 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
     Landed::check(seams.landing.as_ref(), m.branch, &revision)?;
     let to = Moved { version, index };
 
-    // 5: the version the asker expects the channel at (35, S7).
+    // 5: the version the asker expects the channel at
+    // (a-channel-moves-only-from-the-version-it-is-at).
     if let Asked::By {
         from: Some(from), ..
     } = &m.asked
@@ -360,7 +402,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
     }
 
     // 6: the channel there already: nothing appended, the store brought
-    // to the ledger (106).
+    // to the ledger.
     if at.as_ref().is_some_and(|a| a.index == to.index) {
         return Ok(Promoted::There {
             channel: channel.name.clone(),
@@ -371,7 +413,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
     }
 
     // 7: a bound channel takes only what its bound channel, of its own
-    // component, held (37, 83, 125).
+    // component, held (a-channel-is-its-component-and-its-name).
     if let Some(bound_to) = m.listed.bound_to() {
         if !held_by(seams.keeper.as_ref(), &bound_to, &to.index)? {
             return Err(Not::refused(
@@ -387,7 +429,9 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
 
     // 8: the asker one the channel's policy lets ask, where an asker
     // asks, the version judged, and the host's signer one the channel's
-    // policy names among its promoters (9, 31, 32, 95, C.10).
+    // policy names among its promoters
+    // (a-claim-counts-only-through-a-signer-the-policy-names,
+    // offering-is-never-trusting).
     let asked_by = match &m.asked {
         Asked::By { asker, .. } => {
             may_ask(m.required, channel, asker)?;
@@ -398,7 +442,9 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
     let claims = judge(seams, m.required, &to.index)?;
     may_promote(m.required, asked_by)?;
 
-    // 9: the claim, naming the head as its predecessor (33, 39, 105),
+    // 9: the claim, naming the head as its predecessor
+    // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+    // a-promotion-is-appended-only-after-its-predecessor-is-the-head),
     // signed as publish signs.
     let promotion = Promotion {
         channel: channel.name.clone(),
@@ -420,13 +466,15 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
     let envelope = signer.sign(&promotion.claim(revision), asked_by)?;
 
     // 10: held by the ledger before the store is written, never retried
-    // (33, 120, rules core.6, core.34).
+    // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+    // a-name-moves-only-from-the-digest-it-is-expected-at,
+    // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     let claim = seams
         .keeper
         .append(channel, &envelope, promotion.predecessor.as_ref())?;
 
-    // 11: the store brought to the ledger, its answer beside (39, 106,
-    // 109).
+    // 11: the store brought to the ledger, its answer beside
+    // (a-store-profile-declares-whether-its-names-take-a-condition).
     let store = mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel);
     Ok(Promoted::Moved {
         channel: promotion.channel,
@@ -440,9 +488,10 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> Answer<Pr
     })
 }
 
-/// 37, 83: whether `index` is the subject of a promotion in `bound_to`'s
-/// chain, whether or not the channel is still at it. A chain the ledger
-/// answers as last read serves, since a chain only grows (122).
+/// Whether `index` is the subject of a promotion in `bound_to`'s chain,
+/// whether or not the channel is still at it
+/// (a-channel-is-its-component-and-its-name). A chain the ledger answers
+/// as last read serves, since a chain only grows.
 fn held_by(ledger: &dyn Keeper, bound_to: &ChannelId, index: &Digest) -> Answer<bool> {
     let claims = match ledger.chain(bound_to) {
         Ok(chain) => chain.claims,
@@ -484,18 +533,20 @@ fn of_kind(signers: &[NamedSigner], kind: ClaimKind) -> RequiredClaim {
     }
 }
 
-/// 9, 31, 58: the digests of the envelopes on `index` that satisfy, in
-/// order, an acceptance that counts under the channel's policy, whether
-/// or not the policy lists one, then each claim the policy requires, its
-/// check where it is a verdict and its environment where it is a report
-/// (C.12); refused [`Why::Wanting`] naming the first found wanting and
-/// the signers that may make it, so a report the policy lets nobody make
-/// is refused naming its environment. Each attestation is told as verify
-/// tells it, under the signers the policy names merged as verify merges
-/// them (rule core.7), and counts for a claim required only when made by
+/// The digests of the envelopes on `index` that satisfy, in order, an
+/// acceptance that counts under the channel's policy, whether or not the
+/// policy lists one, then each claim the policy requires, its check where
+/// it is a verdict and its environment where it is a report; refused
+/// [`Why::Wanting`] naming the first found wanting and the signers that
+/// may make it, so a report the policy lets nobody make is refused naming
+/// its environment
+/// (a-claim-counts-only-through-a-signer-the-policy-names,
+/// absent-refused-and-unreadable-are-three-answers). Each attestation is
+/// told as verify tells it, under the signers the policy names merged as
+/// verify merges them, and counts for a claim required only when made by
 /// a signer that claim names. Only the index's claims are judged: a claim
-/// about a version is a claim about its index (7), and a report on it
-/// counts only where it reports that index of the environment required.
+/// about a version is a claim about its index, and a report on it counts
+/// only where it reports that index of the environment required.
 pub fn judge(seams: &Seams, required: &Required, index: &Digest) -> Answer<Vec<Digest>> {
     let signers = merged(required);
     let mut told = Vec::new();
@@ -550,11 +601,12 @@ pub fn judge(seams: &Seams, required: &Required, index: &Digest) -> Answer<Vec<D
     Ok(satisfied)
 }
 
-/// 32, C.10: `asker`, the host's own signer while no identity provider
-/// stands (129), is among the signers the policy for `channel` lets ask,
-/// or the policy names none, so any asker the gate verifies may;
-/// refused [`Why::NotApprover`], naming the asker and who may ask,
-/// otherwise.
+/// `asker`, the host's own signer while no identity provider stands
+/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified), is among
+/// the signers the policy for `channel` lets ask, or the policy names
+/// none, so any asker the gate verifies may; refused
+/// [`Why::NotApprover`], naming the asker and who may ask, otherwise
+/// (offering-is-never-trusting).
 fn may_ask(required: &Required, channel: &ChannelId, asker: &SignerId) -> Answer<()> {
     let approvers = required.approvers();
     if approvers.is_empty() || approvers.iter().any(|s| s.id == *asker) {
@@ -571,9 +623,10 @@ fn may_ask(required: &Required, channel: &ChannelId, asker: &SignerId) -> Answer
     ))
 }
 
-/// 9, 32: `signer` is among the signers the channel's policy names as
-/// its promoters (rule core.7); refused [`Why::Wanting`] a promotion,
-/// naming them, otherwise.
+/// `signer` is among the signers the channel's policy names as its
+/// promoters (a-claim-counts-only-through-a-signer-the-policy-names);
+/// refused [`Why::Wanting`] a promotion, naming them, otherwise
+/// (offering-is-never-trusting).
 pub(crate) fn may_promote(required: &Required, signer: &SignerId) -> Answer<()> {
     if required.promoted_by().iter().any(|s| s.id == *signer) {
         Ok(())
@@ -588,12 +641,15 @@ pub(crate) fn may_promote(required: &Required, signer: &SignerId) -> Answer<()> 
     }
 }
 
-/// 106, 109: the store brought to `channel`'s chain as the ledger holds
-/// it: each claim of the chain not attached to the index it is about
-/// attached, then the channel's name moved to the head's index from the
-/// index the head moved from, a race lost on it reported and repaired
-/// (rule core.6). The ledger is written nothing, and a chain it answers
-/// as last read writes nothing to the store (60).
+/// The store brought to `channel`'s chain as the ledger holds it: each
+/// claim of the chain not attached to the index it is about attached,
+/// then the channel's name moved to the head's index from the index the
+/// head moved from, a race lost on it reported and repaired
+/// (a-name-moves-only-from-the-digest-it-is-expected-at,
+/// a-store-profile-declares-whether-its-names-take-a-condition). The
+/// ledger is written nothing, and a chain it answers as last read
+/// writes nothing to the store
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 pub fn mirror(store: &dyn Store, ledger: &dyn Keeper, channel: &ChannelId) -> Answer<Mirrored> {
     let mut attached = Vec::new();
     let mut head = None;
@@ -615,11 +671,12 @@ pub fn mirror(store: &dyn Store, ledger: &dyn Keeper, channel: &ChannelId) -> An
     Ok(Mirrored { attached, name })
 }
 
-/// 31, 60, 101: `channel` as its chain holds it, asked of the ledger
-/// alone: nothing of the store is read, and nothing is written (rule
-/// core.32). A chain the ledger answers as last read is answered so,
-/// saying when and with its words, an empty one among them, and one the
-/// ledger answers absent is empty as the source holds it; a claim of it
+/// `channel` as its chain holds it, asked of the ledger alone: nothing
+/// of the store is read, and nothing is written
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A
+/// chain the ledger answers as last read is answered so, saying when
+/// and with its words, an empty one among them, and one the ledger
+/// answers absent is empty as the source holds it; a claim of it
 /// holding no promotion of timber's form is unreadable naming its
 /// digest.
 pub fn channel(ledger: &dyn Keeper, channel: &ChannelId) -> Answer<Channel> {

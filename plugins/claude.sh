@@ -2,8 +2,8 @@
 # The pinned Claude Code with a scratch home and no traffic beyond the
 # command's, so a plugin's check reads none of the user's configuration or
 # credentials and writes nothing of theirs; none of it needs the network
-# (core.38). The plugin's project and the marketplace check run `claude`
-# through it.
+# (no-gate-check-needs-a-persons-sign-in). The plugin's project and the
+# marketplace check run `claude` through it.
 
 set -u
 

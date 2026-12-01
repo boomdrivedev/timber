@@ -1,6 +1,6 @@
 //! Specs file-projection and image-projection: the conformance suite's
 //! projection group over the file and image projections, each output a
-//! file in a temporary directory of its own (design D4, D5, D7).
+//! file in a temporary directory of its own.
 //!
 //! Only the group's pack scenarios run, the scenario of a projection
 //! that packs no cache entries, which neither does, the pinned
@@ -9,10 +9,11 @@
 //! manifest are not applicable beside it, since neither ecosystem has a
 //! manifest either; and the serve scenarios, each not applicable, since
 //! both ecosystems' clients read files. Neither projection renders yet,
-//! so the render scenarios are not run over them:
-//! a departure from core.33, which asks every profile to pass the one
-//! suite, stated in design D7. It ends with the unit that builds their
-//! render (bolt 5's render under a policy, phase 2's layouts).
+//! so the render scenarios are not run over them: a departure from the
+//! rule that every profile passes the one suite
+//! (every-profile-passes-the-one-conformance-suite). It ends with the
+//! unit that builds their render (bolt 5's render under a policy, phase
+//! 2's layouts).
 
 mod fixtures;
 

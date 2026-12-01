@@ -1,5 +1,6 @@
 # nix:typecheck: everything the flake gives evaluates, each module in a
-# system of its platform (record 0035).
+# system of its platform
+# (timbers-flake-gives-a-module-for-the-bindings-file).
 t:
 let
   inherit (t) lib outputs systems;

@@ -1,10 +1,9 @@
 //! The shared history at a path on the host, reached in the test's own
-//! process with libgit2, answering as the git command answers for it
-//! (design D7): the refs it lists, an annotated tag's commit again under
-//! `^{}`; a ref pushed without force, refused where the shared history
-//! holds a tag of that name elsewhere or the ref cannot move forward to
-//! it; and a ref's objects fetched, with no ref written. It starts no
-//! process.
+//! process with libgit2, answering as the git command answers for it:
+//! the refs it lists, an annotated tag's commit again under `^{}`; a ref
+//! pushed without force, refused where the shared history holds a tag of
+//! that name elsewhere or the ref cannot move forward to it; and a ref's
+//! objects fetched, with no ref written. It starts no process.
 
 use std::io::Write;
 use std::path::Path;

@@ -1,7 +1,8 @@
-//! The fake keeper (B.8): per channel and its component (125), a chain
-//! of promotion claims, each
-//! held with the predecessor it named, and the chain as it last answered
-//! it, which it answers as last read once made unreachable (C.13, C.14).
+//! The fake keeper: per channel and its component
+//! (a-channel-is-its-component-and-its-name), a chain of promotion
+//! claims, each held with the predecessor it named, and the chain as it
+//! last answered it, which it answers as last read once made
+//! unreachable.
 
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -50,7 +51,8 @@ impl Default for FakeKeeper {
     }
 }
 
-/// 105: the claims of a chain naming one predecessor, where two do.
+/// The claims of a chain naming one predecessor, where two do
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn fork(chain: &[Link]) -> Option<Why> {
     chain.iter().enumerate().find_map(|(i, link)| {
         let claims: Vec<Digest> = chain[i..]
@@ -70,8 +72,9 @@ impl FakeKeeper {
         Fake::with(Seam::Keeper, KeeperState::default())
     }
 
-    /// 105: `a` and `b` both held in `channel`'s chain naming its head as
-    /// their predecessor, a fork that chain then refuses.
+    /// `a` and `b` both held in `channel`'s chain naming its head as
+    /// their predecessor, a fork that chain then refuses
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     pub fn fork(&self, channel: &ChannelId, a: &Envelope, b: &Envelope) {
         let mut state = self.state();
         let chain = state.chains.entry(channel.clone()).or_default();
@@ -86,7 +89,7 @@ impl FakeKeeper {
 
     /// A keeper of its own holding every chain this one holds now, with
     /// its own record and nothing answered yet, as the ledger over a root
-    /// a repository moved to reads the chains it moved with (C.1).
+    /// a repository moved to reads the chains it moved with.
     pub fn chains_copied(&self) -> FakeKeeper {
         let chains = self.state().chains.clone();
         Fake::with(
@@ -102,7 +105,8 @@ impl FakeKeeper {
     /// own: a chain answered before is answered as then, [`Read::Kept`]
     /// with the time of that answer and the words, one answered holding
     /// none as a chain of no claims; one never answered, and every append,
-    /// unreadable with them (60, 61).
+    /// unreadable with them
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
     }

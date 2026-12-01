@@ -1,5 +1,10 @@
 //! The version's group: a version per component from the history alone,
-//! claimed as its name in the shared history (21 to 24, 65, 123, 124).
+//! claimed as its name in the shared history
+//! (the-version-is-derived-from-history-after-the-landing,
+//! the-version-is-derived-and-claimed-before-anything-is-packed,
+//! the-policy-is-read-from-a-landed-revision,
+//! a-version-belongs-to-a-declared-component,
+//! a-version-is-derived-for-one-declared-component).
 
 use timber_core::{declared, touched, Landed, Publish, Published, Versioned};
 use timber_seams::{Answer, ComponentName, Held, Manifest, Not, Outcome, Revision, Seam, Why};

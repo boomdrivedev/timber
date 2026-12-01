@@ -1,15 +1,15 @@
 //! The cache: a build's cache entry held in the store under its build
 //! identity, the lowest level of trust, so any host whose build identity
-//! matches reads what another host built (52; design D1, D2). An entry is
-//! bytes and the name `cache/<build identity>` at their digest, made from
-//! nothing; no other name begins `cache/`. Writing one puts no manifest,
-//! attaches no claim and moves no other name, so it offers nothing, and
-//! bytes an artifact already holds are the one store object they were
-//! (53, 100). Sync fills a checkout's cache from what a landed
-//! revision's passing verdicts name, reading no policy and writing
-//! nothing to the store, and an entry that is gone is an answer, never a
-//! refusal (54; design D3). No channel, index or policy names a cache
-//! entry (rule core.30).
+//! matches reads what another host built. An entry is bytes and the name
+//! `cache/<build identity>` at their digest, made from nothing; no other
+//! name begins `cache/`. Writing one puts no manifest, attaches no claim
+//! and moves no other name, so it offers nothing, and bytes an artifact
+//! already holds are the one store object they were
+//! (only-a-publish-makes-an-artifact-of-a-cache-entry). Sync fills a
+//! checkout's cache from what a landed revision's passing verdicts name,
+//! reading no policy and writing nothing to the store, and an entry that
+//! is gone is an answer, never a refusal. No channel, index or policy
+//! names a cache entry.
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
@@ -18,7 +18,8 @@ use timber_seams::{
     Outcome, Output, Refusal, Revision, Seam, Seams, Source, Why,
 };
 
-/// The cache name's one spelling, the seams' (52, rule core.48).
+/// The cache name's one spelling, the seams'
+/// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub use timber_seams::{cache_name, CACHE};
 
 use crate::{answer_json, Landed, BOUND};
@@ -36,18 +37,20 @@ pub struct Written {
 }
 
 /// Whether `answer` is a projection saying it packs no cache entries,
-/// which a write or a sync passes over (84, 85).
+/// which a write or a sync passes over.
 pub(crate) fn packs_none<T>(answer: &Answer<T>) -> bool {
     matches!(answer, Err(not) if *not == no_cache_entries(not.source()))
 }
 
-/// 52: the cache entry of `output` at `build`, packed with no version by
-/// the first bound projection, in ecosystem order, that packs cache
-/// entries; absent naming cache entries when none does, and nothing is
-/// written. The bytes are put, then the name made from nothing; a name
-/// held already, at these bytes or another host's, is answered held at
-/// the digest it names, unmoved and with nothing retried (rule core.6).
-/// A pack that answers metadata is refused before anything is put (53).
+/// The cache entry of `output` at `build`, packed with no version by the
+/// first bound projection, in ecosystem order, that packs cache entries;
+/// absent naming cache entries when none does, and nothing is written.
+/// The bytes are put, then the name made from nothing; a name held
+/// already, at these bytes or another host's, is answered held at the
+/// digest it names, unmoved and with nothing retried
+/// (a-name-moves-only-from-the-digest-it-is-expected-at). A pack that
+/// answers metadata is refused before anything is put
+/// (only-a-publish-makes-an-artifact-of-a-cache-entry).
 pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> Answer<Written> {
     let mut found = None;
     for (ecosystem, projection) in &seams.projections {
@@ -111,7 +114,7 @@ pub struct SyncAsk {
     pub at: String,
 }
 
-/// 57: what sync answers, per build identity a passing verdict names.
+/// What sync answers, per build identity a passing verdict names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Synced {
     pub branch: Branch,
@@ -149,14 +152,15 @@ impl Serialize for Synced {
     }
 }
 
-/// 52, C.3: the cache entries `ask.revision`'s passing verdicts name,
-/// each rendered by itself at `ask.at` through every bound projection
-/// that packs cache entries. The landing is asked first, and a revision
-/// its branch has not landed is refused before the store is asked (14,
-/// rule core.11). A failed verdict's build identity is not asked for. An
-/// entry whose name the store does not hold is answered by what resolve
-/// answered, and every other entry is rendered all the same (54). Sync
-/// asks the store only to resolve, and never the policy (53).
+/// The cache entries `ask.revision`'s passing verdicts name, each
+/// rendered by itself at `ask.at` through every bound projection that
+/// packs cache entries. The landing is asked first, and a revision its
+/// branch has not landed is refused before the store is asked
+/// (publish-refuses-a-revision-that-has-not-landed). A failed verdict's
+/// build identity is not asked for. An entry whose name the store does
+/// not hold is answered by what resolve answered, and every other entry
+/// is rendered all the same. Sync asks the store only to resolve, and
+/// never the policy (only-a-publish-makes-an-artifact-of-a-cache-entry).
 pub fn sync(seams: &Seams, ask: &SyncAsk) -> Answer<Synced> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<BuildId> = Vec::new();
@@ -192,7 +196,8 @@ pub fn sync(seams: &Seams, ask: &SyncAsk) -> Answer<Synced> {
 /// each that packs no cache entries, so one bad entry refuses only
 /// itself: the projections that rendered it, or the first other answer a
 /// render gave; absent naming cache entries when none rendered it. Sync
-/// and publish each fill a checkout with it (52, 135).
+/// and publish each fill a checkout with it
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 pub(crate) fn fill(seams: &Seams, entry: CacheEntry, at: &str) -> Answer<Filled> {
     let mut rendered = Vec::new();
     let mut first = None;

@@ -1,10 +1,12 @@
 //! A channel's name moved in the store to the version the ledger's head
 //! promotion is about, and a race lost on the name reported and repaired
-//! from the ledger, never retried blind (39, 101, 106, 109, rule core.6;
-//! design D9). The chain is read through the ledger seam and nothing is
-//! written to it, and a chain the ledger answered as last read moves no
-//! name (101, 106, rule core.4); the store name a channel takes is the
-//! caller's.
+//! from the ledger, never retried blind
+//! (a-store-profile-declares-whether-its-names-take-a-condition,
+//! a-name-moves-only-from-the-digest-it-is-expected-at). The chain is
+//! read through the ledger seam and nothing is written to it, and a
+//! chain the ledger answered as last read moves no name
+//! (every-act-resolves-a-name-to-a-digest-first); the store name a
+//! channel takes is the caller's.
 
 use serde::Serialize;
 use timber_seams::{
@@ -24,26 +26,29 @@ pub enum Followed {
     /// The name was at `at`, the digest the head promotion is about,
     /// already, and nothing was written.
     There { at: Digest },
-    /// 109: another writer had moved the name to `found`, or away from
-    /// every digest; the name was moved once from there to `to`, the
-    /// digest the head promotion is about.
+    /// Another writer had moved the name to `found`, or away from every
+    /// digest; the name was moved once from there to `to`, the digest
+    /// the head promotion is about
+    /// (a-store-profile-declares-whether-its-names-take-a-condition).
     LostRace { found: Option<Digest>, to: Digest },
 }
 
-/// The digest the head of `channel`'s chain is a promotion about (39):
+/// The digest the head of `channel`'s chain is a promotion about:
 /// absent for an empty chain and refused naming a fork, as the keeper
-/// answers them (105, 121); unreadable naming the head when it holds no
-/// promotion claim of timber's form, and unreadable naming the chain,
-/// with the ledger's words, when the ledger answered it as last read,
-/// whose head may be behind the one held (101, 106).
+/// answers them
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head);
+/// unreadable naming the head when it holds no promotion claim of
+/// timber's form, and unreadable naming the chain, with the ledger's
+/// words, when the ledger answered it as last read, whose head may be
+/// behind the one held.
 fn head(keeper: &dyn Keeper, channel: &ChannelId) -> Answer<Digest> {
     Ok(head_of(channel, &from_source(keeper, channel)?)?.1)
 }
 
 /// The claims of `channel`'s chain as the ledger's source holds them;
 /// unreadable naming the chain, with the ledger's words, where the ledger
-/// answered it as last read, whose head may be behind the one held (101,
-/// 106); any other answer as the keeper gives it.
+/// answered it as last read, whose head may be behind the one held; any
+/// other answer as the keeper gives it.
 pub(crate) fn from_source(keeper: &dyn Keeper, channel: &ChannelId) -> Answer<Vec<Envelope>> {
     let chain = keeper.chain(channel)?;
     if let Read::Kept { said, .. } = chain.read {
@@ -57,7 +62,7 @@ pub(crate) fn from_source(keeper: &dyn Keeper, channel: &ChannelId) -> Answer<Ve
 }
 
 /// The claim at the head of `claims`, `channel`'s chain, and the digest
-/// it is a promotion about (39): absent for an empty chain; unreadable
+/// it is a promotion about: absent for an empty chain; unreadable
 /// naming the head where it holds no promotion claim of timber's form.
 pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> Answer<(Envelope, Digest)> {
     let Some(head) = claims.last() else {
@@ -79,12 +84,14 @@ pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> Answer<(Envel
     }
 }
 
-/// 109: `name`, the store name `channel` takes, moved from `expected` to
-/// the digest the head of the channel's chain is about. A refusal naming
-/// that digest is the name already there; one naming any other is a lost
-/// race, answered with where the name was found after one move from
-/// there to the head's digest, whose own refusal is the answer. The
-/// caller's move is never retried, and nothing is written to the ledger.
+/// `name`, the store name `channel` takes, moved from `expected` to the
+/// digest the head of the channel's chain is about
+/// (a-store-profile-declares-whether-its-names-take-a-condition). A
+/// refusal naming that digest is the name already there; one naming any
+/// other is a lost race, answered with where the name was found after
+/// one move from there to the head's digest, whose own refusal is the
+/// answer. The caller's move is never retried, and nothing is written to
+/// the ledger.
 pub fn follow(
     store: &dyn Store,
     keeper: &dyn Keeper,

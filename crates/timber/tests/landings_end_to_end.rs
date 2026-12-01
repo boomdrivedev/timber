@@ -1,11 +1,14 @@
 //! The core's publish and verify over moon and a real landing, the store,
-//! the signer, the policy and the projection the fakes (design D9), a
-//! sluice landing pushed before it is published (135): the build identity
-//! moon reports is the key sluice's verdict carries (13);
-//! an output whose task the gate never checked is refused naming it and
-//! every identity the verdicts carry, and nothing is offered (15); and S13
-//! over a plain branch and moon, as far as verify's answer. Needs moon
-//! and sluice, so it is in the tools layer.
+//! the signer, the policy and the projection the fakes, a sluice landing
+//! pushed before it is published
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks): the build
+//! identity moon reports is the key sluice's verdict carries
+//! (every-claim-names-its-revision-and-its-build); an output whose task
+//! the gate never checked is refused naming it and every identity the
+//! verdicts carry, and nothing is offered
+//! (publish-offers-only-what-the-verdicts-name-and-moves-nothing); and S13
+//! over a plain branch and moon, as far as verify's answer. Needs moon and
+//! sluice, so it is in the tools layer.
 
 #![cfg(feature = "tools")]
 
@@ -27,7 +30,8 @@ use timber_seams::{
     Required, RequiredClaim, Revision, Seam, Seams, SignerId, Source, Store, Version, Why,
 };
 
-/// The identity of the party running timber, which signs (11, 79).
+/// The identity of the party running timber, which signs
+/// (timber-signs-only-what-its-own-party-observed).
 const HOST: &str = "host";
 
 /// The projection every output here is packed by.
@@ -110,7 +114,8 @@ impl World {
     /// checkout moon's ensure ran the landing's tasks in, under the
     /// repository's common directory, whose run left them, as the
     /// checkout that ran a landing's checks pushes before the publish
-    /// (135, 139; `a-host-pushes-only-the-cache-entries-of-its-own-tasks`).
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks;
+    /// `a-host-pushes-only-the-cache-entries-of-its-own-tasks`).
     fn push(&self, landing: Box<dyn Landing>, revision: &Revision) {
         let common =
             self.scratch
@@ -223,7 +228,9 @@ fn provenances(world: &World, published: &Published) -> Vec<Provenance> {
 /// sluice lands a revision whose check is the task that makes an output;
 /// the build identity moon reports for that output at the landed
 /// revision is the key sluice's verdict carries, and the publish carries
-/// that verdict, whole, in the output's provenance (13, 15, C.3, C.5).
+/// that verdict, whole, in the output's provenance
+/// (every-claim-names-its-revision-and-its-build,
+/// publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 #[test]
 fn the_landings_key_is_the_builds_identity() {
     let world = World::new();
@@ -266,7 +273,8 @@ fn the_landings_key_is_the_builds_identity() {
 
 /// An output whose task the gate never checked came from a build no
 /// verdict names: the publish is refused naming it and every identity
-/// the verdicts carry, and nothing is put (15, 111).
+/// the verdicts carry, and nothing is put
+/// (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 #[test]
 fn an_output_no_verdict_names_is_refused() {
     let world = World::new();
@@ -305,7 +313,8 @@ fn an_output_no_verdict_names_is_refused() {
 /// S13: a revision on a branch no landing gate runs, built by moon,
 /// published with no verdict carried; under a policy requiring a verdict
 /// none counts, and under one requiring provenance alone the provenance
-/// counts (9, 15, 111).
+/// counts (a-claim-counts-only-through-a-signer-the-policy-names,
+/// publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 #[test]
 fn s13_over_a_plain_branch_and_moon() {
     let world = World::new();

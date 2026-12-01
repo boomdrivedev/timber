@@ -1,13 +1,14 @@
 # The flake's inputs as flake.lock locks them, for timber's devenv shell
 # and the nix project's checks, which evaluate flake.nix's outputs without
-# nix's flake machinery (record 0035). Each node of the lock is its locked
-# source: fetched by builtins.fetchTree, as the devenv shell does outside
-# the gate's sandbox, or, where `paths` names it, read where the shell
-# fetched it to, as the checks do inside it against no store. A flake's
-# node is its outputs, called with its own inputs and `follows` followed
-# from the root, as flake-compat does. boomdrivedev/sluice's
-# nix/inputs.nix at 7ce112b4, its comments naming timber's shell and
-# checks.
+# nix's flake machinery
+# (timbers-flake-gives-a-module-for-the-bindings-file). Each node of the
+# lock is its locked source: fetched by builtins.fetchTree, as the devenv
+# shell does outside the gate's sandbox, or, where `paths` names it, read
+# where the shell fetched it to, as the checks do inside it against no
+# store. A flake's node is its outputs, called with its own inputs and
+# `follows` followed from the root, as flake-compat does.
+# boomdrivedev/sluice's nix/inputs.nix at 7ce112b4, its comments naming
+# timber's shell and checks.
 {
   lock ? builtins.fromJSON (builtins.readFile ../flake.lock),
   paths ? { },

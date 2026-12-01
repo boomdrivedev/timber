@@ -1,26 +1,33 @@
 //! `timber publish`: one landed revision turned into a version of each
 //! component it publishes, in the statement's order: landed, declared,
 //! rooted, ensured, judged, claimed, packed, put, attested, indexed,
-//! named, recorded, answered (14 to 22, C.1, rules core.10 to core.13;
-//! design D1). Rooted is the record's root read against the store's, a
-//! first root recorded and a moved repository's history carried to the
-//! root bound before anything is built (C.1).
-//! Where the repository's file writes a policy for layouts at the landed
-//! revision, the index carries it as the publisher's layout-policy claim,
-//! attached before anything is named (113, 8); the given is never
-//! carried, and a consumer lays it beneath itself (C.10). Each artifact
-//! is then named by its ecosystem, its name and its version at the
-//! index, and the version last, so a version the store names is always
-//! found by what a lockfile pins (138; design D2).
-//! Where the landing carries verdicts, the outputs come from the store:
-//! the cache entries the passing verdicts name are rendered into the
-//! checkout before the build is asked, so it replays what the landing's
-//! checks built, and an output whose entry the store lacks refuses the
-//! version before its name is claimed; a publish never offers what its
-//! own host built in their place (15, 16, 52, 135). A landing with no
-//! verdicts builds on the publishing host as it always has (C.6).
-//! A publish offers and does nothing more: it never accepts, promotes,
-//! moves a channel or reaches a target (20, rule core.10).
+//! named, recorded, answered
+//! (publish-refuses-a-revision-that-has-not-landed,
+//! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+//! every-outputs-outcome-is-read-before-anything-is-offered,
+//! the-version-is-derived-from-history-after-the-landing,
+//! the-version-is-derived-and-claimed-before-anything-is-packed). Rooted
+//! is the record's root read against the store's, a first root recorded
+//! and a moved repository's history carried to the root bound before
+//! anything is built. Where the repository's file writes a policy for
+//! layouts at the landed revision, the index carries it as the
+//! publisher's layout-policy claim, attached before anything is named
+//! (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+//! an-attestation-is-kept-only-beside-its-digest); the given is never
+//! carried, and a consumer lays it beneath itself. Each artifact is then
+//! named by its ecosystem, its name and its version at the index, and the
+//! version last, so a version the store names is always found by what a
+//! lockfile pins (an-artifacts-name-points-at-its-versions-index). Where
+//! the landing carries verdicts, the outputs come from the store: the
+//! cache entries the passing verdicts name are rendered into the checkout
+//! before the build is asked, so it replays what the landing's checks
+//! built, and an output whose entry the store lacks refuses the version
+//! before its name is claimed; a publish never offers what its own host
+//! built in their place
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). A landing
+//! with no verdicts builds on the publishing host as it always has. A
+//! publish offers and does nothing more: it never accepts, promotes,
+//! moves a channel or reaches a target.
 
 use std::collections::BTreeSet;
 
@@ -43,10 +50,14 @@ use crate::{
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
-/// one component to publish or every one the landing touched (124), the
-/// identity of the party running it, which signs (11, 79), the store as
-/// the host's bindings name it, which the record keeps (61, 118), and the
-/// working tree the landing's cache entries are rendered into (135).
+/// one component to publish or every one the landing touched
+/// (a-version-is-derived-for-one-declared-component), the identity of the
+/// party running it, which signs
+/// (timber-signs-only-what-its-own-party-observed), the store as the
+/// host's bindings name it, which the record keeps
+/// (the-host-binds-its-seams-in-one-file), and the working tree the
+/// landing's cache entries are rendered into
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub branch: Branch,
@@ -58,17 +69,17 @@ pub struct Ask {
 }
 
 /// A publish's answer: the root it recorded or the history it carried,
-/// none where it wrote nothing of a root (C.1; design D6); then per
-/// component, in the order the policy declares them, what it
-/// published or why it did not; one component's answer does not stop the
-/// next (124).
+/// none where it wrote nothing of a root; then per component, in the
+/// order the policy declares them, what it published or why it did not;
+/// one component's answer does not stop the next
+/// (a-version-is-derived-for-one-declared-component).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publish {
     pub rooted: Option<Rooted>,
     pub components: Vec<(ComponentName, Answer<Published>)>,
 }
 
-/// 19, 57: what a component's publish answers.
+/// What a component's publish answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "published", rename_all = "snake_case")]
 pub enum Published {
@@ -83,7 +94,8 @@ pub enum Published {
         index: Digest,
         artifacts: Vec<PublishedArtifact>,
         /// The notes the index names; none for an index offered before
-        /// notes were carried (134).
+        /// notes were carried
+        /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
         #[serde(skip_serializing_if = "Option::is_none")]
         notes: Option<PublishedNotes>,
         store: Source,
@@ -98,9 +110,10 @@ pub enum Published {
 
 /// An artifact a publish offered: its digest, its bytes' digest, its
 /// ecosystem and name there, the name the store holds it under by those
-/// and its version (138), the output and the build identity it came
-/// from, whether its projection promises the same bytes again (87), and
-/// every claim this publish attached to it.
+/// and its version (an-artifacts-name-points-at-its-versions-index),
+/// the output and the build identity it came from, whether its
+/// projection promises the same bytes again, and every claim this
+/// publish attached to it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PublishedArtifact {
     pub digest: Digest,
@@ -114,9 +127,10 @@ pub struct PublishedArtifact {
     pub claims: Vec<Attached>,
 }
 
-/// 134: a version's notes as a publish answers them: their artifact's
+/// A version's notes as a publish answers them: their artifact's
 /// digest, their bytes' digest, their text, and every claim this host
-/// attached to them (design D5).
+/// attached to them
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PublishedNotes {
     pub digest: Digest,
@@ -126,7 +140,8 @@ pub struct PublishedNotes {
 }
 
 /// A claim attached: its kind, its signer, its envelope's digest and the
-/// digest it is attached to (8).
+/// digest it is attached to
+/// (an-attestation-is-kept-only-beside-its-digest).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Attached {
     pub kind: ClaimKind,
@@ -135,8 +150,8 @@ pub struct Attached {
     pub on: Digest,
 }
 
-/// 57: an answer as a program reads it: `answer` names which of the four
-/// it is, with the value or the reason beside it. Every surface renders
+/// An answer as a program reads it: `answer` names which of the four it
+/// is, with the value or the reason beside it. Every surface renders
 /// this one form.
 pub fn answer_json<T: Serialize>(answer: &Answer<T>) -> Value {
     match answer {
@@ -170,13 +185,18 @@ fn bound(seam: Seam) -> Source {
     Source::new(seam, BOUND)
 }
 
-/// 14 to 22: publishes `ask.revision`. The landing is asked first and
-/// its no ends the publish before anything else is read (rule core.11);
-/// then, once the policy's declarations are read, the root: a move
-/// read and a moved repository's history carried before any component is
-/// derived, built, claimed or offered, its refusal the publish's (C.1;
-/// design D3); then each component the ask names, or the landing touched,
-/// is published in the order the policy declares them (D1).
+/// Publishes `ask.revision`
+/// (publish-refuses-a-revision-that-has-not-landed,
+/// publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+/// every-outputs-outcome-is-read-before-anything-is-offered,
+/// the-version-is-derived-from-history-after-the-landing,
+/// the-version-is-derived-and-claimed-before-anything-is-packed). The
+/// landing is asked first and its no ends the publish before anything
+/// else is read; then, once the policy's declarations are read, the root:
+/// a move read and a moved repository's history carried before any
+/// component is derived, built, claimed or offered, its refusal the
+/// publish's; then each component the ask names, or the landing touched,
+/// is published in the order the policy declares them.
 pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Answer<Publish> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
@@ -233,11 +253,14 @@ pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Answ
 }
 
 /// One publish's state across its components: the landing's verdicts,
-/// read once for the revision (78), the build identities whose cache
-/// entries were rendered from the store, filled once where there are
-/// verdicts (135), the policy for layouts, read once at it where an
-/// index is put (113), and the publishing repository, read once before
-/// the first pack (13, 138).
+/// read once for the revision, the build identities whose cache entries
+/// were rendered from the store, filled once where there are verdicts
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks), the policy
+/// for layouts, read once at it where an index is put
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim),
+/// and the publishing repository, read once before the first pack
+/// (every-claim-names-its-revision-and-its-build,
+/// an-artifacts-name-points-at-its-versions-index).
 struct Run<'a> {
     seams: &'a Seams,
     history: &'a History,
@@ -261,7 +284,7 @@ struct Judged<'a> {
     verdicts: Vec<Verdict>,
 }
 
-/// 84: an output packed as an artifact: the bytes, the metadata the
+/// An output packed as an artifact: the bytes, the metadata the
 /// projection gave them, and whether it promised the same bytes again.
 struct PackedArtifact {
     bytes: Vec<u8>,
@@ -278,13 +301,14 @@ impl<'a> Run<'a> {
             .clone()
     }
 
-    /// 52, 135: the build identities `verdicts`' passing verdicts name
-    /// whose cache entries the store holds and a bound projection
-    /// rendered at the ask's working tree, each resolved once, filled
-    /// once per publish. An entry the store does not name, or that no
-    /// projection renders, is left out; any other answer of the store or
-    /// a render is the publish's whole answer. The store is asked only to
-    /// resolve and read (53).
+    /// The build identities `verdicts`' passing verdicts name whose cache
+    /// entries the store holds and a bound projection rendered at the
+    /// ask's working tree, each resolved once, filled once per publish
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). An entry
+    /// the store does not name, or that no projection renders, is left
+    /// out; any other answer of the store or a render is the publish's
+    /// whole answer. The store is asked only to resolve and read
+    /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
     fn filled(&mut self, verdicts: &[Verdict]) -> Answer<BTreeSet<BuildId>> {
         let (seams, tree) = (self.seams, &self.ask.tree);
         self.filled
@@ -317,12 +341,17 @@ impl<'a> Run<'a> {
             .clone()
     }
 
-    /// 13, 138: the publishing repository, by the owner and name of its
-    /// landed branch's remote's address as the git configuration writes
-    /// it, whatever a host's `insteadOf` makes of it (49, 114); none where
-    /// the branch names no remote or its address gives no owner and name,
-    /// as a local path does, and the publish goes on (22). A
-    /// configuration that cannot be read is the answer (design D5).
+    /// The publishing repository, by the owner and name of its landed
+    /// branch's remote's address as the git configuration writes it,
+    /// whatever a host's `insteadOf` makes of it
+    /// (an-address-a-client-records-names-no-host-and-no-owner,
+    /// one-serving-process-answers-a-host); none where the branch names no
+    /// remote or its address gives no owner and name, as a local path
+    /// does, and the publish goes on
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed,
+    /// every-claim-names-its-revision-and-its-build,
+    /// an-artifacts-name-points-at-its-versions-index). A configuration
+    /// that cannot be read is the answer.
     fn repository(&mut self) -> Answer<Option<RepositoryName>> {
         let (history, branch) = (self.history, self.landed.branch());
         self.repository
@@ -338,15 +367,18 @@ impl<'a> Run<'a> {
             .clone()
     }
 
-    /// 113, 8: the layout line the repository's file writes at the landed
+    /// The layout line the repository's file writes at the landed
     /// revision, signed as the party running the publish about `index`,
     /// naming the revision and no build identity, and attached to it
-    /// (rules core.8, core.9; design D8). The given, which a file with no
-    /// layout line answers, and a revision with no policy file attach
-    /// nothing: a consumer lays the given beneath itself (C.10). A policy
-    /// that cannot be read stops the publish before the name moves. An
-    /// index already carrying a layout-policy claim of the same body has
-    /// nothing signed (18).
+    /// (timber-signs-only-what-its-own-party-observed,
+    /// every-claim-names-its-revision-and-its-build,
+    /// a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+    /// an-attestation-is-kept-only-beside-its-digest). The given, which a
+    /// file with no layout line answers, and a revision with no policy
+    /// file attach nothing: a consumer lays the given beneath itself. A
+    /// policy that cannot be read stops the publish before the name
+    /// moves. An index already carrying a layout-policy claim of the same
+    /// body has nothing signed.
     fn layout_policy(&mut self, index: &Digest) -> Answer<()> {
         let (seams, landed) = (self.seams, self.landed);
         let required = self
@@ -418,8 +450,8 @@ impl<'a> Run<'a> {
 
         // 4, 5: the landing's verdicts, the cache entries their passing
         // verdicts name rendered from the store where there are any, then
-        // every output in one asking and each one's report (52, 74, 75,
-        // 78, 135).
+        // every output in one asking and each one's report
+        // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
         let verdicts = self.verdicts()?;
         let filled = if verdicts.is_empty() {
             None
@@ -449,7 +481,9 @@ impl<'a> Run<'a> {
         }
 
         // 6: judged in declared order, the first that fails refusing the
-        // version whole (15, 16, 111).
+        // version whole
+        // (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+        // every-outputs-outcome-is-read-before-anything-is-offered).
         for output in &mut outputs {
             output.verdicts = judge(&output.name, &output.report, &verdicts)?;
         }
@@ -457,7 +491,11 @@ impl<'a> Run<'a> {
         // 6: where there are verdicts, the first output whose build
         // identity's entry was not rendered from the store refuses the
         // version whole, before its name is claimed: what the build made
-        // in its place is never offered (15, 16, 58, 135).
+        // in its place is never offered
+        // (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+        // every-outputs-outcome-is-read-before-anything-is-offered,
+        // absent-refused-and-unreadable-are-three-answers,
+        // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
         if let Some(filled) = &filled {
             if let Some(output) = outputs.iter().find(|o| !filled.contains(&o.report.build)) {
                 return Err(Not::refused(
@@ -472,14 +510,15 @@ impl<'a> Run<'a> {
         }
 
         // The publishing repository, read before anything is claimed or
-        // packed, so a configuration that cannot be read offers nothing
-        // (design D5).
+        // packed, so a configuration that cannot be read offers
+        // nothing.
         let repository = self.repository()?;
 
-        // 7: the name claimed after judging and before any pack (22, rule
-        // core.13), then the version's notes rendered from the commits it
-        // is derived from, so nothing of them exists before the claim
-        // (134; design D5).
+        // 7: the name claimed after judging and before any pack
+        // (the-version-is-derived-and-claimed-before-anything-is-packed),
+        // then the version's notes rendered from the commits it is
+        // derived from, so nothing of them exists before the claim
+        // (a-versions-notes-are-rendered-by-the-version-rules-tool).
         let claimed = claim(self.history, self.landed, versioned)?;
         let name = version_name(&component.name, &versioned.name);
         let rendered = notes::render(
@@ -491,10 +530,10 @@ impl<'a> Run<'a> {
             &Noted::of(versioned),
         )?;
 
-        // 8: a name already held makes this a repeat (18); so does a
+        // 8: a name already held makes this a repeat; so does a
         // declared component's bare tag, as a publish before version
         // names carried their component named it, which this one names
-        // the new way at the same index (C.1; design D3, D18).
+        // the new way at the same index.
         let (held, unnamed) = match self.seams.store.resolve(&name) {
             Ok(index) => (Some(self.held(&index)?), false),
             Err(Not::Absent(_)) if component.name.as_str() != REPOSITORY => {
@@ -512,8 +551,9 @@ impl<'a> Run<'a> {
         // 9: each output packed at its build identity with the version,
         // its component, the component's outputs as the build left them
         // and its paths' match, the version rule's own, and a pack that
-        // names no metadata refused before anything is offered (84, 123,
-        // rule core.12).
+        // names no metadata refused before anything is offered
+        // (a-version-belongs-to-a-declared-component,
+        // every-outputs-outcome-is-read-before-anything-is-offered).
         let built: Vec<Output> = outputs
             .iter()
             .map(|output| Output {
@@ -572,8 +612,10 @@ impl<'a> Run<'a> {
         };
 
         // 11: the index last, naming the notes after the outputs'
-        // artifacts, then the version's name moved from nothing to it (6,
-        // 17, 70, 134, rule core.6).
+        // artifacts, then the version's name moved from nothing to it
+        // (every-outputs-outcome-is-read-before-anything-is-offered,
+        // a-versions-notes-are-rendered-by-the-version-rules-tool,
+        // a-name-moves-only-from-the-digest-it-is-expected-at).
         let meta = IndexMeta::new(
             component.name.clone(),
             versioned.version.clone(),
@@ -604,13 +646,16 @@ impl<'a> Run<'a> {
         )
     }
 
-    /// 138: each packed artifact named `artifact/<ecosystem>/<name>@<version>`
-    /// at `index`. Every name is resolved before any is made: one at this
-    /// index is left as it is, one at another digest refuses the version
-    /// naming the name, the digest it is at and this index, and nothing
-    /// is made; then each absent one is made from nothing, a refusal from
-    /// the store answered as it gave it and never asked again (70, 109,
-    /// rules core.4, core.6; design D2, D3).
+    /// Each packed artifact named `artifact/<ecosystem>/<name>@<version>` at
+    /// `index` (an-artifacts-name-points-at-its-versions-index). Every name is
+    /// resolved before any is made: one at this index is left as it is, one at
+    /// another digest refuses the version naming the name, the digest it is at
+    /// and this index, and nothing is made; then each absent one is made from
+    /// nothing, a refusal from the store answered as it gave it and never
+    /// asked again
+    /// (a-store-profile-declares-whether-its-names-take-a-condition,
+    /// every-act-resolves-a-name-to-a-digest-first,
+    /// a-name-moves-only-from-the-digest-it-is-expected-at).
     fn name_artifacts(&self, index: &Digest, packed: &[PackedArtifact]) -> Answer<()> {
         let store = &self.seams.store;
         let mut absent = Vec::new();
@@ -641,7 +686,7 @@ impl<'a> Run<'a> {
     }
 
     /// The index a held name names and each artifact it names, with the
-    /// digests of its bytes, as the store holds them (72).
+    /// digests of its bytes, as the store holds them.
     fn held(&self, index: &Digest) -> Answer<(Digest, Vec<(Artifact, Vec<Digest>)>)> {
         let not_a = |what: &str, digest: &Digest| {
             Not::unreadable(
@@ -665,12 +710,12 @@ impl<'a> Run<'a> {
         Ok((index.clone(), artifacts))
     }
 
-    /// 18, 87: a repeat publish's packs, and the notes rendered again,
-    /// compared with what the index holds, before anything is put; all
-    /// the same, the artifacts as the index names them with the claims
-    /// this host attached to them, read and not signed again (design D5,
-    /// D6). An index naming no notes was offered before notes were
-    /// carried, and none are added (134).
+    /// A repeat publish's packs, and the notes rendered again, compared
+    /// with what the index holds, before anything is put; all the same,
+    /// the artifacts as the index names them with the claims this host
+    /// attached to them, read and not signed again. An index naming no
+    /// notes was offered before notes were carried, and none are added
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     fn again(
         &self,
         versioned: &Versioned,
@@ -766,8 +811,9 @@ impl<'a> Run<'a> {
     }
 
     /// `bytes` put and checked against their own digest, then an artifact
-    /// of `meta` naming them as its one layer (2, 66, 67, rule core.5);
-    /// the artifact's digest and the bytes'.
+    /// of `meta` naming them as its one layer
+    /// (bytes-are-written-only-under-their-own-digest); the artifact's
+    /// digest and the bytes'.
     fn put(&self, bytes: &[u8], meta: &ArtifactMeta) -> Answer<(Digest, Digest)> {
         let store = &self.seams.store;
         let expected = Digest::of(bytes);
@@ -789,10 +835,14 @@ impl<'a> Run<'a> {
     }
 
     /// A first publish's offer: each output's bytes and artifact put,
-    /// then the notes', each checked against their own digest (2, 66,
-    /// 67), then each output's provenance signed and attached beside its
-    /// artifact (8, 11 to 13), and the notes' claim last (134; design D3
-    /// to D5).
+    /// then the notes', each checked against their own digest
+    /// (bytes-are-written-only-under-their-own-digest), then each
+    /// output's provenance signed and attached beside its artifact
+    /// (an-attestation-is-kept-only-beside-its-digest,
+    /// timber-signs-only-what-its-own-party-observed,
+    /// every-claim-names-its-revision-and-its-build), and the notes'
+    /// claim last
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     fn offer(
         &self,
         versioned: &Versioned,
@@ -850,9 +900,12 @@ impl<'a> Run<'a> {
             ));
         }
 
-        // 134: the notes' claim, the publisher's own, naming the revision
-        // and the commits they were rendered from and no build, since no
-        // build made them (rules core.8, core.9; design D4).
+        // The notes' claim, the publisher's own, naming the revision and
+        // the commits they were rendered from and no build, since no
+        // build made them
+        // (a-versions-notes-are-rendered-by-the-version-rules-tool,
+        // timber-signs-only-what-its-own-party-observed,
+        // every-claim-names-its-revision-and-its-build).
         let claim = Claim {
             subject: notes.clone(),
             kind: ClaimKind::Provenance,
@@ -885,10 +938,12 @@ impl<'a> Run<'a> {
         ))
     }
 
-    /// 12: the host's record of the version, its last write, then the
-    /// answer, each naming the store as the host's bindings name it (61,
-    /// 118, design D9); the record names the notes' commits exactly when
-    /// the index names notes (134; design D6).
+    /// The host's record of the version, its last write, then the
+    /// answer, each naming the store as the host's bindings name it
+    /// (the-host-binds-its-seams-in-one-file); the record names the
+    /// notes' commits exactly when the index names notes
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
+    /// timber-signs-only-what-its-own-party-observed).
     fn record(
         &self,
         versioned: &Versioned,
@@ -931,7 +986,7 @@ type Offered = (
 );
 
 /// The notes' metadata: the ecosystem reserved for them, named by the
-/// component, at the version (design D3).
+/// component, at the version.
 fn notes_meta(versioned: &Versioned) -> Answer<ArtifactMeta> {
     ArtifactMeta::new(
         Ecosystem::new(NOTES),
@@ -943,7 +998,7 @@ fn notes_meta(versioned: &Versioned) -> Answer<ArtifactMeta> {
 
 /// The body of the notes' claim: the component, the version, the last
 /// release tag and every commit the notes were rendered from, by its full
-/// revision (design D4).
+/// revision.
 fn notes_body(versioned: &Versioned) -> Value {
     json!({
         "notes": {
@@ -976,10 +1031,12 @@ fn answered(
     }
 }
 
-/// 15, 16, 111 (design D2): an output passes only by the build's pass
-/// and, where the landing carries verdicts, a passing verdict naming its
-/// build identity. Answers every verdict naming that build, pass or not,
-/// to be carried in its provenance (12).
+/// An output passes only by the build's pass and, where the landing
+/// carries verdicts, a passing verdict naming its build identity
+/// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+/// every-outputs-outcome-is-read-before-anything-is-offered). Answers
+/// every verdict naming that build, pass or not, to be carried in its
+/// provenance (timber-signs-only-what-its-own-party-observed).
 fn judge(output: &OutputName, report: &Report, verdicts: &[Verdict]) -> Answer<Vec<Verdict>> {
     if report.outcome != Outcome::Pass {
         return Err(Not::refused(

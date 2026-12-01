@@ -1,6 +1,6 @@
 //! The clauses of Parts A and B of the statement, by section, in the
-//! order the statement gives them (section 12; design D7). This list
-//! changes only in the commit that adopts a change of the statement.
+//! order the statement gives them. This list changes only in the commit
+//! that adopts a change of the statement.
 
 /// The statement's revision the clauses were read at.
 pub const READ_AT: &str = "boomdrivedev/blueprints fecf4d9";

@@ -1,9 +1,10 @@
 //! The register: each clause of Parts A and B that no scenario cites yet,
-//! with the unit of the plan that will cite it and why it waits (rule
-//! core.33, ADR 0012; design D7). Every run of the coverage check prints
-//! each as pending. An entry leaves the register in the commit whose
-//! scenario first cites its clause, and the check fails a clause both
-//! cited and registered.
+//! with the unit of the plan that will cite it and why it waits
+//! (every-profile-passes-the-one-conformance-suite,
+//! the-suites-register-names-each-uncited-clause-as-pending). Every run
+//! of the coverage check prints each as pending. An entry leaves the
+//! register in the commit whose scenario first cites its clause, and the
+//! check fails a clause both cited and registered.
 //!
 //! One entry per line, grouped by unit in the plan's order, so the units
 //! of one bolt each remove a block of their own. A unit is a note for a
@@ -12,9 +13,9 @@
 //!
 //! Beside them, the parts: each part of a clause a scenario cites whose
 //! behaviour a later unit builds, with the part in a few words, the unit
-//! that will build it and why it waits (section 12). The check prints
-//! each as pending on every run, and fails a part of a clause no scenario
-//! cites, which waits whole and belongs among the clauses.
+//! that will build it and why it waits. The check prints each as pending
+//! on every run, and fails a part of a clause no scenario cites, which
+//! waits whole and belongs among the clauses.
 
 /// A clause that waits: the unit that will cite it, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

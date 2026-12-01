@@ -1,5 +1,7 @@
-//! The signer's group: 79 to 81, and 7 and 10 as a signer keeps them
-//! (B.4).
+//! The signer's group: a claim signed and verified, a lapsed identity's
+//! signature answered made and expired
+//! (a-lapsed-signers-signature-is-made-and-expired), and a claim about one
+//! digest by one signer, never altered, as a signer keeps it.
 
 use serde_json::json;
 use timber_seams::{

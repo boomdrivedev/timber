@@ -1,8 +1,7 @@
 //! Spec cache-push: the step after a landing that writes the cache
 //! entries of the build identities its passing verdicts name, and the
 //! push before a landing that writes those a checkout's run left with a
-//! pass, over the fakes, offering nothing and keeping nothing (design
-//! D1, D2).
+//! pass, over the fakes, offering nothing and keeping nothing.
 
 use std::fs;
 use std::path::{Path, PathBuf};

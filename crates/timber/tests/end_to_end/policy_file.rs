@@ -1,8 +1,8 @@
 //! Spec policy-file: the conformance suite's policy group over the policy
 //! file, each policy the group asks for written as a commit of a scratch
-//! repository of its own (design D3, D7), and the file read with git at
-//! the revision asked alone. Needs git alone, so it is in the fast layer;
-//! the profile's judgment of the text is its unit tests'.
+//! repository of its own, and the file read with git at the revision
+//! asked alone. Needs git alone, so it is in the fast layer; the
+//! profile's judgment of the text is its unit tests'.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,7 +16,7 @@ use timber_seams::{
     Moves, NamedSigner, Not, Policy, Required, Revision, Seam, Source,
 };
 
-/// The given channels as timber ships them, beside the profile (C.10).
+/// The given channels as timber ships them, beside the profile.
 const GIVENS: &str = include_str!("../../src/profiles/policy/file/givens.toml");
 
 /// A scratch repository and the policy file over it.
@@ -47,11 +47,12 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 /// signer they name under `[signers]`, verified by the text each is
 /// named with, each audience's table, and a channel one of them is bound
 /// to and `policies` names no policy for, requiring nothing, since the
-/// file binds a channel only to one it declares (37). Where the signers
-/// they name hold one that may claim provenance and none that may claim
+/// file binds a channel only to one it declares
+/// (a-channel-is-its-component-and-its-name). Where the signers they
+/// name hold one that may claim provenance and none that may claim
 /// acceptance, the file also lists a gate no audience names, so it
 /// answers those signers as `policies` scripts them and not as the
-/// profile's given gate (118, C.10).
+/// profile's given gate (the-host-binds-its-seams-in-one-file).
 fn policy_file(policies: &[(Audience, Required)]) -> String {
     let mut signers: BTreeMap<String, &NamedSigner> = BTreeMap::new();
     for named in policies
@@ -137,7 +138,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
 
 /// The policy file declaring `components`, each with every key the core
 /// requires, and each of `channels` requiring nothing, moving as it says,
-/// in the per-component form where components are declared (C.10).
+/// in the per-component form where components are declared.
 fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) -> String {
     let mut text = String::new();
     for name in components {
@@ -171,9 +172,9 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
     text
 }
 
-/// The policy file declaring `environments`, no component declared
-/// (C.10): each environment's table naming its channel, and where it
-/// waits `policy = "manual"` and its signers as approvers, each under
+/// The policy file declaring `environments`, no component declared:
+/// each environment's table naming its channel, and where it waits
+/// `policy = "manual"` and its signers as approvers, each under
 /// `[signers]`; its target under its profile's one key, the target's
 /// settings as an inline table; and each channel one of them names that
 /// is not among `given`, declared moving by a promotion alone.
@@ -227,8 +228,8 @@ fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> St
     text
 }
 
-/// C.10: each channel the shipped fragment declares, of every component
-/// of `components`, or of the one where none is declared, moving as its
+/// Each channel the shipped fragment declares, of every component of
+/// `components`, or of the one where none is declared, moving as its
 /// table says, prereleases among it, with whether the fragment marks it
 /// held and its table's header in the file's form, in the order the
 /// channels answer them.
@@ -303,8 +304,8 @@ impl PolicyRig for PolicyFileRig {
         Revision::new(repo.commit("chore: the channels"))
     }
 
-    /// C.10: each channel the shipped fragment declares and does not
-    /// mark held.
+    /// Each channel the shipped fragment declares and does not mark
+    /// held.
     fn given(&self, components: &[ComponentName]) -> Vec<DeclaredChannel> {
         fragment(components)
             .into_iter()
@@ -313,8 +314,8 @@ impl PolicyRig for PolicyFileRig {
             .collect()
     }
 
-    /// C.10: each channel the shipped fragment marks held, with its
-    /// table's header as the line that switches it on.
+    /// Each channel the shipped fragment marks held, with its table's
+    /// header as the line that switches it on.
     fn held(&self, components: &[ComponentName]) -> Vec<HeldChannel> {
         fragment(components)
             .into_iter()
@@ -348,10 +349,11 @@ impl PolicyRig for PolicyFileRig {
     }
 }
 
-/// 123, C.3, C.10: `declarations` as the policy file writes them: the
-/// rule as `[version]`, the one component's outputs and projections at
-/// the top level or each component as a `[[component]]`, and each task
-/// as `[build.outputs.<output>] task`.
+/// `declarations` as the policy file writes them: the rule as
+/// `[version]`, the one component's outputs and projections at the top
+/// level or each component as a `[[component]]`, and each task as
+/// `[build.outputs.<output>] task`
+/// (a-version-belongs-to-a-declared-component).
 fn declarations_file(declarations: &timber_seams::Declarations) -> String {
     use toml::{Table, Value};
     let strings =
@@ -429,10 +431,10 @@ fn the_policy_group_over_the_policy_file() {
     report.assert();
 }
 
-/// 65, rule core.22: the file is read from the tree of the revision
-/// asked, never from the working tree; a revision with no file is read as
-/// none; a revision the repository does not hold is absent for every
-/// operation; and a read writes nothing.
+/// The file is read from the tree of the revision asked, never from the
+/// working tree; a revision with no file is read as none; a revision the
+/// repository does not hold is absent for every operation; and a read
+/// writes nothing (the-policy-is-read-from-a-landed-revision).
 #[test]
 fn the_file_is_read_with_git_at_the_revision_alone() {
     let scratch = Scratch::new();

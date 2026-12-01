@@ -1,9 +1,9 @@
-//! A name as a tag (design D8): every byte of the name's UTF-8 in
-//! `[A-Za-z0-9.-]` kept, every other byte, `_` among them, written `_`
-//! and two lower-case hex digits, and a leading `.` or `-` written the
-//! same way, so one name is one tag and a version's name reads as itself;
-//! and a name as one path component of a repository (design D12), as the
-//! distribution protocol allows, lowercased.
+//! A name as a tag: every byte of the name's UTF-8 in `[A-Za-z0-9.-]`
+//! kept, every other byte, `_` among them, written `_` and two lower-case
+//! hex digits, and a leading `.` or `-` written the same way, so one name
+//! is one tag and a version's name reads as itself; and a name as one
+//! path component of a repository, as the distribution protocol allows,
+//! lowercased.
 
 use timber_seams::{Name, ALGORITHM};
 
@@ -11,13 +11,13 @@ use timber_seams::{Name, ALGORITHM};
 const LONGEST: usize = 128;
 
 /// The longest repository path, host included, the distribution
-/// specification lets a client rely on (design D12).
+/// specification lets a client rely on.
 const LONGEST_PATH: usize = 255;
 
 /// The tag `name` is held under, or the words naming why no tag can
 /// hold it: an empty name, one escaping past 128 characters, and one in
 /// the shape of the referrers tag, which the store keeps for a subject's
-/// referrers (design D6).
+/// referrers.
 pub(super) fn of(name: &Name) -> Result<String, String> {
     let mut tag = String::new();
     for (i, byte) in name.as_str().bytes().enumerate() {
@@ -45,14 +45,13 @@ pub(super) fn of(name: &Name) -> Result<String, String> {
     Ok(tag)
 }
 
-/// C.1: `text` lowercased and written as one path component the
-/// distribution protocol allows, `[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*`:
-/// each byte of `[a-z0-9]` kept; a `.` or `-` kept where the byte before
-/// it was kept as a letter or digit and the byte after it is one; every
-/// other byte, `_` among them, written `_` and two lower-case hex digits;
-/// and a first byte not in `[a-z1-9]` written so and the component begun
-/// with `0`, so two texts that differ once lowercased never share one
-/// (design D12).
+/// `text` lowercased and written as one path component the distribution
+/// protocol allows, `[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*`: each byte of
+/// `[a-z0-9]` kept; a `.` or `-` kept where the byte before it was kept
+/// as a letter or digit and the byte after it is one; every other byte,
+/// `_` among them, written `_` and two lower-case hex digits; and a first
+/// byte not in `[a-z1-9]` written so and the component begun with `0`, so
+/// two texts that differ once lowercased never share one.
 pub(super) fn component(text: &str) -> String {
     let lower = text.to_lowercase();
     let bytes = lower.as_bytes();
@@ -83,8 +82,7 @@ pub(super) fn component(text: &str) -> String {
 /// The repository path `parts` make under `root`, the store's root or a
 /// repository under it, each written as one path component, for what
 /// `held` names as written; refused naming it, the path and its length
-/// where the path runs, with `host` before it, past 255 characters
-/// (design D12).
+/// where the path runs, with `host` before it, past 255 characters.
 pub(super) fn repository(
     host: &str,
     root: &str,
@@ -108,7 +106,7 @@ pub(super) fn repository(
 
 /// [`of`] read back: the text of the name `tag` was written for, each
 /// `_` and two hex digits its byte; none for a tag `of` could not have
-/// written (design D8).
+/// written.
 pub(super) fn read(tag: &str) -> Option<String> {
     let mut bytes = Vec::new();
     let mut rest = tag.as_bytes();
@@ -129,13 +127,13 @@ pub(super) fn read(tag: &str) -> Option<String> {
     (of(&Name::new(&text)).ok()? == tag).then_some(text)
 }
 
-/// The referrers tag of the digest whose hex is `hex` (design D6).
+/// The referrers tag of the digest whose hex is `hex`.
 pub(super) fn referrers(hex: &str) -> String {
     format!("{ALGORITHM}-{hex}")
 }
 
 /// Whether `tag` is in the shape of a subject's referrers tag,
-/// `sha256-<hex>`, which no name's tag takes (design D6).
+/// `sha256-<hex>`, which no name's tag takes.
 pub(super) fn is_referrers(tag: &str) -> bool {
     tag.strip_prefix(ALGORITHM)
         .and_then(|rest| rest.strip_prefix('-'))

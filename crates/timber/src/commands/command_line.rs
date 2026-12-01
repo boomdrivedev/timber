@@ -1,7 +1,7 @@
 //! Spec command-line: each command calls the one core and renders its
-//! answer, asked through `run` in the test's own process over the fakes
-//! (design D11, D12); the built binary's main paths are the end-to-end
-//! set's, `tests/end_to_end/cli.rs`.
+//! answer, asked through `run` in the test's own process over the
+//! fakes; the built binary's main paths are the end-to-end set's,
+//! `tests/end_to_end/cli.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1148,7 +1148,8 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
     (index, target)
 }
 
-/// The host's binding with its own steps telling its gate (118).
+/// The host's binding with its own steps telling its gate
+/// (the-host-binds-its-seams-in-one-file).
 fn own_gate(host: &Host) -> Binding {
     Binding {
         gate: Teller::Publish,
@@ -2229,7 +2230,7 @@ fn grown(host: &Host) -> Revision {
 /// Over `fakes`, the host's head published as 0.1.0 and `second`, landed
 /// and built, as 0.2.0, each index carrying the host's acceptance, and
 /// the policy for `stable` requiring it of the host, which it names for
-/// acceptance and promotion (108).
+/// acceptance and promotion.
 fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes.landing.land(&Branch::new("main"), second);
     fakes.build.made(

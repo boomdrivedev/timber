@@ -3,16 +3,17 @@
 //! sluice gates and whose builds moon runs, the landing pushed from the
 //! candidate's place by the branch's `[tests] release` command, which
 //! sluice runs there once it has landed, and then published as a landing
-//! host's driver publishes it, then a second clone with a copy of
-//! the layout and no key verifying what the laptop published (S1, S2,
-//! 80, 118, 135; design D8); and a laptop with nothing written, which
-//! publishes with the key its first publish makes and, once its policy
-//! lists that key for provenance alone, accepts as one host and moves the
-//! given `beta` in the same run (95, 108, 118, C.10). The binary runs
-//! with its home and its configuration and data directories in the
-//! scratch directory, and none of the `SLUICE_*` or `MOON_*` variables of
-//! a gate that may be running these tests. Needs moon, sluice and
-//! ssh-keygen, so it is in the tools layer.
+//! host's driver publishes it, then a second clone with a copy of the
+//! layout and no key verifying what the laptop published
+//! (the-host-binds-its-seams-in-one-file,
+//! a-host-pushes-only-the-cache-entries-of-its-own-tasks); and a laptop
+//! with nothing written, which publishes with the key its first publish
+//! makes and, once its policy lists that key for provenance alone,
+//! accepts as one host and moves the given `beta` in the same run. The
+//! binary runs with its home and its configuration and data directories
+//! in the scratch directory, and none of the `SLUICE_*` or `MOON_*`
+//! variables of a gate that may be running these tests. Needs moon,
+//! sluice and ssh-keygen, so it is in the tools layer.
 
 #![cfg(feature = "tools")]
 
@@ -205,10 +206,12 @@ struct Laptop {
 /// landing's verdicts signed by `recorder`'s key for [`SIGNER`], its
 /// places' moon outputs linked where the repository's own are, and its
 /// release command `release`, which pushes from the place the landing's
-/// checks ran in (135).
+/// checks ran in
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str, release: &str) -> Gate {
     let repo = &scratch.repo;
-    // The shared history the version's name is claimed in (22).
+    // The shared history the version's name is claimed in
+    // (the-version-is-derived-and-claimed-before-anything-is-packed).
     repo.git(&["config", "branch.main.remote", "origin"]);
     repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
     moon_workspace(
@@ -265,7 +268,9 @@ impl Laptop {
     /// acceptance; sluice lands a submission; and the laptop's bindings
     /// file names a fresh layout, sluice with the remote, the laptop's
     /// key, and the job that tells the gate, since the policy lets the
-    /// laptop offer and not accept (130, C.16).
+    /// laptop offer and not accept
+    /// (the-core-starts-nothing-after-an-offer-or-a-landing,
+    /// the-host-names-what-tells-its-gate).
     fn new() -> Laptop {
         let scratch = Scratch::new();
         let host = Host::new(&scratch, LAPTOP);
@@ -407,7 +412,8 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
             .collect();
     named.sort();
     // Each artifact's name and the version's, and no other ref, a
-    // channel's among them (138).
+    // channel's among them
+    // (an-artifacts-name-points-at-its-versions-index).
     let mut made: Vec<String> = artifacts
         .iter()
         .map(|a| a["store_name"].as_str().unwrap().to_string())
@@ -420,7 +426,8 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
     );
 
     // The host's record names the store as the bindings file names it,
-    // the layout's path with ~/ expanded (61, 118).
+    // the layout's path with ~/ expanded
+    // (the-host-binds-its-seams-in-one-file).
     let store = json!({
         "seam": "store",
         "profile": format!("layout {}", laptop.layout.display()),
@@ -525,7 +532,8 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
 
     // The landing pushed and then published on the fresh laptop makes the
     // layout and the key, both in the data directory, and nothing in the
-    // configuration's (135).
+    // configuration's
+    // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     let landed = gate.land("x", &[("notes/x.txt", "x")]);
     let pushed = pushed_by_the_release(&gate, &answer, &landed);
     assert_eq!(pushed["answer"], "ok", "{pushed}");

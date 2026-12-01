@@ -1,6 +1,7 @@
-//! The signer seam's profiles (B.4), the reading of the host's
-//! `[signing]`, the binding of every signer profile (92; design D8), and
-//! the host's own signer as the host trusts it for reading.
+//! The signer seam's profiles, the reading of the host's `[signing]`,
+//! the binding of every signer profile
+//! (the-host-binds-its-seams-in-one-file), and the host's own signer as
+//! the host trusts it for reading.
 
 pub mod host_key;
 pub mod kms;
@@ -23,12 +24,13 @@ use kms::{KeyArn, Kms, Reach};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signing {
     /// A host key: the signer's name and its key file's path, in the
-    /// landing's own `[signing]` shape (C.8).
+    /// landing's own `[signing]` shape.
     HostKey { signer: SignerId, key: PathBuf },
-    /// A key in AWS KMS by its key ARN, which is the signer's name (C.7).
+    /// A key in AWS KMS by its key ARN, which is the signer's name
+    /// (the-key-service-signer-takes-a-p-256-key-by-its-arn).
     Kms(KeyArn),
     /// No `[signing]`: the host's given key, made on its first sign, and
-    /// the name it signs as (118, C.8).
+    /// the name it signs as (the-host-binds-its-seams-in-one-file).
     Given { signer: SignerId, key: PathBuf },
 }
 
@@ -47,24 +49,24 @@ impl Signing {
 }
 
 /// What a publish or a promote signs with where the bindings file names
-/// no `[signing]` (118, C.8; design D2, D3, D4): the given host key at
-/// [`HOST_KEY`] under `data`, the user's data directory the given layout
-/// is under, signing as [`given_signer`] names it from the key's public
-/// half, `signing.key.pub`. That public half is the one file read, and
-/// nothing is made: the key is made by its first sign.
+/// no `[signing]` (the-host-binds-its-seams-in-one-file): the given host
+/// key at [`HOST_KEY`] under `data`, the user's data directory the given
+/// layout is under, signing as [`given_signer`] names it from the key's
+/// public half, `signing.key.pub`. That public half is the one file
+/// read, and nothing is made: the key is made by its first sign.
 pub fn given(data: &Path) -> Answer<Signing> {
     let key = data.join(HOST_KEY);
     let signer = given_signer(&public_half(&key))?;
     Ok(Signing::Given { signer, key })
 }
 
-/// The given host key's signer, whose public half is at `public` (118,
-/// C.8; design D4): the name that file's one line gives, its comment,
-/// where the file is there, so the name is fixed once the key is made;
-/// the host's own name otherwise, as [`host_signer`] cuts it.
-/// Unreadable naming the file where it holds no OpenSSH public key line
-/// naming a signer, with the parser's words, or naming the host's name
-/// where it cannot be read.
+/// The given host key's signer, whose public half is at `public`
+/// (the-host-binds-its-seams-in-one-file): the name that file's one
+/// line gives, its comment, where the file is there, so the name is
+/// fixed once the key is made; the host's own name otherwise, as
+/// [`host_signer`] cuts it. Unreadable naming the file where it holds
+/// no OpenSSH public key line naming a signer, with the parser's words,
+/// or naming the host's name where it cannot be read.
 pub fn given_signer(public: &Path) -> Answer<SignerId> {
     let shown = || format!("the public key file {}", public.display());
     let text = match fs::read_to_string(public) {
@@ -152,7 +154,8 @@ pub enum Bound {
 /// The bindings file's `[signing]` table at `file`, its `~/` paths
 /// expanded against `home`: `signer` and `key`, a host key, or `kms`
 /// alone, a KMS key by its key ARN; unreadable naming the file and the
-/// table or the key otherwise (58, 59).
+/// table or the key otherwise
+/// (absent-refused-and-unreadable-are-three-answers).
 pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> Answer<Signing> {
     if table.contains_key("kms") {
         let others: Vec<&str> = table
@@ -210,11 +213,12 @@ pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> Answer<Sig
     })
 }
 
-/// What to bind, in order (80, 92): the profile `[signing]` names, or
-/// the given host key where a publish or a promote has none, signing as
-/// its signer, then the other verify-only, so a claim either kind of
-/// signer made is told on any host; with no signing, both verify-only,
-/// the host key first. Nothing is read or reached.
+/// What to bind, in order (the-host-binds-its-seams-in-one-file): the
+/// profile `[signing]` names, or the given host key where a publish or
+/// a promote has none, signing as its signer, then the other
+/// verify-only, so a claim either kind of signer made is told on any
+/// host; with no signing, both verify-only, the host key first. Nothing
+/// is read or reached.
 pub fn plan(signing: Option<&Signing>) -> Vec<Bound> {
     match signing {
         Some(Signing::HostKey { signer, key }) => vec![
@@ -248,13 +252,14 @@ pub fn bind(signing: Option<&Signing>) -> Vec<Box<dyn Signer>> {
         .collect()
 }
 
-/// The signers status binds, whatever `[signing]` names (60; the design
-/// D5 of the change that reads environments in status): both profiles
-/// verify-only, as [`plan`] orders them for a host that signs nothing,
-/// the host key verifying by the key text the policy lists and the key
-/// service profile reaching no service, so a claim only a key service
-/// could tell is unreadable naming the key (C.7). Nothing is read or
-/// reached.
+/// The signers status binds, whatever `[signing]` names
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target): both
+/// profiles verify-only, as [`plan`] orders them for a host that signs
+/// nothing, the host key verifying by the key text the policy lists and
+/// the key service profile reaching no service, so a claim only a key
+/// service could tell is unreadable naming the key
+/// (the-key-service-signer-takes-a-p-256-key-by-its-arn). Nothing is
+/// read or reached.
 pub fn unreaching() -> Vec<Box<dyn Signer>> {
     vec![
         Box::new(HostKey::verifying()),
@@ -263,9 +268,10 @@ pub fn unreaching() -> Vec<Box<dyn Signer>> {
 }
 
 /// The host's own signer, which the host trusts for reading, so it
-/// consumes what it published itself (118, C.10): the signer `[signing]`
-/// names, verified by what its profile verifies it by: a host key by its
-/// public half, the one line of the file beside the key ssh-keygen names
+/// consumes what it published itself
+/// (the-host-binds-its-seams-in-one-file): the signer `[signing]` names,
+/// verified by what its profile verifies it by: a host key by its public
+/// half, the one line of the file beside the key ssh-keygen names
 /// `<key>.pub`, read now and never the key itself; a key in a key service
 /// by its key ARN, which is its name. None where the file names no
 /// `[signing]`. What it may claim is the reader's to say, claim by claim.

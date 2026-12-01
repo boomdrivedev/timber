@@ -1,14 +1,14 @@
 //! A registry in memory on a loopback port, for the registry store's unit
-//! tests (design D17): repositories of blobs, manifests and tags spoken
-//! to over the distribution protocol as far as the store speaks it, every
-//! request kept, a mount it may decline, repositories it may make on
-//! push or hold only where made, a tag list it pages, a blob it may
-//! serve only beside a manifest, and a manifest deleted by its digest
-//! with every tag at it, or a delete it refuses. Where a test asks, it
-//! plays GitHub's REST API for a namespace: the namespace's type, each
-//! repository under it a package whose versions are its manifests, named
-//! by their digests, read page by page and deleted by their ids with every
-//! tag at them, each request kept with its headers (design D5).
+//! tests: repositories of blobs, manifests and tags spoken to over the
+//! distribution protocol as far as the store speaks it, every request
+//! kept, a mount it may decline, repositories it may make on push or hold
+//! only where made, a tag list it pages, a blob it may serve only beside a
+//! manifest, and a manifest deleted by its digest with every tag at it, or
+//! a delete it refuses. Where a test asks, it plays GitHub's REST API for
+//! a namespace: the namespace's type, each repository under it a package
+//! whose versions are its manifests, named by their digests, read page by
+//! page and deleted by their ids with every tag at them, each request kept
+//! with its headers.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -102,7 +102,8 @@ pub(crate) struct Behaviour {
     pub loses_later_pages: bool,
     /// It answers a `GET` of a blob `BLOB_UNKNOWN` in a repository that
     /// holds no manifest, while a `HEAD` answers the blob held, as
-    /// GitHub's registry does in a package its push made (record 0039).
+    /// GitHub's registry does in a package its push made
+    /// (the-registry-store-on-githubs-registry-asks-to-pull-and-push).
     pub serves_blobs_beside_a_manifest_alone: bool,
     /// It answers a manifest's `DELETE` `UNSUPPORTED`, as the reference
     /// distribution does where deletes are not enabled.
@@ -146,7 +147,8 @@ pub(crate) const UNSUPPORTED: &str =
 pub(crate) const GITHUB_FORBIDDEN: &str = r#"{"message":"Must have admin rights to Repository.","documentation_url":"https://docs.github.com/rest/packages/packages#delete-package-version-for-an-organization","status":"403"}"#;
 
 /// GitHub's registry's words for a `GET` of a blob in a package that
-/// holds no manifest, verbatim as it answered on 2026-11-17 (record 0039).
+/// holds no manifest, verbatim as it answered on 2026-11-17
+/// (the-registry-store-on-githubs-registry-asks-to-pull-and-push).
 pub(crate) const GHCR_BLOB_UNKNOWN: &str =
     "{\"errors\":[{\"code\":\"BLOB_UNKNOWN\",\"message\":\"blob unknown to registry\"}]}\n";
 
@@ -612,10 +614,10 @@ fn github_error(status: u16, message: &str) -> Reply {
         .body(json!({ "message": message, "documentation_url": "https://docs.github.com/rest", "status": status.to_string() }).to_string())
 }
 
-/// GitHub's REST API as far as the store speaks it (design D5): a
-/// namespace's type, a package's versions by page, and a version's
-/// delete, the package being the repository under the namespace its name
-/// names with each `%2F` a `/`.
+/// GitHub's REST API as far as the store speaks it: a namespace's type,
+/// a package's versions by page, and a version's delete, the package
+/// being the repository under the namespace its name names with each
+/// `%2F` a `/`.
 fn github(state: &mut State, behaviour: Behaviour, method: &str, path: &str) -> Reply {
     let bare = path.split('?').next().unwrap_or(path);
     let parts: Vec<&str> = bare.trim_start_matches('/').split('/').collect();

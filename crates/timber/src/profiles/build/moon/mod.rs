@@ -1,20 +1,20 @@
-//! The build seam (B.2) bound to moon (C.3): each output is handed with
-//! the moon task that makes it, which the core takes from the policy's
-//! declarations at the revision, and this profile reads no policy
+//! The build seam bound to moon: each output is handed with the moon task
+//! that makes it, which the core takes from the policy's declarations at
+//! the revision, and this profile reads no policy
 //! (`the-policy-seam-answers-the-repositorys-declarations`); ensure is one
-//! moon run of those tasks in a checkout of exactly that revision,
-//! sharing the outputs directory of the repository the build is bound
-//! over, as every checkout on a host shares it, so an archive any of
-//! them holds is replayed; and report reads moon's own record of the
-//! run, the task's hash its build identity (74 to 76). Left reads a
-//! checkout's own run report and the archives moon's outputs directory
-//! holds, and runs no task (139).
+//! moon run of those tasks in a checkout of exactly that revision, sharing
+//! the outputs directory of the repository the build is bound over, as
+//! every checkout on a host shares it, so an archive any of them holds is
+//! replayed; and report reads moon's own record of the run, the task's
+//! hash its build identity. Left reads a checkout's own run report and the
+//! archives moon's outputs directory holds, and runs no task
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
 //! Every operation begins by reading the repository's common git
 //! directory and then moon's version, so a repository or a moon that
 //! cannot be reached answers every operation unreadable with the tool's
-//! or the operating system's words, before any answer of absent or
-//! refused (58, 59).
+//! or the operating system's words, before any answer of absent or refused
+//! (absent-refused-and-unreadable-are-three-answers).
 
 mod checkout;
 mod report;
@@ -98,8 +98,7 @@ impl Moon {
 
     /// The opening read of every operation: the repository's common git
     /// directory, then moon's version in the repository, so neither
-    /// absent nor refused is answered by a build that cannot run moon
-    /// (design D4).
+    /// absent nor refused is answered by a build that cannot run moon.
     fn open(&self) -> Answer<PathBuf> {
         let common = self.common()?;
         let args = ["--version"];
@@ -111,7 +110,8 @@ impl Moon {
     }
 
     /// The commit `revision` names, resolved before anything is read at
-    /// it (rule core.4); absent when the repository holds none.
+    /// it (every-act-resolves-a-name-to-a-digest-first); absent when
+    /// the repository holds none.
     fn commit(&self, revision: &Revision) -> Answer<String> {
         let ran = self.git(
             &[
@@ -167,12 +167,12 @@ impl Moon {
 }
 
 impl Build for Moon {
-    /// 74: the tasks the outputs are handed with, run in one `moon exec`
-    /// in the revision's checkout, continuing past a task that fails;
-    /// moon's exit is no answer, since a task that failed is an outcome
-    /// (75). An output is unmade when it is handed no task, when its task
-    /// has no action in the run report, or when the files its task
-    /// declares are not there.
+    /// The tasks the outputs are handed with, run in one `moon exec` in
+    /// the revision's checkout, continuing past a task that fails; moon's
+    /// exit is no answer, since a task that failed is an outcome. An
+    /// output is unmade when it is handed no task, when its task has no
+    /// action in the run report, or when the files its task declares are
+    /// not there.
     fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> Answer<()> {
         let common = self.open()?;
         let commit = self.commit(revision)?;
@@ -229,7 +229,7 @@ impl Build for Moon {
         }
     }
 
-    /// 75: the hash of the task `output` is handed with as the build
+    /// The hash of the task `output` is handed with as the build
     /// identity, its status as the outcome, and the files its declared
     /// outputs name in the checkout, from what moon recorded of the last
     /// ensure at the revision; absent naming the output where it is
@@ -266,14 +266,16 @@ impl Build for Moon {
         })
     }
 
-    /// 139: each task the run report in the checkout at `at` records with
-    /// a hash and an outcome, whose archive moon's outputs directory there
-    /// holds, grouped by hash in the report's order: the hash as the
-    /// build identity, the tasks with it, its outcome, and the files they
-    /// declare that are there. moon archives a task that passes, with
-    /// declared outputs or none, and never one that fails, so a failed
-    /// task is never named. A checkout with no run report ran nothing and
-    /// answers an empty list. No task is run.
+    /// Each task the run report in the checkout at `at` records with a
+    /// hash and an outcome, whose archive moon's outputs directory there
+    /// holds, grouped by hash in the report's order: the hash as the build
+    /// identity, the tasks with it, its outcome, and the files they
+    /// declare that are there
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). moon
+    /// archives a task that passes, with declared outputs or none, and
+    /// never one that fails, so a failed task is never named. A checkout
+    /// with no run report ran nothing and answers an empty list. No task
+    /// is run.
     fn left(&self, at: &str) -> Answer<Vec<Left>> {
         self.open()?;
         let checkout = Path::new(at);

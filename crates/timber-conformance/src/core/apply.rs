@@ -2,7 +2,9 @@
 //! the fakes, a scenario for each requirement of environment-apply: the
 //! head applied once its claims are judged, a wanting claim, an empty
 //! channel, an unbound profile, and an environment already at the head
-//! (31, 40, 42, 88 to 90, 92, 136, rule core.29; design D5).
+//! (a-channel-moves-only-from-the-version-it-is-at,
+//! a-reconciler-verifies-before-every-apply,
+//! the-host-binds-its-seams-in-one-file).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -77,7 +79,7 @@ fn channel(name: &str) -> ChannelId {
 }
 
 /// The target's own settings, as the environment's table writes them
-/// (45, C.10).
+/// (timber-keeps-no-credential).
 fn settings() -> serde_json::Value {
     json!({ "at": "a place of its own" })
 }

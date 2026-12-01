@@ -1,13 +1,12 @@
-//! render (85, 48; design D8): a Cargo sparse registry at the place
-//! given, holding exactly the crates given, naming no address: the
-//! configuration that names one is the server's (design D9). Every artifact is checked
-//! before anything is written: of the ecosystem `cargo`, its manifest
-//! naming one layer, the layer's bytes of that digest, and the crate's
-//! own manifest naming the artifact's name and version. Then each crate
-//! is written as `<name>-<version>.crate` and each name's index file
-//! whole, its lines in Cargo's version order (23), each beside its place
-//! and renamed onto it, and every crate and index file of a version not
-//! given is removed.
+//! render: a Cargo sparse registry at the place given, holding exactly
+//! the crates given, naming no address: the configuration that names one
+//! is the server's. Every artifact is checked before anything is
+//! written: of the ecosystem `cargo`, its manifest naming one layer, the
+//! layer's bytes of that digest, and the crate's own manifest naming the
+//! artifact's name and version. Then each crate is written as
+//! `<name>-<version>.crate` and each name's index file whole, its lines
+//! in Cargo's version order, each beside its place and renamed onto it,
+//! and every crate and index file of a version not given is removed.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -38,8 +37,8 @@ struct Checked {
 }
 
 impl CargoProjection {
-    /// 85: the registry of `artifacts` at `at`, and the versions it holds,
-    /// in the order given.
+    /// The registry of `artifacts` at `at`, and the versions it holds, in
+    /// the order given.
     pub(super) fn render_crates(&self, artifacts: &[Artifact], at: &str) -> Answer<Rendered> {
         let mut checked: Vec<Checked> = Vec::new();
         for artifact in artifacts {

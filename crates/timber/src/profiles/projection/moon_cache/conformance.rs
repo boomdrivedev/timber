@@ -1,17 +1,18 @@
 //! Spec moon-cache-projection, the projection's contract: the
-//! conformance suite's projection group over the moon cache, its
-//! checkout and its layout store in a temporary directory (design D9).
+//! conformance suite's projection group over the moon cache, its checkout
+//! and its layout store in a temporary directory.
 //!
 //! Only the group's two scenarios of a projection that packs cache
 //! entries run, the pinned scenarios, whose lockfile one is not
 //! applicable, since moon's cache has no lockfile, and the manifest
 //! scenarios, whose two of a manifest are not applicable beside it, since
-//! moon's cache has no manifest either, and the serve scenarios, each
-//! not applicable, since moon reads its cache as files. The group's other
-//! scenarios each pack or render at a
-//! version, which the moon cache answers absent naming artifacts, since
-//! it packs no artifact (53), so they are not run over it: a departure
-//! from core.33, which asks every profile to pass the one suite, as
+//! moon's cache has no manifest either, and the serve scenarios, each not
+//! applicable, since moon reads its cache as files. The group's other
+//! scenarios each pack or render at a version, which the moon cache
+//! answers absent naming artifacts, since it packs no artifact
+//! (only-a-publish-makes-an-artifact-of-a-cache-entry), so they are not
+//! run over it: a departure from the rule that every profile passes the
+//! one suite (every-profile-passes-the-one-conformance-suite), as
 //! `tests/projections.rs` states its own. The unreadable answers of its
 //! pack and render are its unit tests'.
 

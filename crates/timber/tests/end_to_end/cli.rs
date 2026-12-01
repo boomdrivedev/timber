@@ -1,8 +1,7 @@
 //! Spec command-line: the built binary's main paths, the policy command
 //! over the policy file read with git, and a sync finding the host's
-//! serving process (design D11, D12); each command's answers asked
-//! through `run` over the fakes are the unit tests'
-//! (`src/commands/command_line.rs`).
+//! serving process; each command's answers asked through `run` over the
+//! fakes are the unit tests' (`src/commands/command_line.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};

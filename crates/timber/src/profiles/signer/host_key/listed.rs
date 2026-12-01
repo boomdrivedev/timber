@@ -1,7 +1,7 @@
-//! What a policy lists to verify a host key's signer (design D5, D6):
-//! ssh-keygen's allowed-signers form with the principal left out, since
-//! the signer's id is the principal: `[options] keytype base64 [comment]`,
-//! where the one option read is `valid-before="<time>Z"`.
+//! What a policy lists to verify a host key's signer: ssh-keygen's
+//! allowed-signers form with the principal left out, since the signer's id
+//! is the principal: `[options] keytype base64 [comment]`, where the one
+//! option read is `valid-before="<time>Z"`.
 
 use ssh_key::PublicKey;
 use timber_seams::{Answer, NamedSigner, Not};
@@ -10,7 +10,8 @@ use super::HostKey;
 
 /// A host key as a policy lists it: its public half, and where the
 /// listing carries one, the second since the epoch from which a signature
-/// by it is told as expired (81).
+/// by it is told as expired
+/// (a-lapsed-signers-signature-is-made-and-expired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Listed {
     pub key: PublicKey,
@@ -20,7 +21,8 @@ pub(super) struct Listed {
 /// `named`'s listing: `None` when no word of its verifier names an SSH
 /// key type, as another profile's signer, and unreadable naming the
 /// signer when one does and the listing cannot be read, so a broken
-/// listing is never passed over (58).
+/// listing is never passed over
+/// (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn read(named: &NamedSigner) -> Answer<Option<Listed>> {
     let words: Vec<&str> = named.verified_by.split_whitespace().collect();
     let Some(at) = key_type_at(&words) else {
@@ -95,7 +97,7 @@ fn options(given: &str) -> Result<i64, String> {
 /// A `valid-before` time in ssh-keygen's forms, `YYYYMMDD` or
 /// `YYYYMMDDHHMM[SS]`, ending in `Z`, as seconds since the epoch: a time
 /// without `Z` is read by ssh-keygen in the host's own zone, and a policy
-/// answers the same on every host (design D6).
+/// answers the same on every host.
 fn seconds(time: &str) -> Result<i64, String> {
     let digits = time.strip_suffix('Z').ok_or_else(|| {
         format!("the valid-before time {time} must end in Z, so every host reads it in UTC")

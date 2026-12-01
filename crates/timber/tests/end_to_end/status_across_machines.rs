@@ -1,13 +1,14 @@
 //! Spec channel-status, two machines and one answer, S10 and S12, and
-//! spec host-bindings, status with nothing written, over real profiles:
-//! a bare remote; machine A, a clone bound by a file of its own to a
-//! plain branch landing, an OCI layout, a host key and the git ref ledger
-//! on `origin`, which promotes through `timber::run`; and machine B, a
-//! second clone on a host with no bindings file, bound as 118 binds such
-//! a host; and machine B cut off from that remote, its landing read from
-//! the host's copy of the branch as last fetched and each chain as last
-//! read, each saying when (60, 61, 77, C.6). Needs git alone, so it is in
-//! the fast layer.
+//! spec host-bindings, status with nothing written, over real profiles: a
+//! bare remote; machine A, a clone bound by a file of its own to a plain
+//! branch landing, an OCI layout, a host key and the git ref ledger on
+//! `origin`, which promotes through `timber::run`; and machine B, a
+//! second clone on a host with no bindings file, bound to the givens
+//! (a-host-with-no-bindings-file-is-bound-to-the-givens); and machine B
+//! cut off from that remote, its landing read from the host's copy of the
+//! branch as last fetched and each chain as last read, each saying when
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Needs
+//! git alone, so it is in the fast layer.
 
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
@@ -311,7 +312,8 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
         );
     }
     // Beside each channel, the same notes of every version its chain
-    // moved it to, rendered from the history B fetched (134).
+    // moved it to, rendered from the history B fetched
+    // (a-versions-notes-are-rendered-by-the-version-rules-tool).
     let notes = rc["notes"].as_array().expect("rc's notes");
     assert_eq!(notes.len(), 2, "{theirs}");
     for (logged, (version, feature)) in notes
@@ -418,7 +420,8 @@ fn everything_kept_deleted_answers_the_same_channels_and_the_same_record_once_re
 /// ledger, shows every channel from the ledger's chain as last read, the
 /// landing of its head from the host's copy as last fetched, each saying
 /// when and with git's words, on the command line, in its JSON and on
-/// the page alike (36, 60, 61, 77).
+/// the page alike
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 #[test]
 fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
     let two = Two::new();
@@ -497,8 +500,10 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
 /// claim a report, and attached to 0.1.0's index in A's layout. Machine
 /// B, which never published, its bindings file naming that layout and
 /// nothing else, shows `srv` behind with the notes of 0.2.0 as A shows
-/// it, keeps the report in its own copy and writes nothing else (60, 61,
-/// 98, 134).
+/// it, keeps the report in its own copy and writes nothing else
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// status-reads-what-an-environment-runs-from-its-reports,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[test]
 fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     let two = Two::with(

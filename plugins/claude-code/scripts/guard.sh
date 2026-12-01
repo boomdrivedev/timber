@@ -2,12 +2,13 @@
 # PreToolUse on Bash: in a repository whose HEAD holds
 # .config/timber.toml, refuse an ecosystem's own publish command, naming
 # `timber publish` for a landed revision instead. The plugin is a surface
-# kept outside the core (section 9), so it names the commands it refuses
-# and nothing of the core does (core.1). It answers nothing the core does
-# not (56, core.31): it reads only whether HEAD holds the file, never its
-# contents, and the refusal names the command to run and nothing derived.
-# It never runs `timber`, so it refuses on a host that has none.
-# Anything it cannot read is let through.
+# kept outside the core, so it names the commands it refuses and nothing
+# of the core does (the-core-names-no-outside-system). It answers nothing
+# the core does not (every-surface-renders-the-one-cores-answer): it
+# reads only whether HEAD holds the file, never its contents, and the
+# refusal names the command to run and nothing derived. It never runs
+# `timber`, so it refuses on a host that has none. Anything it cannot
+# read is let through.
 #
 # bash 3.2. Nothing of the command is evaluated: it is split on
 # whitespace and shell operators and read as words.
