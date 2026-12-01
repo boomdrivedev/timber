@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use timber_seams::{
     channel_name, version_name, Answer, Audience, Branch, ChannelId, Claim, ClaimKind,
     ComponentName, Digest, Envelope, Held, Manifest, Moves, NamedSigner, Not, Outcome, Promotion,
-    Required, RequiredClaim, Revision, Satisfied, Seam, Seams, SignerId, Source, Version,
+    Required, RequiredClaim, Revision, Satisfied, Seam, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::ledger::{held, may_promote, promotion_of};
@@ -273,7 +273,24 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
                 }
             };
 
-            // 8: the acceptance signed before the one write, then
+            // 8: the gate's own identity one that the policy at the head
+            // lets claim acceptance, or the gate refuses and writes
+            // nothing, since a claim by any other never counts (rule
+            // core.14).
+            if gate_named(seams, &at_head, &required, &ask.gate)?.is_none() {
+                return Err(Not::refused(
+                    &Source::new(Seam::Policy, BOUND),
+                    Why::Said,
+                    Some(format!(
+                        "the gate signs as {}, which the policy at {head} lets claim no \
+                         acceptance, for acceptance or for any channel it lists, so the gate \
+                         accepts nothing",
+                        ask.gate
+                    )),
+                ));
+            }
+
+            // 9: the acceptance signed before the one write, then
             // attached to the index alone (26, 7), saying who offered what
             // it accepts and whether that was the gate's own identity
             // (108).
@@ -298,8 +315,8 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
         }
     };
 
-    // 9: each following channel judged under its own policy and moved by
-    // the gate, each answered on its own (95, design D7).
+    // 10: each following channel judged under its own policy and moved
+    // by the gate, each answered on its own (95, design D7).
     let channels = followed
         .into_iter()
         .map(|channel| {

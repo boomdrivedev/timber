@@ -308,9 +308,10 @@ fn mark(from: Root, to: Root) -> Answer<Marked> {
 /// D5, step 3: `channel` carried: its chain read from the root left's
 /// keeper, `None` where it holds none; its name made at the head's index
 /// in the bound store from nothing; a name elsewhere left where it is
-/// where the bound keeper's chain holds the head left, and refused as a
-/// fork naming both heads otherwise (105); the bound keeper's chain then
-/// read, whose head must be the head left or a claim after it.
+/// where the bound keeper's chain holds the head left; the bound keeper's
+/// chain then read, which must hold the head left, or the carry is
+/// refused as a fork naming both heads, whether the name was made now,
+/// held already or found elsewhere (105).
 fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> Answer<Option<CarriedChannel>> {
     let left = match from_source(from.keeper, channel) {
         Ok(claims) => claims,
@@ -340,20 +341,7 @@ fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> Answer<Option<Car
         Err(not) => return Err(not),
     };
     if !bound.iter().any(|claim| claim.digest() == head_digest) {
-        if made == ChannelCarried::MovedOn {
-            return Err(fork(to.source, &left, &bound));
-        }
-        return Err(Not::unreadable(
-            to.source,
-            format!("the chain of {channel} at {}", to.repository.lowercased()),
-            Some(format!(
-                "its head is {}, which does not follow the head left at {}, {head_digest}",
-                bound
-                    .last()
-                    .map_or_else(|| "nothing".to_string(), |c| c.digest().to_string()),
-                from.repository.lowercased()
-            )),
-        ));
+        return Err(fork(to.source, &left, &bound));
     }
     Ok(Some(CarriedChannel {
         channel: channel.clone(),

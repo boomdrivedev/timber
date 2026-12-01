@@ -82,7 +82,7 @@ pub(super) struct RawComponent {
     pub(super) name: ComponentName,
     outputs: Vec<OutputName>,
     paths: Vec<String>,
-    prefix: String,
+    pub(super) prefix: String,
     #[serde(default)]
     projections: BTreeMap<OutputName, RawProjection>,
 }
@@ -193,19 +193,22 @@ impl AtRevision {
 
         // C.1, 125: a declared component's name is one path segment of
         // its own, apart from the store's spaces and the undeclared
-        // component's, so every store can place what it names.
+        // component's, so every store can place what it names. A
+        // registry writes each path part in lower case, so a reserved
+        // name is compared in lower case, as two components' names are.
         let own_repository = |name: &ComponentName| {
             let text = name.as_str();
+            let lower = text.to_lowercase();
             let space = if text.contains('/') {
                 "a repository path of more than one part".to_string()
             } else if text.contains(':') {
                 "a version's store name, `<component>:<tag>`".to_string()
-            } else if text == REPOSITORY {
+            } else if lower == REPOSITORY {
                 "the undeclared component's repository".to_string()
             } else {
                 match RESERVED[..2]
                     .iter()
-                    .find(|space| space.strip_suffix('/') == Some(text))
+                    .find(|space| space.strip_suffix('/') == Some(lower.as_str()))
                 {
                     Some(space) => space.to_string(),
                     None => return Ok(()),

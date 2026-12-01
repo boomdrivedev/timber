@@ -151,7 +151,25 @@ fn published_under(required: Required) -> (World, Published) {
     published_in(World::new(), required)
 }
 
+/// `published_in`, the policy naming the gate's identity for acceptance
+/// through a channel that requires it and moves by promotion alone, as
+/// the givens' channels name the gate (rule core.14).
 fn published_in(world: World, required: Required) -> (World, Published) {
+    world.fakes.policy.require(
+        Audience::Channel(of("lib", "gated")),
+        Required::Channel {
+            claims: vec![from_gate()],
+            bound_to: None,
+            promoted_by: vec![the_gate()],
+            approvers: vec![],
+        },
+    );
+    offered_in(world, required)
+}
+
+/// A world whose `lib` was published at its head under `required`, as
+/// [`published_in`], and whose policy names the gate for nothing else.
+fn offered_in(world: World, required: Required) -> (World, Published) {
     for o in ["lib-pack", "lib-docs"] {
         let build = build_of(o, &world.head);
         world.verdict("test", &build, Outcome::Pass, LANDING);
@@ -1039,6 +1057,30 @@ fn a_host_with_no_gate_key_answers_absent_naming_the_identity_and_writes_nothing
         ["signer Sign"],
         "more than the one signature asked"
     );
+    assert!(world.fakes.keeper.calls().is_empty());
+}
+
+#[test]
+fn a_gate_the_policy_lets_claim_no_acceptance_refuses_naming_its_signer_and_writes_nothing() {
+    // Acceptance lists no provenance, so the gate's own provenance is
+    // never what refuses it, and no channel names the gate.
+    let (world, published) = offered_in(World::new(), Required::Acceptance { claims: vec![] });
+    let before = counts(&world);
+    let as_host = AcceptAsk {
+        gate: SignerId::new(HOST),
+        ..ask("0.2.0", told(&published))
+    };
+    let answer = accept(&holding(&world, &[HOST]), &world.history(), &as_host);
+    let Err(Not::Refused(r)) = answer else {
+        panic!("a gate the policy names for no acceptance answered {answer:?}")
+    };
+    assert_eq!(r.source.seam, Seam::Policy);
+    let said = r.said.unwrap_or_default();
+    assert!(
+        said.starts_with(&format!("the gate signs as {HOST}, which the policy at ")),
+        "{said}"
+    );
+    assert_eq!(acts_since(&world, before), Vec::<String>::new());
     assert!(world.fakes.keeper.calls().is_empty());
 }
 

@@ -1217,6 +1217,35 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
         }
     }
+    // 7: a registry holds a declared component's channel `<name>` and
+    // its version `<component>:<tag>` as tags of one repository, so no
+    // channel's name reads as a tag of its component's versions, the
+    // component's prefix and a version (C.1, rule core.48).
+    for (id, entry) in &resolved {
+        let Some(component) = &id.component else {
+            continue;
+        };
+        let Some(prefix) = table
+            .file
+            .component
+            .iter()
+            .find(|c| c.name == *component)
+            .map(|c| c.prefix.as_str())
+        else {
+            continue;
+        };
+        let name = id.name.as_str();
+        let Some(version) = name
+            .strip_prefix(prefix)
+            .and_then(|rest| semver::Version::parse(rest).ok())
+        else {
+            continue;
+        };
+        return Err(format!(
+            "{} names a channel {name} of {component}, which reads as the tag {name} of version {version} of {component}, whose tags carry the prefix {prefix}: a registry holds a component's channel and its versions as tags of one repository, so a channel never shares a version's tag (C.1)",
+            entry.table
+        ));
+    }
     declared.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
     Ok(Resolution {
         channels: resolved,

@@ -673,6 +673,28 @@ fn a_channel_under_a_component_not_declared_is_unreadable_naming_it() {
 }
 
 #[test]
+fn a_channel_named_as_a_tag_of_its_components_versions_is_unreadable_naming_the_tag() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[channels.lib.\"lib-v1.2.0\"]\nrequire = []\n",
+        component("lib")
+    ));
+    let said = both_unreadable(&repo, &at, &id(Some("lib"), "beta"));
+    assert_eq!(
+        said,
+        "[channels.lib.lib-v1.2.0] names a channel lib-v1.2.0 of lib, which reads as the tag \
+         lib-v1.2.0 of version 1.2.0 of lib, whose tags carry the prefix lib-v: a registry \
+         holds a component's channel and its versions as tags of one repository, so a channel \
+         never shares a version's tag (C.1)"
+    );
+    let at = repo.at(&format!(
+        "{}[channels.lib.lib-v1]\nrequire = []\n",
+        component("lib")
+    ));
+    assert!(repo.policy().channels(&at).is_ok());
+}
+
+#[test]
 fn the_component_key_of_before_is_unreadable_naming_the_form_to_use() {
     let repo = Repo::new();
     let at = repo.at(&format!(
@@ -3059,6 +3081,22 @@ fn a_component_named_as_the_undeclared_one_is_refused_naming_it() {
     };
     assert_eq!(component.as_str(), "repository");
     assert!(r.why.to_string().contains("component repository"));
+}
+
+#[test]
+fn a_reserved_name_in_another_case_is_refused_naming_it_and_the_space() {
+    let r = refused_reading(&TWO.replace("\"web\"", "\"Cache\""));
+    assert_eq!(r.why, reserved("Cache", "name \"Cache\"", "cache/"));
+    let r = refused_reading(&TWO.replace("\"lib\"", "\"ARTIFACT\""));
+    assert_eq!(
+        r.why,
+        reserved("ARTIFACT", "name \"ARTIFACT\"", "artifact/")
+    );
+    let r = refused_reading(&TWO.replace("\"web\"", "\"Repository\""));
+    let Why::Reserved { component, .. } = &r.why else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(component.as_str(), "Repository");
 }
 
 #[test]
