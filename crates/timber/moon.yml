@@ -28,7 +28,7 @@ tasks:
   # The crate's tests over the fakes and git alone, herdr_documents among
   # them, which compares the herdr plugin's documents with the binary's,
   # and the bindings reader's test of the files the flake's module renders
-  # (record 0035).
+  # (timbers-flake-gives-a-module-for-the-bindings-file).
   test:
     command: 'cargo test -p timber'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/plugins/herdr/tests/docs/**/*', '/nix/tests/files/**/*']
@@ -54,7 +54,8 @@ tasks:
   # run, naming the setting, on a host that names none. It needs a
   # person's live AWS session, so it runs outside the gate under a tag of
   # its own, by hand with `moon run ':#check-ecr'` and a live session, or
-  # by a job that holds an identity of its own (core.38).
+  # by a job that holds an identity of its own
+  # (no-gate-check-needs-a-persons-sign-in).
   tools-ecr:
     command: 'cargo test -p timber --features tools --test registry_ecr'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_ECR']
@@ -69,7 +70,8 @@ tasks:
   # the `tools` feature; it refuses to run, naming the setting, on a host
   # that names no repository of ghcr.io. It needs a credential a person
   # signs in for, so it runs outside the gate under a tag of its own, by
-  # hand with `moon run ':#check-ghcr'` (core.38).
+  # hand with `moon run ':#check-ghcr'`
+  # (no-gate-check-needs-a-persons-sign-in).
   tools-ghcr:
     command: 'cargo test -p timber --features tools --test registry_ghcr'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_GHCR']
@@ -82,7 +84,8 @@ tasks:
   # feature; it refuses to run, naming both settings, on a host that names
   # neither. It needs a person's live AWS session, so it runs outside the
   # gate under a tag of its own, by hand with `moon run ':#check-kms'` and a
-  # live session, or by a job that holds an identity of its own (core.38).
+  # live session, or by a job that holds an identity of its own
+  # (no-gate-check-needs-a-persons-sign-in).
   kms:
     command: 'cargo test -p timber --features tools --test kms_account'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_KMS_KEY', '$TIMBER_TOOLS_KMS_STRANGER']
@@ -96,7 +99,8 @@ tasks:
   # `tools` feature; it refuses to run, naming the setting, on a host that
   # names none. It reaches the machine with the host's own key file and
   # switches it, so it runs outside the gate under a tag of its own, by
-  # hand with `moon run ':#check-fleet'` (core.38).
+  # hand with `moon run ':#check-fleet'`
+  # (no-gate-check-needs-a-persons-sign-in).
   fleet:
     command: 'cargo test -p timber --features tools --test nix_fleet_push'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_FLEET']
@@ -110,8 +114,8 @@ tasks:
   # (TIMBER_TOOLS_DASH0_CLI), behind the `tools` feature; it refuses to run,
   # naming the setting, on a host that names none. Its token is a file a
   # person makes, which writes dashboards to that dataset, so it runs
-  # outside the gate under a tag of its own, by hand with
-  # `moon run ':#check-dash0'` (core.38).
+  # outside the gate under a tag of its own, by hand with `moon run
+  # ':#check-dash0'` (no-gate-check-needs-a-persons-sign-in).
   dash0:
     command: 'cargo test -p timber --features tools --test dash0'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_DASH0']
@@ -125,8 +129,8 @@ tasks:
   # (TIMBER_TOOLS_GH_CLI), behind the `tools` feature; it refuses to run,
   # naming the setting, on a host that names none. Its token is a file a
   # person makes, which writes that repository's contents, so it runs
-  # outside the gate under a tag of its own, by hand with
-  # `moon run ':#check-github-release'` (core.38).
+  # outside the gate under a tag of its own, by hand with `moon run
+  # ':#check-github-release'` (no-gate-check-needs-a-persons-sign-in).
   github-release:
     command: 'cargo test -p timber --features tools --test github_release'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_GITHUB_RELEASE']
@@ -142,7 +146,7 @@ tasks:
   # the setting, on a host that names none. Its token is a file a person
   # makes, and it reaches a hosted service, so it runs outside the gate
   # under a tag of its own, by hand with `moon run ':#check-cachix'`
-  # (core.38).
+  # (no-gate-check-needs-a-persons-sign-in).
   cachix:
     command: 'cargo test -p timber --features tools --test cachix'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_CACHIX']

@@ -1,5 +1,6 @@
 //! One module per command: its arguments, the one question it puts to
-//! the core, and its answer as text (rule core.31).
+//! the core, and its answer as text
+//! (every-surface-renders-the-one-cores-answer).
 
 pub mod apply;
 pub mod policy;

@@ -148,8 +148,9 @@ fn each_table_is_read() {
 /// The files timber's flake module renders for a laptop and for a fleet
 /// (nix/tests/files, which the flake's cases hold the module's text to
 /// byte for byte), read as a host's bindings file: every table the module
-/// names is one the reader binds, as the settings name it (118; record
-/// 0035).
+/// names is one the reader binds, as the settings name it
+/// (the-host-binds-its-seams-in-one-file;
+/// timbers-flake-gives-a-module-for-the-bindings-file).
 #[test]
 fn the_modules_files_are_read_as_written() {
     let host = Host::new();
@@ -2016,7 +2017,7 @@ fn with_remotes(host: &Host, remotes: &[&str]) -> (PathBuf, timber_seams::Revisi
 
 /// The remote `landing` reads, by the path its answer of `head` on
 /// `main` names, or none where it reads the repository's own refs and
-/// finds `head` landed, saying it read the landing itself (77, C.6).
+/// finds `head` landed, saying it read the landing itself.
 fn remote_read(
     host: &Host,
     landing: &dyn timber_seams::Landing,

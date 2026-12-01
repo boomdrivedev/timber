@@ -1,26 +1,28 @@
-//! `timber serve`: the host's one serving process (57, 114, 132; design
-//! D5 to D8). It answers HTTP at the core's address, which no setting,
-//! flag or variable moves, for as long as it holds the host's serving
-//! lock, and ends when nothing has asked it for ten minutes; a second
-//! that finds the lock held says where the first answers and ends.
+//! `timber serve`: the host's one serving process
+//! (one-serving-process-answers-a-host). It answers HTTP at the core's
+//! address, which no setting, flag or variable moves, for as long as it
+//! holds the host's serving lock, and ends when nothing has asked it for
+//! ten minutes; a second that finds the lock held says where the first
+//! answers and ends.
 //!
-//! Each request is answered anew from the one core and written nothing
-//! for (60, rule core.31): `/serving.json` names the process,
-//! `/<owner>/<name>/status.json` is the status answer in the checkout
-//! that last named the repository, as `timber status --json` prints it
-//! there, and `/<owner>/<name>/status` its page; `/status.json` is every
-//! repository the host's file names, one row each made by the core from
-//! its status answer, and `/` their page. No row is kept between
-//! requests and no timer renders one (132). Under
-//! `/<owner>/<name>/<ecosystem>/` it answers that checkout's served
-//! layout of the ecosystem: the request is handed, with the base it was
-//! asked at, the address the process is bound at with that prefix, to the
-//! projection the checkout binds for the ecosystem, which
-//! answers it in its client's own protocol, a version the layout lacks
-//! rendered into it by the core on the request, and the response is
-//! answered as given, bytes and all (86, 114, 115; design D2). The process
-//! holds no layout of its own. Its working directory is the state
-//! directory, never a checkout (114).
+//! Each request is answered anew from the one core and written nothing for
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! every-surface-renders-the-one-cores-answer): `/serving.json` names the
+//! process, `/<owner>/<name>/status.json` is the status answer in the
+//! checkout that last named the repository, as `timber status --json`
+//! prints it there, and `/<owner>/<name>/status` its page; `/status.json`
+//! is every repository the host's file names, one row each made by the
+//! core from its status answer, and `/` their page. No row is kept between
+//! requests and no timer renders one. Under `/<owner>/<name>/<ecosystem>/`
+//! it answers that checkout's served layout of the ecosystem: the request
+//! is handed, with the base it was asked at, the address the process is
+//! bound at with that prefix, to the projection the checkout binds for the
+//! ecosystem, which answers it in its client's own protocol, a version the
+//! layout lacks rendered into it by the core on the request, and the
+//! response is answered as given, bytes and all
+//! (sync-renders-each-ecosystems-own-layout-under-the-policy,
+//! one-serving-process-answers-a-host). The process holds no layout of its
+//! own. Its working directory is the state directory, never a checkout.
 
 use std::io::{self, BufRead as _, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -63,7 +65,8 @@ const HELD: Duration = Duration::from_millis(250);
 /// The most of a request's head the process reads.
 const HEAD: u64 = 64 * 1024;
 
-/// `timber serve` takes no argument: nothing moves its address (114).
+/// `timber serve` takes no argument: nothing moves its address
+/// (one-serving-process-answers-a-host).
 #[derive(Debug, Args)]
 pub struct ServeArgs {}
 
@@ -110,16 +113,17 @@ fn serving(address: SocketAddr) -> Source {
     Source::new(Seam::Host, format!("serve at http://{address}"))
 }
 
-/// 114, 115: the serving process at `address` over `host`, each checkout
-/// bound as the host binds it ([`Host::bind_for`]), ending once nothing
-/// has asked for `idle` and no checkout the host's file names holds a
-/// rendered layout its projection serves ([`host::serves_a_layout`]);
-/// while one does, the idle time starts again, since the ecosystem's
-/// client cannot start the process (design D11). It takes the host's
-/// serving lock before it binds the address, and answers
+/// The serving process at `address` over `host`, each checkout bound as
+/// the host binds it ([`Host::bind_for`]), ending once nothing has asked
+/// for `idle` and no checkout the host's file names holds a rendered
+/// layout its projection serves ([`host::serves_a_layout`]); while one
+/// does, the idle time starts again, since the ecosystem's client cannot
+/// start the process (one-serving-process-answers-a-host). It takes the
+/// host's serving lock before it binds the address, and answers
 /// [`Served::Held`] at once where another holds it; an address that
-/// cannot be bound is unreadable naming it with the system's words (59).
-/// The lock is let go as it returns.
+/// cannot be bound is unreadable naming it with the system's words
+/// (absent-refused-and-unreadable-are-three-answers). The lock is let go
+/// as it returns.
 pub fn serve_on(address: SocketAddr, host: &Host, idle: Duration) -> Answer<Served> {
     let bound = host.clone();
     serve_with(
@@ -347,8 +351,8 @@ pub fn respond(host: &Host, method: &str, target: &str) -> Response {
 
 /// `method` of `target` asked of `host`'s process bound at `address`,
 /// each checkout bound by `bind`, status's binding for its routes and
-/// sync's for a served layout: the routes of design D6, `GET` alone, and
-/// the served layout's of design D2, whose method its projection answers.
+/// sync's for a served layout: the status routes, `GET` alone, and the
+/// served layout's, whose method its projection answers.
 pub fn respond_with(
     address: SocketAddr,
     host: &Host,
@@ -407,7 +411,7 @@ pub fn respond_with(
 /// The repository, ecosystem and the rest of `path` where it names a
 /// served layout: `/<owner>/<name>/<ecosystem>/<rest>`, or exactly
 /// `/<owner>/<name>/<ecosystem>` with `rest` empty, `<ecosystem>` any
-/// name but the status routes' own three-part paths (design D2).
+/// name but the status routes' own three-part paths.
 fn served_layout(path: &str) -> Option<(RepositoryName, Ecosystem, &str)> {
     let parts: Vec<&str> = path.strip_prefix('/')?.splitn(4, '/').collect();
     let (owner, name, ecosystem, rest) = match parts[..] {
@@ -426,19 +430,20 @@ fn served_layout(path: &str) -> Option<(RepositoryName, Ecosystem, &str)> {
     Some((repository, Ecosystem::new(ecosystem), rest))
 }
 
-/// 86, 114, 115: `method` of `rest` below the served layout of
-/// `ecosystem` in the checkout that last named `repository`, bound for
-/// sync: handed to the projection bound for the ecosystem with the base it
-/// was asked at, `http://<address>/<owner>/<name>/<ecosystem>`, `address`
-/// the one the process is bound at, which on a host is the core's, since
-/// nothing else binds it (114, rule core.36), and in a test the test's
-/// own. The projection answers the method as its client's protocol does,
-/// and its response is answered as given (design D2). A version the
-/// layout lacks is rendered into it by the core on the request, under the
-/// policy a sync with no argument would use there (design D4). A
-/// repository none named is its absent answer and a checkout that cannot
-/// be bound its binding's, each in text; an ecosystem the checkout binds
-/// no projection for, or whose projection serves none, `404` naming it.
+/// `method` of `rest` below the served layout of `ecosystem` in the
+/// checkout that last named `repository`, bound for sync: handed to the
+/// projection bound for the ecosystem with the base it was asked at,
+/// `http://<address>/<owner>/<name>/<ecosystem>`, `address` the one the
+/// process is bound at, which on a host is the core's, since nothing else
+/// binds it (one-serving-process-answers-a-host), and in a test the test's
+/// own (sync-renders-each-ecosystems-own-layout-under-the-policy). The
+/// projection answers the method as its client's protocol does, and its
+/// response is answered as given. A version the layout lacks is rendered
+/// into it by the core on the request, under the policy a sync with no
+/// argument would use there. A repository none named is its absent answer
+/// and a checkout that cannot be bound its binding's, each in text; an
+/// ecosystem the checkout binds no projection for, or whose projection
+/// serves none, `404` naming it.
 fn layout(
     address: SocketAddr,
     host: &Host,
@@ -511,18 +516,18 @@ fn not_found(path: &str) -> Response {
     Response::text(404, format!("{path} is not answered here\n"))
 }
 
-/// 57, 132: the status answer in the checkout that last named
-/// `repository`, as `timber status --json` makes it there.
+/// The status answer in the checkout that last named `repository`, as
+/// `timber status --json` makes it there.
 fn overview_of(host: &Host, bind: Bind<'_>, repository: &RepositoryName) -> Answer<Overview> {
     let checkout = host::checkout_of(host, repository)?;
     overview_in(&bind(&checkout, For::Status), &checkout, "main", None, None)
 }
 
-/// 132: every repository the host's file names, in turn, each row made
-/// by the core from its checkout's status answer, or that row's own
-/// answer where its checkout is gone or its status cannot be asked; none
-/// where the file is not there, and unreadable with the parser's words
-/// where it cannot be read.
+/// Every repository the host's file names, in turn, each row made by the
+/// core from its checkout's status answer, or that row's own answer
+/// where its checkout is gone or its status cannot be asked; none where
+/// the file is not there, and unreadable with the parser's words where
+/// it cannot be read.
 fn repositories(host: &Host, bind: Bind<'_>) -> Answer<Repositories> {
     let asked_at = now();
     let repositories = host::named(host)?

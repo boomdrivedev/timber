@@ -2,11 +2,14 @@
 //! removed once the keeping time its policy gives at a landed revision
 //! has passed since its push, thirty days unless `[cache] keep_days`
 //! says otherwise, by default at the local branch's head, as of the
-//! host's clock (145). It asks the landing, the policy and the store's
-//! cache alone, signs nothing and keeps nothing, and removes nothing but
-//! cache entries (54, 61). timber never starts it: what runs it is the
-//! operator's, a scheduled workflow of the repository's own, a host's
-//! own schedule, or a person (rule core.52, C.16).
+//! host's clock
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). It
+//! asks the landing, the policy and the store's cache alone, signs
+//! nothing and keeps nothing, and removes nothing but cache entries.
+//! timber never starts it: what runs it is the operator's, a scheduled
+//! workflow of the repository's own, a host's own schedule, or a person
+//! (the-core-starts-nothing-after-an-offer-or-a-landing,
+//! the-host-names-what-tells-its-gate).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -66,7 +69,7 @@ fn ask(args: &PruneArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Pruned>
 }
 
 /// The worst of the entries' refused and unreadable answers, an entry
-/// gone since it was listed counting as an answer (54).
+/// gone since it was listed counting as an answer.
 fn worst(entries: &[(BuildId, Answer<Fate>)]) -> i32 {
     render::worst(entries.iter().map(|(_, entry)| match entry {
         Ok(_) | Err(Not::Absent(_)) => render::OK,

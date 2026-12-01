@@ -3,16 +3,17 @@
 //! of each build identity both the landing's passing verdicts and the
 //! build's account of what this working tree's run left name, and answers
 //! every other passing one absent, naming the working tree; by default
-//! for the local branch's head (52, 77, 139, C.3;
+//! for the local branch's head
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks;
 //! `a-host-pushes-only-the-cache-entries-of-its-own-tasks`). On a sluice
 //! host it runs in the candidate's place, as the branch's `[tests]
 //! release` command, naming the landed revision: `git fetch -q origin
 //! main && timber push origin/main`. `timber push --left` is the push
-//! before a landing, run in the
-//! checkout a check job's run left: it writes the cache entry of each
-//! build identity that checkout's run left with a pass, taking no
-//! revision and asking no landing (135, 139). Each offers, signs and
-//! keeps nothing (53, 61, 100).
+//! before a landing, run in the checkout a check job's run left: it
+//! writes the cache entry of each build identity that checkout's run left
+//! with a pass, taking no revision and asking no landing. Each offers,
+//! signs and keeps nothing
+//! (only-a-publish-makes-an-artifact-of-a-cache-entry).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -111,7 +112,7 @@ fn working_tree(history: &timber_core::History, at: &Path) -> Answer<String> {
 }
 
 /// The worst of the entries' refused and unreadable answers, an archive
-/// not on the host counting as an answer (54).
+/// not on the host counting as an answer.
 fn worst(entries: &[(BuildId, Answer<Written>)]) -> i32 {
     render::worst(entries.iter().map(|(_, entry)| match entry {
         Ok(_) | Err(Not::Absent(_)) => render::OK,

@@ -5,13 +5,18 @@
 //! moves, whether a following one takes prereleases, the claims it
 //! requires, its promoters and who may ask for it; and beneath them each
 //! given held off, with how it would move and the line that switches it
-//! on, from the same channels answer (82, 131, 32, C.10; design D11,
-//! D13). Beneath what acceptance and a layout require it says how long
-//! cache entries are kept from their push, and whether that is the
-//! givens' time or the file's, or the answer that was not one (145). A
-//! claim asked of built artifacts alone is shown so (134). It is
-//! bound as status is, to the landing and the policy, binds no
-//! store and no signer, and writes nothing (60, rule core.32).
+//! on, from the same channels answer
+//! (a-channel-is-its-component-and-its-name,
+//! offering-is-never-trusting). Beneath what acceptance and a layout
+//! require it says how long cache entries are kept from their push, and
+//! whether that is the givens' time or the file's, or the answer that
+//! was not one
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
+//! claim asked of built artifacts alone is shown so
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). It is
+//! bound as status is, to the landing and the policy, binds no store and
+//! no signer, and writes nothing
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -89,8 +94,10 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     }
 }
 
-/// 145: how long cache entries are kept from their push, and whether the
-/// givens or the file says so; or the answer that was not one (58).
+/// How long cache entries are kept from their push, and whether the
+/// givens or the file says so; or the answer that was not one
+/// (absent-refused-and-unreadable-are-three-answers,
+/// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn cache(out: &mut dyn Write, answer: &Answer<Keeping>) -> io::Result<()> {
     match answer {
         Ok(Keeping { days, given }) => writeln!(
@@ -118,7 +125,7 @@ fn moves(moves: &Moves) -> String {
 }
 
 /// One given held off, spelled, how it would move, and the line that
-/// switches it on, as the policy words it (C.10).
+/// switches it on, as the policy words it.
 fn held(out: &mut dyn Write, held: &HeldChannel) -> io::Result<()> {
     writeln!(
         out,
@@ -130,7 +137,8 @@ fn held(out: &mut dyn Write, held: &HeldChannel) -> io::Result<()> {
 }
 
 /// The claims an audience requires, by kind, its check and its signers,
-/// in the order the verdict reads them; or its own answer (58).
+/// in the order the verdict reads them; or its own answer
+/// (absent-refused-and-unreadable-are-three-answers).
 fn required(out: &mut dyn Write, answer: &Answer<Required>) -> io::Result<()> {
     match answer {
         Ok(required) if required.claims().is_empty() => writeln!(out, "  requires no claim"),
@@ -146,7 +154,8 @@ fn required(out: &mut dyn Write, answer: &Answer<Required>) -> io::Result<()> {
 
 /// One channel, spelled, and how it moves; then the claims its policy
 /// requires, its promoters and who may ask for it, any asker where it
-/// names none, or its policy's own answer (58).
+/// names none, or its policy's own answer
+/// (absent-refused-and-unreadable-are-three-answers).
 fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
     writeln!(
         out,
@@ -176,7 +185,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
 /// One claim required: its kind, its check where it is a verdict, the
 /// signers that may make it, and that it is asked of built artifacts
 /// alone where the policy says so, nothing where it is asked of every
-/// artifact (134).
+/// artifact (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn claim(claim: &RequiredClaim) -> String {
     let check = claim
         .check

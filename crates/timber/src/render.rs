@@ -1,8 +1,9 @@
 //! How every command renders the core's answer: the exit code of each of
-//! the four answers, the answer as one JSON document (57), a reason with
-//! the source's own words on a line of their own (58, 59, rule core.19),
-//! a moment as a person reads a time in UTC, and one attestation told by
-//! the signer that made it (80).
+//! the four answers, the answer as one JSON document, a reason with the
+//! source's own words on a line of their own
+//! (absent-refused-and-unreadable-are-three-answers), a moment as a
+//! person reads a time in UTC, and one attestation told by the signer
+//! that made it.
 
 use std::io::{self, Write};
 
@@ -47,14 +48,15 @@ pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
     codes.into_iter().max_by_key(|c| rank(*c)).unwrap_or(OK)
 }
 
-/// `answer` as one JSON document, in the core's one form (57).
+/// `answer` as one JSON document, in the core's one form.
 pub fn json<T: Serialize>(out: &mut dyn Write, answer: &Answer<T>) -> io::Result<()> {
     serde_json::to_writer_pretty(&mut *out, &answer_json(answer))?;
     writeln!(out)
 }
 
 /// `not` as a person reads it: timber's reason, then the source's own
-/// words on a line of their own, unchanged (59).
+/// words on a line of their own, unchanged
+/// (absent-refused-and-unreadable-are-three-answers).
 pub fn not(out: &mut dyn Write, indent: &str, not: &Not) -> io::Result<()> {
     let mut reason = not.clone();
     let said = match &mut reason {
@@ -72,10 +74,11 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &Not) -> io::Result<()> {
     Ok(())
 }
 
-/// 80, 116: `told` on one line: its kind, the check of a verdict or the
-/// environment of a report (C.12), the digest it is attached to and the
+/// `told` on one line: its kind, the check of a verdict or the
+/// environment of a report, the digest it is attached to and the
 /// provenance it was carried in, the named signer that made it or the
-/// signers checked where none did, and whether it counts.
+/// signers checked where none did, and whether it counts
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 pub fn told(told: &Told) -> String {
     let kind = told
         .kind

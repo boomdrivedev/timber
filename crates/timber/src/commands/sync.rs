@@ -4,29 +4,34 @@
 //! checkout's lockfiles pin, rendered at `.timber/layouts/<ecosystem>/`
 //! holding only what the policy for layouts at that revision admits; by
 //! default for the newest revision of the branch the checkout descends
-//! from (47 to 54, 99, C.3). Filling the cache reads no policy (53); the
-//! layouts read the consumer's layout line, or, where it writes none, the
-//! publisher's, else the given, each claim read through the signers the
-//! consumer's file names for it, else through the host's own signer and
-//! those its bindings trust (113, C.10). It writes nothing to the store.
-//! Where a layout's projection serves it, the layout names the address
-//! its clients read it at, the core's name and port with the checkout's
-//! repository in the path, and sync names the repository to the host and
-//! finds the host's serving process or starts it, as `timber status
-//! --page` does (114, 132; design D10). Text names each layout's place
+//! from (a-layout-holds-only-versions-its-policy-satisfies,
+//! an-address-a-client-records-names-no-host-and-no-owner,
+//! only-a-publish-makes-an-artifact-of-a-cache-entry). Filling the cache
+//! reads no policy; the layouts read the consumer's layout line, or,
+//! where it writes none, the publisher's, else the given, each claim read
+//! through the signers the consumer's file names for it, else through the
+//! host's own signer and those its bindings trust
+//! (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
+//! It writes nothing to the store. Where a layout's projection serves it,
+//! the layout names the address its clients read it at, the core's name
+//! and port with the checkout's repository in the path, and sync names
+//! the repository to the host and finds the host's serving process or
+//! starts it, as `timber status --page` does
+//! (one-serving-process-answers-a-host). Text names each layout's place
 //! and, per pin and per version judged for a range, held with its index,
 //! refused with the claim found wanting and the signers checked, and a
 //! count of the pins the store does not name; then each range, what
 //! required it and the version held for it or that none within it was
-//! admitted (137); a layout that cannot be refreshed says what it holds
-//! and when it was rendered, beside what could not be read; then where
-//! each served layout is served and the process serving it. The exit is
-//! the worst among the entries and pins not absent, a version judged for
-//! a range counting only where its range holds none, since a range
-//! holding an older admitted version builds (99), a layout that cannot
-//! be refreshed counting as its cause, a served layout's address and the
-//! serving process each counting as a layout's answer (57; design D9;
-//! cargos-registry design D7).
+//! admitted
+//! (the-core-closes-a-layout-through-the-projection-and-the-store); a
+//! layout that cannot be refreshed says what it holds and when it was
+//! rendered, beside what could not be read; then where each served layout
+//! is served and the process serving it. The exit is the worst among the
+//! entries and pins not absent, a version judged for a range counting
+//! only where its range holds none, since a range holding an older
+//! admitted version builds, a layout that cannot be refreshed counting as
+//! its cause, a served layout's address and the serving process each
+//! counting as a layout's answer.
 
 use std::io::{self, Write};
 use std::net::SocketAddr;
@@ -111,11 +116,11 @@ pub fn run_on(
     ])
 }
 
-/// 114, 132: where any layout `synced` answers is served at an address,
-/// the checkout's repository named to `host` and the host's serving
-/// process found at `address`, or `start` run where none answers, as
-/// `timber status --page` does; none where no layout is served, so
-/// nothing is named or started.
+/// Where any layout `synced` answers is served at an address, the
+/// checkout's repository named to `host` and the host's serving process
+/// found at `address`, or `start` run where none answers, as `timber
+/// status --page` does; none where no layout is served, so nothing is
+/// named or started (one-serving-process-answers-a-host).
 fn serving(
     synced: &CheckoutSynced,
     repository: &Answer<RepositoryName>,
@@ -194,7 +199,7 @@ fn synced(
 }
 
 /// A pin's code: an answer, or a pin the store does not name, counts as
-/// an answer (51).
+/// an answer.
 fn pin_code(pin: &PinAnswer) -> i32 {
     match &pin.answer {
         Ok(_) | Err(Not::Absent(_)) => render::OK,
@@ -204,8 +209,8 @@ fn pin_code(pin: &PinAnswer) -> i32 {
 
 /// The whole answer's code when it is no answer; otherwise the worst of
 /// the entries' and the pins' refused and unreadable answers, an entry
-/// gone or a pin the store does not name counting as an answer (51, 54),
-/// and a layout that cannot be refreshed as what stopped it.
+/// gone or a pin the store does not name counting as an answer, and a
+/// layout that cannot be refreshed as what stopped it.
 fn exit(answer: &Answer<CheckoutSynced>) -> i32 {
     let synced = match answer {
         Err(not) => return render::code(not),
@@ -226,7 +231,7 @@ fn exit(answer: &Answer<CheckoutSynced>) -> i32 {
 
 /// A layout's code: the worst of its pins', of the versions judged for a
 /// range whose range holds none, and of the ranges the projection would
-/// not read (99; cargos-registry design D7).
+/// not read (a-layout-holds-only-versions-its-policy-satisfies).
 fn layout_code(layout: &Refreshed) -> i32 {
     let holds_none = |pin: &PinAnswer| {
         layout
@@ -322,7 +327,8 @@ fn refreshed(out: &mut dyn Write, ecosystem: &Ecosystem, layout: &Refreshed) -> 
 }
 
 /// One range's line: its name and range, what required it, and the
-/// version held for it or that none within it was admitted (137).
+/// version held for it or that none within it was admitted
+/// (the-core-closes-a-layout-through-the-projection-and-the-store).
 fn ranged(out: &mut dyn Write, range: &RangeAnswer) -> io::Result<()> {
     let by = match &range.by {
         None => "the checkout's manifest".to_string(),

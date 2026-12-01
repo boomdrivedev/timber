@@ -6,18 +6,23 @@
 //! and, beside one that is behind, the notes of every version between;
 //! and the versions this host published, from its own record, each with
 //! its notes; every version's notes rendered from the repository's own
-//! history, on any machine, one that never published included (31, 33,
-//! 36, 56 to 61, 98, 132, 134; design D10). It is bound to
-//! the landing, the policy, the ledger and the store, opened and never
-//! made, reaches no signer or target, and writes nothing but the host's
-//! copy of a chain or of the reports (60, rule core.32). It reads the asker's
-//! time from the clock and hands it to the core, which reads none.
+//! history, on any machine, one that never published included
+//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! every-surface-renders-the-one-cores-answer,
+//! absent-refused-and-unreadable-are-three-answers,
+//! a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! status-reads-what-an-environment-runs-from-its-reports,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool). It is bound to
+//! the landing, the policy, the ledger and the store, opened and never made,
+//! reaches no signer or target, and writes nothing but the host's copy of a
+//! chain or of the reports. It reads the asker's time from the clock and
+//! hands it to the core, which reads none.
 //!
 //! `--page` asks another question: where the repository's own page is.
 //! It names the checkout's repository to the host, by its landing's
-//! remote's owner and name, finds the host's serving process or starts
-//! one where none answers, and answers the page's address (57, 114, 132;
-//! design D7, D12).
+//! remote's owner and name, finds the host's serving process or starts one
+//! where none answers, and answers the page's address
+//! (one-serving-process-answers-a-host).
 
 use std::io::{self, Write};
 use std::net::SocketAddr;
@@ -101,10 +106,12 @@ fn ask(args: &StatusArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Overvi
     )
 }
 
-/// 36, 60: the whole of status in the repository at `at` over `binding`,
-/// or over none where the binding failed, for `branch`, of `component`
-/// and `revision` where they are named, as of now: what the command line
-/// prints and the serving process serves (57, rule core.31).
+/// The whole of status in the repository at `at` over `binding`, or over
+/// none where the binding failed, for `branch`, of `component` and
+/// `revision` where they are named, as of now: what the command line
+/// prints and the serving process serves
+/// (every-surface-renders-the-one-cores-answer,
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 pub(crate) fn overview_in(
     binding: &Answer<Binding>,
     at: &Path,
@@ -129,12 +136,12 @@ pub(crate) fn overview_in(
     })
 }
 
-/// 114, 132: the address of the page of the repository whose checkout is
-/// at `checkout`, on the host's serving process at `address`: the
+/// The address of the page of the repository whose checkout is at
+/// `checkout`, on the host's serving process at `address`: the
 /// repository its landing's remote names ([`host::repository_of`]) named
 /// to `host`, then the process found at `address`, or `start` run where
-/// none answers. Where the remote names no repository, that answer,
-/// writing nothing.
+/// none answers (one-serving-process-answers-a-host). Where the remote
+/// names no repository, that answer, writing nothing.
 pub fn page(
     checkout: &Path,
     host: &Host,
@@ -151,7 +158,8 @@ pub fn page(
 
 /// `timber serve` started from this binary, detached from the asker's
 /// terminal and its signals, its working directory the state directory,
-/// never a checkout, and not waited for (114).
+/// never a checkout, and not waited for
+/// (one-serving-process-answers-a-host).
 pub(crate) fn detached(host: &Host) -> impl FnOnce() -> Answer<()> + '_ {
     move || {
         let unstarted = |said: String| {
@@ -203,11 +211,11 @@ fn text(out: &mut dyn Write, overview: &Overview) -> io::Result<()> {
     published(out, &overview.published)
 }
 
-/// 77: how the landing read the branch's head, under the branch and the
+/// How the landing read the branch's head, under the branch and the
 /// revision: nothing where it read itself, and where it read the host's
 /// copy, when that was fetched and the remote's words, unchanged, on
 /// lines of their own beneath, as a chain read as last read is printed
-/// (59; design D6).
+/// (absent-refused-and-unreadable-are-three-answers).
 fn landing(out: &mut dyn Write, read: &Read) -> io::Result<()> {
     match read {
         Read::Source => Ok(()),
@@ -246,7 +254,9 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
 
 /// One channel's line, then its chain newest first, each promotion with
 /// the notes of the version it moved to beneath it, or its own answer
-/// with the source's words on a line of their own (58, 59, 134).
+/// with the source's words on a line of their own
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Result<()> {
     write!(out, "  {:<width$}  ", channel.name().as_str())?;
     let bound = match &channel.declared.moves {
@@ -286,9 +296,11 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
     }
 }
 
-/// 33, 105: one promotion of a chain: where it moved the channel from,
-/// who asked, the policy revision it was judged under with the claims
-/// that satisfied it, when, and its claim and its predecessor's.
+/// One promotion of a chain: where it moved the channel from, who
+/// asked, the policy revision it was judged under with the claims that
+/// satisfied it, when, and its claim and its predecessor's
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn promoted(
     out: &mut dyn Write,
     indent: &str,
@@ -316,10 +328,11 @@ fn promoted(
     )
 }
 
-/// 134: the notes of the version `promotion` moved its channel to, as
+/// The notes of the version `promotion` moved its channel to, as
 /// `notes` answers them, each line at `indent` with trailing spaces
 /// trimmed, as a published version's notes are printed, or why they
-/// cannot be read (58; design D4).
+/// cannot be read (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn logged(
     out: &mut dyn Write,
     indent: &str,
@@ -355,7 +368,8 @@ pub(crate) fn satisfied(claims: impl Iterator<Item = String>) -> String {
     }
 }
 
-/// A source's own words, unchanged, on a line of their own (59).
+/// A source's own words, unchanged, on a line of their own
+/// (absent-refused-and-unreadable-are-three-answers).
 fn words(out: &mut dyn Write, said: &str) -> io::Result<()> {
     out.write_all(said.as_bytes())?;
     if !said.ends_with('\n') {
@@ -364,9 +378,10 @@ fn words(out: &mut dyn Write, said: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// 98, 132: how many environments run what they should, are behind,
-/// wait or cannot be read, then each environment on a line of its own,
-/// or the part's own answer (design D10).
+/// How many environments run what they should, are behind, wait or
+/// cannot be read, then each environment on a line of its own, or the
+/// part's own answer
+/// (status-reads-what-an-environment-runs-from-its-reports).
 fn environments(out: &mut dyn Write, answer: &Answer<Environments>) -> io::Result<()> {
     let part = match answer {
         Ok(part) => part,
@@ -394,13 +409,17 @@ fn counts(out: &mut dyn Write, counts: &EnvironmentCounts) -> io::Result<()> {
     )
 }
 
-/// 41, 43, 97, 98, 134: one environment's line: its state and the channel
-/// it follows, what it runs with when it converged, what it should run,
-/// what its channel moves on, and where its reports were read from the
-/// host's copy, when they were fetched; then, beneath, the store's words,
-/// each answer given in place of one of those with its source's words,
-/// once where several are one answer, and the notes of every version
-/// between (58, 59, 60; design D10).
+/// One environment's line: its state and the channel it follows, what it
+/// runs with when it converged, what it should run, what its channel
+/// moves on, and where its reports were read from the host's copy, when
+/// they were fetched; then, beneath, the store's words, each answer given
+/// in place of one of those with its source's words, once where several
+/// are one answer, and the notes of every version between
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// an-environment-that-waits-converges-only-by-a-promotion,
+/// status-reads-what-an-environment-runs-from-its-reports,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn environment(
     out: &mut dyn Write,
     environment: &EnvironmentStatus,
@@ -505,10 +524,11 @@ fn head(at: &HeadAt, channel: &ChannelName) -> String {
     }
 }
 
-/// 23, 134: the versions between what an environment that is behind runs
-/// and what it should, each by its version and its tag's revision with
-/// its notes beneath it, as the changelog's are printed, or why they
-/// cannot be read (58; design D8).
+/// The versions between what an environment that is behind runs and what
+/// it should, each by its version and its tag's revision with its notes
+/// beneath it, as the changelog's are printed, or why they cannot be
+/// read (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn between(out: &mut dyn Write, indent: &str, answer: &Answer<Between>) -> io::Result<()> {
     let between = match answer {
         Ok(between) => between,
