@@ -1,7 +1,7 @@
 //! Spec version-notes: a version's notes rendered from the commits it is
 //! derived from, by the rule's own tool under the repository's own
-//! template for it, the same bytes on every host (134 as amended at
-//! blueprints a3efbd8).
+//! template for it, the same bytes on every host
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool).
 
 use std::fs;
 use std::thread;

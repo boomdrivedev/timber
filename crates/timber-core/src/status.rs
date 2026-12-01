@@ -5,24 +5,33 @@
 //! rebuild recovers them; beside which versions of which components this
 //! host published, from which revisions, at which index, answered from
 //! the host's record alone, each with its notes rendered again from the
-//! repository's own history (31, 33, 36, 56 to 61, 63, 101, 125, 131,
-//! 132, 134; design D1, D2, D7).
+//! repository's own history
+//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! every-surface-renders-the-one-cores-answer,
+//! absent-refused-and-unreadable-are-three-answers,
+//! a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! every-record-is-readable-with-no-timber-process-running,
+//! a-channel-is-its-component-and-its-name,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
 //! Status asks the landing, the policy and the ledger, the host's
 //! record, and the history its notes are rendered from; it reaches the
 //! store only to fetch a chain a store ledger holds, or the reports
 //! attached to the indexes an environment's chain moved to, into the
-//! host's copy, and it writes nothing but that copy (60, 61, rule
-//! core.32). It asks no target and no projection, and tells each report
-//! through the signer profiles bound, which status binds to verify
-//! reaching no service (60, C.7). Every reader of one ledger, one store
-//! and one history is answered one version per channel, and the same
-//! notes for each version its chain moved it to, as of when it asked, and
-//! a chain or reports read as last fetched say when (36, 61). Each part,
-//! each channel, each environment and each version's notes carries its
-//! own answer, so absent, refused and unreadable are kept apart at every
-//! depth (58, 59), and every surface renders the one answer made here
-//! (57, rule core.31).
+//! host's copy, and it writes nothing but that copy
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). It asks
+//! no target and no projection, and tells each report through the signer
+//! profiles bound, which status binds to verify reaching no service
+//! (the-key-service-signer-takes-a-p-256-key-by-its-arn). Every reader of
+//! one ledger, one store and one history is answered one version per
+//! channel, and the same notes for each version its chain moved it to, as
+//! of when it asked, and a chain or reports read as last fetched say
+//! when. Each part, each channel, each environment and each version's
+//! notes carries its own answer, so absent, refused and unreadable are
+//! kept apart at every depth
+//! (absent-refused-and-unreadable-are-three-answers), and every surface
+//! renders the one answer made here
+//! (every-surface-renders-the-one-cores-answer).
 //!
 //! Beside the channels and the record, the environments are a part of
 //! their own: every environment the policy declares at the landed head,
@@ -30,13 +39,15 @@
 //! it, what it runs, its newest counted report, its state and what its
 //! channel moves on, beside one that is behind the notes of every version
 //! between what it runs and what it should, rendered once per ask with
-//! the channels' changelogs, and four counts beside them (98, 132, 134,
-//! 136; design D2, D6 to D9). The landed head, the policy and each chain are read
-//! once, and both parts are made from them, so they never disagree on a
-//! head (rule core.50). One repository's row of every channel's head and
-//! its environments' counts is made from its status answer alone, so the
-//! host's serving process shows every repository it knows together from
-//! the one core (132).
+//! the channels' changelogs, and four counts beside them
+//! (status-reads-what-an-environment-runs-from-its-reports,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool). The landed
+//! head, the policy and each chain are read once, and both parts are made
+//! from them, so they never disagree on a head
+//! (a-channels-head-is-read-from-its-chain). One repository's row of
+//! every channel's head and its environments' counts is made from its
+//! status answer alone, so the host's serving process shows every
+//! repository it knows together from the one core.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -62,8 +73,8 @@ pub struct StatusAsk {
     pub revision: Option<Revision>,
 }
 
-/// 61: per component, the versions this host published, ordered by the
-/// version rules (23), and the record they were read from.
+/// Per component, the versions this host published, ordered by the
+/// version rules, and the record they were read from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Status {
     pub record: String,
@@ -77,18 +88,19 @@ pub struct Versions {
     pub versions: Vec<Shown>,
 }
 
-/// 134: a version as status shows it: its entry, and, where the entry
-/// names the commits its notes were rendered from, those notes rendered
-/// again, or why they cannot be (design D7).
+/// A version as status shows it: its entry, and, where the entry names
+/// the commits its notes were rendered from, those notes rendered
+/// again, or why they cannot be
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub entry: Entry,
     pub notes: Option<Answer<String>>,
 }
 
-/// The entry's fields, with `notes` the notes in the one answer form (57)
-/// where the entry names any; the commits they were rendered from are
-/// the record's file's to tell.
+/// The entry's fields, with `notes` the notes in the one answer form
+/// where the entry names any; the commits they were rendered from are the
+/// record's file's to tell.
 impl Serialize for Shown {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut value = json!(self.entry);
@@ -99,11 +111,12 @@ impl Serialize for Shown {
     }
 }
 
-/// 60: the versions `ask` names, read from `kept` and nothing else, each
+/// The versions `ask` names, read from `kept` and nothing else, each
 /// with its notes rendered from `history`'s commits; absent when the
 /// record holds none, unreadable naming an entry that cannot be read
-/// (58). One version's notes that cannot be read leave every version
-/// answered (rule core.19).
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target). One
+/// version's notes that cannot be read leave every version answered.
 pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> Answer<Status> {
     let entries = kept.read(&Filter {
         component: ask.component.clone(),
@@ -132,10 +145,11 @@ pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> Answer<Status>
     })
 }
 
-/// 134: `entry`'s notes, the commits `noted` names read from the local
-/// history and rendered as a publish renders them, under the template its
-/// revision holds (134; design D7); unreadable naming a commit the history
-/// no longer holds (58).
+/// `entry`'s notes, the commits `noted` names read from the local history
+/// and rendered as a publish renders them, under the template its revision
+/// holds (a-versions-notes-are-rendered-by-the-version-rules-tool);
+/// unreadable naming a commit the history no longer holds
+/// (absent-refused-and-unreadable-are-three-answers).
 fn notes_of(history: &History, entry: &Entry, noted: &Noted) -> Answer<String> {
     let rendered = notes::render(
         history,
@@ -151,7 +165,7 @@ fn notes_of(history: &History, entry: &Entry, noted: &Noted) -> Answer<String> {
 /// What the whole of status is asked: the branch whose landed head holds
 /// the policy, one component for both parts or every one, one revision
 /// for the record's part or every one, and the asker's moment, in
-/// seconds since the Unix epoch, so the core reads no clock (36).
+/// seconds since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct OverviewAsk {
     pub branch: Branch,
@@ -160,10 +174,10 @@ pub struct OverviewAsk {
     pub at: u64,
 }
 
-/// 36, 57: the whole of status, as of `asked_at`: the channels, read
-/// from the ledger, the environments, read from their channels' chains
-/// and their reports, and what this host published, from its record,
-/// each part its own answer.
+/// The whole of status, as of `asked_at`: the channels, read from the
+/// ledger, the environments, read from their channels' chains and their
+/// reports, and what this host published, from its record, each part
+/// its own answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Overview {
     pub branch: Branch,
@@ -176,10 +190,10 @@ pub struct Overview {
     pub published: Answer<Status>,
 }
 
-/// 131: the channels the policy declares at `revision`, the branch's
-/// landed head, in the policy seam's order, and how the landing read the
-/// head as landed: from itself, or from the host's copy as last fetched
-/// (77; design D6).
+/// The channels the policy declares at `revision`, the branch's landed
+/// head, in the policy seam's order, and how the landing read the head
+/// as landed: from itself, or from the host's copy as last fetched
+/// (a-channel-is-its-component-and-its-name).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Channels {
     pub revision: Revision,
@@ -187,11 +201,14 @@ pub struct Channels {
     pub channels: Vec<ChannelStatus>,
 }
 
-/// 31, 101, 134: one channel as the policy declares it, where its chain
-/// in the ledger puts it, its own answer (58), and its changelog: the
-/// notes of every version its chain moved it to, by version and index,
-/// oldest first as the chain is held, none where the channel is empty or
-/// its chain is not answered (33; design D2).
+/// One channel as the policy declares it, where its chain in the ledger
+/// puts it, its own answer
+/// (absent-refused-and-unreadable-are-three-answers), and its changelog:
+/// the notes of every version its chain moved it to, by version and
+/// index, oldest first as the chain is held, none where the channel is
+/// empty or its chain is not answered
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ChannelStatus {
     #[serde(flatten)]
@@ -201,10 +218,11 @@ pub struct ChannelStatus {
     pub notes: Vec<Logged>,
 }
 
-/// 134: the notes of one version a channel's chain moved it to, each
+/// The notes of one version a channel's chain moved it to, each
 /// promotion to it shown with them: rendered again from the history, or
 /// why they cannot be, never absent, since the version's index carries
-/// them (58; design D2, D3).
+/// them (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Logged {
     pub version: Version,
@@ -219,7 +237,7 @@ impl ChannelStatus {
     }
 }
 
-/// 57: an inner answer in the one form every surface renders.
+/// An inner answer in the one form every surface renders.
 fn one_answer<T: Serialize, S: Serializer>(
     answer: &Answer<T>,
     serializer: S,
@@ -235,9 +253,9 @@ fn record_ask(ask: &OverviewAsk) -> StatusAsk {
 }
 
 /// What one ask reads once, which both the channels and the environments
-/// are made from (design D2): the branch's head, landed, and the channels
-/// the policy lists at it of the component asked, each with its chain as
-/// the ledger answers it.
+/// are made from: the branch's head, landed, and the channels the policy
+/// lists at it of the component asked, each with its chain as the ledger
+/// answers it.
 struct Heads {
     head: Revision,
     landed: Landed,
@@ -252,14 +270,17 @@ impl Heads {
     }
 }
 
-/// 31, 101, 125, 131: the branch's head, landed, and every channel the
-/// policy at it declares, of `ask.component` where it names one, each with
-/// its chain as the ledger answers it, read once. The head not landed is
-/// refused before the policy is read (65, 77), and refused as not landed
+/// The branch's head, landed, and every channel the policy at it declares,
+/// of `ask.component` where it names one, each with its chain as the
+/// ledger answers it, read once (a-channel-is-its-component-and-its-name).
+/// The head not landed is refused before the policy is read
+/// (the-policy-is-read-from-a-landed-revision), and refused as not landed
 /// as last fetched where the landing read that from its copy; a head
 /// landed as last fetched is answered as one landed on the remote, saying
 /// so. A channel's absent, refused or unreadable chain is that channel's
-/// answer, never the whole one's (58, 105).
+/// answer, never the whole one's
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> Answer<Heads> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
@@ -282,10 +303,12 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> Answer<Heads> {
     })
 }
 
-/// 31, 101, 134: every channel `heads` read, each with its chain and the
-/// notes of every version the chain moved it to, oldest first and each
-/// version once; a version's notes that cannot be rendered are that
-/// version's answer, never the channel's (rule core.19; design D3).
+/// Every channel `heads` read, each with its chain and the notes of
+/// every version the chain moved it to, oldest first and each version
+/// once; a version's notes that cannot be rendered are that version's
+/// answer, never the channel's
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn channels_part(heads: &Heads, changelog: &mut Changelog<'_>) -> Channels {
     Channels {
         revision: heads.head.clone(),
@@ -326,11 +349,12 @@ fn channels_part(heads: &Heads, changelog: &mut Changelog<'_>) -> Channels {
     }
 }
 
-/// 134: what one ask of the channels reads toward their notes: the
-/// components the policy at the landed head declares, read once,
-/// each component's tags that head reaches, read once, and each
-/// component's version's notes, rendered once and shared by every
-/// channel that moved to it (design D1, D2).
+/// What one ask of the channels reads toward their notes: the
+/// components the policy at the landed head declares, read once, each
+/// component's tags that head reaches, read once, and each component's
+/// version's notes, rendered once and shared by every channel that
+/// moved to it
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 struct Changelog<'a> {
     seams: &'a Seams,
     history: &'a History,
@@ -358,7 +382,7 @@ impl<'a> Changelog<'a> {
     /// and the same answer on every ask after; unreadable naming them
     /// where the policy at the landed head declares no such component,
     /// one renamed since, and the policy's own answer where it cannot be
-    /// read (design D1).
+    /// read.
     fn notes(&mut self, component: &ComponentName, version: &Version) -> Answer<String> {
         let key = (component.clone(), version.clone());
         if let Some(rendered) = self.rendered.get(&key) {
@@ -416,15 +440,18 @@ impl<'a> Changelog<'a> {
     }
 }
 
-/// 134: the notes of `component` at `version`, rendered again from git
-/// as a rebuild recovers the commits they were rendered from: its tag
-/// among `tags`, those the landed `head` reaches, its revision landed on
+/// The notes of `component` at `version`, rendered again from git as a
+/// rebuild recovers the commits they were rendered from: its tag among
+/// `tags`, those the landed `head` reaches, its revision landed on
 /// `head`'s branch, the commits the version rule derives there under the
-/// policy there, rendered by the rule's tool under the template
-/// there (21, 63; design D1). A tag the history does not hold is
-/// unreadable naming it; a revision not landed, a commit the history no
-/// longer holds and the tool's words on the template are as the landing,
-/// [`notes::noted`] and [`notes::render`] answer them (58; design D3).
+/// policy there, rendered by the rule's tool under the template there
+/// (the-version-is-derived-from-history-after-the-landing,
+/// every-record-is-readable-with-no-timber-process-running,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool). A tag the
+/// history does not hold is unreadable naming it; a revision not landed,
+/// a commit the history no longer holds and the tool's words on the
+/// template are as the landing, [`notes::noted`] and [`notes::render`]
+/// answer them (absent-refused-and-unreadable-are-three-answers).
 fn tagged(
     seams: &Seams,
     history: &History,
@@ -465,7 +492,8 @@ fn tagged(
 /// A version's notes never answered absent: the version is in a chain,
 /// so its index carries them, and only this host's history cannot render
 /// them; an absent answer on the way is unreadable naming the notes,
-/// with what was absent (58; design D3).
+/// with what was absent
+/// (absent-refused-and-unreadable-are-three-answers).
 fn never_absent(what: &str, not: Not) -> Not {
     match not {
         Not::Absent(a) => {
@@ -476,12 +504,14 @@ fn never_absent(what: &str, not: Not) -> Not {
     }
 }
 
-/// 36, 60: the whole of status, each part its own answer: the channels
-/// and the environments over `seams`, made from one read of the landed
-/// head, the policy and each chain, the environments' reports fetched
-/// into the host's copy under `history`'s common directory ([`ReportsCopy`]),
-/// and what this host published from `kept`. Where the landed head or the
-/// policy's channels cannot be read, both parts are that answer.
+/// The whole of status, each part its own answer: the channels and the
+/// environments over `seams`, made from one read of the landed head, the
+/// policy and each chain, the environments' reports fetched into the host's
+/// copy under `history`'s common directory ([`ReportsCopy`]), and what this
+/// host published from `kept`
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where the
+/// landed head or the policy's channels cannot be read, both parts are that
+/// answer.
 pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk) -> Overview {
     let copy = ReportsCopy::at(history);
     let (channels, environments) = match heads(seams, history, ask) {
@@ -515,9 +545,10 @@ pub fn overview_unbound(not: Not, history: &History, kept: &Kept, ask: &Overview
     }
 }
 
-/// 98, 132: of a repository's environments, how many run what they
-/// should, how many are behind, how many wait on a person and how many
-/// cannot be read, each environment in exactly one.
+/// Of a repository's environments, how many run what they should, how
+/// many are behind, how many wait on a person and how many cannot be
+/// read, each environment in exactly one
+/// (status-reads-what-an-environment-runs-from-its-reports).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct EnvironmentCounts {
     pub converged: usize,
@@ -526,10 +557,10 @@ pub struct EnvironmentCounts {
     pub unreadable: usize,
 }
 
-/// 98, 132, 136: every environment the policy declares at the landed
-/// head, of the component asked, in the policy seam's order, with the four
-/// counts of them flattened beside the list, so the part and a
-/// repository's row read the same keys (57; design D9).
+/// Every environment the policy declares at the landed head, of the
+/// component asked, in the policy seam's order, with the four counts of
+/// them flattened beside the list, so the part and a repository's row read
+/// the same keys (status-reads-what-an-environment-runs-from-its-reports).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Environments {
     #[serde(flatten)]
@@ -537,11 +568,13 @@ pub struct Environments {
     pub environments: Vec<EnvironmentStatus>,
 }
 
-/// 41, 97, 98, 132, 134: one environment as status shows it: its name,
-/// its component, the channel it follows, whether it waits and on whom,
-/// what its channel moves on, what it should run, what it runs, its state
-/// and, where it is behind, the versions between, each its own answer
-/// (design D9).
+/// One environment as status shows it: its name, its component, the
+/// channel it follows, whether it waits and on whom, what its channel
+/// moves on, what it should run, what it runs, its state and, where it is
+/// behind, the versions between, each its own answer
+/// (an-environment-that-waits-converges-only-by-a-promotion,
+/// status-reads-what-an-environment-runs-from-its-reports,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvironmentStatus {
     pub environment: EnvironmentName,
@@ -564,29 +597,33 @@ pub struct EnvironmentStatus {
     pub between: Option<Answer<Between>>,
 }
 
-/// 37, 41, 97, 132: what an environment's channel moves on, where it
-/// does not move on its own (design D7).
+/// What an environment's channel moves on, where it does not move on
+/// its own (a-channel-is-its-component-and-its-name,
+/// an-environment-that-waits-converges-only-by-a-promotion).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
 pub enum MovesOn {
     /// It waits: its channel moves to what `bound_to` is at only when one
-    /// of its approvers asks (41, 97); `at` is that channel's head as
-    /// this status read it.
+    /// of its approvers asks
+    /// (an-environment-that-waits-converges-only-by-a-promotion); `at` is
+    /// that channel's head as this status read it.
     Asking {
         bound_to: ChannelName,
         #[serde(serialize_with = "one_answer")]
         at: Answer<HeadAt>,
     },
-    /// It comes after `after`: its channel moves on their reports (37,
-    /// C.10).
+    /// It comes after `after`: its channel moves on their reports
+    /// (a-channel-is-its-component-and-its-name).
     Reports { after: Vec<EnvironmentName> },
 }
 
-/// 43, 91, 98: what an environment runs, its newest counted report: the
-/// version and index it reports, the time the target says it converged,
-/// the moment of the apply that reported it, the report claim's digest,
-/// the signer that made it, and how its reports were read, from the store
-/// or from the host's copy as last fetched (60; design D3).
+/// What an environment runs, its newest counted report: the version and
+/// index it reports, the time the target says it converged, the moment of
+/// the apply that reported it, the report claim's digest, the signer that
+/// made it, and how its reports were read, from the store or from the
+/// host's copy as last fetched
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// status-reads-what-an-environment-runs-from-its-reports).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Runs {
     pub version: Version,
@@ -598,10 +635,12 @@ pub struct Runs {
     pub read: Read,
 }
 
-/// 98: an environment's state where what it should run and what it runs
-/// are answered: running what it should, behind its channel's head, or
-/// waiting on a person (design D6). One that cannot be read is the
-/// unreadable answer in its place, carrying the reason (58).
+/// An environment's state where what it should run and what it runs are
+/// answered: running what it should, behind its channel's head, or
+/// waiting on a person
+/// (status-reads-what-an-environment-runs-from-its-reports). One that
+/// cannot be read is the unreadable answer in its place, carrying the
+/// reason (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -610,13 +649,13 @@ pub enum State {
     Waiting,
 }
 
-/// 23, 134: the versions between what an environment that is behind
-/// runs and what it should, `ahead` where what it should run is higher by
-/// semantic precedence and `back` where it is lower: the component's
-/// releases the landed head reaches above the lower and at or below the
-/// higher, with the higher where it is a prerelease, ascending, each with
-/// its notes (design D8). One behind on the same version at another index
-/// is `ahead` with none.
+/// The versions between what an environment that is behind runs and what
+/// it should, `ahead` where what it should run is higher by semantic
+/// precedence and `back` where it is lower: the component's releases the
+/// landed head reaches above the lower and at or below the higher, with
+/// the higher where it is a prerelease, ascending, each with its notes
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool). One behind
+/// on the same version at another index is `ahead` with none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Between {
     pub direction: Direction,
@@ -631,10 +670,13 @@ pub enum Direction {
     Back,
 }
 
-/// 134: one version between, by its version and its tag's revision,
-/// since status resolves no name in the store (60), with its notes
-/// rendered from the landed history as the channels' changelog renders
-/// them, or why they cannot be (rule core.19).
+/// One version between, by its version and its tag's revision, since
+/// status resolves no name in the store
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target), with
+/// its notes rendered from the landed history as the channels'
+/// changelog renders them, or why they cannot be
+/// (absent-refused-and-unreadable-are-three-answers,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct VersionBetween {
     pub version: Version,
@@ -643,7 +685,7 @@ pub struct VersionBetween {
     pub notes: Answer<String>,
 }
 
-/// 57: an answer given only where there is one, in the one form.
+/// An answer given only where there is one, in the one form.
 fn some_answer<T: Serialize, S: Serializer>(
     answer: &Option<Answer<T>>,
     serializer: S,
@@ -654,7 +696,7 @@ fn some_answer<T: Serialize, S: Serializer>(
     }
 }
 
-/// 31: where `channel`'s head puts it.
+/// Where `channel`'s head puts it.
 fn head_at(channel: &Channel) -> HeadAt {
     match channel {
         Channel::Empty { .. } => HeadAt::Empty,
@@ -669,13 +711,16 @@ fn store() -> Source {
     Source::new(Seam::Store, BOUND)
 }
 
-/// 98, 136: the environments' part: every environment the policy declares
-/// at the landed head `heads` read, of `ask.component` where it names one,
-/// each answered from the chains `heads` holds and its reports, fetched
-/// once per index into `copy` ([`Fetch`]) and counted through the signers
-/// the policy lets claim a report (116); the policy's own answer where it
-/// cannot list its environments, and an empty list with four counts of
-/// none where it declares none (58).
+/// The environments' part: every environment the policy declares at the
+/// landed head `heads` read, of `ask.component` where it names one, each
+/// answered from the chains `heads` holds and its reports, fetched once
+/// per index into `copy` ([`Fetch`]) and counted through the signers the
+/// policy lets claim a report
+/// (a-claim-counts-only-through-a-signer-the-policy-names); the policy's
+/// own answer where it cannot list its environments, and an empty list
+/// with four counts of none where it declares none
+/// (absent-refused-and-unreadable-are-three-answers,
+/// status-reads-what-an-environment-runs-from-its-reports).
 fn environments(
     seams: &Seams,
     ask: &OverviewAsk,
@@ -718,12 +763,15 @@ fn environments(
     })
 }
 
-/// 40, 41, 88, 97, 98, 134: one environment `declared`: what it should
-/// run, its channel's head as `heads` read it (rule core.50); what it
+/// One environment `declared`: what it should run, its channel's head
+/// as `heads` read it (a-channels-head-is-read-from-its-chain); what it
 /// runs, its newest counted report across that chain's indexes, as last
 /// read included; what its channel moves on; its state from them; and,
 /// where it is behind, the versions between with their notes from
-/// `changelog`.
+/// `changelog` (a-channel-moves-only-from-the-version-it-is-at,
+/// an-environment-that-waits-converges-only-by-a-promotion,
+/// status-reads-what-an-environment-runs-from-its-reports,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn environment(
     seams: &Seams,
     heads: &Heads,
@@ -769,16 +817,18 @@ fn environment(
     }
 }
 
-/// 21, 23, 134: the versions between `runs` and `should` of `component`
-/// (design D8): which way it moves, and the releases of the component the
-/// landed head reaches above the lower of the two and at or below the
-/// higher by semantic precedence, with the higher where it is a
-/// prerelease, ascending, so their notes cover every commit between and
-/// none twice; each with its notes from `changelog`, rendered once per
-/// status and shared with the channels' changelogs, a version's notes
-/// that cannot be rendered its own answer (rule core.19). Unreadable,
-/// never empty, naming what stopped it, where the component's tags
-/// cannot be read or either end is no semantic version (58).
+/// The versions between `runs` and `should` of `component`: which way it
+/// moves, and the releases of the component the landed head reaches above
+/// the lower of the two and at or below the higher by semantic
+/// precedence, with the higher where it is a prerelease, ascending, so
+/// their notes cover every commit between and none twice; each with its
+/// notes from `changelog`, rendered once per status and shared with the
+/// channels' changelogs, a version's notes that cannot be rendered its
+/// own answer (absent-refused-and-unreadable-are-three-answers,
+/// the-version-is-derived-from-history-after-the-landing,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool). Unreadable,
+/// never empty, naming what stopped it, where the component's tags cannot
+/// be read or either end is no semantic version.
 fn between(
     changelog: &mut Changelog<'_>,
     component: &ComponentName,
@@ -835,8 +885,9 @@ fn between(
     })
 }
 
-/// 131: a channel an environment follows that the policy does not list,
-/// absent naming it at the landed head.
+/// A channel an environment follows that the policy does not list,
+/// absent naming it at the landed head
+/// (a-channel-is-its-component-and-its-name).
 fn unlisted(heads: &Heads, channel: &ChannelId) -> Not {
     Not::absent(
         &Source::new(Seam::Policy, BOUND),
@@ -849,8 +900,9 @@ fn unlisted(heads: &Heads, channel: &ChannelId) -> Not {
     )
 }
 
-/// 98: what an environment whose channel is empty runs: no counted report
-/// names it, and its channel is empty, so nothing ever came to it.
+/// What an environment whose channel is empty runs: no counted report
+/// names it, and its channel is empty, so nothing ever came to it
+/// (status-reads-what-an-environment-runs-from-its-reports).
 fn empty(declared: &DeclaredEnvironment) -> Not {
     Not::absent(
         &store(),
@@ -863,9 +915,10 @@ fn empty(declared: &DeclaredEnvironment) -> Not {
     )
 }
 
-/// 43, 60, 91, 98: what `declared` runs, its newest report across the
-/// indexes `chain` moved to, fetched through `fetch` and counted through
-/// `reporters` (design D3, D4).
+/// What `declared` runs, its newest report across the indexes `chain`
+/// moved to, fetched through `fetch` and counted through `reporters`
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// status-reads-what-an-environment-runs-from-its-reports).
 fn runs(
     seams: &Seams,
     reporters: &Answer<Vec<NamedSigner>>,
@@ -889,10 +942,11 @@ fn runs(
     })
 }
 
-/// 37, 41, 97: what the channel `listed` of `declared` moves on: the
-/// environments it comes after, where an `after` made it; for one that
-/// waits, the channel its own is bound to with that channel's head as
-/// `heads` read it; nothing otherwise (design D7).
+/// What the channel `listed` of `declared` moves on: the environments
+/// it comes after, where an `after` made it; for one that waits, the
+/// channel its own is bound to with that channel's head as `heads` read
+/// it; nothing otherwise (a-channel-is-its-component-and-its-name,
+/// an-environment-that-waits-converges-only-by-a-promotion).
 fn moves_on(
     heads: &Heads,
     declared: &DeclaredEnvironment,
@@ -917,14 +971,16 @@ fn moves_on(
     }
 }
 
-/// 98, rule core.4: an environment's state, in the order of design D6:
-/// unread where what it should run or what it runs is not answered,
-/// naming the answer in its place; behind where its newest counted report
-/// names another index than its channel's head; waiting where it waits
-/// and the channel its own is bound to is at another index than its own,
-/// unread naming that channel's answer where its head is not answered;
-/// and running what it should otherwise. One that comes after others
-/// moves on reports and never waits on a person.
+/// An environment's state, in this order: unread where what it should
+/// run or what it runs is not answered, naming the answer in its place;
+/// behind where its newest counted report names another index than its
+/// channel's head; waiting where it waits and the channel its own is
+/// bound to is at another index than its own, unread naming that
+/// channel's answer where its head is not answered; and running what it
+/// should otherwise
+/// (status-reads-what-an-environment-runs-from-its-reports,
+/// every-act-resolves-a-name-to-a-digest-first). One that comes after
+/// others moves on reports and never waits on a person.
 fn state(
     declared: &DeclaredEnvironment,
     should: &Answer<HeadAt>,
@@ -949,9 +1005,9 @@ fn state(
     }
 }
 
-/// 132: one repository's row: every channel's head, or the channels'
-/// part's own answer where it gives none, and its environments' four
-/// counts, or the environments' part's own answer in their place.
+/// One repository's row: every channel's head, or the channels' part's
+/// own answer where it gives none, and its environments' four counts,
+/// or the environments' part's own answer in their place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Row {
     pub repository: RepositoryName,
@@ -962,7 +1018,8 @@ pub struct Row {
 }
 
 /// One channel's head in a row: its component, its name, and the version
-/// it is at, empty, or its chain's own answer (58).
+/// it is at, empty, or its chain's own answer
+/// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Head {
     pub component: ComponentName,
@@ -971,7 +1028,7 @@ pub struct Head {
     pub at: Answer<HeadAt>,
 }
 
-/// 31: where a channel's head puts it: empty, or at a version and its
+/// Where a channel's head puts it: empty, or at a version and its
 /// index.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -980,8 +1037,8 @@ pub enum HeadAt {
     At { version: Version, index: Digest },
 }
 
-/// 132: every repository the host knows, as of `asked_at`, each row its
-/// own answer, ordered by owner and name.
+/// Every repository the host knows, as of `asked_at`, each row its own
+/// answer, ordered by owner and name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Repositories {
     pub asked_at: u64,
@@ -989,15 +1046,16 @@ pub struct Repositories {
     pub repositories: Vec<Answer<Row>>,
 }
 
-/// 57: a list of answers, each in the one form every surface renders.
+/// A list of answers, each in the one form every surface renders.
 fn every_answer<S: Serializer>(answers: &[Answer<Row>], serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_seq(answers.iter().map(answer_json))
 }
 
-/// 132: `repository`'s row, made from `overview` alone: each channel's
-/// head, its absent, refused or unreadable chain that head's own answer,
-/// or the channels' part's answer in place of the heads; and the
-/// environments' part's counts, or its answer where it gives none (58).
+/// `repository`'s row, made from `overview` alone: each channel's head,
+/// its absent, refused or unreadable chain that head's own answer, or
+/// the channels' part's answer in place of the heads; and the
+/// environments' part's counts, or its answer where it gives none
+/// (absent-refused-and-unreadable-are-three-answers).
 pub fn row(repository: &RepositoryName, overview: &Overview) -> Row {
     Row {
         repository: repository.clone(),

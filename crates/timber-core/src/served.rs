@@ -1,12 +1,13 @@
 //! The one address a host's serving process answers at, and the name a
-//! repository takes in its path (49, 114, rule core.36; design D4): the
-//! core's own name and port, which no setting, flag or variable moves,
-//! and the owner and name the last two parts of the path of the
-//! repository's landing's remote, whatever host holds it, so the address
-//! a client records names no host and no one owner's store. A served
-//! layout is reached at that address with the repository and the
-//! ecosystem in the path, the same on every host and in every checkout
-//! (rule core.18).
+//! repository takes in its path
+//! (an-address-a-client-records-names-no-host-and-no-owner,
+//! one-serving-process-answers-a-host): the core's own name and port,
+//! which no setting, flag or variable moves, and the owner and name the
+//! last two parts of the path of the repository's landing's remote,
+//! whatever host holds it, so the address a client records names no host
+//! and no one owner's store. A served layout is reached at that address
+//! with the repository and the ecosystem in the path, the same on every
+//! host and in every checkout.
 
 use timber_seams::Ecosystem;
 
@@ -16,14 +17,16 @@ pub const SERVING_HOST: &str = "127.0.0.1";
 /// The port the host's serving process answers at.
 pub const SERVING_PORT: u16 = 7420;
 
-/// 114: the host's serving process's address, `http://<name>:<port>/`.
+/// The host's serving process's address, `http://<name>:<port>/`
+/// (one-serving-process-answers-a-host).
 pub fn origin() -> String {
     format!("http://{SERVING_HOST}:{SERVING_PORT}/")
 }
 
-/// 114, 49: where the layout of `ecosystem` of `repository` is served,
+/// Where the layout of `ecosystem` of `repository` is served,
 /// `http://<name>:<port>/<owner>/<name>/<ecosystem>/`, naming no
-/// directory and no store.
+/// directory and no store (one-serving-process-answers-a-host,
+/// an-address-a-client-records-names-no-host-and-no-owner).
 pub fn layout_address(repository: &RepositoryName, ecosystem: &Ecosystem) -> String {
     format!(
         "{}{}/{}/{ecosystem}/",
@@ -33,9 +36,10 @@ pub fn layout_address(repository: &RepositoryName, ecosystem: &Ecosystem) -> Str
     )
 }
 
-/// 114: a repository as the serving process's path names it, defined in
-/// the seams since an index names its publishing repository too (138;
-/// design D4).
+/// A repository as the serving process's path names it, defined in the
+/// seams since an index names its publishing repository too
+/// (an-artifacts-name-points-at-its-versions-index,
+/// one-serving-process-answers-a-host).
 pub use timber_seams::RepositoryName;
 
 #[cfg(test)]

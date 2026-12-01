@@ -52,7 +52,7 @@ fn provenance_from(signer: NamedSigner) -> RequiredClaim {
 }
 
 /// A verdict of `check` from `signer`, asked of built artifacts alone
-/// (134).
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn verdict_from(signer: NamedSigner, check: &str) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Verdict,
@@ -63,7 +63,8 @@ fn verdict_from(signer: NamedSigner, check: &str) -> RequiredClaim {
     }
 }
 
-/// A review from the reviewer, asked of built artifacts alone (134).
+/// A review from the reviewer, asked of built artifacts alone
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn a_review() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Review,
@@ -103,7 +104,7 @@ fn beta() -> ChannelId {
 }
 
 /// The gate's signer, as a channel's policy names it among its
-/// promoters (32).
+/// promoters (offering-is-never-trusting).
 fn the_gate() -> NamedSigner {
     named(GATE, &[ClaimKind::Acceptance], &[])
 }
@@ -120,7 +121,7 @@ fn from_gate() -> RequiredClaim {
 }
 
 /// `channel` follows each publish, requires `claims`, and is promoted by
-/// `promoted_by` (95, 32).
+/// `promoted_by` (offering-is-never-trusting).
 fn following_requires(
     world: &World,
     channel: &ChannelId,
@@ -153,7 +154,8 @@ fn published_under(required: Required) -> (World, Published) {
 
 /// `published_in`, the policy naming the gate's identity for acceptance
 /// through a channel that requires it and moves by promotion alone, as
-/// the givens' channels name the gate (rule core.14).
+/// the givens' channels name the gate
+/// (only-the-gate-accepts-or-promotes).
 fn published_in(world: World, required: Required) -> (World, Published) {
     world.fakes.policy.require(
         Audience::Channel(of("lib", "gated")),
@@ -579,7 +581,8 @@ fn artifacts(published: &Published) -> Vec<Digest> {
 }
 
 /// The notes a published answer names: their artifact's digest and the
-/// envelope of the provenance the publisher attached to them (134).
+/// envelope of the provenance the publisher attached to them
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn notes(published: &Published) -> (Digest, Digest) {
     match published {
         Published::Version {
@@ -1308,8 +1311,8 @@ fn an_unreadable_channels_answer_accepts_nothing() {
 
 /// `channel` of `lib` follows each publish, taking prereleases where
 /// `prereleases`, requires the gate's acceptance, is promoted by the gate
-/// and may be asked for by `approvers` alone where any are named (95, 32,
-/// C.10).
+/// and may be asked for by `approvers` alone where any are named
+/// (offering-is-never-trusting).
 fn follows_publishes(world: &World, name: &str, prereleases: bool, approvers: &[&str]) {
     let channel = of("lib", name);
     world.fakes.policy.require(

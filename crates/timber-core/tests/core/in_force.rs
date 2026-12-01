@@ -13,7 +13,7 @@ use timber_seams::{
 };
 
 /// The channel `name` of `component`, as the world declares components
-/// (125).
+/// (a-channel-is-its-component-and-its-name).
 fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
@@ -189,7 +189,7 @@ fn an_absent_layout_is_shown_beside_the_channels() {
         ])
     );
 
-    // Each part carries its own answer in the one form (57).
+    // Each part carries its own answer in the one form.
     let json = answer_json(&Ok::<_, Not>(answer));
     let value = &json["value"];
     assert_eq!(value["acceptance"]["answer"], "ok", "{json}");

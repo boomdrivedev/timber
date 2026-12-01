@@ -1651,7 +1651,7 @@ fn index_meta(world: &World, published: &Published) -> IndexMeta {
 
 /// `world`'s remote addressed as `url`, which this host's git rewrites
 /// to the shared history's path, so git reaches it while the address
-/// reads as written (design D17).
+/// reads as written.
 fn addressed(world: &World, url: &str) {
     world.repo.remote_set_url("origin", url);
     let shared = format!("url.{}.insteadOf", world.shared.path.display());
@@ -2435,7 +2435,7 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
 }
 
 // End to end: what a publish names is found by a pin of its name and
-// version alone (138).
+// version alone (an-artifacts-name-points-at-its-versions-index).
 
 #[test]
 fn each_artifact_a_publish_offers_is_found_by_its_name_and_version_alone() {

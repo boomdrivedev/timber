@@ -1,6 +1,7 @@
-//! A moved repository's history carried between two roots over the
-//! fakes, and a move read and carried at a publish's start (C.1, 22, 103,
-//! 105; design D3 to D5, D7, D8).
+//! A moved repository's history carried between two roots over the fakes,
+//! and a move read and carried at a publish's start
+//! (the-version-is-derived-and-claimed-before-anything-is-packed,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 
 use crate::world::World;
 use serde_json::json;

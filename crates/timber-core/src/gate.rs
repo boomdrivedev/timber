@@ -1,21 +1,30 @@
 //! The gate: an offered version judged under the policy for acceptance
 //! at the governed branch's landed head, accepted whole with one claim of
 //! the gate's own or refused whole naming the claim found wanting, and
-//! each channel that follows each publish moved by the gate itself (25
-//! to 30, 94 to 96, 107, 108, rules core.4, core.7, core.14; design D1).
-//! Each artifact is judged against the claims the policy asks of
-//! artifacts made its way, built or rendered, its making told once per
-//! judgment from its own provenance that counts and read by acceptance
-//! and each following channel alike (134).
-//! A publish's answer tells it of the index it offered, and the gate
-//! judges that index or nothing (95, 130). It imports nothing of publish,
-//! and publish nothing of it: what calls one and then the other is the
-//! host's binding of what tells the gate, never the core (130).
+//! each channel that follows each publish moved by the gate itself
+//! (only-the-gate-accepts-or-promotes, offering-is-never-trusting,
+//! a-version-with-one-refused-artifact-is-refused-whole,
+//! the-policy-is-read-from-a-landed-revision,
+//! every-act-resolves-a-name-to-a-digest-first,
+//! a-claim-counts-only-through-a-signer-the-policy-names). Each artifact
+//! is judged against the claims the policy asks of artifacts made its
+//! way, built or rendered, its making told once per judgment from its own
+//! provenance that counts and read by acceptance and each following
+//! channel alike
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). A publish's
+//! answer tells it of the index it offered, and the gate judges that
+//! index or nothing
+//! (the-core-starts-nothing-after-an-offer-or-a-landing). It imports
+//! nothing of publish, and publish nothing of it: what calls one and then
+//! the other is the host's binding of what tells the gate, never the
+//! core.
 //!
 //! The channels that follow each publish, and the signer the gate
 //! accepts as, are learned through the policy seam alone: its channels
 //! answer and the policy for each channel listed, never a key of the
-//! policy file (131, rules core.1, core.2).
+//! policy file (a-channel-is-its-component-and-its-name,
+//! the-core-names-no-outside-system,
+//! each-seam-is-reached-through-one-interface).
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
@@ -31,8 +40,9 @@ use crate::{
     History, Landed, Provenance, BOUND, LOCAL,
 };
 
-/// What told the gate of a version (95): a publish's answer, naming the
-/// index it offered, or an asker or a rule the policy names, naming none.
+/// What told the gate of a version: a publish's answer, naming the
+/// index it offered, or an asker or a rule the policy names, naming
+/// none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToldBy {
@@ -46,8 +56,8 @@ pub enum ToldBy {
 
 /// What the gate is asked: the version, of the one component named or
 /// the only one declared, on the branch; what told it; the identity it
-/// signs as, the host's own (79, 95); and the moment of the act, in
-/// seconds since the Unix epoch, so the core reads no clock.
+/// signs as, the host's own; and the moment of the act, in seconds
+/// since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AcceptAsk {
     pub branch: Branch,
@@ -58,17 +68,20 @@ pub struct AcceptAsk {
     pub when: u64,
 }
 
-/// 28, 58: the gate's one verdict on a version, each naming the index
-/// its name resolved to (rule core.4), the version's revision, and the
-/// branch's landed head the policy was read at (107).
+/// The gate's one verdict on a version, each naming the index its name
+/// resolved to (every-act-resolves-a-name-to-a-digest-first), the
+/// version's revision, and the branch's landed head the policy was read
+/// at (the-policy-is-read-from-a-landed-revision,
+/// a-version-with-one-refused-artifact-is-refused-whole,
+/// absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "judged", rename_all = "snake_case")]
 pub enum Judged {
     /// Every artifact satisfies every required claim: `acceptance` is the
     /// envelope of the gate's claim on the index, `already` when it was
-    /// there before this judgment (94), `one_host` when the gate accepted
-    /// what its own identity offered (108), and each channel that follows
-    /// each publish answered on its own (95).
+    /// there before this judgment, `one_host` when the gate accepted what
+    /// its own identity offered, and each channel that follows each
+    /// publish answered on its own.
     Accepted {
         component: ComponentName,
         version: Version,
@@ -103,7 +116,7 @@ pub enum Moved {
     /// The channel moved `from` the version its chain's head was about,
     /// none for an empty chain, `to` the index, by the promotion whose
     /// envelope is `promotion`; `name` is how the store's name followed
-    /// (39, 109).
+    /// (a-store-profile-declares-whether-its-names-take-a-condition).
     Promoted {
         from: Option<Digest>,
         to: Digest,
@@ -126,22 +139,26 @@ pub enum Moved {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WhyWanting {
-    /// No claim attached counts for it (9, 13).
+    /// No claim attached counts for it
+    /// (a-claim-counts-only-through-a-signer-the-policy-names,
+    /// every-claim-names-its-revision-and-its-build).
     Missing,
     /// The one claim that would count was made by `signer`, whose
-    /// identity has expired (81).
+    /// identity has expired
+    /// (a-lapsed-signers-signature-is-made-and-expired).
     Expired { signer: SignerId },
     /// The provenance that counts was made by `signer`, the gate's own
-    /// identity, which the policy does not let claim acceptance too (27,
-    /// 96, 108).
+    /// identity, which the policy does not let claim acceptance too
+    /// (offering-is-never-trusting).
     OfferedByGate { signer: SignerId },
     /// The rebuild that would count was made by `signer`, the maker of
-    /// the artifact's provenance, or said the digests did not match (30).
+    /// the artifact's provenance, or said the digests did not match.
     Unmatched { signer: SignerId },
 }
 
-/// 57: each channel's answer in the one form, naming its channel with
-/// its component (125), as a publish names each component's.
+/// Each channel's answer in the one form, naming its channel with its
+/// component (a-channel-is-its-component-and-its-name), as a publish
+/// names each component's.
 fn each_channel<S: Serializer>(
     channels: &[(ChannelId, Answer<Moved>)],
     serializer: S,
@@ -157,12 +174,16 @@ fn each_channel<S: Serializer>(
     answers.serialize(serializer)
 }
 
-/// 25 to 29, 107: the version `ask` names, resolved to its index, judged
-/// under the policy for acceptance at the branch's landed head, in the
-/// order of design D2: nothing of the version is read before its name
-/// resolves, and nothing is written before the verdict.
+/// The version `ask` names, resolved to its index, judged under the
+/// policy for acceptance at the branch's landed head, in this order:
+/// nothing of the version is read before its name resolves, and nothing
+/// is written before the verdict (only-the-gate-accepts-or-promotes,
+/// offering-is-never-trusting,
+/// a-version-with-one-refused-artifact-is-refused-whole,
+/// the-policy-is-read-from-a-landed-revision).
 pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judged> {
-    // 1: the branch's head, landed (107, 77), and the component it
+    // 1: the branch's head, landed
+    // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
@@ -170,8 +191,9 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
-    // 2: the name resolved in the store (rule core.4), and the index a
-    // publish told the gate of, or nothing is read further (95).
+    // 2: the name resolved in the store
+    // (every-act-resolves-a-name-to-a-digest-first), and the index a
+    // publish told the gate of, or nothing is read further.
     let index = seams.store.resolve(&version_name(&component.name, &tag))?;
     if let ToldBy::Publish { index: told } = &ask.told {
         if *told != index {
@@ -185,7 +207,8 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
         }
     }
 
-    // 3: the tag's revision, landed (29, 14).
+    // 3: the tag's revision, landed
+    // (publish-refuses-a-revision-that-has-not-landed).
     let revision = history
         .tags(&at_head, &component.prefix)?
         .into_iter()
@@ -200,18 +223,19 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     Landed::check(seams.landing.as_ref(), &ask.branch, &revision)?;
 
     // 4: the policy for acceptance at the head, never at the version's
-    // revision (107).
+    // revision (the-policy-is-read-from-a-landed-revision).
     let required = required_at(seams, &at_head, &Audience::Acceptance)?;
     // The channels that follow each publish, read from the policy seam
     // before anything is written and followed only when a publish told
-    // the gate (95, 131).
+    // the gate (a-channel-is-its-component-and-its-name).
     let followed = match ask.told {
         ToldBy::Publish { .. } => following(seams, &at_head, &component.name, &ask.version)?,
         ToldBy::Asked => Vec::new(),
     };
 
     // 5: the index, the claims of it and of each artifact, and how each
-    // artifact was made, told once under the acceptance policy (29, 134).
+    // artifact was made, told once under the acceptance policy
+    // (a-versions-notes-are-rendered-by-the-version-rules-tool).
     let Held::Manifest(Manifest::Index(meta)) = seams.store.read(&index)? else {
         return Err(Not::unreadable(
             &Source::new(Seam::Store, BOUND),
@@ -238,7 +262,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     };
 
     // 6: an acceptance the gate's identity made already answers the
-    // version accepted, whatever the head's policy now requires (94).
+    // version accepted, whatever the head's policy now requires.
     let mut found = None;
     if judging.holds_acceptance() {
         if let Some(named) = gate_named(seams, &at_head, &required, &ask.gate)? {
@@ -248,7 +272,8 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     let (acceptance, already, one_host) = match found {
         Some((acceptance, one_host)) => (acceptance, true, one_host),
         None => {
-            // 7: every artifact against every required claim (28).
+            // 7: every artifact against every required claim
+            // (a-version-with-one-refused-artifact-is-refused-whole).
             let (claims, offered_by, one_host) = match judging.count(&required)? {
                 Count::Satisfied {
                     claims,
@@ -275,8 +300,8 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
 
             // 8: the gate's own identity one that the policy at the head
             // lets claim acceptance, or the gate refuses and writes
-            // nothing, since a claim by any other never counts (rule
-            // core.14).
+            // nothing, since a claim by any other never counts
+            // (only-the-gate-accepts-or-promotes).
             if gate_named(seams, &at_head, &required, &ask.gate)?.is_none() {
                 return Err(Not::refused(
                     &Source::new(Seam::Policy, BOUND),
@@ -290,10 +315,9 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
                 ));
             }
 
-            // 9: the acceptance signed before the one write, then
-            // attached to the index alone (26, 7), saying who offered what
-            // it accepts and whether that was the gate's own identity
-            // (108).
+            // 9: the acceptance signed before the one write, then attached
+            // to the index alone, saying who offered what it accepts and
+            // whether that was the gate's own identity.
             let acceptance = Claim {
                 subject: index.clone(),
                 kind: ClaimKind::Acceptance,
@@ -316,7 +340,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     };
 
     // 10: each following channel judged under its own policy and moved
-    // by the gate, each answered on its own (95, design D7).
+    // by the gate, each answered on its own.
     let channels = followed
         .into_iter()
         .map(|channel| {
@@ -338,11 +362,13 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     })
 }
 
-/// 95, 125, 131: the channels of `component` that the policy's channels
-/// answer at the landed head says move on each publish, each as its
-/// identity, in the answer's order, leaving out those that take releases
-/// alone where `version` is a prerelease (21, C.10); the answer's own
-/// where it cannot be read, so nothing is accepted or moved.
+/// The channels of `component` that the policy's channels answer at the
+/// landed head says move on each publish, each as its identity, in the
+/// answer's order, leaving out those that take releases alone where
+/// `version` is a prerelease
+/// (the-version-is-derived-from-history-after-the-landing); the answer's
+/// own where it cannot be read, so nothing is accepted or moved
+/// (a-channel-is-its-component-and-its-name).
 pub fn following(
     seams: &Seams,
     landed: &Landed,
@@ -362,8 +388,9 @@ pub fn following(
         .collect())
 }
 
-/// 82, 107: what `audience` requires at the landed head; absent naming
-/// the head where no policy is declared for it.
+/// What `audience` requires at the landed head; absent naming the head
+/// where no policy is declared for it
+/// (the-policy-is-read-from-a-landed-revision).
 fn required_at(seams: &Seams, at_head: &Landed, audience: &Audience) -> Answer<Required> {
     policy_at(seams.policy.as_ref(), at_head, audience).map_err(|not| match not {
         Not::Absent(a) => Not::absent(&a.source, format!("{} at {}", a.what, at_head.revision())),
@@ -371,11 +398,12 @@ fn required_at(seams: &Seams, at_head: &Landed, audience: &Audience) -> Answer<R
     })
 }
 
-/// 94: the signer the policy at the head names by the gate's identity
-/// and lets claim acceptance, looked for in what acceptance requires and
+/// The signer the policy at the head names by the gate's identity and
+/// lets claim acceptance, looked for in what acceptance requires and
 /// then in what each channel the policy lists requires, since a channel
 /// is what asks for the gate's acceptance; none where no policy names
-/// one (131, rule core.7).
+/// one (a-channel-is-its-component-and-its-name,
+/// a-claim-counts-only-through-a-signer-the-policy-names).
 fn gate_named(
     seams: &Seams,
     at_head: &Landed,
@@ -407,8 +435,8 @@ fn gate_named(
     Ok(None)
 }
 
-/// 79, 95: `claim` signed as `gate` by the first bound signer that holds
-/// it at hand; absent naming the identity where none does.
+/// `claim` signed as `gate` by the first bound signer that holds it at
+/// hand; absent naming the identity where none does.
 fn sign(seams: &Seams, claim: &Claim, gate: &SignerId) -> Answer<Envelope> {
     for signer in &seams.signers {
         match signer.sign(claim, gate) {
@@ -423,7 +451,8 @@ fn sign(seams: &Seams, claim: &Claim, gate: &SignerId) -> Answer<Envelope> {
     ))
 }
 
-/// 134: how an artifact of a version was made, as the gate tells it.
+/// How an artifact of a version was made, as the gate tells it
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Made {
     /// A build made it: a provenance that counts names its build, or none
@@ -434,12 +463,14 @@ enum Made {
     Rendered,
 }
 
-/// 13, 29, 134: how `artifact` was made, told from the provenance of
-/// `revision` attached to it alone (never to the index), counting only
-/// through a signer `required` names for a provenance, within its reach,
-/// and not expired (rule core.7): rendered where such a provenance counts
-/// and none that counts names a build, built otherwise, so a policy that
-/// asks no provenance judges every artifact as built.
+/// How `artifact` was made, told from the provenance of `revision`
+/// attached to it alone (never to the index), counting only through a
+/// signer `required` names for a provenance, within its reach, and not
+/// expired (a-claim-counts-only-through-a-signer-the-policy-names):
+/// rendered where such a provenance counts and none that counts names a
+/// build, built otherwise, so a policy that asks no provenance judges
+/// every artifact as built (every-claim-names-its-revision-and-its-build,
+/// a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn made(
     seams: &Seams,
     required: &Required,
@@ -504,7 +535,7 @@ fn named_in(required: &Required) -> Vec<NamedSigner> {
     named
 }
 
-/// 108: whether `wanted` names `signer` as one that may claim both
+/// Whether `wanted` names `signer` as one that may claim both
 /// provenance and acceptance, the one host that offers and accepts.
 fn offers_and_accepts(wanted: &RequiredClaim, signer: &SignerId) -> bool {
     wanted.signers.iter().any(|s| {
@@ -533,7 +564,7 @@ struct Judging<'a> {
 enum Count {
     /// Every required claim found, for every artifact: the envelopes that
     /// satisfied each, in order; the makers of the provenance counted;
-    /// and whether the gate's own identity made one (108).
+    /// and whether the gate's own identity made one.
     Satisfied {
         claims: Vec<Digest>,
         offered_by: Vec<SignerId>,
@@ -557,7 +588,7 @@ impl Judging<'_> {
             .any(|c| c.kind == ClaimKind::Acceptance)
     }
 
-    /// 94: the envelope of an acceptance of the index that `named`, the
+    /// The envelope of an acceptance of the index that `named`, the
     /// gate's identity, made and may make, and whether it said one host;
     /// none where the gate made none, a forged one by another signer
     /// among them.
@@ -586,9 +617,11 @@ impl Judging<'_> {
         Ok(None)
     }
 
-    /// 28, 134: each artifact, in the index's order, against each claim
-    /// required of artifacts made its way, in the policy's order; the
-    /// first wanting refuses the whole.
+    /// Each artifact, in the index's order, against each claim required
+    /// of artifacts made its way, in the policy's order; the first
+    /// wanting refuses the whole
+    /// (a-version-with-one-refused-artifact-is-refused-whole,
+    /// a-versions-notes-are-rendered-by-the-version-rules-tool).
     fn count(&self, required: &Required) -> Answer<Count> {
         let named = named_in(required);
         let (mut claims, mut offered_by, mut one_host) = (Vec::new(), Vec::new(), false);
@@ -627,14 +660,18 @@ impl Judging<'_> {
 
     /// The envelope of the first claim that counts for `wanted`, among
     /// those attached to `artifact` and then to the index, which a claim
-    /// about the version is (7), or why none does: a claim counts only
-    /// for the revision it names (13), through a signer `wanted` names
-    /// within its reach (9, 116, rule core.7), and never from an identity
-    /// that has expired (81). A rebuild counts only from a signer other
-    /// than the provenance's maker, saying the digests matched (30). A
-    /// provenance the gate's own identity made refuses the version unless
-    /// the policy lets that signer claim acceptance too (27, 96, 108), so
-    /// every provenance is read before the first that counts is answered.
+    /// about the version is, or why none does: a claim counts only for
+    /// the revision it names
+    /// (every-claim-names-its-revision-and-its-build), through a signer
+    /// `wanted` names within its reach
+    /// (a-claim-counts-only-through-a-signer-the-policy-names), and never
+    /// from an identity that has expired
+    /// (a-lapsed-signers-signature-is-made-and-expired). A rebuild counts
+    /// only from a signer other than the provenance's maker, saying the
+    /// digests matched. A provenance the gate's own identity made refuses
+    /// the version unless the policy lets that signer claim acceptance
+    /// too (offering-is-never-trusting), so every provenance is read
+    /// before the first that counts is answered.
     fn found(
         &self,
         wanted: &RequiredClaim,
@@ -655,8 +692,9 @@ impl Judging<'_> {
                 continue;
             }
             let told = match wanted.kind {
-                // 13, 111: a verdict counts carried in the provenance, for
-                // the check required and the provenance's build, passing.
+                // A verdict counts carried in the provenance, for the
+                // check required and the provenance's build, passing
+                // (every-claim-names-its-revision-and-its-build).
                 ClaimKind::Verdict => {
                     let Some(provenance) = Provenance::of(&claim) else {
                         continue;
@@ -719,20 +757,26 @@ impl Judging<'_> {
         Ok(first.ok_or_else(|| near.unwrap_or(WhyWanting::Missing)))
     }
 
-    /// 33, 35, 39, 105: `channel` judged under its own policy at the head,
-    /// each artifact by the making told under acceptance (134), and,
-    /// where the gate is among its promoters and the policy is
-    /// satisfied, moved to the index: a promotion in the one body every
-    /// promotion holds, signed as the gate naming the chain's head as its
+    /// `channel` judged under its own policy at the head, each artifact by
+    /// the making told under acceptance
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool), and,
+    /// where the gate is among its promoters and the policy is satisfied,
+    /// moved to the index: a promotion in the one body every promotion
+    /// holds, signed as the gate naming the chain's head as its
     /// predecessor, appended to the chain, attached to the index, and only
     /// then the channel's name in the store moved from where the old head
-    /// left it (rules core.6, core.15, core.34). A refused append, a fork
-    /// or any other answer is the channel's, and nothing after it is done
-    /// or retried.
+    /// left it (a-name-moves-only-from-the-digest-it-is-expected-at,
+    /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+    /// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+    /// a-channel-moves-only-from-the-version-it-is-at). A refused append,
+    /// a fork or any other answer is the channel's, and nothing after it
+    /// is done or retried.
     fn promote(&self, at_head: &Landed, channel: &ChannelId, when: u64) -> Answer<Moved> {
-        // 1: the channel's own policy at the head (107), and the gate one
-        // of the signers whose promotion of it counts (32, 9, rule
-        // core.7).
+        // 1: the channel's own policy at the head
+        // (the-policy-is-read-from-a-landed-revision), and the gate one
+        // of the signers whose promotion of it counts
+        // (offering-is-never-trusting,
+        // a-claim-counts-only-through-a-signer-the-policy-names).
         let audience = Audience::Channel(channel.clone());
         let required = required_at(self.seams, at_head, &audience)?;
         may_promote(&required, self.gate)?;
@@ -752,8 +796,9 @@ impl Judging<'_> {
         };
 
         // 2: the chain's head, read from the ledger itself: what the
-        // channel moves from, and the promotion the next one follows (60,
-        // 105).
+        // channel moves from, and the promotion the next one follows
+        // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+        // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
         let chain = held(self.seams.keeper.as_ref(), channel)?;
         let head = match chain.last() {
             Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
@@ -768,7 +813,9 @@ impl Judging<'_> {
 
         // 3: the promotion, signed as the gate and asked by it, its own
         // act on the publish that told it, whatever approvers the channel
-        // names (33, 39, 95, 129, C.10).
+        // names
+        // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+        // the-asker-of-a-promotion-is-a-signer-the-gate-verified).
         let promotion = Promotion {
             channel: channel.name.clone(),
             component: self.component.clone(),

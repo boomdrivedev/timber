@@ -1,6 +1,6 @@
 //! Spec cache-entries: a cache entry written to the store under its
 //! build identity, never an artifact, over the fakes, and the revision
-//! a checkout syncs by default (design D1 to D4).
+//! a checkout syncs by default.
 
 use crate::common::Fixture;
 use serde_json::json;

@@ -1,31 +1,38 @@
 //! `timber rebuild`: the host's record of the versions it published,
 //! rebuilt from what the store and git hold, so everything kept but the
 //! record of claimed versions can be deleted and given back to the same
-//! state (61 to 63, rule core.20; design D3). The tags carrying each
-//! component's prefix are the record of claimed versions (22); a tag
+//! state (every-record-is-readable-with-no-timber-process-running). The
+//! tags carrying each component's prefix are the record of claimed
+//! versions
+//! (the-version-is-derived-and-claimed-before-anything-is-packed); a tag
 //! whose revision the branch landed and whose name the store resolves to
 //! that component's index at that version is one entry, the same file a
 //! publish of it writes. Where that index names notes, the entry's
 //! commits are those the version rule derives the version from again at
-//! the tag's revision, under the policy there (21, 134; design D8).
-//! A tag whose name the store does not hold gets no entry, as a publish
-//! that stopped before its index keeps none.
+//! the tag's revision, under the policy there
+//! (the-version-is-derived-from-history-after-the-landing,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool). A tag whose
+//! name the store does not hold gets no entry, as a publish that stopped
+//! before its index keeps none.
 //!
 //! Every read comes before any write: the landing first, then the policy
 //! file, the tags and the store, and an answer that cannot be read, a
 //! name at anything but its index among them, is the whole answer, with
-//! the source's own words and nothing written (58, 59, rules core.4,
-//! core.19). The store is asked only to resolve and read; nothing is
-//! signed, and nothing but the record is written. An entry the record
-//! holds already is left as it is, held or refused, and nothing is
-//! deleted (63).
+//! the source's own words and nothing written
+//! (absent-refused-and-unreadable-are-three-answers,
+//! every-act-resolves-a-name-to-a-digest-first). The store is asked only
+//! to resolve and read; nothing is signed, and nothing but the record is
+//! written. An entry the record holds already is left as it is, held or
+//! refused, and nothing is deleted
+//! (every-record-is-readable-with-no-timber-process-running).
 //!
 //! What a rebuilt record holds is a function of the store and git alone:
 //! every version the store holds an index for under a tag the branch
 //! landed. On a host that is the store's only publisher that is what it
 //! kept; where several hosts publish to one store, it holds what the
 //! others published too, since the store keeps no word of which host
-//! offered an index (60).
+//! offered an index
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
@@ -38,8 +45,9 @@ use crate::notes::noted;
 use crate::{answer_json, declared, Entry, History, Kept, Landed, Tag, Written, NOTES};
 
 /// What a rebuild is asked: the landed revision whose policy declares
-/// the components, the branch that landed it, and the store as
-/// the host's bindings name it, which each entry keeps (61, 118).
+/// the components, the branch that landed it, and the store as the
+/// host's bindings name it, which each entry keeps
+/// (the-host-binds-its-seams-in-one-file).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RebuildAsk {
     pub branch: Branch,
@@ -47,7 +55,7 @@ pub struct RebuildAsk {
     pub store: Source,
 }
 
-/// 57: what a rebuild answers: the record it wrote, and each entry the
+/// What a rebuild answers: the record it wrote, and each entry the
 /// store and git give with what writing it answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rebuilt {
@@ -73,13 +81,14 @@ impl Serialize for Rebuilt {
     }
 }
 
-/// 63: the record `kept` rebuilt from the store and the history at
-/// `ask.revision`. The landing is asked first, and a revision its branch
-/// has not landed is refused before anything else is read (77). A tag
-/// whose revision the branch did not land, or whose name the store does
-/// not hold, or whose index it does not hold, is passed over; every
-/// other answer that is not an entry is the whole answer, and nothing is
-/// written.
+/// The record `kept` rebuilt from the store and the history at
+/// `ask.revision`
+/// (every-record-is-readable-with-no-timber-process-running). The
+/// landing is asked first, and a revision its branch has not landed is
+/// refused before anything else is read. A tag whose revision the branch
+/// did not land, or whose name the store does not hold, or whose index
+/// it does not hold, is passed over; every other answer that is not an
+/// entry is the whole answer, and nothing is written.
 pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) -> Answer<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
@@ -156,7 +165,8 @@ pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) 
 
 /// Whether `held`, what the digest `tag`'s name resolves to holds, is
 /// the index of `component` at `version`, answering it; unreadable
-/// naming the tag and the digest when it is anything else (rule core.4).
+/// naming the tag and the digest when it is anything else
+/// (every-act-resolves-a-name-to-a-digest-first).
 fn indexed(
     ask: &RebuildAsk,
     component: &ComponentName,

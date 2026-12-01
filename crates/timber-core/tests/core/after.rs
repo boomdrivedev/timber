@@ -1,8 +1,9 @@
 //! Spec environment-reports: an environment's newest report read across
 //! its channel's chain over the fakes, two versions of `lib` published in
 //! the test, each carrying the gate's acceptance and a second signer's
-//! rebuild, and `stable` promoted between them (record 0028's design D8),
-//! its reports counted newest first (design D3).
+//! rebuild, and `stable` promoted between them
+//! (a-pushed-machines-report-is-a-claim-beside-its-version), its reports
+//! counted newest first.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -18,7 +19,7 @@ use timber_seams::{
 };
 
 /// The identity the host signs promotions as, which the policy names
-/// for acceptance and promotion (108).
+/// for acceptance and promotion.
 const GATE: &str = "gate";
 
 /// The second signer, whose rebuild the policy for `stable` requires.
@@ -39,7 +40,8 @@ const AT: u64 = 1_767_225_600;
 
 const HOUR: u64 = 3_600;
 
-/// A store's own words, carried verbatim (59).
+/// A store's own words, carried verbatim
+/// (absent-refused-and-unreadable-are-three-answers).
 const WORDS: &str = "referrers of the index: 503 Service Unavailable\n\t\u{fc} ";
 
 fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {

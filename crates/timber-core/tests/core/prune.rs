@@ -2,7 +2,8 @@
 //! a landed revision and removing each cache entry pushed longer ago,
 //! each entry answered on its own, nothing but cache entries removed and
 //! nothing asked of the keeper, the signers, the projections or the
-//! targets (145; design D7, D8).
+//! targets
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use crate::world::{build_of, version_of, World, HOST, LANDING};
 use timber_core::{
@@ -480,7 +481,7 @@ fn beta() -> ChannelId {
 
 /// A world whose `lib` was published at its head from the entries its
 /// check jobs pushed, accepted by the gate under the host's provenance,
-/// and promoted to `beta`, which follows each publish (95).
+/// and promoted to `beta`, which follows each publish.
 fn released() -> (World, Digest) {
     let world = World::new();
     for o in ["lib-pack", "lib-docs"] {

@@ -1,7 +1,7 @@
 //! Spec after-channels: each channel an `after` makes moved to what the
 //! environments it comes after last reported, over the fakes, two
 //! versions of `lib` published in the test, each carrying the gate's
-//! acceptance, and `stable` promoted between them (design D9).
+//! acceptance, and `stable` promoted between them.
 
 use crate::world;
 use crate::world::{version_of, World};
@@ -16,7 +16,7 @@ use timber_seams::{
 };
 
 /// The identity the host signs promotions as, which the policy names
-/// for acceptance and promotion (108).
+/// for acceptance and promotion.
 const GATE: &str = "gate";
 
 /// The signer each channel an `after` makes lets claim a report.

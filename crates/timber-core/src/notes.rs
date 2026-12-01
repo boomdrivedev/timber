@@ -2,12 +2,14 @@
 //! by the version rule's own tool, git-cliff, under the repository's own
 //! template for it, the `cliff.toml` the version's revision holds, and
 //! git-cliff's own default where it holds none; timber imposes no
-//! template of its own (21, 134, section 9). The release is handed to the
-//! template as git-cliff's own run hands a tagged one: the tag, the
-//! tagged commit and its time, the last release tag, and each commit as
-//! the history holds it. Nothing timber hands it reads the clock, the
-//! host, its environment or the checkout's path, so the same revision
-//! renders the same notes on every host (18).
+//! template of its own
+//! (the-version-is-derived-from-history-after-the-landing,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool). The release
+//! is handed to the template as git-cliff's own run hands a tagged one:
+//! the tag, the tagged commit and its time, the last release tag, and
+//! each commit as the history holds it. Nothing timber hands it reads the
+//! clock, the host, its environment or the checkout's path, so the same
+//! revision renders the same notes on every host.
 
 use git_cliff_core::changelog::Changelog;
 use git_cliff_core::config::Config;
@@ -24,7 +26,7 @@ use crate::version::{derive, Derived};
 use crate::{declared, History, Landed, Noted, Tag, LOCAL};
 
 /// The ecosystem of a version's notes, reserved: no output is packed in
-/// it (design D3, D9).
+/// it.
 pub use timber_seams::NOTES;
 
 /// A version's notes as rendered: Markdown, ending in one newline.
@@ -40,12 +42,13 @@ impl Rendered {
     }
 }
 
-/// 134: the notes of `component` at `version`, tagged `tag` at `at`,
-/// rendered from what `noted` names, the last release tag as the history
-/// spells it and the commits the version was derived from, under the
-/// template `at` holds. A commit the history no longer holds, and
-/// git-cliff's words on the template, make them unreadable naming the
-/// component and the version (58, 59).
+/// The notes of `component` at `version`, tagged `tag` at `at`, rendered
+/// from what `noted` names, the last release tag as the history spells
+/// it and the commits the version was derived from, under the template
+/// `at` holds (a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// A commit the history no longer holds, and git-cliff's words on the
+/// template, make them unreadable naming the component and the version
+/// (absent-refused-and-unreadable-are-three-answers).
 pub fn render(
     history: &History,
     component: &ComponentName,
@@ -103,10 +106,12 @@ pub fn render(
     })
 }
 
-/// 134, 21: the commits `tag`'s notes were rendered from, derived again
-/// at its landed revision under the policy there, as the publish of it
-/// derived them: what a rebuild keeps, and what status renders a
-/// channel's changelog from (design D1, D8).
+/// The commits `tag`'s notes were rendered from, derived again at its
+/// landed revision under the policy there, as the publish of it derived
+/// them: what a rebuild keeps, and what status renders a channel's
+/// changelog from
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool,
+/// the-version-is-derived-from-history-after-the-landing).
 pub(crate) fn noted(
     seams: &Seams,
     history: &History,
@@ -138,13 +143,15 @@ pub(crate) fn noted(
     }
 }
 
-/// 134: git-cliff's configuration as the repository keeps it at `at`:
-/// the first file of git-cliff's own names its tree holds, laid over
+/// Git-cliff's configuration as the repository keeps it at `at`: the
+/// first file of git-cliff's own names its tree holds, laid over
 /// git-cliff's default as git-cliff lays it, a table into a table and
 /// every other value in place of the default's, and the default alone
-/// where the tree holds none. Never the working tree's, the host's own
-/// configuration or its environment (18, 65). A file that is not
-/// well formed is unreadable naming it at `at`, with the parser's words.
+/// where the tree holds none
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool). Never the
+/// working tree's, the host's own configuration or its environment
+/// (the-policy-is-read-from-a-landed-revision). A file that is not well
+/// formed is unreadable naming it at `at`, with the parser's words.
 fn template(history: &History, at: &Revision) -> Answer<Config> {
     let unreadable =
         |what: &str, said: String| Not::unreadable(&Source::history(LOCAL), what, Some(said));

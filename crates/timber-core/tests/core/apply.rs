@@ -23,8 +23,7 @@ use timber_seams::{
 };
 
 /// The identity the host signs promotions and its reports as, which the
-/// policy names for acceptance and promotion (108), and lets claim a
-/// report.
+/// policy names for acceptance and promotion, and lets claim a report.
 const GATE: &str = "gate";
 
 /// The second signer, whose rebuild the policy for `stable` requires.
@@ -39,7 +38,8 @@ const APPLIED_AT: u64 = AT + 3_600;
 /// When the fake target's apply converges.
 const CONVERGED: &str = "2026-11-05T09:00:00Z";
 
-/// A target's own words, carried verbatim (59).
+/// A target's own words, carried verbatim
+/// (absent-refused-and-unreadable-are-three-answers).
 const WORDS: &str = "push refused: cache \"fleet\" is read-only\n\t\u{fc} \u{1f6ab} ";
 
 fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
@@ -100,7 +100,7 @@ fn cache() -> EnvironmentName {
 }
 
 /// The target's own settings, as the environment's table writes them
-/// (45, C.10).
+/// (timber-keeps-no-credential).
 fn settings() -> Value {
     json!({ "at": "a place of its own", "outputs": ["lib-pack"] })
 }
@@ -318,7 +318,7 @@ fn refused(answer: Answer<Applied>) -> Why {
 }
 
 /// The unread answer the fake target gives of `cache` once it holds no
-/// marker (119).
+/// marker.
 fn unmarked() -> Not {
     Not::unreadable(
         &timber_seams::Source::new(Seam::Target, "fake"),
@@ -328,7 +328,7 @@ fn unmarked() -> Not {
 }
 
 /// A target that answers desired with what it reads itself, as a target
-/// that pulls answers it (44), and asks the fake target everything else.
+/// that pulls answers it, and asks the fake target everything else.
 struct ReadsItself {
     inner: FakeTarget,
     reads: Digest,

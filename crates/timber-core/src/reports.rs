@@ -1,6 +1,9 @@
 //! The host's copy of each environment's reports, as status last fetched
-//! them from the store (60, 61, 63, 98, S10, S12, rules core.20, core.27,
-//! core.32; design D4).
+//! them from the store
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! every-record-is-readable-with-no-timber-process-running,
+//! status-reads-what-an-environment-runs-from-its-reports,
+//! an-attestation-is-kept-only-beside-its-digest).
 //!
 //! Status asks the store the claims of each index an environment's
 //! channel's chain moved to, once per status whichever environments'
@@ -14,9 +17,10 @@
 //! The copy is the host's, kept as the record of published versions is,
 //! under the repository's common git directory: the reports are always
 //! the store's, read through the store seam alone, so it names no profile
-//! (rules core.1, core.2), and deleting it loses nothing, since the next
-//! status fetches it again. It holds nothing the store does not, and no
-//! credential (64).
+//! (the-core-names-no-outside-system,
+//! each-seam-is-reached-through-one-interface), and deleting it loses
+//! nothing, since the next status fetches it again. It holds nothing the
+//! store does not, and no credential (timber-keeps-no-credential).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -33,7 +37,8 @@ use crate::{History, Reported};
 
 /// The host's copy of every environment's reports, under the common git
 /// directory of the repository, `timber/reports/` there, beside the
-/// store ledger's `timber/ledger/` (61, 62).
+/// store ledger's `timber/ledger/`
+/// (every-record-is-readable-with-no-timber-process-running).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportsCopy {
     dir: PathBuf,
@@ -49,7 +54,7 @@ struct Copied {
 }
 
 /// One report claim as the copy holds it: the index it is attached to
-/// and its envelope (rule core.27).
+/// and its envelope (an-attestation-is-kept-only-beside-its-digest).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Held {
     index: Digest,
@@ -72,7 +77,7 @@ impl ReportsCopy {
     /// Where the reports of `environment`, which follows `channel`, are
     /// kept: `<environment>.json` where the repository declares no
     /// component, and `<component>/<environment>.json` where it does
-    /// (125).
+    /// (a-channel-is-its-component-and-its-name).
     pub fn path(&self, environment: &EnvironmentName, channel: &ChannelId) -> PathBuf {
         let dir = match &channel.component {
             Some(component) => self.dir.join(component.as_str()),
@@ -81,8 +86,9 @@ impl ReportsCopy {
         dir.join(format!("{environment}.json"))
     }
 
-    /// 58: a file of the copy the system could not read or write,
-    /// unreadable naming it with the system's words.
+    /// A file of the copy the system could not read or write,
+    /// unreadable naming it with the system's words
+    /// (absent-refused-and-unreadable-are-three-answers).
     fn cannot(path: &Path, said: impl ToString) -> Not {
         Not::unreadable(
             &Source::host(path),
@@ -91,7 +97,7 @@ impl ReportsCopy {
         )
     }
 
-    /// 61: `reports` kept as fetched at `at`, written beside the file and
+    /// `reports` kept as fetched at `at`, written beside the file and
     /// renamed over it, so a reader never sees half a copy.
     fn keep(&self, channel: &ChannelId, reports: &Reports, at: u64) -> Answer<()> {
         let path = self.path(&reports.environment, channel);
@@ -122,11 +128,12 @@ impl ReportsCopy {
         })
     }
 
-    /// 60, S10: the reports of `environment`, which follows `channel`, as
-    /// the copy holds them, read as last fetched at the copy's moment for
-    /// `said`, the store's words; unreadable naming them with the store's
-    /// answer, `failed`, where there is no copy, and naming the file where
-    /// it cannot be read or holds anything but reports of the environment.
+    /// The reports of `environment`, which follows `channel`, as the copy
+    /// holds them, read as last fetched at the copy's moment for `said`,
+    /// the store's words; unreadable naming them with the store's answer,
+    /// `failed`, where there is no copy, and naming the file where it
+    /// cannot be read or holds anything but reports of the environment
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn kept(
         &self,
         environment: &EnvironmentName,
@@ -192,7 +199,8 @@ impl ReportsCopy {
 
 /// An environment's reports as status read them, none yet counted, and
 /// how: from the store, or from the copy as last fetched, saying when and
-/// with the store's words (60).
+/// with the store's words
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Fetched {
     pub reports: Reports,
@@ -203,7 +211,7 @@ pub struct Fetched {
 /// index once and its answer shared by every environment whose chain
 /// moved to it, the copy each environment's reports are kept in, and the
 /// moment of the ask, in seconds since the Unix epoch, which each copy
-/// written names, so the core reads no clock (36).
+/// written names, so the core reads no clock.
 pub struct Fetch<'a> {
     store: &'a dyn Store,
     copy: &'a ReportsCopy,
@@ -230,16 +238,18 @@ impl<'a> Fetch<'a> {
             .clone()
     }
 
-    /// 60, 61, 98: the reports of `environment`, which follows `channel`,
-    /// attached to each of `indexes`, the indexes its chain moved to in
-    /// the order it first moved to each (design D4). Where the store
-    /// answers every index's claims, they are kept in the copy and
+    /// The reports of `environment`, which follows `channel`, attached to
+    /// each of `indexes`, the indexes its chain moved to in the order it
+    /// first moved to each
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+    /// status-reads-what-an-environment-runs-from-its-reports). Where the
+    /// store answers every index's claims, they are kept in the copy and
     /// answered as read from the source; where it answers the first it
     /// does not answer unreadable, nothing is written and the reports are
     /// answered from the copy ([`ReportsCopy`]), saying when; where it
     /// answers it absent, unreadable naming the index, the copy left as it
-    /// was (58). A copy that cannot be written is unreadable naming its
-    /// file.
+    /// was (absent-refused-and-unreadable-are-three-answers). A copy that
+    /// cannot be written is unreadable naming its file.
     pub fn reports(
         &mut self,
         environment: &EnvironmentName,

@@ -1,7 +1,8 @@
 //! The provenance claim a publish attaches to each artifact: what this
 //! host observed of the build an output came from, and the landing's
 //! verdicts naming that build, carried as the landing made them and where
-//! they were found (11 to 13, rules core.8, core.9; design D7).
+//! they were found (timber-signs-only-what-its-own-party-observed,
+//! every-claim-names-its-revision-and-its-build).
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
@@ -9,9 +10,11 @@ use timber_seams::{
     OutputName, Revision, Seam, SignerId, Verdict, Version,
 };
 
-/// 11, 13: the body of a provenance claim: the output, what its
-/// projection made of it, the build's outcome, and every verdict of the
-/// landing naming the output's build identity (12).
+/// The body of a provenance claim: the output, what its projection made
+/// of it, the build's outcome, and every verdict of the landing naming
+/// the output's build identity
+/// (timber-signs-only-what-its-own-party-observed,
+/// every-claim-names-its-revision-and-its-build).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provenance {
     pub output: OutputName,
@@ -22,9 +25,10 @@ pub struct Provenance {
     pub carried: Vec<Carried>,
 }
 
-/// 12: another party's verdict, carried inside this host's claim: where
-/// it was found, the landing's reading of it, and its envelope byte for
-/// byte, never decoded and never signed again (rule core.8).
+/// Another party's verdict, carried inside this host's claim: where it
+/// was found, the landing's reading of it, and its envelope byte for
+/// byte, never decoded and never signed again
+/// (timber-signs-only-what-its-own-party-observed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Carried {
     pub found: Found,
@@ -64,9 +68,9 @@ impl Carried {
 }
 
 impl Provenance {
-    /// 7, 13: the claim about `subject`, the artifact's digest, made for
+    /// The claim about `subject`, the artifact's digest, made for
     /// `revision` and for `build`, the build identity the output came
-    /// from (rule core.9).
+    /// from (every-claim-names-its-revision-and-its-build).
     pub fn claim(&self, subject: Digest, revision: Revision, build: BuildId) -> Claim {
         Claim {
             subject,

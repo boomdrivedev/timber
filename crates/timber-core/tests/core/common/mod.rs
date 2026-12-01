@@ -1,8 +1,8 @@
 //! Repositories in a temporary directory, made, committed to, tagged,
 //! branched, pushed and read in the test's own process with libgit2, by
-//! a fixed author, for the core's tests over real history (design D8).
-//! No test of the core runs the git command but the one contract test
-//! holding the fake shared history to it.
+//! a fixed author, for the core's tests over real history. No test of
+//! the core runs the git command but the one contract test holding the
+//! fake shared history to it.
 
 #![allow(dead_code)]
 

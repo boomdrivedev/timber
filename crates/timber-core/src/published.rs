@@ -1,8 +1,9 @@
 //! What this host keeps of the versions it published: one file per
 //! version under the repository's common git directory, which every
 //! worktree of the repository on the host shares and no push carries
-//! (61, 62, rule core.20; design D9). It holds nothing the store or git
-//! holds besides, and no credential (64, rule core.21).
+//! (every-record-is-readable-with-no-timber-process-running). It holds
+//! nothing the store or git holds besides, and no credential
+//! (timber-keeps-no-credential).
 
 use std::fs;
 use std::io;
@@ -13,10 +14,10 @@ use timber_seams::{Answer, Branch, ComponentName, Digest, Not, Revision, Source,
 
 use crate::{History, Versioned};
 
-/// 61: the record of one version this host published: the component,
-/// the version and its tag, the revision and branch it was published
-/// from, the index's digest and the store it was offered to, and, where
-/// the index names notes, the commits they were rendered from.
+/// The record of one version this host published: the component, the
+/// version and its tag, the revision and branch it was published from,
+/// the index's digest and the store it was offered to, and, where the
+/// index names notes, the commits they were rendered from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub component: ComponentName,
@@ -28,15 +29,16 @@ pub struct Entry {
     pub store: Source,
     /// None for an index offered before notes were carried, and for an
     /// entry written before entries named them, which reads back as it
-    /// was (134; design D6).
+    /// was (a-versions-notes-are-rendered-by-the-version-rules-tool).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<Noted>,
 }
 
-/// 134: what a version's notes were rendered from: the last release tag
-/// as the history spells it, and each commit's revision in the order the
-/// history gives them. Never the notes' text or their digest, which are
-/// the store's (61; design D6).
+/// What a version's notes were rendered from: the last release tag as
+/// the history spells it, and each commit's revision in the order the
+/// history gives them
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool). Never the
+/// notes' text or their digest, which are the store's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Noted {
     pub last: Option<String>,
@@ -87,7 +89,8 @@ pub struct Kept {
 
 impl Kept {
     /// The record of the repository `history` opens, under its common git
-    /// directory, `timber/published/` there (62).
+    /// directory, `timber/published/` there
+    /// (every-record-is-readable-with-no-timber-process-running).
     pub fn at(history: &History) -> Kept {
         Kept {
             dir: history.common_dir().join("timber").join("published"),
@@ -158,9 +161,10 @@ impl Kept {
     }
 
     /// Every entry `filter` keeps, ordered by component and then by the
-    /// version rules (23). Absent, naming the record's directory, when it
+    /// version rules. Absent, naming the record's directory, when it
     /// holds none; unreadable, naming the file with the parser's words,
-    /// when an entry cannot be read (58, 59).
+    /// when an entry cannot be read
+    /// (absent-refused-and-unreadable-are-three-answers).
     pub fn read(&self, filter: &Filter) -> Answer<Vec<Entry>> {
         let mut entries = Vec::new();
         let components = match fs::read_dir(&self.dir) {
@@ -216,8 +220,8 @@ impl Kept {
     }
 }
 
-/// 23: semantic version precedence, a version the rules do not read
-/// after every one they do, by its text.
+/// Semantic version precedence, a version the rules do not read after
+/// every one they do, by its text.
 fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
     match (
         semver::Version::parse(a.as_str()),

@@ -1,4 +1,4 @@
-//! The repository's history as the core reads it (design D3, D6).
+//! The repository's history as the core reads it.
 
 use std::collections::BTreeSet;
 use std::fs;

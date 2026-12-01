@@ -1,29 +1,39 @@
 //! `timber apply`: one environment converged on the version its
 //! channel's chain names, the claims the channel's policy requires of it
-//! judged before the target is handed anything (40, 42, 88 to 91, 136,
-//! rules core.4, core.16, core.29, core.50; design D5).
+//! judged before the target is handed anything
+//! (a-channel-moves-only-from-the-version-it-is-at,
+//! a-reconciler-verifies-before-every-apply,
+//! every-act-resolves-a-name-to-a-digest-first,
+//! a-channels-head-is-read-from-its-chain).
 //!
 //! The environment, its channel and its target are learned through the
-//! policy seam alone, at the governed branch's landed head (136, rule
-//! core.22); the channel's head through the ledger seam alone, read from
-//! its chain and never from the channel's name in the store (rule
-//! core.50); the target through the one bound for the profile the
-//! environment's `target` table names (92). The target is handed the
-//! environment with its own settings as the policy answered them, and
-//! reads them itself (45, rule core.43).
+//! policy seam alone, at the governed branch's landed head
+//! (the-policy-is-read-from-a-landed-revision); the channel's head
+//! through the ledger seam alone, read from its chain and never from the
+//! channel's name in the store (a-channels-head-is-read-from-its-chain);
+//! the target through the one bound for the profile the environment's
+//! `target` table names (the-host-binds-its-seams-in-one-file). The
+//! target is handed the environment with its own settings as the policy
+//! answered them, and reads them itself (timber-keeps-no-credential,
+//! the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy).
 //!
-//! Apply moves no name and appends nothing (rules core.6, core.16). It
-//! signs one claim, the report of what the host observed the target
-//! answer once it converged, as the party running it, and writes nothing
-//! to the store but that report beside the index it is about (11, 43,
-//! 91, rules core.8, core.27; design D6): only once the target's report
-//! names the index applied, and, where the environment ran the head
-//! already, only where its newest report names another index or none, so
-//! a report the store failed to hold is made again and one held is never
-//! made twice. A chain the ledger answers as last read is not applied
-//! from, since its head may be behind the one held and an apply from it
-//! could take the environment back (60). What stops the target is the
-//! answer, in its own words (59, rule core.19).
+//! Apply moves no name and appends nothing
+//! (a-name-moves-only-from-the-digest-it-is-expected-at,
+//! a-channel-moves-only-from-the-version-it-is-at). It signs one claim,
+//! the report of what the host observed the target answer once it
+//! converged, as the party running it, and writes nothing to the store
+//! but that report beside the index it is about
+//! (timber-signs-only-what-its-own-party-observed,
+//! an-attestation-is-kept-only-beside-its-digest): only once the
+//! target's report names the index applied, and, where the environment
+//! ran the head already, only where its newest report names another
+//! index or none, so a report the store failed to hold is made again and
+//! one held is never made twice. A chain the ledger answers as last read
+//! is not applied from, since its head may be behind the one held and an
+//! apply from it could take the environment back
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). What
+//! stops the target is the answer, in its own words
+//! (absent-refused-and-unreadable-are-three-answers).
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
@@ -39,11 +49,14 @@ use crate::{
 };
 
 /// What an apply is asked: the environment of that name in the one
-/// component named, or the only one declared (123, 125), at the landed
-/// head of the branch whose policy declares it (65, 136); the identity of
-/// the party running it, which signs the report (11, 79); and the moment
-/// of the act, in seconds since the Unix epoch, so the core reads no
-/// clock.
+/// component named, or the only one declared
+/// (a-version-belongs-to-a-declared-component,
+/// a-channel-is-its-component-and-its-name), at the landed head of the
+/// branch whose policy declares it
+/// (the-policy-is-read-from-a-landed-revision); the identity of the party
+/// running it, which signs the report
+/// (timber-signs-only-what-its-own-party-observed); and the moment of the
+/// act, in seconds since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ApplyAsk {
     pub branch: Branch,
@@ -53,13 +66,13 @@ pub struct ApplyAsk {
     pub at: u64,
 }
 
-/// 43, 57, 91: what an apply answers: the environment, its component,
-/// the channel it follows, and the version and index its chain's head
-/// names; whether the target was asked to apply it, which it is not where
-/// the environment ran it already (89, 90); what `current` answered
-/// before, and what the target's report says it `running` after, each its
-/// digest or its own answer, an unread one with its reason (119); and the
-/// `report` claim's digest, or the answer given in its place (design D6).
+/// What an apply answers: the environment, its component, the channel it
+/// follows, and the version and index its chain's head names; whether the
+/// target was asked to apply it, which it is not where the environment
+/// ran it already; what `current` answered before, and what the target's
+/// report says it `running` after, each its digest or its own answer, an
+/// unread one with its reason; and the `report` claim's digest, or the
+/// answer given in its place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Applied {
     pub environment: EnvironmentName,
@@ -76,13 +89,13 @@ pub struct Applied {
     pub report: Answer<Digest>,
 }
 
-/// 43, 91, C.12: the body of a report claim, what the host that ran an
-/// apply observed the target answer once it converged: the environment
-/// and its component, the channel it follows, the version and index
-/// applied, the digest the target reported it runs and the time the
-/// target says it converged, and `at`, the moment of the apply that made
-/// it, in seconds since the Unix epoch, by which an environment's newest
-/// report is ordered (design D6, D8).
+/// The body of a report claim, what the host that ran an apply observed
+/// the target answer once it converged: the environment and its
+/// component, the channel it follows, the version and index applied, the
+/// digest the target reported it runs and the time the target says it
+/// converged, and `at`, the moment of the apply that made it, in seconds
+/// since the Unix epoch, by which an environment's newest report is
+/// ordered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reported {
     pub environment: EnvironmentName,
@@ -107,9 +120,9 @@ impl Reported {
         (reported.index == claim.subject).then_some(reported)
     }
 
-    /// 13, rule core.9: the claim about the index applied, made for
-    /// `revision`, the revision the index names, with no build identity,
-    /// which a report has none of.
+    /// The claim about the index applied, made for `revision`, the
+    /// revision the index names, with no build identity, which a report
+    /// has none of (every-claim-names-its-revision-and-its-build).
     pub fn claim(&self, revision: Revision) -> Claim {
         Claim {
             subject: self.index.clone(),
@@ -121,7 +134,7 @@ impl Reported {
     }
 }
 
-/// 57: an answer in the one form every surface renders.
+/// An answer in the one form every surface renders.
 fn one_answer<T: Serialize, S: Serializer>(
     answer: &Answer<T>,
     serializer: S,
@@ -137,11 +150,12 @@ fn keeper() -> Source {
     Source::new(Seam::Keeper, BOUND)
 }
 
-/// 31, 60, rule core.50: the version and index the head promotion of
-/// `channel` moved it to, as the ledger holds the chain now: absent
-/// naming the channel where it holds none, and unreadable naming the
-/// chain, with the ledger's words, where the ledger answered it as last
-/// read.
+/// The version and index the head promotion of `channel` moved it to,
+/// as the ledger holds the chain now: absent naming the channel where
+/// it holds none, and unreadable naming the chain, with the ledger's
+/// words, where the ledger answered it as last read
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// a-channels-head-is-read-from-its-chain).
 fn head_of(seams: &Seams, channel_id: &ChannelId) -> Answer<(Version, Digest)> {
     let (read, head) = match channel(seams.keeper.as_ref(), channel_id)? {
         Channel::Empty { read } => (read, None),
@@ -158,31 +172,34 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> Answer<(Version, Digest)> {
         .ok_or_else(|| Not::absent(&keeper(), format!("head of the chain of {channel_id}")))
 }
 
-/// 40, 42, 88 to 91: the environment `ask` names converged on its
-/// channel's head, in the order of design D5: the environment found
-/// among those the policy declares at the branch's landed head, with its
-/// target table and the target bound for its profile (92, 136); the
-/// chain's head (31, rule core.50); the target's desired, which must be
-/// that head (40, rule core.16), and its current, where nothing is
-/// applied if it answers the head already; the claims the channel's
-/// policy requires judged of the head's index (42, rule core.29); and
-/// only then the verified version handed to the target, its report read
-/// after, and the report claim made of it (design D6). A refusal at any
-/// step before the report is the answer, nothing after it is asked, and
-/// the target is asked nothing before the chain's head is read; what
-/// stops the report claim is its part of the answer, the convergence
-/// answered as made (59).
+/// The environment `ask` names converged on its channel's head, in this
+/// order: the environment found among those the policy declares at the
+/// branch's landed head, with its target table and the target bound for
+/// its profile (the-host-binds-its-seams-in-one-file); the chain's head
+/// (a-channels-head-is-read-from-its-chain); the target's desired, which
+/// must be that head (a-channel-moves-only-from-the-version-it-is-at),
+/// and its current, where nothing is applied if it answers the head
+/// already; the claims the channel's policy requires judged of the
+/// head's index (a-reconciler-verifies-before-every-apply); and only
+/// then the verified version handed to the target, its report read
+/// after, and the report claim made of it. A refusal at any step before
+/// the report is the answer, nothing after it is asked, and the target
+/// is asked nothing before the chain's head is read; what stops the
+/// report claim is its part of the answer, the convergence answered as
+/// made (absent-refused-and-unreadable-are-three-answers).
 pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied> {
-    // 1: the branch's head, landed (65, 77), and the component it
-    // declares (123).
+    // 1: the branch's head, landed
+    // (the-policy-is-read-from-a-landed-revision), and the component it
+    // declares (a-version-belongs-to-a-declared-component).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
 
     // 2: the environment of that name in that component, its target
-    // table, and the target bound for the table's profile (92, 125,
-    // 136).
+    // table, and the target bound for the table's profile
+    // (the-host-binds-its-seams-in-one-file,
+    // a-channel-is-its-component-and-its-name).
     let declared_environment = seams
         .policy
         .environments(at_head.revision())?
@@ -219,13 +236,14 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
         settings: table.settings,
     };
 
-    // 3: the chain's head, the target asked nothing where there is none
-    // (31).
+    // 3: the chain's head, the target asked nothing where there is
+    // none.
     let (version, index) = head_of(seams, &environment.channel)?;
 
     // 4: what the target says the environment should run, handed the
-    // head, which it must answer (40, 88); and what it runs, where
-    // nothing is applied if it runs the head already (89, 90).
+    // head, which it must answer
+    // (a-channel-moves-only-from-the-version-it-is-at); and what it
+    // runs, where nothing is applied if it runs the head already.
     let desired = target.desired(&environment, &|| Ok(index.clone()))?;
     if desired != index {
         return Err(Not::refused(
@@ -243,8 +261,10 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
 
     // 5: the claims the channel's policy requires at the landed head,
     // judged of the head's index before the target is handed anything
-    // (42, 58, rule core.29), absent where no policy is declared for the
-    // channel (82); then the verified version handed to the target.
+    // (a-reconciler-verifies-before-every-apply,
+    // absent-refused-and-unreadable-are-three-answers), absent where no
+    // policy is declared for the channel; then the verified version
+    // handed to the target.
     if !already {
         let audience = Audience::Channel(environment.channel.clone());
         let required =
@@ -257,8 +277,9 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
         target.apply(&environment, &verified)?;
     }
 
-    // 6: what the target reports the environment runs after (91), and
-    // the report claim the host makes of it (11, 43; design D6).
+    // 6: what the target reports the environment runs after, and the
+    // report claim the host makes of it
+    // (timber-signs-only-what-its-own-party-observed).
     let running = target.report(&environment);
     let report = reported(
         seams,
@@ -301,15 +322,18 @@ struct Converged<'a> {
     already: bool,
 }
 
-/// 11, 43, 91, rules core.8, core.9, core.27: the report claim of an
-/// apply, signed as `ask`'s identity by the host's signer and attached to
-/// the index applied, and its envelope's digest (design D6). The target's
-/// own answer in its place where its report is not one, and unreadable
-/// naming both digests where it names another than the index applied,
-/// nothing signed for either. Where the environment ran the head already,
-/// the digest of its newest report where that names the head, nothing
-/// signed (design D8), and its answer where it cannot be read. What
-/// stops the signer or the store is the answer, in its own words (59).
+/// The report claim of an apply, signed as `ask`'s identity by the host's
+/// signer and attached to the index applied, and its envelope's digest
+/// (timber-signs-only-what-its-own-party-observed,
+/// every-claim-names-its-revision-and-its-build,
+/// an-attestation-is-kept-only-beside-its-digest). The target's own
+/// answer in its place where its report is not one, and unreadable naming
+/// both digests where it names another than the index applied, nothing
+/// signed for either. Where the environment ran the head already, the
+/// digest of its newest report where that names the head, nothing signed,
+/// and its answer where it cannot be read. What stops the signer or the
+/// store is the answer, in its own words
+/// (absent-refused-and-unreadable-are-three-answers).
 fn reported(
     seams: &Seams,
     c: &Converged<'_>,
@@ -331,7 +355,7 @@ fn reported(
 
     // Where nothing was applied: the newest report, among those that
     // count through the signers the policy lets report, answered where it
-    // names the head already (design D8).
+    // names the head already.
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
         let channel = &c.environment.channel;
@@ -342,9 +366,11 @@ fn reported(
         }
     }
 
-    // The revision the index names, which the claim names (13, rules
-    // core.9, core.60); for an index published before indexes named one,
-    // the revision its version's tag names, as a promotion finds it.
+    // The revision the index names, which the claim names
+    // (every-claim-names-its-revision-and-its-build,
+    // an-artifacts-name-points-at-its-versions-index); for an index
+    // published before indexes named one, the revision its version's tag
+    // names, as a promotion finds it.
     let revision = match seams.store.read(c.index)? {
         Held::Manifest(Manifest::Index(meta)) => match meta.revision() {
             Some(revision) => revision.clone(),
@@ -378,14 +404,17 @@ fn reported(
     Ok(envelope.digest())
 }
 
-/// 22, 123: the version's name in the shared history, the component's
-/// prefix followed by the version, as its publish claimed it.
+/// The version's name in the shared history, the component's prefix
+/// followed by the version, as its publish claimed it
+/// (the-version-is-derived-and-claimed-before-anything-is-packed,
+/// a-version-belongs-to-a-declared-component).
 fn tag(component: &Component, version: &Version) -> String {
     format!("{}{}", component.prefix, version)
 }
 
-/// 13: the revision the tag of `c`'s version names, reached from the
-/// branch's landed head; absent naming the tag where none is.
+/// The revision the tag of `c`'s version names, reached from the
+/// branch's landed head; absent naming the tag where none is
+/// (every-claim-names-its-revision-and-its-build).
 fn tagged(c: &Converged<'_>) -> Answer<Revision> {
     let tag = tag(c.component, c.version);
     c.history

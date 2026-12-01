@@ -1,11 +1,16 @@
-//! The repository's history, which the core reads itself through git
-//! (section 9): the files of a landed revision's tree, the commits that
-//! touch a component's paths, a commit's message and the commit as the
-//! version rule's tool reads it, and the tags that carry its prefix, read
-//! from the local history and the shared one (21 to 23, 65, 123, 134;
-//! design D3, D6); and the record of the roots the repository published
-//! under, `refs/timber/root` beside the tags, read and written as the
-//! tags are claimed (22, 62, C.1).
+//! The repository's history, which the core reads itself through git: the
+//! files of a landed revision's tree, the commits that touch a
+//! component's paths, a commit's message and the commit as the version
+//! rule's tool reads it, and the tags that carry its prefix, read from
+//! the local history and the shared one
+//! (the-version-is-derived-from-history-after-the-landing,
+//! the-version-is-derived-and-claimed-before-anything-is-packed,
+//! the-policy-is-read-from-a-landed-revision,
+//! a-version-belongs-to-a-declared-component,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool); and the
+//! record of the roots the repository published under, `refs/timber/root`
+//! beside the tags, read and written as the tags are claimed
+//! (every-record-is-readable-with-no-timber-process-running).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -51,10 +56,11 @@ pub struct Tag {
     pub revision: Revision,
 }
 
-/// 123: whether a component's `paths` hold a path of the repository,
-/// relative to its root, matched as git-cliff's own path filter matches
-/// a commit's changed files: a pattern ending `/` holding everything
-/// under it and a leading `./` dropped (ADR 0010). Unreadable naming the
+/// Whether a component's `paths` hold a path of the repository, relative
+/// to its root, matched as git-cliff's own path filter matches a
+/// commit's changed files: a pattern ending `/` holding everything under
+/// it and a leading `./` dropped
+/// (a-version-belongs-to-a-declared-component). Unreadable naming the
 /// pattern with the parser's words where one is no glob.
 pub fn paths_hold(paths: &[String]) -> Answer<impl Fn(&str) -> bool> {
     let patterns = paths
@@ -123,13 +129,15 @@ impl History {
     }
 
     /// The file at `path` in the landed revision's tree, never the working
-    /// tree's (65); absent when the tree holds nothing there.
+    /// tree's (the-policy-is-read-from-a-landed-revision); absent when the
+    /// tree holds nothing there.
     pub fn blob(&self, landed: &Landed, path: &str) -> Answer<Vec<u8>> {
         self.file(landed.revision(), path)
     }
 
     /// The file at `path` in `revision`'s tree, never the working tree's
-    /// (65); absent when the tree holds nothing there.
+    /// (the-policy-is-read-from-a-landed-revision); absent when the tree
+    /// holds nothing there.
     pub(crate) fn file(&self, revision: &Revision, path: &str) -> Answer<Vec<u8>> {
         let what = format!("{path} at {revision}");
         let unreadable = |e: git2::Error| Not::unreadable(&local(), what.clone(), words(&e));
@@ -154,7 +162,8 @@ impl History {
 
     /// The commits the landed revision reaches, after `since` where it is
     /// given, that change a file matching one of `paths`, matched by
-    /// git-cliff's own path filter (123, ADR 0010).
+    /// git-cliff's own path filter
+    /// (a-version-belongs-to-a-declared-component).
     pub fn commits(
         &self,
         landed: &Landed,
@@ -185,18 +194,22 @@ impl History {
             .collect())
     }
 
-    /// 134: the message of the commit `revision` names, as written, read
-    /// from the local history alone and never a remote; absent naming the
-    /// revision when the history holds no such commit (58; design D7).
+    /// The message of the commit `revision` names, as written, read from
+    /// the local history alone and never a remote; absent naming the
+    /// revision when the history holds no such commit
+    /// (absent-refused-and-unreadable-are-three-answers,
+    /// a-versions-notes-are-rendered-by-the-version-rules-tool).
     pub fn message(&self, revision: &Revision) -> Answer<String> {
         let commit = self.held(revision)?;
         Ok(String::from_utf8_lossy(commit.message_bytes()).into_owned())
     }
 
-    /// 134: the commit `revision` names as the version rule's tool reads
-    /// one, its message, author, committer and whether it merges, from the
+    /// The commit `revision` names as the version rule's tool reads one,
+    /// its message, author, committer and whether it merges, from the
     /// local history alone; absent naming the revision when the history
-    /// holds no such commit (58).
+    /// holds no such commit
+    /// (absent-refused-and-unreadable-are-three-answers,
+    /// a-versions-notes-are-rendered-by-the-version-rules-tool).
     pub(crate) fn cliff_commit(&self, revision: &Revision) -> Answer<CliffCommit<'static>> {
         Ok(CliffCommit::from(&self.held(revision)?))
     }
@@ -216,10 +229,12 @@ impl History {
 
     /// Every tag carrying `prefix` then a semantic version, in the local
     /// history and the shared one, that names the landed revision or a
-    /// revision it reaches (22, 123). A tag only the shared history holds
-    /// is read with `git ls-remote`, which writes nothing; a shared
-    /// history that cannot be reached makes the read unreadable, never
-    /// one of the local history alone.
+    /// revision it reaches
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed,
+    /// a-version-belongs-to-a-declared-component). A tag only the shared
+    /// history holds is read with `git ls-remote`, which writes nothing;
+    /// a shared history that cannot be reached makes the read unreadable,
+    /// never one of the local history alone.
     pub fn tags(&self, landed: &Landed, prefix: &str) -> Answer<Vec<Tag>> {
         let pattern = Regex::new(&format!("^{}(.+)$", regex::escape(prefix))).map_err(|e| {
             Not::unreadable(
@@ -287,9 +302,10 @@ impl History {
         }
     }
 
-    /// 22: the remote that holds the history every publisher of `branch`
+    /// The remote that holds the history every publisher of `branch`
     /// shares, as `branch.<name>.remote` names it; none when it names no
-    /// remote, and the local history is then the whole of it.
+    /// remote, and the local history is then the whole of it
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed).
     pub fn remote(&self, branch: &Branch) -> Answer<Option<String>> {
         let key = format!("branch.{branch}.remote");
         let unreadable = |e: git2::Error| Not::unreadable(&local(), key.clone(), words(&e));
@@ -301,9 +317,9 @@ impl History {
         }
     }
 
-    /// 114: the address `remote.<remote>.url` names in the repository's
-    /// git configuration, as written, no `insteadOf` applied; none where
-    /// it names no such remote.
+    /// The address `remote.<remote>.url` names in the repository's git
+    /// configuration, as written, no `insteadOf` applied; none where it
+    /// names no such remote (one-serving-process-answers-a-host).
     pub fn remote_url(&self, remote: &str) -> Answer<Option<String>> {
         let key = format!("remote.{remote}.url");
         let unreadable = |e: git2::Error| Not::unreadable(&local(), key.clone(), words(&e));
@@ -353,7 +369,8 @@ impl History {
     }
 
     /// A lightweight tag `name` at the landed revision in the local
-    /// history, never forced over one already there (rule core.6).
+    /// history, never forced over one already there
+    /// (a-name-moves-only-from-the-digest-it-is-expected-at).
     pub(crate) fn make_tag(&self, name: &str, landed: &Landed) -> Answer<()> {
         let what = format!("the tag {name}");
         let commit = self.commit(landed.revision())?;
@@ -372,7 +389,7 @@ impl History {
     }
 
     /// Pushes the local tag `name` to `remote` without force, as the
-    /// shared history is reached (rule core.21).
+    /// shared history is reached (timber-keeps-no-credential).
     pub(crate) fn push_tag(&self, remote: &str, name: &str) -> Answer<PushedRef> {
         let what = format!("{remote}, pushing {name}");
         let tag = format!("refs/tags/{name}");
@@ -391,9 +408,11 @@ impl History {
     }
 }
 
-/// C.1, 22, 62: the ref of the record of claimed versions that names
-/// each root the repository published under, beside the version tags in
-/// the shared history (design D1).
+/// The ref of the record of claimed versions that names each root the
+/// repository published under, beside the version tags in the shared
+/// history
+/// (the-version-is-derived-and-claimed-before-anything-is-packed,
+/// every-record-is-readable-with-no-timber-process-running).
 pub const ROOT_REF: &str = "refs/timber/root";
 
 /// The one file of each commit of [`ROOT_REF`]'s chain, naming its root.
@@ -407,27 +426,28 @@ struct RootRecord {
 }
 
 impl History {
-    /// C.1, 22, 62: the roots the record of claimed versions names, from
-    /// the first, the last being where the repository's history is
-    /// (design D1). Where the landed branch names a remote, its
-    /// [`ROOT_REF`] fetched into the repository's copy, which only moves
-    /// forward: a remote holding less than the copy is unreadable naming
-    /// the commits it lost, and one that cannot be reached is unreadable
-    /// with git's words, never the copy alone (rule core.47). Where it
-    /// names none, the repository's own ref; the empty list where neither
-    /// holds it.
+    /// The roots the record of claimed versions names, from the first,
+    /// the last being where the repository's history is
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed,
+    /// every-record-is-readable-with-no-timber-process-running). Where
+    /// the landed branch names a remote, its [`ROOT_REF`] fetched into
+    /// the repository's copy, which only moves forward: a remote holding
+    /// less than the copy is unreadable naming the commits it lost, and
+    /// one that cannot be reached is unreadable with git's words, never
+    /// the copy alone. Where it names none, the repository's own ref; the
+    /// empty list where neither holds it.
     pub fn roots(&self, landed: &Landed) -> Answer<Vec<RepositoryName>> {
         Ok(self.root_record(landed)?.roots)
     }
 
-    /// C.1: `root`, lowercased, recorded after the record as read: a
-    /// commit naming it on the chain's tip, pushed to the remote without
-    /// force and the copy moved to it after, by the git command, so the
-    /// host's own credential helper answers (rule core.21). A push refused
-    /// is read again: done where the record's last root is now `root`,
-    /// refused with git's words otherwise, and never retried (rule
-    /// core.6). With no remote, the own ref moved from the commit it was
-    /// read at.
+    /// `root`, lowercased, recorded after the record as read: a commit
+    /// naming it on the chain's tip, pushed to the remote without force
+    /// and the copy moved to it after, by the git command, so the host's
+    /// own credential helper answers (timber-keeps-no-credential). A push
+    /// refused is read again: done where the record's last root is now
+    /// `root`, refused with git's words otherwise, and never retried
+    /// (a-name-moves-only-from-the-digest-it-is-expected-at). With no
+    /// remote, the own ref moved from the commit it was read at.
     pub fn record_root(&self, landed: &Landed, root: &RepositoryName) -> Answer<()> {
         let root = root.lowercased();
         let read = self.root_record(landed)?;
@@ -523,7 +543,7 @@ impl History {
     }
 
     /// The copy moved to `to` from `from`, or made where `from` is none,
-    /// never over a ref moved meanwhile (rule core.47).
+    /// never over a ref moved meanwhile.
     fn move_root(&self, to: Oid, from: Option<Oid>) -> Result<(), git2::Error> {
         let message = "timber: the record of roots";
         match from {
@@ -535,8 +555,8 @@ impl History {
         }
     }
 
-    /// 122, rule core.47: `remote` no longer holds what the copy read
-    /// from it, the commits from `copy` that `theirs` does not reach.
+    /// `remote` no longer holds what the copy read from it, the commits
+    /// from `copy` that `theirs` does not reach.
     fn lost(&self, remote: &str, copy: Oid, theirs: Option<Oid>) -> Not {
         let mut lost = Vec::new();
         let walked = self.git.revwalk().and_then(|mut walk| {
@@ -562,9 +582,9 @@ impl History {
         )
     }
 
-    /// 121, design D1: each root the chain at `tip` names, from the first;
-    /// unreadable naming the first commit with two parents, or naming no
-    /// root, never answered in part.
+    /// Each root the chain at `tip` names, from the first; unreadable
+    /// naming the first commit with two parents, or naming no root, never
+    /// answered in part.
     fn walk_roots(&self, tip: Option<Oid>, at: &Source) -> Answer<Vec<RepositoryName>> {
         let mut roots = Vec::new();
         let mut next = tip;
@@ -600,10 +620,9 @@ impl History {
         Ok(roots)
     }
 
-    /// Design D1: the commit naming `root` on `parent`, its tree the one
-    /// file [`ROOT_FILE`], written by timber at the landed revision's
-    /// time, so no index or working tree is touched and the clock is not
-    /// read.
+    /// The commit naming `root` on `parent`, its tree the one file
+    /// [`ROOT_FILE`], written by timber at the landed revision's time,
+    /// so no index or working tree is touched and the clock is not read.
     fn root_commit(
         &self,
         landed: &Landed,
@@ -634,7 +653,7 @@ impl History {
     }
 
     /// The record's next commit pushed to `remote` without force, as the
-    /// shared history is reached (rule core.21).
+    /// shared history is reached (timber-keeps-no-credential).
     fn push_root(&self, remote: &str, commit: Oid) -> Answer<PushedRef> {
         let what = format!("{remote}, pushing {ROOT_REF}");
         self.shared
@@ -694,8 +713,8 @@ impl History {
 
     /// The newest revision of the local branch `branch` that the
     /// checkout's head descends from, their common ancestor, by its full
-    /// id (design D4); absent naming the branch when the repository holds
-    /// no such branch or the two share no history.
+    /// id; absent naming the branch when the repository holds no such
+    /// branch or the two share no history.
     pub fn base(&self, branch: &Branch) -> Answer<Revision> {
         let tip = self.head(branch)?;
         let what = format!("a revision of branch {branch} that HEAD descends from");
@@ -715,8 +734,8 @@ impl History {
 
     /// The commit `text` names, a full or short id, a branch, a tag or
     /// any revision git reads, by its full id, so every act records the
-    /// revision it acted on (rule core.4); absent with git's words when it
-    /// names no commit.
+    /// revision it acted on (every-act-resolves-a-name-to-a-digest-first);
+    /// absent with git's words when it names no commit.
     pub fn resolve(&self, text: &str) -> Answer<Revision> {
         let absent =
             |e: git2::Error| Not::absent(&local(), format!("commit named {text}: {}", e.message()));
@@ -752,14 +771,16 @@ impl History {
     }
 
     /// The repository's common git directory, which every worktree of it
-    /// on the host shares and no push carries (62).
+    /// on the host shares and no push carries
+    /// (every-record-is-readable-with-no-timber-process-running).
     pub fn common_dir(&self) -> PathBuf {
         let dir = self.git.commondir();
         dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
     }
 
     /// The git directory of the worktree this history was opened at, its
-    /// own and no other worktree's, which no push carries (50, 62): the
+    /// own and no other worktree's, which no push carries
+    /// (every-record-is-readable-with-no-timber-process-running): the
     /// common directory for the main worktree, and the one git keeps for
     /// a linked worktree under it.
     pub fn git_dir(&self) -> PathBuf {

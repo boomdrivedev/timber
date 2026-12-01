@@ -1,8 +1,10 @@
-//! The shared history reached with the git command (22, 62; rule
-//! core.21): the one way the core asks a remote for its refs, pushes a
-//! version's tag or the record of roots to it, and fetches the record
-//! from it, so a remote asks the host's own credential helper and never a
-//! terminal.
+//! The shared history reached with the git command
+//! (the-version-is-derived-and-claimed-before-anything-is-packed,
+//! every-record-is-readable-with-no-timber-process-running;
+//! timber-keeps-no-credential): the one way the core asks a remote for
+//! its refs, pushes a version's tag or the record of roots to it, and
+//! fetches the record from it, so a remote asks the host's own credential
+//! helper and never a terminal.
 
 use std::path::Path;
 use std::process::{Command, Output};

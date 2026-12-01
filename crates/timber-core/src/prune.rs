@@ -1,25 +1,31 @@
 //! `timber prune`: a repository's cache entries removed once the keeping
 //! time its policy gives at a landed revision has passed since their push
-//! (145; design D7, D8). The landing is asked first, and a revision its
-//! branch has not landed is refused before anything else is asked (14);
-//! then the keeping time, read from the policy at that revision, and
-//! nothing is removed while it is not known; then the store's cache
-//! entries, each answered on its own: an entry the store could not read
-//! carried as answered and never removed, an entry with no push moment
-//! removed, since it was pushed before moments were written, an entry
-//! whose time has passed removed at the digest it was listed at, and any
-//! other kept, naming when its time passes. One removal never stops the
-//! next, and a removal answered absent is gone already, which another
-//! prune or the store's own retention did (54).
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). The
+//! landing is asked first, and a revision its branch has not landed is
+//! refused before anything else is asked
+//! (publish-refuses-a-revision-that-has-not-landed); then the keeping
+//! time, read from the policy at that revision, and nothing is removed
+//! while it is not known; then the store's cache entries, each answered
+//! on its own: an entry the store could not read carried as answered and
+//! never removed, an entry with no push moment removed, since it was
+//! pushed before moments were written, an entry whose time has passed
+//! removed at the digest it was listed at, and any other kept, naming
+//! when its time passes. One removal never stops the next, and a removal
+//! answered absent is gone already, which another prune or the store's
+//! own retention did.
 //!
 //! Prune asks the landing, the policy and the store's two cache
 //! operations alone: no keeper, signer, projection or target, and no
 //! other operation of the store. It removes cache entries and nothing
 //! else, the store seam having no removal that names another name, so
-//! anything accepted or released stays (54), and it reads and writes no
-//! git ref, so the record of claimed versions (22) and the ledger (34)
-//! are out of its reach. It signs nothing and keeps nothing (61). What
-//! runs it is the operator's: timber starts nothing (rule core.52).
+//! anything accepted or released stays, and it reads and writes no git
+//! ref, so the record of claimed versions
+//! (the-version-is-derived-and-claimed-before-anything-is-packed) and the
+//! ledger
+//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved) are
+//! out of its reach. It signs nothing and keeps nothing. What runs it is
+//! the operator's: timber starts nothing
+//! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
@@ -41,21 +47,22 @@ pub struct PruneAsk {
     pub now: u64,
 }
 
-/// 145: what became of one cache entry the store listed, each moment in
-/// seconds since the Unix epoch.
+/// What became of one cache entry the store listed, each moment in
+/// seconds since the Unix epoch
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "fate", rename_all = "snake_case")]
 pub enum Fate {
     /// Removed: pushed at `pushed`, or, where none, before push moments
     /// were written.
     Removed { pushed: Option<u64> },
-    /// Listed, and gone by the time it was removed (54).
+    /// Listed, and gone by the time it was removed.
     GoneAlready { pushed: Option<u64> },
     /// Kept: pushed at `pushed`, its time passing at `until`.
     Kept { pushed: u64, until: u64 },
 }
 
-/// 57: what a prune answers: the branch, the landed revision and the
+/// What a prune answers: the branch, the landed revision and the
 /// keeping time read there, and each entry the store listed, in its
 /// order, with its own answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,12 +98,13 @@ impl Serialize for Pruned {
     }
 }
 
-/// 145: each cache entry the store holds removed once `keeping`'s days
-/// have passed since its push by `ask.now`, at or after the moment its
-/// time passes, as the module says; refused naming the branch and the
+/// Each cache entry the store holds removed once `keeping`'s days have
+/// passed since its push by `ask.now`, at or after the moment its time
+/// passes, as the module says; refused naming the branch and the
 /// revision where the branch has not landed it, and the policy's or the
 /// store's own answer where the keeping time or the listing cannot be
-/// had, nothing removed.
+/// had, nothing removed
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub fn prune(seams: &Seams, ask: &PruneAsk) -> Answer<Pruned> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let keeping = seams.policy.cache_kept(landed.revision())?;
