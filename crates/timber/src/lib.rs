@@ -46,21 +46,20 @@ pub mod render;
 #[path = "../tests/ports/mod.rs"]
 mod ports;
 
-/// The revision this binary was built from, which it names beside its
-/// version, the tree's, and the build that made it (record 0031): a host
-/// holding two builds of one version tells them apart by it.
+/// The revision this binary was built from, which it names with the build
+/// that made it and in place of any version
+/// (`timbers-binary-names-its-revision-and-its-build`): a host holding two
+/// builds tells them apart by it.
 pub const REVISION: &str = env!("TIMBER_REVISION");
 
 /// The build that made these bytes: the compiler and the target.
 pub const BUILD: &str = env!("TIMBER_BUILD");
 
-/// What `timber --version` prints after the name: the version cargo gives
-/// from the tree, `0.0.0` on main and the release's at a release's tag,
-/// the revision the binary was built from and the build that made it
-/// (record 0031).
+/// What `timber --version` prints after the name: the revision the binary
+/// was built from and the build that made it, and no version, on main or at
+/// a release's tag (`timbers-binary-names-its-revision-and-its-build`).
 pub const VERSION_LINE: &str = concat!(
-    env!("CARGO_PKG_VERSION"),
-    ", revision ",
+    "revision ",
     env!("TIMBER_REVISION"),
     ", built by ",
     env!("TIMBER_BUILD")

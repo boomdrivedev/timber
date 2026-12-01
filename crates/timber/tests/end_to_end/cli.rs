@@ -1102,10 +1102,10 @@ fn a_sync_in_a_checkout_whose_remote_names_no_owner_is_unreadable_naming_it() {
     );
 }
 
-// Requirement: The binary says its version, its revision and its build
+// Requirement: The binary names its revision and its build
 
 #[test]
-fn the_binary_says_its_version_its_revision_and_its_build() {
+fn the_binary_names_its_revision_and_its_build() {
     let out = Command::new(env!("CARGO_BIN_EXE_timber"))
         .arg("--version")
         .output()
@@ -1114,8 +1114,7 @@ fn the_binary_says_its_version_its_revision_and_its_build() {
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
         format!(
-            "timber {}, revision {}, built by {}\n",
-            env!("CARGO_PKG_VERSION"),
+            "timber revision {}, built by {}\n",
             timber::REVISION,
             timber::BUILD
         )

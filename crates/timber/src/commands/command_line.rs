@@ -2422,4 +2422,4 @@ fn policy_at_a_head_not_landed_exits_1_naming_the_branch_and_the_revision() {
     );
 }
 
-// Requirement: The binary says its version, its revision and its build
+// Requirement: The binary names its revision and its build
