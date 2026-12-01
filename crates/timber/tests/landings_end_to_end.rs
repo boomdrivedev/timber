@@ -82,12 +82,13 @@ impl World {
     }
 
     /// The cache entries of `revision`'s passing verdicts pushed from the
-    /// repository, as a landing host's driver pushes before it publishes
-    /// (135).
+    /// repository, whose own moon run left them, as a landing host's
+    /// driver pushes before it publishes (135, 139).
     fn push(&self, landing: Box<dyn Landing>, revision: &Revision) {
         let ask = PushAsk {
             branch: Branch::new(MAIN),
             revision: revision.clone(),
+            at: self.scratch.repo.path.display().to_string(),
         };
         let pushed = push(&self.seams(landing), &ask).expect("the push answered");
         for (build, entry) in &pushed.entries {

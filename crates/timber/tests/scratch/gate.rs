@@ -2,7 +2,8 @@
 //! branch's policy requires moon tasks and trusts the signer `box`, the
 //! host signs as `box`, and a submission is landed by `sluice submit`
 //! and `sluice step`, as a host lands one, each place prepared by the
-//! toolchain a test gives it, if any. sluice runs with a home, a
+//! toolchain a test gives it, if any, and released by the release
+//! command a test gives it, if any. sluice runs with a home, a
 //! configuration, a state and a cache of its own in the scratch
 //! directory, and none of the `SLUICE_*` or `MOON_*` variables of a gate
 //! that may be running these tests.
@@ -65,6 +66,30 @@ impl Gate {
         required: &[&str],
         toolchain: &[&str],
     ) -> Gate {
+        Gate::made(scratch, recorder, required, toolchain, None)
+    }
+
+    /// The gate of [`Gate::with_toolchain`], the branch's `[tests]
+    /// release` command `release`, which sluice runs by `sh -c` in each
+    /// place it releases, a candidate's once it has read its verdict and,
+    /// where it lands, once it has landed.
+    pub fn with_release(
+        scratch: &Scratch,
+        recorder: &Recorder,
+        required: &[&str],
+        toolchain: &[&str],
+        release: &str,
+    ) -> Gate {
+        Gate::made(scratch, recorder, required, toolchain, Some(release))
+    }
+
+    fn made(
+        scratch: &Scratch,
+        recorder: &Recorder,
+        required: &[&str],
+        toolchain: &[&str],
+        release: Option<&str>,
+    ) -> Gate {
         let home = scratch.path().join("sluice-home");
         for dir in ["home", "config/sluice", "state", "cache", "data"] {
             fs::create_dir_all(home.join(dir)).unwrap();
@@ -86,11 +111,14 @@ impl Gate {
                 format!("toolchain = [{}]\n", parts.join(", "))
             }
         };
+        let release = release.map_or(String::new(), |command| {
+            format!("release = {}\n", toml::Value::String(command.into()))
+        });
         let repo = scratch.repo.clone();
         repo.write(
             ".config/sluice.toml",
             &format!(
-                "[tests]\nrunner = \"moon\"\n{toolchain}\n\
+                "[tests]\nrunner = \"moon\"\n{toolchain}{release}\n\
                  [signers.{SIGNER}]\nssh = \"{SIGNER} {}\"\n\n\
                  [branches.main]\nrequired = [{}]\ntimeout = \"5m\"\nremote = \"origin\"\ntrust = [\"{SIGNER}\"]\n",
                 recorder.public_key(SIGNER),
@@ -200,6 +228,57 @@ impl Gate {
         self.repo.git(&["merge", "-q", "--ff-only", "origin/main"]);
         self.repo.git(&["rev-parse", "origin/main"])
     }
+
+    /// sluice stepped until `file` holds a JSON document that `ready`
+    /// takes, as a release command writes one in a place sluice releases;
+    /// answers it. sluice may run a release again on a later round.
+    pub fn stepped_until(
+        &self,
+        file: &Path,
+        ready: impl Fn(&serde_json::Value) -> bool,
+    ) -> serde_json::Value {
+        let deadline = Instant::now() + Duration::from_secs(180);
+        loop {
+            let held = fs::read(file)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+            if let Some(json) = held.filter(|json| ready(json)) {
+                return json;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{} never held what was waited for: {}",
+                file.display(),
+                fs::read_to_string(file).unwrap_or_default()
+            );
+            let out = self.sluice(&self.repo.path, &["step", MAIN, "--json"]);
+            assert!(out.status.success(), "{}", text(&out));
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+/// A release command that runs the built binary's push of the landed
+/// revision in the place sluice releases, the checkout that ran the
+/// landing's checks (`a-host-pushes-only-the-cache-entries-of-its-own-tasks`):
+/// it fetches `main` and pushes `origin/main`, since the place holds the
+/// candidate's revision, with each of `env` set, as a host's home and
+/// configuration directory, and writes the push's JSON to `out` whole.
+pub fn release_push(env: &[(&str, &Path)], out: &Path) -> String {
+    let quoted = |path: &Path| format!("'{}'", path.display());
+    let env: Vec<String> = env
+        .iter()
+        .map(|(name, value)| format!("{name}={}", quoted(value)))
+        .collect();
+    let part = out.with_extension("part");
+    format!(
+        "git fetch -q origin main && {} {} push origin/main --json > {}; mv {} {}",
+        env.join(" "),
+        quoted(Path::new(env!("CARGO_BIN_EXE_timber"))),
+        quoted(&part),
+        quoted(&part),
+        quoted(out)
+    )
 }
 
 /// `checkout`'s moon outputs directory linked as the gate's places link

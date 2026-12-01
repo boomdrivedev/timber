@@ -848,25 +848,43 @@ back to the version it moved from, one more promotion (34).
 
 ## After a landing
 
-sluice runs nothing after a landing, and timber starts nothing of its
-own: whatever learns that the work landed pushes and publishes it. Which
-of two ways is yours depends on where your checks run.
+timber starts nothing of its own after a landing: the checkout that ran
+the checks pushes what its run left, and whatever learns that the work
+landed publishes it. Which of two ways is yours depends on where your
+checks run.
 
 **You land from your own machines.** sluice runs the checks on hosts you
-keep, and whatever submitted the work waits for it: crew, or `wt submit`
-waiting. Once it learns the work landed, it runs, on the host that ran
-the checks, the push and then the publish:
+keep, each candidate's in a place of its own. The push after the landing
+runs in that place, the checkout that ran the checks: the repository's
+`.config/sluice.toml` names it as the branch's release command, which
+sluice runs in the place once it has landed. The place holds the
+candidate's revision, so the command fetches and names the landed one:
+
+```toml
+[tests]
+release = "git fetch -q origin main && timber push origin/main"
+```
+
+`timber push <revision>` writes, as cache entries, the archives of each
+task that both the landing's passing verdicts and the place's own run
+name, and answers every other absent, naming the checkout; run in a
+checkout whose run left nothing, it writes nothing. sluice may run a
+release more than once, and a push repeated writes nothing. A branch
+with a hold, whose places sluice releases at their verdicts before the
+landing, names `timber push --left` there instead.
+
+Whatever submitted the work waits for it: crew, or `wt submit` waiting.
+Once it learns the work landed, it publishes, on the host that ran the
+checks:
 
 ```sh
-timber push <revision>
 timber publish <revision>
 ```
 
-The push puts the archives of the landing's passing checks in the
-store's cache. The publish then takes the landing's outputs from there:
-it never offers what its own host built in their place, and it refuses
-the version, naming the output and its task hash, when the store holds
-no entry for one. The repository carries nothing for this (118, C.16).
+The publish takes the landing's outputs from the store's cache: it
+never offers what its own host built in their place, and it refuses the
+version, naming the output and its task hash, when the store holds no
+entry for one (118, C.16).
 
 **Your checks run on sluice's Actions pool.** No runner keeps what the
 checks built, so each run job pushes what its own run left before the

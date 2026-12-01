@@ -513,15 +513,27 @@ fn failed_build(revision: &Revision) -> BuildId {
     build_of("lint", revision)
 }
 
+/// The push of `revision` in the clone of `world`, the checkout whose run
+/// it writes.
 fn push_ask(world: &FakeWorld, revision: &Revision) -> PushAsk {
     PushAsk {
         branch: world.main.clone(),
         revision: revision.clone(),
+        at: world.repo().path.display().to_string(),
     }
 }
 
-/// `revision` pushed from `world`.
+/// `revision` pushed from `world`, its clone having left each output's
+/// build at `revision` with a pass, as the run of the landing's checks
+/// there did.
 fn pushed(world: &FakeWorld, revision: &Revision) -> Push {
+    world.fakes.build.left_in(
+        &world.repo().path.display().to_string(),
+        OUTPUTS
+            .iter()
+            .map(|o| left(&build_of(o, revision), Outcome::Pass))
+            .collect(),
+    );
     ok(push(&world.seams(), &push_ask(world, revision)), "the push")
 }
 

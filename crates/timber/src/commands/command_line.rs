@@ -630,13 +630,30 @@ fn sync_whose_layout_cannot_be_refreshed_prints_what_it_holds_and_the_stores_wor
 
 // Requirement: Push takes a landed revision
 
-/// `fakes` with the host's head landed, passing verdicts on `b7e1` and
-/// `c3d4` there, and no archive of `b7e1` on the host.
-fn landed_with_one_archive_missing(fakes: &mut Fakes, head: &Revision) {
+/// `fakes` with the host's head landed and passing verdicts on `b7e1`
+/// and `c3d4` there.
+fn landed_with_two_passing(fakes: &mut Fakes, head: &Revision) {
     fakes.landing.land(&Branch::new("main"), head);
     for build in ["b7e1", "c3d4"] {
         fakes.landing.verdict(head, verdict(head, build));
     }
+}
+
+/// `fakes` landed as [`landed_with_two_passing`] lands them, the run in
+/// `tree` having left both builds with a pass, and no archive of `b7e1`
+/// on the host.
+fn landed_with_one_archive_missing(fakes: &mut Fakes, head: &Revision, tree: &Path) {
+    landed_with_two_passing(fakes, head);
+    let left = |build: &str| Left {
+        build: BuildId::new(build),
+        tasks: vec!["test".into()],
+        outcome: Outcome::Pass,
+        files: vec![tree.join(format!("{build}.out")).display().to_string()],
+    };
+    fakes.build.left_in(
+        &tree.display().to_string(),
+        vec![left("b7e1"), left("c3d4")],
+    );
     fakes
         .projection(&Ecosystem::new("eco"))
         .no_archive(&BuildId::new("b7e1"));
@@ -646,7 +663,8 @@ fn landed_with_one_archive_missing(fakes: &mut Fakes, head: &Revision) {
 fn push_with_one_archive_missing_prints_one_written_and_one_absent_and_exits_0() {
     let mut host = Host::new();
     let head = host.head.clone();
-    landed_with_one_archive_missing(&mut host.fakes, &head);
+    let tree = host.repo.canonicalize().unwrap();
+    landed_with_one_archive_missing(&mut host.fakes, &head, &tree);
 
     let (code, printed) = host.run(&["push", "--json"]);
     assert_eq!(code, 0, "{printed}");
@@ -662,12 +680,13 @@ fn push_with_one_archive_missing_prints_one_written_and_one_absent_and_exits_0()
     assert_eq!(printed["value"]["revision"], host.head.as_str());
 
     let mut twin = Fakes::new();
-    landed_with_one_archive_missing(&mut twin, &head);
+    landed_with_one_archive_missing(&mut twin, &head, &tree);
     let core = push(
         &twin.seams(),
         &PushAsk {
             branch: Branch::new("main"),
             revision: head,
+            at: tree.display().to_string(),
         },
     );
     assert_eq!(printed, answer_json(&core));
@@ -681,6 +700,34 @@ fn push_with_one_archive_missing_prints_one_written_and_one_absent_and_exits_0()
         format!("c3d4 held already at {digest}"),
         "{printed}"
     );
+}
+
+#[test]
+fn a_push_in_a_checkout_whose_run_left_nothing_writes_nothing_and_exits_0() {
+    let mut host = Host::new();
+    let head = host.head.clone();
+    let tree = host.repo.canonicalize().unwrap();
+    landed_with_two_passing(&mut host.fakes, &head);
+
+    let (code, printed) = host.run(&["push", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let entries = &printed["value"]["entries"];
+    for (i, build) in ["b7e1", "c3d4"].iter().enumerate() {
+        assert_eq!(entries[i]["build"], *build, "{printed}");
+        assert_eq!(entries[i]["answer"], "absent", "{printed}");
+        let what = entries[i]["absent"]["what"].as_str().unwrap();
+        assert!(what.contains(&tree.display().to_string()), "{printed}");
+    }
+    let puts: Vec<StoreOp> = host
+        .fakes
+        .store
+        .calls()
+        .into_iter()
+        .map(|c| c.op)
+        .filter(|op| matches!(op, StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Name))
+        .collect();
+    assert_eq!(puts, [], "the store was asked to put something");
 }
 
 // Requirement: Push takes what the checkout left with --left

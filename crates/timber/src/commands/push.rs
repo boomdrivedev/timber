@@ -1,9 +1,14 @@
-//! `timber push [revision]`: the step after a landing, run on the host
-//! that ran its checks, that writes to the store the cache entry of each
-//! build identity the landing's passing verdicts name, from what the
-//! landing's build left on the host; by default for the local branch's
-//! head, which on the landing host is the last landing (52, 77, C.3).
-//! `timber push --left` is the push before a landing, run in the
+//! `timber push [revision]`: the step after a landing, run in the
+//! checkout that ran its checks, that writes to the store the cache entry
+//! of each build identity both the landing's passing verdicts and the
+//! build's account of what this working tree's run left name, and answers
+//! every other passing one absent, naming the working tree; by default
+//! for the local branch's head (52, 77, 139, C.3;
+//! `a-host-pushes-only-the-cache-entries-of-its-own-tasks`). On a sluice
+//! host it runs in the candidate's place, as the branch's `[tests]
+//! release` command, naming the landed revision: `git fetch -q origin
+//! main && timber push origin/main`. `timber push --left` is the push
+//! before a landing, run in the
 //! checkout a check job's run left: it writes the cache entry of each
 //! build identity that checkout's run left with a pass, taking no
 //! revision and asking no landing (135, 139). Each offers, signs and
@@ -21,8 +26,9 @@ use crate::{render, Binding};
 
 #[derive(Debug, Args)]
 pub struct PushArgs {
-    /// The landed revision whose archives are pushed, any name git reads
-    /// for a commit; by default the local branch's head.
+    /// The landed revision whose builds are pushed, any name git reads
+    /// for a commit; by default the local branch's head. Only the builds
+    /// this working tree's own run left are written.
     pub revision: Option<String>,
     /// The branch that landed it.
     #[arg(long, default_value = "main")]
@@ -69,26 +75,39 @@ fn ask(args: &PushArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Push> {
         Some(text) => history.resolve(text)?,
         None => history.head(&branch)?,
     };
-    push(&binding.seams, &PushAsk { branch, revision })
+    let at = working_tree(&history, at)?;
+    push(
+        &binding.seams,
+        &PushAsk {
+            branch,
+            revision,
+            at,
+        },
+    )
 }
 
 /// The push of what the working tree of the repository at `at` left, the
 /// moon cache projection's root, so each entry is packed from the
-/// archives the build named; absent naming the working tree where there
-/// is none.
+/// archives the build named.
 fn ask_left(binding: &Answer<Binding>, at: &Path) -> Answer<PushedLeft> {
     let binding = binding.as_ref().map_err(Not::clone)?;
     let history = binding.history(at)?;
+    let ask = LeftAsk {
+        at: working_tree(&history, at)?,
+    };
+    push_left(&binding.seams, &ask)
+}
+
+/// The working tree of the repository at `at`, whose run a push writes,
+/// as the build is given it; absent naming it where there is none.
+fn working_tree(history: &timber_core::History, at: &Path) -> Answer<String> {
     let tree = history.workdir().ok_or_else(|| {
         Not::absent(
             &Source::history(LOCAL),
             format!("working tree at {}, whose run is pushed", at.display()),
         )
     })?;
-    let ask = LeftAsk {
-        at: tree.display().to_string(),
-    };
-    push_left(&binding.seams, &ask)
+    Ok(tree.display().to_string())
 }
 
 /// The worst of the entries' refused and unreadable answers, an archive
