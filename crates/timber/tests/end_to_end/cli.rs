@@ -1102,6 +1102,100 @@ fn a_sync_in_a_checkout_whose_remote_names_no_owner_is_unreadable_naming_it() {
     );
 }
 
+// Requirement: Verify names a listing that no bound signer profile reads
+
+#[test]
+fn a_signer_no_bound_profile_reads_makes_verify_unreadable() {
+    use ssh_key::rand_core::OsRng;
+    use ssh_key::{Algorithm, LineEnding, PrivateKey};
+    use std::os::unix::fs::PermissionsExt;
+    use timber::profiles::signer::host_key::HostKey;
+    use timber::profiles::store::layout::Layout;
+
+    let host = Host::new();
+    let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+    let key_file = host.root().join("laptop.key");
+    key.write_openssh_file(&key_file, LineEnding::LF).unwrap();
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(
+        host.repo.join(".config/timber.toml"),
+        format!(
+            "{POLICY}\n[signers.laptop]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n\
+             [signers.x]\nkey = \"hello\"\nkinds = [\"acceptance\"]\n\n\
+             [acceptance]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"laptop\"] }},\n  \
+             {{ kind = \"acceptance\", signers = [\"x\"] }},\n]\n",
+            key.public_key().to_openssh().unwrap()
+        ),
+    )
+    .unwrap();
+    let revision = host.commit_all("chore: the signers");
+    git(&host.repo, &["tag", "v0.1.0", revision.as_str()]);
+
+    // 0.1.0 published in the host's layout: its index naming the site's
+    // artifact, which carries its provenance, signed by laptop's key.
+    let layout_dir = host.root().join("layout");
+    let layout = Layout::create(&layout_dir).unwrap();
+    let meta = ArtifactMeta::new(
+        Ecosystem::new("eco"),
+        EcosystemName::new("site"),
+        Version::new("0.1.0"),
+    )
+    .unwrap();
+    let layer = layout.put_bytes(b"<p>hello</p>").unwrap().digest;
+    let artifact = layout
+        .put_artifact(&Manifest::Artifact {
+            meta: meta.clone(),
+            layers: vec![layer],
+        })
+        .unwrap()
+        .digest;
+    let component = ComponentName::new("repository");
+    let index = IndexMeta::new(
+        component.clone(),
+        Version::new("0.1.0"),
+        vec![Artifact {
+            digest: artifact.clone(),
+            meta,
+        }],
+    )
+    .unwrap();
+    let index = layout.put_artifact(&Manifest::Index(index)).unwrap().digest;
+    layout
+        .name(
+            &timber_seams::version_name(&component, "v0.1.0"),
+            &index,
+            None,
+        )
+        .unwrap();
+    let laptop = SignerId::new("laptop");
+    let provenance = Claim {
+        subject: artifact.clone(),
+        kind: ClaimKind::Provenance,
+        revision,
+        build: Some(timber_seams::BuildId::new("site-build")),
+        body: serde_json::json!({ "outputs": ["site"] }),
+    };
+    let envelope = HostKey::new(laptop.clone(), &key_file)
+        .sign(&provenance, &laptop)
+        .unwrap();
+    layout.attach(&artifact, &envelope).unwrap();
+    host.bind(&format!(
+        "[store]\nlayout = {:?}\n\n[landing]\nbranch = {{}}\n",
+        layout_dir.display().to_string()
+    ));
+
+    let out = host.binary(&["verify", "0.1.0", "--json"]);
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["answer"], "unreadable", "{json}");
+    assert_eq!(json["unreadable"]["source"]["seam"], "signer", "{json}");
+    let what = json["unreadable"]["what"].as_str().unwrap();
+    assert!(
+        what.contains("hello") && what.contains("signer x"),
+        "{json}"
+    );
+}
+
 // Requirement: The binary names its revision and its build
 
 #[test]

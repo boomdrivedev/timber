@@ -13,13 +13,25 @@ expired is reported as such, never as valid and never as absent (81).
 
 ## The contract
 
-The seam is two operations (79, 80). **sign** takes a claim and the
+The seam is three operations (79, 80). **sign** takes a claim and the
 identity of the party running timber and answers the claim signed, or
 that no identity is at hand. **verify** takes an attestation and the
 signers a policy names and answers which signer made it, or that none
-of them did. A claim counts for a verdict only through a signer the
-policy names and a claim that signer may make, never through what the
-claim says of itself.
+of them did. **reads** takes a signer as a policy lists it and answers
+whether its listing is of the profile's own form: a host key's names an
+SSH key type, a KMS key's is a key ARN. It reads the listing's text
+alone, and a listing of the profile's form that does not parse is still
+the profile's, so verify answers it unreadable, naming the signer. A
+claim counts for a verdict only through a signer the policy names and a
+claim that signer may make, never through what the claim says of
+itself.
+
+Before timber tells any attestation by the signers a policy names, it
+asks every signer profile the host binds whether it reads each listing.
+A listing that no bound profile reads, such as `key = "hello"`, makes
+every verify that tells by it unreadable, naming the signer and the
+listing: the signer it names could have made a claim, so timber never
+passes over it.
 
 ## Members
 
@@ -164,5 +176,5 @@ every claim it signed is answered unreadable.
 ## Adding one
 
 A signer profile implements the one signer interface and nothing of the
-core. It passes the one conformance suite, which holds it to Parts A and
+core, and reads the listings of its own form and no other. It passes the one conformance suite, which holds it to Parts A and
 B; a profile that fails the suite is not one (93).
