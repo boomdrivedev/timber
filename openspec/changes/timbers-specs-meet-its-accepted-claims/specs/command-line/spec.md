@@ -7,15 +7,14 @@
 
 ### Requirement: Push takes a landed revision
 
-`timber push [revision]` SHALL take the landed revision whose
-archives it pushes, by default the local branch's head, `--branch` (by
-default `main`) and `--json`, and SHALL ask the build what the working
-tree it runs in left; it SHALL be bound by the host's bindings file or
-the defaults where it has none, needing no `[signing]` and making no
-key, and SHALL answer each build identity as written, held already,
-absent, or the refusal or unreadable answer its write gave, exiting 0
-when the only build identities not written or held are absent (54, 57,
-118, 139).
+`timber push [revision]` SHALL take the landed revision to push, by
+default the local branch's head, `--branch` (by default `main`) and
+`--json`, and ask the build what its working tree left. Bound by the
+host's bindings file, or the defaults where it has none, it SHALL need
+no `[signing]` and make no key. It SHALL answer each build identity as
+written, held already, absent, or its write's refusal or unreadable
+answer, and exit 0 when every one not written or held is absent (54,
+57, 118, 139).
 
 #### Scenario: A push with one archive missing
 

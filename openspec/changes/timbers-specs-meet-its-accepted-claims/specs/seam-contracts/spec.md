@@ -3,12 +3,12 @@
 ### Requirement: One interface per seam
 Each seam of Part B SHALL be exactly one interface holding that seam's
 operations and no other: the store (66 to 72, 138, 145), the build (74,
-75, 139), the landing (77, 78), the signer (79, 80, and `reads` of
+75, 139), the landing (77, 78), the signer (79, 80,
 `a-listed-signer-that-cannot-be-read-is-unreadable`), the policy (82,
-131, 136, 145, and `declarations` of
-`the-policy-seam-answers-the-repositorys-declarations`), a projection
-(84 to 86, 137, 140), a target (88 to 91) and the keeper (120, 121). A
-profile implements one interface and nothing of the core (core.2).
+131, 136, 145, `the-policy-seam-answers-the-repositorys-declarations`),
+a projection (84 to 86, 137, 140), a target (88 to 91) and the keeper
+(120, 121). A profile implements one interface and nothing of the core
+(core.2).
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
@@ -25,8 +25,8 @@ declared in one asking, each with the build task the policy names for
 it, with those outputs present, or refused naming each output it could
 not make (74); and report, given an output and its build task, with the
 build identity the output came from, the build's outcome, and where its
-files are (75). The build SHALL take each output's task from what it is
-handed and read no policy
+files are (75). It SHALL take each task from what it is handed and
+read no policy
 (`the-policy-seam-answers-the-repositorys-declarations`).
 
 #### Scenario: Outputs that could not be made

@@ -46,6 +46,10 @@ root.
 - [x] 4.11 In the moon row of `site/src/content/docs/guides/integrations/builds.mdx`, say that the policy file names each output's task, that the policy profile reads it, and that the core hands it to moon with the output. Verify: `devenv shell -- moon run site:build` passes.
 - [x] 4.12 Bring the other tools tests that publish or verify over the fake policy to the declarations. In `crates/timber/tests/landings_end_to_end.rs` and `crates/timber/tests/github_release.rs`, have the fake policy declare what each committed policy file declares, the outputs' tasks among them, and hand moon each output with its task where a test ensures or reports one. Verify: `devenv shell -- cargo test -p timber --features tools --test landings_end_to_end` passes, and `devenv shell -- cargo test -p timber --features tools --test github_release --no-run` builds, since its run needs a GitHub repository of its own (the `check-github-release` layer).
 
+## 5. The specs
+
+- [x] 5.1 Bring each requirement of the delta specs under OpenSpec's 500 characters, so every spec the archive writes passes `openspec validate --strict`: command-line "Push takes a landed revision", and seam-contracts "One interface per seam" and "The build's contract". Keep each one's meaning, its clauses and the claims it cites. Verify: `devenv shell -- moon run root:changes` passes.
+
 ## Workflow follow-up
 
 - Once every task is done and the verify stage's whole checks pass, run
