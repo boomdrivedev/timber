@@ -423,6 +423,22 @@ fn a_component_named_as_the_undeclared_one_is_refused_naming_it() {
 }
 
 #[test]
+fn a_reserved_name_in_another_case_is_refused_naming_it_and_the_space() {
+    let r = refused_reading(&TWO.replace("\"web\"", "\"Cache\""));
+    assert_eq!(r.why, reserved("Cache", "name \"Cache\"", "cache/"));
+    let r = refused_reading(&TWO.replace("\"lib\"", "\"ARTIFACT\""));
+    assert_eq!(
+        r.why,
+        reserved("ARTIFACT", "name \"ARTIFACT\"", "artifact/")
+    );
+    let r = refused_reading(&TWO.replace("\"web\"", "\"Repository\""));
+    let Why::Reserved { component, .. } = &r.why else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(component.as_str(), "Repository");
+}
+
+#[test]
 fn a_component_whose_name_holds_a_slash_or_a_colon_is_refused_naming_it() {
     for name in ["web/app", "web:app"] {
         let r = refused_reading(&TWO.replace("\"web\"", &format!("\"{name}\"")));

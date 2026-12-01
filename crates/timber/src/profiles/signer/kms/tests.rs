@@ -140,8 +140,9 @@ fn bound_to_reach_no_service_a_host_keys_envelope_is_refused_unreached() {
 }
 
 #[test]
-fn bound_to_reach_no_service_every_sign_is_absent() {
+fn bound_to_reach_no_service_every_sign_is_absent_in_the_decisions_words() {
     let key = KeyArn::parse(ARN).unwrap();
+    // The first is the profile that status and prune bind.
     for profile in [
         Kms::verifying().reaching(Reach::None),
         Kms::new(key.clone()).reaching(Reach::None),
@@ -150,17 +151,16 @@ fn bound_to_reach_no_service_every_sign_is_absent() {
             match profile.sign(&report(), &identity) {
                 Err(Not::Absent(a)) => {
                     assert_eq!(a.source, Kms::source());
-                    assert!(a.what.starts_with(&format!("identity {identity}")), "{a:?}");
+                    assert_eq!(
+                        a.what,
+                        format!(
+                            "identity {identity}: no identity is at hand, since status reaches \
+                             no key service"
+                        )
+                    );
                 }
                 other => panic!("signing as {identity} answered {other:?}, not absent"),
             }
         }
-    }
-    match Kms::new(key)
-        .reaching(Reach::None)
-        .sign(&report(), &SignerId::new(ARN))
-    {
-        Err(Not::Absent(a)) => assert!(a.what.contains("status reaches no key service"), "{a:?}"),
-        other => panic!("answered {other:?}, not absent"),
     }
 }
