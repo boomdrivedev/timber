@@ -1,16 +1,16 @@
 #!/bin/sh
 # Makes the release commit of a version on the commit checked out: runs
 # set-version.sh, and commits the files it lists by path as
-# `chore(release): v<version>`, with the checked-out commit its one
-# parent. CI's version, binaries and release jobs each make it on the
-# pushed commit, and the release's tag names it (.github/workflows/ci.yml),
-# so a build of the tag takes its version from the tree alone. It makes
-# one id wherever it runs: the bot is its author and committer, both
-# dated as its parent was committed, and no host's hook, signing or
-# identity enters it. It runs from the root of the checkout it is in, and
-# refuses a tree whose tracked files differ from their commit, committing
-# nothing. root:release proves it in scratch repositories
-# (check-release.sh). Record 0031; rule core.74.
+# `chore(release): v<version>`, with the checked-out commit its one parent.
+# CI's version, binaries and release jobs each make it on the pushed
+# commit, and the release's tag names it (.github/workflows/ci.yml), so a
+# build of the tag takes its version from the tree alone. It makes one id
+# wherever it runs: the bot is its author and committer, both dated as its
+# parent was committed, and no host's hook, signing or identity enters it.
+# It runs from the root of the checkout it is in, and refuses a tree whose
+# tracked files differ from their commit, committing nothing. root:release
+# proves it in scratch repositories (check-release.sh;
+# timbers-own-github-release-tags-a-release-commit).
 #
 #   sh release-commit.sh <major.minor.patch>
 set -eu

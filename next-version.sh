@@ -10,7 +10,8 @@
 # later push made, when the range is empty and git-cliff gives that tag.
 # The version job runs it in the workflow's one release group, after the
 # release before it pushed its tag, so two pushes never reckon one tag
-# (.github/workflows/ci.yml; record 0031; rule core.74). root:next-version
+# (.github/workflows/ci.yml;
+# timbers-own-github-release-tags-a-release-commit). root:next-version
 # runs it on scratch repositories (check-next-version.sh).
 #
 #   sh next-version.sh

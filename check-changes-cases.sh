@@ -1,12 +1,14 @@
 #!/bin/sh
-# The cases of check-changes.sh (record 0037, core.77), copied from
-# boomdrivedev/flume's check-changes-cases.sh at cdc3ddf3 (its record
-# 0073, decision 7), which root:changes-cases runs: each runs sh
-# check-changes.sh over a scratch tree of its own, holding OpenSpec's
-# configuration, a spec alpha and the changes the case names, written
-# here as data, and reads its exit and its words (core.25). It prints
-# each failure as one line, changes-cases: <case>: <what>, exits non-zero
-# where any case fails, and says every case holds otherwise.
+# The cases of check-changes.sh
+# (timber-validates-each-open-change-as-it-would-archive,
+# the-gate-validates-specs-strictly, open-changes-archive-cleanly),
+# copied from boomdrivedev/flume's check-changes-cases.sh at cdc3ddf3,
+# which root:changes-cases runs: each runs sh check-changes.sh over a
+# scratch tree of its own, holding OpenSpec's configuration, a spec alpha
+# and the changes the case names, written here as data, and reads its
+# exit and its words (no-task-reads-markdown). It prints each failure as
+# one line, changes-cases: <case>: <what>, exits non-zero where any case
+# fails, and says every case holds otherwise.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)

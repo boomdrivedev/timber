@@ -3,10 +3,10 @@
 # workspace's, which each crate takes, and the workspace's is 0.0.0: main's
 # tree names no release. A release's tag names a release commit in which
 # set-version.sh wrote the release's version into each of them
-# (release-commit.sh; record 0031; rule core.74), so a build of the tag
-# takes its version from the tree alone and a release's plugins carry its
-# version, never drifting from its binary's. The files are the four this
-# check reads, which `set-version.sh --files` lists.
+# (release-commit.sh; timbers-own-github-release-tags-a-release-commit), so
+# a build of the tag takes its version from the tree alone and a release's
+# plugins carry its version, never drifting from its binary's. The files
+# are the four this check reads, which `set-version.sh --files` lists.
 #
 # And set-version.sh, run on a scratch copy of those files with a version
 # no release has, leaves each giving that version and changes no line but
