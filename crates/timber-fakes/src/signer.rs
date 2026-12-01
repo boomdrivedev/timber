@@ -1,5 +1,5 @@
-//! The fake signer (B.4): the identity at hand and the identities that
-//! have expired. A signature is the digest of the signer's id, the
+//! The fake signer (B.4): the identity at hand, the identities that have
+//! expired and the listings it does not read. A signature is the digest of the signer's id, the
 //! payload's type and the payload, so a changed claim fails verify and no
 //! key is used (design D7).
 
@@ -18,13 +18,16 @@ use crate::Fake;
 pub enum SignerOp {
     Sign,
     Verify,
+    Reads,
 }
 
-/// The identity at hand and the identities that have expired.
+/// The identity at hand, the identities that have expired and the
+/// verifiers of the listings it does not read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
     expired: BTreeSet<SignerId>,
+    unread: BTreeSet<String>,
 }
 
 /// A signer in memory, with no cryptography.
@@ -57,6 +60,13 @@ impl FakeSigner {
     /// 81: `identity` has expired, and verify says so of what it signed.
     pub fn expire(&self, identity: &SignerId) {
         self.state().expired.insert(identity.clone());
+    }
+
+    /// A listing whose verifier is `verifier` is of no form this signer
+    /// reads; it reads every other listing
+    /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
+    pub fn not_read(&self, verifier: &str) {
+        self.state().unread.insert(verifier.to_string());
     }
 }
 
@@ -111,6 +121,17 @@ impl Signer for FakeSigner {
                 )),
             }
         })
+    }
+
+    /// Every listing but those a test named with [`FakeSigner::not_read`],
+    /// recorded; a fault set on it answers not read.
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        let given = json!({ "listing": listing });
+        let what = format!("the listing {}", listing.verified_by);
+        self.ask(SignerOp::Reads, given, what, |s, _| {
+            Ok(!s.unread.contains(&listing.verified_by))
+        })
+        .unwrap_or(false)
     }
 }
 
@@ -225,6 +246,29 @@ mod tests {
             signer.verify(&envelope, &[named("host")]),
             Err(Not::Refused(r)) if r.why == Why::NoNamedSigner { checked: vec![SignerId::new("host")] }
         ));
+    }
+
+    #[test]
+    fn a_listing_the_test_named_is_not_read() {
+        let signer = FakeSigner::new();
+        signer.not_read("hello");
+        let hello = NamedSigner {
+            verified_by: "hello".into(),
+            ..named("x")
+        };
+        let key = NamedSigner {
+            verified_by: "a public key".into(),
+            ..named("laptop")
+        };
+        assert!(!signer.reads(&hello));
+        assert!(signer.reads(&key));
+        let calls = signer.calls();
+        assert_eq!(
+            calls.iter().map(|c| c.op).collect::<Vec<_>>(),
+            [SignerOp::Reads, SignerOp::Reads]
+        );
+        assert_eq!(calls[0].given["listing"]["verified_by"], "hello");
+        assert_eq!(calls[1].given["listing"]["verified_by"], "a public key");
     }
 
     #[test]

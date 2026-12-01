@@ -1,14 +1,16 @@
 //! The policy seam (B.5) bound to the policy file (C.10):
 //! `.config/timber.toml` read with git from the tree of the revision
 //! asked, never from a checkout (65, rule core.22; design D3, D4). It
-//! reads its own tables, the `name` and `prefix` of each `[[component]]`,
-//! the prefix only to keep a channel's name from reading as a tag of its
-//! component's versions, and of each
-//! environment its `channel`, `policy`, `after`, `approvers` and the one
-//! key of its `target`, carrying that key's table to the target as
-//! written, and leaves the core's other keys (`outputs`, `[version]`,
-//! `[projections]`, the rest of `[[component]]`) and every other
-//! reader's alone:
+//! reads its own tables; the repository's declarations, `outputs`,
+//! `[version]`, `[projections]`, each `[[component]]` and each
+//! `[build.outputs.<output>]`'s `task`, which it alone reads and answers
+//! the core (123, C.3;
+//! `the-policy-seam-answers-the-repositorys-declarations`, the module
+//! [`declarations`]); and of each environment its `channel`, `policy`,
+//! `after`, `approvers` and the one key of its `target`, carrying that
+//! key's table to the target as written. It leaves every other reader's
+//! keys alone. The file is read with git and parsed once at a revision,
+//! and that one parse serves every operation:
 //!
 //! ```toml
 //! [[component]]
@@ -211,14 +213,16 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use timber_seams::{
     Answer, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves,
-    NamedSigner, Not, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam, SignerId,
-    Source, TargetProfile, TargetTable, Why,
+    Declarations, DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping,
+    Moves, NamedSigner, Not, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision,
+    Seam, SignerId, Source, TargetProfile, TargetTable, Why,
 };
 use toml::Spanned;
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
+use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
 
+mod declarations;
 #[cfg(test)]
 mod tests;
 
@@ -280,7 +284,7 @@ struct Givens {
 /// table as written, read when its audience is asked, so a key it does
 /// not hold is unreadable naming the table, the channels' and the
 /// environments' tables as written, read once the components are known,
-/// and the components' names.
+/// and the repository's declarations, judged when they are asked.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -293,16 +297,15 @@ struct File {
     #[serde(default)]
     environments: toml::Table,
     #[serde(default)]
-    component: Vec<ComponentEntry>,
-}
-
-/// A `[[component]]` table, of which this profile reads the name, and
-/// the prefix its tags carry, which the core requires (123).
-#[derive(Deserialize)]
-struct ComponentEntry {
-    name: ComponentName,
+    component: Vec<RawComponent>,
     #[serde(default)]
-    prefix: Option<String>,
+    outputs: Vec<OutputName>,
+    #[serde(default)]
+    version: RawRule,
+    #[serde(default)]
+    projections: BTreeMap<OutputName, RawProjection>,
+    #[serde(default)]
+    build: BuildTable,
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
@@ -1227,7 +1230,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             .component
             .iter()
             .find(|c| c.name == *component)
-            .and_then(|c| c.prefix.as_deref())
+            .map(|c| c.prefix.as_str())
         else {
             continue;
         };
@@ -1830,6 +1833,10 @@ impl Policy for PolicyFile {
     fn cache_kept(&self, revision: &Revision) -> Answer<Keeping> {
         self.at(revision)?.cache_kept()
     }
+
+    fn declarations(&self, revision: &Revision) -> Answer<Declarations> {
+        self.at(revision)?.declarations()
+    }
 }
 
 impl File {
@@ -1843,6 +1850,10 @@ impl File {
             channels: toml::Table::new(),
             environments: toml::Table::new(),
             component: Vec::new(),
+            outputs: Vec::new(),
+            version: RawRule::default(),
+            projections: BTreeMap::new(),
+            build: BuildTable::default(),
         }
     }
 }

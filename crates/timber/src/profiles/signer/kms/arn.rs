@@ -37,10 +37,17 @@ impl NotKeyArn {
     }
 }
 
+/// Whether `text` means a KMS key: it begins `arn:` and names `:kms:`,
+/// whether or not it parses as a key ARN. [`KeyArn::parse`] answers any
+/// other text [`NotKeyArn::Other`].
+pub fn means_kms(text: &str) -> bool {
+    text.starts_with("arn:") && text.contains(":kms:")
+}
+
 impl KeyArn {
     /// `text` as a key ARN, or why it is none.
     pub fn parse(text: &str) -> Result<KeyArn, NotKeyArn> {
-        if !(text.starts_with("arn:") && text.contains(":kms:")) {
+        if !means_kms(text) {
             return Err(NotKeyArn::Other(format!(
                 "{text} is no KMS key ARN; {FORM}"
             )));

@@ -20,6 +20,7 @@ fn ask(world: &World) -> PushAsk {
     PushAsk {
         branch: world.main.clone(),
         revision: world.head.clone(),
+        at: CHECKOUT.into(),
     }
 }
 
@@ -39,12 +40,16 @@ fn build(name: &str) -> BuildId {
 }
 
 /// The world's head with a verdict of `test` recorded for each of
-/// `verdicts`.
+/// `verdicts`, and the checkout at [`CHECKOUT`] having left each build
+/// identity with the verdict's outcome.
 fn landed_with(verdicts: &[(&str, Outcome)]) -> World {
     let world = World::new();
+    let mut lefts = Vec::new();
     for (b, outcome) in verdicts {
         world.verdict("test", &build(b), *outcome, LANDING);
+        lefts.push(left(b, "test", *outcome));
     }
+    world.fakes.build.left_in(CHECKOUT, lefts);
     world
 }
 
@@ -97,6 +102,7 @@ fn a_revision_not_landed_is_refused_and_the_store_and_projections_are_asked_noth
         &PushAsk {
             branch: world.main.clone(),
             revision: other.clone(),
+            at: CHECKOUT.into(),
         },
     );
     match answer {
@@ -166,7 +172,10 @@ fn each_passing_build_identity_is_written_and_a_failed_ones_never_packed() {
     let asked = &world.fakes.projections[&eco("eco-a")].calls()[0].given;
     assert_eq!(asked["version"], serde_json::Value::Null);
     assert_eq!(asked["output"]["name"], "test");
-    assert_eq!(asked["output"]["files"], serde_json::json!([]));
+    assert_eq!(
+        asked["output"]["files"],
+        serde_json::json!([format!("{CHECKOUT}/test/dist/out")])
+    );
 }
 
 #[test]
@@ -181,9 +190,59 @@ fn two_passing_verdicts_naming_one_build_identity_write_it_once() {
 #[test]
 fn a_build_identity_passing_once_and_failing_once_is_written() {
     let world = landed_with(&[("b7e1", Outcome::Fail), ("b7e1", Outcome::Pass)]);
+    world
+        .fakes
+        .build
+        .left_in(CHECKOUT, vec![left("b7e1", "test", Outcome::Pass)]);
     let answer = pushed(&world);
     assert_eq!(answer.entries.len(), 1);
     written(&answer.entries[0].1);
+}
+
+#[test]
+fn a_build_the_checkouts_run_did_not_leave_is_absent_naming_the_checkout() {
+    let world = landed_with(&[("b7e1", Outcome::Pass), ("d5f6", Outcome::Pass)]);
+    world
+        .fakes
+        .build
+        .left_in(CHECKOUT, vec![left("b7e1", "test", Outcome::Pass)]);
+    let answer = pushed(&world);
+    assert_eq!(written(&answer.entries[0].1).entry.build, build("b7e1"));
+    match &answer.entries[1] {
+        (b, Err(Not::Absent(a))) => {
+            assert_eq!(*b, build("d5f6"));
+            assert_eq!(a.source.seam, Seam::Build);
+            assert!(
+                a.what.contains("d5f6") && a.what.contains(CHECKOUT),
+                "{}",
+                a.what
+            );
+        }
+        other => panic!("the build not left answered {other:?}"),
+    }
+    assert_eq!(packed(&world, "eco-a"), ["b7e1"], "d5f6 was packed");
+}
+
+#[test]
+fn a_checkout_that_ran_nothing_pushes_nothing() {
+    let world = landed_with(&[("b7e1", Outcome::Pass), ("d5f6", Outcome::Pass)]);
+    world.fakes.build.left_in(CHECKOUT, vec![]);
+    let answer = pushed(&world);
+    let builds: Vec<&str> = answer.entries.iter().map(|(b, _)| b.as_str()).collect();
+    assert_eq!(builds, ["b7e1", "d5f6"]);
+    for (b, entry) in &answer.entries {
+        match entry {
+            Err(Not::Absent(a)) => {
+                assert_eq!(a.source.seam, Seam::Build);
+                assert!(a.what.contains(CHECKOUT), "{b}: {}", a.what);
+            }
+            other => panic!("{b} answered {other:?}, not absent"),
+        }
+    }
+    assert_eq!(store_ops(&world), [], "the store was asked something");
+    for (ecosystem, projection) in &world.fakes.projections {
+        assert_eq!(projection.calls(), [], "{ecosystem} was asked something");
+    }
 }
 
 // Requirement: A push repeated writes nothing
@@ -326,6 +385,13 @@ fn the_push_asks_the_store_only_to_put_bytes_and_name_and_keeps_nothing() {
     );
     world.verdict("test", &build("b7e1"), Outcome::Pass, LANDING);
     world.verdict("lint", &build("d5f6"), Outcome::Pass, LANDING);
+    world.fakes.build.left_in(
+        CHECKOUT,
+        vec![
+            left("b7e1", "test", Outcome::Pass),
+            left("d5f6", "lint", Outcome::Pass),
+        ],
+    );
 
     let answer = pushed(&world);
     for (_, entry) in &answer.entries {
@@ -358,11 +424,11 @@ fn the_push_asks_the_store_only_to_put_bytes_and_name_and_keeps_nothing() {
         policy,
         "the policy was asked"
     );
-    assert_eq!(
-        world.fakes.build.calls().len(),
-        builds,
-        "the build was asked"
-    );
+    let asked: Vec<BuildOp> = world.fakes.build.calls()[builds..]
+        .iter()
+        .map(|c| c.op)
+        .collect();
+    assert_eq!(asked, [BuildOp::Left], "the build was asked to build");
     assert_eq!(world.fakes.keeper.calls(), [], "the keeper was asked");
     assert_eq!(
         files(world.kept().dir()),

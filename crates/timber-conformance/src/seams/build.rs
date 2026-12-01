@@ -1,7 +1,10 @@
 //! The build's group: 74 to 76 (B.2), and what a checkout's run left
 //! (139, cited as 74 and 75 until the suite's statement list holds it).
+//! Each output is handed with the build task the rig makes it by, as the
+//! core hands it from the policy's declarations
+//! (`the-policy-seam-answers-the-repositorys-declarations`).
 
-use timber_seams::{Build, Not, Outcome, OutputName, Revision, Seam, Why};
+use timber_seams::{Build, BuildTask, Not, Outcome, OutputName, OutputTask, Revision, Seam, Why};
 
 use crate::seams::unreadable;
 use crate::{ok, Rig, Scenario};
@@ -29,6 +32,10 @@ pub trait BuildRig: Rig {
     /// A revision at which the build leaves each of `outputs` as its
     /// [`Made`] says.
     fn revision(&self, outputs: &[(OutputName, Made)]) -> Revision;
+
+    /// The build task the rig's build makes `output` by, which the group
+    /// hands with it.
+    fn task(&self, output: &OutputName) -> Option<BuildTask>;
 
     /// The build made unreachable, every operation answering unreadable,
     /// and the words it answers with.
@@ -87,6 +94,19 @@ fn output(name: &str) -> OutputName {
     OutputName::new(name)
 }
 
+/// `output` with the task the rig makes it by.
+fn handed(rig: &dyn BuildRig, output: &OutputName) -> OutputTask {
+    OutputTask {
+        output: output.clone(),
+        task: rig.task(output),
+    }
+}
+
+/// Each of `outputs` with the task the rig makes it by.
+fn all_handed(rig: &dyn BuildRig, outputs: &[OutputName]) -> Vec<OutputTask> {
+    outputs.iter().map(|o| handed(rig, o)).collect()
+}
+
 fn outputs_ensured_and_reported(rig: &dyn BuildRig) {
     let build = rig.build();
     let outputs = [output("site"), output("server"), output("checks")];
@@ -96,7 +116,7 @@ fn outputs_ensured_and_reported(rig: &dyn BuildRig) {
         (outputs[2].clone(), Made::Fail),
     ]);
     ok(
-        build.ensure(&revision, &outputs),
+        build.ensure(&revision, &all_handed(rig, &outputs)),
         "ensure of three outputs made",
     );
     for (output, outcome) in outputs
@@ -104,7 +124,7 @@ fn outputs_ensured_and_reported(rig: &dyn BuildRig) {
         .zip([Outcome::Pass, Outcome::Pass, Outcome::Fail])
     {
         let report = ok(
-            build.report(&revision, output),
+            build.report(&revision, &handed(rig, output)),
             &format!("the report of {output}"),
         );
         assert!(
@@ -129,7 +149,7 @@ fn outputs_the_build_could_not_make(rig: &dyn BuildRig) {
         (outputs[1].clone(), Made::Unmade),
         (outputs[2].clone(), Made::Unmade),
     ]);
-    match rig.build().ensure(&revision, &outputs) {
+    match rig.build().ensure(&revision, &all_handed(rig, &outputs)) {
         Err(Not::Refused(r)) => match r.why {
             Why::Unmade {
                 outputs: mut unmade,
@@ -150,6 +170,7 @@ fn outputs_the_build_could_not_make(rig: &dyn BuildRig) {
 fn the_same_revision_on_a_second_host(rig: &dyn BuildRig) {
     let site = output("site");
     let revision = rig.revision(&[(site.clone(), Made::Pass)]);
+    let site = handed(rig, &site);
     let here = ok(rig.build().report(&revision, &site), "the report here");
     let there = ok(
         rig.second_host().report(&revision, &site),
@@ -164,6 +185,7 @@ fn the_same_revision_on_a_second_host(rig: &dyn BuildRig) {
 fn a_build_that_cannot_be_reached(rig: &dyn BuildRig) {
     let site = output("site");
     let revision = rig.revision(&[(site.clone(), Made::Pass)]);
+    let site = handed(rig, &site);
     let words = rig.unreachable();
     let build = rig.build();
     let ensured = build.ensure(&revision, std::slice::from_ref(&site));
@@ -184,7 +206,7 @@ fn what_an_ensure_left(rig: &dyn BuildRig) {
         (outputs[1].clone(), Made::Pass),
     ]);
     ok(
-        build.ensure(&revision, &outputs),
+        build.ensure(&revision, &all_handed(rig, &outputs)),
         "ensure of two outputs made",
     );
     let left = ok(
@@ -193,7 +215,7 @@ fn what_an_ensure_left(rig: &dyn BuildRig) {
     );
     for output in &outputs {
         let report = ok(
-            build.report(&revision, output),
+            build.report(&revision, &handed(rig, output)),
             &format!("the report of {output}"),
         );
         assert!(

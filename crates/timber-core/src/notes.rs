@@ -14,18 +14,18 @@ use git_cliff_core::config::Config;
 use git_cliff_core::embed::EmbeddedConfig;
 use git_cliff_core::release::Release;
 use git_cliff_core::CONFIG_FILES;
-use timber_seams::{Answer, ComponentName, Not, Revision, Source, Version};
+use timber_seams::{Answer, ComponentName, Not, Revision, Seams, Source, Version};
 use toml::{Table, Value};
 
 // `derive` by its module's path: imported through the root's globs,
 // which take in this module's own, the compiler cannot settle the
 // attribute of the same name.
 use crate::version::{derive, Derived};
-use crate::{Declared, History, Landed, Noted, Tag, LOCAL, POLICY_FILE};
+use crate::{declared, History, Landed, Noted, Tag, LOCAL};
 
 /// The ecosystem of a version's notes, reserved: no output is packed in
 /// it (design D3, D9).
-pub const NOTES: &str = "notes";
+pub use timber_seams::NOTES;
 
 /// A version's notes as rendered: Markdown, ending in one newline.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,16 +104,17 @@ pub fn render(
 }
 
 /// 134, 21: the commits `tag`'s notes were rendered from, derived again
-/// at its landed revision under the policy file there, as the publish of
-/// it derived them: what a rebuild keeps, and what status renders a
+/// at its landed revision under the policy there, as the publish of it
+/// derived them: what a rebuild keeps, and what status renders a
 /// channel's changelog from (design D1, D8).
 pub(crate) fn noted(
+    seams: &Seams,
     history: &History,
     at: &Landed,
     component: &ComponentName,
     tag: &Tag,
 ) -> Answer<Noted> {
-    let declared = Declared::read(history, at)?;
+    let declared = declared(seams, at)?;
     let found = declared
         .components
         .iter()
@@ -121,7 +122,7 @@ pub(crate) fn noted(
         .ok_or_else(|| {
             Not::absent(
                 &Source::history(LOCAL),
-                format!("component {component} in {POLICY_FILE} at {}", tag.revision),
+                format!("component {component} in the policy at {}", tag.revision),
             )
         })?;
     match derive(history, at, &declared.rule, found)? {

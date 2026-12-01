@@ -147,19 +147,24 @@ store it is bound to (118).
 
 ### Requirement: Push takes a landed revision
 
-`timber push [revision]` SHALL take the landed revision whose
-archives it pushes, by default the local branch's head, `--branch` (by
-default `main`) and `--json`; it SHALL be bound by the host's bindings
-file or the defaults where it has none, needing no `[signing]` and
-making no key, and SHALL answer each build identity as written, held
-already, absent, or the refusal or unreadable answer its write gave,
-exiting 0 when the only build identities not written or held are absent
-(54, 57, 118).
+`timber push [revision]` SHALL take the landed revision to push, by
+default the local branch's head, `--branch` (by default `main`) and
+`--json`, and ask the build what its working tree left. Bound by the
+host's bindings file, or the defaults where it has none, it SHALL need
+no `[signing]` and make no key. It SHALL answer each build identity as
+written, held already, absent, or its write's refusal or unreadable
+answer, and exit 0 when every one not written or held is absent (54,
+57, 118, 139).
 
 #### Scenario: A push with one archive missing
 
-- **WHEN** `timber push --json` runs over the fakes for a landed revision whose verdicts pass on two build identities, one of which has no archive on the host
+- **WHEN** `timber push --json` runs over the fakes for a landed revision whose verdicts pass on two build identities, which the fake build scripts the checkout as having left, one of which has no archive on the host
 - **THEN** the printed JSON names one as written with its digest and the other as absent, its JSON is the core's answer value for value, and the exit is 0
+
+#### Scenario: A push in a checkout whose run left nothing
+
+- **WHEN** `timber push --json` runs over the fakes for a landed revision whose verdicts pass on two build identities, in a checkout the fake build scripts as having left nothing
+- **THEN** the printed JSON names both as absent naming the checkout, the store was asked to put nothing, and the exit is 0
 
 #### Scenario: A push on an unbound host
 
@@ -468,19 +473,18 @@ as refused (58).
 - **WHEN** the update converges but the target's report is unread
 - **THEN** the answer carries the unread report in place of the claim, no channel is asked to move, and the exit is the unreadable exit
 
-### Requirement: The binary says its version, its revision and its build
+### Requirement: The binary names its revision and its build
 
 `timber --version` SHALL print one line,
-`timber <version>, revision <revision>, built by <build>`: the version
-its tree's `Cargo.toml` gives, `0.0.0` on main and the release's at a
-release's tag; the revision it was built from; and the compiler and
-target that made it. Nothing but the tree SHALL give the version
-(release-version; record 0031).
+`timber revision <revision>, built by <build>`: the revision it was
+built from, and the compiler and target that made it. It SHALL name no
+version, on main or at a release's tag
+(`timbers-binary-names-its-revision-and-its-build`).
 
 #### Scenario: The built binary names itself
 
 - **WHEN** the built binary runs `timber --version`
-- **THEN** it prints `timber <the workspace's version>, revision <the revision it was built from>, built by <compiler> for <target>` on one line and exits 0
+- **THEN** it prints `timber revision <the revision it was built from>, built by <compiler> for <target>` on one line, names no version, and exits 0
 
 ### Requirement: Status answers each part on its own, and exits 0 whenever it answers
 
@@ -658,3 +662,15 @@ and its JSON SHALL carry it as `cache` (145, C.10).
 
 - **WHEN** the policy file writes no `[cache]` table and `timber policy` runs
 - **THEN** the text says cache entries are kept thirty days from their push, given
+
+### Requirement: Verify names a listing that no bound signer profile reads
+
+`timber verify` SHALL answer unreadable, naming the signer and its
+listing, where the policy at the landed revision lists a signer whose
+verifier no signer profile the host binds reads, and SHALL exit 3
+(58, `a-listed-signer-that-cannot-be-read-is-unreadable`).
+
+#### Scenario: A signer listed by a key named hello
+
+- **WHEN** the built binary runs `timber verify 0.1.0 --json` on a host binding the host key and the key service, where the policy file at the version's landed revision lists `[signers.x]` with `key = "hello"` among the signers its acceptance requires
+- **THEN** it prints an unreadable answer naming `x` and `hello`, and exits 3

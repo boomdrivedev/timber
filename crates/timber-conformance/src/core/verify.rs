@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use serde_json::json;
-use timber_core::{verify, Published, Told, Verified, POLICY_FILE};
+use timber_core::{verify, Published, Told, Verified};
 use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     Answer, AskedOf, Audience, Check, Claim, ClaimKind, DeclaredEnvironment, Envelope, Held,
@@ -15,6 +15,7 @@ use timber_seams::{
 };
 
 use crate::core::publish::{one, passing, version_of, TAG, VERSION};
+use crate::fixture::POLICY_FILE;
 use crate::world::{build_of, FakeWorld, Write, HOST, LANDING, POLICY};
 use crate::{ok, Scenario};
 
@@ -333,6 +334,10 @@ impl Policy for Watched {
     fn cache_kept(&self, revision: &Revision) -> Answer<timber_seams::Keeping> {
         self.inner.cache_kept(revision)
     }
+
+    fn declarations(&self, revision: &Revision) -> Answer<timber_seams::Declarations> {
+        self.inner.declarations(revision)
+    }
 }
 
 fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
@@ -366,7 +371,13 @@ fn the_policy_read_at_the_landed_revision(world: &FakeWorld) {
         "verify read another revision"
     );
 
-    let asked = &world.fakes.policy.calls()[before..];
+    // The declarations are the landed head's; the policy for the
+    // audience is the version's revision's, asked once.
+    let asked: Vec<_> = world.fakes.policy.calls()[before..]
+        .iter()
+        .filter(|c| c.op != PolicyOp::Declarations)
+        .cloned()
+        .collect();
     assert_eq!(asked.len(), 1, "the policy was asked {} times", asked.len());
     assert_eq!(asked[0].op, PolicyOp::PolicyFor);
     assert_eq!(

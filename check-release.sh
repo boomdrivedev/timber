@@ -16,7 +16,9 @@
 # root:next-version tests, makes the commit and hands on its id; the
 # binaries job makes it again, holds it to that id and builds it with
 # nothing given; the release job does too, tags it, pushes the tag alone
-# and publishes on it; the build job holds main to 0.0.0; and the
+# and publishes on it; the build job holds main's package to 0.0.0 and
+# its binary to the commit built; neither job's binary names a version
+# (timbers-binary-names-its-revision-and-its-build); and the
 # conventional job starts at the newest tag by version. It needs git and
 # jq, the shell's, and no credential (core.26, core.38).
 set -u
@@ -200,12 +202,14 @@ if grep -n 'nix build' "$ci" | grep -F -- '--impure' >"$scratch/said"; then
   cat "$scratch/said" >&2
 fi
 
-# build: main's package and binary say 0.0.0, and the binary its commit.
+# build: main's package says 0.0.0, and the binary its commit and no
+# version.
 names build 'version="$(nix eval --raw .#default.version)"' "reads no package version"
 names build '[ "$version" = 0.0.0 ]' "holds the package to no 0.0.0"
 names build 'nix build .#default' "builds no package"
-names build '"timber 0.0.0, revision $(git rev-parse HEAD), built by "*)' \
-  "matches timber --version to no 0.0.0 at the commit built"
+names build '"timber revision $(git rev-parse HEAD), built by "*)' \
+  "matches timber --version to no revision at the commit built"
+lacks build 'timber 0.0.0, revision' "matches timber --version to a version"
 
 # conventional: from the newest tag by version.
 names conventional "git tag --list 'v*' --sort=-v:refname" "starts at no newest tag by version"
@@ -229,12 +233,13 @@ for each in binaries release; do
 done
 
 # binaries: the package's version is the release's, built with nothing
-# given, and the binary says it and the commit.
+# given, and the binary names the commit and no version.
 names binaries 'version="$(nix eval --raw .#default.version)"' "reads no package version"
 names binaries '[ "$version" = "${TAG#v}" ]' "holds the package to no release's version"
 names binaries 'nix build .#default' "builds no package"
-names binaries '"timber ${TAG#v}, revision $COMMIT, built by "*)' \
-  "matches timber --version to no release's version at its commit"
+names binaries '"timber revision $COMMIT, built by "*)' \
+  "matches timber --version to no revision at the release commit"
+lacks binaries 'timber ${TAG#v}, revision' "matches timber --version to a version"
 
 # release: the notes, from main's range, then the commit, the tag, the tag
 # pushed alone and the release on it.

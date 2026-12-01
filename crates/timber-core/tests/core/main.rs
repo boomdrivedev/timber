@@ -10,7 +10,6 @@ mod apply;
 mod cache;
 mod carry;
 mod claim;
-mod declared;
 mod follow;
 mod gate;
 mod history;

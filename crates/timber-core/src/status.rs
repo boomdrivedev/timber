@@ -45,14 +45,13 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     Answer, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, EnvironmentName, Landing, Moves, NamedSigner, Not, Promotion,
-    Read, Revision, Seam, Seams, SignerId, Source, Version,
+    DeclaredEnvironment, Digest, EnvironmentName, Moves, NamedSigner, Not, Promotion, Read,
+    Revision, Seam, Seams, SignerId, Source, Version,
 };
 
 use crate::{
-    answer_json, channel, channels_at, newest_of, notes, reporters, Channel, Declared, Entry,
+    answer_json, channel, channels_at, declared, newest_of, notes, reporters, Channel, Entry,
     Fetch, Filter, History, Kept, Landed, Noted, ReportsCopy, RepositoryName, Tag, BOUND, LOCAL,
-    POLICY_FILE,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -328,12 +327,12 @@ fn channels_part(heads: &Heads, changelog: &mut Changelog<'_>) -> Channels {
 }
 
 /// 134: what one ask of the channels reads toward their notes: the
-/// components the policy file at the landed head declares, read once,
+/// components the policy at the landed head declares, read once,
 /// each component's tags that head reaches, read once, and each
 /// component's version's notes, rendered once and shared by every
 /// channel that moved to it (design D1, D2).
 struct Changelog<'a> {
-    landing: &'a dyn Landing,
+    seams: &'a Seams,
     history: &'a History,
     head: &'a Landed,
     components: Answer<Vec<Component>>,
@@ -343,13 +342,13 @@ struct Changelog<'a> {
 
 impl<'a> Changelog<'a> {
     /// What one ask renders its notes with, nothing read yet but the
-    /// components the policy file at the landed `head` declares.
-    fn new(landing: &'a dyn Landing, history: &'a History, head: &'a Landed) -> Changelog<'a> {
+    /// components the policy at the landed `head` declares.
+    fn new(seams: &'a Seams, history: &'a History, head: &'a Landed) -> Changelog<'a> {
         Changelog {
-            landing,
+            seams,
             history,
             head,
-            components: Declared::read(history, head).map(|d| d.components),
+            components: declared(seams, head).map(|d| d.components),
             tags: BTreeMap::new(),
             rendered: BTreeMap::new(),
         }
@@ -357,9 +356,9 @@ impl<'a> Changelog<'a> {
 
     /// The notes of `component` at `version`, rendered on the first ask
     /// and the same answer on every ask after; unreadable naming them
-    /// where the policy file at the landed head declares no such
-    /// component, one renamed since, and the file's own answer where it
-    /// cannot be read (design D1).
+    /// where the policy at the landed head declares no such component,
+    /// one renamed since, and the policy's own answer where it cannot be
+    /// read (design D1).
     fn notes(&mut self, component: &ComponentName, version: &Version) -> Answer<String> {
         let key = (component.clone(), version.clone());
         if let Some(rendered) = self.rendered.get(&key) {
@@ -371,7 +370,7 @@ impl<'a> Changelog<'a> {
             .and_then(|declared| {
                 let tags = self.tags_of(&declared);
                 tagged(
-                    self.landing,
+                    self.seams,
                     self.history,
                     self.head,
                     &tags,
@@ -384,9 +383,9 @@ impl<'a> Changelog<'a> {
         rendered
     }
 
-    /// `component` as the policy file at the landed head declares it;
+    /// `component` as the policy at the landed head declares it;
     /// unreadable naming `what` where it declares none of that name, and
-    /// the file's own answer where it cannot be read.
+    /// the policy's own answer where it cannot be read.
     fn declared(&self, component: &ComponentName, what: &str) -> Answer<Component> {
         match &self.components {
             Err(not) => Err(not.clone()),
@@ -399,7 +398,7 @@ impl<'a> Changelog<'a> {
                         &Source::history(LOCAL),
                         what,
                         Some(format!(
-                            "{POLICY_FILE} at {} declares no component {component}",
+                            "the policy at {} declares no component {component}",
                             self.head.revision()
                         )),
                     )
@@ -421,13 +420,13 @@ impl<'a> Changelog<'a> {
 /// as a rebuild recovers the commits they were rendered from: its tag
 /// among `tags`, those the landed `head` reaches, its revision landed on
 /// `head`'s branch, the commits the version rule derives there under the
-/// policy file there, rendered by the rule's tool under the template
+/// policy there, rendered by the rule's tool under the template
 /// there (21, 63; design D1). A tag the history does not hold is
 /// unreadable naming it; a revision not landed, a commit the history no
 /// longer holds and the tool's words on the template are as the landing,
 /// [`notes::noted`] and [`notes::render`] answer them (58; design D3).
 fn tagged(
-    landing: &dyn Landing,
+    seams: &Seams,
     history: &History,
     head: &Landed,
     tags: &Answer<Vec<Tag>>,
@@ -450,8 +449,8 @@ fn tagged(
                 )),
             )
         })?;
-    let at = Landed::check(landing, head.branch(), &tag.revision)?;
-    let noted = notes::noted(history, &at, &component.name, tag)?;
+    let at = Landed::check(seams.landing.as_ref(), head.branch(), &tag.revision)?;
+    let noted = notes::noted(seams, history, &at, &component.name, tag)?;
     let rendered = notes::render(
         history,
         &component.name,
@@ -488,7 +487,7 @@ pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk
     let (channels, environments) = match heads(seams, history, ask) {
         Err(not) => (Err(not.clone()), Err(not)),
         Ok(heads) => {
-            let mut changelog = Changelog::new(seams.landing.as_ref(), history, &heads.landed);
+            let mut changelog = Changelog::new(seams, history, &heads.landed);
             let channels = channels_part(&heads, &mut changelog);
             let environments = environments(seams, ask, &heads, &copy, &mut changelog);
             (Ok(channels), environments)

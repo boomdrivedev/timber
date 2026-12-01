@@ -233,11 +233,15 @@ mod tests {
         assert_eq!(seams.store.resolve(&name), Ok(index.clone()));
         assert!(seams.store.read(&digest).is_ok());
 
+        let site = timber_seams::OutputTask {
+            output: OutputName::new("site"),
+            task: None,
+        };
         assert!(seams
             .build
-            .ensure(&rev, &[OutputName::new("site")])
+            .ensure(&rev, std::slice::from_ref(&site))
             .is_err());
-        assert!(seams.build.report(&rev, &OutputName::new("site")).is_err());
+        assert!(seams.build.report(&rev, &site).is_err());
         assert_eq!(
             seams.landing.landed(&Branch::new("main"), &rev),
             Ok(IsLanded {

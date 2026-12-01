@@ -22,11 +22,11 @@ use timber_fakes::{
 };
 use timber_seams::{
     Answer, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
-    Claim, ClaimKind, ComponentName, Contents, Digest, Ecosystem, EcosystemName, Envelope,
-    Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name, NamedSigner, Outcome,
-    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Report, Request,
-    Requirement, Response, Revision, Seam, Seams, Signer, SignerId, Source, Store, TargetProfile,
-    Verdict, Version,
+    Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
+    EcosystemName, Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name,
+    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
+    Rendered, Report, Request, Requirement, Response, Revision, Seam, Seams, Signer, SignerId,
+    Source, Store, TargetProfile, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -72,6 +72,50 @@ paths = ["app/**"]
 prefix = "app-v"
 projections = { server = "image" }
 "#;
+
+/// What [`POLICY`] declares, as the policy seam answers it: the one
+/// component, the repository, over every path, its outputs `site` packed
+/// as `file` and `server` as `image`.
+pub fn one_component_declared() -> Declarations {
+    let mut one = Declarations::one_component();
+    one.components[0].outputs = vec![OutputName::new("site"), OutputName::new("server")];
+    one.projections.insert(
+        ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+        std::collections::BTreeMap::from([
+            (OutputName::new("site"), Ecosystem::new(FILE)),
+            (OutputName::new("server"), Ecosystem::new(IMAGE)),
+        ]),
+    );
+    one
+}
+
+/// What [`TWO_COMPONENTS`] declares, as the policy seam answers it.
+pub fn two_components_declared() -> Declarations {
+    let component = |name: &str, output: &str, ecosystem: &str| {
+        (
+            Component {
+                name: ComponentName::new(name),
+                outputs: vec![OutputName::new(output)],
+                paths: vec![format!("{name}/**")],
+                prefix: format!("{name}-v"),
+            },
+            (
+                ComponentName::new(name),
+                std::collections::BTreeMap::from([(
+                    OutputName::new(output),
+                    Ecosystem::new(ecosystem),
+                )]),
+            ),
+        )
+    };
+    let (lib, lib_packed) = component("lib", "library", FILE);
+    let (app, app_packed) = component("app", "server", IMAGE);
+    Declarations {
+        components: vec![lib, app],
+        projections: std::collections::BTreeMap::from([lib_packed, app_packed]),
+        ..Declarations::one_component()
+    }
+}
 
 /// A write the store was asked, in the order asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -224,7 +268,12 @@ impl FakeWorld {
             let (fixture, start, head) = one_component();
             (fixture.snapshot(), start, head)
         });
-        FakeWorld::over(Fixture::from(snapshot), start.clone(), head.clone())
+        FakeWorld::over(
+            Fixture::from(snapshot),
+            start.clone(),
+            head.clone(),
+            one_component_declared(),
+        )
     }
 
     /// The repository declaring two components, `lib` over `lib/**` with
@@ -237,11 +286,24 @@ impl FakeWorld {
             let (fixture, start, head) = two_components();
             (fixture.snapshot(), start, head)
         });
-        FakeWorld::over(Fixture::from(snapshot), start.clone(), head.clone())
+        FakeWorld::over(
+            Fixture::from(snapshot),
+            start.clone(),
+            head.clone(),
+            two_components_declared(),
+        )
     }
 
-    fn over(fixture: Fixture, start: Revision, head: Revision) -> FakeWorld {
+    /// The world over `fixture`, the fake policy answering `declared` at
+    /// every revision, as the policy file the fixture commits declares.
+    fn over(
+        fixture: Fixture,
+        start: Revision,
+        head: Revision,
+        declared: Declarations,
+    ) -> FakeWorld {
         let mut fakes = Fakes::new();
+        fakes.policy.declares(declared);
         let host = SignerId::new(HOST);
         fakes.signer.hold(&host);
         fakes.projection(&Ecosystem::new(FILE));

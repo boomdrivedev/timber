@@ -345,6 +345,31 @@ impl Proof {
                 },
             );
         }
+        // The fake policy declares what the committed policy file does.
+        let component = ComponentName::new(COMPONENT);
+        let outputs_named: Vec<OutputName> = [OUTPUT_A, OUTPUT_B]
+            .iter()
+            .map(|o| OutputName::new(*o))
+            .collect();
+        fakes.policy.declares_at_revision(
+            &revision,
+            timber_seams::Declarations {
+                components: vec![timber_seams::Component {
+                    name: component.clone(),
+                    outputs: outputs_named.clone(),
+                    paths: vec!["timber-proof/**".into()],
+                    prefix: prefix.into(),
+                }],
+                projections: BTreeMap::from([(
+                    component,
+                    outputs_named
+                        .into_iter()
+                        .map(|o| (o, Ecosystem::new("file")))
+                        .collect(),
+                )]),
+                ..timber_seams::Declarations::one_component()
+            },
+        );
         let branch = Branch::new(branch);
         fakes.landing.land(&branch, &revision);
         let mut seams = fakes.seams();

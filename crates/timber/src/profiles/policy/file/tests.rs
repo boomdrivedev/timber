@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 
 use super::*;
+use timber_seams::{BuildTask, Component, Ecosystem, VersionRule};
 
 /// A host key's listing, as a policy names one.
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
@@ -119,6 +120,10 @@ impl Policy for Judged<'_> {
 
     fn cache_kept(&self, revision: &Revision) -> Answer<Keeping> {
         self.at(revision)?.cache_kept()
+    }
+
+    fn declarations(&self, revision: &Revision) -> Answer<Declarations> {
+        self.at(revision)?.declarations()
     }
 }
 
@@ -2672,4 +2677,452 @@ fn keep_days_of_another_form_is_unreadable_naming_it() {
             "{written}"
         );
     }
+}
+
+// Requirement: The profile answers the repository's declarations
+
+/// Two components, as the core's reader read them before this profile
+/// did.
+const TWO: &str = r#"
+[[component]]
+name = "lib"
+outputs = ["lib-pack"]
+paths = ["crates/lib/**"]
+prefix = "lib-v"
+
+[[component]]
+name = "web"
+outputs = ["site", "cli"]
+paths = ["site/**", "crates/web/**"]
+prefix = "web-v"
+"#;
+
+fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
+    Component {
+        name: ComponentName::new(name),
+        outputs: outputs.iter().map(|o| OutputName::new(*o)).collect(),
+        paths: paths.iter().map(|p| p.to_string()).collect(),
+        prefix: prefix.into(),
+    }
+}
+
+/// The declarations the file `text` declares at a commit of its own.
+fn declarations_of(text: &str) -> Answer<Declarations> {
+    let repo = Repo::new();
+    let at = repo.at(text);
+    repo.policy().declarations(&at)
+}
+
+#[test]
+fn two_components_and_a_task_are_answered_as_written() {
+    let text = "[[component]]\nname = \"lib\"\noutputs = [\"library\"]\npaths = [\"lib/**\"]\n\
+                prefix = \"lib-v\"\nprojections = { library = \"file\" }\n\n\
+                [[component]]\nname = \"app\"\noutputs = [\"server\"]\npaths = [\"app/**\"]\n\
+                prefix = \"app-v\"\nprojections = { server = \"image\" }\n\n\
+                [build.outputs.server]\ntask = \"app:build\"\n";
+    let declared = declarations_of(text).unwrap();
+    assert_eq!(
+        declared.components,
+        [
+            declared_component("lib", &["library"], &["lib/**"], "lib-v"),
+            declared_component("app", &["server"], &["app/**"], "app-v"),
+        ]
+    );
+    assert_eq!(
+        declared.tasks,
+        BTreeMap::from([(OutputName::new("server"), BuildTask::new("app:build"))])
+    );
+    assert_eq!(declared.task_of(&OutputName::new("library")).task, None);
+    assert_eq!(declared.rule, VersionRule::default());
+    assert_eq!(
+        declared
+            .projection_of(&ComponentName::new("app"), &OutputName::new("server"))
+            .map(Ecosystem::as_str),
+        Some("image")
+    );
+}
+
+#[test]
+fn the_one_component_is_answered_with_its_prefix_projection_and_task() {
+    let declared = declarations_of(
+        "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n[version]\nprefix = \"r\"\n\n\
+         [build.outputs.site]\ntask = \"web:build\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        declared.components,
+        [declared_component("repository", &["site"], &["**"], "r")]
+    );
+    assert_eq!(declared.rule.prefix, "r");
+    assert_eq!(
+        declared
+            .projection_of(&ComponentName::new("repository"), &OutputName::new("site"))
+            .map(Ecosystem::as_str),
+        Some("file")
+    );
+    assert_eq!(
+        declared.task_of(&OutputName::new("site")).task,
+        Some(BuildTask::new("web:build"))
+    );
+}
+
+#[test]
+fn no_file_at_the_revision_is_the_one_component_under_the_given_rule() {
+    let repo = Repo::new();
+    repo.remove();
+    let at = repo.commit();
+    assert_eq!(
+        repo.policy().declarations(&at),
+        Ok(Declarations::one_component())
+    );
+}
+
+#[test]
+fn a_task_that_is_no_text_is_unreadable_with_the_parsers_words() {
+    let repo = Repo::new();
+    let text = "outputs = [\"site\"]\n\n[build.outputs.site]\ntask = 3\n";
+    let at = repo.at(text);
+    let said = unreadable(repo.policy().declarations(&at), &at);
+    let words = toml::from_str::<File>(text).err().unwrap().to_string();
+    assert_eq!(said, words);
+    assert!(said.contains("task"), "{said}");
+}
+
+#[test]
+fn two_components_with_one_prefix_are_refused_naming_both() {
+    let Err(Not::Refused(r)) = declarations_of(&TWO.replace("web-v", "lib-v")) else {
+        panic!("one prefix twice was read")
+    };
+    assert_eq!(
+        r.why,
+        Why::DeclaredTwice {
+            first: ComponentName::new("lib"),
+            second: ComponentName::new("web"),
+            what: "prefix \"lib-v\"".into(),
+        }
+    );
+    assert_eq!(r.source, source());
+}
+
+#[test]
+fn a_file_committed_after_the_revision_is_not_read() {
+    let repo = Repo::new();
+    let earlier = repo.at(TWO);
+    repo.at("[version]\nprefix = \"x\"\n");
+    let declared = repo.policy().declarations(&earlier).unwrap();
+    assert_eq!(
+        declared
+            .components
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["lib", "web"]
+    );
+}
+
+#[test]
+fn a_checkouts_edit_of_the_declarations_is_not_read() {
+    let repo = Repo::new();
+    let at = repo.at(TWO);
+    repo.write("[version]\nprefix = \"x\"\n");
+    let declared = repo.policy().declarations(&at).unwrap();
+    assert_eq!(declared.components.len(), 2);
+    assert_eq!(declared.rule, VersionRule::default());
+}
+
+#[test]
+fn two_components_are_read_each_with_its_own_outputs_paths_and_prefix() {
+    assert_eq!(
+        declarations_of(TWO).unwrap().components,
+        [
+            declared_component("lib", &["lib-pack"], &["crates/lib/**"], "lib-v"),
+            declared_component(
+                "web",
+                &["site", "cli"],
+                &["site/**", "crates/web/**"],
+                "web-v"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn two_components_with_one_name_are_refused_naming_both() {
+    let Err(Not::Refused(r)) = declarations_of(&TWO.replace("\"web\"", "\"lib\"")) else {
+        panic!("one name twice was read")
+    };
+    assert_eq!(
+        r.why,
+        Why::DeclaredTwice {
+            first: ComponentName::new("lib"),
+            second: ComponentName::new("lib"),
+            what: "name \"lib\"".into(),
+        }
+    );
+}
+
+#[test]
+fn a_file_with_no_component_is_one_component_under_its_rule() {
+    let declared = declarations_of(
+        r#"
+outputs = ["site"]
+
+[version]
+prefix = "release-"
+initial = "1.0.0"
+prerelease = "dev"
+features_always_bump_minor = false
+breaking_always_bump_major = false
+
+[projections.site]
+ecosystem = "a later reader's"
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        declared.rule,
+        VersionRule {
+            prefix: "release-".into(),
+            initial: semver::Version::new(1, 0, 0),
+            prerelease: "dev".into(),
+            features_always_bump_minor: false,
+            breaking_always_bump_major: false,
+        }
+    );
+    assert_eq!(
+        declared.components,
+        [declared_component(
+            "repository",
+            &["site"],
+            &["**"],
+            "release-"
+        )]
+    );
+}
+
+#[test]
+fn a_malformed_file_is_unreadable_naming_the_file_and_revision_with_the_parsers_words() {
+    let repo = Repo::new();
+    let at = repo.at("[[component]\nname = 1\n");
+    let said = unreadable(repo.policy().declarations(&at), &at);
+    let parser = toml::from_str::<toml::Table>("[[component]\nname = 1\n")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(said, parser);
+}
+
+#[test]
+fn a_component_missing_a_key_is_unreadable_with_the_parsers_words() {
+    let repo = Repo::new();
+    let at = repo.at("[[component]]\nname = \"lib\"\noutputs = []\npaths = [\"a/**\"]\n");
+    let said = unreadable(repo.policy().declarations(&at), &at);
+    assert!(said.contains("missing field `prefix`"), "{said}");
+}
+
+#[test]
+fn a_components_outputs_are_read_with_their_ecosystems() {
+    let policy = TWO
+        .replace(
+            "prefix = \"lib-v\"\n",
+            "prefix = \"lib-v\"\nprojections = { lib-pack = \"eco-a\" }\n",
+        )
+        .replace(
+            "prefix = \"web-v\"\n",
+            "prefix = \"web-v\"\n[component.projections]\nsite = \"file\"\ncli = { ecosystem = \"eco-b\", later = \"a later reader's\" }\n",
+        );
+    let declared = declarations_of(&policy).unwrap();
+    let of = |c: &str, o: &str| {
+        declared
+            .projection_of(&ComponentName::new(c), &OutputName::new(o))
+            .map(|e| e.as_str().to_string())
+    };
+    assert_eq!(of("lib", "lib-pack").as_deref(), Some("eco-a"));
+    assert_eq!(of("web", "site").as_deref(), Some("file"));
+    assert_eq!(of("web", "cli").as_deref(), Some("eco-b"));
+    assert_eq!(of("lib", "site"), None);
+    assert_eq!(of("other", "lib-pack"), None);
+    assert_eq!(declared.projections[&ComponentName::new("web")].len(), 2);
+}
+
+#[test]
+fn the_one_components_projections_are_read_from_the_top_level() {
+    let declared =
+        declarations_of("outputs = [\"site\", \"cli\"]\n[projections]\nsite = \"file\"\n").unwrap();
+    let one = ComponentName::new("repository");
+    assert_eq!(
+        declared
+            .projection_of(&one, &OutputName::new("site"))
+            .map(|e| e.as_str()),
+        Some("file")
+    );
+    assert_eq!(declared.projection_of(&one, &OutputName::new("cli")), None);
+}
+
+#[test]
+fn a_projection_naming_an_undeclared_output_is_unreadable_naming_it() {
+    let repo = Repo::new();
+    let at = repo.at(&TWO.replace(
+        "prefix = \"lib-v\"\n",
+        "prefix = \"lib-v\"\nprojections = { site = \"file\" }\n",
+    ));
+    let said = unreadable(repo.policy().declarations(&at), &at);
+    assert!(
+        said.contains("component lib: projections names site"),
+        "{said}"
+    );
+
+    let at = repo.at("outputs = [\"site\"]\n[projections]\ncli = \"file\"\n");
+    let said = unreadable(repo.policy().declarations(&at), &at);
+    assert!(said.contains("projections names cli"), "{said}");
+}
+
+#[test]
+fn an_output_packed_as_notes_is_refused_naming_the_component_and_the_output() {
+    let Err(Not::Refused(r)) = declarations_of(
+        "outputs = [\"site\", \"changelog\"]\n[projections]\nsite = \"file\"\nchangelog = \"notes\"\n",
+    ) else {
+        panic!("an output packed as notes was read")
+    };
+    assert_eq!(r.why, Why::Said);
+    assert_eq!(r.source, source());
+    let said = r.said.unwrap();
+    assert!(
+        said.contains("component repository: projections packs changelog as notes"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_components_output_packed_as_notes_is_refused_naming_both() {
+    let policy = TWO.replace(
+        "prefix = \"web-v\"\n",
+        "prefix = \"web-v\"\nprojections = { site = \"file\", cli = { ecosystem = \"notes\" } }\n",
+    );
+    let Err(Not::Refused(r)) = declarations_of(&policy) else {
+        panic!("a component's output packed as notes was read")
+    };
+    assert_eq!(r.why, Why::Said);
+    let said = r.said.unwrap();
+    assert!(
+        said.contains("component web: projections packs cli as notes"),
+        "{said}"
+    );
+}
+
+// Requirement (component-versions): No component's tag enters a reserved
+// space
+
+fn reserved(component: &str, what: &str, space: &str) -> Why {
+    Why::Reserved {
+        component: ComponentName::new(component),
+        what: what.into(),
+        space: space.into(),
+    }
+}
+
+fn refused_reading(policy: &str) -> timber_seams::Refusal {
+    match declarations_of(policy) {
+        Err(Not::Refused(r)) => r,
+        other => panic!("{policy} was read: {other:?}"),
+    }
+}
+
+#[test]
+fn a_prefix_in_the_artifact_space_is_refused_naming_the_component_the_prefix_and_the_space() {
+    let r = refused_reading(&TWO.replace("web-v", "artifact/web-v"));
+    assert_eq!(
+        r.why,
+        reserved("web", "prefix \"artifact/web-v\"", "artifact/")
+    );
+    assert_eq!(r.source, source());
+    let channel = refused_reading(&TWO.replace("lib-v", "channel/lib-v"));
+    assert_eq!(
+        channel.why,
+        reserved("lib", "prefix \"channel/lib-v\"", "channel/")
+    );
+}
+
+#[test]
+fn the_rules_prefix_in_the_cache_space_is_refused_naming_it() {
+    let r = refused_reading("[version]\nprefix = \"cache/\"\n");
+    assert_eq!(r.why, reserved("repository", "prefix \"cache/\"", "cache/"));
+    let text = r.why.to_string();
+    assert!(
+        text.contains("prefix \"cache/\"") && text.contains("enters cache/"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_prefix_that_only_begins_like_a_space_is_read() {
+    let declared = declarations_of(&TWO.replace("web-v", "artifact-v")).unwrap();
+    assert_eq!(declared.components[1].prefix, "artifact-v");
+}
+
+// Requirement (component-versions): A component's name names one
+// repository
+
+#[test]
+fn a_component_named_for_a_reserved_space_is_refused_naming_it_and_the_space() {
+    let r = refused_reading(&TWO.replace("\"web\"", "\"cache\""));
+    assert_eq!(r.why, reserved("cache", "name \"cache\"", "cache/"));
+    let r = refused_reading(&TWO.replace("\"lib\"", "\"artifact\""));
+    assert_eq!(
+        r.why,
+        reserved("artifact", "name \"artifact\"", "artifact/")
+    );
+}
+
+#[test]
+fn a_component_named_as_the_undeclared_one_is_refused_naming_it() {
+    let r = refused_reading(&TWO.replace("\"web\"", "\"repository\""));
+    let Why::Reserved { component, .. } = &r.why else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(component.as_str(), "repository");
+    assert!(r.why.to_string().contains("component repository"));
+}
+
+#[test]
+fn a_reserved_name_in_another_case_is_refused_naming_it_and_the_space() {
+    let r = refused_reading(&TWO.replace("\"web\"", "\"Cache\""));
+    assert_eq!(r.why, reserved("Cache", "name \"Cache\"", "cache/"));
+    let r = refused_reading(&TWO.replace("\"lib\"", "\"ARTIFACT\""));
+    assert_eq!(
+        r.why,
+        reserved("ARTIFACT", "name \"ARTIFACT\"", "artifact/")
+    );
+    let r = refused_reading(&TWO.replace("\"web\"", "\"Repository\""));
+    let Why::Reserved { component, .. } = &r.why else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(component.as_str(), "Repository");
+}
+
+#[test]
+fn a_component_whose_name_holds_a_slash_or_a_colon_is_refused_naming_it() {
+    for name in ["web/app", "web:app"] {
+        let r = refused_reading(&TWO.replace("\"web\"", &format!("\"{name}\"")));
+        let Why::Reserved {
+            component, what, ..
+        } = &r.why
+        else {
+            panic!("{name} refused for {:?}", r.why)
+        };
+        assert_eq!(component.as_str(), name);
+        assert_eq!(what, &format!("name \"{name}\""));
+    }
+}
+
+#[test]
+fn two_components_whose_names_differ_only_by_case_are_refused_naming_both() {
+    let r = refused_reading(&TWO.replace("\"web\"", "\"Lib\""));
+    assert_eq!(
+        r.why,
+        Why::DeclaredTwice {
+            first: ComponentName::new("lib"),
+            second: ComponentName::new("Lib"),
+            what: "name once lowercased, \"lib\" and \"Lib\"".into(),
+        }
+    );
 }

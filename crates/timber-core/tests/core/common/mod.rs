@@ -26,6 +26,10 @@ pub struct Fixture {
 /// then each group that has commits, one line per commit with its
 /// subject, `(breaking)` where it is one, its seven-character revision
 /// and its author.
+/// The policy file's path, the policy file profile's, as a fixture
+/// commits it where a test reads git history; the core reads it never.
+pub const POLICY_FILE: &str = ".config/timber.toml";
+
 pub const CLIFF_TOML: &str = r#"[changelog]
 body = '''
 ## {{ version }}

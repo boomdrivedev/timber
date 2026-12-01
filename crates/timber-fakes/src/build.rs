@@ -1,11 +1,13 @@
 //! The fake build (B.2): what each revision left of each output, and
 //! what each checkout's run left, as a test scripts it; an output it was
 //! not told of is unmade, and a checkout it was not told of ran nothing.
+//! It records each output with the build task it was handed, and runs
+//! none (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use timber_seams::{Answer, Build, Left, Not, OutputName, Report, Revision, Seam, Why};
+use timber_seams::{Answer, Build, Left, Not, OutputName, OutputTask, Report, Revision, Seam, Why};
 
 use crate::Fake;
 
@@ -56,7 +58,7 @@ impl FakeBuild {
 }
 
 impl Build for FakeBuild {
-    fn ensure(&self, revision: &Revision, outputs: &[OutputName]) -> Answer<()> {
+    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> Answer<()> {
         let given = json!({ "revision": revision, "outputs": outputs });
         self.ask(
             BuildOp::Ensure,
@@ -65,6 +67,7 @@ impl Build for FakeBuild {
             |s, source| {
                 let unmade: Vec<OutputName> = outputs
                     .iter()
+                    .map(|o| &o.output)
                     .filter(|o| !s.made.contains_key(&(revision.clone(), (*o).clone())))
                     .cloned()
                     .collect();
@@ -77,12 +80,12 @@ impl Build for FakeBuild {
         )
     }
 
-    fn report(&self, revision: &Revision, output: &OutputName) -> Answer<Report> {
+    fn report(&self, revision: &Revision, output: &OutputTask) -> Answer<Report> {
         let given = json!({ "revision": revision, "output": output });
-        let what = format!("output {output} at {revision}");
+        let what = format!("output {} at {revision}", output.output);
         self.ask(BuildOp::Report, given, what.clone(), |s, source| {
             s.made
-                .get(&(revision.clone(), output.clone()))
+                .get(&(revision.clone(), output.output.clone()))
                 .cloned()
                 .ok_or_else(|| Not::absent(source, what))
         })
@@ -98,7 +101,7 @@ impl Build for FakeBuild {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{BuildId, Outcome, Source};
+    use timber_seams::{BuildId, BuildTask, Outcome, Source};
 
     use super::*;
     use crate::{Fault, Times};
@@ -115,6 +118,18 @@ mod tests {
         names.iter().map(|n| OutputName::new(*n)).collect()
     }
 
+    /// Each of `names` handed with no task.
+    fn handed(names: &[&str]) -> Vec<OutputTask> {
+        names.iter().map(|n| task(n, None)).collect()
+    }
+
+    fn task(name: &str, task: Option<&str>) -> OutputTask {
+        OutputTask {
+            output: OutputName::new(name),
+            task: task.map(BuildTask::new),
+        }
+    }
+
     #[test]
     fn outputs_that_could_not_be_made_are_named() {
         let build = FakeBuild::new();
@@ -122,7 +137,7 @@ mod tests {
         build.made(&rev, &OutputName::new("site"), report(Outcome::Pass));
         build.made(&rev, &OutputName::new("cli"), report(Outcome::Pass));
         assert_eq!(
-            build.ensure(&rev, &outputs(&["site", "cli", "docs"])),
+            build.ensure(&rev, &handed(&["site", "cli", "docs"])),
             Err(Not::refused(
                 &Source::new(Seam::Build, "fake"),
                 Why::Unmade {
@@ -131,10 +146,34 @@ mod tests {
                 None
             ))
         );
-        assert_eq!(build.ensure(&rev, &outputs(&["site", "cli"])), Ok(()));
+        assert_eq!(build.ensure(&rev, &handed(&["site", "cli"])), Ok(()));
         assert!(build
-            .ensure(&Revision::new("other"), &outputs(&["site"]))
+            .ensure(&Revision::new("other"), &handed(&["site"]))
             .is_err());
+    }
+
+    #[test]
+    fn each_output_is_recorded_with_the_task_it_was_handed() {
+        let build = FakeBuild::new();
+        let rev = Revision::new("4f2a9c1");
+        build.made(&rev, &OutputName::new("site"), report(Outcome::Pass));
+        let site = task("site", Some("web:build"));
+        build
+            .ensure(&rev, &[site.clone(), task("docs", None)])
+            .unwrap_err();
+        build.report(&rev, &site).unwrap();
+        let calls = build.calls();
+        assert_eq!(
+            calls[0].given["outputs"],
+            json!([
+                { "output": "site", "task": "web:build" },
+                { "output": "docs", "task": null },
+            ])
+        );
+        assert_eq!(
+            calls[1].given["output"],
+            json!({ "output": "site", "task": "web:build" })
+        );
     }
 
     #[test]
@@ -143,11 +182,11 @@ mod tests {
         let rev = Revision::new("4f2a9c1");
         build.made(&rev, &OutputName::new("site"), report(Outcome::Fail));
         assert_eq!(
-            build.report(&rev, &OutputName::new("site")),
+            build.report(&rev, &task("site", None)),
             Ok(report(Outcome::Fail))
         );
         assert_eq!(
-            build.report(&rev, &OutputName::new("docs")),
+            build.report(&rev, &task("docs", None)),
             Err(Not::absent(
                 &Source::new(Seam::Build, "fake"),
                 "output docs at 4f2a9c1"
@@ -202,7 +241,7 @@ mod tests {
             matches!(build.ensure(&rev, &[]), Err(Not::Unreadable(u)) if u.said.as_deref() == Some("runner gone"))
         );
         assert!(matches!(
-            build.report(&rev, &OutputName::new("site")),
+            build.report(&rev, &task("site", None)),
             Err(Not::Unreadable(u)) if u.said.as_deref() == Some("runner gone")
         ));
         build.fault(

@@ -1,20 +1,14 @@
-//! The build seam (B.2) bound to moon (C.3): the repository names, in
-//! its policy file at the revision, the moon task that makes each
-//! output; ensure is one moon run of those tasks in a checkout of exactly
-//! that revision, sharing the outputs directory of the repository the
-//! build is bound over, as every checkout on a host shares it, so an
-//! archive any of them holds is replayed; and report reads moon's own
-//! record of the run, the task's hash its build identity (74 to 76).
-//! Left reads a checkout's own run report and the archives moon's
-//! outputs directory holds, and runs no task (139).
-//!
-//! The policy file names an output's task in a table of its own, which
-//! the core's reader leaves to this profile (design D3):
-//!
-//! ```toml
-//! [build.outputs.site]
-//! task = "web:build"
-//! ```
+//! The build seam (B.2) bound to moon (C.3): each output is handed with
+//! the moon task that makes it, which the core takes from the policy's
+//! declarations at the revision, and this profile reads no policy
+//! (`the-policy-seam-answers-the-repositorys-declarations`); ensure is one
+//! moon run of those tasks in a checkout of exactly that revision,
+//! sharing the outputs directory of the repository the build is bound
+//! over, as every checkout on a host shares it, so an archive any of
+//! them holds is replayed; and report reads moon's own record of the
+//! run, the task's hash its build identity (74 to 76). Left reads a
+//! checkout's own run report and the archives moon's outputs directory
+//! holds, and runs no task (139).
 //!
 //! Every operation begins by reading the repository's common git
 //! directory and then moon's version, so a repository or a moon that
@@ -25,23 +19,19 @@
 mod checkout;
 mod report;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
 use timber_seams::{
-    Answer, Build, BuildId, Left, Not, OutputName, Report, Revision, Seam, Source, Why,
+    Answer, Build, BuildId, BuildTask, Left, Not, OutputName, OutputTask, Report, Revision, Seam,
+    Source, Why,
 };
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use report::{Declared, RunReport, OUTPUTS, RUN_REPORT};
-
-/// The policy file, read at the revision and never from a checkout (65,
-/// rule core.22).
-const POLICY_FILE: &str = ".config/timber.toml";
 
 /// The build seam bound to moon over the repository at a path.
 #[derive(Clone, Debug)]
@@ -49,25 +39,6 @@ pub struct Moon {
     repository: PathBuf,
     git: Tool,
     moon: Tool,
-}
-
-/// What this profile reads of the policy file: each output's table under
-/// `[build.outputs]`, and its `task`.
-#[derive(Default, Deserialize)]
-struct PolicyFile {
-    #[serde(default)]
-    build: BuildTable,
-}
-
-#[derive(Default, Deserialize)]
-struct BuildTable {
-    #[serde(default)]
-    outputs: BTreeMap<OutputName, OutputTable>,
-}
-
-#[derive(Deserialize)]
-struct OutputTable {
-    task: Option<String>,
 }
 
 fn source() -> Source {
@@ -157,31 +128,6 @@ impl Moon {
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
     }
 
-    /// The task the policy file at `commit` names for each output that
-    /// names one (design D3). A file that is missing, or an output with
-    /// no table or no `task`, names none.
-    fn tasks(&self, commit: &str) -> Answer<BTreeMap<OutputName, String>> {
-        let at = format!("{commit}:{POLICY_FILE}");
-        let listed = self.git(&["ls-tree", "-z", commit, "--", POLICY_FILE], &[0])?;
-        let Some(blob) = String::from_utf8_lossy(&listed.stdout)
-            .split('\0')
-            .find_map(|entry| entry.split_whitespace().nth(2).map(str::to_string))
-        else {
-            return Ok(BTreeMap::new());
-        };
-        let bytes = self.git(&["cat-file", "blob", &blob], &[0])?.stdout;
-        let text = String::from_utf8(bytes)
-            .map_err(|e| Not::unreadable(self.source(), &at, Some(e.to_string())))?;
-        let file: PolicyFile = toml::from_str(&text)
-            .map_err(|e| Not::unreadable(self.source(), &at, Some(e.to_string())))?;
-        Ok(file
-            .build
-            .outputs
-            .into_iter()
-            .filter_map(|(output, table)| table.task.map(|task| (output, task)))
-            .collect())
-    }
-
     /// moon run in `checkout` with `args`, with no variable of
     /// timber's own environment that names moon's settings or points
     /// git elsewhere, whatever it exits with.
@@ -221,16 +167,15 @@ impl Moon {
 }
 
 impl Build for Moon {
-    /// 74: the tasks the outputs name, run in one `moon exec` in the
-    /// revision's checkout, continuing past a task that fails; moon's
-    /// exit is no answer, since a task that failed is an outcome (75).
-    /// An output is unmade when the policy file names it no task, when
-    /// its task has no action in the run report, or when the files its
-    /// task declares are not there.
-    fn ensure(&self, revision: &Revision, outputs: &[OutputName]) -> Answer<()> {
+    /// 74: the tasks the outputs are handed with, run in one `moon exec`
+    /// in the revision's checkout, continuing past a task that fails;
+    /// moon's exit is no answer, since a task that failed is an outcome
+    /// (75). An output is unmade when it is handed no task, when its task
+    /// has no action in the run report, or when the files its task
+    /// declares are not there.
+    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> Answer<()> {
         let common = self.open()?;
         let commit = self.commit(revision)?;
-        let tasks = self.tasks(&commit)?;
         let checkout = self.checkout(&common, &commit)?;
         let left = checkout.join(RUN_REPORT);
         match fs::remove_file(&left) {
@@ -241,7 +186,7 @@ impl Build for Moon {
         }
         let targets: BTreeSet<&str> = outputs
             .iter()
-            .filter_map(|output| tasks.get(output).map(String::as_str))
+            .filter_map(|output| output.task.as_ref().map(BuildTask::as_str))
             .collect();
         let mut made = BTreeSet::new();
         if !targets.is_empty() {
@@ -266,11 +211,12 @@ impl Build for Moon {
         let unmade: Vec<OutputName> = outputs
             .iter()
             .filter(|output| {
-                !tasks
-                    .get(*output)
+                !output
+                    .task
+                    .as_ref()
                     .is_some_and(|task| made.contains(task.as_str()))
             })
-            .cloned()
+            .map(|output| output.output.clone())
             .collect();
         if unmade.is_empty() {
             Ok(())
@@ -283,16 +229,17 @@ impl Build for Moon {
         }
     }
 
-    /// 75: the task's hash as the build identity, its status as the
-    /// outcome, and the files its declared outputs name in the checkout,
-    /// from what moon recorded of the last ensure at the revision; absent
-    /// naming the output where moon recorded nothing of its task.
-    fn report(&self, revision: &Revision, output: &OutputName) -> Answer<Report> {
+    /// 75: the hash of the task `output` is handed with as the build
+    /// identity, its status as the outcome, and the files its declared
+    /// outputs name in the checkout, from what moon recorded of the last
+    /// ensure at the revision; absent naming the output where it is
+    /// handed no task or moon recorded nothing of its task.
+    fn report(&self, revision: &Revision, output: &OutputTask) -> Answer<Report> {
         let common = self.open()?;
         let commit = self.commit(revision)?;
-        let tasks = self.tasks(&commit)?;
-        let absent = || Not::absent(self.source(), format!("output {output} at {commit}"));
-        let Some(target) = tasks.get(output) else {
+        let name = &output.output;
+        let absent = || Not::absent(self.source(), format!("output {name} at {commit}"));
+        let Some(target) = output.task.as_ref().map(BuildTask::as_str) else {
             return Err(absent());
         };
         let Some(checkout) = self.made(&common, &commit) else {
@@ -489,6 +436,22 @@ pub(super) mod tests {
             StubMoon { dir }
         }
 
+        /// The stub of [`StubMoon::new`] whose `moon exec` writes `report`
+        /// as the run report of the checkout it runs in.
+        fn running(declared: &[(&str, &str)], report: &str) -> StubMoon {
+            let stub = StubMoon::new(declared);
+            let program = stub.program();
+            let script = fs::read_to_string(&program).unwrap().replace(
+                "*) exit 1 ;;\nesac\n",
+                &format!(
+                    "exec) mkdir -p .moon/cache && printf '%s' '{report}' > {RUN_REPORT} ;;\n\
+                     *) exit 1 ;;\nesac\n"
+                ),
+            );
+            fs::write(&program, script).unwrap();
+            stub
+        }
+
         fn program(&self) -> PathBuf {
             self.dir.path().join("moon")
         }
@@ -668,55 +631,148 @@ pub(super) mod tests {
         }
     }
 
+    // Requirement: The repository names the task that makes each output
+
+    /// The policy file's path, the policy profile's, where a test writes
+    /// one this profile must not read.
+    use crate::profiles::policy::file::POLICY_FILE as THE_POLICY_FILE;
+
+    /// `output` handed with `task`.
+    fn handed(output: &str, task: Option<&str>) -> OutputTask {
+        OutputTask {
+            output: OutputName::new(output),
+            task: task.map(BuildTask::new),
+        }
+    }
+
     #[test]
-    fn the_task_named_at_a_revision_not_the_one_an_uncommitted_edit_names() {
+    fn the_moon_build_names_no_policy_file() {
+        fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else {
+                    found.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/build/moon"),
+            &mut files,
+        );
+        assert!(!files.is_empty());
+        let naming: Vec<String> = files
+            .iter()
+            .filter(|f| fs::read_to_string(f).unwrap().contains(THE_POLICY_FILE))
+            .map(|f| f.display().to_string())
+            .collect();
+        assert_eq!(
+            naming,
+            Vec::<String>::new(),
+            "a source of the moon build names the policy file"
+        );
+    }
+
+    #[test]
+    fn ensure_runs_the_task_it_is_handed_not_the_files() {
         let repo = Repo::new();
         repo.write(
-            POLICY_FILE,
-            "outputs = [\"site\"]\n\n[build.outputs.site]\ntask = \"web:build\"\n",
+            THE_POLICY_FILE,
+            "outputs = [\"site\"]\n\n[build.outputs.site]\ntask = \"web:lint\"\n",
         );
-        let landed = repo.commit("the site's task");
-        repo.write(POLICY_FILE, "[build.outputs.site]\ntask = \"web:other\"\n");
-        assert_eq!(
-            repo.moon().tasks(&landed),
-            Ok(BTreeMap::from([(output("site"), "web:build".to_string())]))
+        let landed = repo.commit("the site's task named web:lint");
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        let _ = moon.ensure(&Revision::new(landed), &[handed("site", Some("web:build"))]);
+        let asked = stub.asked();
+        assert!(
+            asked.iter().any(|a| a.starts_with("exec web:build ")),
+            "moon ran no web:build: {asked:?}"
         );
+        assert!(
+            !asked.iter().any(|a| a.contains("web:lint")),
+            "moon ran the file's task: {asked:?}"
+        );
+    }
+
+    #[test]
+    fn a_checkouts_edit_is_not_read() {
+        let repo = Repo::new();
+        let landed = repo.commit("the landed revision");
+        repo.write(
+            THE_POLICY_FILE,
+            "[build.outputs.site]\ntask = \"web:other\"\n",
+        );
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        let _ = moon.ensure(&Revision::new("HEAD"), &[handed("site", Some("web:build"))]);
+        let asked = stub.asked();
+        assert!(
+            asked.iter().any(|a| a.starts_with("exec web:build ")),
+            "moon ran no web:build: {asked:?}"
+        );
+        assert!(!asked.iter().any(|a| a.contains("web:other")), "{asked:?}");
         let resolved = repo.moon().commit(&Revision::new("HEAD")).unwrap();
         assert_eq!(resolved, landed);
     }
 
     #[test]
-    fn an_output_with_no_table_names_no_task() {
+    fn an_output_handed_no_task_is_unmade_and_runs_nothing() {
         let repo = Repo::new();
-        let none = repo.commit("no policy file");
-        assert_eq!(repo.moon().tasks(&none), Ok(BTreeMap::new()));
-        repo.write(
-            POLICY_FILE,
-            "outputs = [\"site\", \"server\", \"checks\"]\n\n\
-             [projections]\nsite = \"file\"\n\n\
-             [build.outputs.site]\ntask = \"web:build\"\n\n\
-             [build.outputs.checks]\n",
-        );
-        let some = repo.commit("one output's task");
+        let landed = repo.commit("one commit");
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
         assert_eq!(
-            repo.moon().tasks(&some),
-            Ok(BTreeMap::from([(output("site"), "web:build".to_string())]))
+            moon.ensure(&Revision::new(landed.clone()), &[handed("site", None)]),
+            Err(Not::refused(
+                &source(),
+                Why::Unmade {
+                    outputs: vec![output("site")]
+                },
+                None
+            ))
+        );
+        assert!(
+            !stub.asked().iter().any(|a| a.starts_with("exec")),
+            "{:?}",
+            stub.asked()
+        );
+        assert_eq!(
+            moon.report(&Revision::new(landed.clone()), &handed("site", None)),
+            Err(Not::absent(&source(), format!("output site at {landed}")))
         );
     }
 
     #[test]
-    fn a_policy_file_that_is_not_toml_is_unreadable_naming_it() {
+    fn a_revision_with_no_policy_file_runs_the_task_it_is_handed() {
         let repo = Repo::new();
-        repo.write(POLICY_FILE, "[build.outputs.site\n");
-        let commit = repo.commit("a broken policy file");
-        match repo.moon().tasks(&commit) {
-            Err(Not::Unreadable(u)) => {
-                assert_eq!(u.source, source());
-                assert_eq!(u.what, format!("{commit}:{POLICY_FILE}"));
-                assert!(u.said.is_some_and(|s| !s.is_empty()));
-            }
-            other => panic!("answered {other:?}"),
-        }
+        repo.write("web/dist/site.txt", "the site");
+        let landed = repo.commit("the site, and no policy file");
+        let stub = StubMoon::running(
+            &[(
+                "web:build",
+                r#"{"outputFiles":{"web/dist/site.txt":{"optional":false}},"outputGlobs":null}"#,
+            )],
+            &ran(&[("web:build", WEB_BUILD, "passed")]),
+        );
+        let moon = repo.moon().moon_program(stub.program());
+        let site = handed("site", Some("web:build"));
+        assert_eq!(
+            moon.ensure(&Revision::new(landed.clone()), std::slice::from_ref(&site)),
+            Ok(())
+        );
+        assert!(
+            stub.asked()
+                .iter()
+                .any(|a| a.starts_with("exec web:build ")),
+            "{:?}",
+            stub.asked()
+        );
+        let report = moon.report(&Revision::new(landed), &site).unwrap();
+        assert_eq!(report.build, BuildId::new(WEB_BUILD));
+        assert_eq!(report.outcome, Outcome::Pass);
     }
 
     #[test]

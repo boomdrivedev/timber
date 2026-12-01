@@ -23,13 +23,18 @@ registry. Its answer is machine-readable: the digest, the version and
 each attestation's reference, so another system can take it as its
 input. Neither sluice nor moon knows timber exists.
 
-`timber push`, run by whoever drives the landing on the host that ran
-its checks, puts that landing's archives in the store's cache: each task
-the landing passed becomes a cache entry under its task hash, which any
-host whose build identity matches replays. sluice runs nothing after a
-landing, so the driver, or a person by hand, runs it. A check job on a
-runner that keeps nothing runs `timber push --left` instead, before the
-landing is decided, and pushes what its own run left.
+`timber push`, run after the landing in the checkout that ran its
+checks, puts that landing's archives in the store's cache: each task
+that both the landing passed and that checkout's own run left becomes a
+cache entry under its task hash, which any host whose build identity
+matches replays, and every other is answered absent, naming the
+checkout. On a sluice host that checkout is the candidate's place. The
+branch's `[tests] release` command, which sluice runs in the place once
+it has landed, runs the push there and names the landed revision. A
+branch with a hold, whose places sluice releases before the landing,
+names `timber push --left` there instead. A check job on a runner that
+keeps nothing runs `timber push --left` too, before the landing is
+decided, and pushes what its own run left.
 
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it

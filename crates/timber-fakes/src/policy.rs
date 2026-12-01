@@ -5,13 +5,16 @@
 //! holds off no channel a test did not script: the channels a profile
 //! gives with nothing declared are that profile's (C.10). The keeping
 //! time of cache entries is the givens' thirty days unless a test sets
-//! one, for every revision or for one (145).
+//! one, for every revision or for one (145). The declarations are what a
+//! test sets, for every revision or for one, and otherwise the one
+//! component `repository` under the given rule
+//! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Answer, AskedOf, Audience, ChannelId, ClaimKind, ComponentName, DeclaredChannel,
+    Answer, AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
     DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves, NamedSigner, Not, Policy,
     PolicyChannels, Required, RequiredClaim, Revision, Seam,
 };
@@ -29,6 +32,7 @@ pub enum PolicyOp {
     Channels,
     Environments,
     CacheKept,
+    Declarations,
 }
 
 /// What each audience requires, at every revision and at one, the
@@ -36,8 +40,8 @@ pub enum PolicyOp {
 /// environments each bound channel comes after and the signers that may
 /// report them, the givens held off, each with how it would move and its
 /// line, the environments each revision declares, by component and
-/// then name, and the days cache entries are kept, at every revision and
-/// at one.
+/// then name, the days cache entries are kept, at every revision and at
+/// one, and the declarations, at every revision and at one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicyState {
     every: BTreeMap<Audience, Required>,
@@ -50,6 +54,8 @@ pub struct PolicyState {
     environments: BTreeMap<Revision, Declared>,
     keeps: Option<u32>,
     keeps_at: BTreeMap<Revision, u32>,
+    declares: Option<Declarations>,
+    declares_at_revision: BTreeMap<Revision, Declarations>,
 }
 
 /// The environments one revision declares, by component and then name.
@@ -179,6 +185,20 @@ impl FakePolicy {
     pub fn keeps_at(&self, revision: &Revision, days: u32) {
         self.state().keeps_at.insert(revision.clone(), days);
     }
+
+    /// 123, C.10: the repository declares `declarations` at every
+    /// revision.
+    pub fn declares(&self, declarations: Declarations) {
+        self.state().declares = Some(declarations);
+    }
+
+    /// 123, C.10: the repository declares `declarations` at `revision`,
+    /// over what it declares at every revision.
+    pub fn declares_at_revision(&self, revision: &Revision, declarations: Declarations) {
+        self.state()
+            .declares_at_revision
+            .insert(revision.clone(), declarations);
+    }
 }
 
 /// The policy for a layout `scripted`, or one requiring nothing where
@@ -304,6 +324,22 @@ impl Policy for FakePolicy {
                 },
             })
         })
+    }
+
+    fn declarations(&self, revision: &Revision) -> Answer<Declarations> {
+        let given = json!({ "revision": revision });
+        self.ask(
+            PolicyOp::Declarations,
+            given,
+            format!("the declarations at {revision}"),
+            |s, _| {
+                Ok(s.declares_at_revision
+                    .get(revision)
+                    .or(s.declares.as_ref())
+                    .cloned()
+                    .unwrap_or_else(Declarations::one_component))
+            },
+        )
     }
 }
 
@@ -887,5 +923,56 @@ mod tests {
         policy.keeps(14);
         assert_eq!(policy.cache_kept(&set).map(|k| k.days), Ok(7));
         assert_eq!(policy.cache_kept(&other).map(|k| k.days), Ok(14));
+    }
+
+    fn lib_and_app() -> Declarations {
+        let component = |name: &str| timber_seams::Component {
+            name: ComponentName::new(name),
+            outputs: vec![timber_seams::OutputName::new(format!("{name}-out"))],
+            paths: vec![format!("{name}/**")],
+            prefix: format!("{name}-v"),
+        };
+        Declarations {
+            components: vec![component("lib"), component("app")],
+            ..Declarations::one_component()
+        }
+    }
+
+    #[test]
+    fn declarations_set_for_one_revision() {
+        let policy = FakePolicy::new();
+        let (set, other) = (Revision::new("4f2a9c1"), Revision::new("77b0e3d"));
+        policy.declares_at_revision(&set, lib_and_app());
+        assert_eq!(policy.declarations(&set), Ok(lib_and_app()));
+        assert_eq!(
+            policy.declarations(&other),
+            Ok(Declarations::one_component())
+        );
+        let calls = policy.calls();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|c| c.op == PolicyOp::Declarations));
+        assert_eq!(calls[0].given["revision"], "4f2a9c1");
+        assert_eq!(calls[1].given["revision"], "77b0e3d");
+        policy.declares(lib_and_app());
+        assert_eq!(policy.declarations(&other), Ok(lib_and_app()));
+    }
+
+    #[test]
+    fn declarations_made_to_fail() {
+        let policy = FakePolicy::new();
+        policy.fault(
+            PolicyOp::Declarations,
+            Fault::Unreadable("the policy is not well formed".into()),
+            Times::Once,
+        );
+        assert!(matches!(
+            policy.declarations(&Revision::new("4f2a9c1")),
+            Err(Not::Unreadable(u))
+                if u.said.as_deref() == Some("the policy is not well formed")
+                    && u.source == Source::new(Seam::Policy, "fake")
+        ));
+        let calls = policy.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].op, PolicyOp::Declarations);
     }
 }

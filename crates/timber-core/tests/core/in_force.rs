@@ -232,6 +232,10 @@ impl Policy for OneUnreadable {
     fn cache_kept(&self, revision: &Revision) -> Answer<timber_seams::Keeping> {
         self.inner.cache_kept(revision)
     }
+
+    fn declarations(&self, revision: &Revision) -> Answer<timber_seams::Declarations> {
+        self.inner.declarations(revision)
+    }
 }
 
 #[test]

@@ -35,7 +35,7 @@ use timber_seams::{
 
 use crate::ledger::{held, moved, promotion_of, Asked, Move};
 use crate::{
-    answer_json, channels_at, chosen, policy_at, tell, Declared, History, Landed, Promoted,
+    answer_json, channels_at, chosen, declared, policy_at, tell, History, Landed, Promoted,
     Reported, BOUND,
 };
 
@@ -347,7 +347,7 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> Answer<Follo
     // environment (131).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = Declared::read(history, &at_head)?;
+    let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let after: Vec<(DeclaredChannel, Vec<EnvironmentName>)> =
         channels_at(seams.policy.as_ref(), &at_head)?

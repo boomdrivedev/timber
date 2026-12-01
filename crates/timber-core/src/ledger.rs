@@ -25,7 +25,7 @@ use timber_seams::{
 pub use timber_seams::Promotion;
 
 use crate::{
-    answer_json, channels_at, chosen, follow, merged, policy_at, tell, Declared, Followed, History,
+    answer_json, channels_at, chosen, declared, follow, merged, policy_at, tell, Followed, History,
     Landed, Provenance, BOUND, LOCAL,
 };
 
@@ -190,7 +190,7 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> Answer<Pro
     // declares.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = Declared::read(history, &at_head)?;
+    let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
 
     // 2: the channel among those the policy lists for the component,

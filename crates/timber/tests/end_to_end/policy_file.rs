@@ -333,12 +333,90 @@ impl PolicyRig for PolicyFileRig {
         Revision::new(repo.commit("chore: the environments"))
     }
 
+    /// The policy file writing `declarations`, committed.
+    fn declares(&self, declarations: &timber_seams::Declarations) -> Revision {
+        let repo = &self.scratch.repo;
+        repo.write(POLICY_FILE, &declarations_file(declarations));
+        Revision::new(repo.commit("chore: the declarations"))
+    }
+
     /// The repository removed, and git's words for reading it.
     fn unreachable(&self) -> String {
         let repo = &self.scratch.repo.path;
         fs::remove_dir_all(repo).unwrap();
         git_fails(repo, &["rev-parse", "--git-common-dir"])
     }
+}
+
+/// 123, C.3, C.10: `declarations` as the policy file writes them: the
+/// rule as `[version]`, the one component's outputs and projections at
+/// the top level or each component as a `[[component]]`, and each task
+/// as `[build.outputs.<output>] task`.
+fn declarations_file(declarations: &timber_seams::Declarations) -> String {
+    use toml::{Table, Value};
+    let strings =
+        |items: &[String]| Value::Array(items.iter().cloned().map(Value::String).collect());
+    let packed = |component: &timber_seams::ComponentName| {
+        let mut table = Table::new();
+        for (output, ecosystem) in declarations
+            .projections
+            .get(component)
+            .into_iter()
+            .flatten()
+        {
+            table.insert(output.to_string(), Value::String(ecosystem.to_string()));
+        }
+        table
+    };
+    let mut file = Table::new();
+    let rule = &declarations.rule;
+    let mut version = Table::new();
+    version.insert("prefix".into(), Value::String(rule.prefix.clone()));
+    version.insert("initial".into(), Value::String(rule.initial.to_string()));
+    version.insert("prerelease".into(), Value::String(rule.prerelease.clone()));
+    version.insert(
+        "features_always_bump_minor".into(),
+        Value::Boolean(rule.features_always_bump_minor),
+    );
+    version.insert(
+        "breaking_always_bump_major".into(),
+        Value::Boolean(rule.breaking_always_bump_major),
+    );
+    file.insert("version".into(), Value::Table(version));
+    match declarations.components.as_slice() {
+        [one] if one.name.as_str() == timber_seams::REPOSITORY_COMPONENT => {
+            let outputs: Vec<String> = one.outputs.iter().map(ToString::to_string).collect();
+            file.insert("outputs".into(), strings(&outputs));
+            file.insert("projections".into(), Value::Table(packed(&one.name)));
+        }
+        components => {
+            let tables = components
+                .iter()
+                .map(|component| {
+                    let outputs: Vec<String> =
+                        component.outputs.iter().map(ToString::to_string).collect();
+                    let mut table = Table::new();
+                    table.insert("name".into(), Value::String(component.name.to_string()));
+                    table.insert("outputs".into(), strings(&outputs));
+                    table.insert("paths".into(), strings(&component.paths));
+                    table.insert("prefix".into(), Value::String(component.prefix.clone()));
+                    table.insert("projections".into(), Value::Table(packed(&component.name)));
+                    Value::Table(table)
+                })
+                .collect();
+            file.insert("component".into(), Value::Array(tables));
+        }
+    }
+    let mut outputs = Table::new();
+    for (output, task) in &declarations.tasks {
+        let mut table = Table::new();
+        table.insert("task".into(), Value::String(task.to_string()));
+        outputs.insert(output.to_string(), Value::Table(table));
+    }
+    let mut build = Table::new();
+    build.insert("outputs".into(), Value::Table(outputs));
+    file.insert("build".into(), Value::Table(build));
+    toml::to_string(&file).expect("declarations write as TOML")
 }
 
 #[test]

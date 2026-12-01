@@ -493,11 +493,21 @@ fn fresh(serving: bool) -> Binder {
 const MOMENTS: Duration = Duration::from_millis(200);
 
 /// `serve_with` over `host` at a port of the test's own, each checkout
-/// bound by `bind`, in a thread, once it answers.
-fn serving_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<Answer<Served>>) {
+/// bound by `bind`, in a thread, not yet asked.
+fn started_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<Answer<Served>>) {
     let address = free();
     let host = host.clone();
     let server = thread::spawn(move || serve_with(address, &host, MOMENTS, bind));
+    (address, server)
+}
+
+/// `started_with`, once it answers. A process that serves no layout ends
+/// `MOMENTS` after it was last asked, sooner than a loaded host may wake
+/// an asker that polls every 100 ms; so each test that asks the process
+/// renders a served layout first, and a test of the idle ending does not
+/// ask.
+fn serving_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<Answer<Served>>) {
+    let (address, server) = started_with(host, bind);
     find_or_start(address, || Ok(())).expect("the process answers");
     (address, server)
 }
@@ -559,6 +569,7 @@ fn a_served_layout_is_handed_the_base_of_the_address_the_process_is_bound_at() {
             .insert(eco(), Box::new(Based(FakeProjection::new(eco()))));
         Ok(binding(seams))
     });
+    let at = consumer.rendered();
     let (address, server) = serving_with(&consumer.host, bind);
     let (status, body) = get(address, "/agentplot/consumer/eco/pkg/1.2.0");
     assert_eq!(status, 200, "{body}");
@@ -567,6 +578,7 @@ fn a_served_layout_is_handed_the_base_of_the_address_the_process_is_bound_at() {
         format!("http://{address}/agentplot/consumer/eco"),
         "the base names another address than the one the process is bound at"
     );
+    fs::remove_dir_all(&at).unwrap();
     assert_eq!(ends(server), Ok(Served::Idle));
 }
 
@@ -622,6 +634,6 @@ fn a_process_ends_at_its_next_idle_once_the_checkout_holding_it_is_removed() {
 fn a_process_ends_at_its_idle_where_the_only_layout_is_of_a_projection_serving_none() {
     let consumer = Consumer::new();
     consumer.rendered();
-    let (_, server) = serving_with(&consumer.host, fresh(false));
+    let (_, server) = started_with(&consumer.host, fresh(false));
     assert_eq!(ends(server), Ok(Served::Idle));
 }

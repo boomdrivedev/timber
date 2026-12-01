@@ -1,13 +1,18 @@
-//! `timber push`: the step after a landing, run on the host that ran
-//! its checks, that writes to the store the cache entry of every build
-//! identity the landing's passing verdicts name, from what the landing's
-//! build left on the host, so any host whose build identity matches
-//! replays it (52, 78, C.3; design D1). The landing is asked first, and
-//! a revision its branch has not landed is refused before anything else
-//! is read (77). Each build identity is answered on its own: an entry
-//! whose name the store holds already is answered held at the digest it
-//! names, unmoved and with nothing retried (rule core.6), and one whose
-//! archive is not on this host is absent and refuses nothing (54).
+//! `timber push`: the step after a landing, run in the checkout that ran
+//! its checks, that writes to the store the cache entry of each build
+//! identity that both the landing's passing verdicts and the build's
+//! `left` of that checkout name, packed with the files `left` names, so
+//! any host whose build identity matches replays it (52, 78, 139, C.3;
+//! `a-host-pushes-only-the-cache-entries-of-its-own-tasks`). On a sluice
+//! host that checkout is the candidate's place, and the branch's
+//! `[tests] release` command runs the push there once the landing is
+//! made. The landing is asked first, and a revision its branch has not landed
+//! is refused before anything else is read (77). Each build identity is
+//! answered on its own: one the checkout's run did not leave with a pass
+//! is absent naming the checkout, an entry whose name the store holds
+//! already is answered held at the digest it names, unmoved and with
+//! nothing retried (rule core.6), and one whose archive is not on this
+//! host is absent; an absent one refuses nothing (54).
 //!
 //! `timber push --left` is the push before a landing, run in the
 //! checkout a check job's run left, as a pool's run job does on a runner
@@ -24,16 +29,20 @@
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
-use timber_seams::{Answer, Branch, BuildId, Check, Outcome, Output, OutputName, Revision, Seams};
+use timber_seams::{
+    Answer, Branch, BuildId, Check, Not, Outcome, Output, OutputName, Revision, Seam, Seams, Source,
+};
 
-use crate::{answer_json, cache, Landed};
+use crate::{answer_json, cache, Landed, BOUND};
 
 /// What a push is asked: the landed revision whose archives it writes,
-/// and the branch that landed it.
+/// the branch that landed it, and the checkout it runs in, whose run
+/// left what it writes, as the build is given it (139).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PushAsk {
     pub branch: Branch,
     pub revision: Revision,
+    pub at: String,
 }
 
 /// 57: what a push answers, per build identity a passing verdict names.
@@ -97,13 +106,18 @@ impl Serialize for PushedLeft {
     }
 }
 
-/// 52, C.3: the cache entry of each build identity `ask.revision`'s
-/// passing verdicts name, written by [`cache::write`]. The landing's
-/// verdicts name checks, not the outputs the policy file declares, so
-/// each entry is packed as an output named for the first passing
-/// verdict's check, carrying no files. A build identity named only by
-/// verdicts that did not pass is not written: an entry carries no
-/// outcome. One build identity's answer never stops the next.
+/// 52, 139, C.3: the cache entry of each build identity `ask.revision`'s
+/// passing verdicts name that the checkout at `ask.at` left with a pass,
+/// written by [`cache::write`] once each in the verdicts' order. The
+/// landing's verdicts name checks, not the outputs the policy declares,
+/// so each entry is packed as an output named for the first passing
+/// verdict's check, carrying the files the build says the checkout's run
+/// left. A passing build identity the checkout's run did not leave with a
+/// pass is absent naming the checkout, and nothing is packed for it
+/// (`a-host-pushes-only-the-cache-entries-of-its-own-tasks`). A build
+/// identity named only by verdicts that did not pass is not written: an
+/// entry carries no outcome. One build identity's answer never stops the
+/// next; a `left` that cannot be read is the whole answer.
 pub fn push(seams: &Seams, ask: &PushAsk) -> Answer<Push> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<(BuildId, Check)> = Vec::new();
@@ -112,12 +126,26 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> Answer<Push> {
             builds.push((verdict.build, verdict.check));
         }
     }
+    let left = seams.build.left(&ask.at)?;
     let entries = builds
         .into_iter()
         .map(|(build, check)| {
+            let Some(made) = left
+                .iter()
+                .find(|l| l.build == build && l.outcome == Outcome::Pass)
+            else {
+                let absent = Not::absent(
+                    &Source::new(Seam::Build, BOUND),
+                    format!(
+                        "the build {build} in what the run in the checkout {} left with a pass",
+                        ask.at
+                    ),
+                );
+                return (build, Err(absent));
+            };
             let output = Output {
                 name: OutputName::new(check.as_str()),
-                files: vec![],
+                files: made.files.clone(),
             };
             let answer = cache::write(seams, &output, &build);
             (build, answer)

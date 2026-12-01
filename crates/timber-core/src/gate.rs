@@ -27,7 +27,7 @@ use timber_seams::{
 
 use crate::ledger::{held, may_promote, promotion_of};
 use crate::{
-    answer_json, channels_at, chosen, follow, is_prerelease, policy_at, tell, Declared, Followed,
+    answer_json, channels_at, chosen, declared, follow, is_prerelease, policy_at, tell, Followed,
     History, Landed, Provenance, BOUND, LOCAL,
 };
 
@@ -166,7 +166,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     // declares.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = Declared::read(history, &at_head)?;
+    let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 

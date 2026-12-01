@@ -82,7 +82,7 @@ pub fn channel_name(channel: &ChannelId) -> Name {
 }
 
 /// What every channel's name in the store begins with (125, C.14).
-const CHANNEL: &str = "channel/";
+pub const CHANNEL: &str = "channel/";
 
 /// What every cache entry's name in the store begins with, and no other
 /// name does (52, rule core.48).

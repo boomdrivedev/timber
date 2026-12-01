@@ -9,8 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use tempfile::TempDir;
-use timber_core::POLICY_FILE;
 use timber_seams::Revision;
+
+/// The policy file's path, the policy file profile's, which a fixture
+/// commits where a group reads git history; the core reads it never.
+pub const POLICY_FILE: &str = ".config/timber.toml";
 
 /// Who writes every commit, and when.
 pub const AUTHOR: &str = "A. Uthor";

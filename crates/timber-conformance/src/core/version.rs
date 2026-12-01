@@ -1,11 +1,12 @@
 //! The version's group: a version per component from the history alone,
 //! claimed as its name in the shared history (21 to 24, 65, 123, 124).
 
-use timber_core::{touched, Declared, Landed, Publish, Published, Versioned, POLICY_FILE};
+use timber_core::{declared, touched, Landed, Publish, Published, Versioned};
 use timber_seams::{Answer, ComponentName, Held, Manifest, Not, Outcome, Revision, Seam, Why};
 
 use crate::core::publish::version_of;
-use crate::world::{FakeWorld, POLICY, TWO_COMPONENTS};
+use crate::fixture::POLICY_FILE;
+use crate::world::{two_components_declared, FakeWorld, POLICY};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "version";
@@ -157,18 +158,12 @@ fn a_landing_that_touches_one_component(world: &FakeWorld) {
 
 fn a_path_both_components_name(world: &FakeWorld) {
     let repo = world.repo();
-    let shared = TWO_COMPONENTS
-        .replace(
-            r#"paths = ["lib/**"]"#,
-            r#"paths = ["lib/**", "shared/**"]"#,
-        )
-        .replace(
-            r#"paths = ["app/**"]"#,
-            r#"paths = ["app/**", "shared/**"]"#,
-        );
-    assert_ne!(shared, TWO_COMPONENTS);
-    repo.policy_file(&shared);
+    let mut shared = two_components_declared();
+    for component in &mut shared.components {
+        component.paths.push("shared/**".into());
+    }
     let both = repo.commit(&[("shared/code.txt", "shared")], "fix: the shared code");
+    world.fakes.policy.declares_at_revision(&both, shared);
     landed(world, &both);
     let answered = components(world.publish(&world.ask(&both)));
     let tags: Vec<String> = answered
@@ -222,7 +217,7 @@ fn derived(world: &FakeWorld, path: &std::path::Path, revision: &Revision) -> Ve
         Landed::check(&world.fakes.landing, &world.main, revision),
         "the landing",
     );
-    let declared = ok(Declared::read(&history, &landed), "the policy file");
+    let declared = ok(declared(&world.seams(), &landed), "the declarations");
     ok(touched(&history, &landed, &declared), "the versions")
 }
 

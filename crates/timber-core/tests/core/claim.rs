@@ -5,7 +5,7 @@
 use std::fs;
 
 use crate::common::{landed, Fixture, Repo};
-use timber_core::{claim, derive, Claimed, Derived, Rule, Versioned};
+use timber_core::{claim, derive, Claimed, Derived, Versioned};
 use timber_seams::{Component, ComponentName, Not, Revision, Seam, Why};
 
 fn lib() -> Component {
@@ -18,7 +18,14 @@ fn lib() -> Component {
 }
 
 fn derived(repo: &Repo, rev: &Revision) -> Versioned {
-    match derive(&repo.history(), &landed(rev), &Rule::default(), &lib()).unwrap() {
+    match derive(
+        &repo.history(),
+        &landed(rev),
+        &timber_seams::VersionRule::default(),
+        &lib(),
+    )
+    .unwrap()
+    {
         Derived::Versioned(v) => v,
         Derived::Unchanged { .. } => panic!("lib was not versioned"),
     }

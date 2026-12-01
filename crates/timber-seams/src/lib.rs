@@ -8,7 +8,7 @@
 //! | the build | [`Build`] | B.2, 74 to 76, 139 |
 //! | the landing | [`Landing`] | B.3, 77, 78 |
 //! | the signer | [`Signer`] | B.4, 79 to 81 |
-//! | the policy | [`Policy`] | B.5, 82, 83, 131, 136 |
+//! | the policy | [`Policy`] | B.5, 82, 83, 123, 131, 136, C.10 |
 //! | a projection | [`Projection`] | B.6, 84 to 87, 115, 137, 140 |
 //! | a target | [`Target`] | B.7, 88 to 91 |
 //! | the ledger | [`Keeper`] | B.8, 120 to 122 |
@@ -58,6 +58,7 @@ pub mod artifact;
 pub mod bind;
 pub mod build;
 pub mod claim;
+pub mod declarations;
 pub mod digest;
 pub mod keeper;
 pub mod landing;
@@ -74,6 +75,7 @@ pub use artifact::*;
 pub use bind::*;
 pub use build::*;
 pub use claim::*;
+pub use declarations::*;
 pub use digest::*;
 pub use keeper::*;
 pub use landing::*;
@@ -144,10 +146,10 @@ mod tests {
     }
 
     impl Build for Nowhere {
-        fn ensure(&self, _: &Revision, _: &[OutputName]) -> Answer<()> {
+        fn ensure(&self, _: &Revision, _: &[OutputTask]) -> Answer<()> {
             nothing(Seam::Build, "ensure")
         }
-        fn report(&self, _: &Revision, _: &OutputName) -> Answer<Report> {
+        fn report(&self, _: &Revision, _: &OutputTask) -> Answer<Report> {
             nothing(Seam::Build, "report")
         }
         fn left(&self, _: &str) -> Answer<Vec<Left>> {
@@ -171,6 +173,9 @@ mod tests {
         fn verify(&self, _: &Envelope, _: &[NamedSigner]) -> Answer<Made> {
             nothing(Seam::Signer, "verify")
         }
+        fn reads(&self, _: &NamedSigner) -> bool {
+            false
+        }
     }
 
     impl Policy for Nowhere {
@@ -185,6 +190,9 @@ mod tests {
         }
         fn cache_kept(&self, _: &Revision) -> Answer<Keeping> {
             nothing(Seam::Policy, "cache-kept")
+        }
+        fn declarations(&self, _: &Revision) -> Answer<Declarations> {
+            nothing(Seam::Policy, "declarations")
         }
     }
 
@@ -244,6 +252,10 @@ mod tests {
     fn each_seam_is_one_trait_boxed_as_the_binding_holds_it() {
         let d = Digest::of(b"x");
         let rev = Revision::new("4f2a9c1");
+        let site_task = OutputTask {
+            output: OutputName::new("site"),
+            task: Some(BuildTask::new("web:build")),
+        };
         let envelope = Envelope::signed(
             IN_TOTO,
             vec![],
@@ -305,8 +317,8 @@ mod tests {
             asked(store.resolve(&Name::new("n"))),
             asked(store.read(&d)),
             asked(store.versions(&Ecosystem::new("eco"), &EcosystemName::new("pkg"))),
-            asked(build.ensure(&rev, &[OutputName::new("site")])),
-            asked(build.report(&rev, &OutputName::new("site"))),
+            asked(build.ensure(&rev, std::slice::from_ref(&site_task))),
+            asked(build.report(&rev, &site_task)),
             asked(build.left("checkout")),
             asked(landing.landed(&Branch::new("main"), &rev)),
             asked(landing.verdicts_of(&rev)),
@@ -315,6 +327,8 @@ mod tests {
             asked(policy.policy_for(&rev, &Audience::Acceptance)),
             asked(policy.channels(&rev)),
             asked(policy.environments(&rev)),
+            asked(policy.cache_kept(&rev)),
+            asked(policy.declarations(&rev)),
             asked(projection.pack(
                 &site,
                 &BuildId::new("b7e1"),
@@ -380,9 +394,22 @@ mod tests {
         assert_eq!(named(Seam::Build), ["ensure", "report", "left"]);
         assert_eq!(named(Seam::Landing), ["landed", "verdicts-of"]);
         assert_eq!(named(Seam::Signer), ["sign", "verify"]);
+        // reads answers whether, not an answer: nowhere reads no listing.
+        assert!(!signer.reads(&NamedSigner {
+            id: SignerId::new("host"),
+            verified_by: "hello".into(),
+            kinds: vec![],
+            checks: vec![],
+        }));
         assert_eq!(
             named(Seam::Policy),
-            ["policy-for", "channels", "environments"]
+            [
+                "policy-for",
+                "channels",
+                "environments",
+                "cache-kept",
+                "declarations"
+            ]
         );
         assert_eq!(
             named(Seam::Projection),

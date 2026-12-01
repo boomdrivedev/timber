@@ -4,21 +4,20 @@
 #![allow(dead_code)]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::json;
-use timber_core::{
-    cache_name, publish, Ask, Entry, History, Kept, Publish, Published, NOTES, POLICY_FILE,
-};
+use timber_core::{cache_name, publish, Ask, Entry, History, Kept, Publish, Published, NOTES};
 use timber_fakes::{FakeBuild, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Answer, Artifact, Branch, BuildId, Check, Claim, ClaimKind, ComponentName, Contents, Digest,
-    Ecosystem, Envelope, Held, IndexMeta, Layout, Manifest, Miss, Name, Outcome, Output,
-    OutputName, PackAt, Packed, Pin, Projection, Put, Range, Rendered, Report, Request,
-    Requirement, Response, Revision, Seam, SignerId, Source, Store, Verdict, Version,
+    Answer, Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
+    Declarations, Digest, Ecosystem, Envelope, Held, IndexMeta, Layout, Manifest, Miss, Name,
+    Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range, Rendered, Report,
+    Request, Requirement, Response, Revision, Seam, SignerId, Source, Store, Verdict, Version,
 };
 
-use crate::common::{Fixture, Repo, CLIFF_TOML};
+use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
 
 /// Two components: `lib`, two outputs packed in two ecosystems, and
 /// `web`, one.
@@ -42,6 +41,64 @@ projections = { site = "eco-a" }
 /// in `eco-a`, versioned under the rule's prefix `v` (123).
 pub const UNDECLARED: &str = "outputs = [\"site\"]\n[projections]\nsite = \"eco-a\"\n";
 
+/// What [`POLICY`] declares, as the policy seam answers it: `lib` and
+/// `web`, under the given rule, naming no task.
+pub fn two_components() -> Declarations {
+    let (lib, web) = (ComponentName::new("lib"), ComponentName::new("web"));
+    Declarations {
+        components: vec![
+            Component {
+                name: lib.clone(),
+                outputs: vec![output("lib-pack"), output("lib-docs")],
+                paths: vec!["crates/lib/**".into()],
+                prefix: "lib-v".into(),
+            },
+            Component {
+                name: web.clone(),
+                outputs: vec![output("site")],
+                paths: vec!["site/**".into()],
+                prefix: "web-v".into(),
+            },
+        ],
+        projections: BTreeMap::from([
+            (
+                lib,
+                BTreeMap::from([
+                    (output("lib-pack"), eco("eco-a")),
+                    (output("lib-docs"), eco("eco-b")),
+                ]),
+            ),
+            (web, BTreeMap::from([(output("site"), eco("eco-a"))])),
+        ]),
+        ..Declarations::one_component()
+    }
+}
+
+/// What [`UNDECLARED`] declares, as the policy seam answers it: the one
+/// component `repository` over every path, its output `site` packed in
+/// `eco-a`.
+pub fn undeclared() -> Declarations {
+    let mut one = Declarations::one_component();
+    one.components[0].outputs = vec![output("site")];
+    one.projections.insert(
+        ComponentName::new("repository"),
+        BTreeMap::from([(output("site"), eco("eco-a"))]),
+    );
+    one
+}
+
+/// What the world's committed `policy` declares, as the fake policy
+/// answers it: [`POLICY`]'s or [`UNDECLARED`]'s.
+pub fn declarations_of(policy: &str) -> Declarations {
+    if policy == POLICY {
+        two_components()
+    } else if policy == UNDECLARED {
+        undeclared()
+    } else {
+        panic!("the world knows no declarations of the policy {policy}")
+    }
+}
+
 pub const HOST: &str = "host";
 pub const LANDING: &str = "landing";
 
@@ -62,6 +119,9 @@ pub struct World {
     /// The revision a publish is asked of: one commit after `start`,
     /// touching `lib` alone.
     pub head: Revision,
+    /// What the fake policy answers the repository declares, at every
+    /// revision.
+    pub declared: Declarations,
 }
 
 pub fn eco(name: &str) -> Ecosystem {
@@ -95,6 +155,16 @@ impl World {
     /// the message `subject`: a feature makes `lib` a release, and a chore
     /// a prerelease (21).
     pub fn with_head(policy: &str, subject: &str) -> World {
+        World::founded(policy, declarations_of(policy), subject)
+    }
+
+    /// The world whose history commits the policy file `file` and whose
+    /// fake policy answers `declared`, at every revision.
+    pub fn with_declared(file: &str, declared: Declarations) -> World {
+        World::founded(file, declared, "feat: lib grows")
+    }
+
+    fn founded(policy: &str, declared: Declarations, subject: &str) -> World {
         let fixture = Fixture::new();
         let shared = fixture.bare("shared.git");
         let repo = fixture.clone_of(&shared, "repo");
@@ -121,16 +191,19 @@ impl World {
             main,
             start,
             head,
+            declared,
         };
         world.fakes = world.fakes_alike();
         world
     }
 
     /// Fakes as the world first bound them: the head landed on `main`,
-    /// every output built and passing, the host's identity at hand, and
-    /// both ecosystems bound; nothing asked of them yet.
+    /// every output built and passing, the host's identity at hand, both
+    /// ecosystems bound, and the world's declarations the policy's;
+    /// nothing asked of them yet.
     pub fn fakes_alike(&self) -> Fakes {
         let mut fakes = Fakes::new();
+        fakes.policy.declares(self.declared.clone());
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));
         fakes.projection(&eco("eco-a"));
