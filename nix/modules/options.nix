@@ -1,21 +1,23 @@
-# services.timber, the options both modules share (record 0035, core.76),
-# given the flake's own `packages`: timber's package for the host's
-# system, which a host may replace or set to null; and `settings`, the
-# host's bindings file, ~/.config/timber/config.toml, under the file's own
-# names, free-form TOML with every table and key timber's reader takes
-# declared for its type (RFC 42). A table or key left unset is left out of
-# the file, so the given binding holds (118); a table set empty, such as
-# `landing.branch = { }`, is written, since it binds its profile. A key the
-# module does not declare passes to the file, and timber, which refuses a
-# table it does not bind, judges it. That a seam's table names one
-# profile, that `kms` stands alone, and every given binding are timber's,
-# refused or given at its read, naming the table. A signing key and a
-# credential are named by their paths outside the store, since the file is
-# in the store, which every user reads: one in the store, one that is no
-# path, or a Nix path value, fails evaluation saying so, and the module
-# reads and copies neither (45, 64, 118; record 0033; core.21).
-# boomdrivedev/sluice's nix/modules/options.nix at 7ce112b4, for timber's
-# file.
+# services.timber, the options both modules share
+# (timbers-flake-gives-a-module-for-the-bindings-file,
+# the-flakes-module-writes-the-hosts-bindings-file-alone), given the
+# flake's own `packages`: timber's package for the host's system, which a
+# host may replace or set to null; and `settings`, the host's bindings
+# file, ~/.config/timber/config.toml, under the file's own names, free-form
+# TOML with every table and key timber's reader takes declared for its type
+# (RFC 42). A table or key left unset is left out of the file, so the given
+# binding holds (the-host-binds-its-seams-in-one-file); a table set empty,
+# such as `landing.branch = { }`, is written, since it binds its profile. A
+# key the module does not declare passes to the file, and timber, which
+# refuses a table it does not bind, judges it. That a seam's table names
+# one profile, that `kms` stands alone, and every given binding are
+# timber's, refused or given at its read, naming the table. A signing key
+# and a credential are named by their paths outside the store, since the
+# file is in the store, which every user reads: one in the store, one that
+# is no path, or a Nix path value, fails evaluation saying so, and the
+# module reads and copies neither (timber-keeps-no-credential;
+# a-targets-credential-is-a-file-the-host-names). boomdrivedev/sluice's
+# nix/modules/options.nix at 7ce112b4, for timber's file.
 { packages }:
 {
   config,

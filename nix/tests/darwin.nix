@@ -1,4 +1,5 @@
-# The host-bindings-module spec on nix-darwin (record 0035): the module
+# The host-bindings-module spec on nix-darwin
+# (timbers-flake-gives-a-module-for-the-bindings-file): the module
 # evaluated in a system of aarch64-darwin whose primary user is alice, at
 # /Users/alice, its activation's link, and the system profile, against
 # the same system with the module not enabled; and the module imported

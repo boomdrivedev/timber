@@ -1,12 +1,13 @@
 #!/bin/sh
-# The activation's cases (record 0035), which nix/check.sh test runs
-# after the evaluated ones: each runs nix/modules/activate.sh by sh in a
-# scratch folder of its own, with a scratch HOME and the module's file in
-# a store of its own, so no case reads or writes the host's own
-# ~/.config/timber. It prints each failure as one line,
-# nix: activate: <case>: <what>, and nothing where every case holds.
-# boomdrivedev/sluice's nix/tests/activate.sh at 7ce112b4, for timber's
-# path and a host key beside the file.
+# The activation's cases
+# (timbers-flake-gives-a-module-for-the-bindings-file), which
+# nix/check.sh test runs after the evaluated ones: each runs
+# nix/modules/activate.sh by sh in a scratch folder of its own, with a
+# scratch HOME and the module's file in a store of its own, so no case
+# reads or writes the host's own ~/.config/timber. It prints each failure
+# as one line, nix: activate: <case>: <what>, and nothing where every
+# case holds. boomdrivedev/sluice's nix/tests/activate.sh at 7ce112b4,
+# for timber's path and a host key beside the file.
 set -eu
 
 activate=$(cd "$(dirname "$0")/../modules" && pwd)/activate.sh

@@ -1,6 +1,7 @@
 #!/bin/sh
-# The modules' activation, run as the user who runs timber (record 0035,
-# core.76):
+# The modules' activation, run as the user who runs timber
+# (timbers-flake-gives-a-module-for-the-bindings-file,
+# the-flakes-module-writes-the-hosts-bindings-file-alone):
 #
 #   activate.sh link <file>
 #

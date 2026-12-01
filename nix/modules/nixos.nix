@@ -1,12 +1,15 @@
 # The NixOS module, nixosModules.default: services.timber's file linked at
 # ~/.config/timber/config.toml for services.timber.user, the user who runs
 # timber, in that user's own activation, which runs at their manager's
-# start and at a switch, and timber in the system profile (record 0035,
-# core.76). timber reads the file at its next command, and the serving
-# process at its next request, so the module adds no unit, no lingering
-# and nothing else for timber to run: the first asker that finds no
-# serving process starts it (114, core.36), and timber makes its given
-# layout and host key under the data directory itself (core.54).
+# start and at a switch, and timber in the system profile
+# (timbers-flake-gives-a-module-for-the-bindings-file,
+# the-flakes-module-writes-the-hosts-bindings-file-alone). timber reads
+# the file at its next command, and the serving process at its next
+# request, so the module adds no unit, no lingering and nothing else for
+# timber to run: the first asker that finds no serving process starts it
+# (one-serving-process-answers-a-host), and timber makes its given layout
+# and host key under the data directory itself
+# (the-configuration-directory-holds-nothing-timber-made).
 { packages }:
 {
   config,

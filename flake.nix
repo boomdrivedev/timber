@@ -1,15 +1,17 @@
 # timber as a nix package, for `nix profile install github:boomdrivedev/timber`
 # and for the GHA build, and services.timber, the nix-darwin and NixOS
 # modules that write the host's bindings file and install the package
-# (record 0035, core.76). The development shell is devenv's (devenv.nix);
-# everything else of the flake's is under nix/, the moon project `nix`.
-# Rust is the version .prototools names, so the release is built by the
-# compiler the checks ran with. The package's version is the tree's,
-# Cargo.toml's [workspace.package], and nothing else: 0.0.0 on main, and
-# the release's at a release's tag, which names the release commit that
-# wrote it (set-version.sh, release-commit.sh; record 0031). The binary
-# says that version beside the revision it was built from, which this
-# gives it, and the build that made it.
+# (timbers-flake-gives-a-module-for-the-bindings-file,
+# the-flakes-module-writes-the-hosts-bindings-file-alone). The development
+# shell is devenv's (devenv.nix); everything else of the flake's is under nix/,
+# the moon project `nix`. Rust is the version .prototools names, so the release
+# is built by the compiler the checks ran with. The package's version is the
+# tree's, Cargo.toml's [workspace.package], and nothing else: 0.0.0 on main,
+# and the release's at a release's tag, which names the release commit that
+# wrote it (set-version.sh, release-commit.sh;
+# timbers-own-github-release-tags-a-release-commit). The binary says that
+# version beside the revision it was built from, which this gives it, and the
+# build that made it.
 {
   description = "timber: build once, sign everything, promote with proof, in your own account";
 
@@ -35,7 +37,7 @@
     }:
     let
       # nixpkgs refuses x86_64-darwin since 26.11, and no release builds
-      # it (record 0035).
+      # it (timbers-flake-gives-a-module-for-the-bindings-file).
       systems = [
         "aarch64-darwin"
         "aarch64-linux"
@@ -89,8 +91,8 @@
 
       # A module of a platform, keyed as sluice's and Flume's flakes key
       # their own, so a configuration that imports it twice, directly and
-      # through Boomdrive's flake, declares services.timber once (record
-      # 0035).
+      # through Boomdrive's flake, declares services.timber once
+      # (timbers-flake-gives-a-module-for-the-bindings-file).
       moduleOf = platform: file: {
         _file = file;
         key = "github:boomdrivedev/timber#${platform}Modules.timber";
@@ -100,8 +102,9 @@
     {
       inherit packages;
 
-      # services.timber, the host's bindings file and the package (record
-      # 0035, core.76).
+      # services.timber, the host's bindings file and the package
+      # (timbers-flake-gives-a-module-for-the-bindings-file,
+      # the-flakes-module-writes-the-hosts-bindings-file-alone).
       darwinModules = rec {
         timber = moduleOf "darwin" ./nix/modules/darwin.nix;
         default = timber;
