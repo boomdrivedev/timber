@@ -501,42 +501,34 @@ on_each_publish = true
 
 [channels.stable]           # takes only a version beta has held
 bound_to = "beta"
-
-[channels.alpha]            # held: moves on each accepted version,
-held = true                 # prereleases too
-on_each_publish = true
-prereleases = true
-
-[channels.lts]              # held: takes only a version stable has held,
-held = true                 # and names no rule, so only an asking moves it
-bound_to = "stable"
 ```
 
 So every component has `beta` and `stable` with no line written,
-declared all the same, and `alpha` and `lts` are one line away (102).
-`held = true` is the fragment's own mark: your file never writes it.
+declared all the same (102). The fragment can also hold a given off,
+with `held = true`, its own mark, which your file never writes. It holds
+none off today: the held givens are `alpha/*` and `lts/*`, a channel for
+each branch and for each line, never a single `alpha` or `lts`, and they
+come with pattern channels.
 Each given channel in force requires the gate's acceptance, by the
 signers `[signers]` lets claim `acceptance`, and those same signers, the
 gate, are the ones whose promotion of it counts (32).
 
-Writing a given's table, empty or with lines, is the one switch: an
-empty `[channels.alpha]` switches `alpha` on, since its keys are already
-written beneath. No key turns a channel on or off, nothing turns `beta`
+Writing a held given's table, empty or with lines, is the one switch,
+since its keys are already written beneath. No key turns a channel on or off, nothing turns `beta`
 or `stable` off, and `held` or `on` written in your file is unreadable
 naming the key. Each key you write replaces the fragment's:
 
 ```toml
-[channels.alpha]            # alpha switched on, its keys already written
-
 [channels.stable]           # a claim after the gate's acceptance
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 ```
 
 ```toml
-[channels.alpha]
+[channels.edge]             # a channel of your own, below
+on_each_publish = true
 
-[channels.stable]           # the same line rebinds stable to alpha
-bound_to = "alpha"
+[channels.stable]           # the same line rebinds stable to edge
+bound_to = "edge"
 
 [channels.beta]             # beta takes prereleases too
 prereleases = true
@@ -604,8 +596,6 @@ has its own `beta` and `stable`, and a channel is
 [channels.lib.stable]       # lib's stable alone takes this claim
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 
-[channels.lib.lts]          # lts switched on for lib, and not for web
-
 [channels.web.nightly]
 on_each_publish = true
 ```
@@ -667,6 +657,7 @@ takes prereleases, the claims its versions must carry, who promotes it
 and who may ask for it. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
 switches it on, so a channel left off is seen one line away (C.10). The
+fragment timber ships holds none off, so it shows no `held off` part. The
 channels and the givens held off come in one answer of the policy, which
 carries them apart (131). A claim asked of built artifacts alone is
 shown so, after its signers (134). Each part is its own answer, so a
@@ -683,21 +674,14 @@ layout
   the policy (policy file) holds no policy for layout in .config/timber.toml
 
 channels
-  alpha, each publish, prereleases too
-    requires acceptance by gate
-    promoted by gate
-    may be asked for by any asker
   beta, each publish
     requires acceptance by gate
     promoted by gate
     may be asked for by any asker
-  stable, bound to alpha
+  stable, bound to beta
     requires acceptance by gate, then verdict of core:test by box, of built artifacts alone
     promoted by gate
     may be asked for by ci
-
-held off
-  lts, bound to stable, switch on with [channels.lts]
 ```
 
 `--branch` names another governed branch, and `--json` prints the
@@ -828,7 +812,7 @@ publish = {}
 laptop's `[signing]` signer, and the promotion, the gate's own act, is
 held in the ledger `[ledger]` names before `beta`'s name moves. A
 prerelease is accepted the same way and moves only the channels that
-take prereleases, `alpha` once its table is written, leaving `beta`
+take prereleases, each whose line says `prereleases = true`, leaving `beta`
 where it was (C.10). The answer shows the acceptance and each channel's
 move beside the version, and the publish exits as a refusal where the
 gate refused the version or held a channel it moves, so a landing step

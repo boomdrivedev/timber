@@ -11,6 +11,20 @@ dependsOn: [seams, core, fakes, conformance]
 # `test` keeps cargo's `target`; root:targets holds the tasks to this.
 
 tasks:
+  # The crate's type check and its lint, each a task of its own beside its
+  # tests (one-task-per-check), over every target and every feature, the
+  # tools layer's among them. cargo check and clippy build no binary, so
+  # they keep cargo's `target` (root:targets).
+  typecheck:
+    command: 'cargo check -p timber --all-targets --all-features'
+    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  lint:
+    command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
+    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # The crate's tests over the fakes and git alone, herdr_documents among
   # them, which compares the herdr plugin's documents with the binary's,
   # and the bindings reader's test of the files the flake's module renders

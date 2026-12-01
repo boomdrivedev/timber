@@ -4,6 +4,19 @@ language: 'rust'
 dependsOn: [seams, fakes]
 
 tasks:
+  # The crate's type check and its lint, each a task of its own beside its
+  # tests (one-task-per-check), over every target and every feature. cargo check and clippy build no binary, so
+  # they keep cargo's `target` (root:targets).
+  typecheck:
+    command: 'cargo check -p timber-core --all-targets --all-features'
+    inputs: ['/crates/timber-core/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  lint:
+    command: 'cargo clippy -p timber-core --all-targets --all-features -- -D warnings'
+    inputs: ['/crates/timber-core/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   test:
     command: 'cargo test -p timber-core'
     inputs: ['/crates/timber-core/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']

@@ -47,9 +47,6 @@
 //! [layout]
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
-//! # cli switches alpha on: its keys are written in the givens beneath.
-//! [channels.cli.alpha]
-//!
 //! # A line under web's given stable: a rebuild after the gate's
 //! # acceptance, stable still bound to beta, and only box may ask for it
 //! # to move.
@@ -105,8 +102,10 @@
 //! them the fragment's `prereleases` unless the repository writes its
 //! own. `held = true` is the fragment's mark alone: a channel it marks is
 //! in force only where the repository writes its table, so an empty
-//! `[channels.alpha]` switches it on, and the same line rebinds a given or
-//! adds claims to it. Writing the table is the one switch: `held` or `on`
+//! `[channels.<name>]` switches it on, and the same line rebinds a given or
+//! adds claims to it. The fragment shipped holds no channel off: the held
+//! givens are patterns, never a single `alpha` or `lts`
+//! (a-channel-is-its-component-and-its-name). Writing the table is the one switch: `held` or `on`
 //! written in the repository's file is unreadable, and nothing turns a
 //! given the fragment does not hold off. No source of this profile names
 //! a channel.

@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
+use std::time::Duration;
 
 use crate::profiles::store::layout::Layout;
 use serde_json::{json, Value};
@@ -146,6 +147,17 @@ impl StoreRig for LayoutRig {
         fs::File::open(self.layout.root().join("oci-layout"))
             .expect_err("the layout is gone")
             .to_string()
+    }
+
+    /// The layout reads its own index, so a read shows a move at once.
+    fn settles_within(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    /// The layout moves a name inside its index's change, refusing it
+    /// unless the name is at the expected digest.
+    fn names_conditional(&self) -> bool {
+        true
     }
 }
 

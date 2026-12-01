@@ -1,6 +1,8 @@
 //! The store's group over stores that break its contract: each fails the
 //! group, reported as any profile's failure is (93; design D9).
 
+use std::time::Duration;
+
 use timber_conformance::fakes::{OtherBytesRig, WORDS};
 use timber_conformance::seams::store::{self, StoreRig};
 use timber_conformance::{run, Report, Rig};
@@ -82,6 +84,14 @@ impl StoreRig for NeverHeldAlreadyRig {
                 .fault(op, Fault::Unreadable(WORDS.into()), Times::UntilHealed);
         }
         WORDS.into()
+    }
+
+    fn settles_within(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    fn names_conditional(&self) -> bool {
+        true
     }
 }
 

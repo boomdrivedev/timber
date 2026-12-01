@@ -305,6 +305,23 @@ let
     assert pkgs.statix.version == "0.5.8-unstable-2026-07-17";
     pkgs.statix;
 
+  # The linters the root's lint tasks run, each in a task of its own and
+  # none inside treefmt (one-task-per-check): shellcheck over the shell
+  # scripts, actionlint over the workflows, and Biome over the
+  # TypeScript, JavaScript, CSS and JSON by biome.json, the Biome
+  # treefmt.nix formats with. nixpkgs' builds, pinned by devenv.lock and
+  # asserted to be these versions, so every host that runs the gate runs
+  # the same (core.26).
+  shellcheck =
+    assert pkgs.shellcheck.version == "0.11.0";
+    pkgs.shellcheck;
+  actionlint =
+    assert pkgs.actionlint.version == "1.7.12";
+    pkgs.actionlint;
+  biome =
+    assert pkgs.biome.version == "2.5.13";
+    pkgs.biome;
+
   # The lint gate.
   lint = pkgs.writeShellApplication {
     name = "lint";
@@ -436,6 +453,10 @@ in
     openspec
     # The flake's lint (nix/moon.yml).
     statix
+    # The root's lint tasks (moon.yml).
+    shellcheck
+    actionlint
+    biome
   ]
   ++ lib.optional (sluice != null) sluice;
 
