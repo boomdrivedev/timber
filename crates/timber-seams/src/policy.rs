@@ -1,6 +1,7 @@
-//! B.5 The policy: the authors' rule for an audience, the channels it
-//! lists with how each moves, and the environments it declares with
-//! their targets, read at a landed revision (82, 83, 131, 136).
+//! The policy: the authors' rule for an audience, the channels it lists
+//! with how each moves, and the environments it declares with their
+//! targets, read at a landed revision
+//! (a-channel-is-its-component-and-its-name).
 
 use serde::{Deserialize, Serialize};
 
@@ -9,8 +10,9 @@ use crate::{
     Revision, SignerId,
 };
 
-/// Whom a policy is for (82): the gate's acceptance, a channel with its
-/// component (125), or a consumer layout.
+/// Whom a policy is for: the gate's acceptance, a channel with its
+/// component (a-channel-is-its-component-and-its-name), or a consumer
+/// layout.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
@@ -19,11 +21,12 @@ pub enum Audience {
     Layout,
 }
 
-/// 82: one claim a policy requires: its kind, the check it is for where
-/// it is a verdict, the environment it is a report of where it is a
-/// report (C.12), the signers that may make it, each with what it may
-/// claim, and the artifacts it is asked of (134), every artifact where it
-/// names none.
+/// One claim a policy requires: its kind, the check it is for where it is
+/// a verdict, the environment it is a report of where it is a report, the
+/// signers that may make it, each with what it may claim, and the
+/// artifacts it is asked of
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool), every
+/// artifact where it names none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequiredClaim {
     pub kind: ClaimKind,
@@ -35,9 +38,10 @@ pub struct RequiredClaim {
     pub asked_of: AskedOf,
 }
 
-/// 134: the artifacts a required claim is asked of: every artifact a
-/// version names, or a built artifact alone, which leaves a rendered
-/// artifact, one no build made, unasked.
+/// The artifacts a required claim is asked of: every artifact a version
+/// names, or a built artifact alone, which leaves a rendered artifact,
+/// one no build made, unasked
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedOf {
@@ -61,18 +65,22 @@ impl AskedOf {
     }
 }
 
-/// 82, 83: the claims an audience requires, by audience, so the policy
-/// for acceptance has nowhere to name a channel, and the policy for a
-/// channel names the channel it is bound to where it is bound (37), the
-/// signers whose promotion of it counts (32), and the signers that may
-/// ask for it to move, none meaning any asker the gate verifies (129,
-/// C.10). The policy for a layout says whether it is the given laid
-/// beneath a file that writes none (C.10), so a consumer stacks the
-/// publisher's policy above the given and never above its own line
-/// (113); and it carries the signers the file names, each with what it
-/// may claim, so a consumer reads every claim through its file's signers
+/// The claims an audience requires, by audience, so the policy for
+/// acceptance has nowhere to name a channel, and the policy for a
+/// channel names the channel it is bound to where it is bound
+/// (a-channel-is-its-component-and-its-name), the signers whose
+/// promotion of it counts (offering-is-never-trusting), and the signers
+/// that may ask for it to move, none meaning any asker the gate verifies
+/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified). The policy
+/// for a layout says whether it is the given laid beneath a file that
+/// writes none, so a consumer stacks the publisher's policy above the
+/// given and never above its own line
+/// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim);
+/// and it carries the signers the file names, each with what it may
+/// claim, so a consumer reads every claim through its file's signers
 /// alone where the file names one for it, and through its host's trusted
-/// signers only where the file names none (C.10, 118).
+/// signers only where the file names none
+/// (the-host-binds-its-seams-in-one-file).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Required {
@@ -107,8 +115,8 @@ impl Required {
         }
     }
 
-    /// 83: the channel of the same component this policy's channel is
-    /// bound to; never one for acceptance or a layout.
+    /// The channel of the same component this policy's channel is bound
+    /// to; never one for acceptance or a layout.
     pub fn bound_to(&self) -> Option<&ChannelName> {
         match self {
             Required::Channel { bound_to, .. } => bound_to.as_ref(),
@@ -116,9 +124,9 @@ impl Required {
         }
     }
 
-    /// 32: the signers whose promotion of this policy's channel counts,
+    /// The signers whose promotion of this policy's channel counts,
     /// each with what it may claim; none for acceptance or a layout,
-    /// which nothing promotes.
+    /// which nothing promotes (offering-is-never-trusting).
     pub fn promoted_by(&self) -> &[NamedSigner] {
         match self {
             Required::Channel { promoted_by, .. } => promoted_by,
@@ -126,10 +134,12 @@ impl Required {
         }
     }
 
-    /// 32, C.10: the signers that may ask for this policy's channel to
-    /// move; none where any asker the gate verifies may (129), and none
-    /// for acceptance or a layout, which nothing asks to move. They
-    /// narrow who asks and never widen who signs.
+    /// The signers that may ask for this policy's channel to move; none
+    /// where any asker the gate verifies may
+    /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified), and
+    /// none for acceptance or a layout, which nothing asks to move
+    /// (offering-is-never-trusting). They narrow who asks and never
+    /// widen who signs.
     pub fn approvers(&self) -> &[NamedSigner] {
         match self {
             Required::Channel { approvers, .. } => approvers,
@@ -138,13 +148,14 @@ impl Required {
     }
 }
 
-/// 131: how a channel moves: on each accepted publish, as the gate's own
-/// act (95), taking the releases the version rule makes and prereleases
-/// too only where `prereleases` says so (C.10); by a promotion alone; or
-/// bound to a channel of its own component, taking only what that
-/// channel held (37, 83), and where an environment's `after` makes it,
-/// coming after the environments `after` names, each by its name within
-/// the channel's component, in `after`'s order (41, C.10). One of the
+/// How a channel moves: on each accepted publish, as the gate's own act,
+/// taking the releases the version rule makes and prereleases too only
+/// where `prereleases` says so; by a promotion alone; or bound to a
+/// channel of its own component, taking only what that channel held
+/// (a-channel-is-its-component-and-its-name), and where an environment's
+/// `after` makes it, coming after the environments `after` names, each
+/// by its name within the channel's component, in `after`'s order
+/// (an-environment-that-waits-converges-only-by-a-promotion). One of the
 /// three, so no channel both follows each publish and is bound.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
@@ -160,8 +171,8 @@ pub enum Moves {
     },
 }
 
-/// 125, 131: a channel the policy lists, with its component, and how it
-/// moves.
+/// A channel the policy lists, with its component, and how it moves
+/// (a-channel-is-its-component-and-its-name).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredChannel {
     pub channel: ChannelId,
@@ -169,8 +180,9 @@ pub struct DeclaredChannel {
 }
 
 impl DeclaredChannel {
-    /// 37, 125: the channel this one is bound to, of the same component;
-    /// none where it moves on each publish or by a promotion alone.
+    /// The channel this one is bound to, of the same component; none
+    /// where it moves on each publish or by a promotion alone
+    /// (a-channel-is-its-component-and-its-name).
     pub fn bound_to(&self) -> Option<ChannelId> {
         match &self.moves {
             Moves::Bound { to, .. } => {
@@ -181,7 +193,7 @@ impl DeclaredChannel {
     }
 }
 
-/// C.10: a channel the policy gives and holds off until the repository
+/// A channel the policy gives and holds off until the repository
 /// switches it on, with how it would move once switched on and `switch`,
 /// the line that switches it on, in the profile's own words, which the
 /// core and every surface carry and never parse.
@@ -192,15 +204,17 @@ pub struct HeldChannel {
     pub switch: String,
 }
 
-/// 131, C.10: the channels answer: the channels in force, and apart from
-/// them the givens held off, so a surface shows both from one answer and
-/// no reader takes a held given for a channel in force.
+/// The channels answer: the channels in force, and apart from them the
+/// givens held off, so a surface shows both from one answer and no
+/// reader takes a held given for a channel in force
+/// (a-channel-is-its-component-and-its-name).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyChannels {
-    /// 131: every channel in force, once each, ordered by name and then
-    /// component, each with how it moves.
+    /// Every channel in force, once each, ordered by name and then
+    /// component, each with how it moves
+    /// (a-channel-is-its-component-and-its-name).
     pub in_force: Vec<DeclaredChannel>,
-    /// C.10: every given the repository has not switched on, once each,
+    /// Every given the repository has not switched on, once each,
     /// ordered by name and then component, each with how it would move
     /// and the line that switches it on; never a channel in force.
     pub held: Vec<HeldChannel>,
@@ -208,23 +222,25 @@ pub struct PolicyChannels {
 
 text! {
     /// A target profile, by the one key an environment's `target` table
-    /// names it by (92, C.10).
+    /// names it by (the-host-binds-its-seams-in-one-file).
     TargetProfile
 }
 
-/// C.10: an environment's target: the profile its `target` table names
-/// by its one key, and that key's table as written, the target's own
-/// settings, which the target alone reads (45).
+/// An environment's target: the profile its `target` table names by its
+/// one key, and that key's table as written, the target's own settings,
+/// which the target alone reads (timber-keeps-no-credential).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetTable {
     pub profile: TargetProfile,
     pub settings: serde_json::Value,
 }
 
-/// 136: an environment the policy declares: the channel it follows, with
-/// its component (125), the one made for it where it waits or comes
-/// after another (41, C.10); whether it waits, and whom it waits on
-/// where it does (97); and its target where it names one.
+/// An environment the policy declares: the channel it follows, with its
+/// component (a-channel-is-its-component-and-its-name), the one made for
+/// it where it waits or comes after another
+/// (an-environment-that-waits-converges-only-by-a-promotion); whether it
+/// waits, and whom it waits on where it does; and its target where it
+/// names one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredEnvironment {
     pub name: EnvironmentName,
@@ -234,9 +250,10 @@ pub struct DeclaredEnvironment {
     pub target: Option<TargetTable>,
 }
 
-/// 145: how long a repository keeps its cache entries from their push,
-/// in whole days, and whether that is the givens' time, thirty days,
-/// where the policy file writes none (C.10).
+/// How long a repository keeps its cache entries from their push, in
+/// whole days, and whether that is the givens' time, thirty days, where
+/// the policy file writes none
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keeping {
     pub days: u32,
@@ -245,41 +262,45 @@ pub struct Keeping {
 }
 
 pub trait Policy {
-    /// 82: the claims `audience` requires, read from the repository at
+    /// The claims `audience` requires, read from the repository at
     /// `revision`, a landed revision of the branch the policy governs
-    /// (65, 107); absent where no policy is declared for it. For a
-    /// channel, the signers whose promotion of it counts (32).
+    /// (the-policy-is-read-from-a-landed-revision); absent where no
+    /// policy is declared for it. For a channel, the signers whose
+    /// promotion of it counts (offering-is-never-trusting).
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required>;
 
-    /// 131: every channel the policy at `revision` declares or gives,
-    /// once each, ordered by name and then component, each with its
-    /// component (125) and how it moves (37, 83, 95); in the one
-    /// component of a repository that declares one or none (123), and an
-    /// empty list, never absent, where it lists no channel. Apart from
-    /// them, every given it holds off that the repository has not
-    /// switched on, with the line that switches it on, an empty list
-    /// where it holds none (C.10); one answer, so the two never disagree.
+    /// Every channel the policy at `revision` declares or gives, once
+    /// each, ordered by name and then component, each with its component
+    /// (a-channel-is-its-component-and-its-name) and how it moves; in
+    /// the one component of a repository that declares one or none
+    /// (a-version-belongs-to-a-declared-component), and an empty list,
+    /// never absent, where it lists no channel. Apart from them, every
+    /// given it holds off that the repository has not switched on, with
+    /// the line that switches it on, an empty list where it holds none;
+    /// one answer, so the two never disagree.
     fn channels(&self, revision: &Revision) -> Answer<PolicyChannels>;
 
-    /// 136: every environment the policy at `revision` declares, ordered
-    /// by component and then name, each with the channel it follows,
+    /// Every environment the policy at `revision` declares, ordered by
+    /// component and then name, each with the channel it follows,
     /// whether it waits, whom it waits on and its target with its own
-    /// settings as written (C.10); an empty list, never absent, where it
+    /// settings as written; an empty list, never absent, where it
     /// declares none.
     fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>>;
 
-    /// 145: how long the repository at `revision` keeps its cache
-    /// entries from their push, the repository's own and none of a
-    /// component's; the givens' thirty days where the policy writes none
-    /// or the revision holds no policy, answered given (C.10).
+    /// How long the repository at `revision` keeps its cache entries
+    /// from their push, the repository's own and none of a component's;
+    /// the givens' thirty days where the policy writes none or the
+    /// revision holds no policy, answered given
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_kept(&self, revision: &Revision) -> Answer<Keeping>;
 
-    /// 123, C.3, C.10: what the repository declares at `revision`, a
-    /// landed revision: its components, each output's build task where
-    /// one is named, the version rule and each component's projections;
-    /// [`Declarations::one_component`] where it declares no component.
-    /// The core and the build take them from this answer, and only the
-    /// policy profile reads them
+    /// What the repository declares at `revision`, a landed revision:
+    /// its components, each output's build task where one is named, the
+    /// version rule and each component's projections;
+    /// [`Declarations::one_component`] where it declares no component
+    /// (a-version-belongs-to-a-declared-component). The core and the
+    /// build take them from this answer, and only the policy profile
+    /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
     fn declarations(&self, revision: &Revision) -> Answer<Declarations>;
 }

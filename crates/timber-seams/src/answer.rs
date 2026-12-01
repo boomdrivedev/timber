@@ -1,7 +1,8 @@
 //! The four answers every seam operation gives: what was asked, or
 //! absent, refused or unreadable, each naming the source that answered
-//! (58, 59, rule core.19; design D1); and how an answer was read, from
-//! its source or as this host last read it (60, 61, 77).
+//! (absent-refused-and-unreadable-are-three-answers); and how an answer
+//! was read, from its source or as this host last read it
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use std::fmt;
 use std::path::Path;
@@ -17,7 +18,8 @@ use crate::{
 pub type Answer<T> = Result<T, Not>;
 
 /// Why an operation did not answer what was asked: absent, refused or
-/// unreadable, and never anything else (58).
+/// unreadable, and never anything else
+/// (absent-refused-and-unreadable-are-three-answers).
 ///
 /// It does not implement `std::error::Error`, so no `?` folds it into an
 /// error of another kind and loses which of the three it was.
@@ -75,8 +77,9 @@ pub struct Absent {
     pub what: String,
 }
 
-/// 59: a refusal Part B names, with the refusing source's own words
-/// verbatim beside it where it gave any.
+/// A refusal Part B names, with the refusing source's own words
+/// verbatim beside it where it gave any
+/// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     pub source: Source,
@@ -84,8 +87,8 @@ pub struct Refusal {
     pub said: Option<String>,
 }
 
-/// 58, 59: what could not be read, with the failing source's own words
-/// verbatim where it gave any.
+/// What could not be read, with the failing source's own words verbatim
+/// where it gave any (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unreadable {
     pub source: Source,
@@ -94,8 +97,8 @@ pub struct Unreadable {
 }
 
 /// How an answer was read: from its source, or as this host last read
-/// or fetched it because the source did not answer (60, 61, 77, C.5,
-/// C.6, C.13, C.14).
+/// or fetched it because the source did not answer
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Read {
@@ -191,14 +194,15 @@ impl Source {
     }
 
     /// The host itself, by the file or directory of its own it read: the
-    /// record of the versions it published, or its bindings (61, 92).
+    /// record of the versions it published, or its bindings
+    /// (the-host-binds-its-seams-in-one-file).
     pub fn host(path: impl AsRef<Path>) -> Self {
         Source::new(Seam::Host, path.as_ref().display().to_string())
     }
 }
 
 /// The eight seams of Part B, and beside them the repository's history,
-/// which the core reads itself through git (section 9), and the host.
+/// which the core reads itself through git, and the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Seam {
@@ -212,11 +216,13 @@ pub enum Seam {
     Keeper,
     /// No seam of Part B: the repository's history, local or shared,
     /// whose files, commits and tags the core reads at a landed revision
-    /// and where it claims a version's name (21, 22).
+    /// and where it claims a version's name
+    /// (the-version-is-derived-from-history-after-the-landing,
+    /// the-version-is-derived-and-claimed-before-anything-is-packed).
     History,
     /// No seam of Part B: the host running timber, whose own record of
-    /// the versions it published and whose bindings the core reads (61,
-    /// 92).
+    /// the versions it published and whose bindings the core reads
+    /// (the-host-binds-its-seams-in-one-file).
     Host,
 }
 
@@ -225,26 +231,28 @@ pub enum Seam {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Why {
-    /// 70: the name is not at the digest it was expected to be at; `at`
-    /// is where it is, `None` when it names nothing.
+    /// The name is not at the digest it was expected to be at; `at` is
+    /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
-    /// 120: the predecessor given is not the head of the channel's chain;
+    /// The predecessor given is not the head of the channel's chain;
     /// `head` is the claim at the head, `None` when the chain is empty.
     NotHead { head: Option<Digest> },
-    /// 74: the build could not make these outputs.
+    /// The build could not make these outputs.
     Unmade { outputs: Vec<OutputName> },
-    /// 80: none of the signers checked made the attestation.
+    /// None of the signers checked made the attestation.
     NoNamedSigner { checked: Vec<SignerId> },
-    /// 105, 122: the chain holds these claims all naming one predecessor,
-    /// `None` when each is the first of its channel.
+    /// The chain holds these claims all naming one predecessor, `None`
+    /// when each is the first of its channel
+    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     Fork {
         predecessor: Option<Digest>,
         claims: Vec<Digest>,
     },
-    /// 14, 65, 77: `branch` has not landed `revision`, so nothing of the
-    /// repository is read at it.
+    /// `branch` has not landed `revision`, so nothing of the repository
+    /// is read at it (publish-refuses-a-revision-that-has-not-landed,
+    /// the-policy-is-read-from-a-landed-revision).
     NotLanded { branch: Branch, revision: Revision },
-    /// 77: `branch` had not landed `revision` as the host's copy of the
+    /// `branch` had not landed `revision` as the host's copy of the
     /// landing was last fetched, at `fetched`, in seconds since the Unix
     /// epoch, because the landing's remote did not answer; asked again
     /// once it answers, it may have, so nothing of the repository is read
@@ -254,69 +262,74 @@ pub enum Why {
         revision: Revision,
         fetched: u64,
     },
-    /// 123: the components `first` and `second` declare one name or one
-    /// prefix, `what` naming which and its text.
+    /// The components `first` and `second` declare one name or one
+    /// prefix, `what` naming which and its text
+    /// (a-version-belongs-to-a-declared-component).
     DeclaredTwice {
         first: ComponentName,
         second: ComponentName,
         what: String,
     },
-    /// 138, C.1: the component `component` declares `what`, its prefix or
-    /// its name and the text, which would enter `space`, a space of the
-    /// store's own or another component's, so its names would not be its
-    /// own.
+    /// The component `component` declares `what`, its prefix or its name
+    /// and the text, which would enter `space`, a space of the store's
+    /// own or another component's, so its names would not be its own
+    /// (an-artifacts-name-points-at-its-versions-index).
     Reserved {
         component: ComponentName,
         what: String,
         space: String,
     },
-    /// 22: the version's name `name` is held by `other`, not by
-    /// `revision`, where it was claimed.
+    /// The version's name `name` is held by `other`, not by `revision`,
+    /// where it was claimed
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed).
     NameHeld {
         name: String,
         revision: Revision,
         other: Revision,
     },
-    /// 16, 111: `output` came from `build`, whose outcome, by the build
-    /// or by the landing's verdicts naming it, is `outcome`.
+    /// `output` came from `build`, whose outcome, by the build or by
+    /// the landing's verdicts naming it, is `outcome`
+    /// (every-outputs-outcome-is-read-before-anything-is-offered).
     NotPassed {
         output: OutputName,
         build: BuildId,
         outcome: Outcome,
     },
-    /// 15: `output` came from `build`, which none of the landing's
-    /// verdicts names; `carried` is every build identity they name.
+    /// `output` came from `build`, which none of the landing's verdicts
+    /// names; `carried` is every build identity they name
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
     Unnamed {
         output: OutputName,
         build: BuildId,
         carried: Vec<BuildId>,
     },
-    /// C.10: `component` declares `output` and names no projection to
-    /// pack it.
+    /// `component` declares `output` and names no projection to pack
+    /// it.
     NoProjection {
         component: ComponentName,
         output: OutputName,
     },
-    /// 2: the store named bytes `answered` whose digest is `expected`.
+    /// The store named bytes `answered` whose digest is `expected`
+    /// (bytes-are-written-only-under-their-own-digest).
     OtherBytes { expected: Digest, answered: Digest },
-    /// 18, 87: `artifact` packed again is other bytes or other metadata
-    /// than the index holds: `first` the bytes' digest the index names,
-    /// `None` when it names no such artifact, and `now` the digest of the
-    /// bytes packed now.
+    /// `artifact` packed again is other bytes or other metadata than the
+    /// index holds: `first` the bytes' digest the index names, `None`
+    /// when it names no such artifact, and `now` the digest of the bytes
+    /// packed now.
     Differed {
         artifact: ArtifactMeta,
         first: Option<Digest>,
         now: Digest,
     },
-    /// 61: the record already holds an entry at `path` with other
-    /// content.
+    /// The record already holds an entry at `path` with other content.
     KeptOther { path: String },
-    /// 123: the repository declares several components, `declared`, and
-    /// the question named none of them.
+    /// The repository declares several components, `declared`, and the
+    /// question named none of them
+    /// (a-version-belongs-to-a-declared-component).
     WhichComponent { declared: Vec<ComponentName> },
-    /// 58: no attestation of `kind`, for a verdict of `check` and for a
-    /// report of `environment` (C.12), counts under the policy, which lets
-    /// `signers` make it.
+    /// No attestation of `kind`, for a verdict of `check` and for a report
+    /// of `environment`, counts under the policy, which lets `signers`
+    /// make it (absent-refused-and-unreadable-are-three-answers).
     Wanting {
         kind: ClaimKind,
         check: Option<Check>,
@@ -324,65 +337,74 @@ pub enum Why {
         environment: Option<EnvironmentName>,
         signers: Vec<SignerId>,
     },
-    /// 35: `channel`, with its component (125), is at `at`, its head's
-    /// version and index, `None` when it is empty, and not where the
-    /// promotion expected it.
+    /// `channel`, with its component
+    /// (a-channel-is-its-component-and-its-name), is at `at`, its
+    /// head's version and index, `None` when it is empty, and not where
+    /// the promotion expected it
+    /// (a-channel-moves-only-from-the-version-it-is-at).
     ChannelAt {
         channel: ChannelId,
         at: Option<Moved>,
     },
-    /// 37, 83: `channel` is bound to `bound_to`, of its component (125),
-    /// whose chain never held the version as the subject of a promotion.
+    /// `channel` is bound to `bound_to`, of its component
+    /// (a-channel-is-its-component-and-its-name), whose chain never held
+    /// the version as the subject of a promotion.
     NeverHeld {
         channel: ChannelId,
         bound_to: ChannelId,
     },
-    /// 32, C.10: `asker` asked for `channel` to move, and the channel's
-    /// policy lets only `approvers` ask.
+    /// `asker` asked for `channel` to move, and the channel's policy
+    /// lets only `approvers` ask (offering-is-never-trusting).
     NotApprover {
         channel: ChannelId,
         asker: SignerId,
         approvers: Vec<SignerId>,
     },
-    /// 32, 108: `signer`, the host's, would move `channel` as the gate's
-    /// own act, and the channel's policy names only `promoters` as the
-    /// signers whose promotion of it counts.
+    /// `signer`, the host's, would move `channel` as the gate's own act,
+    /// and the channel's policy names only `promoters` as the signers
+    /// whose promotion of it counts (offering-is-never-trusting).
     NotPromoter {
         channel: ChannelId,
         signer: SignerId,
         promoters: Vec<SignerId>,
     },
-    /// 37, 43, C.10: `channel` comes after `after`, so the gate alone
-    /// moves it, on those environments' newest reports, and no asker may
-    /// ask it to move (rule core.72).
+    /// `channel` comes after `after`, so the gate alone moves it, on
+    /// those environments' newest reports, and no asker may ask it to
+    /// move
+    /// (an-after-channel-moves-only-to-what-every-environment-last-reported,
+    /// a-channel-is-its-component-and-its-name).
     MovesOnReports {
         channel: ChannelId,
         after: Vec<EnvironmentName>,
     },
-    /// 47, 99: `version`, whose index is `index`, lacks `wanting`, the
-    /// first claim in the policy's order that no claim attached to the
-    /// index or the artifact satisfies; `checked` the signers it was
-    /// checked against.
+    /// `version`, whose index is `index`, lacks `wanting`, the first
+    /// claim in the policy's order that no claim attached to the index
+    /// or the artifact satisfies; `checked` the signers it was checked
+    /// against (a-layout-holds-only-versions-its-policy-satisfies).
     VersionWanting {
         version: ArtifactMeta,
         index: Digest,
         wanting: RequiredClaim,
         checked: Vec<SignerId>,
     },
-    /// 15, 16, 135: `output` came from `build`, whose cache entry the
-    /// store does not hold, so a publish of a landing with verdicts has
-    /// no bytes the landing's checks built to offer for it.
+    /// `output` came from `build`, whose cache entry the store does not
+    /// hold, so a publish of a landing with verdicts has no bytes the
+    /// landing's checks built to offer for it
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+    /// every-outputs-outcome-is-read-before-anything-is-offered,
+    /// a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     NotInStore { output: OutputName, build: BuildId },
-    /// 40, 88: a target answered `desired` as what `channel` names, with
-    /// its component (125), and the channel's chain has its head at
-    /// `head`, so the environment is handed nothing (rule core.16).
+    /// A target answered `desired` as what `channel` names, with its
+    /// component (a-channel-is-its-component-and-its-name), and the
+    /// channel's chain has its head at `head`, so the environment is
+    /// handed nothing (a-channel-moves-only-from-the-version-it-is-at).
     Desired {
         channel: ChannelId,
         head: Digest,
         desired: Digest,
     },
-    /// C.1: the repository's history, once under the root `from`, moved
-    /// to the root `to`, which the mark at `from` names, so nothing of the
+    /// The repository's history, once under the root `from`, moved to the
+    /// root `to`, which the mark at `from` names, so nothing of the
     /// repository's own is read or written at `from`.
     RootMoved {
         from: RepositoryName,
@@ -1172,7 +1194,8 @@ mod tests {
         }
     }
 
-    /// A channel of the component `lib`, spelled with it (125).
+    /// A channel of the component `lib`, spelled with it
+    /// (a-channel-is-its-component-and-its-name).
     fn lib(name: &str) -> ChannelId {
         ChannelId::new(
             Some(ComponentName::new("lib")),

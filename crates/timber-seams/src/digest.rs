@@ -1,4 +1,4 @@
-//! A digest: the name bytes have by their content alone (1), and the
+//! A digest: the name bytes have by their content alone, and the
 //! canonical JSON a value is digested in.
 
 use std::fmt;
@@ -6,20 +6,20 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-/// The one algorithm a digest is computed with (design D3). A second is
-/// an addition to [`Digest::parse`], never a change to [`Digest::of`].
+/// The one algorithm a digest is computed with. A second is an addition
+/// to [`Digest::parse`], never a change to [`Digest::of`].
 pub const ALGORITHM: &str = "sha256";
 
 const HEX_LEN: usize = 64;
 
 /// The name of bytes by their content alone, the same on every host and
-/// in every store (1): `sha256:` and 64 lowercase hex digits.
+/// in every store: `sha256:` and 64 lowercase hex digits.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Digest(String);
 
 impl Digest {
-    /// 1: the digest of `bytes`, computed from them alone.
+    /// The digest of `bytes`, computed from them alone.
     pub fn of(bytes: &[u8]) -> Self {
         let hash = Sha256::digest(bytes);
         let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();

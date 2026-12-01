@@ -1,11 +1,12 @@
-//! The shared history every publisher of a branch shares (22), as the
-//! core's history reaches it through the remote `branch.<name>.remote`
-//! names: the refs the remote lists, a ref pushed to it without force,
-//! and a ref's objects fetched from it. It is no seam of Part B: section
-//! 9 fixes git, and this is git's remote half. The core reaches it with
-//! the git command, so the host's own credential helper answers (rule
-//! core.21); the fakes reach a shared history at a path on the host in
-//! their own process.
+//! The shared history every publisher of a branch shares
+//! (the-version-is-derived-and-claimed-before-anything-is-packed), as
+//! the core's history reaches it through the remote
+//! `branch.<name>.remote` names: the refs the remote lists, a ref pushed
+//! to it without force, and a ref's objects fetched from it. It is no
+//! seam: timber takes git as given, and this is git's remote half. The
+//! core reaches it with the git command, so the host's own credential
+//! helper answers (timber-keeps-no-credential); the fakes reach a shared
+//! history at a path on the host in their own process.
 
 use std::path::Path;
 

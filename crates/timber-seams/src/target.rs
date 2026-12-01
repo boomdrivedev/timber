@@ -1,5 +1,5 @@
-//! B.7 A target: where an environment runs, converged by its own
-//! reconciler on the version its channel names (88 to 91).
+//! A target: where an environment runs, converged by its own reconciler
+//! on the version its channel names.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,10 +10,13 @@ text! {
     EnvironmentName
 }
 
-/// One target, the channel it follows with its component (125),
-/// whether it waits for an approver rather than moving on its own (40,
-/// 41), and the target's own settings as the policy answered them, its
-/// `target` table's one key's table as written (45, C.10).
+/// One target, the channel it follows with its component
+/// (a-channel-is-its-component-and-its-name), whether it waits for an
+/// approver rather than moving on its own
+/// (a-channel-moves-only-from-the-version-it-is-at,
+/// an-environment-that-waits-converges-only-by-a-promotion), and the
+/// target's own settings as the policy answered them, its `target`
+/// table's one key's table as written (timber-keeps-no-credential).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Environment {
     pub name: EnvironmentName,
@@ -22,18 +25,21 @@ pub struct Environment {
     pub settings: serde_json::Value,
 }
 
-/// 88, rule core.50: the head of an environment's channel as the core
-/// read it from the chain: the digest of the index its head promotion
-/// moved to, or absent naming the channel where the chain holds none
-/// (31). A target that is pushed to answers it; one that pulls answers
-/// what its own reading of the channel gives (44).
+/// The head of an environment's channel as the core read it from the
+/// chain: the digest of the index its head promotion moved to, or
+/// absent naming the channel where the chain holds none
+/// (a-channels-head-is-read-from-its-chain). A target that is pushed to
+/// answers it; one that pulls answers what its own reading of the
+/// channel gives.
 pub type Head<'a> = &'a dyn Fn() -> Answer<Digest>;
 
-/// 42: an index, its version, and the version's tag, which the core
-/// made once it verified the claims it was told to require (rule
-/// core.29); a profile is handed one and never makes one. The tag is the
-/// version's name in the shared history, the component's prefix followed
-/// by the version, as its publish claimed it (22, 90).
+/// An index, its version, and the version's tag, which the core made
+/// once it verified the claims it was told to require
+/// (a-reconciler-verifies-before-every-apply); a profile is handed one
+/// and never makes one. The tag is the version's name in the shared
+/// history, the component's prefix followed by the version, as its
+/// publish claimed it
+/// (the-version-is-derived-and-claimed-before-anything-is-packed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verified {
     index: Digest,
@@ -42,7 +48,8 @@ pub struct Verified {
 }
 
 impl Verified {
-    /// Made by the core alone, after its verify (42, rule core.29).
+    /// Made by the core alone, after its verify
+    /// (a-reconciler-verifies-before-every-apply).
     pub fn new(index: Digest, version: Version, tag: impl Into<String>) -> Self {
         Verified {
             index,
@@ -59,45 +66,46 @@ impl Verified {
         &self.version
     }
 
-    /// 22, 90: the version's name in the shared history, the tag its
-    /// publish claimed.
+    /// The version's name in the shared history, the tag its publish
+    /// claimed
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed).
     pub fn tag(&self) -> &str {
         &self.tag
     }
 }
 
-/// 91: what an environment runs, by digest, and when it last converged,
-/// as an RFC 3339 time.
+/// What an environment runs, by digest, and when it last converged, as
+/// an RFC 3339 time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
     pub digest: Digest,
     pub converged_at: String,
 }
 
-/// B.7: a target reads no setting but its own: a key of the
-/// environment's settings it does not read answers unreadable naming it,
-/// so no credential sits where the policy is written (45, C.10). A
-/// target that can hold no marker of the digest it applied answers
-/// current and report unreadable with the reason, never a digest and
-/// never converged (119).
+/// A target reads no setting but its own: a key of the environment's
+/// settings it does not read answers unreadable naming it, so no
+/// credential sits where the policy is written
+/// (timber-keeps-no-credential). A target that can hold no marker of the
+/// digest it applied answers current and report unreadable with the
+/// reason, never a digest and never converged.
 pub trait Target {
-    /// 88: the digest `environment`'s channel names, given `head`, the
-    /// head the core read from its chain; absent when the channel is
-    /// empty (31).
+    /// The digest `environment`'s channel names, given `head`, the head
+    /// the core read from its chain; absent when the channel is empty.
     fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest>;
 
-    /// 89: the digest `environment` runs; unreadable with the reason
-    /// when its state cannot be read, or where the target holds no marker
-    /// of what it applied, never a guess (119).
+    /// The digest `environment` runs; unreadable with the reason when its
+    /// state cannot be read, or where the target holds no marker of what
+    /// it applied, never a guess.
     fn current(&self, environment: &Environment) -> Answer<Digest>;
 
-    /// 90: `environment` converged on `version`, which the reconciler
-    /// has verified (42), or what stopped it.
+    /// `environment` converged on `version`, which the reconciler has
+    /// verified (a-reconciler-verifies-before-every-apply), or what
+    /// stopped it.
     fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()>;
 
-    /// 91: what `environment` runs and when it last converged, recorded
-    /// where every asker reads it (43); unreadable with the reason where
-    /// the target holds no marker of what it applied (119).
+    /// What `environment` runs and when it last converged, recorded
+    /// where every asker reads it; unreadable with the reason where the
+    /// target holds no marker of what it applied.
     fn report(&self, environment: &Environment) -> Answer<Running>;
 }
 

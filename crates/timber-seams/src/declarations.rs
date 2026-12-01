@@ -1,7 +1,7 @@
 //! What a repository declares of its versions and its builds, as the
 //! policy seam answers it at a landed revision: its components, its
 //! outputs and each output's build task, its version rule and its
-//! projections (123, C.3, C.10;
+//! projections (a-version-belongs-to-a-declared-component;
 //! `the-policy-seam-answers-the-repositorys-declarations`). The core and
 //! the build take them from that answer, and only the policy profile
 //! reads them from where the repository keeps them.
@@ -15,16 +15,18 @@ use crate::{
     Component, ComponentName, Ecosystem, OutputName, ARTIFACT, CACHE, CHANNEL, REPOSITORY_COMPONENT,
 };
 
-/// 138: the spaces of the store's names no component's tag may enter: an
-/// artifact's, a cache entry's and a channel's.
+/// The spaces of the store's names no component's tag may enter: an
+/// artifact's, a cache entry's and a channel's
+/// (an-artifacts-name-points-at-its-versions-index).
 pub const RESERVED: [&str; 3] = [ARTIFACT, CACHE, CHANNEL];
 
-/// 134: the ecosystem a version's notes are carried in, which no output
-/// is packed in.
+/// The ecosystem a version's notes are carried in, which no output is
+/// packed in (a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub const NOTES: &str = "notes";
 
 /// The version rule: git-cliff's conventional bump with these settings,
-/// and a prerelease where no commit makes a release (21, section 9).
+/// and a prerelease where no commit makes a release
+/// (the-version-is-derived-from-history-after-the-landing).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VersionRule {
     /// The prefix of the one component's tags, when none is declared.
@@ -52,12 +54,12 @@ impl Default for VersionRule {
 }
 
 text! {
-    /// C.3: the build task that makes an output, by its target, such as
+    /// The build task that makes an output, by its target, such as
     /// `web:build`.
     BuildTask
 }
 
-/// 74, 75: an output as the build is handed it, with the build task the
+/// An output as the build is handed it, with the build task the
 /// declarations name for it, where they name one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutputTask {
@@ -65,9 +67,10 @@ pub struct OutputTask {
     pub task: Option<BuildTask>,
 }
 
-/// 123, C.3, C.10: what the repository declares at a landed revision: the
-/// version rule, its components, the build task of each output that names
-/// one, and per component the ecosystem each of its outputs is packed in.
+/// What the repository declares at a landed revision: the version rule,
+/// its components, the build task of each output that names one, and per
+/// component the ecosystem each of its outputs is packed in
+/// (a-version-belongs-to-a-declared-component).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Declarations {
     pub rule: VersionRule,
@@ -77,9 +80,10 @@ pub struct Declarations {
 }
 
 impl Declarations {
-    /// 123: what a repository that declares nothing declares: the one
+    /// What a repository that declares nothing declares: the one
     /// component `repository` over every path, under the given rule, with
-    /// no output, no task and no projection.
+    /// no output, no task and no projection
+    /// (a-version-belongs-to-a-declared-component).
     pub fn one_component() -> Declarations {
         let rule = VersionRule::default();
         let name = ComponentName::new(REPOSITORY_COMPONENT);
@@ -96,7 +100,7 @@ impl Declarations {
         }
     }
 
-    /// C.10: the ecosystem of the projection that packs `output` of
+    /// The ecosystem of the projection that packs `output` of
     /// `component`; `None` where the declarations name none.
     pub fn projection_of(
         &self,
@@ -106,8 +110,8 @@ impl Declarations {
         self.projections.get(component)?.get(output)
     }
 
-    /// C.3: `output` with the build task the declarations name for it, as
-    /// the build is handed it.
+    /// `output` with the build task the declarations name for it, as the
+    /// build is handed it.
     pub fn task_of(&self, output: &OutputName) -> OutputTask {
         OutputTask {
             output: output.clone(),
