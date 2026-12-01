@@ -495,6 +495,10 @@ impl Signer for KeyService {
             None,
         ))
     }
+
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        listing.verified_by.starts_with("arn:") && listing.verified_by.contains(":kms:")
+    }
 }
 
 /// The fakes' seams with the key service bound after the fake signer,

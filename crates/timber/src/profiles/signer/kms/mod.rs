@@ -331,6 +331,16 @@ impl Signer for Kms {
         }
         Err(refused(not_made(attestation, &sigs)))
     }
+
+    /// Whether `listing` is a KMS key's: its verifier begins `arn:` and
+    /// names `:kms:`, whether or not it parses as a key ARN, so verify
+    /// answers a broken one unreadable naming its signer. The signing, the
+    /// verify-only and the unreaching profile answer it alike: it reads
+    /// the listing's text alone and reaches no service
+    /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        arn::means_kms(&listing.verified_by)
+    }
 }
 
 /// One of an envelope's signatures, read as a DER-encoded ECDSA P-256

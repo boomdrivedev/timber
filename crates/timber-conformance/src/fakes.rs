@@ -313,7 +313,8 @@ impl LandingRig for FakeLandingRig {
     }
 }
 
-/// The fake signer, holding the host's identity.
+/// The fake signer, holding the host's identity and reading every
+/// listing but `hello`, which no profile's form is.
 pub struct FakeSignerRig {
     pub fakes: Fakes,
 }
@@ -325,6 +326,7 @@ impl FakeSignerRig {
     pub fn new() -> Self {
         let fakes = Fakes::new();
         fakes.signer.hold(&SignerId::new(Self::HOST));
+        fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
         FakeSignerRig { fakes }
     }
 }

@@ -474,6 +474,80 @@ fn a_changed_attestation_is_made_by_no_named_signer() {
     assert!(!told.counts);
 }
 
+// Requirement: A listing that no bound signer profile reads is unreadable
+
+/// Acceptance requiring the host's provenance and the provenance of `x`,
+/// whom the policy lists by the key `hello`.
+fn acceptance_with_hello() -> Required {
+    let mut x = named("x", &[ClaimKind::Provenance], &[]);
+    x.verified_by = "hello".into();
+    Required::Acceptance {
+        claims: vec![RequiredClaim {
+            kind: ClaimKind::Provenance,
+            check: None,
+            environment: None,
+            signers: vec![named(HOST, &[ClaimKind::Provenance], &[]), x],
+            asked_of: AskedOf::Every,
+        }],
+    }
+}
+
+fn verifies(calls: &[timber_fakes::Call<SignerOp>]) -> usize {
+    calls.iter().filter(|c| c.op == SignerOp::Verify).count()
+}
+
+#[test]
+fn a_listing_no_bound_signer_profile_reads_is_unreadable() {
+    let (world, _) = published();
+    world
+        .fakes
+        .policy
+        .require(Audience::Acceptance, acceptance_with_hello());
+    world.fakes.signer.not_read("hello");
+    let before = verifies(&world.fakes.signer.calls());
+
+    let answer = verified(&world, &ask("0.2.0"));
+    let Err(Not::Unreadable(u)) = &answer else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(u.source.seam, Seam::Signer);
+    assert!(
+        u.what.contains("hello") && u.what.contains('x'),
+        "{}",
+        u.what
+    );
+    assert_eq!(
+        verifies(&world.fakes.signer.calls()),
+        before,
+        "a signer profile was asked to verify"
+    );
+}
+
+#[test]
+fn a_listing_one_of_two_bound_profiles_reads_is_told() {
+    let (world, _) = published();
+    let first = timber_fakes::FakeSigner::new();
+    for listing in [format!("{HOST}'s key"), format!("{LANDING}'s key")] {
+        first.not_read(&listing);
+    }
+    first.fault(
+        SignerOp::Verify,
+        Fault::Refused("none of mine".into()),
+        Times::UntilHealed,
+    );
+    let mut seams = world.fakes.seams();
+    seams.signers.insert(0, Box::new(first.clone()));
+
+    let verified = verify(&seams, &world.history(), &ask("0.2.0")).unwrap();
+    let provenances = provenances(&verified);
+    assert_eq!(provenances.len(), 3);
+    for told in provenances {
+        assert_eq!(told.made_by, Some(SignerId::new(HOST)));
+        assert!(told.counts);
+    }
+    assert!(first.calls().iter().any(|c| c.op == SignerOp::Reads));
+}
+
 // Requirement: Verify shows the notes the index names
 
 /// The digest of the notes' artifact `published`'s index names, and the
@@ -641,7 +715,11 @@ fn a_verify_puts_attaches_names_signs_and_records_nothing() {
         );
     }
     for call in &world.fakes.signer.calls()[signer..] {
-        assert_eq!(call.op, SignerOp::Verify);
+        assert!(
+            matches!(call.op, SignerOp::Verify | SignerOp::Reads),
+            "verify asked the signer {:?}",
+            call.op
+        );
     }
     let now: Vec<(std::path::PathBuf, Vec<u8>)> = fs::read_dir(world.kept().dir().join("lib"))
         .unwrap()

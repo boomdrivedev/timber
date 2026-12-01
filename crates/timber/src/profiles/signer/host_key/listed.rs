@@ -23,7 +23,7 @@ pub(super) struct Listed {
 /// listing is never passed over (58).
 pub(super) fn read(named: &NamedSigner) -> Answer<Option<Listed>> {
     let words: Vec<&str> = named.verified_by.split_whitespace().collect();
-    let Some(at) = words.iter().position(|w| is_key_type(w)) else {
+    let Some(at) = key_type_at(&words) else {
         return Ok(None);
     };
     let broken = |said: String| {
@@ -48,6 +48,20 @@ pub(super) fn read(named: &NamedSigner) -> Answer<Option<Listed>> {
     let key = PublicKey::from_openssh(&format!("{} {body}", words[at]))
         .map_err(|e| broken(e.to_string()))?;
     Ok(Some(Listed { key, valid_before }))
+}
+
+/// Whether `named`'s listing is of this profile's form: a word of its
+/// verifier names an SSH key type, whether or not the rest of it parses,
+/// the same test [`read`] makes before it reads the listing
+/// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
+pub(super) fn of_form(named: &NamedSigner) -> bool {
+    let words: Vec<&str> = named.verified_by.split_whitespace().collect();
+    key_type_at(&words).is_some()
+}
+
+/// Which of `words` names an SSH key type, the first that does.
+fn key_type_at(words: &[&str]) -> Option<usize> {
+    words.iter().position(|w| is_key_type(w))
 }
 
 /// A word naming an SSH key type, as an allowed-signers line has one.

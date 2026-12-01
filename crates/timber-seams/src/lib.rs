@@ -171,6 +171,9 @@ mod tests {
         fn verify(&self, _: &Envelope, _: &[NamedSigner]) -> Answer<Made> {
             nothing(Seam::Signer, "verify")
         }
+        fn reads(&self, _: &NamedSigner) -> bool {
+            false
+        }
     }
 
     impl Policy for Nowhere {
@@ -380,6 +383,13 @@ mod tests {
         assert_eq!(named(Seam::Build), ["ensure", "report", "left"]);
         assert_eq!(named(Seam::Landing), ["landed", "verdicts-of"]);
         assert_eq!(named(Seam::Signer), ["sign", "verify"]);
+        // reads answers whether, not an answer: nowhere reads no listing.
+        assert!(!signer.reads(&NamedSigner {
+            id: SignerId::new("host"),
+            verified_by: "hello".into(),
+            kinds: vec![],
+            checks: vec![],
+        }));
         assert_eq!(
             named(Seam::Policy),
             ["policy-for", "channels", "environments"]

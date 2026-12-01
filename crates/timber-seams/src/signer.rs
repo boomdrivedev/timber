@@ -27,6 +27,15 @@ pub trait Signer {
     /// refused [`Why::NoNamedSigner`](crate::Why::NoNamedSigner) naming
     /// the signers checked when none did.
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made>;
+
+    /// Whether `listing`'s verifier is of this profile's own form, a
+    /// listing of that form that does not parse included, so that `verify`
+    /// answers it unreadable naming its signer. The core asks it of each
+    /// listing before it tells an envelope, and a listing that no bound
+    /// profile reads is unreadable
+    /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). It reads the
+    /// listing's text alone: no file, no key and no service.
+    fn reads(&self, listing: &NamedSigner) -> bool;
 }
 
 #[cfg(test)]

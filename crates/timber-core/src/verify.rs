@@ -280,7 +280,11 @@ pub(crate) fn chosen<'d>(
 
 /// 80: which of `signers` made `envelope`, asked of each bound signer in
 /// turn until one says; none saying is no named signer, and one that
-/// cannot be read ends the verify unreadable (58); for a report, the
+/// cannot be read ends the verify unreadable (58). Before any is asked,
+/// each of `signers` must be read by some bound signer profile: the first
+/// listing that none reads ends it unreadable, naming the listing and its
+/// signer, and nothing is told
+/// (`a-listed-signer-that-cannot-be-read-is-unreadable`). For a report, the
 /// environment it reports of `on`. It counts only when
 /// its maker may claim its kind, and for a verdict its check (9, 116,
 /// rule core.7); an expired maker is reported beside and still counts
@@ -295,6 +299,19 @@ pub(crate) fn tell(
     check: Option<Check>,
     carried_in: Option<Digest>,
 ) -> Answer<Told> {
+    if let Some(unread) = signers
+        .iter()
+        .find(|listing| !seams.signers.iter().any(|s| s.reads(listing)))
+    {
+        return Err(Not::unreadable(
+            &Source::new(Seam::Signer, BOUND),
+            format!(
+                "the listing {} of the signer {}",
+                unread.verified_by, unread.id
+            ),
+            Some("no signer profile this host binds reads it".into()),
+        ));
+    }
     let mut made = None;
     for signer in &seams.signers {
         match signer.verify(envelope, signers) {

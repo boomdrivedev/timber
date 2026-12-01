@@ -384,6 +384,16 @@ impl Signer for HostKey {
             said.join("; ")
         }))
     }
+
+    /// Whether `listing` is a host key's: a word of its verifier names an
+    /// SSH key type, whether or not the rest of it parses, so verify
+    /// answers a broken one unreadable naming its signer. The signing,
+    /// the verify-only and the given profile answer it alike: it reads
+    /// the listing's text alone, no key file, and reaches nothing
+    /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        listed::of_form(listing)
+    }
 }
 
 /// One of an envelope's signatures, read as an SSH signature in

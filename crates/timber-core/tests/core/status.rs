@@ -2140,7 +2140,7 @@ fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the
     assert!(
         world.fakes.signer.calls()[signs..]
             .iter()
-            .all(|c| c.op == timber_fakes::SignerOp::Verify),
+            .all(|c| c.op != timber_fakes::SignerOp::Sign),
         "status signed"
     );
     assert_eq!(files(kept.dir()), record, "status wrote to the record");

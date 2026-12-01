@@ -414,6 +414,10 @@ impl Signer for Bound {
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
         self.0.borrow().verify(attestation, signers)
     }
+
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        self.0.borrow().reads(listing)
+    }
 }
 
 /// `id` as a policy lists it, verified by the key `verified_by` names,

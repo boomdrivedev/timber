@@ -960,3 +960,68 @@ fn a_host_with_no_key_signs_nothing_and_reads_no_file() {
     }
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
 }
+
+// Requirement: The profile reads a listing that names an SSH key type
+
+/// `verified_by` listed as the signer `x`.
+fn listed_x(verified_by: &str) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("x"),
+        verified_by: verified_by.into(),
+        kinds: vec![ClaimKind::Provenance],
+        checks: vec![],
+    }
+}
+
+/// The signing, the verify-only and the given profile, each over a key
+/// path in `dir` where no file is.
+fn every_kind(dir: &Path) -> [HostKey; 3] {
+    [host(&dir.join("signing")), HostKey::verifying(), given(dir)]
+}
+
+#[test]
+fn a_host_key_listed_is_read_by_every_kind_and_reads_no_file() {
+    let dir = TempDir::new().unwrap();
+    let public = new_key().public_key().to_openssh().unwrap();
+    for verified_by in [
+        format!("{public} host@laptop"),
+        format!("valid-before=\"20300101000000Z\" {public}"),
+    ] {
+        for profile in every_kind(dir.path()) {
+            assert!(profile.reads(&listed_x(&verified_by)), "{verified_by}");
+        }
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
+    let dir = TempDir::new().unwrap();
+    let broken = listed_x("ssh-ed25519 notakey");
+    for profile in every_kind(dir.path()) {
+        assert!(profile.reads(&broken));
+    }
+    let key = written(dir.path(), "signing", &new_key());
+    let envelope = sign(&host(&key)).unwrap();
+    match HostKey::verifying().verify(&envelope, &[broken]) {
+        Err(Not::Unreadable(u)) => {
+            assert_eq!(u.source, HostKey::source());
+            assert_eq!(u.what, "the key the policy lists for the signer x");
+        }
+        other => panic!("verify answered {other:?}, not unreadable"),
+    }
+}
+
+#[test]
+fn listings_of_no_ssh_key_type_are_not_read() {
+    let dir = TempDir::new().unwrap();
+    for verified_by in [
+        "hello",
+        "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+    ] {
+        for profile in every_kind(dir.path()) {
+            assert!(!profile.reads(&listed_x(verified_by)), "{verified_by}");
+        }
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}

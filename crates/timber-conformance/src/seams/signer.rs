@@ -12,6 +12,9 @@ use crate::{ok, Rig, Scenario};
 
 pub const GROUP: &str = "signer";
 
+/// A listing's verifier of no signer profile's form.
+pub const OF_NO_FORM: &str = "hello";
+
 /// A signer, made new for each scenario.
 pub trait SignerRig: Rig {
     fn signer(&self) -> &dyn Signer;
@@ -80,6 +83,18 @@ pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
             plays: None,
             cites: &[64],
             run: the_credential_taken_away_after_a_signature,
+        },
+        Scenario {
+            name: "a listing of the profile's form",
+            plays: None,
+            cites: &[82],
+            run: a_listing_of_the_profiles_form,
+        },
+        Scenario {
+            name: "a listing of no profile's form",
+            plays: None,
+            cites: &[58, 82],
+            run: a_listing_of_no_profiles_form,
         },
     ]
 }
@@ -242,5 +257,26 @@ fn the_credential_taken_away_after_a_signature(rig: &dyn SignerRig) {
         Seam::Signer,
         identity.as_str(),
         "sign once the identity's credential was taken away after a signature",
+    );
+}
+
+fn a_listing_of_the_profiles_form(rig: &dyn SignerRig) {
+    let listing = rig.named(&rig.identity());
+    assert!(
+        rig.signer().reads(&listing),
+        "the profile does not read the listing {} its rig names its identity by",
+        listing.verified_by
+    );
+}
+
+fn a_listing_of_no_profiles_form(rig: &dyn SignerRig) {
+    let listing = NamedSigner {
+        id: SignerId::new("x"),
+        verified_by: OF_NO_FORM.into(),
+        ..rig.named(&rig.identity())
+    };
+    assert!(
+        !rig.signer().reads(&listing),
+        "the profile reads the listing {OF_NO_FORM}"
     );
 }
