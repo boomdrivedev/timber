@@ -50,6 +50,10 @@ root.
 
 - [x] 5.1 Bring each requirement of the delta specs under OpenSpec's 500 characters, so every spec the archive writes passes `openspec validate --strict`: command-line "Push takes a landed revision", and seam-contracts "One interface per seam" and "The build's contract". Keep each one's meaning, its clauses and the claims it cites. Verify: `devenv shell -- moon run root:changes` passes.
 
+## 6. The whole checks
+
+- [x] 6.1 In `crates/timber/tests/end_to_end/serve.rs`, keep the two tests whose serving process serves no layout from racing its idle of 200 ms, which a loaded host lets lapse before the asker's poll of 100 ms runs, on main as on this branch. Have `a_served_layout_is_handed_the_base_of_the_address_the_process_is_bound_at` render the layout before it asks and remove it before the process ends. Have `a_process_ends_at_its_idle_where_the_only_layout_is_of_a_projection_serving_none` start the process without asking it. Verify: `devenv shell -- cargo test -p timber --test end_to_end serve::` passes.
+
 ## Workflow follow-up
 
 - Once every task is done and the verify stage's whole checks pass, run
