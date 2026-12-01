@@ -1,13 +1,15 @@
-//! The fake policy (B.5): what each audience requires, for every revision
-//! or for one, which channels move on each publish, which come after
+//! The fake policy: what each audience requires, for every revision or
+//! for one, which channels move on each publish, which come after
 //! environments, the givens it holds off, and the environments each
-//! revision declares, as a test scripts it. A channel carries its component (125), and the fake gives and
-//! holds off no channel a test did not script: the channels a profile
-//! gives with nothing declared are that profile's (C.10). The keeping
+//! revision declares, as a test scripts it. A channel carries its
+//! component (a-channel-is-its-component-and-its-name), and the fake
+//! gives and holds off no channel a test did not script: the channels a
+//! profile gives with nothing declared are that profile's. The keeping
 //! time of cache entries is the givens' thirty days unless a test sets
-//! one, for every revision or for one (145). The declarations are what a
-//! test sets, for every revision or for one, and otherwise the one
-//! component `repository` under the given rule
+//! one, for every revision or for one
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). The
+//! declarations are what a test sets, for every revision or for one, and
+//! otherwise the one component `repository` under the given rule
 //! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use std::collections::BTreeMap;
@@ -19,8 +21,9 @@ use timber_seams::{
     PolicyChannels, Required, RequiredClaim, Revision, Seam,
 };
 
-/// 145, C.10: the givens' keeping time, which the fake answers where a
-/// test sets none.
+/// The givens' keeping time, which the fake answers where a test sets
+/// none
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub const GIVEN_KEEP_DAYS: u32 = 30;
 
 use crate::Fake;
@@ -89,40 +92,42 @@ impl FakePolicy {
     }
 
     /// What `audience` requires at `revision`, over what it requires at
-    /// every revision (107).
+    /// every revision (the-policy-is-read-from-a-landed-revision).
     pub fn require_at(&self, revision: &Revision, audience: Audience, required: Required) {
         self.state()
             .at
             .insert((revision.clone(), audience), required);
     }
 
-    /// 95: `channel`, where a policy is held for it, moves on each
-    /// accepted publish at every revision, taking prereleases too where
-    /// `prereleases` (C.10).
+    /// `channel`, where a policy is held for it, moves on each accepted
+    /// publish at every revision, taking prereleases too where
+    /// `prereleases`.
     pub fn follows(&self, channel: &ChannelId, prereleases: bool) {
         self.state().follows.insert(channel.clone(), prereleases);
     }
 
-    /// 95: `channel` moves on each accepted publish at `revision`, taking
-    /// prereleases too where `prereleases` (C.10).
+    /// `channel` moves on each accepted publish at `revision`, taking
+    /// prereleases too where `prereleases`.
     pub fn follows_at(&self, revision: &Revision, channel: &ChannelId, prereleases: bool) {
         self.state()
             .follows_at
             .insert((revision.clone(), channel.clone()), prereleases);
     }
 
-    /// 41, C.10: `channel` comes after `environments` at every revision,
-    /// in the order named, as an environment's `after` makes it: listed
-    /// bound to the channel `required` binds it to and coming after them,
-    /// and its policy `required` with, after its own claims, a report of
-    /// each environment by `reporters`, in the order named (83). A
+    /// `channel` comes after `environments` at every revision, in the
+    /// order named, as an environment's `after` makes it: listed bound to
+    /// the channel `required` binds it to and coming after them, and its
+    /// policy `required` with, after its own claims, a report of each
+    /// environment by `reporters`, in the order named
+    /// (an-environment-that-waits-converges-only-by-a-promotion). A
     /// binding is answered as scripted, never checked, and a channel
     /// `required` binds to none is listed as its policy says, coming
     /// after none. As the policy file's profile lets claim a report the
     /// signers it lists with `report` among their kinds, and names them
-    /// in each report an `after` requires (116), the policy for a layout
-    /// lists `reporters` with what each may claim, beside the signers a
-    /// test scripted it.
+    /// in each report an `after` requires
+    /// (a-claim-counts-only-through-a-signer-the-policy-names), the
+    /// policy for a layout lists `reporters` with what each may claim,
+    /// beside the signers a test scripted it.
     pub fn after(
         &self,
         channel: &ChannelId,
@@ -151,7 +156,7 @@ impl FakePolicy {
             .insert(Audience::Channel(channel.clone()), required);
     }
 
-    /// C.10: `channel` held off at every revision, moving as `moves` once
+    /// `channel` held off at every revision, moving as `moves` once
     /// `switch`, the line that switches it on, is written; carried in the
     /// channels answer apart from the channels in force.
     pub fn holds(&self, channel: &ChannelId, moves: Moves, switch: impl Into<String>) {
@@ -160,9 +165,10 @@ impl FakePolicy {
             .insert(channel.clone(), (moves, switch.into()));
     }
 
-    /// 136: the policy at `revision` declares `environment`, in the
-    /// component its channel carries (125), over one of that component
-    /// and name set before.
+    /// The policy at `revision` declares `environment`, in the
+    /// component its channel carries
+    /// (a-channel-is-its-component-and-its-name), over one of that
+    /// component and name set before.
     pub fn declares_at(&self, revision: &Revision, environment: DeclaredEnvironment) {
         let key = (
             environment.channel.component.clone(),
@@ -175,25 +181,28 @@ impl FakePolicy {
             .insert(key, environment);
     }
 
-    /// 145: cache entries kept `days` at every revision, answered written.
+    /// Cache entries kept `days` at every revision, answered written
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub fn keeps(&self, days: u32) {
         self.state().keeps = Some(days);
     }
 
-    /// 145: cache entries kept `days` at `revision`, over the time at
-    /// every revision, answered written.
+    /// Cache entries kept `days` at `revision`, over the time at every
+    /// revision, answered written
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub fn keeps_at(&self, revision: &Revision, days: u32) {
         self.state().keeps_at.insert(revision.clone(), days);
     }
 
-    /// 123, C.10: the repository declares `declarations` at every
-    /// revision.
+    /// The repository declares `declarations` at every revision
+    /// (a-version-belongs-to-a-declared-component).
     pub fn declares(&self, declarations: Declarations) {
         self.state().declares = Some(declarations);
     }
 
-    /// 123, C.10: the repository declares `declarations` at `revision`,
-    /// over what it declares at every revision.
+    /// The repository declares `declarations` at `revision`, over what
+    /// it declares at every revision
+    /// (a-version-belongs-to-a-declared-component).
     pub fn declares_at_revision(&self, revision: &Revision, declarations: Declarations) {
         self.state()
             .declares_at_revision
@@ -236,16 +245,16 @@ impl Policy for FakePolicy {
         })
     }
 
-    /// 131: a channel for each channel audience held at `revision` or at
-    /// every revision, the revision's policy over every revision's, by
-    /// name and then component, each in the component its identity
-    /// carries (125): bound where its policy names a binding, coming after
-    /// the environments the test scripted it after, moving on each publish
-    /// where the test scripted it so, and by a promotion alone otherwise,
-    /// taking prereleases as scripted. A binding is answered as scripted,
-    /// never checked. Apart from them, each given
-    /// scripted held off, by name and then component, with how it would
-    /// move and its line; an empty list where none is (C.10).
+    /// A channel for each channel audience held at `revision` or at every
+    /// revision, the revision's policy over every revision's, by name and
+    /// then component, each in the component its identity carries
+    /// (a-channel-is-its-component-and-its-name): bound where its policy
+    /// names a binding, coming after the environments the test scripted it
+    /// after, moving on each publish where the test scripted it so, and by
+    /// a promotion alone otherwise, taking prereleases as scripted. A
+    /// binding is answered as scripted, never checked. Apart from them,
+    /// each given scripted held off, by name and then component, with how
+    /// it would move and its line; an empty list where none is.
     fn channels(&self, revision: &Revision) -> Answer<PolicyChannels> {
         let given = json!({ "revision": revision });
         self.ask(PolicyOp::Channels, given, "the channels", |s, _| {
@@ -298,9 +307,8 @@ impl Policy for FakePolicy {
         })
     }
 
-    /// 136: the environments the test declared at `revision`, by
-    /// component and then name, as set; an empty list at a revision given
-    /// none.
+    /// The environments the test declared at `revision`, by component and
+    /// then name, as set; an empty list at a revision given none.
     fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
         let given = json!({ "revision": revision });
         self.ask(PolicyOp::Environments, given, "the environments", |s, _| {
@@ -311,8 +319,9 @@ impl Policy for FakePolicy {
         })
     }
 
-    /// 145: the time set at `revision`, or at every revision, written;
-    /// otherwise the givens' thirty days, given.
+    /// The time set at `revision`, or at every revision, written;
+    /// otherwise the givens' thirty days, given
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_kept(&self, revision: &Revision) -> Answer<Keeping> {
         let given = json!({ "revision": revision });
         self.ask(PolicyOp::CacheKept, given, "the keeping time", |s, _| {

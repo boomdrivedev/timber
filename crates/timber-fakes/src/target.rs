@@ -1,8 +1,8 @@
-//! The fake target (B.7): a target that is pushed to, answering desired
-//! with the head the core hands it (88); per environment, what it runs
-//! or that it cannot be read; whether it holds a marker of what it
-//! applied (119); and the settings keys it reads (45), as a test scripts
-//! it (design D4, D9, D10).
+//! The fake target: a target that is pushed to, answering desired with
+//! the head the core hands it; per environment, what it runs or that it
+//! cannot be read; whether it holds a marker of what it applied; and the
+//! settings keys it reads (timber-keeps-no-credential), as a test
+//! scripts it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,7 +24,7 @@ pub enum TargetOp {
 }
 
 /// What the fake target says of current and report once it holds no
-/// marker (119).
+/// marker.
 pub const NO_MARKER: &str = "the fake target holds no marker of what it applied";
 
 /// What each environment runs, whether it can be read, whether the
@@ -76,16 +76,17 @@ impl FakeTarget {
             .insert(environment.clone(), words.into());
     }
 
-    /// 119: from now the target holds no marker of what it applied:
-    /// current and report answer unreadable with [`NO_MARKER`], whatever
-    /// was applied.
+    /// From now the target holds no marker of what it applied: current
+    /// and report answer unreadable with [`NO_MARKER`], whatever was
+    /// applied.
     pub fn holds_no_marker(&self) {
         self.state().marker = false;
     }
 
-    /// 45: from now the target reads `keys` of an environment's settings
-    /// and no other: desired, current and apply answer unreadable naming
-    /// the first other key, and nothing is applied.
+    /// From now the target reads `keys` of an environment's settings and
+    /// no other: desired, current and apply answer unreadable naming the
+    /// first other key, and nothing is applied
+    /// (timber-keeps-no-credential).
     pub fn reads<K: Into<String>>(&self, keys: impl IntoIterator<Item = K>) {
         self.state().reads = Some(keys.into_iter().map(Into::into).collect());
     }
@@ -101,8 +102,9 @@ fn runs(environment: &Environment) -> String {
 }
 
 impl TargetState {
-    /// 45: unreadable naming the first key of `environment`'s settings
-    /// the target does not read, where it reads only some.
+    /// Unreadable naming the first key of `environment`'s settings the
+    /// target does not read, where it reads only some
+    /// (timber-keeps-no-credential).
     fn settings(&self, environment: &Environment, source: &Source) -> Answer<()> {
         let (Some(reads), Some(settings)) = (&self.reads, environment.settings.as_object()) else {
             return Ok(());
@@ -139,9 +141,8 @@ impl TargetState {
 }
 
 impl Target for FakeTarget {
-    /// 88: the head the core handed, as a target that is pushed to
-    /// answers it: its digest, or its absent where the channel is empty
-    /// (31).
+    /// The head the core handed, as a target that is pushed to answers
+    /// it: its digest, or its absent where the channel is empty.
     fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
         let given = json!({ "environment": environment });
         let what = format!("the head of channel {}", environment.channel);

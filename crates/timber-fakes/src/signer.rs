@@ -1,7 +1,7 @@
-//! The fake signer (B.4): the identity at hand, the identities that have
-//! expired and the listings it does not read. A signature is the digest of the signer's id, the
-//! payload's type and the payload, so a changed claim fails verify and no
-//! key is used (design D7).
+//! The fake signer: the identity at hand, the identities that have
+//! expired and the listings it does not read. A signature is the digest
+//! of the signer's id, the payload's type and the payload, so a changed
+//! claim fails verify and no key is used.
 
 use std::collections::BTreeSet;
 
@@ -57,7 +57,8 @@ impl FakeSigner {
         self.state().identity = Some(identity.clone());
     }
 
-    /// 81: `identity` has expired, and verify says so of what it signed.
+    /// `identity` has expired, and verify says so of what it signed
+    /// (a-lapsed-signers-signature-is-made-and-expired).
     pub fn expire(&self, identity: &SignerId) {
         self.state().expired.insert(identity.clone());
     }

@@ -1,8 +1,8 @@
-//! The fake build (B.2): what each revision left of each output, and
-//! what each checkout's run left, as a test scripts it; an output it was
-//! not told of is unmade, and a checkout it was not told of ran nothing.
-//! It records each output with the build task it was handed, and runs
-//! none (`the-policy-seam-answers-the-repositorys-declarations`).
+//! The fake build: what each revision left of each output, and what each
+//! checkout's run left, as a test scripts it; an output it was not told
+//! of is unmade, and a checkout it was not told of ran nothing. It
+//! records each output with the build task it was handed, and runs none
+//! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use std::collections::BTreeMap;
 
@@ -42,7 +42,9 @@ impl FakeBuild {
     }
 
     /// `output` left at `revision` as `report` says: its build identity,
-    /// its outcome, a failed one among them (16), and its files.
+    /// its outcome, a failed one among them
+    /// (every-outputs-outcome-is-read-before-anything-is-offered), and
+    /// its files.
     pub fn made(&self, revision: &Revision, output: &OutputName, report: Report) {
         self.state()
             .made
@@ -51,7 +53,8 @@ impl FakeBuild {
 
     /// The checkout at `at` holding `lefts`, in the order given: each
     /// build identity its run left, with its tasks, its outcome, a failed
-    /// one among them, and its files (139).
+    /// one among them, and its files
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     pub fn left_in(&self, at: &str, lefts: Vec<Left>) {
         self.state().left.insert(at.to_string(), lefts);
     }

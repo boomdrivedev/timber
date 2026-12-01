@@ -1,4 +1,4 @@
-//! The fake projection (B.6): its ecosystem, the name each output takes,
+//! The fake projection: its ecosystem, the name each output takes,
 //! whether it packs cache entries, whether it serves, the build
 //! identities it holds no archive for, the pins of each checkout's
 //! lockfile and the ranges its manifest declares, what the manifest of
@@ -7,13 +7,15 @@
 //! read from no disk; a render writes nothing and keeps the place and the
 //! artifacts it was given; serve answers a request `<name>@<version>`
 //! from the last render at the layout's place, asking the core for a
-//! version it lacks (86, 115); pinned reads no checkout and requires no
-//! bytes. satisfying answers, for a range a test set, those of the
-//! versions asked that the test named, in the order it named them,
-//! newest first; for any other range it keeps the versions the range
-//! matches and orders them newest first by Semantic Versioning, so a test
-//! can list versions out of order and get the newest that fits (140, 23;
-//! design D7).
+//! version it lacks
+//! (sync-renders-each-ecosystems-own-layout-under-the-policy); pinned
+//! reads no checkout and requires no bytes. satisfying answers, for a
+//! range a test set, those of the versions asked that the test named, in
+//! the order it named them, newest first; for any other range it keeps
+//! the versions the range matches and orders them newest first by
+//! Semantic Versioning, so a test can list versions out of order and get
+//! the newest that fits
+//! (the-core-closes-a-layout-through-the-projection-and-the-store).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
@@ -133,31 +135,33 @@ impl FakeProjection {
         self.state().names.insert(output.clone(), name);
     }
 
-    /// 87: every pack from now differs from the last, and says it cannot
+    /// Every pack from now differs from the last, and says it cannot
     /// promise the same bytes.
     pub fn unsteady(&self) {
         self.state().unsteady = true;
     }
 
-    /// 84, 85: from now a projection that packs no cache entries, whose
-    /// pack with no version and render of cache entries answer absent.
+    /// From now a projection that packs no cache entries, whose pack
+    /// with no version and render of cache entries answer absent.
     pub fn packs_no_cache_entries(&self) {
         self.state().caches = false;
     }
 
-    /// 86: from now a projection whose ecosystem's clients read files,
+    /// From now a projection whose ecosystem's clients read files,
     /// whose serve answers absent naming serving for every request and
-    /// asks the core nothing.
+    /// asks the core nothing
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
     pub fn serves_none(&self) {
         self.state().serves = false;
     }
 
-    /// 86: every request asked of serve, in order.
+    /// Every request asked of serve, in order
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
     pub fn requests(&self) -> Vec<Request> {
         self.state().requests.clone()
     }
 
-    /// 115: every version serve asked of the core, in order.
+    /// Every version serve asked of the core, in order.
     pub fn misses(&self) -> Vec<Pinned> {
         self.state().misses.clone()
     }
@@ -167,66 +171,71 @@ impl FakeProjection {
         self.state().caches
     }
 
-    /// 54: from now a pack with no version at `build` answers absent
-    /// naming the archive it looked for, as a projection does on a host
-    /// the build left no archive on.
+    /// From now a pack with no version at `build` answers absent naming
+    /// the archive it looked for, as a projection does on a host the
+    /// build left no archive on.
     pub fn no_archive(&self, build: &BuildId) {
         self.state().no_archive.insert(build.clone());
     }
 
-    /// 137: the checkout at `checkout` holds the ecosystem's lockfile,
+    /// The checkout at `checkout` holds the ecosystem's lockfile,
     /// pinning `pins` in the order given; every other checkout holds
-    /// none.
+    /// none
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     pub fn lockfile(&self, checkout: &str, pins: &[Pinned]) {
         self.state()
             .lockfiles
             .insert(checkout.to_string(), pins.to_vec());
     }
 
-    /// 137: the manifest of the checkout at `checkout` declares
-    /// `ranges` for names no lockfile pins yet, answered after its pins in
-    /// the order given; a checkout with ranges and no lockfile answers
-    /// its ranges alone.
+    /// The manifest of the checkout at `checkout` declares `ranges` for
+    /// names no lockfile pins yet, answered after its pins in the order
+    /// given; a checkout with ranges and no lockfile answers its ranges
+    /// alone
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     pub fn ranges(&self, checkout: &str, ranges: &[Requirement]) {
         self.state()
             .ranges
             .insert(checkout.to_string(), ranges.to_vec());
     }
 
-    /// 140, 23: `newest_first` are the versions that satisfy `range`, in
-    /// the ecosystem's order newest first, whatever their spelling; a
-    /// version asked and not among them satisfies it not.
+    /// `newest_first` are the versions that satisfy `range`, in the
+    /// ecosystem's order newest first, whatever their spelling; a
+    /// version asked and not among them satisfies it not
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     pub fn satisfied(&self, range: &Range, newest_first: &[Version]) {
         self.state()
             .satisfied
             .insert(range.clone(), newest_first.to_vec());
     }
 
-    /// 140: the manifest of the artifact at `digest` requires
+    /// The manifest of the artifact at `digest` requires
     /// `requirements`, answered in the order given; every other
-    /// artifact's manifest is one the fake cannot find.
+    /// artifact's manifest is one the fake cannot find
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     pub fn manifest(&self, digest: &Digest, requirements: &[Requirement]) {
         self.state()
             .manifests
             .insert(digest.clone(), requirements.to_vec());
     }
 
-    /// 84, 123: from now each pack given what it is packed at records,
-    /// beside the component and the outputs it was given, what `holds`
-    /// answered for each of `paths`.
+    /// From now each pack given what it is packed at records, beside
+    /// the component and the outputs it was given, what `holds`
+    /// answered for each of `paths`
+    /// (a-version-belongs-to-a-declared-component).
     pub fn probe(&self, paths: &[&str]) {
         self.state().probes = paths.iter().map(|p| p.to_string()).collect();
     }
 
-    /// 85: each render of artifacts answered, in order: the place it was
+    /// Each render of artifacts answered, in order: the place it was
     /// asked at and the artifacts it was given.
     pub fn renders(&self) -> Vec<(String, Vec<Artifact>)> {
         self.state().renders.clone()
     }
 }
 
-/// 84: what a test packs one output at: a version, and a component of
-/// that output alone, named by it, whose paths hold every path of the
+/// What a test packs one output at: a version, and a component of that
+/// output alone, named by it, whose paths hold every path of the
 /// repository.
 pub struct Alone {
     version: Version,

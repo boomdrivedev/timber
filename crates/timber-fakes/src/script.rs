@@ -1,7 +1,7 @@
-//! The one script every fake shares (design D7): faults a test sets on an
-//! operation, refused or unreadable with the source's words, once or
-//! until healed; and the record of every operation asked, in order, with
-//! what it was given and what it answered.
+//! The one script every fake shares: faults a test sets on an operation,
+//! refused or unreadable with the source's words, once or until healed;
+//! and the record of every operation asked, in order, with what it was
+//! given and what it answered.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,7 +14,8 @@ use timber_seams::{Answer, Not, Seam, Source, Why};
 pub const PROFILE: &str = "fake";
 
 /// What a faulted operation answers, with the words the test gives as the
-/// source's own, which it answers verbatim (58, 59).
+/// source's own, which it answers verbatim
+/// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
     Refused(String),
@@ -31,7 +32,7 @@ pub enum Times {
 }
 
 /// One operation asked of a fake: which, what it was given and what it
-/// answered, each as its machine-readable form (57).
+/// answered, each as its machine-readable form.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call<Op> {
     pub op: Op,
@@ -114,7 +115,7 @@ impl<Op: Copy + PartialEq> Script<Op> {
 }
 
 /// A fake: its seam's state and its script, shared by every clone, so a
-/// test keeps one handle and binds another (design D7).
+/// test keeps one handle and binds another.
 pub struct Fake<S, Op>(Rc<RefCell<(S, Script<Op>)>>);
 
 impl<S, Op> Clone for Fake<S, Op> {

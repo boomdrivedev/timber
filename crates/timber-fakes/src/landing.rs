@@ -1,7 +1,7 @@
-//! The fake landing (B.3): the revisions each branch landed and the
-//! verdicts recorded for each, as a test scripts them, and what it held
-//! when it last answered, which it answers as last fetched once made
-//! unreachable (77, C.5, C.6).
+//! The fake landing: the revisions each branch landed and the verdicts
+//! recorded for each, as a test scripts them, and what it held when it
+//! last answered, which it answers as last fetched once made
+//! unreachable.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -120,8 +120,7 @@ impl FakeLanding {
     /// The landing's remote no longer answers, for `words`, its own:
     /// every question is answered from what the landing held when it
     /// last answered, [`Read::Kept`] with the time of that answer and the
-    /// words; where it never answered, unreadable with them (77, C.5,
-    /// C.6).
+    /// words; where it never answered, unreadable with them.
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
     }
