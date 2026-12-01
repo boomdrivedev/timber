@@ -82,13 +82,22 @@ impl World {
     }
 
     /// The cache entries of `revision`'s passing verdicts pushed from the
-    /// repository, whose own moon run left them, as a landing host's
-    /// driver pushes before it publishes (135, 139).
+    /// checkout moon's ensure ran the landing's tasks in, under the
+    /// repository's common directory, whose run left them, as the
+    /// checkout that ran a landing's checks pushes before the publish
+    /// (135, 139; `a-host-pushes-only-the-cache-entries-of-its-own-tasks`).
     fn push(&self, landing: Box<dyn Landing>, revision: &Revision) {
+        let common =
+            self.scratch
+                .repo
+                .git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+        let ran = std::path::Path::new(&common)
+            .join("timber/builds")
+            .join(revision.as_str());
         let ask = PushAsk {
             branch: Branch::new(MAIN),
             revision: revision.clone(),
-            at: self.scratch.repo.path.display().to_string(),
+            at: ran.display().to_string(),
         };
         let pushed = push(&self.seams(landing), &ask).expect("the push answered");
         for (build, entry) in &pushed.entries {

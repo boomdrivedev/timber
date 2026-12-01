@@ -1,8 +1,9 @@
 //! Spec host-bindings: the laptop end to end, S1 and S2 played by the
 //! built binary bound by a bindings file, over a scratch repository that
-//! sluice gates and whose builds moon runs, the landing pushed and then
-//! published as a landing host's driver runs them, its checks' archives
-//! where sluice's places leave them, then a second clone with a copy of
+//! sluice gates and whose builds moon runs, the landing pushed from the
+//! candidate's place by the branch's `[tests] release` command, which
+//! sluice runs there once it has landed, and then published as a landing
+//! host's driver publishes it, then a second clone with a copy of
 //! the layout and no key verifying what the laptop published (S1, S2,
 //! 80, 118, 135; design D8); and a laptop with nothing written, which
 //! publishes with the key its first publish makes and, once its policy
@@ -24,7 +25,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use scratch::gate::{link_outputs, Gate, LINK_OUTPUTS, SIGNER};
+use scratch::gate::{link_outputs, release_push, Gate, LINK_OUTPUTS, SIGNER};
 use scratch::recorder::Recorder;
 use scratch::{
     git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratch, Task, POLICY_FILE,
@@ -75,6 +76,19 @@ impl Host {
             data: Some(home.join("data")),
             home,
         }
+    }
+
+    /// The release command that pushes the landing from the place sluice
+    /// releases, as this host, writing the push's answer to `out`.
+    fn release(&self, out: &Path) -> String {
+        let mut env = vec![
+            ("HOME", self.home.as_path()),
+            ("XDG_CONFIG_HOME", &self.config),
+        ];
+        if let Some(data) = &self.data {
+            env.push(("XDG_DATA_HOME", data));
+        }
+        release_push(&env, out)
     }
 
     /// `text` as the host's bindings file.
@@ -175,21 +189,24 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// The scratch world: a repository sluice gates, the laptop's host, its
-/// key, and the revision sluice landed.
+/// key, the revision sluice landed, and what the push the release ran in
+/// the candidate's place answered.
 struct Laptop {
     scratch: Scratch,
     host: Host,
     layout: PathBuf,
     landed: String,
+    pushed: Value,
 }
 
 /// The repository's moon tasks, the image's archive and a policy file
 /// naming the outputs and their projections with `tables` after them,
 /// committed and pushed, and sluice gating `main` on both tasks, its
-/// landing's verdicts signed by `recorder`'s key for [`SIGNER`], and its
-/// places' moon outputs linked where the repository's own are, so the
-/// archives of a landing's checks are there to push (135).
-fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str) -> Gate {
+/// landing's verdicts signed by `recorder`'s key for [`SIGNER`], its
+/// places' moon outputs linked where the repository's own are, and its
+/// release command `release`, which pushes from the place the landing's
+/// checks ran in (135).
+fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str, release: &str) -> Gate {
     let repo = &scratch.repo;
     // The shared history the version's name is claimed in (22).
     repo.git(&["config", "branch.main.remote", "origin"]);
@@ -223,14 +240,23 @@ fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str) -> Gate {
     );
     repo.commit("feat: the notes and the image");
     repo.push();
-    let gate = Gate::with_toolchain(
+    let gate = Gate::with_release(
         scratch,
         recorder,
         &OUTPUTS.map(|(_, task, _)| task),
         &LINK_OUTPUTS,
+        release,
     );
     link_outputs(&repo.path);
     gate
+}
+
+/// What the push the release ran answered for `landed`, once sluice has
+/// released the candidate's place.
+fn pushed_by_the_release(gate: &Gate, answer: &Path, landed: &str) -> Value {
+    gate.stepped_until(answer, |json| {
+        json["value"]["revision"] == landed || json["answer"] != "ok"
+    })
 }
 
 impl Laptop {
@@ -248,6 +274,14 @@ impl Laptop {
         let gate_key = keygen(&scratch.path().join("gate-key/signing"), "gate@box");
         let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
         let checks: Vec<String> = OUTPUTS.iter().map(|(_, t, _)| format!("\"{t}\"")).collect();
+        let layout = host.home.join(".local/share/timber/layout");
+        host.bind(&format!(
+            "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
+             [landing]\nsluice = {{ remote = \"origin\" }}\n\n\
+             [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n\n\
+             [gate]\njob = \"the gate's job a push to main wakes\"\n"
+        ));
+        let answer = scratch.path().join("pushed.json");
         let gate = gated(
             &scratch,
             &recorder,
@@ -259,29 +293,17 @@ impl Laptop {
                 recorder.public_key(SIGNER),
                 checks.join(", ")
             ),
+            &host.release(&answer),
         );
         let landed = gate.land("x", &[("notes/x.txt", "x")]);
-
-        let layout = host.home.join(".local/share/timber/layout");
-        host.bind(&format!(
-            "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
-             [landing]\nsluice = {{ remote = \"origin\" }}\n\n\
-             [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n\n\
-             [gate]\njob = \"the gate's job a push to main wakes\"\n"
-        ));
+        let pushed = pushed_by_the_release(&gate, &answer, &landed);
         Laptop {
             scratch,
             host,
             layout,
             landed,
+            pushed,
         }
-    }
-
-    /// The landing's cache entries pushed, as the driver runs it before
-    /// the publish (135).
-    fn push(&self) -> (Option<i32>, Value) {
-        self.host
-            .timber(&self.scratch.repo, &["push", &self.landed, "--json"])
     }
 
     fn publish(&self) -> (Option<i32>, Value) {
@@ -310,8 +332,13 @@ fn published(json: &Value) -> &Value {
 #[test]
 fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() {
     let laptop = Laptop::new();
-    let (code, pushed) = laptop.push();
-    assert_eq!(code, Some(0), "{pushed}");
+    let pushed = &laptop.pushed;
+    assert_eq!(pushed["answer"], "ok", "{pushed}");
+    assert_eq!(
+        pushed["value"]["revision"],
+        laptop.landed.as_str(),
+        "{pushed}"
+    );
     let entries = pushed["value"]["entries"].as_array().unwrap();
     assert_eq!(entries.len(), OUTPUTS.len(), "{pushed}");
     assert!(entries.iter().all(|e| e["answer"] == "ok"), "{pushed}");
@@ -489,8 +516,10 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
     let host = Host::fresh(&scratch, "fresh");
     let data = host.data.clone().unwrap();
     let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
-    // A policy that lists no signer and requires nothing of acceptance.
-    let gate = gated(&scratch, &recorder, "");
+    // A policy that lists no signer and requires nothing of acceptance,
+    // and a release command that pushes as the fresh laptop.
+    let answer = scratch.path().join("pushed.json");
+    let gate = gated(&scratch, &recorder, "", &host.release(&answer));
     let repo = &scratch.repo;
     assert_eq!(repo.git(&["remote"]), "origin");
 
@@ -498,8 +527,8 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
     // layout and the key, both in the data directory, and nothing in the
     // configuration's (135).
     let landed = gate.land("x", &[("notes/x.txt", "x")]);
-    let (code, pushed) = host.timber(repo, &["push", &landed, "--json"]);
-    assert_eq!(code, Some(0), "{pushed}");
+    let pushed = pushed_by_the_release(&gate, &answer, &landed);
+    assert_eq!(pushed["answer"], "ok", "{pushed}");
     let (_, first) = host.timber(repo, &["publish", &landed, "--json"]);
     let version = published(&first);
     assert!(data.join("timber/layout/oci-layout").is_file(), "{first}");
@@ -542,8 +571,8 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
             ("notes/moon.yml", notes.as_str()),
         ],
     );
-    let (code, pushed) = host.timber(repo, &["push", &landed, "--json"]);
-    assert_eq!(code, Some(0), "{pushed}");
+    let pushed = pushed_by_the_release(&gate, &answer, &landed);
+    assert_eq!(pushed["answer"], "ok", "{pushed}");
     let (code, second) = host.timber(repo, &["publish", &landed, "--json"]);
     assert_eq!(code, Some(0), "{second}");
     let version = published(&second);
