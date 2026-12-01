@@ -28,18 +28,18 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     artifact_name, version_name, Answer, Artifact, ArtifactMeta, Audience, Branch, BuildId,
-    CacheEntry, Claim, ClaimKind, Component, ComponentName, Digest, Ecosystem, EcosystemName, Held,
-    IndexMeta, Manifest, Name, Not, Outcome, Output, OutputName, PackAt, Projection, Report,
-    RepositoryName, Required, Revision, Seam, Seams, SignerId, Source, Verdict, Version, Why,
+    CacheEntry, Claim, ClaimKind, Component, ComponentName, Declarations, Digest, Ecosystem,
+    EcosystemName, Held, IndexMeta, Manifest, Name, Not, Outcome, Output, OutputName, OutputTask,
+    PackAt, Projection, Report, RepositoryName, Required, Revision, Seam, Seams, SignerId, Source,
+    Verdict, Version, Why,
 };
 
 use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
 use crate::notes::{self, Rendered};
 use crate::{
-    claim, derive, layout_policy_body, paths_hold, policy_at, touched, Carried, Declared, Derived,
-    Entry, History, Kept, Landed, Noted, Provenance, Versioned, BOUND, LOCAL, NOTES, POLICY_FILE,
-    REPOSITORY,
+    claim, declared, derive, layout_policy_body, paths_hold, policy_at, touched, Carried, Derived,
+    Entry, History, Kept, Landed, Noted, Provenance, Versioned, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -59,7 +59,7 @@ pub struct Ask {
 
 /// A publish's answer: the root it recorded or the history it carried,
 /// none where it wrote nothing of a root (C.1; design D6); then per
-/// component, in the order the policy file declares them, what it
+/// component, in the order the policy declares them, what it
 /// published or why it did not; one component's answer does not stop the
 /// next (124).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,14 +172,14 @@ fn bound(seam: Seam) -> Source {
 
 /// 14 to 22: publishes `ask.revision`. The landing is asked first and
 /// its no ends the publish before anything else is read (rule core.11);
-/// then, once the policy file's declaration is read, the root: a move
+/// then, once the policy's declarations are read, the root: a move
 /// read and a moved repository's history carried before any component is
 /// derived, built, claimed or offered, its refusal the publish's (C.1;
 /// design D3); then each component the ask names, or the landing touched,
-/// is published in the order the policy file declares them (D1).
+/// is published in the order the policy declares them (D1).
 pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Answer<Publish> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let declared = Declared::read(history, &landed)?;
+    let declared = declared(seams, &landed)?;
     let rooted = carry::root(seams, history, &landed, &declared)?;
     let versions: Vec<Derived> = match &ask.component {
         Some(name) => {
@@ -190,7 +190,7 @@ pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Answ
                 .ok_or_else(|| {
                     Not::absent(
                         &Source::history(LOCAL),
-                        format!("component {name} in {POLICY_FILE} at {}", ask.revision),
+                        format!("component {name} in the policy at {}", ask.revision),
                     )
                 })?;
             vec![derive(history, &landed, &declared.rule, component)?]
@@ -244,7 +244,7 @@ struct Run<'a> {
     kept: &'a Kept,
     ask: &'a Ask,
     landed: &'a Landed,
-    declared: &'a Declared,
+    declared: &'a Declarations,
     verdicts: Option<Answer<Vec<Verdict>>>,
     filled: Option<Answer<BTreeSet<BuildId>>>,
     layout: Option<Answer<Required>>,
@@ -426,10 +426,19 @@ impl<'a> Run<'a> {
         } else {
             Some(self.filled(&verdicts)?)
         };
-        self.seams.build.ensure(revision, &component.outputs)?;
+        // Each output handed with the build task the declarations name for
+        // it (`the-policy-seam-answers-the-repositorys-declarations`).
+        let handed: Vec<OutputTask> = component
+            .outputs
+            .iter()
+            .map(|output| self.declared.task_of(output))
+            .collect();
+        self.seams.build.ensure(revision, &handed)?;
         let mut outputs = Vec::new();
-        for (output, (ecosystem, projection)) in component.outputs.iter().zip(projections) {
-            let report = self.seams.build.report(revision, output)?;
+        for ((output, handed), (ecosystem, projection)) in
+            component.outputs.iter().zip(&handed).zip(projections)
+        {
+            let report = self.seams.build.report(revision, handed)?;
             outputs.push(Judged {
                 name: output.clone(),
                 report,

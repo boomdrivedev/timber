@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, BuildId, Outcome, OutputName, Revision};
+use crate::{Answer, BuildId, Outcome, OutputTask, Revision};
 
 /// 75: where an output came from: the build identity, the build's
 /// outcome, and where the output's files are.
@@ -29,15 +29,21 @@ pub struct Left {
 /// identity on every host.
 pub trait Build {
     /// 74: every output in `outputs`, all the authors declare and asked
-    /// in one asking, present for `revision`; refused
+    /// in one asking, present for `revision`, each made by the build task
+    /// it is handed with, which the policy's declarations at `revision`
+    /// name, so the build reads no policy
+    /// (`the-policy-seam-answers-the-repositorys-declarations`); refused
     /// [`Why::Unmade`](crate::Why::Unmade) naming each output the build
-    /// could not make, which refuses the version whole (16).
-    fn ensure(&self, revision: &Revision, outputs: &[OutputName]) -> Answer<()>;
+    /// could not make, one handed no task among them, which refuses the
+    /// version whole (16).
+    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> Answer<()>;
 
-    /// 75: the build identity `output` came from at `revision`, the
+    /// 75: the build identity `output` came from at `revision`, by the
+    /// build task it is handed with
+    /// (`the-policy-seam-answers-the-repositorys-declarations`), the
     /// build's outcome, and where its files are; absent when the build
-    /// left no such output.
-    fn report(&self, revision: &Revision, output: &OutputName) -> Answer<Report>;
+    /// left no such output or it is handed no task.
+    fn report(&self, revision: &Revision, output: &OutputTask) -> Answer<Report>;
 
     /// 139: the build identities whose outputs the checkout at `at`
     /// holds, each with its tasks, its outcome and where its files are,

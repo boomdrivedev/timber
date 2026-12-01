@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::common::{landed, Fixture, Repo, CLIFF_TOML};
-use timber_core::{derive, notes, Derived, Kind, Noted, Rule, Versioned};
+use timber_core::{derive, notes, Derived, Kind, Noted, Versioned};
 use timber_seams::{Component, ComponentName, Not, Revision, Version};
 
 fn lib() -> Component {
@@ -24,7 +24,7 @@ fn versioned(repo: &Repo) -> Versioned {
     match derive(
         &repo.history(),
         &landed(&repo.head()),
-        &Rule::default(),
+        &timber_seams::VersionRule::default(),
         &lib(),
     )
     .unwrap()

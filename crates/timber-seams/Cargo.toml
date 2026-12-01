@@ -7,6 +7,7 @@ description = "The eight seams of timber, Part B of the statement: one trait eac
 
 [dependencies]
 base64.workspace = true
+semver = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

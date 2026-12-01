@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use timber_core::{rebuild, status, RebuildAsk, Rebuilt, Status, StatusAsk};
-use timber_fakes::{Fault, StoreOp, Times};
+use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{Answer, Name, Not, Outcome, Revision};
 
 use crate::world::FakeWorld;
@@ -182,10 +182,14 @@ fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
         "a signer was asked"
     );
     assert_eq!(world.build_calls().len(), build, "the build was asked");
-    assert_eq!(
-        world.fakes.policy.calls().len(),
-        policy,
-        "the policy was asked"
+    // The declarations at the landed revision, and nothing more.
+    let asked: Vec<PolicyOp> = world.fakes.policy.calls()[policy..]
+        .iter()
+        .map(|c| c.op)
+        .collect();
+    assert!(
+        asked.iter().all(|op| *op == PolicyOp::Declarations),
+        "the policy was asked {asked:?}"
     );
     assert_eq!(world.keeper_calls().len(), keeper, "the keeper was asked");
     assert_eq!(world.target_calls().len(), targets, "a target was asked");

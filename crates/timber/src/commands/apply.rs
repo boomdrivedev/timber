@@ -310,6 +310,25 @@ mod tests {
                           [\"swancloud-srv\"]\npaths = [\"machines/**\"]\nprefix = \
                           \"swancloud-srv-v\"\nprojections = { swancloud-srv = \"file\" }\n";
 
+    /// What [`POLICY`] declares, as the fake policy answers it.
+    fn declared() -> timber_seams::Declarations {
+        let component = timber_seams::ComponentName::new(COMPONENT);
+        let output = timber_seams::OutputName::new(COMPONENT);
+        timber_seams::Declarations {
+            components: vec![timber_seams::Component {
+                name: component.clone(),
+                outputs: vec![output.clone()],
+                paths: vec!["machines/**".into()],
+                prefix: "swancloud-srv-v".into(),
+            }],
+            projections: BTreeMap::from([(
+                component,
+                BTreeMap::from([(output, timber_seams::Ecosystem::new("file"))]),
+            )]),
+            ..timber_seams::Declarations::one_component()
+        }
+    }
+
     /// The gate, whose acceptance every channel here requires.
     const GATE: &str = "gate";
 
@@ -420,6 +439,7 @@ mod tests {
             git(&repo, &["commit", "-q", "-m", "feat: the machine"]);
             let head = Revision::new(git(&repo, &["rev-parse", "HEAD"]));
             let mut fakes = Fakes::new();
+            fakes.policy.declares(declared());
             fakes.landing.land(&Branch::new("main"), &head);
             fakes.signer.hold(&SignerId::new(HOST));
             let target = fakes.target(&TargetProfile::new("fake"));

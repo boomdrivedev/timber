@@ -22,9 +22,9 @@ use timber_core::{
 };
 use timber_fakes::{Fakes, StoreOp};
 use timber_seams::{
-    AskedOf, Audience, Branch, Build, Check, Claim, ClaimKind, Ecosystem, Landing, NamedSigner,
-    Not, OutputName, Read, Required, RequiredClaim, Revision, Seam, Seams, SignerId, Source, Store,
-    Version, Why,
+    AskedOf, Audience, Branch, Build, BuildTask, Check, Claim, ClaimKind, ComponentName,
+    Declarations, Ecosystem, Landing, NamedSigner, Not, OutputName, OutputTask, Policy, Read,
+    Required, RequiredClaim, Revision, Seam, Seams, SignerId, Source, Store, Version, Why,
 };
 
 /// The identity of the party running timber, which signs (11, 79).
@@ -51,7 +51,8 @@ impl World {
     }
 
     /// `tasks` and the policy file declaring `outputs`, each with its task
-    /// and packed as files, committed and pushed.
+    /// and packed as files, committed and pushed, and the fake policy
+    /// declaring the same.
     fn declare(&self, tasks: &[Task], outputs: &[(&str, &str)]) {
         let repo = &self.scratch.repo;
         moon_workspace(repo, tasks);
@@ -62,6 +63,30 @@ impl World {
         policy_file(repo, outputs, &format!("\n[projections]\n{projections}"));
         repo.commit("feat: the outputs and their tasks");
         repo.push();
+        let mut declared = Declarations::one_component();
+        declared.components[0].outputs = outputs.iter().map(|(o, _)| OutputName::new(*o)).collect();
+        declared.projections.insert(
+            ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+            outputs
+                .iter()
+                .map(|(o, _)| (OutputName::new(*o), Ecosystem::new(FILE)))
+                .collect(),
+        );
+        declared.tasks = outputs
+            .iter()
+            .map(|(o, t)| (OutputName::new(*o), BuildTask::new(*t)))
+            .collect();
+        self.fakes.policy.declares(declared);
+    }
+
+    /// `output` with the task the fake policy declares for it.
+    fn handed(&self, output: &str) -> OutputTask {
+        let declared = self
+            .fakes
+            .policy
+            .declarations(&Revision::new("HEAD"))
+            .expect("the fake policy declares");
+        declared.task_of(&OutputName::new(output))
     }
 
     fn moon(&self) -> Moon {
@@ -215,7 +240,7 @@ fn the_landings_key_is_the_builds_identity() {
     let [verdict] = <[_; 1]>::try_from(read.verdicts).unwrap();
     assert_eq!(verdict.check, Check::new("app:test"));
     let moon = world.moon();
-    let app = OutputName::new("app");
+    let app = world.handed("app");
     assert_eq!(moon.ensure(&landed, std::slice::from_ref(&app)), Ok(()));
     let report = moon.report(&landed, &app).unwrap();
     assert_eq!(
@@ -255,14 +280,11 @@ fn an_output_no_verdict_names_is_refused() {
     let landed = world.landed_by_sluice(&["app:test"], "app/x.txt");
     let moon = world.moon();
     assert_eq!(
-        moon.ensure(&landed, &[OutputName::new("app"), OutputName::new("site")]),
+        moon.ensure(&landed, &[world.handed("app"), world.handed("site")]),
         Ok(())
     );
-    let app = moon.report(&landed, &OutputName::new("app")).unwrap().build;
-    let site = moon
-        .report(&landed, &OutputName::new("site"))
-        .unwrap()
-        .build;
+    let app = moon.report(&landed, &world.handed("app")).unwrap().build;
+    let site = moon.report(&landed, &world.handed("site")).unwrap().build;
     world.push(world.sluice(), &landed);
     let pushed = world.puts().len();
 
@@ -304,7 +326,7 @@ fn s13_over_a_plain_branch_and_moon() {
     };
     let built = world
         .moon()
-        .report(&head, &OutputName::new("site"))
+        .report(&head, &world.handed("site"))
         .unwrap()
         .build;
     assert_eq!(artifacts[0].build, built, "the site was not moon's build");

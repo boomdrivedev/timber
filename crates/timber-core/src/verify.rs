@@ -8,14 +8,13 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     version_name, Answer, Artifact, Audience, Branch, Check, Claim, ClaimKind, Component,
-    ComponentName, Digest, Envelope, EnvironmentName, Held, Manifest, NamedSigner, Not, Required,
-    Revision, Seam, Seams, SignerId, Source, Version, Why,
+    ComponentName, Declarations, Digest, Envelope, EnvironmentName, Held, Manifest, NamedSigner,
+    Not, Required, Revision, Seam, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::ledger::listed;
 use crate::{
-    answer_json, policy_at, Declared, History, Landed, Provenance, Reported, BOUND, LOCAL, NOTES,
-    POLICY_FILE,
+    answer_json, declared, policy_at, History, Landed, Provenance, Reported, BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -96,7 +95,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
     // 1: the component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = Declared::read(history, &at_head)?;
+    let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
@@ -250,7 +249,7 @@ pub(crate) fn merged(required: &Required) -> Vec<NamedSigner> {
 /// `head`; absent naming it where none is so named, and refused
 /// [`Why::WhichComponent`] where several are declared and none named.
 pub(crate) fn chosen<'d>(
-    declared: &'d Declared,
+    declared: &'d Declarations,
     named: Option<&ComponentName>,
     head: &Revision,
 ) -> Answer<&'d Component> {
@@ -262,7 +261,7 @@ pub(crate) fn chosen<'d>(
             .ok_or_else(|| {
                 Not::absent(
                     &local(),
-                    format!("component {name} in {POLICY_FILE} at {head}"),
+                    format!("component {name} in the policy at {head}"),
                 )
             }),
         None => match declared.components.as_slice() {

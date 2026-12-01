@@ -12,12 +12,12 @@
 
 use serde::Serialize;
 use timber_seams::{
-    channel_name, moved_name, version_name, Answer, ChannelId, Digest, Envelope, Held, Keeper,
-    MovedTo, Name, Not, RepositoryName, Seam, Seams, Source, Store, Why,
+    channel_name, moved_name, version_name, Answer, ChannelId, Declarations, Digest, Envelope,
+    Held, Keeper, MovedTo, Name, Not, RepositoryName, Seam, Seams, Source, Store, Why,
 };
 
 use crate::repair::{from_source, head_of};
-use crate::{channels_at, copy, Declared, End, History, Landed, BOUND};
+use crate::{channels_at, copy, End, History, Landed, BOUND};
 
 /// 57: what a publish answers of its root (design D6): the root the
 /// record named first, or the history carried to the root bound.
@@ -31,7 +31,7 @@ pub enum Rooted {
 }
 
 /// C.1, design D3, D7: a move read, once per publish, after the landing
-/// check and the policy file's declaration and before any component is
+/// check and the policy's declarations and before any component is
 /// derived. The root the store is bound for first, none ending it with
 /// nothing read or written; then the bound root's mark, a mark there
 /// refusing the publish naming where that root went (D7); then the record
@@ -44,7 +44,7 @@ pub fn root(
     seams: &Seams,
     history: &History,
     landed: &Landed,
-    declared: &Declared,
+    declared: &Declarations,
 ) -> Answer<Option<Rooted>> {
     let Some(bound) = seams.roots.bound()? else {
         return Ok(None);
@@ -90,10 +90,10 @@ pub fn root(
 }
 
 /// 22, design D5: the store name of every version the record claims, per
-/// component the policy file declares at the landed revision, each tag
+/// component the policy declares at the landed revision, each tag
 /// carrying its prefix that the landed revision reaches, in version
 /// order.
-fn versions_of(history: &History, landed: &Landed, declared: &Declared) -> Answer<Vec<Name>> {
+fn versions_of(history: &History, landed: &Landed, declared: &Declarations) -> Answer<Vec<Name>> {
     let mut names = Vec::new();
     for component in &declared.components {
         let mut tags = history.tags(landed, &component.prefix)?;

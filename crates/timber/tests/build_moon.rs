@@ -1,11 +1,16 @@
 //! Spec moon-build: the build seam bound to moon, each test on a scratch
 //! repository of its own, and the suite's build group over it (design
-//! D9). Needs moon, so it is in the tools layer.
+//! D9). Each output is handed with the task that makes it, as the core
+//! hands it from the policy's declarations, and no policy file names it
+//! (`the-policy-seam-answers-the-repositorys-declarations`). Needs moon,
+//! so it is in the tools layer.
 
 #![cfg(feature = "tools")]
 
 mod scratch;
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -13,16 +18,20 @@ use scratch::{moon_hash, moon_workspace, policy_file, Repo, Scratch, Task};
 use timber::profiles::build::moon::Moon;
 use timber_conformance::seams::build::{self, BuildRig, Made};
 use timber_conformance::{run, Rig};
-use timber_seams::{Build, Left, Not, Outcome, OutputName, Revision, Seam, Why};
+use timber_seams::{
+    Build, BuildTask, Left, Not, Outcome, OutputName, OutputTask, Revision, Seam, Why,
+};
 
 /// A scratch repository, a second clone of it, and moon over each, run
-/// through a link the rig can take away.
+/// through a link the rig can take away, and the task each output is
+/// handed with.
 struct MoonRig {
     scratch: Scratch,
     second: Repo,
     link: PathBuf,
     build: Moon,
     second_host: Moon,
+    tasks: RefCell<BTreeMap<OutputName, BuildTask>>,
 }
 
 impl MoonRig {
@@ -38,20 +47,35 @@ impl MoonRig {
             link,
             build,
             second_host,
+            tasks: RefCell::new(BTreeMap::new()),
         }
     }
 
-    /// `tasks` and the policy file naming each output's task committed,
-    /// pushed, and pulled into the second clone; answers the revision.
+    /// `tasks` committed, pushed, and pulled into the second clone, each
+    /// of `outputs` handed from now with the task it names; answers the
+    /// revision.
     fn commit(&self, tasks: &[Task], outputs: &[(&str, &str)]) -> Revision {
         let repo = &self.scratch.repo;
         moon_workspace(repo, tasks);
-        policy_file(repo, outputs, "");
+        *self.tasks.borrow_mut() = outputs
+            .iter()
+            .map(|(output, task)| (OutputName::new(*output), BuildTask::new(*task)))
+            .collect();
         let revision = repo.commit("feat: the outputs and their tasks");
         repo.push();
         self.second
             .git(&["pull", "-q", "--ff-only", "origin", "main"]);
         Revision::new(revision)
+    }
+
+    /// `name` with the task the rig hands it with, none where it names
+    /// none.
+    fn handed(&self, name: &str) -> OutputTask {
+        let output = OutputName::new(name);
+        OutputTask {
+            task: self.tasks.borrow().get(&output).cloned(),
+            output,
+        }
     }
 
     /// Where the checkout of `revision` is.
@@ -112,7 +136,10 @@ impl BuildRig for MoonRig {
             .map(|(o, t)| (o.as_str(), t.as_str()))
             .collect();
         let revision = self.commit(&tasks, &named);
-        let asked: Vec<OutputName> = outputs.iter().map(|(o, _)| o.clone()).collect();
+        let asked: Vec<OutputTask> = outputs
+            .iter()
+            .map(|(o, _)| self.handed(o.as_str()))
+            .collect();
         let _ = self.build.ensure(&revision, &asked);
         let _ = self.second_host.ensure(&revision, &asked);
         revision
@@ -128,6 +155,10 @@ impl BuildRig for MoonRig {
             .to_string()
     }
 
+    fn task(&self, output: &OutputName) -> Option<BuildTask> {
+        self.tasks.borrow().get(output).cloned()
+    }
+
     fn ran_in(&self, revision: &Revision) -> String {
         self.checkout(revision).display().to_string()
     }
@@ -138,10 +169,6 @@ impl BuildRig for MoonRig {
         fs::create_dir_all(&at).unwrap();
         at.display().to_string()
     }
-}
-
-fn output(name: &str) -> OutputName {
-    OutputName::new(name)
 }
 
 #[test]
@@ -164,7 +191,7 @@ fn an_output_and_its_task() {
         ],
         &[("site", "web:build")],
     );
-    assert_eq!(rig.build.ensure(&revision, &[output("site")]), Ok(()));
+    assert_eq!(rig.build.ensure(&revision, &[rig.handed("site")]), Ok(()));
     let ran: Vec<String> = rig.run_report(&revision)["actions"]
         .as_array()
         .unwrap()
@@ -174,7 +201,7 @@ fn an_output_and_its_task() {
         .map(str::to_string)
         .collect();
     assert_eq!(ran, ["RunTask(web:build)"]);
-    let report = rig.build.report(&revision, &output("site")).unwrap();
+    let report = rig.build.report(&revision, &rig.handed("site")).unwrap();
     assert_eq!(
         report.build.as_str(),
         moon_hash(&rig.second.path, "web:build")
@@ -198,11 +225,11 @@ fn an_output_with_no_task() {
     );
     assert_eq!(
         rig.build
-            .ensure(&revision, &[output("site"), output("server")]),
+            .ensure(&revision, &[rig.handed("site"), rig.handed("server")]),
         Err(Not::refused(
             rig.build.source(),
             Why::Unmade {
-                outputs: vec![output("server")]
+                outputs: vec![OutputName::new("server")]
             },
             None
         ))
@@ -220,8 +247,8 @@ fn a_checkouts_edit_is_not_read() {
         &[("site", "web:build")],
     );
     policy_file(&rig.scratch.repo, &[("site", "web:other")], "");
-    assert_eq!(rig.build.ensure(&revision, &[output("site")]), Ok(()));
-    let report = rig.build.report(&revision, &output("site")).unwrap();
+    assert_eq!(rig.build.ensure(&revision, &[rig.handed("site")]), Ok(()));
+    let report = rig.build.report(&revision, &rig.handed("site")).unwrap();
     assert_eq!(
         report.build.as_str(),
         moon_hash(&rig.second.path, "web:build")
@@ -244,7 +271,11 @@ fn three_outputs_in_one_asking() {
             ("checks", "app:test"),
         ],
     );
-    let asked = [output("site"), output("server"), output("checks")];
+    let asked = [
+        rig.handed("site"),
+        rig.handed("server"),
+        rig.handed("checks"),
+    ];
     assert_eq!(rig.build.ensure(&revision, &asked), Ok(()));
     // One run report, which ensure removes before its run, holds all
     // three: moon ran once over them.
@@ -282,7 +313,7 @@ fn the_same_revision_ensured_again() {
         ],
         &[("site", "web:build"), ("server", "api:build")],
     );
-    let asked = [output("site"), output("server")];
+    let asked = [rig.handed("site"), rig.handed("server")];
     assert_eq!(rig.build.ensure(&revision, &asked), Ok(()));
     let first: Vec<_> = asked
         .iter()
@@ -324,7 +355,7 @@ fn an_archive_placed_in_the_bound_checkout_is_replayed() {
     )
     .unwrap();
 
-    assert_eq!(rig.build.ensure(&revision, &[output("site")]), Ok(()));
+    assert_eq!(rig.build.ensure(&revision, &[rig.handed("site")]), Ok(()));
     let statuses: Vec<String> = rig.run_report(&revision)["actions"]
         .as_array()
         .unwrap()
@@ -333,7 +364,7 @@ fn an_archive_placed_in_the_bound_checkout_is_replayed() {
         .map(|a| a["status"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(statuses, ["cached"], "moon ran the task's command");
-    let site = rig.build.report(&revision, &output("site")).unwrap();
+    let site = rig.build.report(&revision, &rig.handed("site")).unwrap();
     assert_eq!(site.build.as_str(), hash);
     assert_eq!(
         fs::read(rig.checkout(&revision).join("web/dist/site.txt")).unwrap(),
@@ -348,8 +379,8 @@ fn a_failed_tasks_report() {
         &[Task::new("app", "test", "checks.txt", true, 1)],
         &[("checks", "app:test")],
     );
-    assert_eq!(rig.build.ensure(&revision, &[output("checks")]), Ok(()));
-    let report = rig.build.report(&revision, &output("checks")).unwrap();
+    assert_eq!(rig.build.ensure(&revision, &[rig.handed("checks")]), Ok(()));
+    let report = rig.build.report(&revision, &rig.handed("checks")).unwrap();
     assert_eq!(
         report.build.as_str(),
         moon_hash(&rig.second.path, "app:test")
@@ -371,7 +402,7 @@ fn nothing_ensured() {
         &[Task::new("web", "build", "site.txt", true, 0)],
         &[("site", "web:build")],
     );
-    match rig.build.report(&revision, &output("site")) {
+    match rig.build.report(&revision, &rig.handed("site")) {
         Err(Not::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::Build);
             assert!(a.what.contains("site"), "{a:?}");
@@ -390,14 +421,18 @@ fn two_checkouts() {
         ],
         &[("site", "web:build"), ("checks", "app:test")],
     );
-    let asked = [output("site"), output("checks")];
+    let asked = [rig.handed("site"), rig.handed("checks")];
     assert_eq!(rig.build.ensure(&revision, &asked), Ok(()));
     assert_eq!(rig.second_host.ensure(&revision, &asked), Ok(()));
     for o in &asked {
         let here = rig.build.report(&revision, o).unwrap();
         let there = rig.second_host.report(&revision, o).unwrap();
-        assert_eq!(here.build, there.build, "{o} came from two builds");
-        assert_ne!(here.files, there.files, "{o} was built in one checkout");
+        assert_eq!(here.build, there.build, "{} came from two builds", o.output);
+        assert_ne!(
+            here.files, there.files,
+            "{} was built in one checkout",
+            o.output
+        );
     }
 }
 
@@ -408,7 +443,7 @@ fn moon_not_there() {
         &[Task::new("web", "build", "site.txt", true, 0)],
         &[("site", "web:build")],
     );
-    assert_eq!(rig.build.ensure(&revision, &[output("site")]), Ok(()));
+    assert_eq!(rig.build.ensure(&revision, &[rig.handed("site")]), Ok(()));
     let never_ensured = rig.commit(
         &[Task::new("web", "build", "site.txt", true, 0)],
         &[("site", "web:build")],
@@ -416,15 +451,19 @@ fn moon_not_there() {
     let words = rig.unreachable();
     assert_eq!(words, "No such file or directory (os error 2)");
     for answer in [
-        rig.build.ensure(&revision, &[output("site")]).map(|_| ()),
-        rig.build.report(&revision, &output("site")).map(|_| ()),
         rig.build
-            .report(&never_ensured, &output("site"))
+            .ensure(&revision, &[rig.handed("site")])
+            .map(|_| ()),
+        rig.build.report(&revision, &rig.handed("site")).map(|_| ()),
+        rig.build
+            .report(&never_ensured, &rig.handed("site"))
             .map(|_| ()),
         rig.build
-            .ensure(&revision, &[output("no-task")])
+            .ensure(&revision, &[rig.handed("no-task")])
             .map(|_| ()),
-        rig.build.report(&revision, &output("no-task")).map(|_| ()),
+        rig.build
+            .report(&revision, &rig.handed("no-task"))
+            .map(|_| ()),
     ] {
         match answer {
             Err(Not::Unreadable(u)) => {
@@ -446,10 +485,10 @@ fn what_a_run_that_passed_one_task_and_failed_another_left() {
         ],
         &[("site", "web:build"), ("checks", "app:test")],
     );
-    let asked = [output("site"), output("checks")];
+    let asked = [rig.handed("site"), rig.handed("checks")];
     assert_eq!(rig.build.ensure(&revision, &asked), Ok(()));
-    let site = rig.build.report(&revision, &output("site")).unwrap();
-    let checks = rig.build.report(&revision, &output("checks")).unwrap();
+    let site = rig.build.report(&revision, &rig.handed("site")).unwrap();
+    let checks = rig.build.report(&revision, &rig.handed("checks")).unwrap();
     assert_eq!(
         rig.build.left(&rig.ran_in(&revision)),
         Ok(vec![Left {
@@ -476,7 +515,7 @@ fn what_a_task_with_no_declared_outputs_left() {
     // The lint names no files, so ensure answers it unmade; its task ran.
     let _ = rig
         .build
-        .ensure(&revision, &[output("site"), output("lint")]);
+        .ensure(&revision, &[rig.handed("site"), rig.handed("lint")]);
     let left = rig.build.left(&rig.ran_in(&revision)).unwrap();
     let lint = moon_hash(&rig.second.path, "app:lint");
     let found = left
@@ -495,7 +534,7 @@ fn left_runs_no_task() {
         &[Task::new("web", "build", "site.txt", true, 0)],
         &[("site", "web:build")],
     );
-    assert_eq!(rig.build.ensure(&revision, &[output("site")]), Ok(()));
+    assert_eq!(rig.build.ensure(&revision, &[rig.handed("site")]), Ok(()));
     let report = rig.checkout(&revision).join(".moon/cache/runReport.json");
     let before = fs::read(&report).unwrap();
     let site = rig.checkout(&revision).join("web/dist/site.txt");

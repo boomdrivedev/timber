@@ -1,13 +1,11 @@
 //! Spec component-versions: the version a landed revision takes per
 //! component, from the history alone.
 
-use crate::common::{landed, Fixture, Repo};
+use crate::common::{landed, Fixture, Repo, POLICY_FILE};
 use semver::Version;
-use timber_core::{
-    claim, derive, touched, Declared, Derived, Kind, Landed, Rule, Versioned, POLICY_FILE,
-};
+use timber_core::{claim, derive, touched, Derived, Kind, Landed, Versioned};
 use timber_fakes::Fakes;
-use timber_seams::{Branch, Component, ComponentName, Revision};
+use timber_seams::{Branch, Component, ComponentName, Declarations, Revision, VersionRule};
 
 fn component(name: &str, paths: &[&str], prefix: &str) -> Component {
     Component {
@@ -26,7 +24,7 @@ fn at_head(repo: &Repo, component: &Component) -> Derived {
     derive(
         &repo.history(),
         &landed(&repo.head()),
-        &Rule::default(),
+        &VersionRule::default(),
         component,
     )
     .unwrap()
@@ -166,9 +164,9 @@ fn a_component_never_released_takes_the_initial_version() {
     assert_eq!(v.last, None);
 
     repo.touch("chore: tidy", &["crates/lib"]);
-    let rule = Rule {
+    let rule = VersionRule {
         initial: Version::new(1, 0, 0),
-        ..Rule::default()
+        ..VersionRule::default()
     };
     let rev = repo.head();
     let unreleased = derive(&repo.history(), &landed(&rev), &rule, &lib()).unwrap();
@@ -225,6 +223,27 @@ paths = ["site/**", "shared/**"]
 prefix = "web-v"
 "#;
 
+/// What [`TWO`] declares, as the policy seam answers it.
+fn two() -> Declarations {
+    Declarations {
+        components: vec![
+            Component {
+                name: ComponentName::new("lib"),
+                outputs: vec![timber_seams::OutputName::new("lib-pack")],
+                paths: vec!["crates/lib/**".into(), "shared/**".into()],
+                prefix: "lib-v".into(),
+            },
+            Component {
+                name: ComponentName::new("web"),
+                outputs: vec![timber_seams::OutputName::new("site")],
+                paths: vec!["site/**".into(), "shared/**".into()],
+                prefix: "web-v".into(),
+            },
+        ],
+        ..Declarations::one_component()
+    }
+}
+
 fn two_released(fixture: &Fixture) -> Repo {
     let repo = fixture.repo("repo");
     let rev = repo.commit("chore: policy", &[(POLICY_FILE, TWO)]);
@@ -236,8 +255,7 @@ fn two_released(fixture: &Fixture) -> Repo {
 fn touched_at_head(repo: &Repo) -> Vec<Versioned> {
     let history = repo.history();
     let at = landed(&repo.head());
-    let declared = Declared::read(&history, &at).unwrap();
-    touched(&history, &at, &declared).unwrap()
+    touched(&history, &at, &two()).unwrap()
 }
 
 #[test]
@@ -272,8 +290,7 @@ fn deriving_and_claiming_ask_nothing_of_the_build() {
 
     let history = repo.history();
     let at = Landed::check(seams.landing.as_ref(), &main, &rev).unwrap();
-    let declared = Declared::read(&history, &at).unwrap();
-    let touched = touched(&history, &at, &declared).unwrap();
+    let touched = touched(&history, &at, &two()).unwrap();
     assert_eq!(touched.len(), 2);
     for v in &touched {
         claim(&history, &at, v).unwrap();

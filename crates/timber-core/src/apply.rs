@@ -34,7 +34,7 @@ use timber_seams::{
 
 use crate::ledger::judge;
 use crate::{
-    answer_json, channel, chosen, newest, policy_at, reporters, Channel, Declared, History, Landed,
+    answer_json, channel, chosen, declared, newest, policy_at, reporters, Channel, History, Landed,
     BOUND, LOCAL,
 };
 
@@ -177,7 +177,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
     // declares (123).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = Declared::read(history, &at_head)?;
+    let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
 
     // 2: the environment of that name in that component, its target

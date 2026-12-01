@@ -7,7 +7,7 @@
 //! that component's index at that version is one entry, the same file a
 //! publish of it writes. Where that index names notes, the entry's
 //! commits are those the version rule derives the version from again at
-//! the tag's revision, under the policy file there (21, 134; design D8).
+//! the tag's revision, under the policy there (21, 134; design D8).
 //! A tag whose name the store does not hold gets no entry, as a publish
 //! that stopped before its index keeps none.
 //!
@@ -35,10 +35,10 @@ use timber_seams::{
 };
 
 use crate::notes::noted;
-use crate::{answer_json, Declared, Entry, History, Kept, Landed, Tag, Written, NOTES};
+use crate::{answer_json, declared, Entry, History, Kept, Landed, Tag, Written, NOTES};
 
-/// What a rebuild is asked: the landed revision whose policy file
-/// declares the components, the branch that landed it, and the store as
+/// What a rebuild is asked: the landed revision whose policy declares
+/// the components, the branch that landed it, and the store as
 /// the host's bindings name it, which each entry keeps (61, 118).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RebuildAsk {
@@ -52,7 +52,7 @@ pub struct RebuildAsk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rebuilt {
     pub record: String,
-    /// Each entry the store and git give, in the order the policy file
+    /// Each entry the store and git give, in the order the policy
     /// declares the components and by the version rules, with what
     /// writing it answered.
     pub entries: Vec<(Entry, Answer<Written>)>,
@@ -82,7 +82,7 @@ impl Serialize for Rebuilt {
 /// written.
 pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) -> Answer<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
-    let declared = Declared::read(history, &landed)?;
+    let declared = declared(seams, &landed)?;
     let mut entries = Vec::new();
     for component in &declared.components {
         let mut tags = history.tags(&landed, &component.prefix)?;
@@ -125,7 +125,7 @@ pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) 
                 .iter()
                 .any(|a| a.meta.ecosystem().as_str() == NOTES)
             {
-                Some(noted(history, &at, &component.name, &tag)?)
+                Some(noted(seams, history, &at, &component.name, &tag)?)
             } else {
                 None
             };

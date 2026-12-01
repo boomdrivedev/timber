@@ -13,12 +13,12 @@ use timber_fakes::{
     KeeperOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, DeclaredChannel, Digest, Ecosystem, EcosystemName, Envelope,
-    Environment, EnvironmentName, HeldChannel, Keeper, Landing, Left, Moves, NamedSigner, Outcome,
-    Output, OutputName, Pinned, Policy, Projection, Range, Report, Required, Requirement, Revision,
-    Seams, Signature, Signer, SignerId, Store, Target, TargetProfile, Verdict, Verified, Version,
-    IN_TOTO,
+    Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName,
+    Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
+    EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Keeper, Landing, Left,
+    Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Range, Report,
+    Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
+    TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::binding::BindingRig;
@@ -180,6 +180,11 @@ impl BuildRig for FakeBuildRig {
             |op, f, t| build.fault(op, f, t),
             &[BuildOp::Ensure, BuildOp::Report, BuildOp::Left],
         )
+    }
+
+    /// The fake runs no task, so it is handed each output's own name.
+    fn task(&self, output: &OutputName) -> Option<BuildTask> {
+        Some(BuildTask::new(format!("{output}:make")))
     }
 
     fn ran_in(&self, revision: &Revision) -> String {
@@ -469,6 +474,12 @@ impl PolicyRig for FakePolicyRig {
         Vec::new()
     }
 
+    fn declares(&self, declarations: &Declarations) -> Revision {
+        let at = revision(&self.revisions);
+        self.policy.declares_at_revision(&at, declarations.clone());
+        at
+    }
+
     /// Each of `environments` scripted as a policy declaring it answers
     /// it; the fake keeps no channel an environment names.
     fn environments(&self, environments: &[Declares]) -> Revision {
@@ -488,6 +499,7 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::Channels,
                 PolicyOp::Environments,
                 PolicyOp::CacheKept,
+                PolicyOp::Declarations,
             ],
         )
     }

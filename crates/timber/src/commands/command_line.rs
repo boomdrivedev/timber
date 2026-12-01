@@ -201,7 +201,20 @@ fn fakes_at(head: &Revision) -> Fakes {
         Audience::Acceptance,
         Required::Acceptance { claims: vec![] },
     );
+    fakes.policy.declares(policy_declared());
     fakes
+}
+
+/// What [`POLICY`] declares, as the fake policy answers it: the one
+/// component, its output `site` packed in `eco`.
+fn policy_declared() -> timber_seams::Declarations {
+    let mut one = timber_seams::Declarations::one_component();
+    one.components[0].outputs = vec![OutputName::new("site")];
+    one.projections.insert(
+        timber_seams::ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+        std::collections::BTreeMap::from([(OutputName::new("site"), Ecosystem::new("eco"))]),
+    );
+    one
 }
 
 // Requirement: Each command calls the one core and renders its answer

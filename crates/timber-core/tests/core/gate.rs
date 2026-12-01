@@ -12,7 +12,7 @@ use crate::world::{build_of, version_of, World, HOST, LANDING};
 use serde_json::json;
 use timber_core::{
     accept, answer_json, channel, following, promote, AcceptAsk, Channel, Followed, Judged, Moved,
-    PromoteAsk, Promoted, Published, To, ToldBy, WhyWanting, POLICY_FILE,
+    PromoteAsk, Promoted, Published, To, ToldBy, WhyWanting,
 };
 use timber_fakes::{
     FakeKeeper, FakeSigner, Fakes, Fault, KeeperOp, PolicyOp, SignerOp, StoreOp, Times,
@@ -502,7 +502,13 @@ fn a_policy_landed_after_the_publish_is_the_one_read() {
     assert_eq!(policy_at, later);
     assert_eq!(wanting, review);
     assert_eq!(why, WhyWanting::Missing);
-    let asked = world.fakes.policy.calls()[before.1..].to_vec();
+    // The declarations are the landed head's; every policy the judgment
+    // reads is the later revision's.
+    let asked: Vec<_> = world.fakes.policy.calls()[before.1..]
+        .iter()
+        .filter(|c| c.op != PolicyOp::Declarations)
+        .cloned()
+        .collect();
     assert!(!asked.is_empty());
     for call in asked {
         assert_eq!(call.op, PolicyOp::PolicyFor);
@@ -1891,7 +1897,7 @@ fn a_gate_over_a_fake_policy_moves_edge_in_a_history_holding_no_policy_file() {
     let history = repo.history();
     assert!(
         matches!(
-            history.blob(&common::landed(&head), POLICY_FILE),
+            history.blob(&common::landed(&head), common::POLICY_FILE),
             Err(Not::Absent(_))
         ),
         "the history holds a policy file"

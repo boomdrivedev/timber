@@ -10,10 +10,11 @@ use git_cliff_core::config::{Bump, ChangelogConfig, Config, GitConfig, RemoteCon
 use git_cliff_core::release::Release;
 use semver::{BuildMetadata, Prerelease, Version};
 use timber_seams::{
-    Answer, Component, ComponentName, Not, PushedRef, Revision, Source, Version as Named, Why,
+    Answer, Component, ComponentName, Declarations, Not, PushedRef, Revision, Source,
+    Version as Named, VersionRule, Why,
 };
 
-use crate::{Commit, Declared, History, Landed, Rule, Tag, LOCAL};
+use crate::{Commit, History, Landed, Tag, LOCAL};
 
 /// Whether a version is a release or a prerelease of the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +81,7 @@ fn highest<'a>(tags: impl Iterator<Item = &'a Tag>) -> Option<&'a Tag> {
 pub fn derive(
     history: &History,
     landed: &Landed,
-    rule: &Rule,
+    rule: &VersionRule,
     component: &Component,
 ) -> Answer<Derived> {
     let revision = history.revision(landed)?;
@@ -177,7 +178,7 @@ pub(crate) fn cliff_commit(commit: &Commit) -> CliffCommit<'static> {
 
 /// git-cliff's conventional bump of `last` over `since`, with the rule's
 /// bump settings (section 9, ADR 0010).
-fn bump(rule: &Rule, last: &Version, since: &[Commit]) -> Result<Version, String> {
+fn bump(rule: &VersionRule, last: &Version, since: &[Commit]) -> Result<Version, String> {
     let config = Config {
         changelog: ChangelogConfig::default(),
         git: GitConfig {
@@ -218,7 +219,11 @@ fn bump(rule: &Rule, last: &Version, since: &[Commit]) -> Result<Version, String
 /// release tag, each with its version; a commit under a path two
 /// components name versions both, and a component no such commit touched
 /// is not answered (S15).
-pub fn touched(history: &History, landed: &Landed, declared: &Declared) -> Answer<Vec<Versioned>> {
+pub fn touched(
+    history: &History,
+    landed: &Landed,
+    declared: &Declarations,
+) -> Answer<Vec<Versioned>> {
     let mut touched = Vec::new();
     for component in &declared.components {
         if let Derived::Versioned(v) = derive(history, landed, &declared.rule, component)? {

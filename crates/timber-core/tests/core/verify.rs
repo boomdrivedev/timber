@@ -233,6 +233,10 @@ impl Policy for Watched {
     fn cache_kept(&self, revision: &Revision) -> Answer<timber_seams::Keeping> {
         self.inner.cache_kept(revision)
     }
+
+    fn declarations(&self, revision: &Revision) -> Answer<timber_seams::Declarations> {
+        self.inner.declarations(revision)
+    }
 }
 
 #[test]
@@ -251,7 +255,14 @@ fn the_policy_is_read_once_for_acceptance_at_the_tags_revision_after_the_landing
     let verified = verify(&seams, &world.history(), &ask("0.2.0")).unwrap();
     assert_eq!(verified.revision, world.head);
 
-    let asked = world.fakes.policy.calls()[before..].to_vec();
+    // The declarations at the landed head, then the acceptance policy at
+    // the tag's revision, once.
+    let (declarations, asked): (Vec<_>, Vec<_>) = world.fakes.policy.calls()[before..]
+        .iter()
+        .cloned()
+        .partition(|c| c.op == PolicyOp::Declarations);
+    assert_eq!(declarations.len(), 1, "{declarations:?}");
+    assert_eq!(declarations[0].given["revision"], later.as_str());
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].op, PolicyOp::PolicyFor);
     assert_eq!(asked[0].given["revision"], world.head.as_str());

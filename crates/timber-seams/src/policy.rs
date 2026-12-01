@@ -5,8 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, ChannelId, ChannelName, Check, ClaimKind, EnvironmentName, NamedSigner, Revision,
-    SignerId,
+    Answer, ChannelId, ChannelName, Check, ClaimKind, Declarations, EnvironmentName, NamedSigner,
+    Revision, SignerId,
 };
 
 /// Whom a policy is for (82): the gate's acceptance, a channel with its
@@ -273,6 +273,15 @@ pub trait Policy {
     /// component's; the givens' thirty days where the policy writes none
     /// or the revision holds no policy, answered given (C.10).
     fn cache_kept(&self, revision: &Revision) -> Answer<Keeping>;
+
+    /// 123, C.3, C.10: what the repository declares at `revision`, a
+    /// landed revision: its components, each output's build task where
+    /// one is named, the version rule and each component's projections;
+    /// [`Declarations::one_component`] where it declares no component.
+    /// The core and the build take them from this answer, and only the
+    /// policy profile reads them
+    /// (`the-policy-seam-answers-the-repositorys-declarations`).
+    fn declarations(&self, revision: &Revision) -> Answer<Declarations>;
 }
 
 #[cfg(test)]

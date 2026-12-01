@@ -1,11 +1,15 @@
-//! The policy's group: 82, 83, 131 and 136, and 116 and 125 as a policy
-//! keeps them (B.5).
+//! The policy's group: 82, 83, 123, 131 and 136, and 116 and 125 as a
+//! policy keeps them (B.5), and the declarations the policy answers
+//! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use serde_json::json;
+use std::collections::BTreeMap;
+
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, EnvironmentName, HeldChannel, Moves, NamedSigner, Policy, Required,
-    RequiredClaim, Revision, Seam, SignerId, TargetProfile, TargetTable,
+    AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind, Component,
+    ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, Ecosystem, EnvironmentName,
+    HeldChannel, Moves, NamedSigner, OutputName, Policy, Required, RequiredClaim, Revision, Seam,
+    SignerId, TargetProfile, TargetTable,
 };
 
 use crate::seams::{absent, unreadable};
@@ -44,6 +48,11 @@ pub trait PolicyRig: Rig {
     /// channel one of them names that its profile does not give, moving by
     /// a promotion alone and requiring no claim.
     fn environments(&self, environments: &[Declares]) -> Revision;
+
+    /// 123, C.3, C.10: a landed revision at which the repository declares
+    /// `declarations`: its components, each output's build task, its
+    /// version rule and its projections.
+    fn declares(&self, declarations: &Declarations) -> Revision;
 
     /// The policy made unreachable, every operation answering unreadable,
     /// and the words it answers with.
@@ -154,6 +163,24 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[136],
             run: none_declared,
+        },
+        Scenario {
+            name: "the declarations a policy answers",
+            plays: None,
+            cites: &[123],
+            run: the_declarations_a_policy_answers,
+        },
+        Scenario {
+            name: "no component declared",
+            plays: None,
+            cites: &[123],
+            run: no_component_declared,
+        },
+        Scenario {
+            name: "declarations that cannot be reached",
+            plays: None,
+            cites: &[123, 58, 59],
+            run: declarations_that_cannot_be_reached,
         },
     ]
 }
@@ -523,5 +550,76 @@ fn none_declared(rig: &dyn PolicyRig) {
         ok(rig.policy().environments(&at), "environments"),
         [],
         "a policy declaring no environment answered environments"
+    );
+}
+
+/// `lib`, its output `library` over `lib/**` with the prefix `lib-v`
+/// packed as `file`, and `app`, its output `server` over `app/**` with
+/// the prefix `app-v` packed as `image` and made by the task `app:build`,
+/// under the given rule.
+fn lib_and_app() -> Declarations {
+    let component = |name: &str, output: &str, ecosystem: &str| {
+        (
+            Component {
+                name: ComponentName::new(name),
+                outputs: vec![OutputName::new(output)],
+                paths: vec![format!("{name}/**")],
+                prefix: format!("{name}-v"),
+            },
+            (
+                ComponentName::new(name),
+                BTreeMap::from([(OutputName::new(output), Ecosystem::new(ecosystem))]),
+            ),
+        )
+    };
+    let (lib, lib_packed) = component("lib", "library", "file");
+    let (app, app_packed) = component("app", "server", "image");
+    Declarations {
+        components: vec![lib, app],
+        tasks: BTreeMap::from([(OutputName::new("server"), BuildTask::new("app:build"))]),
+        projections: BTreeMap::from([lib_packed, app_packed]),
+        ..Declarations::one_component()
+    }
+}
+
+/// 123, C.3, C.10: the declarations at a revision are the components it
+/// declares, each with its outputs, paths and prefix, each output's task
+/// where one is named, the rule and each output's ecosystem.
+fn the_declarations_a_policy_answers(rig: &dyn PolicyRig) {
+    let declared = lib_and_app();
+    let at = rig.declares(&declared);
+    assert_eq!(
+        ok(rig.policy().declarations(&at), "declarations"),
+        declared,
+        "the policy answered other components, tasks, a rule or projections than it declares"
+    );
+}
+
+/// 123: a revision that declares no component declares the one component
+/// `repository` over every path under the given rule.
+fn no_component_declared(rig: &dyn PolicyRig) {
+    let at = rig.at(&[(
+        Audience::Acceptance,
+        Required::Acceptance { claims: claims() },
+    )]);
+    let answer = ok(rig.policy().declarations(&at), "declarations");
+    let one = Declarations::one_component();
+    assert_eq!(
+        (&answer.rule, &answer.components),
+        (&one.rule, &one.components),
+        "a revision declaring no component answered another component or rule"
+    );
+}
+
+/// 58, 59: declarations that cannot be reached are unreadable with the
+/// source's words, never the one component.
+fn declarations_that_cannot_be_reached(rig: &dyn PolicyRig) {
+    let at = rig.declares(&lib_and_app());
+    let words = rig.unreachable();
+    unreadable(
+        rig.policy().declarations(&at),
+        Seam::Policy,
+        &words,
+        "declarations",
     );
 }

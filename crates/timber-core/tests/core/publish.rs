@@ -217,6 +217,167 @@ fn a_revision_landed_as_last_fetched_is_published_as_one_landed_on_the_remote() 
     assert_eq!(world.fakes.store.contents(), held);
 }
 
+// Requirement (landed-policy): The core takes the declarations from the
+// policy seam
+
+/// A policy file declaring `web` alone, as the history holds it.
+const WEB_ALONE: &str = "[[component]]\nname = \"web\"\noutputs = [\"site\"]\n\
+                         paths = [\"site/**\"]\nprefix = \"web-v\"\n\
+                         projections = { site = \"eco-a\" }\n";
+
+#[test]
+fn the_policys_declarations_are_used_over_the_historys_file() {
+    let mut lib_alone = world::two_components();
+    lib_alone.components.retain(|c| c.name.as_str() == "lib");
+    lib_alone.projections.remove(&ComponentName::new("web"));
+    let world = World::with_declared(WEB_ALONE, lib_alone);
+
+    let publish = world.publish(&world.ask()).unwrap();
+    let names: Vec<&str> = publish.components.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(names, ["lib"], "{publish:?}");
+    let (version, _) = version_of(publish.components[0].1.as_ref().unwrap());
+    assert_eq!(version, &Version::new("0.2.0"));
+    let packed: Vec<String> = world.fakes.projections[&eco("eco-a")]
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == ProjectionOp::Pack)
+        .map(|c| c.given["output"]["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(!packed.iter().any(|o| o == "site"), "web's site was packed");
+    assert!(!world
+        .fakes
+        .store
+        .contents()
+        .names
+        .keys()
+        .any(|n| n.as_str().starts_with("web:")));
+}
+
+#[test]
+fn the_declarations_are_asked_only_at_a_landed_revision() {
+    let world = World::new();
+    let ask = Ask {
+        branch: Branch::new("release"),
+        ..world.ask()
+    };
+    refused(
+        world
+            .publish(&ask)
+            .map(|mut p| p.components.remove(0).1)
+            .and_then(|a| a),
+    );
+    let declarations = |world: &World| -> Vec<String> {
+        world
+            .fakes
+            .policy
+            .calls()
+            .into_iter()
+            .filter(|c| c.op == PolicyOp::Declarations)
+            .map(|c| c.given["revision"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        declarations(&world),
+        Vec::<String>::new(),
+        "the declarations were asked before the landing"
+    );
+
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let asked = declarations(&world);
+    assert!(!asked.is_empty(), "the declarations were never asked");
+    assert!(
+        asked.iter().all(|r| r == world.head.as_str()),
+        "the declarations were asked at another revision: {asked:?}"
+    );
+}
+
+#[test]
+fn declarations_that_cannot_be_read_are_the_whole_answer() {
+    let world = World::new();
+    world.fakes.policy.fault(
+        PolicyOp::Declarations,
+        Fault::Unreadable("the policy is not well formed".into()),
+        Times::UntilHealed,
+    );
+    let Err(Not::Unreadable(u)) = world.publish(&world.ask()) else {
+        panic!("a publish went on past declarations that cannot be read")
+    };
+    assert_eq!(u.said.as_deref(), Some("the policy is not well formed"));
+    assert_eq!(u.source, Source::new(Seam::Policy, "fake"));
+    assert_eq!(world.fakes.build.calls(), []);
+    assert_eq!(world.repo.tag_at("lib-v0.2.0"), None);
+    no_pack(&world);
+    nothing_offered(&world);
+}
+
+#[test]
+fn the_core_names_no_policy_file() {
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    assert!(!files.is_empty());
+    let naming: Vec<String> = files
+        .iter()
+        .filter(|f| {
+            std::fs::read_to_string(f)
+                .unwrap()
+                .contains(".config/timber.toml")
+        })
+        .map(|f| f.display().to_string())
+        .collect();
+    assert_eq!(
+        naming,
+        Vec::<String>::new(),
+        "a source of the core names the policy file"
+    );
+}
+
+// Requirement (seam-contracts): The build's contract
+
+#[test]
+fn each_output_is_handed_with_its_task() {
+    let mut declared = world::two_components();
+    declared.tasks = std::collections::BTreeMap::from([
+        (output("lib-pack"), timber_seams::BuildTask::new("lib:pack")),
+        (output("lib-docs"), timber_seams::BuildTask::new("lib:docs")),
+    ]);
+    let world = World::with_declared(world::POLICY, declared);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+
+    let calls = world.fakes.build.calls();
+    assert_eq!(
+        calls.iter().map(|c| c.op).collect::<Vec<_>>(),
+        [BuildOp::Ensure, BuildOp::Report, BuildOp::Report]
+    );
+    assert_eq!(
+        calls[0].given["outputs"],
+        serde_json::json!([
+            { "output": "lib-pack", "task": "lib:pack" },
+            { "output": "lib-docs", "task": "lib:docs" },
+        ])
+    );
+    assert_eq!(
+        calls[1].given["output"],
+        serde_json::json!({ "output": "lib-pack", "task": "lib:pack" })
+    );
+    assert_eq!(
+        calls[2].given["output"],
+        serde_json::json!({ "output": "lib-docs", "task": "lib:docs" })
+    );
+}
+
 // Requirement: A publish names its components
 
 #[test]
@@ -257,9 +418,28 @@ fn a_component_nothing_touched_is_unchanged_and_nothing_is_offered() {
 
 // Requirement: Each output names the projection that packs it
 
+/// [`world::two_components`] with `edit` made to it, the world's policy
+/// file as committed.
+fn declaring(edit: impl FnOnce(&mut timber_seams::Declarations)) -> World {
+    let mut declared = world::two_components();
+    edit(&mut declared);
+    World::with_declared(world::POLICY, declared)
+}
+
+fn lib_projections(
+    declared: &mut timber_seams::Declarations,
+) -> &mut std::collections::BTreeMap<timber_seams::OutputName, timber_seams::Ecosystem> {
+    declared
+        .projections
+        .get_mut(&ComponentName::new("lib"))
+        .unwrap()
+}
+
 #[test]
 fn an_output_with_no_projection_is_refused_naming_it_before_the_build() {
-    let world = World::with_policy(&world::POLICY.replace(", lib-docs = \"eco-b\"", ""));
+    let world = declaring(|d| {
+        lib_projections(d).remove(&output("lib-docs"));
+    });
     let r = refused(world.publish_one(&world.ask_for("lib")));
     assert_eq!(
         r.why,
@@ -272,41 +452,26 @@ fn an_output_with_no_projection_is_refused_naming_it_before_the_build() {
     nothing_offered(&world);
 }
 
-#[test]
-fn an_output_packed_as_notes_is_refused_before_the_build_is_asked() {
-    let world =
-        World::with_policy(&world::POLICY.replace("lib-docs = \"eco-b\"", "lib-docs = \"notes\""));
-    let Err(Not::Refused(r)) = world.publish(&world.ask()) else {
-        panic!("a policy file packing an output as notes was published")
-    };
-    assert_eq!(r.why, Why::Said);
-    let said = r.said.unwrap();
-    assert!(said.contains("component lib"), "{said}");
-    assert!(said.contains("lib-docs"), "{said}");
-    assert_eq!(world.fakes.build.calls(), []);
-    no_pack(&world);
-    nothing_offered(&world);
-}
-
 // Requirement: No component's tag enters a reserved space
 
+/// The policy file profile refuses a prefix in a reserved space, and
+/// the core answers its refusal whole.
 #[test]
-fn a_prefix_in_a_reserved_space_derives_claims_and_offers_nothing() {
-    let world = World::with_policy(&world::POLICY.replace("lib-v", "artifact/lib-v"));
-    let Err(Not::Refused(r)) = world.publish(&world.ask()) else {
-        panic!("a prefix in the artifact space was published")
-    };
-    assert_eq!(
-        r.why,
-        Why::Reserved {
-            component: ComponentName::new("lib"),
-            what: "prefix \"artifact/lib-v\"".into(),
-            space: "artifact/".into(),
-        }
+fn a_policy_that_refuses_its_declarations_derives_claims_and_offers_nothing() {
+    let world = World::new();
+    world.fakes.policy.fault(
+        PolicyOp::Declarations,
+        Fault::Refused("component lib: prefix \"artifact/lib-v\" enters artifact/".into()),
+        Times::UntilHealed,
     );
+    let Err(Not::Refused(r)) = world.publish(&world.ask()) else {
+        panic!("a publish went on past declarations the policy refused")
+    };
+    assert_eq!(r.source.seam, Seam::Policy);
+    assert!(r.said.as_deref().is_some_and(|s| s.contains("artifact/")));
     assert_eq!(world.fakes.build.calls(), []);
-    assert_eq!(world.repo.tag_at("artifact/lib-v0.2.0"), None);
-    assert_eq!(world.shared.tag_at("artifact/lib-v0.2.0"), None);
+    assert_eq!(world.repo.tag_at("lib-v0.2.0"), None);
+    assert_eq!(world.shared.tag_at("lib-v0.2.0"), None);
     assert!(world
         .kept()
         .dir()
@@ -318,8 +483,9 @@ fn a_prefix_in_a_reserved_space_derives_claims_and_offers_nothing() {
 
 #[test]
 fn a_projection_not_bound_is_absent_naming_the_ecosystem() {
-    let world =
-        World::with_policy(&world::POLICY.replace("lib-docs = \"eco-b\"", "lib-docs = \"eco-c\""));
+    let world = declaring(|d| {
+        lib_projections(d).insert(output("lib-docs"), eco("eco-c"));
+    });
     let Err(Not::Absent(a)) = world.publish_one(&world.ask_for("lib")) else {
         panic!("an unbound projection was packed")
     };
@@ -361,7 +527,10 @@ fn every_output_is_ensured_in_one_asking_then_reported_before_any_pack() {
     );
     assert_eq!(
         calls[0].given["outputs"],
-        serde_json::json!(["lib-pack", "lib-docs"])
+        serde_json::json!([
+            { "output": "lib-pack", "task": null },
+            { "output": "lib-docs", "task": null },
+        ])
     );
     assert_eq!(
         seen.borrow()[0],
@@ -492,17 +661,10 @@ fn each_pack_is_given_its_component_its_outputs_as_built_and_its_paths_match() {
 
 #[test]
 fn an_output_the_build_could_not_make_refuses_the_version() {
-    let world = World::with_policy(
-        &world::POLICY
-            .replace(
-                "outputs = [\"lib-pack\", \"lib-docs\"]",
-                "outputs = [\"lib-pack\", \"lib-docs\", \"lib-cli\"]",
-            )
-            .replace(
-                "lib-docs = \"eco-b\"",
-                "lib-docs = \"eco-b\", lib-cli = \"eco-b\"",
-            ),
-    );
+    let world = declaring(|d| {
+        d.components[0].outputs.push(output("lib-cli"));
+        lib_projections(d).insert(output("lib-cli"), eco("eco-b"));
+    });
     let r = refused(world.publish_one(&world.ask_for("lib")));
     assert_eq!(
         r.why,

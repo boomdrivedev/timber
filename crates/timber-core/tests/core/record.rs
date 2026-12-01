@@ -10,7 +10,7 @@ use crate::world::{build_of, output, store, World};
 use timber_core::{
     answer_json, rebuild, Ask, Entry, Filter, Noted, Published, RebuildAsk, Rebuilt, Written, BOUND,
 };
-use timber_fakes::{Fault, StoreOp, Times};
+use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{Branch, Digest, Name, Not, Outcome, Report, Revision, Store, Why};
 
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
@@ -301,10 +301,13 @@ fn the_store_is_asked_only_to_resolve_and_read_and_the_signer_nothing() {
         build,
         "the build was asked"
     );
-    assert_eq!(
-        world.fakes.policy.calls().len(),
-        policy,
-        "the policy was asked"
+    let asked: Vec<PolicyOp> = world.fakes.policy.calls()[policy..]
+        .iter()
+        .map(|c| c.op)
+        .collect();
+    assert!(
+        asked.iter().all(|op| *op == PolicyOp::Declarations),
+        "the policy was asked {asked:?}"
     );
     let after: Vec<usize> = world
         .fakes

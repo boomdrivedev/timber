@@ -5,7 +5,7 @@
 use crate::world::World;
 use serde_json::json;
 use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarried};
-use timber_core::{Declared, Landed, ROOT_REF};
+use timber_core::{Landed, ROOT_REF};
 use timber_fakes::{FakeKeeper, FakeStore, KeeperOp, RootsOp, StoreOp};
 use timber_seams::{
     channel_name, moved_name, Answer, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
@@ -502,11 +502,10 @@ fn a_carry_reads_and_writes_nothing_of_the_cache() {
     assert!(!moving.bound.contents().held.contains_key(&entry));
 }
 
-/// The world's landed head and what its policy file declares there.
-fn landed(world: &World) -> (Landed, Declared) {
+/// The world's landed head and what its policy declares there.
+fn landed(world: &World) -> (Landed, timber_seams::Declarations) {
     let landed = Landed::check(&world.fakes.landing, &world.main, &world.head).unwrap();
-    let declared = Declared::read(&world.history(), &landed).unwrap();
-    (landed, declared)
+    (landed, world.declared.clone())
 }
 
 fn rooted(world: &World) -> Answer<Option<Rooted>> {
