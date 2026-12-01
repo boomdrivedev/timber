@@ -1,9 +1,9 @@
-//! Spec dash0-target, its run against one dataset (design D9): the
-//! throwaway dataset the host names in `env.TIMBER_TOOLS_DASH0` of its
-//! `devenv.local.nix`, as `<api>#<dataset>#<token file>`, where `<api>` is
-//! the address of Dash0's API, `<dataset>` a dataset no one uses, and
-//! `<token file>` a file holding only a token that may write dashboards to
-//! it, which a person makes. The CLI is the one the tree pins,
+//! Spec dash0-target, its run against one dataset: the throwaway dataset
+//! the host names in `env.TIMBER_TOOLS_DASH0` of its `devenv.local.nix`,
+//! as `<api>#<dataset>#<token file>`, where `<api>` is the address of
+//! Dash0's API, `<dataset>` a dataset no one uses, and `<token file>` a
+//! file holding only a token that may write dashboards to it, which a
+//! person makes. The CLI is the one the tree pins,
 //! `TIMBER_TOOLS_DASH0_CLI`, never the `dash0` on a person's path.
 //!
 //! Three versions of one component are published into a layout in the
@@ -19,9 +19,10 @@
 //! end, whatever it answered.
 //!
 //! Its token is a file a person makes, so it runs by hand under
-//! `check-dash0` and in no gate task (rule core.38), and it refuses to
-//! run, naming the setting, on a host that names no dataset, rather than
-//! pass without running.
+//! `check-dash0` and in no gate task
+//! (no-gate-check-needs-a-persons-sign-in), and it refuses to run, naming
+//! the setting, on a host that names no dataset, rather than pass without
+//! running.
 
 #![cfg(feature = "tools")]
 
@@ -155,7 +156,7 @@ fn dashboard_file(ids: &[&str]) -> String {
 /// file projection at `version` and put in `store` as a publish puts it:
 /// its bytes, its artifact, and the version's index naming it, the
 /// revision and the repository; the version verified, as the core makes
-/// it after its verify (42).
+/// it after its verify (a-reconciler-verifies-before-every-apply).
 fn publish(store: &Layout, dir: &Path, version: &str, ids: &[&str]) -> Verified {
     let file = dir.join(format!("dashboards-{version}.yaml"));
     fs::write(&file, dashboard_file(ids)).unwrap();

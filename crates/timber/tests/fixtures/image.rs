@@ -1,14 +1,14 @@
 //! A small OCI image archive, as `docker save` writes one since Docker
 //! Engine 25, made from fixed bytes so it is the same archive on every
-//! host and the tree holds no binary file (design D5): a POSIX ustar
-//! archive whose members are each written as one 512-byte header (the
-//! name, mode `0000644` or `0000755`, uid and gid `0`, the size in
-//! octal, mtime `0`, the checksum, the type `0` for a file or `5` for a
-//! directory, magic `ustar` and version `00`) followed by the bytes in
-//! 512-byte blocks, ended by two zero blocks. It holds `blobs/sha256/`
-//! with a layer (an empty tar), the image's config and its manifest,
-//! then `index.json` naming the manifest, docker's own `manifest.json`,
-//! and `oci-layout`.
+//! host and the tree holds no binary file: a POSIX ustar archive whose
+//! members are each written as one 512-byte header (the name, mode
+//! `0000644` or `0000755`, uid and gid `0`, the size in octal, mtime
+//! `0`, the checksum, the type `0` for a file or `5` for a directory,
+//! magic `ustar` and version `00`) followed by the bytes in 512-byte
+//! blocks, ended by two zero blocks. It holds `blobs/sha256/` with a
+//! layer (an empty tar), the image's config and its manifest, then
+//! `index.json` naming the manifest, docker's own `manifest.json`, and
+//! `oci-layout`.
 //!
 //! The image projection's unit tests read this file by its path, and the
 //! command line's tests as `fixtures::image`.

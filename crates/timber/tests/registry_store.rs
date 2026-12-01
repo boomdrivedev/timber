@@ -1,8 +1,8 @@
 //! Spec registry-store: the store seam over an OCI registry, against a
-//! zot and a reference distribution each started for the test (design
-//! D12): the conformance suite's store group over each, and the
-//! scenarios of the spec the group does not play. Needs the registries
-//! the devenv shell pins, so it is in the tools layer.
+//! zot and a reference distribution each started for the test: the
+//! conformance suite's store group over each, and the scenarios of the
+//! spec the group does not play. Needs the registries the devenv shell
+//! pins, so it is in the tools layer.
 
 #![cfg(feature = "tools")]
 
@@ -310,7 +310,7 @@ fn no_attestation_under(store: &Registry, kind: Kind, under: &str, subject: &Dig
 /// `store`'s repository `under` its root lists `count` of timber's
 /// attestations on `subject`, by the referrers API on zot and by the
 /// referrers tag on the distribution, each a referrer the repository
-/// holds (C.1; design D5).
+/// holds.
 fn attestations_under(store: &Registry, kind: Kind, under: &str, subject: &Digest, count: usize) {
     let entries = listed_in(store, under, subject, kind);
     let ours: Vec<&String> = entries
@@ -1000,8 +1000,7 @@ fn two_names_differing_only_in_escaped_characters_resolve_apart(kind: Kind) {
 }
 
 /// The moon build profile's cache repository under the repository's own
-/// of `store`, bound for `acme/site`, as a path, and its API's base
-/// (design D3, D9).
+/// of `store`, bound for `acme/site`, as a path, and its API's base.
 fn cache_of(store: &Registry) -> (String, String) {
     let path = format!(
         "{}/{OWN}/cache/moon",
@@ -1021,7 +1020,8 @@ fn bytes_are_named_through_a_cache_manifest(kind: Kind) {
     registry::cache_entries(&store, store.bound(), "");
 
     // Each name of the same bytes has a cache manifest of its own, naming
-    // it and the moment it was put (145).
+    // it and the moment it was put
+    // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     let entry = b"a cache entry under two names";
     let bytes = store.put_bytes(entry).unwrap().digest;
     let (cache, base) = cache_of(&store);
@@ -1349,12 +1349,13 @@ fn a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger(kind: Kind) {
 }
 
 /// name's check before the put, which is best effort on a registry, its
-/// names taking no condition (C.1, ADR 0015): where every read shows a
-/// move at once, as zot's and the reference distribution's do, a move
-/// from where the name is not, or from nothing of a name made, is refused
-/// naming where the name is, an artifact's digest or a cache entry's
-/// bytes' and never their cache manifest's (design D14), and nothing is
-/// put.
+/// names taking no condition
+/// (the-registry-store-checks-a-tag-before-and-after-its-put): where
+/// every read shows a move at once, as zot's and the reference
+/// distribution's do, a move from where the name is not, or from nothing
+/// of a name made, is refused naming where the name is, an artifact's
+/// digest or a cache entry's bytes' and never their cache manifest's, and
+/// nothing is put.
 fn the_check_before_the_put_refuses_a_move_from_where_the_name_is_not(kind: Kind) {
     let server = Server::start(kind);
     let proxy = Proxy::before(&server);
@@ -1391,9 +1392,10 @@ fn the_check_before_the_put_refuses_a_move_from_where_the_name_is_not(kind: Kind
     assert_eq!(store.resolve(&entry), Ok(moved));
 }
 
-/// C.1, 103, 105: a moved repository's history carried between two roots
-/// of one registry, `acme/app` to `acme/site` (design D8), as
-/// [`registry::carried_between`] carries it.
+/// A moved repository's history carried between two roots of one
+/// registry, `acme/app` to `acme/site`, as [`registry::carried_between`]
+/// carries it
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 fn a_moved_repositorys_history_is_carried_to_its_new_root(kind: Kind) {
     let server = Server::start(kind);
     registry::carried_between(&server.repository(), ("acme", "app"), ("acme", "site"), "");
@@ -1407,13 +1409,15 @@ fn now() -> u64 {
         .as_secs()
 }
 
-/// 145, 54, 22, 34: under `acme/site`, a store bound for `moon` with a
-/// fixed clock writes one entry forty days ago and one a day ago; a
-/// version is published, a claim attached and a channel's name made
-/// through a store bound for the same repository; prune over a store
-/// bound as prune's is and the fake landing and policy removes the first
-/// entry alone, and the version, its claims and the channel's name read
-/// as before.
+/// Under `acme/site`, a store bound for `moon` with a fixed clock writes
+/// one entry forty days ago and one a day ago; a version is published, a
+/// claim attached and a channel's name made through a store bound for
+/// the same repository; prune over a store bound as prune's is and the
+/// fake landing and policy removes the first entry alone, and the
+/// version, its claims and the channel's name read as before
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+/// the-version-is-derived-and-claimed-before-anything-is-packed,
+/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 fn a_prune_removes_an_entry_past_its_time_and_leaves_a_released_version(kind: Kind) {
     const DAY: u64 = 86_400;
     let server = Server::start(kind);

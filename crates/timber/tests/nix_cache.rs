@@ -1,22 +1,23 @@
-//! Spec nix-cache-target, the proof (design D12): an attic server started
-//! for the test, monolithic, its database, storage and token secret in
-//! the test's directory; a cache made public in it by a token of the
-//! server's own, so another host reads it with no token, as a fleet's
-//! machines read theirs; and the environment's token, for push and pull on
-//! it alone, minted with `atticadm make-token` and written into an attic
-//! configuration under an `XDG_CONFIG_HOME` of the test's own, the
-//! environment's own place, which only attic's process is handed (45,
-//! rule core.21). The build host's part: a closure of two store paths, a
-//! root whose output names a leaf, built with the host's Nix; its root's
-//! line packed by the file projection into a layout store with its index,
-//! and applied through the Nix cache target with `Verified` as the core
-//! makes it (42, 90, C.12). Another host's part: a fresh Nix store in the
-//! test's directory realises the root from the cache's address alone,
-//! trusting only the cache's key, and holds the leaf after. Then the
-//! target group runs over a rig of the profile against the same server,
-//! holding no marker, its foreign settings a `token` key (45, 58, 88, 89,
-//! 119; design D9, D10). Needs attic, atticd and atticadm, which the
-//! devenv shell pins, and the host's Nix, so it is in the tools layer.
+//! Spec nix-cache-target, the proof: an attic server started for the test,
+//! monolithic, its database, storage and token secret in the test's
+//! directory; a cache made public in it by a token of the server's own, so
+//! another host reads it with no token, as a fleet's machines read theirs;
+//! and the environment's token, for push and pull on it alone, minted with
+//! `atticadm make-token` and written into an attic configuration under an
+//! `XDG_CONFIG_HOME` of the test's own, the environment's own place, which
+//! only attic's process is handed (timber-keeps-no-credential). The build
+//! host's part: a closure of two store paths, a root whose output names a
+//! leaf, built with the host's Nix; its root's line packed by the file
+//! projection into a layout store with its index, and applied through the
+//! Nix cache target with `Verified` as the core makes it
+//! (a-reconciler-verifies-before-every-apply). Another host's part: a
+//! fresh Nix store in the test's directory realises the root from the
+//! cache's address alone, trusting only the cache's key, and holds the
+//! leaf after. Then the target group runs over a rig of the profile
+//! against the same server, holding no marker, its foreign settings a
+//! `token` key (absent-refused-and-unreadable-are-three-answers). Needs
+//! attic, atticd and atticadm, which the devenv shell pins, and the host's
+//! Nix, so it is in the tools layer.
 
 #![cfg(feature = "tools")]
 
@@ -431,7 +432,8 @@ fn build(dir: &Path) -> (String, String) {
 /// build task leaves it, packed by the file projection at [`VERSION`] and
 /// put in a layout store made at `layout` as a publish puts it: its
 /// bytes, its artifact and the version's index naming it; the version
-/// verified, as the core makes it after its verify (42).
+/// verified, as the core makes it after its verify
+/// (a-reconciler-verifies-before-every-apply).
 fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
     fs::write(file, format!("{root}\n")).unwrap();
     let store = Layout::create(layout).expect("a layout made");
@@ -514,7 +516,8 @@ fn fresh_nix(at: &Path) -> Command {
 /// The proof: the version applied through the Nix cache target from the
 /// host that built its closure, with the token in attic's own
 /// configuration alone; then a fresh Nix store realises the root and its
-/// leaf from the cache alone (C.12, 42, 45, 90; design D12).
+/// leaf from the cache alone (a-reconciler-verifies-before-every-apply,
+/// timber-keeps-no-credential).
 fn realised_from_the_cache_alone(fleet: &Fleet) {
     let server = &fleet.server;
     let at = fleet.at();
@@ -536,7 +539,7 @@ fn realised_from_the_cache_alone(fleet: &Fleet) {
     // The token stays attic's: its command line names the cache and the
     // root and nothing else, and neither its environment as timber set it
     // nor anything timber wrote holds a token or names attic's
-    // configuration (45, rule core.21).
+    // configuration (timber-keeps-no-credential).
     let (args, env) = fleet.attic_ran();
     assert_eq!(
         args,
@@ -600,7 +603,7 @@ fn realised_from_the_cache_alone(fleet: &Fleet) {
 /// The target group's rig over the Nix cache target and the test's
 /// server: the target holds no marker, every environment names the
 /// closure the version published, and its foreign settings add a `token`
-/// (119, 45; design D9, D10).
+/// (timber-keeps-no-credential).
 struct CacheRig {
     target: NixCache,
     verified: Verified,

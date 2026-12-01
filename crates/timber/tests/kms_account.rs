@@ -2,11 +2,11 @@
 //! conformance suite's signer group over the KMS key the host names in
 //! `env.TIMBER_TOOLS_KMS_KEY` of its `devenv.local.nix`, with the key
 //! `env.TIMBER_TOOLS_KMS_STRANGER` names as the stranger, reached
-//! through the host's own AWS chain (design D9). Each scenario's key is
-//! enabled and waited on until it signs, an expired identity is the key
-//! disabled, and the key is enabled again when the group ends, whether
-//! it passed or not. It refuses to run, naming both settings, on a host
-//! that names neither, rather than pass without running.
+//! through the host's own AWS chain. Each scenario's key is enabled and
+//! waited on until it signs, an expired identity is the key disabled,
+//! and the key is enabled again when the group ends, whether it passed
+//! or not. It refuses to run, naming both settings, on a host that
+//! names neither, rather than pass without running.
 
 #![cfg(feature = "tools")]
 

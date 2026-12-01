@@ -1,10 +1,10 @@
-//! Spec nix-cache-target, the proof against Cachix by hand (the Cachix
-//! change's design D9): the throwaway public cache the host names in
-//! `env.TIMBER_TOOLS_CACHIX` of its `devenv.local.nix`, as
-//! `<cache>#<token file>`, where `<cache>` is a cache's name on Cachix no
-//! one uses, and `<token file>` a file holding only a token that may push
-//! to it, which a person makes. The `cachix` is the one the tree pins,
-//! `TIMBER_TOOLS_CACHIX_CLI`, never the `cachix` on a person's path.
+//! Spec nix-cache-target, the proof against Cachix by hand: the throwaway
+//! public cache the host names in `env.TIMBER_TOOLS_CACHIX` of its
+//! `devenv.local.nix`, as `<cache>#<token file>`, where `<cache>` is a
+//! cache's name on Cachix no one uses, and `<token file>` a file holding
+//! only a token that may push to it, which a person makes. The `cachix`
+//! is the one the tree pins, `TIMBER_TOOLS_CACHIX_CLI`, never the
+//! `cachix` on a person's path.
 //!
 //! The cache's public signing key is read from Cachix's API with no
 //! token. A closure of two store paths is built with the host's Nix, a
@@ -18,13 +18,16 @@
 //! directory, the cache's address its only source and its key the only
 //! one trusted, realises the root and holds the leaf after. A second
 //! apply converges, and the target group runs over a rig of the profile
-//! naming the same cache (C.12, 42, 45, 64, 90, 119; record 0044).
+//! naming the same cache (a-reconciler-verifies-before-every-apply,
+//! timber-keeps-no-credential;
+//! the-nix-cache-target-pushes-to-cachix-and-to-attic).
 //!
 //! Its token is a file a person makes, and it reaches a hosted service,
-//! so it runs by hand under `check-cachix` and in no gate task (rule
-//! core.38), and it refuses to run, naming the setting, on a host that
-//! names no cache, rather than pass without running. The paths it pushed
-//! stay in the cache until Cachix's own retention collects them.
+//! so it runs by hand under `check-cachix` and in no gate task
+//! (no-gate-check-needs-a-persons-sign-in), and it refuses to run, naming
+//! the setting, on a host that names no cache, rather than pass without
+//! running. The paths it pushed stay in the cache until Cachix's own
+//! retention collects them.
 
 #![cfg(feature = "tools")]
 
@@ -210,7 +213,8 @@ fn build(dir: &Path) -> (String, String) {
 /// leaves it, packed by the file projection at [`VERSION`] and put in a
 /// layout store made at `layout` as a publish puts it: its bytes, its
 /// artifact and the version's index naming it; the version verified, as
-/// the core makes it after its verify (42).
+/// the core makes it after its verify
+/// (a-reconciler-verifies-before-every-apply).
 fn publish(layout: &Path, file: &Path, root: &str) -> Verified {
     fs::write(file, format!("{root}\n")).unwrap();
     let store = Layout::create(layout).expect("a layout made");
@@ -360,7 +364,8 @@ impl Proof {
 /// host that built its closure, with the host's own cachix settings
 /// wrong in timber's environment; then a fresh Nix store realises the
 /// root and its leaf from the cache alone, and a second apply converges
-/// (C.12, 42, 45, 64, 90).
+/// (a-reconciler-verifies-before-every-apply,
+/// timber-keeps-no-credential).
 fn realised_from_the_cache_alone(proof: &Proof) {
     let target = proof.target();
     let environment = proof.environment("cachix");
@@ -400,7 +405,7 @@ fn realised_from_the_cache_alone(proof: &Proof) {
 /// The target group's rig over the Nix cache target and the proof's
 /// cache: the target holds no marker, every environment names the
 /// closure the version published, and its foreign settings add a `token`
-/// (119, 45; design D9).
+/// (timber-keeps-no-credential).
 struct CachixRig {
     target: NixCache,
     verified: Verified,

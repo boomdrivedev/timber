@@ -1,7 +1,7 @@
 //! A recorder of sluice's records as sluice v0.37.0 writes them, for a
 //! landing a test must stage with a given build identity, which no real
-//! sluice landing can be told (design D9): landing commits carrying
-//! `Sluice-Tested`, the branch's `log.jsonl` and `version` in the commit
+//! sluice landing can be told: landing commits carrying `Sluice-Tested`,
+//! the branch's `log.jsonl` and `version` in the commit
 //! `refs/sluice/state/<branch>` names, or in the host's own files, and run
 //! records signed by `ssh-keygen -Y sign -n sluice-run` over DSSE's
 //! pre-authentication encoding, each signer's key its own and its key id

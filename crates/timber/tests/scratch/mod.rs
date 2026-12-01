@@ -1,9 +1,9 @@
-//! The scratch repositories the profiles' tests run over (design D9): a
-//! repository in a temporary directory, made with the git command under a
-//! fixed author, committer and date and none of the host's
-//! configuration, as the suite's fixture is made; a bare remote and a
-//! second clone of it; and a moon workspace in it whose shell tasks write
-//! their declared outputs, or declare none, and exit as they are told.
+//! The scratch repositories the profiles' tests run over: a repository in
+//! a temporary directory, made with the git command under a fixed author,
+//! committer and date and none of the host's configuration, as the
+//! suite's fixture is made; a bare remote and a second clone of it; and a
+//! moon workspace in it whose shell tasks write their declared outputs,
+//! or declare none, and exit as they are told.
 
 #![allow(dead_code)]
 

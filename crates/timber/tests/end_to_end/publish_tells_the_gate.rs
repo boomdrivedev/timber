@@ -1,7 +1,8 @@
 //! Spec command-line: publish tells the host's gate where the host's
 //! bindings file binds it to, by `publish = {}` or by naming no `[gate]`
-//! (118), and says what tells the gate where it binds a job; over the
-//! fakes, through `timber::run` (95, 108, 130; design D5, D7).
+//! (the-host-binds-its-seams-in-one-file), and says what tells the gate
+//! where it binds a job; over the fakes, through `timber::run`
+//! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use std::fs;
 
@@ -43,7 +44,8 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
 }
 
 /// The landing's verdict of `test`, asked of built artifacts alone, so
-/// a version's notes, rendered with no build, are never asked it (134).
+/// a version's notes, rendered with no build, are never asked it
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn test_from_the_landing() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Verdict,
@@ -75,8 +77,7 @@ fn acceptance(kinds: &[ClaimKind]) -> Required {
     }
 }
 
-/// The one host: its signer may claim both provenance and acceptance
-/// (108).
+/// The one host: its signer may claim both provenance and acceptance.
 fn one_host() -> Required {
     acceptance(&[ClaimKind::Provenance, ClaimKind::Acceptance])
 }
@@ -110,7 +111,8 @@ fn beta_requires(world: &FakeWorld, more: Vec<RequiredClaim>) {
 }
 
 /// `beta` requires the acceptance of a gate other than the host, and is
-/// promoted by it, so the policy names a gate (118).
+/// promoted by it, so the policy names a gate
+/// (the-host-binds-its-seams-in-one-file).
 fn beta_requires_a_gate_elsewhere(world: &FakeWorld) {
     let gate = named("gate", &[ClaimKind::Acceptance, ClaimKind::Promotion]);
     world.fakes.policy.require(
@@ -133,8 +135,8 @@ fn beta_requires_a_gate_elsewhere(world: &FakeWorld) {
 /// The policy as the policy file profile answers a file that names the
 /// host for provenance and no signer that may claim acceptance: the host,
 /// the given gate, with provenance and acceptance in acceptance's
-/// required provenance, and the given `beta` requiring its acceptance
-/// and promoted by it (118, 108, C.10).
+/// required provenance, and the given `beta` requiring its acceptance and
+/// promoted by it (the-host-binds-its-seams-in-one-file).
 fn the_host_the_given_gate(world: &FakeWorld) {
     let host = named(HOST, &[ClaimKind::Provenance, ClaimKind::Acceptance]);
     world.fakes.policy.require(
@@ -159,10 +161,10 @@ fn the_host_the_given_gate(world: &FakeWorld) {
 }
 
 /// `policy` landed, each of `outputs` built and given the landing's
-/// passing `test` at that revision, its cache entry pushed (135),
-/// acceptance requiring `required`, and
-/// `channel` following each publish as the policy seam lists it,
-/// requiring the host's acceptance; the revision.
+/// passing `test` at that revision, its cache entry pushed
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks), acceptance
+/// requiring `required`, and `channel` following each publish as the
+/// policy seam lists it, requiring the host's acceptance; the revision.
 fn landed(
     world: &FakeWorld,
     policy: &str,
@@ -565,7 +567,7 @@ fn teller_of_no_file(world: &FakeWorld) -> Teller {
 /// exit code; the JSON answer, each promotion's envelope taken out of
 /// it; the acceptances on the index; and `beta`'s promotions, each
 /// moment taken out of it. The moment is the clock's, read by the
-/// command (design D5), so two runs may read two seconds.
+/// command, so two runs may read two seconds.
 fn one_host_run(
     teller: impl FnOnce(&FakeWorld) -> Teller,
 ) -> (i32, Value, Vec<Claim>, Vec<Promotion>) {

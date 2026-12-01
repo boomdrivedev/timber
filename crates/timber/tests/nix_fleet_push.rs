@@ -1,19 +1,20 @@
-//! Spec clan-push-target, its run against one machine (design D11): the
-//! machine the host names in `env.TIMBER_TOOLS_FLEET` of its
-//! `devenv.local.nix`, as `<checkout>#<machine>`, where `<checkout>` is a
-//! clan fleet's git checkout whose `HEAD~1` and `HEAD` configure
-//! `<machine>` differently, and `<machine>` a throwaway machine the host
-//! holds the key to and may switch at will: never one in use. The host's
-//! Nix builds both revisions' toplevels into its store; each is
-//! published as a version into a layout in the test's directory, its
-//! closure file packed by the file projection, the index naming its
-//! revision; the target group runs over the profile with the installed
-//! clan; then A, B and A again are applied, current, report, the marker
-//! and what the machine runs checked after each, and the marker removed
-//! leaves current unread. It reaches the machine with the host's own key
-//! file, so it runs by hand under `check-fleet` and in no gate task (rule
-//! core.38), and it refuses to run, naming the setting, on a host that
-//! names no machine, rather than pass without running.
+//! Spec clan-push-target, its run against one machine: the machine the
+//! host names in `env.TIMBER_TOOLS_FLEET` of its `devenv.local.nix`, as
+//! `<checkout>#<machine>`, where `<checkout>` is a clan fleet's git
+//! checkout whose `HEAD~1` and `HEAD` configure `<machine>` differently,
+//! and `<machine>` a throwaway machine the host holds the key to and may
+//! switch at will: never one in use. The host's Nix builds both
+//! revisions' toplevels into its store; each is published as a version
+//! into a layout in the test's directory, its closure file packed by the
+//! file projection, the index naming its revision; the target group runs
+//! over the profile with the installed clan; then A, B and A again are
+//! applied, current, report, the marker and what the machine runs checked
+//! after each, and the marker removed leaves current unread. It reaches
+//! the machine with the host's own key file, so it runs by hand under
+//! `check-fleet` and in no gate task
+//! (no-gate-check-needs-a-persons-sign-in), and it refuses to run, naming
+//! the setting, on a host that names no machine, rather than pass without
+//! running.
 
 #![cfg(feature = "tools")]
 
@@ -145,7 +146,8 @@ fn toplevel(checkout: &Path, revision: &str, machine: &str) -> String {
 /// file projection at `version` and put in `store` as a publish puts it:
 /// its bytes, its artifact, and the version's index naming it, the
 /// revision it was published from and the repository; the version
-/// verified, as the core makes it after its verify (42).
+/// verified, as the core makes it after its verify
+/// (a-reconciler-verifies-before-every-apply).
 fn publish(store: &Layout, dir: &Path, version: &str, revision: &str, root: &str) -> Verified {
     let file = dir.join(format!("closure-{version}"));
     fs::write(&file, format!("{root}\n")).unwrap();

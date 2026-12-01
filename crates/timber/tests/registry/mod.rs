@@ -1,20 +1,17 @@
-//! The registries the registry store's tests run against (design D12): a
-//! zot and a reference distribution, each started on a free loopback
-//! port over a temporary directory and a config the test writes, by the
-//! binary the devenv shell pins, waited on until `GET /v2/` answers, and
-//! stopped when dropped; stores bound for a repository under a root of
-//! one, `acme/site` where a test names no other (C.1); the store group's
-//! rig over a fresh root of one; a proxy in front of one that keeps every request it passes and
-//! alters a response body when told to; the cache manifest's scenarios a
-//! registry plays through the store alone; and the one live rig the runs
-//! by hand against a hosted registry, ECR's and GitHub's, share: a run's
-//! prefix, a store whose every name carries it, bound for the repository
-//! `timber-checks/store` under the root the host names, and the store
-//! group run there (design D4; the change
-//! each-repositorys-spaces-sit-under-its-own-root's design D7); and a
-//! moved repository's history carried between two roots of one registry
-//! (C.1; the change a-moved-repository-keeps-its-history-in-the-store's
-//! design D8).
+//! The registries the registry store's tests run against: a zot and a
+//! reference distribution, each started on a free loopback port over a
+//! temporary directory and a config the test writes, by the binary the
+//! devenv shell pins, waited on until `GET /v2/` answers, and stopped
+//! when dropped; stores bound for a repository under a root of one,
+//! `acme/site` where a test names no other; the store group's rig over a
+//! fresh root of one; a proxy in front of one that keeps every request
+//! it passes and alters a response body when told to; the cache
+//! manifest's scenarios a registry plays through the store alone; and
+//! the one live rig the runs by hand against a hosted registry, ECR's
+//! and GitHub's, share: a run's prefix, a store whose every name carries
+//! it, bound for the repository `timber-checks/store` under the root the
+//! host names, and the store group run there; and a moved repository's
+//! history carried between two roots of one registry.
 
 #![allow(dead_code)]
 
@@ -178,7 +175,7 @@ impl Server {
                 // Deletes on: a cache entry is removed by deleting its
                 // cache manifest, which the reference distribution
                 // answers UNSUPPORTED while deletes are off, its default
-                // (145).
+                // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
                 let config = format!(
                     "version: 0.1\nlog:\n  level: error\n  accesslog:\n    disabled: true\n\
                      storage:\n  filesystem:\n    rootdirectory: {}\n  delete:\n    enabled: true\n\
@@ -256,7 +253,7 @@ impl Server {
 }
 
 /// A registry store under `root`, `<host>/<path>`, bound for the
-/// repository `owner/name` (C.1).
+/// repository `owner/name`.
 pub fn store_under(root: &str, owner: &str, name: &str) -> Registry {
     Registry::new(root)
         .expect("a registry's host and root")
@@ -281,8 +278,9 @@ impl Drop for Server {
 /// The store group's rig: a registry store under a fresh root of a server
 /// the test started, bound for the repository `acme/site` and the build
 /// profile `moon`, whose cache repository holds its cache entries, and one
-/// at a port nothing listens on, which [`StoreRig::unreachable`] makes
-/// the rig's store (145).
+/// at a port nothing listens on, which [`StoreRig::unreachable`] makes the
+/// rig's store
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub struct RegistryRig {
     _server: Rc<Server>,
     live: Registry,
@@ -327,19 +325,21 @@ impl StoreRig for RegistryRig {
     }
 
     /// The registry's bound: its tag reads may answer a moved name's
-    /// former place for that long (C.1, ADR 0015).
+    /// former place for that long
+    /// (the-registry-store-checks-a-tag-before-and-after-its-put).
     fn settles_within(&self) -> Duration {
         self.live.bound()
     }
 
-    /// The registry's word: its names take no condition (C.1, ADR 0015).
+    /// The registry's word: its names take no condition
+    /// (the-registry-store-checks-a-tag-before-and-after-its-put).
     fn names_conditional(&self) -> bool {
         self.live.names_conditional()
     }
 }
 
 /// The repository a live rig's stores are bound for under the root the
-/// host names, `<root>/timber-checks/store` its own (C.1).
+/// host names, `<root>/timber-checks/store` its own.
 pub const LIVE: (&str, &str) = ("timber-checks", "store");
 
 /// A registry store under the root `root` the host names, bound for the
@@ -436,7 +436,8 @@ impl Store for Prefixed {
 /// names, bound for the repository [`LIVE`] and the build profile `moon`,
 /// a scenario's names apart from every other's by the run's prefix, and a
 /// store at a loopback port nothing listens on, which
-/// [`StoreRig::unreachable`] makes the rig's (145).
+/// [`StoreRig::unreachable`] makes the rig's
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub struct LiveRig {
     live: Prefixed,
     dead: Registry,
@@ -480,13 +481,15 @@ impl StoreRig for LiveRig {
     }
 
     /// The registry's bound: its tag reads may answer a moved name's
-    /// former place for that long (C.1, ADR 0015).
+    /// former place for that long
+    /// (the-registry-store-checks-a-tag-before-and-after-its-put).
     fn settles_within(&self) -> Duration {
         self.live.registry.bound()
     }
 
     /// The registry's word: its names take no condition, ECR's and
-    /// GitHub's tag put among them (C.1, ADR 0015).
+    /// GitHub's tag put among them
+    /// (the-registry-store-checks-a-tag-before-and-after-its-put).
     fn names_conditional(&self) -> bool {
         self.live.registry.names_conditional()
     }
@@ -496,7 +499,8 @@ impl StoreRig for LiveRig {
 /// for each scenario under one run's prefix: every scenario passes and
 /// ran, the report names the registry and the root, and only the refusal of a name moved
 /// from where it is not is not applicable, since no registry the profile
-/// binds takes a conditional tag put (C.1, ADR 0015).
+/// binds takes a conditional tag put
+/// (the-registry-store-checks-a-tag-before-and-after-its-put).
 pub fn store_group_against(repository: &str) {
     let run_prefix = run_prefix();
     let scenario = Cell::new(0);
@@ -663,7 +667,8 @@ pub const PUT_AT: u64 = 1_793_000_000;
 /// The cache manifest the registry store names `bytes` through for the
 /// store name `name`, put at `at`, written out here apart from the
 /// profile's own form, so a test that finds these bytes in a registry
-/// proves the form (145; design D14).
+/// proves the form
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub fn cache_manifest(bytes: &[u8], name: &str, at: u64) -> Vec<u8> {
     format!(
         r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"application/vnd.agentplot.timber.cache.v1","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{}","size":2}},"layers":[{{"mediaType":"application/octet-stream","digest":"{}","size":{}}}],"annotations":{{"io.github.agentplot.timber.store-name":"{name}","org.opencontainers.image.created":"{}"}}}}"#,
@@ -676,19 +681,20 @@ pub fn cache_manifest(bytes: &[u8], name: &str, at: u64) -> Vec<u8> {
 }
 
 /// The cache manifest's scenarios a registry plays through the store
-/// alone (spec registry-store, design D14): bytes named from nothing
-/// resolve to their digest, and so do two names at the same bytes; a
-/// name at bytes moved with their digest as expected to other bytes; the
-/// cache manifest's own digest read as bytes, never named, and the bytes'
-/// digest with no claims; a digest held neither way absent. A moved
-/// name is read until it settles within `within`, the registry's bound,
-/// as the store group reads one (C.1, 36). A move from bytes the name has
-/// left is refused only by the check's best effort, so it is proven
-/// where every read shows a move at once, in `registry_store.rs`, and
-/// never against ECR (C.1, ADR 0015). The store's clock answers
-/// [`PUT_AT`], and it writes each cache entry's name with `prefix` before
-/// its build identity, as [`Prefixed`] does, so the cache manifest's
-/// own digest is known (145).
+/// alone (spec registry-store): bytes named from nothing resolve to their
+/// digest, and so do two names at the same bytes; a name at bytes moved
+/// with their digest as expected to other bytes; the cache manifest's own
+/// digest read as bytes, never named, and the bytes' digest with no
+/// claims; a digest held neither way absent. A moved name is read until
+/// it settles within `within`, the registry's bound, as the store group
+/// reads one. A move from bytes the name has left is refused only by the
+/// check's best effort, so it is proven where every read shows a move at
+/// once, in `registry_store.rs`, and never against ECR
+/// (the-registry-store-checks-a-tag-before-and-after-its-put). The
+/// store's clock answers [`PUT_AT`], and it writes each cache entry's
+/// name with `prefix` before its build identity, as [`Prefixed`] does, so
+/// the cache manifest's own digest is known
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
     let (entry, other): (&[u8], &[u8]) = (b"a cache entry", b"another cache entry");
     let bytes = store.put_bytes(entry).unwrap().digest;
@@ -733,17 +739,17 @@ pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
     assert!(matches!(store.resolve(&three), Err(Not::Absent(_))));
 }
 
-/// C.1, 103, 105: a moved repository's history carried by
-/// `carry::history` from `from` to `to`, two roots under `root`, each
-/// with the store ledger over its own store, every name carrying
-/// `prefix` (the change a-moved-repository-keeps-its-history-in-the-store's
-/// design D8). Under `from`, through a store carrying to `to`, so a mark
-/// an earlier run left is read past, a version of `<prefix>web` is
-/// published, named by its artifact `<prefix>site`, accepted and promoted
-/// to `<prefix>web/beta`; carried, the version resolves under `to` with
-/// every claim and the chain walks to the same head there, and a store
-/// for `from` is refused naming `to` for the channel while it still reads
-/// the artifact's name and its claims.
+/// A moved repository's history carried by `carry::history` from `from` to
+/// `to`, two roots under `root`, each with the store ledger over its own
+/// store, every name carrying `prefix`
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). Under
+/// `from`, through a store carrying to `to`, so a mark an earlier run left
+/// is read past, a version of `<prefix>web` is published, named by its
+/// artifact `<prefix>site`, accepted and promoted to `<prefix>web/beta`;
+/// carried, the version resolves under `to` with every claim and the chain
+/// walks to the same head there, and a store for `from` is refused naming
+/// `to` for the channel while it still reads the artifact's name and its
+/// claims.
 pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix: &str) {
     use serde_json::json;
     use timber::profiles::ledger::store::InStore;

@@ -3,8 +3,8 @@
 //! version and depend on each other by path, each packaging task's crate
 //! file made by cargo itself, cargo run under a `CARGO_HOME` and `HOME` of
 //! each test's own, the projection group run whole over it, its serve
-//! scenarios asking for a version's crate as Cargo downloads one (design
-//! D11). Needs cargo, so it is in the tools layer.
+//! scenarios asking for a version's crate as Cargo downloads one. Needs
+//! cargo, so it is in the tools layer.
 
 #![cfg(feature = "tools")]
 
@@ -334,7 +334,8 @@ impl ProjectionRig for CargoRig {
             .collect()
     }
 
-    /// Cargo reads its registry from the host's serving process (86).
+    /// Cargo reads its registry from the host's serving process
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
     fn serves(&self) -> bool {
         true
     }

@@ -1,8 +1,9 @@
-//! The revision the binary stamps (statement 24, C.11): a build runs its
-//! script again when a file the script watches is written or missing, so
-//! every file a commit writes to move HEAD is one it watches, and no build
-//! of a commit stamps the commit before it. Needs git alone, so it is in
-//! the fast layer.
+//! The revision the binary stamps
+//! (the-version-is-derived-from-history-after-the-landing): a build runs
+//! its script again when a file the script watches is written or missing,
+//! so every file a commit writes to move HEAD is one it watches, and no
+//! build of a commit stamps the commit before it. Needs git alone, so it
+//! is in the fast layer.
 
 #[path = "../../build/revision.rs"]
 mod revision;

@@ -1,8 +1,8 @@
 //! Spec key-service-signer: the conformance suite's signer group over a
 //! KMS key in a stand-in for KMS's API reached through the SDK, a fresh
-//! stand-in for each scenario, and the profile's own scenarios beside it
-//! (design D9). Nothing here opens a connection but to a loopback port
-//! nothing listens on.
+//! stand-in for each scenario, and the profile's own scenarios beside
+//! it. Nothing here opens a connection but to a loopback port nothing
+//! listens on.
 
 mod kms;
 

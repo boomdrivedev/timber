@@ -4,14 +4,13 @@
 //! `devenv.local.nix`, bound for the repository `timber-checks/store`,
 //! reached with the host's Docker credential for `ghcr.io`, every name
 //! they pass prefixed by the run so no run's names meet an earlier one's,
-//! through the live rig the run against ECR shares (design D4, D5; the
-//! change each-repositorys-spaces-sit-under-its-own-root's design D7). A
-//! third test makes an artifact's name in a package the push makes,
-//! reports the mounts the registry took, and reads the index there with
-//! no credential, which must never be answered the index. A fourth makes
-//! a declared component's version, a cache entry and an artifact's name,
-//! and finds each in the package C.1 places it in, the version's and the
-//! entry's under `<root>/timber-checks/store/` and the name's under
+//! through the live rig the run against ECR shares. A third test makes an
+//! artifact's name in a package the push makes, reports the mounts the
+//! registry took, and reads the index there with no credential, which
+//! must never be answered the index. A fourth makes a declared
+//! component's version, a cache entry and an artifact's name, and finds
+//! each in the package the registry store places it in, the version's and
+//! the entry's under `<root>/timber-checks/store/` and the name's under
 //! `<root>/artifact/`, and the index's claims read from the name's
 //! package by a store bound for another repository. A fifth carries a
 //! moved repository's history from `timber-checks/carried-from` to
@@ -19,11 +18,10 @@
 //! under the run's prefix: the version and its claims and the channel
 //! found under the new root, and the old root's package answering where
 //! it went, a later run finding the mark naming the same root and
-//! carrying again (C.1; the change
-//! a-moved-repository-keeps-its-history-in-the-store's design D8). It
-//! refuses to run,
-//! naming the setting, on a host that names no root of `ghcr.io`, rather
-//! than pass without running (93, C.1, rule core.38).
+//! carrying again. It refuses to run, naming the setting, on a host that
+//! names no root of `ghcr.io`, rather than pass without running
+//! (every-profile-passes-the-one-conformance-suite,
+//! no-gate-check-needs-a-persons-sign-in).
 
 #![cfg(feature = "tools")]
 
@@ -85,13 +83,14 @@ fn ghcr_names_a_cache_entry_through_a_cache_manifest() {
     );
 }
 
-/// What the run records in record 0039 (design D5): an artifact's name
-/// made at an index, so the push makes the name's repository under the
-/// root, with whether GitHub's registry took each
-/// cross-repository mount; and a read of the index in that repository
-/// with no credential, which is never answered the index, since a
-/// repository made public on push would publish a private store's
-/// artifacts. Run with `-- --nocapture` to read both.
+/// What the run records: an artifact's name made at an index, so the
+/// push makes the name's repository under the root, with whether
+/// GitHub's registry took each cross-repository mount; and a read of
+/// the index in that repository with no credential, which is never
+/// answered the index, since a repository made public on push would
+/// publish a private store's artifacts
+/// (the-registry-store-on-githubs-registry-asks-to-pull-and-push). Run
+/// with `-- --nocapture` to read both.
 #[test]
 fn ghcr_makes_an_artifacts_repository_on_push_and_keeps_it_private() {
     let repository = repository();
@@ -171,16 +170,15 @@ fn claim(words: &str) -> Envelope {
     )
 }
 
-/// C.1 on GitHub's registry (design D7 of the change
-/// each-repositorys-spaces-sit-under-its-own-root): a declared component's
-/// version and a cache entry made for the repository [`LIVE`] are held in
-/// packages under `<root>/timber-checks/store/`, the component's and the
-/// moon build profile's cache's, and found by no store bound for another
-/// repository; an artifact's name at the version's index is held in
+/// On GitHub's registry: a declared component's version and a cache entry
+/// made for the repository [`LIVE`] are held in packages under
+/// `<root>/timber-checks/store/`, the component's and the moon build
+/// profile's cache's, and found by no store bound for another repository;
+/// an artifact's name at the version's index is held in
 /// `<root>/artifact/`, where a store bound for `timber-checks/reader`
 /// resolves it and reads the index's and the artifact's claims. Each
-/// package a write went into is printed. Run with `-- --nocapture` to
-/// read them.
+/// package a write went into is printed. Run with `-- --nocapture` to read
+/// them.
 #[test]
 fn ghcr_keeps_each_repositorys_packages_under_its_own_root() {
     let root = repository();
@@ -361,12 +359,11 @@ fn anonymous(repository: &str, digest: &Digest) -> (bool, String) {
     )
 }
 
-/// C.1 on GitHub's registry (the change
-/// a-moved-repository-keeps-its-history-in-the-store's design D8): a
-/// moved repository's history carried from `timber-checks/carried-from`
-/// to `timber-checks/carried-to` under the root the host names, every
-/// version and channel under the run's prefix, as the tools layer
-/// carries it on zot and the reference distribution.
+/// On GitHub's registry: a moved repository's history carried from
+/// `timber-checks/carried-from` to `timber-checks/carried-to` under the
+/// root the host names, every version and channel under the run's
+/// prefix, as the tools layer carries it on zot and the reference
+/// distribution.
 #[test]
 fn ghcr_carries_a_moved_repositorys_history_to_its_new_root() {
     registry::carried_between(

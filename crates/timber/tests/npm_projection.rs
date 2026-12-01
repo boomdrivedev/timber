@@ -1,6 +1,6 @@
 //! Spec npm-projection, the projection's contract: the conformance
 //! suite's projection group over the npm projection, its tarballs made
-//! by the test and held in a fake store (design D12).
+//! by the test and held in a fake store.
 //!
 //! Without the `tools` feature every scenario but the pack ones runs,
 //! the projection's `PATH` holding no npm, so the unreachable one finds

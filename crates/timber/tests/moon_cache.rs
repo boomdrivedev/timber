@@ -2,8 +2,8 @@
 //! checkout replays from the store in a fresh clone of the same
 //! revision, its archive packed by the moon cache, written as a cache
 //! entry to an OCI layout store, and rendered by sync from a landing
-//! whose verdict names its task hash (design D9). Needs moon, so it is
-//! in the tools layer.
+//! whose verdict names its task hash. Needs moon, so it is in the tools
+//! layer.
 
 #![cfg(feature = "tools")]
 

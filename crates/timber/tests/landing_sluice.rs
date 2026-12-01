@@ -2,8 +2,7 @@
 //! test on a scratch repository of its own with a bare remote, the
 //! records written as sluice v0.37.0 writes them and signed as its signers
 //! sign; the suite's landing group over it; and a real landing by sluice
-//! itself (design D9). Needs ssh-keygen, moon and sluice, so it is in the
-//! tools layer.
+//! itself. Needs ssh-keygen, moon and sluice, so it is in the tools layer.
 
 #![cfg(feature = "tools")]
 

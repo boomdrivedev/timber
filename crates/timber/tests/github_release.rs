@@ -1,11 +1,10 @@
-//! Spec github-release-target, its run against one repository (design
-//! D11): the throwaway repository the host names in
-//! `env.TIMBER_TOOLS_GITHUB_RELEASE` of its `devenv.local.nix`, as
-//! `<owner>/<name>#<token file>`, where `<owner>/<name>` is a repository on
-//! github.com no one uses, and `<token file>` a file holding only a token
-//! that may write its contents, which a person makes. The `gh` is the one
-//! the tree pins, `TIMBER_TOOLS_GH_CLI`, never the `gh` on a person's
-//! path.
+//! Spec github-release-target, its run against one repository: the
+//! throwaway repository the host names in `env.TIMBER_TOOLS_GITHUB_RELEASE`
+//! of its `devenv.local.nix`, as `<owner>/<name>#<token file>`, where
+//! `<owner>/<name>` is a repository on github.com no one uses, and `<token
+//! file>` a file holding only a token that may write its contents, which a
+//! person makes. The `gh` is the one the tree pins, `TIMBER_TOOLS_GH_CLI`,
+//! never the `gh` on a person's path.
 //!
 //! The repository is cloned into the test's directory with the host's own
 //! git credential, and three versions, A, B and C, of one component are
@@ -23,9 +22,10 @@
 //! removed at its end, through `gh` itself, whatever it answered.
 //!
 //! Its token is a file a person makes, so it runs by hand under
-//! `check-github-release` and in no gate task (rule core.38), and it
-//! refuses to run, naming the setting, on a host that names no
-//! repository, rather than pass without running.
+//! `check-github-release` and in no gate task
+//! (no-gate-check-needs-a-persons-sign-in), and it refuses to run, naming
+//! the setting, on a host that names no repository, rather than pass
+//! without running.
 
 #![cfg(feature = "tools")]
 
@@ -284,7 +284,8 @@ impl Proof {
     /// own on `branch`, its `-b` output holding `b`: the policy file
     /// declares the component on the first, each commit is a feature of
     /// the component pushed to the repository, and the publish pushes the
-    /// version's tag there (22).
+    /// version's tag there
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed).
     fn publish(
         fakes: &Fakes,
         clone: &Path,
