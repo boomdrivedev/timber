@@ -2,7 +2,9 @@
 //! makes does with it, over the fakes: a converged apply's report signed
 //! by the host and attached beside the index, an unread report signing
 //! nothing, an environment's newest report across a rollback, and S16
-//! (11, 37, 41, 43, 83, 91, 97; design D6, D8 to D10).
+//! (timber-signs-only-what-its-own-party-observed,
+//! a-channel-is-its-component-and-its-name,
+//! an-environment-that-waits-converges-only-by-a-promotion).
 
 use serde_json::json;
 use timber_core::after::{follow, After, FollowAsk};
@@ -92,7 +94,8 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
     }
 }
 
-/// The host's signer as the policy names it for reports (116, C.10).
+/// The host's signer as the policy names it for reports
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 fn reporter() -> NamedSigner {
     named(HOST, &[ClaimKind::Report])
 }
@@ -129,7 +132,8 @@ fn declares(world: &FakeWorld, name: &str, channel: ChannelId) {
 }
 
 /// `name` declared at the head, following `channel` on the fake target,
-/// waiting where `waits` on the promotion `approvers` ask for (41, 97).
+/// waiting where `waits` on the promotion `approvers` ask for
+/// (an-environment-that-waits-converges-only-by-a-promotion).
 fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, approvers: &[&str]) {
     world.fakes.policy.declares_at(
         &world.head,
@@ -381,8 +385,9 @@ fn follows_first(world: &FakeWorld, at: u64, step: &str) -> Answer<After> {
     follows.channels.into_iter().next().expect("second").1
 }
 
-/// 37, C.10: `second`'s channel empty or at the index of `first`'s
-/// newest report, failing naming `step` and both indexes otherwise.
+/// `second`'s channel empty or at the index of `first`'s newest report,
+/// failing naming `step` and both indexes otherwise
+/// (a-channel-is-its-component-and-its-name).
 pub(crate) fn never_ahead(world: &FakeWorld, step: &str) {
     let Some(at) = head_of(world, SECOND) else {
         return;
@@ -498,7 +503,8 @@ fn s16(world: &FakeWorld) {
 
     // 4: the host, second's own promoter, asks for second to move to
     // 0.2.0, whose index carries first's older report, and is refused:
-    // the gate alone moves second, on first's reports (rule core.72).
+    // the gate alone moves second, on first's reports
+    // (an-after-channel-moves-only-to-what-every-environment-last-reported).
     let writes = world.writes().len();
     let signs = sign_calls(world);
     let ask = timber_core::PromoteAsk {

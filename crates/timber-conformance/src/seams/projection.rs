@@ -1,9 +1,15 @@
-//! A projection's group: 84 to 87, and 48 and 50 as far as a projection
-//! keeps them (B.6), for artifacts and, where the projection packs them,
-//! cache entries; what a checkout's lockfile pins (137); what a held
-//! version's manifest requires and which versions satisfy a range, newest
-//! first (140); and a served layout's answer to its client's request for
-//! a version, held or asked of the core (86, 46, 115, 50, 99, 49).
+//! A projection's group: an output packed, the same bytes packed again, and
+//! a layout rendered and served, from the store and the policy alone and
+//! holding only what was asked, as far as a projection keeps them, for
+//! artifacts and, where the projection packs them, cache entries; what a
+//! checkout's lockfile pins
+//! (the-core-closes-a-layout-through-the-projection-and-the-store); what a
+//! held version's manifest requires and which versions satisfy a range,
+//! newest first; and a served layout's answer to its client's request for a
+//! version, held or asked of the core
+//! (sync-renders-each-ecosystems-own-layout-under-the-policy,
+//! a-layout-holds-only-versions-its-policy-satisfies,
+//! an-address-a-client-records-names-no-host-and-no-owner).
 
 use std::cell::RefCell;
 
@@ -27,7 +33,8 @@ pub trait ProjectionRig: Rig {
     fn output(&self) -> Output;
 
     /// The component the output belongs to and its declared outputs, as
-    /// the build left them, the output among them (84, 123): by default a
+    /// the build left them, the output among them
+    /// (a-version-belongs-to-a-declared-component): by default a
     /// component of the output alone, whose paths hold every path.
     fn component(&self) -> (Component, Vec<Output>) {
         let output = self.output();
@@ -45,24 +52,27 @@ pub trait ProjectionRig: Rig {
     fn artifacts(&self, n: usize) -> Vec<Artifact>;
 
     /// Whether the ecosystem's clients read no files, so the projection
-    /// serves its layouts (86).
+    /// serves its layouts
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
     fn serves(&self) -> bool;
 
     /// The path below a served layout's prefix of the ecosystem's own
     /// request for the bytes of the version `meta` names, since a
-    /// request's form is the ecosystem's (86): by default
-    /// `<name>/<version>`, which a projection that serves none answers
-    /// absent as it answers any path.
+    /// request's form is the ecosystem's
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy): by
+    /// default `<name>/<version>`, which a projection that serves none
+    /// answers absent as it answers any path.
     fn request(&self, meta: &ArtifactMeta) -> String {
         format!("{}/{}", meta.name(), meta.version())
     }
 
     /// Whether the projection packs cache entries; one that packs none
-    /// answers absent for one (84, 85).
+    /// answers absent for one.
     fn caches(&self) -> bool;
 
     /// Whether the ecosystem has a lockfile a checkout pins its versions
-    /// in (137).
+    /// in
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn has_lockfile(&self) -> bool;
 
     /// A checkout the rig stages, holding the ecosystem's lockfile where
@@ -72,7 +82,8 @@ pub trait ProjectionRig: Rig {
     fn checkout(&self, lockfile: bool) -> (String, Vec<Pinned>);
 
     /// Whether the ecosystem has a manifest a held version requires
-    /// other names of the ecosystem in (140).
+    /// other names of the ecosystem in
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn has_manifest(&self) -> bool;
 
     /// An artifact of the ecosystem held where the projection reads it,
@@ -204,7 +215,8 @@ const C3D4: &str = "c3d4";
 
 /// `output` packed by the rig's projection at `build` as an artifact at
 /// `version`, given the rig's component, its outputs and its paths'
-/// match as a publish hands them (84, 123).
+/// match as a publish hands them
+/// (a-version-belongs-to-a-declared-component).
 fn packed_at(
     rig: &dyn ProjectionRig,
     output: &Output,
@@ -296,7 +308,8 @@ impl<F: Fn() -> Answer<()>> Asked<F> {
 
 /// Not applicable to a projection whose ecosystem's clients read files,
 /// once it answers the rig's request absent naming serving and asks the
-/// core nothing (86).
+/// core nothing
+/// (sync-renders-each-ecosystems-own-layout-under-the-policy).
 fn not_served(rig: &dyn ProjectionRig) {
     if rig.serves() {
         return;

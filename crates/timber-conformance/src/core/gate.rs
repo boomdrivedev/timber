@@ -2,13 +2,14 @@
 //! acceptance at the branch's landed head, accepted whole with a claim of
 //! the gate's own or refused whole, and the channels that follow each
 //! publish moved by the gate alone; S3, S5 and S9 as far as the gate
-//! (record 0012).
+//! (the-suites-register-names-each-uncited-clause-as-pending).
 //!
 //! Each artifact is judged against the claims the policy asks of
-//! artifacts made its way (134): the policies here ask the landing's
-//! verdict, a review and a rebuild of built artifacts alone, so a
-//! version's notes, rendered with no build, are asked the publisher's
-//! provenance and the claims about the version.
+//! artifacts made its way
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool): the
+//! policies here ask the landing's verdict, a review and a rebuild of
+//! built artifacts alone, so a version's notes, rendered with no build,
+//! are asked the publisher's provenance and the claims about the version.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -198,7 +199,8 @@ fn provenance_from(signer: NamedSigner) -> RequiredClaim {
     }
 }
 
-/// The landing's verdict of `test`, asked of built artifacts alone (134).
+/// The landing's verdict of `test`, asked of built artifacts alone
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn test_from_the_landing() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Verdict,
@@ -209,7 +211,8 @@ fn test_from_the_landing() -> RequiredClaim {
     }
 }
 
-/// The reviewer's review, asked of built artifacts alone (134).
+/// The reviewer's review, asked of built artifacts alone
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn review() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Review,
@@ -233,7 +236,7 @@ fn acceptance() -> Required {
 
 /// Acceptance requires `required`, and `beta`, which the policy lists
 /// moving on each publish, the gate's acceptance, the gate its promoter
-/// (95, 131).
+/// (a-channel-is-its-component-and-its-name).
 fn require(world: &FakeWorld, required: Required) {
     let policy = &world.fakes.policy;
     policy.require(Audience::Acceptance, required);
@@ -300,8 +303,7 @@ fn offered(world: &FakeWorld) -> Published {
     offered_under(world, acceptance())
 }
 
-/// Told by `published`, a publish's answer naming the index it offered
-/// (95).
+/// Told by `published`, a publish's answer naming the index it offered.
 fn told(published: &Published) -> ToldBy {
     let (_, index) = version_of(published);
     ToldBy::Publish {
@@ -328,7 +330,8 @@ fn artifacts(published: &Published) -> Vec<(Digest, String)> {
 }
 
 /// The notes a published answer names: their artifact's digest and the
-/// envelope of the provenance the publisher attached to them (134).
+/// envelope of the provenance the publisher attached to them
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn notes_of(published: &Published) -> (Digest, Digest) {
     match published {
         Published::Version {
@@ -1070,11 +1073,12 @@ fn a_told_index_the_name_does_not_resolve_to(world: &FakeWorld) {
     beta_unmoved(world);
 }
 
-/// 95, 125, 131: the repository of two components, the fake policy
-/// listing `beta` of each moving on each publish, a version of `lib` a
-/// publish told the gate of: `lib`'s `beta` moves, `app`'s does not, and
-/// the ledger holds one chain. The world's policy file names no channel,
-/// so every channel the gate moves is one the policy seam lists.
+/// The repository of two components, the fake policy listing `beta` of
+/// each moving on each publish, a version of `lib` a publish told the
+/// gate of: `lib`'s `beta` moves, `app`'s does not, and the ledger holds
+/// one chain (a-channel-is-its-component-and-its-name). The world's
+/// policy file names no channel, so every channel the gate moves is one
+/// the policy seam lists.
 fn beta_of_one_component(_: &FakeWorld) {
     let world = FakeWorld::two_components();
     let head = world.head.clone();
@@ -1164,11 +1168,11 @@ fn beta_of_one_component(_: &FakeWorld) {
     );
 }
 
-/// 95, 131: `alpha`, which takes prereleases, and `beta`, which takes
-/// releases alone, follow each publish of the world's one component,
-/// each requiring and promoted by the gate's acceptance; then `revision`
+/// `alpha`, which takes prereleases, and `beta`, which takes releases
+/// alone, follow each publish of the world's one component, each
+/// requiring and promoted by the gate's acceptance; then `revision`
 /// landed, built, published and told to the gate: each channel moved, by
-/// name.
+/// name (a-channel-is-its-component-and-its-name).
 fn followed_on_publish(world: &FakeWorld, revision: &Revision) -> Vec<(String, bool)> {
     world.land(revision, &[]);
     world.outputs(

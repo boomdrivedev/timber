@@ -1,7 +1,7 @@
 //! The store's group over a store whose reads lag its moves, as a
 //! registry's may: within the bound its rig declares it keeps the group,
 //! with no bound it fails, and a name answered at a digest it was never
-//! at fails without a wait (C.1, 36).
+//! at fails without a wait.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -131,8 +131,10 @@ impl StoreRig for LaggingRig {
 
 /// The report's words over a lagging store whose rig declares `within`,
 /// which fails the scenarios that read a name once it is moved: the move
-/// refused, the names a listing's versions resolve by (138), and the
-/// three that read a cache entry's name once it is made (145).
+/// refused, the names a listing's versions resolve by
+/// (an-artifacts-name-points-at-its-versions-index), and the three that
+/// read a cache entry's name once it is made
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn failed(within: Duration, elsewhere: Option<Digest>) -> String {
     let report = run(store::GROUP, &store::scenarios(), &|| {
         Box::new(LaggingRig::new(within, elsewhere.clone()))

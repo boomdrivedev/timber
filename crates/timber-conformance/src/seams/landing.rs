@@ -1,9 +1,10 @@
-//! The landing's group: 77 and 78 (B.3). The rig stages what a landing
+//! The landing's group: whether a branch landed a revision, and the
+//! verdicts the landing recorded for it. The rig stages what a landing
 //! records of each verdict, and the landing makes the rest: the signed
-//! claim is the landing's to make and timber's only to carry, so the
-//! suite makes none (12, rule core.8; design D3a). A landing that reads
-//! a remote is held to answering as last fetched where it does not
-//! answer (77).
+//! claim is the landing's to make and timber's only to carry, so the suite
+//! makes none (timber-signs-only-what-its-own-party-observed). A landing
+//! that reads a remote is held to answering as last fetched where it does
+//! not answer.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,7 +18,7 @@ use crate::{not_applicable, ok, Rig, Scenario};
 pub const GROUP: &str = "landing";
 
 /// What a landing records of one verdict: its check, the build identity
-/// it was reached on, its outcome and its signer (78).
+/// it was reached on, its outcome and its signer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recorded {
     pub check: Check,
@@ -33,14 +34,13 @@ pub trait LandingRig: Rig {
     /// The branch the landing lands on.
     fn branch(&self) -> Branch;
 
-    /// Whether the landing records verdicts; a plain branch records none
-    /// (C.6).
+    /// Whether the landing records verdicts; a plain branch records
+    /// none.
     fn records_verdicts(&self) -> bool;
 
     /// Whether the landing reads a remote, and so keeps a copy of it to
     /// answer from where the remote does not; a landing with no remote
-    /// bound reads the repository, which is the landing itself (C.5,
-    /// C.6).
+    /// bound reads the repository, which is the landing itself.
     fn reads_a_remote(&self) -> bool;
 
     /// A new revision the branch has landed, the landing recording
@@ -54,7 +54,7 @@ pub trait LandingRig: Rig {
     /// The landing made unreachable, and the words it answers with: a
     /// landing never read answers every operation unreadable with them,
     /// and one read before answers from its copy as last fetched, saying
-    /// so with them (77).
+    /// so with them.
     fn unreachable(&self) -> String;
 }
 
@@ -218,7 +218,7 @@ fn a_landing_that_cannot_be_reached(rig: &dyn LandingRig) {
     );
 }
 
-/// 104: a landing names each verdict's signer by the name it gives that
+/// A landing names each verdict's signer by the name it gives that
 /// signer, the one name the policy names it by, and never by a second.
 fn two_signers_each_by_its_own_name(rig: &dyn LandingRig) {
     if !rig.records_verdicts() {
@@ -286,10 +286,11 @@ fn as_fetched(read: &Read, since: u64, words: &str, asked: &str) {
     }
 }
 
-/// 77: a landing read once and then made unreachable answers from its
-/// copy as last fetched, as it answered then, saying when and with the
+/// A landing read once and then made unreachable answers from its copy
+/// as last fetched, as it answered then, saying when and with the
 /// remote's words; a revision landed after the copy was fetched is not
-/// landed from it, never landed and never refused (58, 59, 61, 78).
+/// landed from it, never landed and never refused
+/// (absent-refused-and-unreadable-are-three-answers).
 fn a_landing_read_as_last_fetched(rig: &dyn LandingRig) {
     if !rig.reads_a_remote() {
         not_applicable("the landing reads no remote: the repository is the landing itself");

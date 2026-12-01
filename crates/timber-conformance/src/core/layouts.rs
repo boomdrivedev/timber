@@ -5,13 +5,18 @@
 //! else through the signers the host trusts, holding only what the
 //! policy admits, S4 among them; a refusal answered naming the claim
 //! found wanting, a layout that cannot be refreshed answering what it
-//! holds, and the host's record of each layout, rebuilt when deleted (47,
-//! 50, 51, 61 to 63, 99, 113, 118; design D10); a manifest's range held
-//! at the newest admitted version within it, and what each held version
-//! requires held through every level (137; cargos-registry design D7,
-//! D11); and a version a served layout lacks rendered into it on the
-//! request under the same policy, at the served address the core spells
-//! (115, 50, 114, 49).
+//! holds, and the host's record of each layout, rebuilt when deleted
+//! (a-layout-holds-only-versions-its-policy-satisfies,
+//! every-record-is-readable-with-no-timber-process-running,
+//! a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+//! the-host-binds-its-seams-in-one-file); a manifest's range held at the
+//! newest admitted version within it, and what each held version requires
+//! held through every level
+//! (the-core-closes-a-layout-through-the-projection-and-the-store); and a
+//! version a served layout lacks rendered into it on the request under
+//! the same policy, at the served address the core spells
+//! (one-serving-process-answers-a-host,
+//! an-address-a-client-records-names-no-host-and-no-owner).
 
 use std::fs;
 use std::path::Path;
@@ -209,8 +214,7 @@ fn landed(world: &FakeWorld, claims: Option<Vec<RequiredClaim>>) -> Revision {
 }
 
 /// The consumer's file at `revision` naming `signers` and writing no
-/// layout line, so the policy answers its given, requiring `claims`
-/// (C.10).
+/// layout line, so the policy answers its given, requiring `claims`.
 fn given_at(
     world: &FakeWorld,
     revision: &Revision,
@@ -726,8 +730,8 @@ fn the_record_deleted_and_rebuilt(world: &FakeWorld) {
     );
 }
 
-/// C.10: a consumer whose file names signers reads under its file alone,
-/// the host's trusted signers read for no claim its file names one for.
+/// A consumer whose file names signers reads under its file alone, the
+/// host's trusted signers read for no claim its file names one for.
 fn a_consumers_file_reads_under_its_own_signers_alone(world: &FakeWorld) {
     let revision = landed(world, None);
     let gate = named(GATE, &[ClaimKind::Acceptance]);
@@ -799,10 +803,11 @@ fn a_consumers_file_reads_under_its_own_signers_alone(world: &FakeWorld) {
     );
 }
 
-/// C.10, 118: a claim the consumer's file names no signer for is read
-/// through the host's trusted signers, its own among them, so a host
-/// consumes what it published itself; the one host 108 admits as the
-/// gate is for publishing, not reading.
+/// A claim the consumer's file names no signer for is read through the
+/// host's trusted signers, its own among them, so a host consumes what
+/// it published itself; the one host a policy may name both offerer and
+/// gate is for publishing, not reading
+/// (the-host-binds-its-seams-in-one-file).
 fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &FakeWorld) {
     let revision = landed(world, None);
     let laptop = named("laptop", &[ClaimKind::Provenance]);
@@ -868,18 +873,22 @@ fn family(world: &FakeWorld, name: &str, version: &str, accepted: bool) -> (Dige
     (index, artifact)
 }
 
-/// 137: the clone's manifest declares `ranges` for names no lockfile pins,
-/// so the file projection's pinned answers them.
+/// The clone's manifest declares `ranges` for names no lockfile pins, so
+/// the file projection's pinned answers them
+/// (the-core-closes-a-layout-through-the-projection-and-the-store).
 fn declares(world: &FakeWorld, ranges: &[Requirement]) {
     world.fakes.projections[&Ecosystem::new(FILE)]
         .ranges(&world.repo().path.display().to_string(), ranges);
 }
 
-/// 137, 138, 99: a range is held at the newest version within it the
-/// policy admits, the store's listing read and the projection answering
-/// which of it is within the range, newest first; a newer version within
-/// it the policy refuses is answered with its claim, and a version
-/// outside it is never judged.
+/// A range is held at the newest version within it the policy admits,
+/// the store's listing read and the projection answering which of it is
+/// within the range, newest first; a newer version within it the policy
+/// refuses is answered with its claim, and a version outside it is never
+/// judged
+/// (the-core-closes-a-layout-through-the-projection-and-the-store,
+/// an-artifacts-name-points-at-its-versions-index,
+/// a-layout-holds-only-versions-its-policy-satisfies).
 fn the_newest_admitted_within_a_range(world: &FakeWorld) {
     let revision = landed(world, Some(vec![acceptance()]));
     site(world, "1.0.0", true);
@@ -930,9 +939,10 @@ fn the_newest_admitted_within_a_range(world: &FakeWorld) {
     );
 }
 
-/// 137, 140: what a pinned version requires is held by the same rule,
-/// and what that one requires in turn, each range answered with the
-/// held version that required it.
+/// What a pinned version requires is held by the same rule, and what
+/// that one requires in turn, each range answered with the held version
+/// that required it
+/// (the-core-closes-a-layout-through-the-projection-and-the-store).
 fn a_pinned_versions_dependencies_two_levels_down(world: &FakeWorld) {
     let revision = landed(world, Some(vec![acceptance()]));
     let projection = &world.fakes.projections[&Ecosystem::new(FILE)];

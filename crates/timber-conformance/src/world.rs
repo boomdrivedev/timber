@@ -1,8 +1,7 @@
 //! The world the core's groups run over: every seam a fake, bound as one
 //! binding, and a real git history in a temporary directory, the same on
-//! every run (design D4). The core's groups take it as it is, not a rig,
-//! since many of their scenarios script what no real profile can be told
-//! to do.
+//! every run. The core's groups take it as it is, not a rig, since many
+//! of their scenarios script what no real profile can be told to do.
 
 use std::cell::RefCell;
 use std::fs;
@@ -32,10 +31,11 @@ use timber_seams::{
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
 use crate::Rig;
 
-/// The identity of the party running timber, which signs (11, 79).
+/// The identity of the party running timber, which signs
+/// (timber-signs-only-what-its-own-party-observed).
 pub const HOST: &str = "host";
 
-/// The identity the landing signs its verdicts as (78).
+/// The identity the landing signs its verdicts as.
 pub const LANDING: &str = "landing";
 
 /// The two ecosystems the world binds a projection for.
@@ -132,7 +132,8 @@ pub enum Write {
         to: Digest,
         expected: Option<Digest>,
     },
-    /// remove-cache-entry, of the entry of `build` at `at` (145).
+    /// remove-cache-entry, of the entry of `build` at `at`
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     RemoveCacheEntry { build: BuildId, at: Digest },
 }
 
@@ -169,15 +170,15 @@ pub struct FakeWorld {
     /// job pushed, by their place in its record.
     seeded: RefCell<Vec<usize>>,
     /// The store and keeper bound once the repository moved, in place of
-    /// the fakes' own (C.1).
+    /// the fakes' own.
     moved: RefCell<Option<(FakeStore, FakeKeeper)>>,
 }
 
-/// A move of the world's repository (C.1; design D8): the root it left,
-/// bound with the store and keeper the world bound until then, and the
-/// root it moved to, bound with a fresh store and a keeper holding the
-/// chains the left one held, as the ledger's refs move with the
-/// repository. Each handle sees every asking of what it is.
+/// A move of the world's repository: the root it left, bound with the
+/// store and keeper the world bound until then, and the root it moved
+/// to, bound with a fresh store and a keeper holding the chains the
+/// left one held, as the ledger's refs move with the repository. Each
+/// handle sees every asking of what it is.
 pub struct Move {
     pub from: RepositoryName,
     pub to: RepositoryName,
@@ -330,16 +331,15 @@ impl FakeWorld {
     }
 
     /// The world's store bound for `root`, as a registry's is for the
-    /// repository its checkout is of, so a publish records the root
-    /// (C.1).
+    /// repository its checkout is of, so a publish records the root.
     pub fn root_at(&self, root: &RepositoryName) {
         self.fakes.roots.bind(root);
     }
 
-    /// The world's repository moved from `from` to `to` (C.1; design D8):
-    /// `from` bound as a root left with the store and keeper bound until
-    /// now, and `to` bound with a fresh store and a keeper holding the
-    /// chains the left one held; handles to both.
+    /// The world's repository moved from `from` to `to`: `from` bound as
+    /// a root left with the store and keeper bound until now, and `to`
+    /// bound with a fresh store and a keeper holding the chains the left
+    /// one held; handles to both.
     pub fn move_to(&self, from: &RepositoryName, to: &RepositoryName) -> Move {
         let (left, left_keeper) = self
             .moved
@@ -393,8 +393,9 @@ impl FakeWorld {
 
     /// The cache entry of each build identity a verdict of `verdicts`
     /// passes on held in the store under `cache/<build identity>`, once
-    /// each, as a check job's push before the landing leaves it (52,
-    /// 135). The store's calls for it are the world's own, which
+    /// each, as a check job's push before the landing leaves it
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). The
+    /// store's calls for it are the world's own, which
     /// [`FakeWorld::writes`] and [`FakeWorld::store_calls`] leave out.
     pub fn pushed(&self, verdicts: &[Verdict]) {
         let store = &self.fakes.store;
@@ -501,7 +502,8 @@ impl FakeWorld {
     }
 
     /// The store as a host's bindings would name it, which the record
-    /// keeps of each version (61, 118): the fake store, by its profile.
+    /// keeps of each version (the-host-binds-its-seams-in-one-file):
+    /// the fake store, by its profile.
     pub fn store(&self) -> Source {
         Source::new(Seam::Store, self.profile())
     }
@@ -626,7 +628,8 @@ impl FakeWorld {
     }
 
     /// The host's record deleted, its directory and every file in it,
-    /// as a person who deletes what timber keeps does (63).
+    /// as a person who deletes what timber keeps does
+    /// (every-record-is-readable-with-no-timber-process-running).
     pub fn delete_record(&self) {
         let dir = self.kept().dir().to_path_buf();
         fs::remove_dir_all(&dir)
@@ -682,8 +685,9 @@ impl FakeWorld {
     }
 
     /// `pins`, names and versions, as what the clone's lockfile of
-    /// `ecosystem` pins (137): its fake projection answers them for the
-    /// clone's working tree.
+    /// `ecosystem` pins
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store):
+    /// its fake projection answers them for the clone's working tree.
     pub fn lockfile(&self, ecosystem: &str, pins: &[(&str, &str)]) {
         let pins: Vec<Pinned> = pins
             .iter()
@@ -698,7 +702,8 @@ impl FakeWorld {
 
     /// `version` of `name` in `ecosystem` held as a version's index naming
     /// its one artifact, and `artifact/<ecosystem>/<name>@<version>` moved
-    /// to the index, as a publish will name it (138); the index and the
+    /// to the index, as a publish will name it
+    /// (an-artifacts-name-points-at-its-versions-index); the index and the
     /// artifact.
     pub fn artifact(&self, ecosystem: &str, name: &str, version: &str) -> (Digest, Artifact) {
         let store = &self.fakes.store;
@@ -767,8 +772,8 @@ impl FakeWorld {
         envelope
     }
 
-    /// 114: the repository the clone is of, as its landing's remote
-    /// names it: `agentplot/consumer`.
+    /// The repository the clone is of, as its landing's remote names
+    /// it: `agentplot/consumer` (one-serving-process-answers-a-host).
     pub fn repository(&self) -> RepositoryName {
         RepositoryName {
             owner: "agentplot".into(),
@@ -777,7 +782,8 @@ impl FakeWorld {
     }
 
     /// The host's record of the clone's layouts, under its own git
-    /// directory (61, 62).
+    /// directory
+    /// (every-record-is-readable-with-no-timber-process-running).
     pub fn layouts(&self) -> Layouts {
         Layouts::at(&self.history())
     }
@@ -852,7 +858,7 @@ impl Projection for Watched {
 }
 
 /// The identity the gate signs as, held by a signer of its own beside
-/// the host's (95).
+/// the host's.
 pub const GATE: &str = "gate";
 
 /// The moment the world's gate judges at, in seconds since the Unix
@@ -911,7 +917,7 @@ impl FakeWorld {
 }
 
 /// The second signer a channel's policy may require a rebuild by, beside
-/// the gate (30).
+/// the gate.
 pub const REBUILDER: &str = "rebuild";
 
 impl FakeWorld {
@@ -947,8 +953,9 @@ impl FakeWorld {
     /// The fake policy for `channel`, of the one component: the gate's
     /// acceptance required and, where `rebuild`, a rebuild by
     /// [`REBUILDER`], the gate named for acceptance and promotion and the
-    /// rebuild signer for rebuilds (82, 108); bound to `bound_to` where it
-    /// names a channel (83); and the gate its one promoter (32).
+    /// rebuild signer for rebuilds; bound to `bound_to` where it names a
+    /// channel; and the gate its one promoter
+    /// (offering-is-never-trusting).
     pub fn channel_policy(&self, channel: &str, rebuild: bool, bound_to: Option<&str>) {
         let named = |id: &str, kinds: &[ClaimKind]| timber_seams::NamedSigner {
             id: SignerId::new(id),
@@ -999,7 +1006,7 @@ impl FakeWorld {
     }
 
     /// The fakes as the one binding with a signer holding the gate's
-    /// identity bound first, as on the one host that is the gate (108).
+    /// identity bound first, as on the one host that is the gate.
     pub fn seams_as_gate(&self) -> Seams {
         let mut seams = self.seams();
         let gate = FakeSigner::new();
@@ -1019,11 +1026,12 @@ impl FakeWorld {
 pub const PROMOTED: u64 = 1_767_312_000;
 
 impl FakeWorld {
-    /// 131: each of `channels` declared through the fake policy in the
-    /// world's one component, which declares none (123, 125), its policy
-    /// requiring nothing and naming no promoter, bound to the channel
-    /// beside it where one is named (37) and moving by a promotion alone
-    /// where none is.
+    /// Each of `channels` declared through the fake policy in the
+    /// world's one component, which declares none
+    /// (a-version-belongs-to-a-declared-component,
+    /// a-channel-is-its-component-and-its-name), its policy requiring
+    /// nothing and naming no promoter, bound to the channel beside it
+    /// where one is named and moving by a promotion alone where none is.
     pub fn declare_channels(&self, channels: &[(&str, Option<&str>)]) {
         for (channel, bound_to) in channels {
             self.fakes.policy.require(
@@ -1038,11 +1046,13 @@ impl FakeWorld {
         }
     }
 
-    /// 33, 105: a promotion of `channel` to `version`, a version the
-    /// fake store names `v<version>`, appended to the fake keeper after
-    /// the chain's head, from the version the head moved to, asked by the
-    /// gate and sealed by a fake signer holding its identity; its
-    /// claim's digest. Each is made a second after the one before.
+    /// A promotion of `channel` to `version`, a version the fake store
+    /// names `v<version>`, appended to the fake keeper after the chain's
+    /// head, from the version the head moved to, asked by the gate and
+    /// sealed by a fake signer holding its identity; its claim's digest
+    /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+    /// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+    /// Each is made a second after the one before.
     pub fn promote_fake(&self, channel: &str, version: &str) -> Digest {
         let channel = ChannelId::new(None, ChannelName::new(channel));
         let index =

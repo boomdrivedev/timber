@@ -1,11 +1,25 @@
 //! The publish group: a landed revision offered as a version with its
-//! notes, S1 and S2, its outputs read from the store's cache entries
-//! where the landing carries verdicts, and what publish refuses (2 to 22,
-//! 52, 58, 102, 110, 111, 134); and, below the marker, a landing read from
-//! its copy as last fetched, a no refused saying when and a yes published
-//! as from the remote (14, 59, 77); and a moved repository's first
-//! publish carrying its history to its new root, and a publish under a
-//! root left refused (22, 58, 62, 103, 105, C.1).
+//! notes, S1 and S2, its outputs read from the store's cache entries where
+//! the landing carries verdicts, and what publish refuses
+//! (bytes-are-written-only-under-their-own-digest,
+//! every-act-resolves-a-name-to-a-digest-first,
+//! an-attestation-is-kept-only-beside-its-digest,
+//! a-claim-counts-only-through-a-signer-the-policy-names,
+//! timber-signs-only-what-its-own-party-observed,
+//! every-claim-names-its-revision-and-its-build,
+//! publish-refuses-a-revision-that-has-not-landed,
+//! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+//! every-outputs-outcome-is-read-before-anything-is-offered,
+//! the-version-is-derived-from-history-after-the-landing,
+//! the-version-is-derived-and-claimed-before-anything-is-packed,
+//! absent-refused-and-unreadable-are-three-answers,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool); and, below
+//! the marker, a landing read from its copy as last fetched, a no refused
+//! saying when and a yes published as from the remote; and a moved
+//! repository's first publish carrying its history to its new root, and a
+//! publish under a root left refused
+//! (every-record-is-readable-with-no-timber-process-running,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -139,8 +153,9 @@ pub(crate) const TAG: &str = "v0.2.0";
 
 /// `revision` landed with a passing verdict of `test` naming each
 /// output's build, each output built and passing, and each build's cache
-/// entry pushed before the landing, as a publish of it reads them (135);
-/// the verdicts.
+/// entry pushed before the landing, as a publish of it reads them
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); the
+/// verdicts.
 pub(crate) fn passing(world: &FakeWorld, revision: &Revision) -> Vec<Verdict> {
     let verdicts = landed(world, revision);
     world.pushed(&verdicts);
@@ -223,7 +238,9 @@ fn nothing_offered(world: &FakeWorld, case: &str) {
 fn a_landed_revision_published(world: &FakeWorld) {
     let verdicts = passing(world, &world.head);
     // The file writes a policy for layouts, which the index carries before
-    // anything names it (113, 138).
+    // anything names it
+    // (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+    // an-artifacts-name-points-at-its-versions-index).
     let required = vec![RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
@@ -267,14 +284,16 @@ fn a_landed_revision_published(world: &FakeWorld) {
     assert_eq!(revision, &world.head);
     let notes = notes.as_ref().expect("the publish answered no notes");
 
-    // 6, 110: the index names the version's artifacts, each at its one
-    // version, the notes last.
+    // The index names the version's artifacts, each at its one version,
+    // the notes last.
     let store = &world.fakes.store;
     let Ok(Held::Manifest(Manifest::Index(meta))) = store.read(index) else {
         panic!("{index} holds no index")
     };
     assert_eq!((meta.component(), meta.version()), (component, version));
-    // 13, 138: the index names the revision it was published from.
+    // The index names the revision it was published from
+    // (every-claim-names-its-revision-and-its-build,
+    // an-artifacts-name-points-at-its-versions-index).
     assert_eq!(
         meta.revision(),
         Some(&world.head),
@@ -302,9 +321,10 @@ fn a_landed_revision_published(world: &FakeWorld) {
         "two packages, one per ecosystem, and the notes"
     );
 
-    // 6, 21: the notes, an artifact named by the component, whose one
-    // layer is the notes rendered from the commits since the last release
-    // the version is derived from: the head's feature.
+    // The notes, an artifact named by the component, whose one layer is
+    // the notes rendered from the commits since the last release the
+    // version is derived from: the head's feature
+    // (the-version-is-derived-from-history-after-the-landing).
     let held = &meta.artifacts()[2];
     assert_eq!(held.meta.name().as_str(), component.as_str());
     let Ok(Held::Manifest(Manifest::Artifact { layers, .. })) = store.read(&notes.digest) else {
@@ -332,9 +352,11 @@ fn a_landed_revision_published(world: &FakeWorld) {
         "the notes are not the commits the version is derived from"
     );
 
-    // 17, 138: every artifact and its claims before the index, then the
-    // layout policy on it, then the names: each artifact's by its
-    // ecosystem, name and version, then the version's.
+    // Every artifact and its claims before the index, then the layout
+    // policy on it, then the names: each artifact's by its ecosystem,
+    // name and version, then the version's
+    // (every-outputs-outcome-is-read-before-anything-is-offered,
+    // an-artifacts-name-points-at-its-versions-index).
     let writes = world.writes();
     let indexes: Vec<usize> = (0..writes.len())
         .filter(|i| writes[*i].is_index())
@@ -396,9 +418,11 @@ fn a_landed_revision_published(world: &FakeWorld) {
         "after the layout policy, each artifact's name and then the version's were not made from nothing at the index, alone"
     );
 
-    // 7, 11 to 13: one provenance per artifact, in the host's identity,
-    // about that artifact, naming the revision and the build, the
-    // landing's verdict carried as made.
+    // One provenance per artifact, in the host's identity, about that
+    // artifact, naming the revision and the build, the landing's
+    // verdict carried as made
+    // (timber-signs-only-what-its-own-party-observed,
+    // every-claim-names-its-revision-and-its-build).
     for artifact in artifacts {
         let held = ok(store.claims_of(&artifact.digest), "claims-of");
         assert_eq!(held.len(), 1, "{} carries {held:?}", artifact.digest);
@@ -432,8 +456,10 @@ fn a_landed_revision_published(world: &FakeWorld) {
         assert_eq!(artifact.claims[0].envelope, envelope.digest());
     }
 
-    // 11, 13: the notes' one provenance, in the host's identity, about the
-    // notes, naming the revision and no build, carrying no verdict.
+    // The notes' one provenance, in the host's identity, about the notes,
+    // naming the revision and no build, carrying no verdict
+    // (timber-signs-only-what-its-own-party-observed,
+    // every-claim-names-its-revision-and-its-build).
     let held = ok(store.claims_of(&notes.digest), "claims-of the notes");
     assert_eq!(held.len(), 1, "the notes carry {held:?}");
     assert_eq!(held[0].sole().map(|s| &s.signer), Some(&world.host));
@@ -459,8 +485,9 @@ fn a_landed_revision_published(world: &FakeWorld) {
         );
     }
 
-    // 22: the name claimed at the revision in the shared history, before
-    // any pack.
+    // The name claimed at the revision in the shared history, before any
+    // pack
+    // (the-version-is-derived-and-claimed-before-anything-is-packed).
     assert_eq!(world.shared().tag_at(TAG).as_ref(), Some(&world.head));
     let packs = world.packs();
     assert_eq!(packs.len(), 2);
@@ -473,7 +500,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
         );
     }
 
-    // 19: the answer names every digest and where each claim is attached.
+    // The answer names every digest and where each claim is attached.
     let json = answer_json(&Ok::<_, Not>(published.clone()));
     let value = &json["value"];
     assert_eq!(value["index"], index.as_str());
@@ -492,7 +519,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
         notes.claims[0].envelope.as_str()
     );
 
-    // 6: the host keeps the index and nothing it names.
+    // The host keeps the index and nothing it names.
     for (path, bytes, _) in world.record() {
         let text = String::from_utf8_lossy(&bytes);
         assert!(
@@ -518,7 +545,8 @@ fn a_landed_revision_published(world: &FakeWorld) {
         );
     }
 
-    // 20: nothing else moved.
+    // Nothing else moved
+    // (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
     assert_eq!(world.keeper_calls(), [], "the keeper was asked");
     assert_eq!(world.target_calls(), [], "a target was asked");
 }
@@ -557,9 +585,10 @@ fn the_same_revision_again(world: &FakeWorld) {
     );
     assert_eq!(world.record(), record, "the host's record changed");
 
-    // 3: the name resolved first, past the landing's cache entries the
+    // The name resolved first, past the landing's cache entries the
     // repeat renders again, and every read of the digest it named or of
-    // the digests that index names.
+    // the digests that index names
+    // (every-act-resolves-a-name-to-a-digest-first).
     let (_, index) = version_of(first.components[0].1.as_ref().expect("published"));
     let calls: Vec<_> = world.fakes.store.calls()[asked..]
         .iter()
@@ -1095,8 +1124,8 @@ fn s1_with_the_outputs_read_from_the_cache(world: &FakeWorld) {
         "the publish",
     );
 
-    // 52: every passing verdict's entry rendered by every projection,
-    // each before the build was asked anything.
+    // Every passing verdict's entry rendered by every projection, each
+    // before the build was asked anything.
     let mut rendered: Vec<BuildId> = Vec::new();
     for (builds, asked) in seen.borrow().iter() {
         assert_eq!(
@@ -1116,7 +1145,9 @@ fn s1_with_the_outputs_read_from_the_cache(world: &FakeWorld) {
         "the entries rendered are not the landing's passing builds, once per projection"
     );
 
-    // 15, 16, S1: the version offered, and the answer naming every digest.
+    // The version offered, and the answer naming every digest
+    // (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+    // every-outputs-outcome-is-read-before-anything-is-offered).
     let (version, index) = version_of(&published);
     assert_eq!(version.as_str(), VERSION);
     let Published::Version { artifacts, .. } = &published else {
@@ -1168,11 +1199,12 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// 77: a revision the landing answers not landed from its copy, because
-/// it landed after the copy was fetched, is refused naming the branch,
-/// the revision, the copy's time and the remote's words, saying to ask
-/// again, before any seam but the landing is asked (14, 59, rule
-/// core.11).
+/// A revision the landing answers not landed from its copy, because it
+/// landed after the copy was fetched, is refused naming the branch, the
+/// revision, the copy's time and the remote's words, saying to ask
+/// again, before any seam but the landing is asked
+/// (publish-refuses-a-revision-that-has-not-landed,
+/// absent-refused-and-unreadable-are-three-answers).
 fn a_revision_not_landed_as_last_fetched(world: &FakeWorld) {
     let since = now();
     let landing = &world.fakes.landing;
@@ -1228,8 +1260,10 @@ fn a_revision_not_landed_as_last_fetched(world: &FakeWorld) {
     nothing_offered(world, "a revision not landed as last fetched");
 }
 
-/// 77: a revision the landing answers landed from its copy is published
-/// as in a world alike whose landing answers from itself (14, 59).
+/// A revision the landing answers landed from its copy is published as
+/// in a world alike whose landing answers from itself
+/// (publish-refuses-a-revision-that-has-not-landed,
+/// absent-refused-and-unreadable-are-three-answers).
 fn a_revision_landed_as_last_fetched(world: &FakeWorld) {
     passing(world, &world.head);
     let landing = &world.fakes.landing;
@@ -1300,7 +1334,10 @@ pub(crate) struct Carried {
 /// as `0.2.0`, each index carrying the gate's acceptance and the rebuild
 /// signer's matching rebuild, and `stable` promoted to `0.1.0`; then moved
 /// to `acme/site`, and a revision grown since landed with no verdicts and
-/// published, which carries the history (C.1, 22, 62, 103, 105).
+/// published, which carries the history
+/// (the-version-is-derived-and-claimed-before-anything-is-packed,
+/// every-record-is-readable-with-no-timber-process-running,
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 pub(crate) fn carried(world: &FakeWorld) -> Carried {
     world.root_at(&app());
     let mut indexes = Vec::new();

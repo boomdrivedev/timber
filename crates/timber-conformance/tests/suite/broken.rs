@@ -1,5 +1,6 @@
 //! The store's group over stores that break its contract: each fails the
-//! group, reported as any profile's failure is (93; design D9).
+//! group, reported as any profile's failure is
+//! (every-profile-passes-the-one-conformance-suite).
 
 use std::time::Duration;
 

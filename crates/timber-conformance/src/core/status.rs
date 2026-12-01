@@ -1,20 +1,29 @@
 //! The status group: what the host published, answered from its own
 //! record with no seam asked and nothing written, each version beside its
-//! notes rendered again from git (58, 60 to 62, 134); and, below the marker,
-//! status-on-any-machine's channels read from the ledger beside it, each
-//! channel's answer its own, as last read where the keeper no longer
+//! notes rendered again from git
+//! (absent-refused-and-unreadable-are-three-answers,
+//! a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! every-record-is-readable-with-no-timber-process-running,
+//! a-versions-notes-are-rendered-by-the-version-rules-tool); and, below the
+//! marker, status-on-any-machine's channels read from the ledger beside it,
+//! each channel's answer its own, as last read where the keeper no longer
 //! answers, the same with everything kept deleted, each in a world whose
 //! policy declares no environment, so status asks the landing, the policy
-//! and the keeper and the store nothing (31, 36, 58 to 61, 63, 101, 105,
-//! 125, 131); the channels shown from a landing read as last fetched,
-//! saying when (36, 60, 77); and every environment the policy declares,
-//! what it should run from its channel's chain and what it runs from the
-//! newest counted report the fakes' apply attached, read from the store
-//! into the host's copy and never asked of the target, with the notes
-//! between where it is behind, as last fetched where the store no longer
-//! answers, the same with the copy deleted, counted on the part and the
-//! row, and S11 (9, 23, 34, 37, 40, 41, 43, 56 to 61, 63, 91, 97, 98, 132,
-//! 134).
+//! and the keeper and the store nothing
+//! (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+//! a-channel-is-its-component-and-its-name); the channels shown from a
+//! landing read as last fetched, saying when; and every environment the
+//! policy declares, what it should run from its channel's chain and what it
+//! runs from the newest counted report the fakes' apply attached, read from
+//! the store into the host's copy and never asked of the target, with the
+//! notes between where it is behind, as last fetched where the store no
+//! longer answers, the same with the copy deleted, counted on the part and
+//! the row, and S11 (a-claim-counts-only-through-a-signer-the-policy-names,
+//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! a-channel-moves-only-from-the-version-it-is-at,
+//! an-environment-that-waits-converges-only-by-a-promotion,
+//! every-surface-renders-the-one-cores-answer,
+//! status-reads-what-an-environment-runs-from-its-reports).
 
 use std::fs;
 
@@ -359,9 +368,11 @@ fn channels_of(overview: &Overview) -> &[ChannelStatus] {
     }
 }
 
-/// 60, 98: the environments' part of `overview` in a world whose policy
+/// The environments' part of `overview` in a world whose policy
 /// declares no environment: an empty list with four counts of none, so
-/// status had no environment's reports to ask the store for.
+/// status had no environment's reports to ask the store for
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// status-reads-what-an-environment-runs-from-its-reports).
 fn declares_no_environment(overview: &Overview) {
     assert_eq!(
         overview.environments,
@@ -401,8 +412,8 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
     world.declare_channels(&[(BETA, None), (STABLE, Some(BETA))]);
     let first = world.promote_fake(STABLE, VERSION);
     let second = world.promote_fake(STABLE, "0.3.0");
-    // A name in the store that says otherwise is not where the channel is
-    // (101).
+    // A name in the store that says otherwise is not where the channel
+    // is.
     let elsewhere = ok(
         world.fakes.store.resolve(&Name::new(TAG)),
         "the published version's name",
@@ -664,10 +675,11 @@ fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
     );
 }
 
-/// 77: the branch's head answered landed from the landing's copy shows
-/// every channel as a landing answering from itself shows it, the
-/// channels' part saying the landing was read as last fetched, when, and
-/// with the remote's words (36, 60).
+/// The branch's head answered landed from the landing's copy shows every
+/// channel as a landing answering from itself shows it, the channels'
+/// part saying the landing was read as last fetched, when, and with the
+/// remote's words
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 fn the_landing_read_as_last_fetched(world: &FakeWorld) {
     const WORDS: &str = "fatal: unable to access 'https://forge.example/o/r.git/': \
                          Could not resolve host: forge.example\n";
@@ -716,7 +728,9 @@ fn the_landing_read_as_last_fetched(world: &FakeWorld) {
 // The environments: what each should run, read from its channel's chain,
 // and what it runs, the newest counted report the fakes' apply attached
 // beside an index that chain moved to, fetched from the store into the
-// host's copy and never asked of the target (43, 60, 91, 98).
+// host's copy and never asked of the target
+// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+// status-reads-what-an-environment-runs-from-its-reports).
 
 /// The environments the scenarios declare: two on `stable`, and one
 /// that waits on [`OPS`] with a channel of its own.
@@ -750,13 +764,15 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
     }
 }
 
-/// The host's signer as the policy names it for reports (116, C.10).
+/// The host's signer as the policy names it for reports
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 fn reporter() -> NamedSigner {
     named(HOST, &[ClaimKind::Report])
 }
 
-/// 116: the policy for a layout lists `signers`, the signers it lets
-/// claim a report among them (rule core.7).
+/// The policy for a layout lists `signers`, the signers it lets claim a
+/// report among them
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
 fn lets_report(world: &FakeWorld, signers: Vec<NamedSigner>) {
     world.fakes.policy.require(
         Audience::Layout,
@@ -776,14 +792,16 @@ pub(crate) struct Released {
     pub index: Digest,
 }
 
-/// 98: the world's one component published at `start` as 0.1.0, at
-/// `head` as 0.2.0 and at a feature grown on the site after it as 0.3.0,
-/// each named `v<version>` in the fake store with its notes and carrying
-/// the gate's acceptance; `stable` declared moving by a promotion alone,
-/// requiring that acceptance, so an apply judges it (42); the policy for
-/// a layout letting the host's signer claim a report; and the fake
-/// target's applies converging at [`CONVERGED`]. The three, oldest
-/// first.
+/// The world's one component published at `start` as 0.1.0, at `head` as
+/// 0.2.0 and at a feature grown on the site after it as 0.3.0, each
+/// named `v<version>` in the fake store with its notes and carrying the
+/// gate's acceptance; `stable` declared moving by a promotion alone,
+/// requiring that acceptance, so an apply judges it
+/// (a-reconciler-verifies-before-every-apply); the policy for a layout
+/// letting the host's signer claim a report; and the fake target's
+/// applies converging at [`CONVERGED`]
+/// (status-reads-what-an-environment-runs-from-its-reports). The three,
+/// oldest first.
 pub(crate) fn three_versions(world: &FakeWorld) -> [Released; 3] {
     let grown = {
         for revision in [&world.start, &world.head] {
@@ -816,16 +834,16 @@ pub(crate) fn three_versions(world: &FakeWorld) -> [Released; 3] {
     })
 }
 
-/// 82, 83: each of `channels` declared requiring the gate's acceptance,
-/// bound to `bound_to` where it names a channel.
+/// Each of `channels` declared requiring the gate's acceptance, bound
+/// to `bound_to` where it names a channel.
 fn accepting(world: &FakeWorld, channels: &[&str], bound_to: Option<&str>) {
     for name in channels {
         world.channel_policy(name, false, bound_to);
     }
 }
 
-/// 136: `name` declared at the branch's landed head, following
-/// `follows` on the fake target, waiting where `waits` on `approvers`.
+/// `name` declared at the branch's landed head, following `follows` on
+/// the fake target, waiting where `waits` on `approvers`.
 pub(crate) fn declares(
     world: &FakeWorld,
     name: &str,
@@ -849,8 +867,8 @@ pub(crate) fn declares(
     );
 }
 
-/// 43, 91: `name` applied by the host at `at`, converged on its
-/// channel's head: the report it attached beside that head's index.
+/// `name` applied by the host at `at`, converged on its channel's head:
+/// the report it attached beside that head's index.
 pub(crate) fn reported(world: &FakeWorld, name: &str, at: u64) -> Digest {
     let applied = ok(
         apply(
@@ -928,8 +946,9 @@ fn signs(world: &FakeWorld) -> usize {
         .count()
 }
 
-/// 60: what status may not do while it reads the environments: ask a
-/// target, sign, or write to the store, all told.
+/// What status may not do while it reads the environments: ask a
+/// target, sign, or write to the store, all told
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 fn untouched(world: &FakeWorld) -> (usize, usize, usize) {
     (
         world.target_calls().len(),
@@ -1068,7 +1087,8 @@ fn an_environment_its_channel_moved_back(world: &FakeWorld) {
     world.promote_fake(STABLE, "0.1.0");
     world.promote_fake(STABLE, VERSION);
     let report = reported(world, SRV, WHEN);
-    // 34: a wrong move undone by a promotion back.
+    // A wrong move undone by a promotion back
+    // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
     world.promote_fake(STABLE, "0.1.0");
     let notes = notes_held(world, &second.index);
 
@@ -1239,7 +1259,8 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
         "a report by a signer the policy lets claim none was counted: {what}"
     );
     assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
-    // 9: kept, and never counted.
+    // Kept, and never counted
+    // (a-claim-counts-only-through-a-signer-the-policy-names).
     let path = ReportsCopy::at(&world.history()).path(&environment(SRV), &channel(STABLE));
     let copy: Value = serde_json::from_str(
         &fs::read_to_string(&path)
@@ -1557,7 +1578,7 @@ fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWor
         "status does not name each environment with what it should run, what it runs \
          and whether they differ"
     );
-    // 57: as a program reads it.
+    // As a program reads it.
     let json = serde_json::to_value(&answer).expect("status serializes");
     for (n, (name, runs, state)) in [(EU, &third, "converged"), (SRV, &first, "behind")]
         .into_iter()
@@ -1584,7 +1605,7 @@ fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWor
         assert_eq!(shown["runs"]["value"]["converged_at"], CONVERGED, "{json}");
         assert_eq!(shown["state"]["value"], state, "{json}");
     }
-    // 132: the row made from it.
+    // The row made from it.
     assert_eq!(
         row(&world.repository(), &answer).environments,
         Ok(counts(1, 1, 0, 0)),

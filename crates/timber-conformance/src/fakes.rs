@@ -1,8 +1,8 @@
 //! The rigs over the fakes, one per seam's group: each a [`Fakes`] with
-//! the fake's own scripting behind the rig's setup methods (design D3).
-//! Each answers as the profile `fake`, as the fakes' sources name it, and
-//! makes its source unreachable by faulting every operation of the seam
-//! unreadable, with [`WORDS`], until healed.
+//! the fake's own scripting behind the rig's setup methods. Each answers
+//! as the profile `fake`, as the fakes' sources name it, and makes its
+//! source unreachable by faulting every operation of the seam unreadable,
+//! with [`WORDS`], until healed.
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -199,7 +199,7 @@ impl BuildRig for FakeBuildRig {
 
 /// The fake landing, landing on `main`, recording each verdict as a
 /// landing does: it makes the signed claim, and the suite hands it only
-/// what it records (design D3a).
+/// what it records.
 pub struct FakeLandingRig {
     pub fakes: Fakes,
     records: bool,
@@ -217,7 +217,7 @@ impl FakeLandingRig {
     }
 
     /// The same fake, saying it records no verdicts, as a plain branch
-    /// records none (C.6).
+    /// records none.
     pub fn recording_none() -> Self {
         FakeLandingRig {
             records: false,
@@ -240,8 +240,8 @@ impl Rig for FakeLandingRig {
 
 /// `recorded` as the fake landing records it for `revision`: a verdict
 /// claim about the build, its payload, and a signature by the verdict's
-/// signer over the payload's digest, which timber only carries (12,
-/// 78).
+/// signer over the payload's digest, which timber only carries
+/// (timber-signs-only-what-its-own-party-observed).
 fn signed(revision: &Revision, recorded: &Recorded) -> Verdict {
     let claim = Claim {
         subject: Digest::of(recorded.build.as_str().as_bytes()),
@@ -464,8 +464,8 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
-    /// The fake gives no channel a test did not script (C.10 is the
-    /// file's).
+    /// The fake gives no channel a test did not script: the givens are
+    /// the policy file's.
     fn given(&self, _: &[ComponentName]) -> Vec<DeclaredChannel> {
         Vec::new()
     }
@@ -522,7 +522,7 @@ impl FakeProjectionRig {
         }
     }
 
-    /// The fake projection scripted to pack no cache entries (84, 85).
+    /// The fake projection scripted to pack no cache entries.
     pub fn packing_no_cache_entries() -> Self {
         let rig = Self::new();
         rig.projection.packs_no_cache_entries();
@@ -691,7 +691,7 @@ impl FakeTargetRig {
     }
 
     /// A fake target that holds no marker of what it applied, the rig
-    /// telling the fake so (119).
+    /// telling the fake so.
     pub fn holding_no_marker() -> Self {
         let rig = Self::new();
         rig.target.holds_no_marker();
@@ -732,7 +732,9 @@ impl TargetRig for FakeTargetRig {
 
     fn verified(&self, digest: &Digest) -> Verified {
         // The suite stands in the core's place here, which makes a
-        // `Verified` after its verify (42); no profile makes one.
+        // `Verified` after its verify
+        // (a-reconciler-verifies-before-every-apply); no profile makes
+        // one.
         Verified::new(digest.clone(), Version::new("1.0.0"), "v1.0.0")
     }
 
@@ -830,8 +832,9 @@ impl KeeperRig for FakeKeeperRig {
 }
 
 /// The fake store, scripted to hold other bytes under the digest of the
-/// bytes the store's group puts, so it breaks the store's contract (2,
-/// 73); it answers as the profile it is named.
+/// bytes the store's group puts, so it breaks the store's contract
+/// (bytes-are-written-only-under-their-own-digest); it answers as the
+/// profile it is named.
 pub struct OtherBytesRig {
     pub fakes: Fakes,
     name: String,

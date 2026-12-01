@@ -1,5 +1,5 @@
 //! One group per seam of Part B, each over a rig a caller supplies, the
-//! binding's, and the host's bindings file's (design D2, D3).
+//! binding's, and the host's bindings file's.
 
 pub mod binding;
 pub mod build;
@@ -17,7 +17,7 @@ use std::fmt::Debug;
 use timber_seams::{Answer, Not, Seam};
 
 /// That `asked` answered unreadable, from `seam`, carrying `words`
-/// unchanged (58, 59).
+/// unchanged (absent-refused-and-unreadable-are-three-answers).
 pub(crate) fn unreadable<T: Debug>(answer: Answer<T>, seam: Seam, words: &str, asked: &str) {
     match answer {
         Err(Not::Unreadable(u)) => {

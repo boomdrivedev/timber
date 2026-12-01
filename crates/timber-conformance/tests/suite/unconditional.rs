@@ -3,8 +3,9 @@
 //! behind, so a move from the place a name was at before its last move
 //! goes through. Declaring its names conditional it fails the group's
 //! refusal of a move from where the name is not, as ECR did; declaring
-//! them not, the group repairs the name from the ledger in that
-//! refusal's stead, and it keeps the group (C.1, 70, 109).
+//! them not, the group repairs the name from the ledger in that refusal's
+//! stead, and it keeps the group
+//! (a-store-profile-declares-whether-its-names-take-a-condition).
 
 use std::cell::RefCell;
 use std::collections::HashMap;

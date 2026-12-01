@@ -1,10 +1,12 @@
 //! The surfaces' group: a surface answers what the one core answers, value
-//! for value, as a program reads it (56, 57; design D6); below the
-//! marker, status-on-any-machine's channels, asked of the command line
-//! and of the served page alike (36, 132), each promotion's notes beside
-//! them, the bytes each version's index names (132, 134), and every
+//! for value, as a program reads it
+//! (every-surface-renders-the-one-cores-answer); below the marker,
+//! status-on-any-machine's channels, asked of the command line and of the
+//! served page alike, each promotion's notes beside them, the bytes each
+//! version's index names
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool), and every
 //! environment with what it should run, what it runs and whether they
-//! differ, S11 (98, 132).
+//! differ, S11 (status-reads-what-an-environment-runs-from-its-reports).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

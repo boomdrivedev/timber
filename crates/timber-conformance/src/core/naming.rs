@@ -1,6 +1,7 @@
 //! The store-naming group: what a publish names in the store is found by
 //! a consumer by ecosystem, name and version alone, on the index the
-//! publish answered, with the claims a layout reads beside it (138).
+//! publish answered, with the claims a layout reads beside it
+//! (an-artifacts-name-points-at-its-versions-index).
 
 use serde_json::Value;
 use timber_core::{PolicyOf, Published, Refresh};
@@ -103,7 +104,8 @@ fn a_pin_found_through_what_a_publish_wrote(world: &FakeWorld) {
     );
 
     // Nothing the consumer asked or was answered names the publisher's
-    // component, its tag or a repository (49, rule core.18).
+    // component, its tag or a repository
+    // (an-address-a-client-records-names-no-host-and-no-owner).
     let answered: Value = serde_json::to_value(&synced).expect("an answer a program reads");
     let text = answered.to_string();
     for named in [TAG, "\"repository\""] {

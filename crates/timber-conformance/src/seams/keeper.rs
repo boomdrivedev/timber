@@ -1,7 +1,13 @@
-//! The keeper's group: 120 to 122, and 34, 35 and 105 as a keeper keeps
-//! them (B.8); 60 and 61 as C.13 and C.14 keep them, a chain the keeper
-//! cannot reach answered as last read, an empty one among them; and 125,
-//! two components' channels of one name kept as two chains.
+//! The keeper's group: a promotion appended after its predecessor, and a
+//! channel's chain answered in order and never cut or reordered, as a
+//! keeper keeps them
+//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! a-channel-moves-only-from-the-version-it-is-at,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head); a chain
+//! the keeper cannot reach answered as last read, an empty one among them
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); and two
+//! components' channels of one name kept as two chains
+//! (a-channel-is-its-component-and-its-name).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -29,7 +35,8 @@ pub trait KeeperRig: Rig {
     /// The keeper made unreachable, and the words it answers with: every
     /// append, and the chain of a channel it never answered, unreadable
     /// with them, and a chain it answered before as last read, an empty
-    /// one as a chain of no claims (60, 61).
+    /// one as a chain of no claims
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn unreachable(&self) -> String;
 }
 
@@ -244,9 +251,10 @@ fn a_chain_read_as_last_read(rig: &dyn KeeperRig) {
     );
 }
 
-/// 60, 61, as C.13 and C.14 keep them: a channel read holding no
-/// promotion, then the keeper unreachable, is a chain of no claims as
-/// last read, saying when and with the keeper's words, never absent.
+/// A channel read holding no promotion, then the keeper unreachable, is
+/// a chain of no claims as last read, saying when and with the keeper's
+/// words, never absent
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 fn an_empty_chain_read_as_last_read(rig: &dyn KeeperRig) {
     let channel = stable();
     let first = rig.promotion(&channel, 1);

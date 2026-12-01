@@ -1,6 +1,7 @@
 //! One group per part of the core, each named for the core module the
-//! plan has build it, over the one [`FakeWorld`](crate::world::FakeWorld)
-//! (design D2, D4); the surfaces' group over a surface (design D6).
+//! plan has build it, over the one
+//! [`FakeWorld`](crate::world::FakeWorld); the surfaces' group over a
+//! surface.
 
 pub mod after;
 pub mod apply;

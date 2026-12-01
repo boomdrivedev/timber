@@ -1,7 +1,11 @@
-//! A target's group: 88 to 91, and 31, 40 and 43 as far as a target keeps
-//! them (B.7); below the marker, a target that holds no marker of what it
-//! applied, and a table holding a key the target does not read (45, 58,
-//! 119; design D9, D10).
+//! A target's group: what an environment should run and what it runs, an
+//! apply and its report, an empty channel answered as empty, and an
+//! environment handed a version only through its channel
+//! (a-channel-moves-only-from-the-version-it-is-at), as far as a target
+//! keeps them; below the marker, a target that holds no marker of what it
+//! applied, and a table holding a key the target does not read
+//! (timber-keeps-no-credential,
+//! absent-refused-and-unreadable-are-three-answers).
 
 use timber_seams::{Answer, Digest, Environment, Not, Seam, Source, Target, Verified};
 
@@ -14,12 +18,12 @@ pub trait TargetRig: Rig {
     fn target(&self) -> &dyn Target;
 
     /// The version at `digest`, verified as the core hands it to a target
-    /// after its verify (42).
+    /// after its verify (a-reconciler-verifies-before-every-apply).
     fn verified(&self, digest: &Digest) -> Verified;
 
     /// An environment whose channel names `head`, or nothing. A target
-    /// that is pushed to is handed the head at desired (88), and its rig
-    /// may leave `head` unread.
+    /// that is pushed to is handed the head at desired, and its rig may
+    /// leave `head` unread.
     fn environment(&self, head: Option<&Digest>) -> Environment;
 
     /// An environment whose state cannot be read, and the reason the
@@ -30,14 +34,14 @@ pub trait TargetRig: Rig {
     /// profile declares; yes by default. A target that can hold none, a
     /// Nix binary cache, answers current and report unread with the
     /// reason, and the group runs "applied where no marker is held" in
-    /// place of "converged and reported" (119; design D9).
+    /// place of "converged and reported".
     fn holds_marker(&self) -> bool {
         true
     }
 
     /// An environment whose settings hold the target's own table and one
-    /// key more, which the target does not read, and that key (45;
-    /// design D10).
+    /// key more, which the target does not read, and that key
+    /// (timber-keeps-no-credential).
     fn foreign_settings(&self) -> (Environment, String);
 }
 

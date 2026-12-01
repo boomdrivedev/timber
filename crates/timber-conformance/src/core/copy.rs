@@ -1,6 +1,6 @@
 //! The copy group: a version published in the world copied to a second
 //! store with every attestation on its digests, and copied again
-//! writing nothing (1, 8, 103; design D11).
+//! writing nothing (an-attestation-is-kept-only-beside-its-digest).
 
 use serde_json::json;
 use timber_core::{copy, End, Published};
@@ -40,7 +40,7 @@ fn target() -> Source {
 }
 
 /// The head published in the world, an acceptance and a promotion
-/// attached to its index as a gate would attach them (39); the version's
+/// attached to its index as a gate would attach them; the version's
 /// name, its index and its artifacts.
 fn published(world: &FakeWorld) -> (Name, Digest, Vec<Digest>) {
     passing(world, &world.head);

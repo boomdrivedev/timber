@@ -1,6 +1,9 @@
-//! The store's group: 66 to 73, and the clauses of Part A a store's
-//! operations keep (B.1), the listing and removal of cache entries among
-//! them (145).
+//! The store's group: bytes and an artifact put, an attestation attached
+//! and read back, a name moved and resolved, and bytes read by their digest
+//! and never altered (bytes-are-written-only-under-their-own-digest), and
+//! the clauses of Part A a store's operations keep, the listing and removal
+//! of cache entries among them
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -36,8 +39,8 @@ pub trait StoreRig: Rig {
 
     /// How long, after a move, the profile may still resolve the name to
     /// a place it was at, as the profile declares: zero for a store whose
-    /// every read shows a move at once (C.1, 36). Every rig declares it,
-    /// so no profile passes the group without its bound
+    /// every read shows a move at once. Every rig declares it, so no
+    /// profile passes the group without its bound
     /// (a-store-profile-declares-whether-its-names-take-a-condition).
     fn settles_within(&self) -> Duration;
 
@@ -46,9 +49,10 @@ pub trait StoreRig: Rig {
     /// the expected digest. A profile whose names take no condition, a
     /// registry's, refuses a move from a place the name has left only by
     /// best effort, and the group runs the repair from the ledger in place
-    /// of that refusal (C.1, 109). Every rig declares it, so no profile
-    /// passes the group without saying which
+    /// of that refusal
     /// (a-store-profile-declares-whether-its-names-take-a-condition).
+    /// Every rig declares it, so no profile passes the group without
+    /// saying which.
     fn names_conditional(&self) -> bool;
 }
 
@@ -190,8 +194,8 @@ fn is_absent<T: std::fmt::Debug>(answer: &Answer<T>) -> bool {
 /// one of `was` (nothing among them where it was made from nothing),
 /// until `within`, the bound the profile declares, passes. Any other
 /// answer is answered at once, so a digest the name was never at fails
-/// without a wait (C.1, 36). A profile's own tests read a moved name
-/// through it as the group does.
+/// without a wait. A profile's own tests read a moved name through it
+/// as the group does.
 pub fn settled(
     store: &dyn Store,
     within: Duration,
@@ -439,10 +443,11 @@ fn promotion(subject: &Digest) -> Envelope {
     )
 }
 
-/// 138: an index named by three artifact names, two of one name at two
+/// An index named by three artifact names, two of one name at two
 /// versions and one of a name sharing its prefix; the versions of the
 /// first are its two and no other, each resolving to the index, and a
-/// name never named lists none, neither absent nor refused.
+/// name never named lists none, neither absent nor refused
+/// (an-artifacts-name-points-at-its-versions-index).
 fn a_names_versions_listed(rig: &dyn StoreRig) {
     let store = rig.store();
     let eco = Ecosystem::new("eco");
@@ -495,8 +500,10 @@ fn a_names_versions_listed(rig: &dyn StoreRig) {
 /// On a profile whose names take no condition, a move from a place the
 /// name has left is refused only when the check before the put reads
 /// where the name is, so the scenario takes either answer and asks the
-/// name's safety of the ledger: written before the name moves (33), and
-/// the name repaired from it, wherever the stale move left it (109, C.1).
+/// name's safety of the ledger: written before the name moves
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved),
+/// and the name repaired from it, wherever the stale move left it
+/// (a-store-profile-declares-whether-its-names-take-a-condition).
 fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) {
     if rig.names_conditional() {
         not_applicable(
@@ -618,9 +625,10 @@ fn listed(store: &dyn Store, build: &BuildId) -> Answer<Pushed> {
         .unwrap_or_else(|| panic!("the cache entry {build} is not listed"))
 }
 
-/// 145, 52: an entry made at bytes is listed by its build identity, at
-/// the bytes' digest, with a push moment from between the moments before
-/// and after it was made.
+/// An entry made at bytes is listed by its build identity, at the bytes'
+/// digest, with a push moment from between the moments before and after
+/// it was made
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn a_cache_entry_listed_with_when_it_was_pushed(rig: &dyn StoreRig) {
     let store = rig.store();
     let build = BuildId::new("b7e1");
@@ -642,12 +650,13 @@ fn a_cache_entry_listed_with_when_it_was_pushed(rig: &dyn StoreRig) {
     );
 }
 
-/// 145, 54, 100: an entry removed at the digest it is at is gone, while
-/// another entry of the same bytes still resolves, and an artifact
-/// holding those bytes still reads, its bytes with it. The bytes read
-/// after the removal are those the store held before it: whether they
-/// are the bytes put is `bytes read back`'s to say (1, 73), so a store
-/// holding other bytes under a digest fails there and not here.
+/// An entry removed at the digest it is at is gone, while another entry
+/// of the same bytes still resolves, and an artifact holding those
+/// bytes still reads, its bytes with it
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+/// The bytes read after the removal are those the store held before it:
+/// whether they are the bytes put is `bytes read back`'s to say, so a
+/// store holding other bytes under a digest fails there and not here.
 fn a_cache_entry_removed_its_bytes_other_names_left(rig: &dyn StoreRig) {
     let store = rig.store();
     let artifact = artifact(store, "1.0.0");
@@ -699,8 +708,9 @@ fn a_cache_entry_removed_its_bytes_other_names_left(rig: &dyn StoreRig) {
     }
 }
 
-/// 145: a removal naming a digest the entry is not at is refused naming
-/// where it is, and the entry stays listed.
+/// A removal naming a digest the entry is not at is refused naming
+/// where it is, and the entry stays listed
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn a_cache_entrys_removal_from_where_it_is_not(rig: &dyn StoreRig) {
     let store = rig.store();
     let build = BuildId::new("b7e1");
@@ -722,8 +732,8 @@ fn a_cache_entrys_removal_from_where_it_is_not(rig: &dyn StoreRig) {
     );
 }
 
-/// 145: a removal of a build identity the store holds no entry for is
-/// absent.
+/// A removal of a build identity the store holds no entry for is absent
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn a_removal_of_no_cache_entry(rig: &dyn StoreRig) {
     let store = rig.store();
     let answer = store.remove_cache_entry(&BuildId::new("never-made"), &Digest::of(BYTES));
