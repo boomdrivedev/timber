@@ -1,5 +1,6 @@
 //! A KMS key named by its key ARN, the one name a key service signer is
-//! bound and listed by (C.7; design D1):
+//! bound and listed by
+//! (the-key-service-signer-takes-a-p-256-key-by-its-arn):
 //! `arn:<partition>:kms:<region>:<account>:key/<key id>`. An alias names
 //! no key, since it can be moved to another one, and so does a bare key
 //! id, which names no region or account.

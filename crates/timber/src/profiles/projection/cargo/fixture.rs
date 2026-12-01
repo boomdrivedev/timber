@@ -1,4 +1,4 @@
-//! Crates made in memory for the profile's tests (design D7).
+//! Crates made in memory for the profile's tests.
 
 use flate2::write::GzEncoder;
 use flate2::Compression;

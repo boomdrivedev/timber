@@ -673,7 +673,7 @@ fn an_unreachable_machine_answers_in_sshs_words_and_timber_asks_no_one() {
 /// The target group's rig over the profile and the scripted fleet: the
 /// target holds a marker, each environment is one of its own on the one
 /// machine, the unreadable one a machine ssh cannot reach, and the
-/// foreign settings add a `host` (119, 45; design D5).
+/// foreign settings add a `host` (timber-keeps-no-credential).
 struct ClanRig {
     world: World,
     environments: Cell<u32>,
@@ -714,7 +714,8 @@ impl TargetRig for ClanRig {
 
     /// The machine's closure published, and read at `digest` as a store
     /// holds an index at its own: the suite stands in the core's place,
-    /// which makes a `Verified` after its verify (42).
+    /// which makes a `Verified` after its verify
+    /// (a-reconciler-verifies-before-every-apply).
     fn verified(&self, digest: &Digest) -> Verified {
         let published = self.world.version();
         let mut aliases = self.world.store.aliases.borrow_mut();

@@ -1,5 +1,5 @@
-//! `index.json`: one entry per manifest put, per name and per attestation
-//! (design D5), read by any reader with no lock, and changed only under
+//! `index.json`: one entry per manifest put, per name and per
+//! attestation, read by any reader with no lock, and changed only under
 //! an exclusive lock on `oci-layout`, through a temporary file renamed
 //! over it, keeping every entry the change does not touch as it was.
 
@@ -25,8 +25,7 @@ struct IndexFile {
     rest: Map<String, Value>,
 }
 
-/// What an entry of `index.json` is, read from its annotations (design
-/// D5).
+/// What an entry of `index.json` is, read from its annotations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Entry {
     /// A manifest put-artifact held.

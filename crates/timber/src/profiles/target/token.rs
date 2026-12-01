@@ -1,17 +1,19 @@
-//! A target's token, read here for every target whose tool takes a
-//! token only in a variable (record 0033's consequences, records 0043,
-//! 0044, rule core.21; the Cachix change's design D6). The host's
-//! bindings file's `[credentials]` names the path of the file holding
-//! each credential; a target looks its credential's path up with
-//! [`path`], opening no file, and reads the file at the moment of use
-//! with [`read`] into a [`Token`], held for that operation alone and
-//! handed to its tool's runs, written nowhere.
+//! A target's token, read here for every target whose tool takes a token
+//! only in a variable (a-targets-credential-is-a-file-the-host-names,
+//! a-github-release-target-runs-gh-with-a-token-read-at-use,
+//! the-nix-cache-target-pushes-to-cachix-and-to-attic,
+//! timber-keeps-no-credential). The host's bindings file's
+//! `[credentials]` names the path of the file holding each credential; a
+//! target looks its credential's path up with [`path`], opening no file,
+//! and reads the file at the moment of use with [`read`] into a
+//! [`Token`], held for that operation alone and handed to its tool's
+//! runs, written nowhere.
 //!
 //! Each answer names the credential as the asking target names it, by
 //! its [`Credential`]: its name, the environment as the target names it,
 //! and what the token is handed to. The targets share this module so
-//! that none calls another (rule core.2), and it names no tool and no
-//! service of its own.
+//! that none calls another (each-seam-is-reached-through-one-interface),
+//! and it names no tool and no service of its own.
 
 use std::fmt;
 use std::fs;
@@ -64,8 +66,8 @@ impl Credential<'_> {
 
 /// The path of the file holding `credential`, as the host's
 /// `credentials` name it, the file never opened; unreadable naming the
-/// credential and the bindings file where it names none (118, rule
-/// core.21).
+/// credential and the bindings file where it names none
+/// (the-host-binds-its-seams-in-one-file, timber-keeps-no-credential).
 pub fn path<'c>(
     credentials: &'c Credentials,
     credential: &Credential<'_>,
@@ -87,10 +89,10 @@ pub fn path<'c>(
 }
 
 /// The token the file at `path` holds, read at the moment of use, its
-/// trailing whitespace trimmed (64, rule core.21): unreadable naming the
-/// credential and the path with the operating system's words where the
-/// file cannot be read, and the credential where it holds nothing but
-/// whitespace, so nothing runs.
+/// trailing whitespace trimmed (timber-keeps-no-credential): unreadable
+/// naming the credential and the path with the operating system's words
+/// where the file cannot be read, and the credential where it holds
+/// nothing but whitespace, so nothing runs.
 pub fn read(path: &Path, credential: &Credential<'_>, source: &Source) -> Answer<Token> {
     let text = fs::read_to_string(path).map_err(|e| {
         Not::unreadable(

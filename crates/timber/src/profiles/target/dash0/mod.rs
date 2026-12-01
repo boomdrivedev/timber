@@ -1,12 +1,11 @@
-//! The Dash0 target (C.12's Dash0 row), bound as `dash0`: one dataset of
-//! Dash0 converged on the dashboards its environment's version holds, each
-//! by its fixed identifier, from the host that holds the dataset's write
-//! token (design D1 to D8).
+//! The Dash0 target, bound as `dash0`: one dataset of Dash0 converged on
+//! the dashboards its environment's version holds, each by its fixed
+//! identifier, from the host that holds the dataset's write token.
 //!
 //! An environment names it in its `target` table, which names the API's
-//! address, the dataset, the host's credential and the component's
-//! outputs whose files are dashboard files, and nothing else (45, C.10;
-//! design D2):
+//! address, the dataset, the host's credential and the component's outputs
+//! whose files are dashboard files, and nothing else
+//! (timber-keeps-no-credential):
 //!
 //! ```toml
 //! [environments.dashboards.deneb]
@@ -16,25 +15,26 @@
 //!
 //! The token is the host's: the bindings file's `[credentials]` names the
 //! path of the file holding it, and the target hands that path to Dash0's
-//! CLI as `--auth-token-file`, never opening the file (118, 64, rule
-//! core.21; design D3). Every run of the CLI is given each setting as a
-//! flag, in a configuration folder of its own, with no `DASH0_*` variable
-//! (see [`cli`]; design D4).
+//! CLI as `--auth-token-file`, never opening the file
+//! (the-host-binds-its-seams-in-one-file, timber-keeps-no-credential).
+//! Every run of the CLI is given each setting as a flag, in a
+//! configuration folder of its own, with no `DASH0_*` variable (see
+//! [`cli`]).
 //!
-//! Apply runs these steps, and stops at the first that fails, answering it
-//! (90; design D7):
+//! Apply runs these steps, and stops at the first that fails, answering
+//! it:
 //!
 //! 1. The table and the credential; the verified version's index, read
 //!    through the profile's own store by digest, refused where it names
 //!    another publishing repository than the checkout's, or none; and the
 //!    file of each output `dashboards` names, read by digest through
-//!    [`file_artifact`] (42, rule core.4).
+//!    [`file_artifact`] (a-reconciler-verifies-before-every-apply,
+//!    every-act-resolves-a-name-to-a-digest-first).
 //! 2. One dry run of the CLI over the files, with no token, which reads
 //!    every document's kind and identifier; the version is refused where a
 //!    document is no `Dashboard` or `PersesDashboard`, a dashboard has no
 //!    identifier, two give one identifier, one gives the marker's, or an
-//!    output's file holds no dashboard (design D5). Nothing has reached
-//!    Dash0.
+//!    output's file holds no dashboard. Nothing has reached Dash0.
 //! 3. The marker read (see [`marker`]): what it names is every dashboard
 //!    timber may have applied to the dataset for the environment.
 //! 4. The marker written naming those and every identifier of the version,
@@ -42,15 +42,15 @@
 //! 5. Every file applied with one `dash0 apply`.
 //! 6. Each dashboard the marker named that the version does not hold
 //!    deleted, and no other: a dashboard made by hand is never named, so
-//!    never removed (C.12, rule core.75).
+//!    never removed (a-target-removes-only-what-its-own-marker-names).
 //! 7. The marker written naming the version and its identifiers alone.
 //!
 //! current and report read the marker and answer the version it names as
 //! applied in full, and report when Dash0 says it was last written; they
 //! answer unread where there is no marker, where it is deleted, where it
 //! names an apply that did not finish, or where it is not timber's record
-//! of the environment, and never guess (89, 91, 119; design D8). desired
-//! answers the head the core hands it (88).
+//! of the environment, and never guess. desired answers the head the core
+//! hands it.
 
 mod cli;
 mod marker;
@@ -152,8 +152,8 @@ impl Dash0 {
 
     /// The path of the file holding the table's credential, as the host's
     /// `[credentials]` names it; unreadable naming the credential and the
-    /// bindings file where it names none, so nothing runs (118; design
-    /// D3). The file is never opened.
+    /// bindings file where it names none, so nothing runs
+    /// (the-host-binds-its-seams-in-one-file). The file is never opened.
     fn token<'a>(&'a self, environment: &Environment, table: &Table) -> Answer<&'a Path> {
         let name = &table.credential;
         self.credentials.path(name).ok_or_else(|| {
@@ -179,7 +179,7 @@ impl Dash0 {
 
     /// What `environment` runs, as its marker says: the index the marker
     /// names as applied in full, and the marker as Dash0 holds it; unread
-    /// naming why where the marker does not say (89, 119; design D8).
+    /// naming why where the marker does not say.
     fn running(&self, environment: &Environment) -> Answer<(Digest, Held)> {
         let table = Table::read(environment, &self.source)?;
         let token = self.token(environment, &table)?;
@@ -237,8 +237,9 @@ impl Dash0 {
     /// The index of `version` read by digest, refused where it names
     /// another publishing repository than the checkout's, `repository`, or
     /// none, since its marker would be one current never reads; and the
-    /// file of each output the table names, read by digest (42, rule
-    /// core.4).
+    /// file of each output the table names, read by digest
+    /// (a-reconciler-verifies-before-every-apply,
+    /// every-act-resolves-a-name-to-a-digest-first).
     fn files(
         &self,
         environment: &Environment,
@@ -283,7 +284,7 @@ impl Dash0 {
     /// run read of the table's outputs' files, in their order; refused
     /// naming the output and the document where a document is no
     /// dashboard, has no identifier, gives the marker's or one another
-    /// gives, or where an output's file holds no dashboard (design D5).
+    /// gives, or where an output's file holds no dashboard.
     fn identifiers(
         &self,
         environment: &Environment,
@@ -373,21 +374,21 @@ impl Dash0 {
 }
 
 impl Target for Dash0 {
-    /// 88: the head the core handed, as a target that is pushed to answers
-    /// it, once the table is read.
+    /// The head the core handed, as a target that is pushed to answers it,
+    /// once the table is read.
     fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
         Table::read(environment, &self.source)?;
         head()
     }
 
-    /// 89: the index the marker names as applied in full.
+    /// The index the marker names as applied in full.
     fn current(&self, environment: &Environment) -> Answer<Digest> {
         self.running(environment).map(|(index, _)| index)
     }
 
-    /// 90: the version's dashboards applied by their identifiers, every
-    /// one named in the marker before any is applied, and each the marker
-    /// named that the version does not hold removed after (design D7).
+    /// The version's dashboards applied by their identifiers, every one
+    /// named in the marker before any is applied, and each the marker
+    /// named that the version does not hold removed after.
     fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
         let table = Table::read(environment, &self.source)?;
         let token = self.token(environment, &table)?;
@@ -422,7 +423,7 @@ impl Target for Dash0 {
         self.backend.put_marker(&at, &marker, &converged)
     }
 
-    /// 91: the index the marker names as applied in full, and when Dash0
+    /// The index the marker names as applied in full, and when Dash0
     /// says the marker was last written.
     fn report(&self, environment: &Environment) -> Answer<Running> {
         let (digest, held) = self.running(environment)?;

@@ -1,7 +1,8 @@
-//! serve (86, 115, 99; design D9): Cargo's sparse registry protocol
-//! answered from a rendered layout, in the one shape of request,
-//! response and miss the host's process serves every ecosystem in. The
-//! request's path, below `/<owner>/<name>/cargo/`, names
+//! serve (sync-renders-each-ecosystems-own-layout-under-the-policy,
+//! a-layout-holds-only-versions-its-policy-satisfies): Cargo's sparse
+//! registry protocol answered from a rendered layout, in the one shape of
+//! request, response and miss the host's process serves every ecosystem
+//! in. The request's path, below `/<owner>/<name>/cargo/`, names
 //!
 //! - `config.json`: the registry's configuration, `dl` under the base the
 //!   request reached and no `api`, since the registry takes no publish;
@@ -10,15 +11,17 @@
 //!   is what the policy admitted when sync rendered it;
 //! - `crates/<name>/<version>/download`: the crate's bytes, one the
 //!   layout lacks asked of the core once and then answered from the
-//!   layout (50).
+//!   layout.
 //!
 //! Every answer that is not the file or bytes asked for is `text/plain`,
 //! the answer's own rendering, the source's words verbatim, which Cargo
 //! prints under `body:`: `404` absent, `403` refused, `502` unreadable
-//! (58, 59, 99). Every other path, the empty one among them, is `404`,
-//! and a method other than `GET` or `HEAD` is `405`, so every request is
-//! answered with a response; a layout file that cannot be read for
-//! another reason than its absence is unreadable naming it.
+//! (absent-refused-and-unreadable-are-three-answers,
+//! a-layout-holds-only-versions-its-policy-satisfies). Every other path,
+//! the empty one among them, is `404`, and a method other than `GET` or
+//! `HEAD` is `405`, so every request is answered with a response; a
+//! layout file that cannot be read for another reason than its absence is
+//! unreadable naming it.
 
 use std::fs;
 use std::io;
@@ -144,7 +147,7 @@ fn index(root: &Path, path: &str) -> Answer<Response> {
 
 /// The crate `pin` names from the layout at `root`; one the layout lacks
 /// asked of the core once through `miss`, and answered from the layout
-/// once the core holds it (115, 50).
+/// once the core holds it.
 fn download(root: &Path, pin: &Pinned, miss: Miss<'_>) -> Answer<Response> {
     let path = root.join(crate_file_name(pin.name.as_str(), pin.version.as_str()));
     let bytes = match read(&path)? {
@@ -175,8 +178,10 @@ fn download(root: &Path, pin: &Pinned, miss: Miss<'_>) -> Answer<Response> {
 }
 
 impl CargoProjection {
-    /// 86, 115, 99: `request` of the layout at `layout`, answered in
-    /// Cargo's sparse registry protocol.
+    /// `request` of the layout at `layout`, answered in Cargo's sparse
+    /// registry protocol
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy,
+    /// a-layout-holds-only-versions-its-policy-satisfies).
     pub(super) fn serve_request(
         &self,
         layout: &Layout,

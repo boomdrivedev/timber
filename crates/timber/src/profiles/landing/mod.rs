@@ -1,5 +1,5 @@
-//! The landing seam's profiles (B.3), and the binding of the one the
-//! host's `[landing]` names.
+//! The landing seam's profiles, and the binding of the one the host's
+//! `[landing]` names.
 
 pub mod branch;
 mod copy;
@@ -26,9 +26,10 @@ struct Options {
     remote: Option<String>,
 }
 
-/// The landing `[landing]` names (92, C.5, C.6) over the repository at
-/// `repository`: `sluice` or `branch`, each with its optional remote;
-/// unreadable naming any other key, or an option neither reads.
+/// The landing `[landing]` names (the-host-binds-its-seams-in-one-file)
+/// over the repository at `repository`: `sluice` or `branch`, each with
+/// its optional remote; unreadable naming any other key, or an option
+/// neither reads.
 pub fn bind(table: &Table, repository: &Path) -> Answer<Box<dyn Landing>> {
     match table.key() {
         "sluice" => {
@@ -46,16 +47,18 @@ pub fn bind(table: &Table, repository: &Path) -> Answer<Box<dyn Landing>> {
 /// The remote a checkout is cloned from, by git's own default name.
 pub const ORIGIN: &str = "origin";
 
-/// The landing a host binds where its file at `file` names no
-/// `[landing]` (118), over the repository at `repository`: sluice where
-/// the repository is set up for it, its `HEAD` commit holding
-/// [`SLUICE_FILE`], read with git from that commit and never from the
-/// working tree (C.5, rule core.22); the plain branch otherwise, a `HEAD`
-/// naming no commit yet among them (C.6); either over [`given_remote`]'s
-/// remote, which it answers beside the landing, so the given ledger is
-/// kept where the landing reads (C.13). Unreadable with git's words where
-/// git cannot open the repository (58, 59), and as [`given_remote`]
-/// answers.
+/// The landing a host binds where its file at `file` names no `[landing]`
+/// (the-host-binds-its-seams-in-one-file), over the repository at
+/// `repository`: sluice where the repository is set up for it, its `HEAD`
+/// commit holding [`SLUICE_FILE`], read with git from that commit and
+/// never from the working tree
+/// (the-policy-is-read-from-a-landed-revision); the plain branch
+/// otherwise, a `HEAD` naming no commit yet among them; either over
+/// [`given_remote`]'s remote, which it answers beside the landing, so the
+/// given ledger is kept where the landing reads. Unreadable with git's
+/// words where git cannot open the repository
+/// (absent-refused-and-unreadable-are-three-answers), and as
+/// [`given_remote`] answers.
 pub fn given(file: &Path, repository: &Path) -> Answer<(Box<dyn Landing>, Option<String>)> {
     let sluice = set_up_for_sluice(repository)?;
     let remote = remote_of(file, repository, &source(sluice))?;
@@ -68,12 +71,14 @@ pub fn given(file: &Path, repository: &Path) -> Answer<(Box<dyn Landing>, Option
 }
 
 /// The remote of the landing a host binds where its file at `file` names
-/// no `[landing]`, in the checkout at `repository` (118; design D5):
-/// [`ORIGIN`] where the checkout has it, its one remote where it has one
-/// of another name, and none where it has none, the repository's own
-/// refs then read. Unreadable naming the checkout, every remote in git's
-/// order and `[landing]` in the file where it has several and none is
-/// [`ORIGIN`] (58), and with git's words where git cannot list them.
+/// no `[landing]`, in the checkout at `repository`
+/// (the-host-binds-its-seams-in-one-file): [`ORIGIN`] where the checkout
+/// has it, its one remote where it has one of another name, and none
+/// where it has none, the repository's own refs then read. Unreadable
+/// naming the checkout, every remote in git's order and `[landing]` in
+/// the file where it has several and none is [`ORIGIN`]
+/// (absent-refused-and-unreadable-are-three-answers), and with git's
+/// words where git cannot list them.
 pub fn given_remote(file: &Path, repository: &Path) -> Answer<Option<String>> {
     remote_of(file, repository, &source(set_up_for_sluice(repository)?))
 }

@@ -1,25 +1,26 @@
-# The given channels (C.10): a policy fragment in the policy file's own
-# form, for a repository that declares no component, laid beneath the
-# repository's `.config/timber.toml` for every component it declares.
-# A key the repository writes under one of these channels replaces the
-# key here. `held = true` is this fragment's mark alone: a channel so
-# marked is held off until the repository writes its table, empty or
-# with lines, which is the one switch; no key turns a channel on or off,
-# and nothing turns beta or stable off. It holds no channel off: the
-# held givens are the patterns alpha/* and lts/*, never a single alpha or
-# lts, and they come with pattern channels
-# (a-channel-is-its-component-and-its-name).
+# The given channels: a policy fragment in the policy file's own form,
+# for a repository that declares no component, laid beneath the
+# repository's `.config/timber.toml` for every component it declares. A
+# key the repository writes under one of these channels replaces the key
+# here. `held = true` is this fragment's mark alone: a channel so marked
+# is held off until the repository writes its table, empty or with lines,
+# which is the one switch; no key turns a channel on or off, and nothing
+# turns beta or stable off. It holds no channel off: the held givens are
+# the patterns alpha/* and lts/*, never a single alpha or lts, and they
+# come with pattern channels (a-channel-is-its-component-and-its-name).
 
-# C.10: every component has beta, moved by the gate on each accepted
-# publish, taking releases alone (95).
+# Every component has beta, moved by the gate on each accepted publish,
+# taking releases alone.
 [channels.beta]
 on_each_publish = true
 
-# C.10: and stable, moved by promotion from among what beta has held (37).
+# And stable, moved by promotion from among what beta has held
+# (a-channel-is-its-component-and-its-name).
 [channels.stable]
 bound_to = "beta"
 
-# 145: a repository's cache entries are kept thirty days from their push
-# unless its own [cache] writes keep_days.
+# A repository's cache entries are kept thirty days from their push
+# unless its own [cache] writes keep_days
+# (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 [cache]
 keep_days = 30

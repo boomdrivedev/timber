@@ -138,7 +138,8 @@ fn laptop() -> NamedSigner {
 
 /// `laptop()` as the profile answers it where the file lets no signer
 /// claim acceptance and laptop alone claim provenance: the given gate,
-/// the one host that offers and accepts (118, 108, C.10).
+/// the one host that offers and accepts
+/// (the-host-binds-its-seams-in-one-file).
 fn laptop_the_given_gate() -> NamedSigner {
     NamedSigner {
         kinds: vec![ClaimKind::Provenance, ClaimKind::Acceptance],
@@ -146,7 +147,7 @@ fn laptop_the_given_gate() -> NamedSigner {
     }
 }
 
-/// The two signers of design D3, the laptop's key and the gate's.
+/// The two signers, the laptop's key and the gate's.
 fn signers() -> String {
     format!(
         "[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n\n\
@@ -361,9 +362,9 @@ fn with_no_layout_line_the_gate_named_is_the_given_layouts_acceptance() {
 
 #[test]
 fn with_one_publisher_and_no_gate_the_given_layout_names_no_signer_for_reading() {
-    // C.10: the one host 108 admits as the gate is for publishing, not
-    // reading; the reader reads acceptance through its host's trusted
-    // signers.
+    // The one host a policy may name both offerer and gate is for
+    // publishing, not reading; the reader reads acceptance through its
+    // host's trusted signers.
     let (gate, carried) = given_and_carried(&signer_table("laptop", "[\"provenance\"]"));
     assert_eq!(gate, []);
     assert_eq!(
@@ -1308,14 +1309,14 @@ fn a_manual_environments_approver_the_signers_table_lacks_is_unreadable_naming_i
 // Requirement: The environments' words are read
 
 /// The words of the channels' answer and of the environments', which
-/// are one (136).
+/// are one.
 fn environments_unreadable(repo: &Repo, at: &Revision) -> String {
     let said = unreadable(repo.policy().channels(at), at);
     assert_eq!(unreadable(repo.policy().environments(at), at), said);
     said
 }
 
-/// The words a `target` not of its form ends with (C.10).
+/// The words a `target` not of its form ends with.
 const TARGET_FORM_WORDS: &str = "an environment's target is a table of one key, its target's profile, whose value is that target's own table (C.10)";
 
 #[test]

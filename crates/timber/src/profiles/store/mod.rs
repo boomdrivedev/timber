@@ -1,5 +1,5 @@
-//! The store seam's profiles (B.1), and the binding of the one the
-//! host's `[store]` names.
+//! The store seam's profiles, and the binding of the one the host's
+//! `[store]` names.
 
 pub mod layout;
 mod oci;
@@ -26,12 +26,13 @@ const KEYS: [&str; 2] = ["layout", "registry"];
 pub const GIVEN_LAYOUT: &str = "timber/layout";
 
 /// The store a host binds where its file at `file` names no `[store]`
-/// (118, C.2): the layout at [`GIVEN_LAYOUT`] under the user's data
-/// directory, `xdg_data_home` where it is set and not empty and
-/// `.local/share` under `home` otherwise, as a `[store] layout` table
-/// the file left out, so it is bound, named and made exactly as a
-/// written one is. Absent naming both variables where neither is set,
-/// since no given layout can be placed; nothing is read.
+/// (the-host-binds-its-seams-in-one-file): the layout at
+/// [`GIVEN_LAYOUT`] under the user's data directory, `xdg_data_home`
+/// where it is set and not empty and `.local/share` under `home`
+/// otherwise, as a `[store] layout` table the file left out, so it is
+/// bound, named and made exactly as a written one is. Absent naming
+/// both variables where neither is set, since no given layout can be
+/// placed; nothing is read.
 pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> Answer<Table> {
     let data = bindings::data(xdg_data_home, home).ok_or_else(|| {
         Not::absent(
@@ -53,18 +54,20 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
     Ok(Table::given(file, "store", "layout", text.into()))
 }
 
-/// The store `[store]` names (92, C.1, C.2): `layout`, the OCI layout at
-/// its path, made there when `make` and the path is missing or an empty
-/// directory, as a publish's is the first time, at the first operation
-/// asked of it and never at its binding, so a publish refused before it
-/// asks the store anything leaves nothing behind (60, rule core.11); and
-/// opened otherwise, so a layout that is not there is unreadable in the
-/// operating system's words; `registry`, the registry and the root it
-/// names, `<host>/<root>`, which no binding makes, whatever `make`, bound
-/// for `repository`, the checkout's as the binding answered it, whose own
+/// The store `[store]` names (the-host-binds-its-seams-in-one-file):
+/// `layout`, the OCI layout at its path, made there when `make` and the
+/// path is missing or an empty directory, as a publish's is the first
+/// time, at the first operation asked of it and never at its binding, so
+/// a publish refused before it asks the store anything leaves nothing
+/// behind (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// publish-refuses-a-revision-that-has-not-landed); and opened otherwise,
+/// so a layout that is not there is unreadable in the operating system's
+/// words; `registry`, the registry and the root it names,
+/// `<host>/<root>`, which no binding makes, whatever `make`, bound for
+/// `repository`, the checkout's as the binding answered it, whose own
 /// repository under the root holds its versions, channels and cache
-/// entries, and which a layout ignores (114, C.1; design D2); unreadable
-/// naming any other key.
+/// entries, and which a layout ignores
+/// (one-serving-process-answers-a-host); unreadable naming any other key.
 pub fn bind(
     table: &Table,
     make: bool,
@@ -77,11 +80,13 @@ pub fn bind(
 /// profile `build`, whose cache repository under the repository's own on
 /// a registry holds each cache entry, and, where `push`, putting bytes
 /// there too and nothing in the repository's own, since a push writes
-/// cache entries alone (52, 135, C.1, rule core.14; design D9). A
-/// registry is bound for `repository` all the same where the binding
-/// answered it absent or unreadable, that answer kept for every write
-/// and every name of the repository's own spaces (design D2). A layout
-/// holds every name as written, whatever it is bound for.
+/// cache entries alone
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks,
+/// only-the-gate-accepts-or-promotes). A registry is bound for
+/// `repository` all the same where the binding answered it absent or
+/// unreadable, that answer kept for every write and every name of the
+/// repository's own spaces. A layout holds every name as written,
+/// whatever it is bound for.
 pub fn bind_for(
     table: &Table,
     make: bool,
@@ -111,12 +116,12 @@ pub fn bind_for(
     }
 }
 
-/// C.1: the store `[store]` names bound for `from`, a root the repository
-/// left for `to`: on a registry, the same registry and root bound for
-/// `from` and carrying to `to`, so it reads and writes past a mark naming
-/// `to` and is refused naming any other (design D2, D4); absent naming
-/// the table for a layout, which places no name by repository, and
-/// unreadable naming any other key.
+/// The store `[store]` names bound for `from`, a root the repository left
+/// for `to`: on a registry, the same registry and root bound for `from`
+/// and carrying to `to`, so it reads and writes past a mark naming `to`
+/// and is refused naming any other; absent naming the table for a layout,
+/// which places no name by repository, and unreadable naming any other
+/// key.
 pub fn left(table: &Table, from: &RepositoryName, to: &RepositoryName) -> Answer<Box<dyn Store>> {
     match table.key() {
         "layout" => Err(table.absent(format!(
@@ -131,9 +136,10 @@ pub fn left(table: &Table, from: &RepositoryName, to: &RepositoryName) -> Answer
     }
 }
 
-/// The store as the host's file names it, which the record keeps (61,
-/// 118): its key, and the layout's path with `~/` expanded or the
-/// registry's host and root; nothing is read or made.
+/// The store as the host's file names it, which the record keeps
+/// (the-host-binds-its-seams-in-one-file): its key, and the layout's
+/// path with `~/` expanded or the registry's host and root; nothing is
+/// read or made.
 pub fn named(table: &Table) -> Answer<Source> {
     let at = match table.key() {
         "layout" => table.path()?.display().to_string(),
@@ -145,8 +151,8 @@ pub fn named(table: &Table) -> Answer<Source> {
 
 /// The registry `[store] registry` names by its host and root, bound for
 /// no repository; unreadable naming the file, the key and the value when
-/// it names none. The file
-/// names no credential: the host's Docker configuration holds it (64).
+/// it names none. The file names no credential: the host's Docker
+/// configuration holds it (timber-keeps-no-credential).
 fn registry(table: &Table) -> Answer<Registry> {
     let text = table.value().as_str().ok_or_else(|| {
         table.unreadable(format!(

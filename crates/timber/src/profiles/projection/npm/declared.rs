@@ -1,9 +1,11 @@
-//! npm's ranges (137; design D7): each family package a checkout's root
-//! `package.json`, and each of its workspaces', declares, by its name and
-//! its range as the manifest spells it, so a checkout with a manifest and
-//! no lockfile answers its ranges and a first install needs no lockfile
-//! written by hand. It reads the files alone: no npm runs, since npm may
-//! write the lockfile, and nothing is written.
+//! npm's ranges
+//! (the-core-closes-a-layout-through-the-projection-and-the-store): each
+//! family package a checkout's root `package.json`, and each of its
+//! workspaces', declares, by its name and its range as the manifest
+//! spells it, so a checkout with a manifest and no lockfile answers its
+//! ranges and a first install needs no lockfile written by hand. It reads
+//! the files alone: no npm runs, since npm may write the lockfile, and
+//! nothing is written.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -18,13 +20,15 @@ use super::NpmProjection;
 /// What npm calls a package's manifest.
 const MANIFEST: &str = "package.json";
 
-/// 137: each family name of `scopes` the root manifest of the checkout at
+/// Each family name of `scopes` the root manifest of the checkout at
 /// `checkout`, or a workspace's its `workspaces` names, declares, with
 /// its range as written, each name and range once in the manifests'
 /// order, the root's first; a name a workspace is passed over, since npm
-/// links it from the checkout. None where the checkout holds no
-/// `package.json`; a manifest that cannot be read or does not parse is
-/// unreadable naming it with the system's or the parser's words (58).
+/// links it from the checkout
+/// (the-core-closes-a-layout-through-the-projection-and-the-store). None
+/// where the checkout holds no `package.json`; a manifest that cannot be
+/// read or does not parse is unreadable naming it with the system's or
+/// the parser's words (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn declared(checkout: &Path, scopes: &BTreeSet<String>) -> Answer<Vec<Requirement>> {
     let Some(root) = read(&checkout.join(MANIFEST))? else {
         return Ok(Vec::new());

@@ -1,9 +1,11 @@
-//! The family in npm (140; design D13, D14): the scopes a checkout's own
-//! `.npmrc` sends to the host's serving process, whose names npm reads
-//! from a served layout and from nowhere else, and what a manifest asks
-//! of them. Every other name is the public registry's and no concern of
-//! the layout's (section 8). Of the `.npmrc` only a scope's registry line
-//! is read; no credential in it is read or kept (rule core.21).
+//! The family in npm
+//! (the-core-closes-a-layout-through-the-projection-and-the-store): the
+//! scopes a checkout's own `.npmrc` sends to the host's serving process,
+//! whose names npm reads from a served layout and from nowhere else, and
+//! what a manifest asks of them. Every other name is the public
+//! registry's and no concern of the layout's. Of the `.npmrc` only a
+//! scope's registry line is read; no credential in it is read or kept
+//! (timber-keeps-no-credential).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -71,7 +73,7 @@ pub(super) fn is_family(name: &str, scopes: &BTreeSet<String>) -> bool {
 /// `latest` is any version, read as `*`, since the packument's `latest`
 /// names the newest version held; a spec npm does not read as a range,
 /// a path, `git`, a URL or another tag, names no version a layout holds,
-/// and is none (design D7).
+/// and is none.
 pub(super) fn ranged(name: &str, spec: &str) -> Option<(String, String)> {
     let (name, spec) = match spec.strip_prefix("npm:") {
         Some(aliased) => match aliased.get(1..).and_then(|rest| rest.rfind('@')) {
@@ -201,13 +203,15 @@ impl Manifest {
             .filter(|(name, _)| !self.peer_meta.get(name).is_some_and(|meta| meta.optional))
     }
 
-    /// 140: each family name of `scopes` this manifest, a held package's,
+    /// Each family name of `scopes` this manifest, a held package's,
     /// requires, with its range as written: its `dependencies`,
     /// `optionalDependencies` and the `peerDependencies` npm installs, in
     /// that order and each in the manifest's, every name it bundles
     /// passed over, since it comes inside the tarball, and every spec
-    /// that is no range (design D14). A dependency's `devDependencies`
-    /// are never installed, and are not read.
+    /// that is no range
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store). A
+    /// dependency's `devDependencies` are never installed, and are not
+    /// read.
     pub(super) fn requires(&self, scopes: &BTreeSet<String>) -> Vec<Requirement> {
         let asked = self
             .dependencies
@@ -219,11 +223,12 @@ impl Manifest {
         family_ranges(asked, scopes)
     }
 
-    /// 137: each family name of `scopes` this manifest, a checkout's own
-    /// or one of its workspaces', declares, with its range as written:
-    /// its `dependencies`, `devDependencies`, `optionalDependencies` and
-    /// the `peerDependencies` npm installs, in that order and each in the
-    /// manifest's, every spec that is no range passed over (design D7).
+    /// Each family name of `scopes` this manifest, a checkout's own or
+    /// one of its workspaces', declares, with its range as written: its
+    /// `dependencies`, `devDependencies`, `optionalDependencies` and the
+    /// `peerDependencies` npm installs, in that order and each in the
+    /// manifest's, every spec that is no range passed over
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     pub(super) fn declares(&self, scopes: &BTreeSet<String>) -> Vec<Requirement> {
         let asked = self
             .dependencies

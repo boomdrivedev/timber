@@ -1,18 +1,18 @@
 //! The OCI forms of what the store profiles hold, and the keys timber
-//! names (design D4): an artifact as an image manifest whose config is its
-//! metadata and whose layers are its bytes, an index as an image index
-//! naming each artifact, and an attestation as the envelope's own JSON.
-//! Each is written through one struct whose fields are in a fixed order
-//! and whose annotations are sorted, so the same manifest writes the same
-//! bytes, and so the same digest, on every host and in every store (1, 5).
-//! A registry holds an attestation as a referrer, an image manifest whose
-//! subject is the digest it is about and whose one layer is the envelope,
-//! and lists a subject's referrers in a referrers index (design D5, D6);
-//! and it names bytes through a cache manifest, an image manifest whose
-//! one layer is the bytes, since a tag names only a manifest, annotated
-//! with the name it was made for and the moment it was put, so each name
-//! has a manifest of its own and a cache entry says when it was pushed
-//! (145; design D14).
+//! names: an artifact as an image manifest whose config is its metadata
+//! and whose layers are its bytes, an index as an image index naming each
+//! artifact, and an attestation as the envelope's own JSON. Each is
+//! written through one struct whose fields are in a fixed order and whose
+//! annotations are sorted, so the same manifest writes the same bytes, and
+//! so the same digest, on every host and in every store. A registry holds
+//! an attestation as a referrer, an image manifest whose subject is the
+//! digest it is about and whose one layer is the envelope, and lists a
+//! subject's referrers in a referrers index; and it names bytes through a
+//! cache manifest, an image manifest whose one layer is the bytes, since a
+//! tag names only a manifest, annotated with the name it was made for and
+//! the moment it was put, so each name has a manifest of its own and a
+//! cache entry says when it was pushed
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use std::collections::BTreeMap;
 
@@ -38,7 +38,7 @@ pub(super) const INDEX_TYPE: &str = "application/vnd.agentplot.timber.index";
 /// An artifact's artifact type, before its ecosystem.
 const ARTIFACT_TYPE: &str = "application/vnd.agentplot.timber.artifact.";
 /// A cache manifest's artifact type: the manifest a registry names bytes
-/// through, which is no artifact (design D14).
+/// through, which is no artifact.
 pub(super) const CACHE: &str = "application/vnd.agentplot.timber.cache.v1";
 /// The config of a manifest that has none to give, a referrer's or a
 /// cache manifest's: the two bytes `{}`.
@@ -54,20 +54,26 @@ const COMPONENT: &str = "io.github.agentplot.timber.component";
 const ECOSYSTEM: &str = "io.github.agentplot.timber.ecosystem";
 const NAME: &str = "io.github.agentplot.timber.name";
 /// An index's revision, the key the OCI image specification defines for
-/// a source control revision (13, 138; design D6).
+/// a source control revision
+/// (every-claim-names-its-revision-and-its-build,
+/// an-artifacts-name-points-at-its-versions-index).
 const REVISION: &str = "org.opencontainers.image.revision";
 /// An index's publishing repository, `owner/name`; never the image
-/// source key, which is a URL and names a host (49, 138; design D6).
+/// source key, which is a URL and names a host
+/// (an-address-a-client-records-names-no-host-and-no-owner,
+/// an-artifacts-name-points-at-its-versions-index).
 const REPOSITORY: &str = "io.github.agentplot.timber.repository";
 /// A referrer's annotation: the predicate type of the in-toto statement
-/// its envelope holds, which no media type can carry (design D5).
+/// its envelope holds, which no media type can carry.
 pub(super) const PREDICATE_TYPE: &str = "in-toto.io/predicate-type";
 /// A cache manifest's annotation: the store name it was made for,
-/// `cache/<build>` for a cache entry, or `moved` for a root's mark (145).
+/// `cache/<build>` for a cache entry, or `moved` for a root's mark
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) const STORE_NAME: &str = "io.github.agentplot.timber.store-name";
 /// When a cache manifest was put, or a layout's name made, as `utc`
 /// writes it: the key the OCI image specification defines for a
-/// creation time (145).
+/// creation time
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) const CREATED: &str = "org.opencontainers.image.created";
 
 /// An OCI descriptor: what a manifest, an index or `index.json` names a
@@ -148,8 +154,8 @@ fn empty() -> Descriptor {
     }
 }
 
-/// Whether `artifact_type` is one timber writes an artifact or an
-/// index as; a cache manifest's is not (design D14).
+/// Whether `artifact_type` is one timber writes an artifact or an index
+/// as; a cache manifest's is not.
 pub(super) fn is_timbers(artifact_type: &str) -> bool {
     artifact_type == INDEX_TYPE || artifact_type.starts_with(ARTIFACT_TYPE)
 }
@@ -173,7 +179,7 @@ pub(super) fn artifact_type(ecosystem: &Ecosystem, source: &Source) -> Answer<St
 
 /// `manifest` in its OCI form, each digest it names described by the size
 /// `size` answers: refused naming an ecosystem no media type carries, and
-/// absent naming the first digest `size` does not hold (design D4).
+/// absent naming the first digest `size` does not hold.
 pub(super) fn write(
     manifest: &Manifest,
     source: &Source,
@@ -323,9 +329,9 @@ pub(super) fn read(media_type: &str, bytes: &[u8]) -> Result<Read, String> {
     }
 }
 
-/// An attestation as a registry holds it (design D5): the referrer's
-/// manifest, and the two blobs it names, the empty config and the
-/// envelope's canonical JSON, whose digest is the envelope's own.
+/// An attestation as a registry holds it: the referrer's manifest, and
+/// the two blobs it names, the empty config and the envelope's
+/// canonical JSON, whose digest is the envelope's own.
 #[derive(Debug)]
 pub(super) struct Referrer {
     pub bytes: Vec<u8>,
@@ -336,7 +342,7 @@ pub(super) struct Referrer {
 
 impl Referrer {
     /// The referrer's descriptor, as a referrers index lists it: its
-    /// artifact type and annotations copied from the manifest (D6).
+    /// artifact type and annotations copied from the manifest.
     pub(super) fn descriptor(&self) -> Descriptor {
         Descriptor {
             media_type: IMAGE_MANIFEST.into(),
@@ -351,7 +357,7 @@ impl Referrer {
 /// `envelope` as a referrer of `subject`: an image manifest typed by the
 /// envelope, its config the empty descriptor, its one layer the envelope,
 /// and, when the envelope holds an in-toto statement naming a predicate
-/// type, that type in its annotations (design D5).
+/// type, that type in its annotations.
 pub(super) fn referrer(subject: Descriptor, envelope: &Envelope) -> Referrer {
     let layer = canonical(envelope);
     let annotations = predicate_type(envelope)
@@ -422,8 +428,8 @@ pub(super) fn referred(bytes: &[u8]) -> Result<Descriptor, String> {
 /// Unix epoch: an image manifest of the cache-entry type, its config the
 /// empty descriptor and its one layer the bytes, with no subject,
 /// annotated with the name and the moment, so each name made at bytes
-/// has a manifest of its own, which deleting it removes alone (145;
-/// design D14).
+/// has a manifest of its own, which deleting it removes alone
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) fn cache(digest: &Digest, size: u64, name: &Name, at: u64) -> Vec<u8> {
     canonical(&ImageManifest {
         schema_version: 2,
@@ -444,10 +450,11 @@ pub(super) fn cache(digest: &Digest, size: u64, name: &Name, at: u64) -> Vec<u8>
     })
 }
 
-/// 145: when a cache manifest's `bytes` say it was put, in seconds since
-/// the Unix epoch; none where it carries no moment, as one written before
+/// When a cache manifest's `bytes` say it was put, in seconds since the
+/// Unix epoch; none where it carries no moment, as one written before
 /// moments were; the parser's or timber's words where they hold no JSON,
-/// or a moment not written `YYYY-MM-DDTHH:MM:SSZ`.
+/// or a moment not written `YYYY-MM-DDTHH:MM:SSZ`
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) fn cache_pushed(bytes: &[u8]) -> Result<Option<u64>, String> {
     #[derive(Deserialize)]
     struct Annotated {
@@ -466,7 +473,7 @@ pub(super) fn cache_pushed(bytes: &[u8]) -> Result<Option<u64>, String> {
 /// The digest of the bytes a manifest's `bytes` name when they are a
 /// cache manifest: its one layer's; none for any other manifest; the
 /// parser's or timber's words when they hold no JSON, or a cache
-/// manifest of another form (design D14).
+/// manifest of another form.
 pub(super) fn cached(bytes: &[u8]) -> Result<Option<Digest>, String> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -492,9 +499,8 @@ pub(super) fn cached(bytes: &[u8]) -> Result<Option<Digest>, String> {
 }
 
 /// A subject's referrers, as the referrers API answers them or the
-/// referrers tag holds them (design D6): an image index whose entries
-/// are kept as written, whoever wrote them, with every other field it
-/// holds.
+/// referrers tag holds them: an image index whose entries are kept as
+/// written, whoever wrote them, with every other field it holds.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Referrers {
@@ -564,7 +570,7 @@ impl Referrers {
 
 /// The digests a manifest's `bytes` name, each with whether it is a
 /// manifest: an index's manifests, or an image manifest's config and
-/// layers; the parser's words when they hold no JSON (design D8).
+/// layers; the parser's words when they hold no JSON.
 pub(super) fn named(bytes: &[u8]) -> Result<Vec<(bool, Digest)>, String> {
     #[derive(Deserialize)]
     struct Naming {
@@ -596,8 +602,7 @@ pub(super) fn meta(config: &[u8]) -> Result<ArtifactMeta, String> {
 }
 
 /// The repository an index's annotation names, `owner/name` split at its
-/// first `/`; timber's words for one with no `/` or a part empty
-/// (design D6).
+/// first `/`; timber's words for one with no `/` or a part empty.
 fn repository(written: &str) -> Result<RepositoryName, String> {
     match written.split_once('/') {
         Some((owner, name)) if !owner.is_empty() && !name.is_empty() => Ok(RepositoryName {

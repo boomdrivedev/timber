@@ -1,14 +1,14 @@
-//! pack (84, 87, 110, 123; design D1 to D4): the package the output's one
-//! crate file names, at the place in the repository it was packed from,
-//! checked with `cargo metadata`; the component's version written into
-//! the package and every sibling it reaches by path, each dependency on a
-//! sibling given that version in the registry `timber`, and each on a
-//! crate of another component given the registry and checked against the
-//! store's listing; the package packed alone by `cargo package` into a
-//! temporary target directory with no lockfile of its own; every edited
-//! file's bytes written back whatever cargo answered; and the crate
-//! refused where its own manifest names another version, since every pack
-//! of a revision edits one checkout.
+//! pack (a-version-belongs-to-a-declared-component): the package the
+//! output's one crate file names, at the place in the repository it was
+//! packed from, checked with `cargo metadata`; the component's version
+//! written into the package and every sibling it reaches by path, each
+//! dependency on a sibling given that version in the registry `timber`,
+//! and each on a crate of another component given the registry and
+//! checked against the store's listing; the package packed alone by
+//! `cargo package` into a temporary target directory with no lockfile of
+//! its own; every edited file's bytes written back whatever cargo
+//! answered; and the crate refused where its own manifest names another
+//! version, since every pack of a revision edits one checkout.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -26,7 +26,7 @@ use crate::profiles::run::GIT_REPOSITORY_ENV;
 const MANIFEST: &str = "Cargo.toml";
 
 /// The registry a family crate's dependencies are packed in, as the
-/// checkout's cargo configuration names it (C.11).
+/// checkout's cargo configuration names it.
 pub(super) const REGISTRY: &str = "timber";
 
 /// The dependency tables a crate's build reads, beside each target's own
@@ -42,7 +42,7 @@ pub(super) struct Found {
 }
 
 /// What packing a package at a version edits, and what the store must
-/// hold before cargo runs (design D3).
+/// hold before cargo runs.
 #[derive(Debug, Default)]
 pub(super) struct Plan {
     /// Each file edited, by its canonical path: its own bytes and its
@@ -78,12 +78,11 @@ struct PathDependency {
 }
 
 impl CargoProjection {
-    /// The package the one crate file among `output`'s files names, and
-    /// its manifest at `<checkout>/<path_in_vcs>/Cargo.toml` (design D1);
-    /// refused naming the output and its files where it left none or
-    /// several, and naming the crate where it names no place in the
-    /// repository; unreadable naming a crate file that cannot be read, with
-    /// the reader's words.
+    /// The package the one crate file among `output`'s files names, and its
+    /// manifest at `<checkout>/<path_in_vcs>/Cargo.toml`; refused naming
+    /// the output and its files where it left none or several, and naming
+    /// the crate where it names no place in the repository; unreadable
+    /// naming a crate file that cannot be read, with the reader's words.
     pub(super) fn crate_of(&self, output: &Output) -> Answer<Found> {
         let crates = self.crate_files(output);
         let [file] = crates.as_slice() else {
@@ -144,8 +143,8 @@ impl CargoProjection {
     }
 
     /// The names of the packages the component's outputs' crate files
-    /// name (design D3): an output with no one crate file that reads is no
-    /// crate of the component, and its own pack answers why.
+    /// name: an output with no one crate file that reads is no crate of
+    /// the component, and its own pack answers why.
     fn published(&self, outputs: &[Output]) -> BTreeSet<String> {
         outputs
             .iter()
@@ -158,9 +157,9 @@ impl CargoProjection {
             .collect()
     }
 
-    /// The crate of the package `found` names, packed at `at` (design D3):
-    /// its workspace read with `cargo metadata`, the plan of edits made
-    /// and checked against the store before cargo packs, every edited file
+    /// The crate of the package `found` names, packed at `at`: its
+    /// workspace read with `cargo metadata`, the plan of edits made and
+    /// checked against the store before cargo packs, every edited file
     /// written, `cargo package` run, and every file's own bytes written
     /// back before this answers, whatever cargo answered.
     pub(super) fn packed(&self, found: &Found, at: &PackAt<'_>) -> Answer<Vec<u8>> {
@@ -179,7 +178,7 @@ impl CargoProjection {
 
     /// The root of the workspace of the package `found` names, as `cargo
     /// metadata` answers it; refused where cargo names no package of that
-    /// name at its manifest (design D1).
+    /// name at its manifest.
     fn metadata(&self, found: &Found) -> Answer<PathBuf> {
         let manifest = &found.manifest;
         let args = [
@@ -216,15 +215,15 @@ impl CargoProjection {
         ))
     }
 
-    /// What packing the package at `manifest` at `at` edits (design D3):
-    /// the version on it and on every sibling it reaches by a path
-    /// dependency, its own or inherited from the workspace at `workspace`,
-    /// a sibling being a crate whose manifest the component's paths hold;
-    /// each dependency on a sibling given the version in the registry
-    /// `timber`, and each on a crate of another component given the
-    /// registry where it names none. Refused naming a sibling none of the
-    /// component's outputs packs, and the component; and naming a crate of
-    /// another component its dependency writes no version of.
+    /// What packing the package at `manifest` at `at` edits: the version
+    /// on it and on every sibling it reaches by a path dependency, its own
+    /// or inherited from the workspace at `workspace`, a sibling being a
+    /// crate whose manifest the component's paths hold; each dependency on
+    /// a sibling given the version in the registry `timber`, and each on a
+    /// crate of another component given the registry where it names none.
+    /// Refused naming a sibling none of the component's outputs packs, and
+    /// the component; and naming a crate of another component its
+    /// dependency writes no version of.
     pub(super) fn plan(&self, manifest: &Path, workspace: &Path, at: &PackAt<'_>) -> Answer<Plan> {
         let published = self.published(at.outputs);
         let version = at.version.as_str();
@@ -296,7 +295,8 @@ impl CargoProjection {
     /// component within the requirement written for it, naming the crate,
     /// the requirement and the versions it holds, or that it holds none;
     /// a listing the store answers unreadable or refused is this answer as
-    /// the store gave it (design D3; C.11, 138, rule core.19).
+    /// the store gave it (an-artifacts-name-points-at-its-versions-index,
+    /// absent-refused-and-unreadable-are-three-answers).
     pub(super) fn within_store(&self, others: &[Other]) -> Answer<()> {
         let ecosystem = Ecosystem::new(ECOSYSTEM);
         for other in others {
@@ -334,8 +334,8 @@ impl CargoProjection {
 
     /// The bytes of the crate `cargo package` makes of the package `found`
     /// names alone, offline and with no lockfile of its own, in the
-    /// registry `timber`, into a temporary target directory removed
-    /// after, so nothing is left in the checkout's own (design D3).
+    /// registry `timber`, into a temporary target directory removed after,
+    /// so nothing is left in the checkout's own.
     fn package(&self, found: &Found, workspace: &Path, version: &Version) -> Answer<Vec<u8>> {
         let target = tempfile::TempDir::new()
             .map_err(|e| unreadable(&std::env::temp_dir(), e.to_string()))?;
@@ -449,7 +449,7 @@ impl Plan {
 
 /// The dependencies with a path the manifest at `manifest` writes in its
 /// build's tables, its own or inherited from the workspace at
-/// `workspace`'s `workspace.dependencies` (design D3).
+/// `workspace`'s `workspace.dependencies`.
 fn path_dependencies(manifest: &Path, workspace: &Path) -> Answer<Vec<PathDependency>> {
     let doc = read_doc(manifest)?;
     let root = workspace.join(MANIFEST);
@@ -564,8 +564,8 @@ fn set(table: &mut dyn TableLike, key: &str, value: &str) {
 
 /// Refused naming both where the crate `bytes`, packed of the package at
 /// `manifest`, names another package or version than `name` and
-/// `version` (design D3), as when two packs edit one checkout at once;
-/// unreadable where its manifest cannot be read, with the reader's words.
+/// `version`, as when two packs edit one checkout at once; unreadable
+/// where its manifest cannot be read, with the reader's words.
 fn names_package(bytes: &[u8], manifest: &Path, name: &str, version: &Version) -> Answer<()> {
     let what = || format!("the crate cargo packed of {}", manifest.display());
     let found = crate_file::manifest(bytes)

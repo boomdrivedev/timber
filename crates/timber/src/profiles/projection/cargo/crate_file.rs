@@ -1,7 +1,7 @@
-//! A crate's own bytes read (design D1, D8): the manifest Cargo
-//! normalized into the top of the crate's one directory, and the place in
-//! the repository it was packed from, read from the gzipped archive in
-//! memory, with nothing extracted to disk.
+//! A crate's own bytes read: the manifest Cargo normalized into the top
+//! of the crate's one directory, and the place in the repository it was
+//! packed from, read from the gzipped archive in memory, with nothing
+//! extracted to disk.
 
 use std::io::Read;
 
@@ -30,8 +30,8 @@ const VCS_INFO: &str = ".cargo_vcs_info.json";
 /// The normalized manifest `bytes`, a crate, hold, and the package's
 /// directory in the repository it was packed from, as its
 /// `.cargo_vcs_info.json` names it in `path_in_vcs`, the empty path for
-/// the repository's root (design D1); none where the crate holds no such
-/// file or the file names none, as for a crate packed outside git.
+/// the repository's root; none where the crate holds no such file or the
+/// file names none, as for a crate packed outside git.
 pub(super) fn packed_from(bytes: &[u8]) -> Result<(CrateManifest, Option<String>), String> {
     let [text, vcs] = top_files(bytes, ["Cargo.toml", VCS_INFO])?;
     let text = text.ok_or("the crate holds no Cargo.toml in its directory")?;

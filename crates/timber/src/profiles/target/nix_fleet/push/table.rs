@@ -3,7 +3,7 @@
 //! `closure`, the component's output whose file names the machine's
 //! closure, both required strings, and no other key. The machine is
 //! reached as the fleet reaches it, so no host, user, key or credential
-//! is read from the table (45, C.10; design D2).
+//! is read from the table (timber-keeps-no-credential).
 
 use std::fmt;
 

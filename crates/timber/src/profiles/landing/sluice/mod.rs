@@ -1,21 +1,24 @@
-//! The landing seam (B.3) bound to sluice's records (C.5): landed from
-//! the branch's log, and verdicts-of from the signed run records of the
-//! combination that landed the revision, each envelope carried whole as
-//! sluice wrote it (77, 78; ADR 0005). The landing reads what sluice
-//! keeps and asks sluice to do nothing: it verifies no signature and
-//! signs nothing (rules core.7, core.8).
+//! The landing seam bound to sluice's records: landed from the branch's
+//! log, and verdicts-of from the signed run records of the combination
+//! that landed the revision, each envelope carried whole as sluice wrote
+//! it (timber-reads-sluice-and-moon-and-neither-knows-timber). The
+//! landing reads what sluice keeps and asks sluice to do nothing: it
+//! verifies no signature and signs nothing
+//! (a-claim-counts-only-through-a-signer-the-policy-names,
+//! timber-signs-only-what-its-own-party-observed).
 //!
 //! With a remote bound, every operation opens with the remote's listing
 //! of sluice's refs, fetches each branch's log and each signer's records
 //! it names in one fetch, and remakes the host's copy of them whole, so
-//! the copy is the listing as of one fetch and says when (60, 77; design
-//! D2, D3). The fetch writes the copy and nothing else. Where the remote
-//! does not answer, the listing is read from the copy, nothing is
-//! fetched, and both operations answer over it as over the remote,
-//! saying when it was fetched and carrying git's words; where the copy
-//! holds nothing an operation needs, the remote's failure is its answer
-//! (58, 77; design D4). With no remote bound, the host's own records
-//! are the landing.
+//! the copy is the listing as of one fetch and says when
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). The
+//! fetch writes the copy and nothing else. Where the remote does not
+//! answer, the listing is read from the copy, nothing is fetched, and
+//! both operations answer over it as over the remote, saying when it was
+//! fetched and carrying git's words; where the copy holds nothing an
+//! operation needs, the remote's failure is its answer
+//! (absent-refused-and-unreadable-are-three-answers). With no remote
+//! bound, the host's own records are the landing.
 
 mod dsse;
 mod log;
@@ -73,7 +76,7 @@ pub struct Sluice {
     remote: Option<String>,
     git: Tool,
     /// Each run record read, by the signer whose ref holds it and its
-    /// blob, kept for the life of the handle (design D6).
+    /// blob, kept for the life of the handle.
     records: RefCell<BTreeMap<(String, String), records::Record>>,
 }
 
@@ -82,7 +85,8 @@ fn source() -> Source {
 }
 
 /// `envelope` in DSSE's own form, as sluice writes a run record: for a
-/// verdict's envelope, the bytes of the record it was found in (12).
+/// verdict's envelope, the bytes of the record it was found in
+/// (timber-signs-only-what-its-own-party-observed).
 pub fn as_written(envelope: &Envelope) -> Vec<u8> {
     dsse::write(envelope)
 }
@@ -136,7 +140,7 @@ impl Sluice {
     /// in one fetch, `branch`'s head among them where its log is listed,
     /// and the copy remade whole from the listing; where the listing or
     /// the fetch does not answer, the listing as the copy holds it, and
-    /// nothing fetched (design D2 to D4).
+    /// nothing fetched.
     fn open(&self, branch: Option<&Branch>) -> Answer<Opened> {
         let Some(remote) = &self.remote else {
             self.common()?;
@@ -234,7 +238,7 @@ impl Sluice {
     /// `refs` fetched from `remote` into the repository's objects, with
     /// no ref written but the copy, not the remote-tracking one a
     /// configured refspec would move nor `FETCH_HEAD`: each is read after
-    /// by the object the remote's listing named (design D2).
+    /// by the object the remote's listing named.
     fn fetch(&self, remote: &str, refs: &[&str]) -> Answer<()> {
         let mut args = vec![
             "fetch",
@@ -263,10 +267,9 @@ impl Sluice {
 }
 
 impl Landing for Sluice {
-    /// 77: landed only when the branch's log records a landing done whose
+    /// Landed only when the branch's log records a landing done whose
     /// commits, the first-parent line from the revision it moved the
-    /// branch to back to the one it moved it from, include the revision
-    /// (design D5).
+    /// branch to back to the one it moved it from, include the revision.
     fn landed(&self, branch: &Branch, revision: &Revision) -> Answer<IsLanded> {
         let opened = self.open(Some(branch))?;
         let landed = self.landed_over(&opened, branch, revision)?;
@@ -276,11 +279,11 @@ impl Landing for Sluice {
         })
     }
 
-    /// 78: the verdicts of the signed run records, under every signer's
-    /// ref on the remote, of the combination the revision's
-    /// `Sluice-Tested` trailer names (design D6). With no remote bound,
-    /// sluice signed nothing, and a revision no trailer names was landed
-    /// on no verdict: both answer an empty set (sluice ADR 0032).
+    /// The verdicts of the signed run records, under every signer's ref
+    /// on the remote, of the combination the revision's `Sluice-Tested`
+    /// trailer names. With no remote bound, sluice signed nothing, and a
+    /// revision no trailer names was landed on no verdict: both answer
+    /// an empty set.
     fn verdicts_of(&self, revision: &Revision) -> Answer<Verdicts> {
         let opened = self.open(None)?;
         let verdicts = self.verdicts_over(&opened, revision)?;

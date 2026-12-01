@@ -1,11 +1,12 @@
-//! A crate's line in a Cargo registry's index (design D8), written from
-//! the crate's own normalized manifest: its name and version, its
-//! dependencies of every kind and target, its checksum, its features, and
-//! the links and Rust version it declares. Keys are written in one fixed
-//! order, so one crate always writes one line. A dependency at any
-//! family repository's served Cargo address is written as one of the
-//! registry serving the line, so a consumer resolves it from its own
-//! served address (49, 138).
+//! A crate's line in a Cargo registry's index, written from the crate's
+//! own normalized manifest: its name and version, its dependencies of
+//! every kind and target, its checksum, its features, and the links and
+//! Rust version it declares. Keys are written in one fixed order, so one
+//! crate always writes one line. A dependency at any family repository's
+//! served Cargo address is written as one of the registry serving the
+//! line, so a consumer resolves it from its own served address
+//! (an-address-a-client-records-names-no-host-and-no-owner,
+//! an-artifacts-name-points-at-its-versions-index).
 
 use std::collections::BTreeMap;
 
@@ -22,7 +23,9 @@ pub(super) const CRATES_IO: &str = "https://github.com/rust-lang/crates.io-index
 
 /// Whether `index` is a family repository's served Cargo address,
 /// `sparse+http://<host>:<port>/<owner>/<name>/cargo/` at the host's
-/// serving process, for any owner and name (49, 114; design D8).
+/// serving process, for any owner and name
+/// (an-address-a-client-records-names-no-host-and-no-owner,
+/// one-serving-process-answers-a-host).
 pub(super) fn served(index: &str) -> bool {
     let Some(path) = index.strip_prefix(&format!("sparse+http://{SERVING_HOST}:{SERVING_PORT}/"))
     else {

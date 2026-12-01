@@ -1,9 +1,10 @@
-//! npm's pins (137; design D7): every package a checkout's
-//! `npm-shrinkwrap.json`, else its `package-lock.json`, pins, by its own
-//! name and its version as the lockfile spells them, each once. Only
-//! the lockfiles npm 7 and later write, of `lockfileVersion` 2 or 3, are
-//! read: their `packages` name every installed package by its path under
-//! `node_modules`.
+//! npm's pins
+//! (the-core-closes-a-layout-through-the-projection-and-the-store):
+//! every package a checkout's `npm-shrinkwrap.json`, else its
+//! `package-lock.json`, pins, by its own name and its version as the
+//! lockfile spells them, each once. Only the lockfiles npm 7 and later
+//! write, of `lockfileVersion` 2 or 3, are read: their `packages` name
+//! every installed package by its path under `node_modules`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -37,13 +38,15 @@ fn unreadable(path: &Path, what: Option<&str>, said: Option<String>) -> Not {
     Not::unreadable(&NpmProjection::source(), what, said)
 }
 
-/// 137: every package the lockfile at `path` pins, by the entry's `name`
+/// Every package the lockfile at `path` pins, by the entry's `name`
 /// where it has one, an alias's target, and otherwise by its path's part
 /// after its last `node_modules/`, at its `version`, each once and in
-/// order of name and version. The root entry, a linked entry and a
-/// workspace's own folder, which no registry holds, are passed over. A
-/// lockfile of `lockfileVersion` 1, or one that does not parse, is
-/// unreadable naming the file (58).
+/// order of name and version
+/// (the-core-closes-a-layout-through-the-projection-and-the-store). The
+/// root entry, a linked entry and a workspace's own folder, which no
+/// registry holds, are passed over. A lockfile of `lockfileVersion` 1,
+/// or one that does not parse, is unreadable naming the file
+/// (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn pins(path: &Path) -> Answer<Vec<Pinned>> {
     let text = fs::read_to_string(path).map_err(|e| unreadable(path, None, Some(e.to_string())))?;
     let lockfile: Value =

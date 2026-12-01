@@ -1,9 +1,10 @@
-//! How the profile reaches KMS (design D5, D6): the host's own AWS
-//! chain, for a test what it is given, or, for status, not at all (60).
-//! Every call runs on a runtime made for it, with the credentials
-//! resolved once at its start, and drops the runtime, the client and the
-//! credentials before it answers, so nothing outlives a call (64, rule
-//! core.21).
+//! How the profile reaches KMS: the host's own AWS chain, for a test
+//! what it is given, or, for status, not at all
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Every
+//! call runs on a runtime made for it, with the credentials resolved
+//! once at its start, and drops the runtime, the client and the
+//! credentials before it answers, so nothing outlives a call
+//! (timber-keeps-no-credential).
 
 use std::error::Error;
 use std::fmt::Debug;
@@ -41,15 +42,15 @@ pub enum Reach {
         endpoint: Option<String>,
     },
     /// No service at all, as status binds the profile, which reaches no
-    /// signer (60; the design D5 of the change that reads environments
-    /// in status): every call that would ask KMS answers that status
-    /// reaches none, with no AWS file read and no credential or client
-    /// made.
+    /// signer
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target):
+    /// every call that would ask KMS answers that status reaches none,
+    /// with no AWS file read and no credential or client made.
     None,
 }
 
 /// The HTTPS client the profile reaches KMS through: rustls on ring, the
-/// crypto `ureq` already uses, so the build needs no other (design D6).
+/// crypto `ureq` already uses, so the build needs no other.
 pub fn https() -> SharedHttpClient {
     aws_smithy_http_client::Builder::new()
         .tls_provider(tls::Provider::Rustls(CryptoMode::Ring))
@@ -65,7 +66,8 @@ pub(super) enum Failure {
     Kms { code: String, words: String },
     /// KMS could not be reached, or its answer read, in the SDK's words.
     Unreached(String),
-    /// The profile is bound to reach no service, as status binds it (60).
+    /// The profile is bound to reach no service, as status binds it
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     NoService,
 }
 

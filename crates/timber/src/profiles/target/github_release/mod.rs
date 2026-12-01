@@ -1,13 +1,12 @@
-//! The GitHub release target (C.12's GitHub release row), bound as
-//! `github_release`: the GitHub release of a version's tag made or
-//! updated in the checkout's repository on github.com, the version's
-//! notes as its text and the outputs its table names as its assets, from
-//! the host that holds a token that may write the repository's releases
-//! (design D1 to D9).
+//! The GitHub release target, bound as `github_release`: the GitHub
+//! release of a version's tag made or updated in the checkout's repository
+//! on github.com, the version's notes as its text and the outputs its
+//! table names as its assets, from the host that holds a token that may
+//! write the repository's releases.
 //!
 //! An environment names it in its `target` table, which names the host's
-//! credential and the component's outputs the release carries, and
-//! nothing else (45, C.10; design D3):
+//! credential and the component's outputs the release carries, and nothing
+//! else (timber-keeps-no-credential):
 //!
 //! ```toml
 //! [environments.flume.github]
@@ -19,41 +18,48 @@
 //! path of the file holding it. `gh` takes a token only in a variable, so
 //! the target reads the file when current, apply or report runs, holds
 //! the token for that operation alone, and hands it to that operation's
-//! runs of `gh` in `GH_TOKEN`, writing it nowhere (64, record 0033, rule
-//! core.21; design D4). Every run is given nothing of the host's own `gh`
-//! (see [`gh`]).
+//! runs of `gh` in `GH_TOKEN`, writing it nowhere
+//! (timber-keeps-no-credential,
+//! a-targets-credential-is-a-file-the-host-names). Every run is given
+//! nothing of the host's own `gh` (see [`gh`]).
 //!
-//! Apply runs these steps, and stops at the first that fails, answering it
-//! (90; design D6):
+//! Apply runs these steps, and stops at the first that fails, answering
+//! it:
 //!
 //! 1. The table; the verified version's index, read through the profile's
 //!    own store by digest, refused where it names another publishing
-//!    repository than the checkout's, or none, or no revision (138).
-//! 2. The version's notes and the file of each output `assets` names,
-//!    read by digest through [`file_artifact`] (42, 134, rule core.4);
-//!    the notes refused where they are not UTF-8.
+//!    repository than the checkout's, or none, or no revision
+//!    (an-artifacts-name-points-at-its-versions-index).
+//! 2. The version's notes and the file of each output `assets` names, read
+//!    by digest through [`file_artifact`]
+//!    (a-reconciler-verifies-before-every-apply,
+//!    a-versions-notes-are-rendered-by-the-version-rules-tool,
+//!    every-act-resolves-a-name-to-a-digest-first); the notes refused
+//!    where they are not UTF-8.
 //! 3. The token. Nothing has reached GitHub yet.
 //! 4. The tag the version was claimed under, read on GitHub and peeled
 //!    to its commit; the version refused where GitHub holds no such tag,
-//!    or holds it at another revision than the index's (22, rule
-//!    core.79).
+//!    or holds it at another revision than the index's
+//!    (the-version-is-derived-and-claimed-before-anything-is-packed,
+//!    a-github-release-is-made-only-for-its-versions-tag).
 //! 5. The tag's release, a draft or published.
 //! 6. Where there is none, a draft made of the tag, titled by it, its
 //!    text the notes.
 //! 7. Each named asset the release holds in no uploaded asset of its
 //!    name with its bytes' digest uploaded, in one run; none where every
-//!    one is held, and none removed (C.12; design D7).
-//! 8. The release published last, not a prerelease, marked latest,
-//!    titled by its tag and its text the notes (design D8).
+//!    one is held, and none removed.
+//! 8. The release published last, not a prerelease, marked latest, titled
+//!    by its tag and its text the notes.
 //!
-//! No step makes, moves or deletes a tag (rule core.79).
+//! No step makes, moves or deletes a tag
+//! (a-github-release-is-made-only-for-its-versions-tag).
 //!
 //! current and report read the release GitHub marks latest, and answer the
 //! index the store resolves the environment's component's version of its
 //! tag to, and report when GitHub says it was last updated; they answer
 //! unread where GitHub marks none latest, or where its tag names no
-//! version of the component, and never guess (89, 91, 119; design D9).
-//! desired answers the head the core hands it (88).
+//! version of the component, and never guess. desired answers the head the
+//! core hands it.
 
 mod gh;
 #[cfg(test)]
@@ -166,11 +172,12 @@ impl GithubRelease {
 
     /// The token the table's credential names, read through the family's
     /// [`token`] from the file the host's `[credentials]` gives the path
-    /// of, at the moment of use, its trailing whitespace trimmed (64, rule
-    /// core.21; design D4): unreadable naming the credential and the
-    /// bindings file where it names none, the credential and the path with
-    /// the operating system's words where the file cannot be read, and the
-    /// credential where it holds nothing but whitespace, so nothing runs.
+    /// of, at the moment of use, its trailing whitespace trimmed
+    /// (timber-keeps-no-credential): unreadable naming the credential and
+    /// the bindings file where it names none, the credential and the path
+    /// with the operating system's words where the file cannot be read,
+    /// and the credential where it holds nothing but whitespace, so
+    /// nothing runs.
     fn token(&self, environment: &Environment, table: &Table) -> Answer<Token> {
         let hands = format!("the {PROFILE} target hands gh");
         let credential = Credential {
@@ -188,7 +195,7 @@ impl GithubRelease {
     /// where its tag names no version of the component, and where GitHub
     /// holds the tag at no commit or at another than the index names,
     /// since the index is answered only once GitHub's tag is read and
-    /// peeled (89, 119, rule core.79; design D9).
+    /// peeled (a-github-release-is-made-only-for-its-versions-tag).
     fn running(&self, environment: &Environment) -> Answer<(Digest, Latest)> {
         let table = Table::read(environment, &self.source)?;
         let repository = self.repository.clone()?;
@@ -252,8 +259,8 @@ impl GithubRelease {
     /// The index of `version` read by digest, and the revision it names;
     /// refused where it names another publishing repository than the
     /// checkout's, `repository`, or none, or no revision, since the
-    /// release goes where the publish pushed the tag (138, rule core.60;
-    /// design D5).
+    /// release goes where the publish pushed the tag
+    /// (an-artifacts-name-points-at-its-versions-index).
     fn index(
         &self,
         repository: &RepositoryName,
@@ -288,8 +295,8 @@ impl GithubRelease {
     }
 
     /// The version's notes, read by digest through the family module and
-    /// refused where the index names none or they are not UTF-8 (134;
-    /// design D10).
+    /// refused where the index names none or they are not UTF-8
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     fn notes(&self, index: &IndexMeta, version: &Verified) -> Answer<String> {
         let artifact = file_artifact::notes_of(index, NOTES, &self.source)?;
         let bytes = file_artifact::bytes(self.store.as_ref(), artifact, NOTES, &self.source)?;
@@ -302,7 +309,8 @@ impl GithubRelease {
     }
 
     /// The file of each output the table names, read by digest through
-    /// the family module (42, rule core.4).
+    /// the family module (a-reconciler-verifies-before-every-apply,
+    /// every-act-resolves-a-name-to-a-digest-first).
     fn assets(&self, index: &IndexMeta, table: &Table) -> Answer<Vec<Read>> {
         let mut read = Vec::new();
         for output in &table.assets {
@@ -319,7 +327,9 @@ impl GithubRelease {
 
     /// The version refused where GitHub holds its tag at no commit or at
     /// another than `revision`, the index's, naming the tag and each
-    /// revision (22, rule core.79).
+    /// revision
+    /// (the-version-is-derived-and-claimed-before-anything-is-packed,
+    /// a-github-release-is-made-only-for-its-versions-tag).
     fn tagged(&self, at: &At<'_>, version: &Verified, revision: &Revision) -> Answer<()> {
         let (tag, repository) = (version.tag(), at.repository);
         match self.backend.tag(at, tag)? {
@@ -339,21 +349,20 @@ impl GithubRelease {
 }
 
 impl Target for GithubRelease {
-    /// 88: the head the core handed, as a target that is pushed to answers
-    /// it, once the table is read; no credential is read.
+    /// The head the core handed, as a target that is pushed to answers it,
+    /// once the table is read; no credential is read.
     fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
         Table::read(environment, &self.source)?;
         head()
     }
 
-    /// 89: the index of the version the release GitHub marks latest is of.
+    /// The index of the version the release GitHub marks latest is of.
     fn current(&self, environment: &Environment) -> Answer<Digest> {
         self.running(environment).map(|(index, _)| index)
     }
 
-    /// 90: the version's release made or updated on its tag, a draft until
-    /// its assets are attached, and published last, marked latest (design
-    /// D6).
+    /// The version's release made or updated on its tag, a draft until its
+    /// assets are attached, and published last, marked latest.
     fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
         let table = Table::read(environment, &self.source)?;
         let repository = self.repository.clone()?;
@@ -394,8 +403,8 @@ impl Target for GithubRelease {
         self.backend.publish(&at, tag, notes.as_bytes())
     }
 
-    /// 91: the index of the version the release GitHub marks latest is of,
-    /// and when GitHub says that release was last updated.
+    /// The index of the version the release GitHub marks latest is of, and
+    /// when GitHub says that release was last updated.
     fn report(&self, environment: &Environment) -> Answer<Running> {
         let (digest, latest) = self.running(environment)?;
         let converged_at = latest.updated_at.ok_or_else(|| {

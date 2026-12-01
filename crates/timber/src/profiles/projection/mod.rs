@@ -1,8 +1,9 @@
-//! The projection seam's profiles (B.6), each by the ecosystem it packs
-//! in, the binding of every one built, and what they share: an output's
-//! one file, read with the operating system's words. The policy file's
+//! The projection seam's profiles, each by the ecosystem it packs in,
+//! the binding of every one built, and what they share: an output's one
+//! file, read with the operating system's words. The policy file's
 //! `[projections]` picks among them for an output; the moon cache packs
-//! no artifact, so a publish naming it for one is answered absent (53).
+//! no artifact, so a publish naming it for one is answered absent
+//! (only-a-publish-makes-an-artifact-of-a-cache-entry).
 
 pub mod cargo;
 pub mod file;
@@ -26,12 +27,13 @@ use image::ImageProjection;
 use moon_cache::MoonCache;
 use npm::NpmProjection;
 
-/// Every projection built, by the ecosystem it packs in (92, C.10,
-/// C.11): the moon cache of the checkout at `checkout`, reading cache
-/// entries through `store` (design D6); Cargo's, reading crates through
-/// `crates`, and npm's, reading tarballs through `packages`, each a store
-/// of its own, since a store is not shared, npm's family the scopes the
-/// checkout sends to the host's serving process.
+/// Every projection built, by the ecosystem it packs in
+/// (the-host-binds-its-seams-in-one-file): the moon cache of the checkout
+/// at `checkout`, reading cache entries through `store`; Cargo's, reading
+/// crates through `crates`, and npm's, reading tarballs through
+/// `packages`, each a store of its own, since a store is not shared,
+/// npm's family the scopes the checkout sends to the host's serving
+/// process.
 pub fn bound(
     store: Box<dyn Store>,
     crates: Box<dyn Store>,
@@ -79,14 +81,14 @@ fn one_file<'a>(output: &'a Output, source: &Source, projection: &str) -> Answer
 }
 
 /// The bytes at `path`, or unreadable naming it with the operating
-/// system's words (58, 59).
+/// system's words (absent-refused-and-unreadable-are-three-answers).
 fn read(path: &str, source: &Source) -> Answer<Vec<u8>> {
     fs::read(path).map_err(|e| Not::unreadable(source, path, Some(e.to_string())))
 }
 
 /// The metadata of `output` packed in `ecosystem` at `version`: the
 /// output's name, which the authors declare, and not its file's, which
-/// the build chose (4).
+/// the build chose.
 fn meta(
     ecosystem: &str,
     output: &Output,

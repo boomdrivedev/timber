@@ -1,11 +1,12 @@
-//! requires (140; design D8): what a held crate requires of the family,
-//! read from its own normalized manifest: each dependency, normal or
-//! build, a target's among them, optional or not, whose registry is a
-//! family repository's served Cargo address, by the crate it names and
-//! the requirement it writes, each name and range once. A dev dependency
-//! is the package's own and never resolved for a consumer of it, and a
-//! dependency of crates.io or another registry is Cargo's to resolve
-//! there.
+//! requires
+//! (the-core-closes-a-layout-through-the-projection-and-the-store): what
+//! a held crate requires of the family, read from its own normalized
+//! manifest: each dependency, normal or build, a target's among them,
+//! optional or not, whose registry is a family repository's served Cargo
+//! address, by the crate it names and the requirement it writes, each
+//! name and range once. A dev dependency is the package's own and never
+//! resolved for a consumer of it, and a dependency of crates.io or
+//! another registry is Cargo's to resolve there.
 
 use timber_seams::{Answer, Artifact, EcosystemName, Not, Range, Requirement};
 
@@ -17,9 +18,10 @@ use super::{crate_file, index, CargoProjection};
 const RESOLVED: [&str; 2] = ["dependencies", "build-dependencies"];
 
 impl CargoProjection {
-    /// 140: the family's names and ranges `held`'s crate requires, read
+    /// The family's names and ranges `held`'s crate requires, read
     /// through the store and checked as render checks it; unreadable
-    /// naming its digest where its manifest cannot be read.
+    /// naming its digest where its manifest cannot be read
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     pub(super) fn required(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
         let (_, bytes) = self.crate_bytes(held)?;
         let unreadable = |said: String| {

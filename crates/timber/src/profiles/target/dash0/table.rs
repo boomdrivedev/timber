@@ -4,10 +4,10 @@
 //! the name of the host's credential its `[credentials]` gives the path
 //! of; and `dashboards`, the component's outputs whose files are
 //! dashboard files. All four are required, and no other key is read, so
-//! no token, path or profile sits in the table (45, C.10, C.12; design
-//! D2). A key found wanting is named with the four the table reads, and
-//! its value is in no words, since a value of another form may be a
-//! credential.
+//! no token, path or profile sits in the table
+//! (timber-keeps-no-credential). A key found wanting is named with the
+//! four the table reads, and its value is in no words, since a value of
+//! another form may be a credential.
 
 use std::collections::BTreeMap;
 use std::fmt;

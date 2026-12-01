@@ -1,18 +1,19 @@
-//! The landing seam (B.3) bound to a plain git branch (C.6), for a
-//! repository that runs no landing gate: a revision is landed when the
-//! branch's history holds it, and no landing records verdicts (77, 78;
-//! design D8).
+//! The landing seam bound to a plain git branch, for a repository that
+//! runs no landing gate: a revision is landed when the branch's history
+//! holds it, and no landing records verdicts.
 //!
 //! Where a remote is bound, every operation begins by reading the
 //! remote's branches, and each branch fetched from it is kept in the
-//! host's copy, remade at the fetch so it says when (60, 77; design D2,
-//! D3). Where the remote does not answer, landed answers from the copy
-//! of the branch and verdicts-of from the repository, each saying when
-//! the remote was last fetched and carrying git's words; a branch the
-//! copy does not hold is unreadable with those words, never not landed
-//! (58, 77; design D4). With no remote bound, the repository's own
-//! branches are the landing, and a repository that cannot be read
-//! answers every operation unreadable with git's words (58, 59).
+//! host's copy, remade at the fetch so it says when
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where
+//! the remote does not answer, landed answers from the copy of the
+//! branch and verdicts-of from the repository, each saying when the
+//! remote was last fetched and carrying git's words; a branch the copy
+//! does not hold is unreadable with those words, never not landed
+//! (absent-refused-and-unreadable-are-three-answers). With no remote
+//! bound, the repository's own branches are the landing, and a
+//! repository that cannot be read answers every operation unreadable
+//! with git's words.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -125,8 +126,9 @@ impl PlainBranch {
         .map(|_| ())
     }
 
-    /// 77: whether `head` holds `revision`, as its head or one of its
-    /// ancestors; a revision the repository does not hold is not landed.
+    /// Whether `head` holds `revision`, as its head or one of its
+    /// ancestors; a revision the repository does not hold is not
+    /// landed.
     fn holds(&self, head: &str, revision: &Revision) -> Answer<bool> {
         let Some(commit) = self.commit(revision.as_str())? else {
             return Ok(false);
@@ -137,7 +139,7 @@ impl PlainBranch {
 
     /// The remote not answering, for `failed`: `failed`'s own words, and
     /// `failed` itself where it is not unreadable, which is no remote not
-    /// answering (design D4).
+    /// answering.
     fn said(failed: &Not) -> Option<String> {
         match failed {
             Not::Unreadable(u) => Some(u.said.clone().unwrap_or_default()),
@@ -145,8 +147,8 @@ impl PlainBranch {
         }
     }
 
-    /// 77: landed as the copy of `branch` was last fetched, for `failed`,
-    /// the remote's answer; `failed` itself where the copy holds no such
+    /// Landed as the copy of `branch` was last fetched, for `failed`, the
+    /// remote's answer; `failed` itself where the copy holds no such
     /// branch.
     fn landed_as_fetched(
         &self,
@@ -168,9 +170,9 @@ impl PlainBranch {
         })
     }
 
-    /// 78: the empty set of a revision the repository holds, as the
-    /// remote was last fetched, the newest of the copy's times, for
-    /// `failed`; `failed` itself where the copy holds no branch.
+    /// The empty set of a revision the repository holds, as the remote
+    /// was last fetched, the newest of the copy's times, for `failed`;
+    /// `failed` itself where the copy holds no branch.
     fn verdicts_as_fetched(&self, revision: &Revision, failed: Not) -> Answer<Verdicts> {
         let Some(said) = Self::said(&failed) else {
             return Err(failed);
@@ -186,9 +188,9 @@ impl PlainBranch {
         self.no_verdicts(revision, Read::Kept { at, said })
     }
 
-    /// 78: no landing records verdicts on a plain branch, so every
-    /// revision the repository holds has an empty set, neither absent
-    /// nor unreadable; one it does not hold is absent (C.6).
+    /// No landing records verdicts on a plain branch, so every revision
+    /// the repository holds has an empty set, neither absent nor
+    /// unreadable; one it does not hold is absent.
     fn no_verdicts(&self, revision: &Revision, read: Read) -> Answer<Verdicts> {
         match self.commit(revision.as_str())? {
             Some(_) => Ok(Verdicts {
@@ -201,7 +203,7 @@ impl PlainBranch {
 }
 
 impl Landing for PlainBranch {
-    /// 77: landed when the revision is the branch's head or one of its
+    /// Landed when the revision is the branch's head or one of its
     /// ancestors; a branch that does not exist, or a revision the
     /// repository does not hold, has landed nothing. With a remote
     /// bound, the branch is the remote's, fetched into the copy, and as
@@ -228,7 +230,7 @@ impl Landing for PlainBranch {
             read: Read::Source,
         };
         // A branch the remote does not list leaves the copy, so the copy
-        // never holds a branch the remote no longer did (design D3).
+        // never holds a branch the remote no longer did.
         let Some(head) = listed.get(&name) else {
             self.copy().remake(&name, &BTreeMap::new())?;
             return Ok(source(false));
@@ -241,9 +243,9 @@ impl Landing for PlainBranch {
         Ok(source(self.holds(head, revision)?))
     }
 
-    /// 78: an empty set for every revision the repository holds, and
-    /// absent for one it does not (C.6), read once the remote's listing
-    /// answers; where it does not, as the copy was last fetched.
+    /// An empty set for every revision the repository holds, and absent
+    /// for one it does not, read once the remote's listing answers;
+    /// where it does not, as the copy was last fetched.
     fn verdicts_of(&self, revision: &Revision) -> Answer<Verdicts> {
         match &self.remote {
             None => {

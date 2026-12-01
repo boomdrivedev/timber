@@ -1,11 +1,11 @@
 //! A GitHub that answers as a test sets, in `gh`'s place, so the
 //! profile's refusals, its order of steps, current, report and the target
-//! group run in `check-fast` (design D11). It holds the repository's
-//! tags, its releases with their assets and digests, and which release is
-//! latest, in memory. Any operation fails with words a test gives, and
-//! every operation handed a token a test names fails with that token's
-//! words; every operation asked is recorded in order, with the token it
-//! was handed.
+//! group run in `check-fast`. It holds the repository's tags, its
+//! releases with their assets and digests, and which release is latest,
+//! in memory. Any operation fails with words a test gives, and every
+//! operation handed a token a test names fails with that token's words;
+//! every operation asked is recorded in order, with the token it was
+//! handed.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

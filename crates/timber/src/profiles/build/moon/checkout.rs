@@ -1,7 +1,8 @@
 //! A revision's checkout: a detached worktree of exactly the revision,
 //! under the repository's common git directory, holding nothing of the
 //! publisher's checkout but moon's outputs directory, which every
-//! checkout on a host shares (74, C.3, rule core.11; design D4, D5).
+//! checkout on a host shares
+//! (publish-refuses-a-revision-that-has-not-landed).
 
 use std::ffi::OsStr;
 use std::fs;
@@ -46,9 +47,8 @@ impl Moon {
     /// `checkout`'s moon outputs directory made a link to the bound
     /// repository's, resolved through any link that one is and made where
     /// it is missing, so the archives any checkout on the host holds are
-    /// the ones moon replays here (C.3). A directory of the checkout's own
-    /// there is removed first: what it holds is cache, which may go at any
-    /// time (54).
+    /// the ones moon replays here. A directory of the checkout's own there
+    /// is removed first: what it holds is cache, which may go at any time.
     fn share_outputs(&self, checkout: &Path) -> Answer<()> {
         let bound = self.repository.join(OUTPUTS);
         let target = match (fs::read_link(&bound), bound.parent()) {

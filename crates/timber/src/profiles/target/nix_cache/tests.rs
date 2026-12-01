@@ -504,8 +504,8 @@ fn an_index_of_another_version_than_the_one_verified_is_refused() {
 mod cachix {
     //! Requirements: Apply pushes each root with its closure through
     //! cachix; the Cachix token is the host's, read at the moment of use;
-    //! the token reaches one run of cachix alone (record 0044; the Cachix
-    //! change's design D5, D7, D8).
+    //! the token reaches one run of cachix alone
+    //! (the-nix-cache-target-pushes-to-cachix-and-to-attic).
 
     use std::path::Path;
 
@@ -788,7 +788,7 @@ mod cachix {
 
 mod group {
     //! Requirement: The Nix cache target on Cachix runs the target group
-    //! (93, 119; the Cachix change's design D8).
+    //! (every-profile-passes-the-one-conformance-suite).
 
     use std::cell::Cell;
 
@@ -800,8 +800,9 @@ mod group {
 
     /// The target group's rig over the Nix cache target naming a Cachix
     /// cache, with the stand-in cachix and nix-store: the target holds no
-    /// marker, every environment names the closure the version
-    /// published, and its foreign settings add a `token` (119, 45).
+    /// marker, every environment names the closure the version published,
+    /// and its foreign settings add a `token`
+    /// (timber-keeps-no-credential).
     struct CachixRig {
         store: FakeStore,
         programs: Programs,

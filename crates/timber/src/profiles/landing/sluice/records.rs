@@ -1,15 +1,16 @@
-//! sluice's signed run records, as verdicts (78, 104, C.5; design D6): a
-//! file in the tree of `refs/sluice/runs/<signer>` at
-//! `<combination>/<system or any>/<16 hex>.json`, a DSSE envelope whose
-//! payload is an in-toto statement of one run, a subject `<check>@<system>`
-//! per result with the key as its sha256 digest, and a predicate holding
-//! each result, the signer's claims of the run, and its combination.
+//! sluice's signed run records, as verdicts: a file in the tree of
+//! `refs/sluice/runs/<signer>` at `<combination>/<system or any>/<16
+//! hex>.json`, a DSSE envelope whose payload is an in-toto statement of one
+//! run, a subject `<check>@<system>` per result with the key as its sha256
+//! digest, and a predicate holding each result, the signer's claims of the
+//! run, and its combination.
 //!
 //! Each result of the combination that landed a revision is one verdict,
 //! carrying the record's envelope whole. A result sluice marks replayed
 //! is no one's observation: it is carried as every pass that ran on the
 //! same key and system, under whichever signer's ref it was found, and
-//! which of those counts is the policy's (9, 104; sluice 108).
+//! which of those counts is the policy's
+//! (a-claim-counts-only-through-a-signer-the-policy-names).
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -96,7 +97,8 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are not a DSSE envelope holding a run's statement.
 /// sluice writes no such file, so one is a record changed by hand, which
-/// is never answered as no verdict (58).
+/// is never answered as no verdict
+/// (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn record(
     source: &Source,
     remote: &str,
@@ -208,8 +210,7 @@ pub(super) fn verdicts(
 impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
-    /// given: each read once, by its blob, for the life of the handle
-    /// (design D6).
+    /// given: each read once, by its blob, for the life of the handle.
     pub(super) fn held(
         &self,
         remote: &str,

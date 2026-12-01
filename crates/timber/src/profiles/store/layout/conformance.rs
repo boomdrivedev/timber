@@ -1,7 +1,7 @@
 //! Spec layout-store: the store seam over an OCI image layout on disk,
 //! each scenario on a new layout in a temporary directory: the
 //! conformance suite's store group over a [`LayoutRig`], and the
-//! scenarios of the spec the group does not play (design D6).
+//! scenarios of the spec the group does not play.
 
 use std::fs;
 use std::path::{Path, PathBuf};

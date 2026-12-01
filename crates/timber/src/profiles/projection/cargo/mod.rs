@@ -1,29 +1,31 @@
-//! The projection for Cargo (C.11; ADR 0006): a crate packed alone by
-//! Cargo's own packager without its own lockfile, its siblings at the
-//! component's version and another component's crates at the requirement
-//! their manifests write; a checkout's lockfile pins and its manifests'
-//! ranges, answered with or without a lockfile; what a held crate
-//! requires of the family, and which versions a range admits, newest
-//! first, by Cargo's rules; and a sparse registry rendered from the store
-//! and served from the host's one process, in the one shape of request,
-//! response and miss every projection serves in (84 to 87, 115, 137,
-//! 140; design D3, D5, D8, D9).
+//! The projection for Cargo
+//! (sync-renders-each-ecosystems-own-layout-under-the-policy): a crate
+//! packed alone by Cargo's own packager without its own lockfile, its
+//! siblings at the component's version and another component's crates at
+//! the requirement their manifests write; a checkout's lockfile pins and
+//! its manifests' ranges, answered with or without a lockfile; what a
+//! held crate requires of the family, and which versions a range admits,
+//! newest first, by Cargo's rules; and a sparse registry rendered from
+//! the store and served from the host's one process, in the one shape of
+//! request, response and miss every projection serves in
+//! (the-core-closes-a-layout-through-the-projection-and-the-store).
 //!
 //! | module | what |
 //! |---|---|
-//! | `pack` | the component's version written into the package and its siblings, a crate of another component checked against the store's versions at its requirement, `cargo package` without the crate's lockfile, every manifest written back (84, 87, 110, 123) |
-//! | `render` | a sparse registry holding exactly the crates given, each checked before anything is written (85, 48) |
-//! | `serve` | Cargo's sparse protocol from the layout: its configuration, its index files, and each crate, one it lacks asked of the core (86, 115, 99) |
+//! | `pack` | the component's version written into the package and its siblings, a crate of another component checked against the store's versions at its requirement, `cargo package` without the crate's lockfile, every manifest written back (a-version-belongs-to-a-declared-component) |
+//! | `render` | a sparse registry holding exactly the crates given, each checked before anything is written |
+//! | `serve` | Cargo's sparse protocol from the layout: its configuration, its index files, and each crate, one it lacks asked of the core (sync-renders-each-ecosystems-own-layout-under-the-policy, a-layout-holds-only-versions-its-policy-satisfies) |
 //! | `index` | a crate's index line, from its normalized manifest |
 //! | `crate_file` | a crate's normalized manifest, read from its bytes |
-//! | `pinned` | the versions a checkout's `Cargo.lock` pins from a registry, and the ranges its manifests declare in `timber` for names it pins none of, with or without a lockfile (137) |
-//! | `requires` | what a held crate requires of the family, from its normalized manifest (140) |
-//! | `satisfying` | the versions within a range, newest first, by Cargo's rules (140, 23) |
+//! | `pinned` | the versions a checkout's `Cargo.lock` pins from a registry, and the ranges its manifests declare in `timber` for names it pins none of, with or without a lockfile (the-core-closes-a-layout-through-the-projection-and-the-store) |
+//! | `requires` | what a held crate requires of the family, from its normalized manifest (the-core-closes-a-layout-through-the-projection-and-the-store) |
+//! | `satisfying` | the versions within a range, newest first, by Cargo's rules (the-core-closes-a-layout-through-the-projection-and-the-store) |
 //!
 //! It packs no cache entries: a pack with no version and a render of
-//! cache entries answer absent naming them, and read and write nothing
-//! (84, 85). It reaches the store only through the store seam it is
-//! handed (rule core.2), and runs the cargo it is bound to.
+//! cache entries answer absent naming them, and read and write nothing.
+//! It reaches the store only through the store seam it is handed
+//! (each-seam-is-reached-through-one-interface), and runs the cargo it is
+//! bound to.
 
 mod crate_file;
 #[cfg(test)]
@@ -91,11 +93,11 @@ impl CargoProjection {
 }
 
 impl Projection for CargoProjection {
-    /// 84, 87, 110: the crate `cargo package` makes of the package the
-    /// output's crate file names, at the component's version with its
-    /// siblings at it and another component's crates at the requirements
-    /// the manifests write, named by the package's name and the version,
-    /// packing the same again (design D1 to D4).
+    /// The crate `cargo package` makes of the package the output's crate
+    /// file names, at the component's version with its siblings at it
+    /// and another component's crates at the requirements the manifests
+    /// write, named by the package's name and the version, packing the
+    /// same again.
     fn pack(&self, output: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
         let source = CargoProjection::source();
         let Some(at) = version else {
@@ -116,9 +118,9 @@ impl Projection for CargoProjection {
         })
     }
 
-    /// 85, 48: a sparse registry at `at` holding exactly `contents`'
-    /// crates, each read through the store and checked before anything is
-    /// written, and naming no address (design D8).
+    /// A sparse registry at `at` holding exactly `contents`' crates, each
+    /// read through the store and checked before anything is written, and
+    /// naming no address.
     fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
         let Contents::Artifacts(artifacts) = contents else {
             return Err(no_cache_entries(&CargoProjection::source()));
@@ -126,31 +128,36 @@ impl Projection for CargoProjection {
         self.render_crates(artifacts, at)
     }
 
-    /// 86, 115, 99: `request`, one of Cargo's own, answered from the
-    /// layout in Cargo's sparse registry protocol: the configuration
-    /// naming downloads under the request's base, an index file from the
-    /// layout alone, and a crate's bytes, one the layout lacks asked of
-    /// the core once through `miss` (design D9).
+    /// `request`, one of Cargo's own, answered from the layout in
+    /// Cargo's sparse registry protocol: the configuration naming
+    /// downloads under the request's base, an index file from the layout
+    /// alone, and a crate's bytes, one the layout lacks asked of the
+    /// core once through `miss`
+    /// (sync-renders-each-ecosystems-own-layout-under-the-policy,
+    /// a-layout-holds-only-versions-its-policy-satisfies).
     fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
         self.serve_request(layout, request, miss)
     }
 
-    /// 137: the versions the checkout's root `Cargo.lock` pins from a
+    /// The versions the checkout's root `Cargo.lock` pins from a
     /// registry, as it spells them, and the ranges its manifests declare
     /// in `timber` for names it pins no version of, with or without a
-    /// lockfile (design D5).
+    /// lockfile
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
         self.pins_and_ranges(checkout)
     }
 
-    /// 140: each family crate `held`'s own manifest requires, with the
-    /// requirement it writes (design D8).
+    /// Each family crate `held`'s own manifest requires, with the
+    /// requirement it writes
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
         self.required(held)
     }
 
-    /// 140, 23: those of `versions` within `range`, newest first, by
-    /// Cargo's own rules (design D8).
+    /// Those of `versions` within `range`, newest first, by Cargo's own
+    /// rules
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
         satisfying::satisfying(range, versions)
     }

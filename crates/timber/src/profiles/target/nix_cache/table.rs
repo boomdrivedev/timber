@@ -3,9 +3,8 @@
 //! command names it, or by `cachix`, the cache's name on Cachix, with
 //! `credential`, the name of the host's credential holding its token;
 //! and `closures`, the outputs whose artifacts name closures; and no
-//! other key, so no credential sits in the repository's file (45, 118,
-//! rule core.21; the Nix cache unit's design D7, the Cachix change's
-//! design D3).
+//! other key, so no credential sits in the repository's file
+//! (timber-keeps-no-credential, the-host-binds-its-seams-in-one-file).
 
 use std::collections::BTreeSet;
 use std::fmt;

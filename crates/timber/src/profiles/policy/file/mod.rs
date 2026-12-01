@@ -1,16 +1,16 @@
-//! The policy seam (B.5) bound to the policy file (C.10):
-//! `.config/timber.toml` read with git from the tree of the revision
-//! asked, never from a checkout (65, rule core.22; design D3, D4). It
-//! reads its own tables; the repository's declarations, `outputs`,
-//! `[version]`, `[projections]`, each `[[component]]` and each
-//! `[build.outputs.<output>]`'s `task`, which it alone reads and answers
-//! the core (123, C.3;
+//! The policy seam bound to the policy file: `.config/timber.toml` read
+//! with git from the tree of the revision asked, never from a checkout
+//! (the-policy-is-read-from-a-landed-revision). It reads its own tables;
+//! the repository's declarations, `outputs`, `[version]`, `[projections]`,
+//! each `[[component]]` and each `[build.outputs.<output>]`'s `task`, which
+//! it alone reads and answers the core
+//! (a-version-belongs-to-a-declared-component;
 //! `the-policy-seam-answers-the-repositorys-declarations`, the module
 //! [`declarations`]); and of each environment its `channel`, `policy`,
 //! `after`, `approvers` and the one key of its `target`, carrying that
 //! key's table to the target as written. It leaves every other reader's
-//! keys alone. The file is read with git and parsed once at a revision,
-//! and that one parse serves every operation:
+//! keys alone. The file is read with git and parsed once at a revision, and
+//! that one parse serves every operation:
 //!
 //! ```toml
 //! [[component]]
@@ -77,134 +77,143 @@
 //! ```
 //!
 //! A signer's table names exactly one key besides `kinds` and `checks`,
-//! whose text is what its signer profile verifies it by, handed on whole
-//! so each signer profile reads its own (82, 116). Each audience's
+//! whose text is what its signer profile verifies it by, handed on whole so
+//! each signer profile reads its own
+//! (a-claim-counts-only-through-a-signer-the-policy-names). Each audience's
 //! `require` keeps its order, which fixes the first claim found wanting
-//! (58).
+//! (absent-refused-and-unreadable-are-three-answers).
 //!
 //! Each claim `[acceptance]` or a channel requires, the given channels'
 //! acceptance among them, is answered with the artifacts it is asked of,
-//! read from its kind alone (134): a provenance, an acceptance, a
-//! promotion and a report of every artifact, the publisher's word and the
-//! claims about the version as a whole, which a claim on the index
-//! satisfies (7); a
-//! verdict, a test, a review, a rebuild and a carried claim of a built
-//! artifact alone, since a rendered artifact has no build. `[layout]`'s
-//! claims are asked of every artifact. C.10 writes no form for it, so the
-//! file gains no key: an entry naming any key besides `kind`, `check` and
-//! `signers` is unreadable naming its table, and so is an entry of kind
-//! `report`, which has no key to name its environment: a report is
-//! required of the environments an `after` names, by the channel it makes
-//! (C.10).
+//! read from its kind alone
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool): a provenance,
+//! an acceptance, a promotion and a report of every artifact, the
+//! publisher's word and the claims about the version as a whole, which a
+//! claim on the index satisfies; a verdict, a test, a review, a rebuild and
+//! a carried claim of a built artifact alone, since a rendered artifact has
+//! no build. `[layout]`'s claims are asked of every artifact. No form is
+//! written for it, so the file gains no key: an entry naming any key
+//! besides `kind`, `check` and `signers` is unreadable naming its table,
+//! and so is an entry of kind `report`, which has no key to name its
+//! environment: a report is required of the environments an `after` names,
+//! by the channel it makes.
 //!
 //! The given channels are a fragment in this same form, `givens.toml`
 //! beside this module, laid beneath the repository's file as one table in
-//! force (C.10): `[channels.<name>]` of the fragment lies beneath the
-//! repository's `[channels.<name>]`, or each component's
+//! force: `[channels.<name>]` of the fragment lies beneath the repository's
+//! `[channels.<name>]`, or each component's
 //! `[channels.<component>.<name>]`, a key the repository writes replacing
-//! the fragment's, `on_each_publish` and `bound_to` together and with
-//! them the fragment's `prereleases` unless the repository writes its
-//! own. `held = true` is the fragment's mark alone: a channel it marks is
-//! in force only where the repository writes its table, so an empty
+//! the fragment's, `on_each_publish` and `bound_to` together and with them
+//! the fragment's `prereleases` unless the repository writes its own. `held
+//! = true` is the fragment's mark alone: a channel it marks is in force
+//! only where the repository writes its table, so an empty
 //! `[channels.<name>]` switches it on, and the same line rebinds a given or
 //! adds claims to it. The fragment shipped holds no channel off: the held
 //! givens are patterns, never a single `alpha` or `lts`
-//! (a-channel-is-its-component-and-its-name). Writing the table is the one switch: `held` or `on`
-//! written in the repository's file is unreadable, and nothing turns a
-//! given the fragment does not hold off. No source of this profile names
-//! a channel.
+//! (a-channel-is-its-component-and-its-name). Writing the table is the one
+//! switch: `held` or `on` written in the repository's file is unreadable,
+//! and nothing turns a given the fragment does not hold off. No source of
+//! this profile names a channel.
 //!
-//! The channels are resolved from the table in force in one pass, shared
-//! by the channels listed and one channel's policy so the two never
-//! disagree (83, 131): each table moves on each accepted publish with
-//! `on_each_publish = true`, taking prereleases too where it names
-//! `prereleases = true`, bound with `bound_to`, and by a promotion alone
-//! otherwise (37, 95, C.10); an environment whose `policy` is `manual`,
-//! or that names `after`, is given a channel named for it, bound to the
+//! The channels are resolved from the table in force in one pass, shared by
+//! the channels listed and one channel's policy so the two never disagree
+//! (a-channel-is-its-component-and-its-name): each table moves on each
+//! accepted publish with `on_each_publish = true`, taking prereleases too
+//! where it names `prereleases = true`, bound with `bound_to`, and by a
+//! promotion alone otherwise; an environment whose `policy` is `manual`, or
+//! that names `after`, is given a channel named for it, bound to the
 //! channel it names or to the one the environments it comes after follow
-//! (41, 97, C.10), and a table under it is a line that adds claims and
-//! never changes how it moves; every binding is within its component and
-//! none is a cycle (37, 125). Environments are `[environments.<name>]` or
-//! `[environments.<component>.<name>]` alike, each holding C.10's words
-//! and no others: `channel`, `policy`, `after`, `target`, and `approvers`
-//! where it is manual, a target's own settings sitting in the target's
-//! table. `target` is a table of exactly one key, the profile of the
-//! environment's target, whose value is a table, that target's own
-//! settings, which this profile carries as written, a date or a time as
-//! its text, and reads nothing of (45, 136). A file that breaks any of it
-//! is unreadable naming the table, a `target` of no key, of two, or whose
-//! key names no table naming `target` too, and `approvers` on an
-//! environment whose policy is auto, which names no one who could be
-//! asked, naming the field too (C.10).
+//! (an-environment-that-waits-converges-only-by-a-promotion), and a table
+//! under it is a line that adds claims and never changes how it moves;
+//! every binding is within its component and none is a cycle. Environments
+//! are `[environments.<name>]` or `[environments.<component>.<name>]`
+//! alike, each holding the file's own words and no others: `channel`,
+//! `policy`, `after`, `target`, and `approvers` where it is manual, a
+//! target's own settings sitting in the target's table. `target` is a table
+//! of exactly one key, the profile of the environment's target, whose value
+//! is a table, that target's own settings, which this profile carries as
+//! written, a date or a time as its text, and reads nothing of
+//! (timber-keeps-no-credential). A file that breaks any of it is unreadable
+//! naming the table, a `target` of no key, of two, or whose key names no
+//! table naming `target` too, and `approvers` on an environment whose
+//! policy is auto, which names no one who could be asked, naming the field
+//! too.
 //!
 //! The environments are answered from the same pass, so the channels and
-//! the environments never disagree and refuse a broken table alike (136):
-//! each environment by component and then name, with the channel it
-//! follows, the one made for it where it is manual or names `after`,
-//! whether it waits, its approvers where it is manual, and its target or
-//! none. A revision with no file, or a file with no environment, answers
-//! an empty list.
+//! the environments never disagree and refuse a broken table alike: each
+//! environment by component and then name, with the channel it follows, the
+//! one made for it where it is manual or names `after`, whether it waits,
+//! its approvers where it is manual, and its target or none. A revision
+//! with no file, or a file with no environment, answers an empty list.
 //!
 //! The policy for a given or made channel requires the gate's
 //! acceptance, by every signer `[signers]` lets claim acceptance, then
-//! its line's claims, and names those signers, the gate, as the ones
-//! whose promotion of it counts, whatever the line names (32, C.10). A
-//! channel an `after` makes then requires a report of each environment
-//! it comes after, in `after`'s order, by every signer `[signers]` lets
-//! claim a report, and by no signer where it lets none, so no version is
-//! judged to carry one and the channel never moves (83, 116, C.10). A
-//! channel declared by hand is promoted by the signers its `require`
-//! names that may claim a promotion. A channel's table may name
-//! `approvers`, signers `[signers]` holds, the only ones that may then ask
-//! for it to move; where none is named any asker the gate verifies may
-//! (32, 129, C.10). They never join who signs. A repository writes them on
-//! a manual environment for the channel it makes, which takes its
-//! environment's, and never under that channel (C.10).
+//! its line's claims, and names those signers, the gate, as the ones whose
+//! promotion of it counts, whatever the line names
+//! (offering-is-never-trusting). A channel an `after` makes then requires a
+//! report of each environment it comes after, in `after`'s order, by every
+//! signer `[signers]` lets claim a report, and by no signer where it lets
+//! none, so no version is judged to carry one and the channel never moves
+//! (a-claim-counts-only-through-a-signer-the-policy-names). A channel
+//! declared by hand is promoted by the signers its `require` names that may
+//! claim a promotion. A channel's table may name `approvers`, signers
+//! `[signers]` holds, the only ones that may then ask for it to move; where
+//! none is named any asker the gate verifies may
+//! (the-asker-of-a-promotion-is-a-signer-the-gate-verified). They never
+//! join who signs. A repository writes them on a manual environment for the
+//! channel it makes, which takes its environment's, and never under that
+//! channel.
 //!
-//! Where `[signers]` lets no signer claim acceptance and exactly one
-//! claim provenance, that signer may claim acceptance too in everything
-//! this profile answers but a layout's policy: the one host 108 admits,
-//! the repository's gate for acceptance and the promoter of its given and
-//! made channels, its acceptance saying one host (118, 108, C.10), and
-//! never a reporter: being the gate lets it claim no report (116). The
-//! gate reads this from the answer and decides nothing of it (rule
-//! core.7), and the file is never rewritten. A file that lets a signer claim acceptance, or none
-//! claim provenance, is answered as written. Where it lets several claim
-//! provenance and none acceptance, 108 admits no host: the policy for
-//! acceptance, and for every given or made channel, is refused, wanting
-//! an acceptance no signer may make, in the words [`NO_GATE`], and
-//! `[layout]` and a channel declared by hand are answered as written (58,
-//! C.10).
+//! Where `[signers]` lets no signer claim acceptance and exactly one claim
+//! provenance, that signer may claim acceptance too in everything this
+//! profile answers but a layout's policy: the one host a policy may name
+//! both offerer and gate, the repository's gate for acceptance and the
+//! promoter of its given and made channels, its acceptance saying one host
+//! (the-host-binds-its-seams-in-one-file), and never a reporter: being the
+//! gate lets it claim no report
+//! (a-claim-counts-only-through-a-signer-the-policy-names). The gate reads
+//! this from the answer and decides nothing of it, and the file is never
+//! rewritten. A file that lets a signer claim acceptance, or none claim
+//! provenance, is answered as written. Where it lets several claim
+//! provenance and none acceptance, no host is both offerer and gate: the
+//! policy for acceptance, and for every given or made channel, is refused,
+//! wanting an acceptance no signer may make, in the words [`NO_GATE`], and
+//! `[layout]` and a channel declared by hand are answered as written
+//! (absent-refused-and-unreadable-are-three-answers).
 //!
-//! A file with no `[layout]` answers for a layout the given policy for
-//! one, marked as given, a version the gate accepted and no other (C.10):
-//! acceptance by every signer `[signers]` lets claim acceptance, in the
-//! file's order, and by no signer where it names none. The given names no
-//! signer of its own: its gate is read from the file alone (116), and the
-//! one host 108 admits as the gate is for publishing, not reading, so a
-//! file naming no signer that may claim acceptance leaves its reader to
-//! read acceptance through its host's trusted signers (C.10, 118). The
-//! mark lets a consumer stack its publisher's layout policy above the
-//! given (113). A `[layout]` written is answered as written, not marked,
-//! with nothing of the given beneath it. Either answer carries every
-//! signer `[signers]` names, in the file's order, each with what the file
-//! lets it claim, so a consumer reads each claim through its file's
-//! signers alone where the file names one for it (C.10). Only a revision
-//! holding no policy file is absent for a layout (design D11).
+//! A file with no `[layout]` answers for a layout the given policy for one,
+//! marked as given, a version the gate accepted and no other: acceptance by
+//! every signer `[signers]` lets claim acceptance, in the file's order, and
+//! by no signer where it names none. The given names no signer of its own:
+//! its gate is read from the file alone
+//! (a-claim-counts-only-through-a-signer-the-policy-names), and the one
+//! host a policy may name both offerer and gate is for publishing, not
+//! reading, so a file naming no signer that may claim acceptance leaves its
+//! reader to read acceptance through its host's trusted signers
+//! (the-host-binds-its-seams-in-one-file). The mark lets a consumer stack
+//! its publisher's layout policy above the given
+//! (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
+//! A `[layout]` written is answered as written, not marked, with nothing of
+//! the given beneath it. Either answer carries every signer `[signers]`
+//! names, in the file's order, each with what the file lets it claim, so a
+//! consumer reads each claim through its file's signers alone where the
+//! file names one for it. Only a revision holding no policy file is absent
+//! for a layout.
 //!
 //! How long the repository keeps its cache entries is `[cache]`'s
 //! `keep_days`, a whole number of days from 0, the repository's and none
 //! of a component's; the fragment gives `keep_days = 30` beneath it, and
 //! a revision whose file writes none, or that holds no file, answers the
-//! fragment's, marked given (145, C.10). `[cache]` holds `keep_days`
-//! alone: another key, or a `keep_days` that is no whole number from 0
-//! within 2^32, is unreadable naming the key and the file, read when the
-//! keeping time is asked, as an audience's table is.
+//! fragment's, marked given
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+//! `[cache]` holds `keep_days` alone: another key, or a `keep_days` that is
+//! no whole number from 0 within 2^32, is unreadable naming the key and the
+//! file, read when the keeping time is asked, as an audience's table is.
 //!
 //! Every operation begins by reading the fragment and resolving the
 //! revision in the repository, so a fragment or a repository that cannot
 //! be read answers unreadable with the parser's or git's words before any
-//! absent (58, 59).
+//! absent (absent-refused-and-unreadable-are-three-answers).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -229,18 +238,19 @@ mod tests;
 /// The policy file, at the root of the revision's tree.
 pub const POLICY_FILE: &str = ".config/timber.toml";
 
-/// The words a policy with several publishers and no gate is refused in
-/// (C.10).
+/// The words a policy with several publishers and no gate is refused
+/// in.
 pub const NO_GATE: &str = "several publishers and no gate, name an accepting signer";
 
 /// The given channels shipped with timber, a fragment in the policy
-/// file's own form (C.10).
+/// file's own form.
 const GIVENS: &str = include_str!("givens.toml");
 
 /// The fragment, as an answer that cannot read it names it.
 const GIVENS_NAME: &str = "the givens' fragment givens.toml";
 
-/// The keys a table of the givens' fragment may name (37, 83, 95, C.10).
+/// The keys a table of the givens' fragment may name
+/// (a-channel-is-its-component-and-its-name).
 const GIVEN_KEYS: [&str; 6] = [
     "require",
     "bound_to",
@@ -251,7 +261,7 @@ const GIVEN_KEYS: [&str; 6] = [
 ];
 
 /// The keys that mark a table as a channel's own: what this profile
-/// reads of one, and `on`, read only to refuse it (C.10).
+/// reads of one, and `on`, read only to refuse it.
 const CHANNEL_KEYS: [&str; 7] = [
     "require",
     "bound_to",
@@ -271,8 +281,9 @@ pub struct PolicyFile {
     givens: Result<Givens, String>,
 }
 
-/// C.10: the fragment's channels' tables, by name, each as written there,
-/// and the days it keeps cache entries, none where it gives none (145).
+/// The fragment's channels' tables, by name, each as written there, and
+/// the days it keeps cache entries, none where it gives none
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone, Debug)]
 struct Givens {
     channels: toml::Table,
@@ -309,7 +320,7 @@ struct File {
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
-/// `bound_to` read only to refuse it (83).
+/// `bound_to` read only to refuse it.
 #[derive(Deserialize)]
 struct AudienceTable {
     require: Vec<Entry>,
@@ -317,9 +328,10 @@ struct AudienceTable {
 }
 
 /// A channel's table in force: the claims it requires, in order, none
-/// where it names none, how it moves (37, 95), whether it takes
-/// prereleases and who may ask for it (C.10); `held` and `on` are read
-/// only to refuse them. Its other keys are its readers'.
+/// where it names none, how it moves
+/// (a-channel-is-its-component-and-its-name), whether it takes
+/// prereleases and who may ask for it; `held` and `on` are read only to
+/// refuse them. Its other keys are its readers'.
 #[derive(Clone, Deserialize)]
 struct ChannelTable {
     #[serde(default)]
@@ -332,10 +344,11 @@ struct ChannelTable {
     on: Option<bool>,
 }
 
-/// An environment's table, C.10's words and no others: the channel it
-/// names, its policy, the environments it comes after, its target, as
-/// written until [`target_of`] reads its one key, and, where it is
-/// manual, who may say yes to it; any other key is kept to be refused.
+/// An environment's table, the file's own words and no others: the
+/// channel it names, its policy, the environments it comes after, its
+/// target, as written until [`target_of`] reads its one key, and, where
+/// it is manual, who may say yes to it; any other key is kept to be
+/// refused.
 #[derive(Deserialize)]
 struct EnvironmentTable {
     channel: Option<ChannelName>,
@@ -351,7 +364,7 @@ struct EnvironmentTable {
 /// The file at a revision, parsed whole, with its signers read, by name
 /// with the given gate among them and as written in the file's order,
 /// and whether they leave the repository with several publishers and no
-/// gate (108, C.10).
+/// gate.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
@@ -369,8 +382,8 @@ struct Entry {
     signers: Vec<SignerId>,
 }
 
-/// D4, C.10: the table in force, the repository's file as written with
-/// the fragment's channels laid beneath its own, which [`resolve`] alone
+/// The table in force, the repository's file as written with the
+/// fragment's channels laid beneath its own, which [`resolve`] alone
 /// reads: the channels' tables, the name of every channel the fragment
 /// holds and of those it holds off, and each channel held off that the
 /// repository has not written, with its table header and the fragment's
@@ -384,7 +397,7 @@ struct InForce<'a> {
 }
 
 /// Where a channel comes from: held by the givens, made by an
-/// environment's words, or declared by hand (C.10).
+/// environment's words, or declared by hand.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Origin {
     Given,
@@ -404,10 +417,11 @@ struct Resolved {
     approvers: Vec<SignerId>,
 }
 
-/// 41, 97, C.10: a channel an environment's words make: the
-/// environment's table, the channel it is bound to, who may ask for it,
-/// the environment's approvers, and the environments it comes after, in
-/// `after`'s order, none where a manual environment makes it.
+/// A channel an environment's words make: the environment's table, the
+/// channel it is bound to, who may ask for it, the environment's
+/// approvers, and the environments it comes after, in `after`'s order,
+/// none where a manual environment makes it
+/// (an-environment-that-waits-converges-only-by-a-promotion).
 struct Made {
     table: String,
     to: ChannelName,
@@ -417,7 +431,7 @@ struct Made {
 
 /// The table in force resolved in one pass: every channel by its
 /// identity, and every environment as the policy answers it, by
-/// component and then name (136).
+/// component and then name.
 struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
     environments: Vec<DeclaredEnvironment>,
@@ -436,7 +450,7 @@ impl PolicyFile {
 
     /// The policy file of the repository at `repository` with the
     /// fragment `givens` laid beneath it in place of the one shipped, so
-    /// nothing but a fragment names a given channel (C.10).
+    /// nothing but a fragment names a given channel.
     pub fn with_givens(repository: impl Into<PathBuf>, givens: &str) -> PolicyFile {
         PolicyFile {
             repository: repository.into(),
@@ -460,7 +474,8 @@ impl PolicyFile {
     }
 
     /// The commit `revision` names, resolved before anything is read at
-    /// it (rule core.4); absent when the repository holds none.
+    /// it (every-act-resolves-a-name-to-a-digest-first); absent when
+    /// the repository holds none.
     fn commit(&self, revision: &Revision) -> Answer<String> {
         let ran = self.git(
             &[
@@ -501,8 +516,8 @@ impl PolicyFile {
 
     /// The policy file at `revision` with the fragment beneath it: the
     /// fragment read first, then the revision resolved and its tree's
-    /// file taken with git, and the text judged apart from git (rule
-    /// core.22).
+    /// file taken with git, and the text judged apart from git
+    /// (the-policy-is-read-from-a-landed-revision).
     fn at(&self, revision: &Revision) -> Answer<AtRevision> {
         let givens = self.givens()?.clone();
         let commit = self.commit(revision)?;
@@ -563,7 +578,7 @@ impl AtRevision {
         Ok(at)
     }
 
-    /// 108, C.10: refused, wanting an acceptance no signer may make, in
+    /// Refused, wanting an acceptance no signer may make, in
     /// [`NO_GATE`]'s words, where several may publish and none accept.
     fn no_gate(&self) -> Not {
         Not::refused(
@@ -650,13 +665,14 @@ fn article(noun: &str) -> &'static str {
     }
 }
 
-/// 125, C.10: the tables of `section` the file writes, each under the
-/// component it is of: `[<section>.<name>]` where no component is
-/// declared, `[<section>.<component>.<name>]` where some are, the
-/// component one they declare. A table of the one form where the other
-/// is the file's, or under a component not declared, is unreadable naming
-/// it and the form to use; `keys` are the keys that mark a table as one
-/// of `section`'s own, `noun` what one is called.
+/// The tables of `section` the file writes, each under the component it
+/// is of: `[<section>.<name>]` where no component is declared,
+/// `[<section>.<component>.<name>]` where some are, the component one
+/// they declare (a-channel-is-its-component-and-its-name). A table of the
+/// one form where the other is the file's, or under a component not
+/// declared, is unreadable naming it and the form to use; `keys` are the
+/// keys that mark a table as one of `section`'s own, `noun` what one is
+/// called.
 fn tables<T: serde::de::DeserializeOwned>(
     raw: &toml::Table,
     section: &str,
@@ -737,10 +753,11 @@ fn tables<T: serde::de::DeserializeOwned>(
 }
 
 impl Givens {
-    /// C.10: `text` read as the givens' fragment: only channels' tables,
+    /// `text` read as the givens' fragment: only channels' tables,
     /// `[channels.<name>]`, each naming only the keys a given's table
     /// names, `held` among them, and `[cache]` as the file writes it
-    /// (145); otherwise the parser's words or the table that breaks it.
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed);
+    /// otherwise the parser's words or the table that breaks it.
     fn read(text: &str) -> Result<Givens, String> {
         let mut top: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
         if let Some(key) = top.keys().find(|key| *key != "channels" && *key != "cache") {
@@ -781,7 +798,7 @@ impl Givens {
     }
 
     /// Whether the fragment marks `name` held, so it is in force only
-    /// where the repository writes its table (C.10).
+    /// where the repository writes its table.
     fn holds_off(&self, name: &str) -> bool {
         self.channels
             .get(name)
@@ -791,9 +808,10 @@ impl Givens {
     }
 }
 
-/// 145, C.10: `[cache]`'s `keep_days`, none where it writes none;
-/// otherwise the key that breaks it, another key than `keep_days` or a
-/// `keep_days` that is no whole number of days from 0 within 2^32.
+/// `[cache]`'s `keep_days`, none where it writes none; otherwise the
+/// key that breaks it, another key than `keep_days` or a `keep_days`
+/// that is no whole number of days from 0 within 2^32
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn keep_days(cache: &toml::Table) -> Result<Option<u32>, String> {
     if let Some(key) = cache.keys().find(|key| *key != "keep_days") {
         return Err(format!(
@@ -815,13 +833,15 @@ fn keep_days(cache: &toml::Table) -> Result<Option<u32>, String> {
     }
 }
 
-/// 123: the components `file` declares, each by its name.
+/// The components `file` declares, each by its name
+/// (a-version-belongs-to-a-declared-component).
 fn components(file: &File) -> Vec<ComponentName> {
     file.component.iter().map(|c| c.name.clone()).collect()
 }
 
 /// The components a channel may be of: each declared, or the one of the
-/// repository where none is (123).
+/// repository where none is
+/// (a-version-belongs-to-a-declared-component).
 fn scopes(components: &[ComponentName]) -> Vec<Option<ComponentName>> {
     if components.is_empty() {
         vec![None]
@@ -830,12 +850,13 @@ fn scopes(components: &[ComponentName]) -> Vec<Option<ComponentName>> {
     }
 }
 
-/// C.10: the fragment's table `given` laid beneath the table `written`
-/// the repository writes for the same channel and component: the
-/// fragment's keys where the repository writes none, `on_each_publish`
-/// and `bound_to` replaced together where it writes either, and with them
-/// the fragment's `prereleases` unless it writes its own (37); the
-/// fragment's `held` mark never in force.
+/// The fragment's table `given` laid beneath the table `written` the
+/// repository writes for the same channel and component: the fragment's
+/// keys where the repository writes none, `on_each_publish` and
+/// `bound_to` replaced together where it writes either, and with them the
+/// fragment's `prereleases` unless it writes its own
+/// (a-channel-is-its-component-and-its-name); the fragment's `held` mark
+/// never in force.
 fn laid(given: &toml::Table, written: Option<&toml::Table>) -> toml::Table {
     let mut table = given.clone();
     table.remove("held");
@@ -851,14 +872,13 @@ fn laid(given: &toml::Table, written: Option<&toml::Table>) -> toml::Table {
     table
 }
 
-/// D4, C.10: the table in force: `file` as written, with the fragment's
-/// table of each channel `givens` holds laid beneath the repository's
-/// table of that channel, `[channels.<name>]` where no component is
-/// declared and `[channels.<component>.<name>]` in every component where
-/// some are; a channel the fragment holds off laid only where the
-/// repository writes its table, and kept aside as held otherwise. A table
-/// not of a channel's form is left as written, for the resolution to
-/// name.
+/// The table in force: `file` as written, with the fragment's table of
+/// each channel `givens` holds laid beneath the repository's table of
+/// that channel, `[channels.<name>]` where no component is declared and
+/// `[channels.<component>.<name>]` in every component where some are; a
+/// channel the fragment holds off laid only where the repository writes
+/// its table, and kept aside as held otherwise. A table not of a
+/// channel's form is left as written, for the resolution to name.
 fn in_force<'a>(file: &'a File, givens: &Givens) -> InForce<'a> {
     let mut channels = file.channels.clone();
     let mut off = Vec::new();
@@ -905,12 +925,13 @@ fn in_force<'a>(file: &'a File, givens: &Givens) -> InForce<'a> {
     }
 }
 
-/// 37, C.10: how the table `full` in force says its channel moves: on
-/// each accepted publish where it names `on_each_publish = true`, taking
-/// prereleases too where it names `prereleases = true`; bound where it
-/// names `bound_to`; and by a promotion alone otherwise. Both, or
-/// `prereleases` on a channel that does not move on each publish, are the
-/// words that make the file unreadable.
+/// How the table `full` in force says its channel moves: on each accepted
+/// publish where it names `on_each_publish = true`, taking prereleases
+/// too where it names `prereleases = true`; bound where it names
+/// `bound_to`; and by a promotion alone otherwise
+/// (a-channel-is-its-component-and-its-name). Both, or `prereleases` on a
+/// channel that does not move on each publish, are the words that make
+/// the file unreadable.
 fn moves_of(full: &str, keys: &ChannelTable) -> Result<Moves, String> {
     let moves = match (keys.on_each_publish, &keys.bound_to) {
         (Some(true), Some(bound)) => {
@@ -932,9 +953,9 @@ fn moves_of(full: &str, keys: &ChannelTable) -> Result<Moves, String> {
     Ok(moves)
 }
 
-/// 32, C.10: the approvers the table `full` names, each one `[signers]`
-/// holds and the list never empty, since an empty one would read as
-/// naming no one; none where it names none.
+/// The approvers the table `full` names, each one `[signers]` holds and
+/// the list never empty, since an empty one would read as naming no
+/// one; none where it names none (offering-is-never-trusting).
 fn approvers_of(
     full: &str,
     approvers: &Option<Vec<SignerId>>,
@@ -957,16 +978,16 @@ fn approvers_of(
     }
 }
 
-/// 125, 131, 136, C.10: every channel of the table in force, by its
-/// identity, and every environment as the policy answers it, in one pass
-/// shared by the channels listed, one channel's policy and the
-/// environments (83), in D4's six steps: the components; the channels'
-/// tables; how each table moves and who may ask for it; the environments,
-/// their targets and the channels their words make; a table under a made
-/// channel read as a line under it; and every binding, and every
-/// environment's channel, within its component and in no cycle. A channel
-/// held off is no channel. The first that breaks is the words that make
-/// the file unreadable, naming its table.
+/// Every channel of the table in force, by its identity, and every
+/// environment as the policy answers it, in one pass shared by the
+/// channels listed, one channel's policy and the environments, in six
+/// steps: the components; the channels' tables; how each table moves and
+/// who may ask for it; the environments, their targets and the channels
+/// their words make; a table under a made channel read as a line under
+/// it; and every binding, and every environment's channel, within its
+/// component and in no cycle (a-channel-is-its-component-and-its-name). A
+/// channel held off is no channel. The first that breaks is the words
+/// that make the file unreadable, naming its table.
 fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 1: the components, or none.
     let components = components(table.file);
@@ -981,9 +1002,10 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         &components,
     )?;
 
-    // 3: each table in force moves as it says (37, 95), names no key
-    // that would switch a channel on or off, and names as approvers only
-    // signers the file holds (C.10).
+    // 3: each table in force moves as it says
+    // (a-channel-is-its-component-and-its-name), names no key that would
+    // switch a channel on or off, and names as approvers only signers
+    // the file holds.
     let stays: Vec<&str> = table
         .givens
         .iter()
@@ -1013,7 +1035,8 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         ));
     }
 
-    // 4: the environments, and the channels their words make (41, 97).
+    // 4: the environments, and the channels their words make
+    // (an-environment-that-waits-converges-only-by-a-promotion).
     let environments: Vec<(Option<ComponentName>, String, String, EnvironmentTable)> = tables(
         &table.file.environments,
         "environments",
@@ -1166,7 +1189,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     }
 
     // 6: every binding, and every environment's channel, names a channel
-    // of its component in force (37, 125), and no binding is a cycle.
+    // of its component in force
+    // (a-channel-is-its-component-and-its-name), and no binding is a
+    // cycle.
     let known = |id: &ChannelId| resolved.contains_key(id);
     for (env_table, scope, channel) in &follows {
         let id = ChannelId::new(scope.clone(), channel.clone());
@@ -1220,7 +1245,8 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 7: a registry holds a declared component's channel `<name>` and
     // its version `<component>:<tag>` as tags of one repository, so no
     // channel's name reads as a tag of its component's versions, the
-    // component's prefix and a version (C.1, rule core.48).
+    // component's prefix and a version
+    // (a-channels-store-name-is-made-by-the-seams-one-function).
     for (id, entry) in &resolved {
         let Some(component) = &id.component else {
             continue;
@@ -1254,16 +1280,17 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
 }
 
 /// The form an environment's `target` takes, as an answer that refuses
-/// one says it (C.10).
+/// one says it.
 const TARGET_FORM: &str = "an environment's target is a table of one key, its target's profile, whose value is that target's own table (C.10)";
 
-/// 136, C.10: the target the environment's table `table` names in
-/// `target`: the profile its one key names, and that key's table, the
-/// target's own settings, carried as written and read nothing of here,
-/// since the target alone reads them (45, rule core.43); none where it
-/// names no target. A `target` that is no table, that names no profile or
-/// several, or whose profile's value is no table, is the words that make
-/// the file unreadable, naming the table and `target`.
+/// The target the environment's table `table` names in `target`: the
+/// profile its one key names, and that key's table, the target's own
+/// settings, carried as written and read nothing of here, since the
+/// target alone reads them (timber-keeps-no-credential,
+/// the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy);
+/// none where it names no target. A `target` that is no table, that names
+/// no profile or several, or whose profile's value is no table, is the
+/// words that make the file unreadable, naming the table and `target`.
 fn target_of(table: &str, target: &Option<toml::Value>) -> Result<Option<TargetTable>, String> {
     let Some(target) = target else {
         return Ok(None);
@@ -1331,12 +1358,12 @@ fn settings_of(
     })
 }
 
-/// 37, C.10: the channel an environment `name`, of the environments
-/// `of` of its component, is bound to by its `after`: the one every
-/// environment it names follows, their own where they have one and the
-/// one they name otherwise. A name no environment of the component
-/// bears, a cycle back to `name`, or environments that follow two
-/// channels is unreadable naming `table`.
+/// The channel an environment `name`, of the environments `of` of its
+/// component, is bound to by its `after`: the one every environment it
+/// names follows, their own where they have one and the one they name
+/// otherwise (a-channel-is-its-component-and-its-name). A name no
+/// environment of the component bears, a cycle back to `name`, or
+/// environments that follow two channels is unreadable naming `table`.
 fn after(
     of: &BTreeMap<&str, (&String, &EnvironmentTable)>,
     name: &str,
@@ -1348,7 +1375,7 @@ fn after(
         None => format!("{table} is after {other}, which [environments] does not declare"),
         Some(c) => format!("{table} is after {other}, which is no environment of {c}"),
     };
-    // A cycle through `after` back to `name` (C.10).
+    // A cycle through `after` back to `name`.
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut walk: Vec<&str> = env.after.iter().map(String::as_str).collect();
     while let Some(next) = walk.pop() {
@@ -1391,7 +1418,7 @@ fn after(
 /// each asked of the artifacts `asked` answers for its kind, for `table`;
 /// the words that make the file unreadable where one names a signer it
 /// does not hold, or is a report, which names its environment and is
-/// required by an `after` alone (C.10).
+/// required by an `after` alone.
 fn claims_of(
     table: &str,
     entries: &[Entry],
@@ -1425,12 +1452,13 @@ fn claims_of(
     Ok(claims)
 }
 
-/// 134, C.10: the artifacts a claim of `kind` that acceptance or a
-/// channel requires is asked of, read from its kind alone until the file
-/// writes a form for it: the publisher's provenance, and the claims about
-/// the version as a whole, which a claim on the index satisfies (7), of
-/// every artifact; a build's claims, and a claim carried from one, of a
-/// built artifact alone, since a rendered artifact has no build.
+/// The artifacts a claim of `kind` that acceptance or a channel requires
+/// is asked of, read from its kind alone until the file writes a form for
+/// it: the publisher's provenance, and the claims about the version as a
+/// whole, which a claim on the index satisfies, of every artifact; a
+/// build's claims, and a claim carried from one, of a built artifact
+/// alone, since a rendered artifact has no build
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 fn asked_of(kind: ClaimKind) -> AskedOf {
     match kind {
         ClaimKind::Provenance
@@ -1460,10 +1488,10 @@ fn by_name(signers: &[NamedSigner]) -> BTreeMap<String, NamedSigner> {
         .collect()
 }
 
-/// 118, 108, C.10: the given gate. Where no signer of `signers` may
-/// claim acceptance and exactly one may claim provenance, that one may
-/// claim acceptance too, as the one host that offers and accepts; the
-/// signers are left as written otherwise.
+/// The given gate (the-host-binds-its-seams-in-one-file). Where no
+/// signer of `signers` may claim acceptance and exactly one may claim
+/// provenance, that one may claim acceptance too, as the one host that
+/// offers and accepts; the signers are left as written otherwise.
 fn given_gate(signers: &mut BTreeMap<String, NamedSigner>) {
     if signers
         .values()
@@ -1479,9 +1507,8 @@ fn given_gate(signers: &mut BTreeMap<String, NamedSigner>) {
     }
 }
 
-/// 108, C.10: whether no signer of `signers` may claim acceptance and
-/// several may claim provenance, so no host is the one that offers and
-/// accepts.
+/// Whether no signer of `signers` may claim acceptance and several may
+/// claim provenance, so no host is the one that offers and accepts.
 fn several_publishers_and_no_gate(signers: &BTreeMap<String, NamedSigner>) -> bool {
     let may = |kind| {
         signers
@@ -1491,8 +1518,8 @@ fn several_publishers_and_no_gate(signers: &BTreeMap<String, NamedSigner>) -> bo
     may(ClaimKind::Acceptance).next().is_none() && may(ClaimKind::Provenance).count() > 1
 }
 
-/// 32: the signers that may claim `kind` among `signers`, once each, in
-/// the order first named.
+/// The signers that may claim `kind` among `signers`, once each, in the
+/// order first named (offering-is-never-trusting).
 fn may_claim<'a>(
     signers: impl Iterator<Item = &'a NamedSigner>,
     kind: ClaimKind,
@@ -1506,15 +1533,16 @@ fn may_claim<'a>(
     found
 }
 
-/// 32, 82, 83, C.10: the policy for the channel `resolved`: for one
-/// given or made, the gate's acceptance by every signer that may claim
-/// acceptance, then its line's claims, promoted by those same signers,
-/// and for one an `after` makes, then a report of each environment it
-/// comes after, in `after`'s order, by every signer that may claim a
-/// report, none where none may (116); for one declared by hand, its
-/// table's claims, promoted by the signers they name that may claim a
-/// promotion; and for any, the approvers its table names, or for one
-/// made its environment's, each as `[signers]` names it.
+/// The policy for the channel `resolved`: for one given or made, the
+/// gate's acceptance by every signer that may claim acceptance, then
+/// its line's claims, promoted by those same signers, and for one an
+/// `after` makes, then a report of each environment it comes after, in
+/// `after`'s order, by every signer that may claim a report, none where
+/// none may (a-claim-counts-only-through-a-signer-the-policy-names);
+/// for one declared by hand, its table's claims, promoted by the
+/// signers they name that may claim a promotion; and for any, the
+/// approvers its table names, or for one made its environment's, each
+/// as `[signers]` names it (offering-is-never-trusting).
 fn channel_policy(
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
@@ -1618,12 +1646,13 @@ fn list<T: serde::de::DeserializeOwned>(
     }
 }
 
-/// C.10: the given policy for a layout, standing in for a `[layout]` the
-/// file does not write: acceptance by the gate, every signer of
-/// `signers`, in the file's order, that may claim acceptance; no signer
-/// where none may, since the one host 108 admits as the gate is for
-/// publishing, not reading, and a claim the file names no signer for is
-/// read through the reading host's trusted signers (118; design D11).
+/// The given policy for a layout, standing in for a `[layout]` the file
+/// does not write: acceptance by the gate, every signer of `signers`, in
+/// the file's order, that may claim acceptance; no signer where none
+/// may, since the one host a policy may name both offerer and gate is
+/// for publishing, not reading, and a claim the file names no signer for
+/// is read through the reading host's trusted signers
+/// (the-host-binds-its-seams-in-one-file).
 fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
     vec![RequiredClaim {
         kind: ClaimKind::Acceptance,
@@ -1639,16 +1668,16 @@ fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
 }
 
 impl AtRevision {
-    /// 82, 83: the claims `audience` requires in the policy file at
-    /// `revision`, each signer with its verifier and its reach; for a
-    /// channel, the channel it is bound to and the signers whose
-    /// promotion of it counts (32); for a layout, the signers as the file
+    /// The claims `audience` requires in the policy file at `revision`,
+    /// each signer with its verifier and its reach; for a channel, the
+    /// channel it is bound to and the signers whose promotion of it counts
+    /// (offering-is-never-trusting); for a layout, the signers as the file
     /// writes them, in its order, and with no `[layout]` the given, marked
-    /// so (C.10). Absent naming the audience where the file, or the table
-    /// of acceptance or a channel, is missing and the channel is neither
-    /// on in the table in force nor made (C.10), and unreadable naming the
-    /// file and the revision, with git's or the parser's words, where it
-    /// cannot be read.
+    /// so. Absent naming the audience where the file, or the table of
+    /// acceptance or a channel, is missing and the channel is neither on
+    /// in the table in force nor made, and unreadable naming the file and
+    /// the revision, with git's or the parser's words, where it cannot be
+    /// read.
     fn policy_for(&self, audience: &Audience) -> Answer<Required> {
         let absent = || {
             Not::absent(
@@ -1703,7 +1732,8 @@ impl AtRevision {
                 )))
             }
             // A layout's claims name its signers as written: the given
-            // gate is for publishing, not reading (118, C.10).
+            // gate is for publishing, not reading
+            // (the-host-binds-its-seams-in-one-file).
             Some(table) if *audience == Audience::Layout => Some(
                 claims_of(name, &table.require, &by_name(written), of_every).map_err(unreadable)?,
             ),
@@ -1732,16 +1762,18 @@ impl AtRevision {
         })
     }
 
-    /// 131, C.10: every channel the table in force at `revision` has on,
-    /// given, made or declared, once each by name and then component,
-    /// each with its component and how it moves; the givens that are on,
-    /// of the one component, where the revision holds no file; and apart
-    /// from them, from the same table in force, every channel the
-    /// fragment marks held whose table the file does not write, of every
-    /// component, by name and then component, moving as the fragment's
-    /// table says, with that table's header as the line that switches it
-    /// on. Unreadable naming the file and the revision, with the words of
-    /// the first table that breaks 125, 37 or C.10, where one does.
+    /// Every channel the table in force at `revision` has on, given, made
+    /// or declared, once each by name and then component, each with its
+    /// component and how it moves; the givens that are on, of the one
+    /// component, where the revision holds no file; and apart from them,
+    /// from the same table in force, every channel the fragment marks
+    /// held whose table the file does not write, of every component, by
+    /// name and then component, moving as the fragment's table says, with
+    /// that table's header as the line that switches it on
+    /// (a-channel-is-its-component-and-its-name). Unreadable naming the
+    /// file and the revision, with the words of the first table that
+    /// breaks a channel's component, its binding or the file's form,
+    /// where one does.
     fn channels(&self) -> Answer<PolicyChannels> {
         let file = match &self.read {
             Some(Read { file, .. }) => file,
@@ -1775,15 +1807,15 @@ impl AtRevision {
         })
     }
 
-    /// 136, C.10: every environment the file at `revision` declares, from
-    /// the table in force the channels are resolved from, so the two never
-    /// disagree, by component and then name: the channel it follows, the
-    /// one made for it where it is manual or names `after`, whether it
-    /// waits, its approvers where it is manual, and its target's profile
-    /// and settings, or none. An empty list where the revision holds no
-    /// file or the file declares no environment; unreadable naming the
-    /// file and the revision, with the words the channels are unreadable
-    /// with, where they are.
+    /// Every environment the file at `revision` declares, from the table
+    /// in force the channels are resolved from, so the two never disagree,
+    /// by component and then name: the channel it follows, the one made
+    /// for it where it is manual or names `after`, whether it waits, its
+    /// approvers where it is manual, and its target's profile and
+    /// settings, or none. An empty list where the revision holds no file
+    /// or the file declares no environment; unreadable naming the file and
+    /// the revision, with the words the channels are unreadable with,
+    /// where they are.
     fn environments(&self) -> Answer<Vec<DeclaredEnvironment>> {
         let file = match &self.read {
             Some(Read { file, .. }) => file,
@@ -1794,11 +1826,11 @@ impl AtRevision {
         Ok(resolved.environments)
     }
 
-    /// 145, C.10: `[cache]`'s `keep_days` at `revision`, written; the
-    /// fragment's, given, where the file writes none or the revision
-    /// holds no file. Unreadable naming the key and the file where
-    /// `[cache]` breaks its form, and naming the fragment where neither
-    /// gives a time.
+    /// `[cache]`'s `keep_days` at `revision`, written; the fragment's,
+    /// given, where the file writes none or the revision holds no file
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// Unreadable naming the key and the file where `[cache]` breaks
+    /// its form, and naming the fragment where neither gives a time.
     fn cache_kept(&self) -> Answer<Keeping> {
         let given = self.givens.keep_days;
         let written = match self.read.as_ref().and_then(|r| r.file.cache.as_ref()) {

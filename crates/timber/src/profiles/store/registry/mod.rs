@@ -1,73 +1,79 @@
-//! The store seam (B.1) over an OCI registry, spoken to over the
-//! distribution protocol (C.1, ADR 0003): bytes as blobs, an artifact or
-//! an index as a manifest put by its own digest in the bytes the layout
-//! writes, an attestation as a referrer of its subject, and a name as a
-//! tag, at bytes through a cache manifest of its own, naming the name and
-//! the moment the store put it by the store's clock (145; design D2 to
-//! D8, D14).
+//! The store seam over an OCI registry, spoken to over the distribution
+//! protocol (the-owners-oci-registry-is-the-store): bytes as blobs, an
+//! artifact or an index as a manifest put by its own digest in the bytes
+//! the layout writes, an attestation as a referrer of its subject, and a
+//! name as a tag, at bytes through a cache manifest of its own, naming the
+//! name and the moment the store put it by the store's clock
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 //!
 //! The host names a registry and a root, `<host>[:<port>]/<root>`, and
-//! every name of the store is a tag of a repository under the root (C.1
-//! as amended at `boomdrivedev/blueprints` f412008; record 0040). The
-//! store is bound for one repository, the checkout's, whose own
-//! repository is `<root>/<owner>/<name>`, the owner and name its
-//! landing's remote gives, lowercased (114, 138). Three spaces hang under
-//! the root: a declared component's versions and channels, tags of the
-//! component's repository under the repository's own; each cache entry,
-//! a tag of its build profile's cache repository, `cache/<build>` under
-//! the repository's own; and each artifact's name, a tag of
-//! `<root>/artifact/<ecosystem>/<name>`, one space for the whole store
-//! and under no repository's own. The repository's own holds the
-//! undeclared component's versions and channels, and what a publish
-//! writes before any name reaches it. A store bound for no repository
-//! answers every write, and every name of the repository's own spaces,
-//! as its binding answered the repository, and reads the artifact space
-//! as any store does.
+//! every name of the store is a tag of a repository under the root
+//! (each-repository-keeps-its-own-root-in-the-store). The store is bound
+//! for one repository, the checkout's, whose own repository is
+//! `<root>/<owner>/<name>`, the owner and name its landing's remote gives,
+//! lowercased (one-serving-process-answers-a-host,
+//! an-artifacts-name-points-at-its-versions-index). Three spaces hang
+//! under the root: a declared component's versions and channels, tags of
+//! the component's repository under the repository's own; each cache
+//! entry, a tag of its build profile's cache repository, `cache/<build>`
+//! under the repository's own; and each artifact's name, a tag of
+//! `<root>/artifact/<ecosystem>/<name>`, one space for the whole store and
+//! under no repository's own. The repository's own holds the undeclared
+//! component's versions and channels, and what a publish writes before any
+//! name reaches it. A store bound for no repository answers every write,
+//! and every name of the repository's own spaces, as its binding answered
+//! the repository, and reads the artifact space as any store does.
 //!
 //! The bound build profile's cache repository is listed and its entries
-//! removed one by one (145): each tag's cache manifest read for the bytes
-//! it names and the moment it was put, none where it carries none, and a
-//! removal checking the tag's cache manifest names the bytes given before
-//! deleting that manifest by its digest, which takes every tag at it, so
-//! the name alone goes and the bytes stay for the registry to collect
-//! once nothing names them. Nothing outside the cache repository is
-//! listed or deleted, nor any untagged manifest, nor a tag at any other
-//! manifest; the listing and the removal read no mark and ask nothing of
-//! the repository's own, cache entries being no history (record 0039,
-//! record 0042).
+//! removed one by one
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed): each
+//! tag's cache manifest read for the bytes it names and the moment it was
+//! put, none where it carries none, and a removal checking the tag's cache
+//! manifest names the bytes given before deleting that manifest by its
+//! digest, which takes every tag at it, so the name alone goes and the
+//! bytes stay for the registry to collect once nothing names them. Nothing
+//! outside the cache repository is listed or deleted, nor any untagged
+//! manifest, nor a tag at any other manifest; the listing and the removal
+//! read no mark and ask nothing of the repository's own, cache entries
+//! being no history
+//! (the-registry-store-on-githubs-registry-asks-to-pull-and-push,
+//! a-moved-repositorys-first-publish-carries-its-history).
 //!
 //! GitHub's registry documents no delete through the distribution
 //! protocol, so on `ghcr.io` the cache manifest is deleted through
 //! GitHub's REST API, the one service beside the registry this profile
-//! speaks to, and no code outside it names (rule core.1): the root's
-//! namespace read once as an organization's or a user's, the cache
-//! repository's package's versions read page by page for the one the
-//! cache manifest's digest names, and that version deleted by its id,
-//! with the token the host's Docker credential for the registry holds,
-//! reached at use (145, rule core.21; design D5; record 0015). The listing
+//! speaks to, and no code outside it names
+//! (the-core-names-no-outside-system): the root's namespace read once as
+//! an organization's or a user's, the cache repository's package's
+//! versions read page by page for the one the cache manifest's digest
+//! names, and that version deleted by its id, with the token the host's
+//! Docker credential for the registry holds, reached at use
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
+//! timber-keeps-no-credential;
+//! the-registry-store-checks-a-tag-before-and-after-its-put). The listing
 //! stays on the distribution protocol, which GitHub's registry serves
-//! (record 0039).
+//! (the-registry-store-on-githubs-registry-asks-to-pull-and-push).
 //!
-//! A root the repository left holds the mark `moved` in its own, at
-//! bytes naming the root its history moved to (C.1 as amended at
-//! `boomdrivedev/blueprints` e8700c8; record 0042). The store reads the
-//! mark once in its life, at its first operation reaching the
+//! A root the repository left holds the mark `moved` in its own, at bytes
+//! naming the root its history moved to
+//! (a-moved-repositorys-first-publish-carries-its-history). The store
+//! reads the mark once in its life, at its first operation reaching the
 //! repository's own, its components' or its cache repositories, and where
 //! it names another root every such operation is refused naming the
 //! repository the store is bound for and where it moved, with nothing
 //! written; the artifact space is read as before. A store carrying a
 //! history to a root reads past a mark naming that root alone. A push's
 //! store reads no mark and writes its cache entries at a root left as at
-//! any root: the mark guards history, and cache entries are none (135,
-//! rule core.62; record 0042).
+//! any root: the mark guards history, and cache entries are none
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
 //! The store never makes a repository. A loopback host is spoken to over
-//! plain HTTP, as Docker speaks to one, and every other over HTTPS
-//! (design D3). A digest or name the registry does not hold is absent; a
-//! registry that refuses is refused in its own words; one that cannot be
-//! reached, or answers what cannot be read, or fails with a 5xx, is
-//! unreadable in the client's or the registry's words (58, 59, rule
-//! core.19).
+//! plain HTTP, as Docker speaks to one, and every other over HTTPS. A
+//! digest or name the registry does not hold is absent; a registry that
+//! refuses is refused in its own words; one that cannot be reached, or
+//! answers what cannot be read, or fails with a 5xx, is unreadable in the
+//! client's or the registry's words
+//! (absent-refused-and-unreadable-are-three-answers).
 
 mod client;
 mod tag;
@@ -94,7 +100,7 @@ use client::{encoded, Answered, Client};
 
 /// What a cache entry's name begins with, and the space of repositories
 /// under the repository's own its entries are held in, one per build
-/// profile (52, C.1; design D9).
+/// profile.
 const CACHE_SPACE: &str = "cache";
 
 /// What a manifest request accepts: timber's two manifest types.
@@ -103,7 +109,8 @@ const MANIFESTS: &str = "application/vnd.oci.image.manifest.v1+json, \
 
 /// How long name reads a tag again while it answers the place it was
 /// moved from: a registry may answer a tag's former digest for seconds
-/// after the put, ECR for over ten (C.1, ADR 0015).
+/// after the put, ECR for over ten
+/// (the-registry-store-checks-a-tag-before-and-after-its-put).
 const BOUND: Duration = Duration::from_secs(30);
 
 /// The wait before a tag is read again the first time; each wait after
@@ -136,18 +143,17 @@ pub struct Registry {
     namespace: RefCell<Option<Namespace>>,
 }
 
-/// Where GitHub's REST API is, which GitHub's registry removes through
-/// (design D5).
+/// Where GitHub's REST API is, which GitHub's registry removes through.
 const GITHUB_API: &str = "https://api.github.com";
 
 /// GitHub's registry's host.
 const GHCR: &str = "ghcr.io";
 
-/// The API version every request to GitHub's API names (design D5).
+/// The API version every request to GitHub's API names.
 const GITHUB_API_VERSION: &str = "2022-11-28";
 
 /// What GitHub's API answers a namespace as: an organization's packages
-/// are under `/orgs/`, a user's under `/users/` (design D5).
+/// are under `/orgs/`, a user's under `/users/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Namespace {
     Organization,
@@ -162,19 +168,19 @@ fn system_clock() -> u64 {
 }
 
 /// The space of repositories under the root an artifact's names are held
-/// in, one per ecosystem and name, under no repository's own (138, C.1;
-/// design D8).
+/// in, one per ecosystem and name, under no repository's own
+/// (an-artifacts-name-points-at-its-versions-index).
 const ARTIFACT_SPACE: &str = "artifact";
 
 /// Where a name is held: the repository path it is a tag of, the tag,
-/// and the space the repository is in (design D8 to D10).
+/// and the space the repository is in.
 struct Place {
     repository: String,
     tag: String,
     space: Space,
 }
 
-/// The spaces of the store's names on a registry (C.1).
+/// The spaces of the store's names on a registry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Space {
     Own,
@@ -211,7 +217,7 @@ impl Registry {
     /// and every name of the repository's own spaces is absent naming the
     /// repository it is bound for until [`Registry::for_repository`]
     /// gives one; refused naming the text when it names no host or no
-    /// root (C.1; design D1).
+    /// root.
     pub fn new(repository: &str) -> Answer<Registry> {
         let source = Source::new(Seam::Store, format!("OCI registry {repository}"));
         let refused = |why: &str| {
@@ -268,8 +274,9 @@ impl Registry {
     /// answer kept, every write and every name of the repository's own
     /// spaces answering it. An owner written `artifact` is refused naming
     /// it and the artifact space, `<root>/artifact/`, which its own
-    /// repository would share, so nothing is written (114, 138, C.1;
-    /// design D2, D3).
+    /// repository would share, so nothing is written
+    /// (one-serving-process-answers-a-host,
+    /// an-artifacts-name-points-at-its-versions-index).
     pub fn for_repository(mut self, repository: Answer<RepositoryName>) -> Registry {
         self.named_for = repository.as_ref().ok().map(RepositoryName::lowercased);
         self.own = repository.and_then(|named| {
@@ -295,8 +302,7 @@ impl Registry {
 
     /// The store carrying a history to `to`: it reads and writes its
     /// repository's own spaces past a mark naming `to`, and is refused
-    /// there as any store is where the mark names another root (C.1;
-    /// design D4).
+    /// there as any store is where the mark names another root.
     pub fn carrying_to(mut self, to: RepositoryName) -> Registry {
         self.carrying = Some(to.lowercased());
         self
@@ -306,7 +312,8 @@ impl Registry {
     /// repository, `cache/<build>` under the repository's own, holds each
     /// cache entry; and, where `push`, putting bytes there too, since a
     /// push writes cache entries and nothing more, so a credential that
-    /// writes `cache/` alone pushes them (52, 135, C.1; design D9).
+    /// writes `cache/` alone pushes them
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     pub fn bound_for(mut self, build: &str, push: bool) -> Registry {
         self.build = Some(build.to_string());
         self.push = push;
@@ -315,7 +322,8 @@ impl Registry {
 
     /// The store's clock set to `clock`, in seconds since the Unix epoch,
     /// in place of the system's: the moment each cache manifest is
-    /// annotated as put at, so a test fixes it (145).
+    /// annotated as put at, so a test fixes it
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub fn with_clock(mut self, clock: Box<dyn Fn() -> u64>) -> Registry {
         self.clock = clock;
         self
@@ -323,7 +331,8 @@ impl Registry {
 
     /// The store removing its cache entries through GitHub's API at
     /// `origin`, as it does on `ghcr.io` at `https://api.github.com`, so a
-    /// test plays the API (145; design D5).
+    /// test plays the API
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     #[doc(hidden)]
     pub fn with_github_api(mut self, origin: &str) -> Registry {
         self.github = Some(origin.trim_end_matches('/').to_string());
@@ -347,7 +356,7 @@ impl Registry {
     }
 
     /// `hook` run between a tag's put and its read back, with the tag,
-    /// so a test can lose a race on purpose (design D7).
+    /// so a test can lose a race on purpose.
     #[doc(hidden)]
     pub fn between_put_and_read_back(&mut self, hook: impl Fn(&str) + 'static) {
         self.hook = Some(Box::new(hook));
@@ -355,7 +364,8 @@ impl Registry {
 
     /// Each mount this store asked, by the repository it was into, and
     /// whether the registry took it, so a run against a registry reports
-    /// whether it takes a cross-repository mount (design D8, ADR 0023).
+    /// whether it takes a cross-repository mount
+    /// (a-registry-keeps-names-artifacts-and-cache-entries-in-spaces-of-their-own).
     #[doc(hidden)]
     pub fn mounts(&self) -> Vec<(String, bool)> {
         self.mounts.borrow().clone()
@@ -363,7 +373,8 @@ impl Registry {
 
     /// How long a tag may answer a place it was at after a move, before
     /// or after one read has shown the move: the profile's bound, 30 s,
-    /// or the one a test set (C.1, 36, ADR 0015).
+    /// or the one a test set
+    /// (the-registry-store-checks-a-tag-before-and-after-its-put).
     pub fn bound(&self) -> Duration {
         self.bound
     }
@@ -373,14 +384,16 @@ impl Registry {
     /// specification defines no conditional tag put and no registry this
     /// profile binds honours one. name's check before the put is a read a
     /// lagging replica defeats, so its refusal of a move from a place the
-    /// name has left is best effort (C.1, ADR 0015).
+    /// name has left is best effort
+    /// (the-registry-store-checks-a-tag-before-and-after-its-put).
     pub fn names_conditional(&self) -> bool {
         false
     }
 
     /// A tag read again for at most `bound` while it answers the place
     /// it was moved from, in place of the profile's, so a test sees the
-    /// bound pass (ADR 0015).
+    /// bound pass
+    /// (the-registry-store-checks-a-tag-before-and-after-its-put).
     #[doc(hidden)]
     pub fn read_again_within(&mut self, bound: Duration) {
         self.bound = bound;
@@ -403,7 +416,7 @@ impl Registry {
     }
 
     /// `method` of `url`, a request for `repository`, as the client
-    /// sends it (design D8).
+    /// sends it.
     fn send(
         &self,
         repository: &str,
@@ -448,7 +461,7 @@ impl Registry {
     /// only by a creation template does where none applies, refused
     /// naming the repository the write was for beside the registry's own
     /// words, so an operator reads which one to make; nothing is asked
-    /// again (58, 59, C.1; design D13).
+    /// again (absent-refused-and-unreadable-are-three-answers).
     fn other_put(&self, repository: &str, url: &str, answered: &Answered) -> Not {
         if answered.status != StatusCode::NOT_FOUND {
             return self.other(url, answered);
@@ -465,7 +478,7 @@ impl Registry {
     }
 
     /// That `bytes`, answered for `digest`, are its bytes; refused naming
-    /// both otherwise (2).
+    /// both otherwise (bytes-are-written-only-under-their-own-digest).
     fn same(&self, digest: &Digest, bytes: &[u8]) -> Answer<()> {
         let answered = Digest::of(bytes);
         if &answered != digest {
@@ -482,7 +495,7 @@ impl Registry {
     }
 
     /// That the digest a put's answer names, where it names one, is the
-    /// digest of what was put; refused naming both otherwise (1).
+    /// digest of what was put; refused naming both otherwise.
     fn named(&self, digest: &Digest, answered: &Answered) -> Answer<()> {
         match answered
             .header("docker-content-digest")
@@ -552,7 +565,7 @@ impl Registry {
     }
 
     /// `bytes` uploaded as the blob `digest` in one request after the
-    /// upload is opened (design D5).
+    /// upload is opened.
     fn upload(&self, repository: &str, digest: &Digest, bytes: &[u8]) -> Answer<()> {
         let url = self.url_in(repository, "blobs/uploads/");
         let opened = self.send(repository, Method::POST, &url, &[], Some(&[]))?;
@@ -570,8 +583,7 @@ impl Registry {
     }
 
     /// `bytes` put as the blob `digest` of `repository` through the
-    /// upload the registry opened at `location`, in one request (design
-    /// D5).
+    /// upload the registry opened at `location`, in one request.
     fn upload_to(
         &self,
         repository: &str,
@@ -621,11 +633,13 @@ impl Registry {
 
     /// The bytes of the blob `digest`, once they are found to be its;
     /// none when it is not held. A redirect, as ECR's to its bucket, is
-    /// followed, and the digest checked on what finally arrives (design
-    /// D3). A `GET` answered 404 is asked after by a `HEAD`: where that
-    /// answers the blob held, as GitHub's registry does in a package its
-    /// push made that holds no manifest yet, the bytes are unreadable in
-    /// the registry's words, never absent (59, rule core.19; record 0039).
+    /// followed, and the digest checked on what finally arrives. A `GET`
+    /// answered 404 is asked after by a `HEAD`: where that answers the
+    /// blob held, as GitHub's registry does in a package its push made
+    /// that holds no manifest yet, the bytes are unreadable in the
+    /// registry's words, never absent
+    /// (absent-refused-and-unreadable-are-three-answers;
+    /// the-registry-store-on-githubs-registry-asks-to-pull-and-push).
     fn blob(&self, repository: &str, digest: &Digest) -> Answer<Option<Vec<u8>>> {
         let url = self.url_in(repository, &format!("blobs/{digest}"));
         let answered = self.send(repository, Method::GET, &url, &[], None)?;
@@ -653,7 +667,7 @@ impl Registry {
     /// The bytes of the manifest `digest` of `repository` and the media
     /// type they name, once they are found to be its; none when it is not
     /// held. Each digest the manifest names is kept as reached in
-    /// `repository` (design D4).
+    /// `repository`.
     fn manifest(&self, repository: &str, digest: &Digest) -> Answer<Option<(Vec<u8>, Typed)>> {
         let url = self.url_in(repository, &format!("manifests/{digest}"));
         let answered = self.send(
@@ -684,15 +698,15 @@ impl Registry {
     }
 
     /// The tag a name is held under; refused naming the name when no
-    /// tag can hold it (design D8).
+    /// tag can hold it.
     fn tag(&self, name: &Name) -> Answer<String> {
         tag::of(name).map_err(|words| Not::refused(&self.source, Why::Said, Some(words)))
     }
 
     /// The digest `tag` names; none when it names nothing. At a cache
-    /// manifest it is the digest of the bytes the manifest names (design
-    /// D14); at any other manifest the one the registry names it by, or
-    /// the digest of the manifest's bytes where it names none.
+    /// manifest it is the digest of the bytes the manifest names; at any
+    /// other manifest the one the registry names it by, or the digest of
+    /// the manifest's bytes where it names none.
     fn tag_at(&self, repository: &str, tag: &str) -> Answer<Option<Digest>> {
         let url = self.url_in(repository, &format!("manifests/{tag}"));
         let answered = self.send(
@@ -720,7 +734,8 @@ impl Registry {
     /// The cache manifest of the bytes held under `digest`, `size` bytes
     /// long, for `name` and put now by the store's clock, held in the
     /// repository: the empty config put, and the manifest put by its
-    /// digest unless it is held already (145; design D14).
+    /// digest unless it is held already
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache(&self, repository: &str, name: &Name, digest: &Digest, size: u64) -> Answer<Vec<u8>> {
         let bytes = oci::cache(digest, size, name, (self.clock)());
         let at = Digest::of(&bytes);
@@ -732,7 +747,7 @@ impl Registry {
     }
 
     /// `bytes` held as a blob of `repository`: asked after first, and
-    /// uploaded only when it is not held (5, 66).
+    /// uploaded only when it is not held.
     fn put_bytes_in(&self, repository: &str, bytes: &[u8]) -> Answer<Put> {
         let digest = Digest::of(bytes);
         if self.blob_size(repository, &digest)?.is_some() {
@@ -751,7 +766,8 @@ impl Registry {
     /// `digest` kept as reached in `repository`, after every repository
     /// it was reached in before, for the store's life alone: the next
     /// process keeps it again from the names it resolves, so it is no
-    /// record (rule core.20; design D4).
+    /// record
+    /// (every-record-is-readable-with-no-timber-process-running).
     fn keep(&self, digest: &Digest, repository: &str) {
         let mut reached = self.reached.borrow_mut();
         if !reached.iter().any(|(d, r)| d == digest && r == repository) {
@@ -775,7 +791,7 @@ impl Registry {
     /// profile's cache repository, each asked once; none where none
     /// holds it, and the binding's answer where the store is bound for no
     /// repository and no repository the digest was reached in holds it
-    /// (72, 138, C.1; design D4).
+    /// (an-artifacts-name-points-at-its-versions-index).
     fn find<T>(
         &self,
         digest: &Digest,
@@ -800,7 +816,7 @@ impl Registry {
     /// The repository path `parts` make under the root, each written as
     /// one path component, for what `held` names as written; refused
     /// naming it, the path and its length where the path runs past 255
-    /// characters (design D12).
+    /// characters.
     fn under(&self, parts: &[&str], held: &str) -> Answer<String> {
         tag::repository(&self.host, &self.root, parts, held)
             .map_err(|words| Not::refused(&self.source, Why::Said, Some(words)))
@@ -809,24 +825,26 @@ impl Registry {
     /// The repository's own, `<root>/<owner>/<name>`; what the binding
     /// answered for the repository where it gave none, so every write
     /// and every name of the repository's own spaces answers it and
-    /// nothing is written (C.1; design D2, D3).
+    /// nothing is written.
     fn own(&self) -> Answer<&str> {
         let own = self.own.as_deref().map_err(Clone::clone)?;
         // A push's store asks nothing of the repository's own, which its
-        // credential may not read (135, rule core.62; record 0040), and
-        // reads no mark: a root left refuses history, and a push's cache
-        // entries are none (record 0042).
+        // credential may not read
+        // (a-host-pushes-only-the-cache-entries-of-its-own-tasks;
+        // each-repository-keeps-its-own-root-in-the-store), and reads no
+        // mark: a root left refuses history, and a push's cache entries
+        // are none
+        // (a-moved-repositorys-first-publish-carries-its-history).
         if !self.push {
             self.unmarked(own)?;
         }
         Ok(own)
     }
 
-    /// C.1, design D4: whether the repository's own holds no mark of a
-    /// root left, or one naming the root this store carries to, read once
-    /// in the store's life and answered the same after; refused naming
-    /// the repository and where it moved where the mark names another
-    /// root.
+    /// Whether the repository's own holds no mark of a root left, or one
+    /// naming the root this store carries to, read once in the store's
+    /// life and answered the same after; refused naming the repository
+    /// and where it moved where the mark names another root.
     fn unmarked(&self, own: &str) -> Answer<()> {
         if let Some(answer) = &*self.mark.borrow() {
             return answer.clone();
@@ -838,7 +856,8 @@ impl Registry {
 
     /// The mark `moved` in `own` read: no tag there is no mark; bytes
     /// that name no root, or a tag or bytes that cannot be read, are
-    /// unreadable naming the mark (58, 59).
+    /// unreadable naming the mark
+    /// (absent-refused-and-unreadable-are-three-answers).
     fn read_mark(&self, own: &str) -> Answer<()> {
         let tag = self.tag(&moved_name())?;
         let what = format!("the mark {tag} of {}/{own}", self.host);
@@ -881,11 +900,11 @@ impl Registry {
             .map_err(|words| Not::refused(&self.source, Why::Said, Some(words)))
     }
 
-    /// Where `name` is held (design D3): the repository it is a tag of,
-    /// and the tag, read as an artifact's name first, then a cache
-    /// entry's, a channel's and a version's, so a `:` in a build identity
-    /// or a version is never read as a component's. An artifact's name is
-    /// the tag of its version in `artifact/<ecosystem>/<name>` under the
+    /// Where `name` is held: the repository it is a tag of, and the tag,
+    /// read as an artifact's name first, then a cache entry's, a
+    /// channel's and a version's, so a `:` in a build identity or a
+    /// version is never read as a component's. An artifact's name is the
+    /// tag of its version in `artifact/<ecosystem>/<name>` under the
     /// root, under no repository's own; a cache entry's the tag of its
     /// build identity in the bound build profile's cache repository under
     /// the repository's own, refused naming the entry where the store is
@@ -893,8 +912,10 @@ impl Registry {
     /// tags of the channel's name and the version's tag in the
     /// component's repository under the repository's own; every other
     /// name, the undeclared component's versions and channels among them,
-    /// a tag of the repository's own (125, 138, C.1). A name outside the
-    /// artifact space answers the binding's answer where the store is
+    /// a tag of the repository's own
+    /// (a-channel-is-its-component-and-its-name,
+    /// an-artifacts-name-points-at-its-versions-index). A name outside
+    /// the artifact space answers the binding's answer where the store is
     /// bound for no repository.
     fn place(&self, name: &Name) -> Answer<Place> {
         if let Some((ecosystem, artifact, version)) = name.as_artifact() {
@@ -950,8 +971,7 @@ impl Registry {
     }
 
     /// The bound build profile's cache repository, `cache/<build>` under
-    /// the repository's own; none where the store is bound for none
-    /// (design D3, D9).
+    /// the repository's own; none where the store is bound for none.
     fn cache_repository(&self) -> Answer<Option<String>> {
         self.build
             .as_deref()
@@ -964,11 +984,13 @@ impl Registry {
             .transpose()
     }
 
-    /// 145: the bound build profile's cache repository, as its entries
-    /// are listed and removed: under the repository's own as the binding
+    /// The bound build profile's cache repository, as its entries are
+    /// listed and removed: under the repository's own as the binding
     /// answered it, with no mark read, since cache entries are no history
-    /// (record 0042); the binding's answer where the store is bound for
-    /// no repository, and refused where it is bound for no build profile.
+    /// (a-moved-repositorys-first-publish-carries-its-history); the
+    /// binding's answer where the store is bound for no repository, and
+    /// refused where it is bound for no build profile
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_space(&self) -> Answer<String> {
         let own = self.own.as_deref().map_err(Clone::clone)?;
         let Some(build) = self.build.as_deref() else {
@@ -1010,11 +1032,12 @@ impl Registry {
         }
     }
 
-    /// 145: the cache entry `tag` of `repository` names: its cache
-    /// manifest's bytes and moment. Absent where the tag is gone since it
-    /// was listed; unreadable naming the tag where it names another
-    /// manifest or one that cannot be read, in the registry's or the
-    /// parser's words.
+    /// The cache entry `tag` of `repository` names: its cache manifest's
+    /// bytes and moment
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// Absent where the tag is gone since it was listed; unreadable
+    /// naming the tag where it names another manifest or one that cannot
+    /// be read, in the registry's or the parser's words.
     fn cache_entry(&self, repository: &str, tag: &str) -> Answer<Pushed> {
         let what = format!("the cache entry {tag} of {}/{repository}", self.host);
         let unreadable = |said: String| Not::unreadable(&self.source, what.clone(), Some(said));
@@ -1039,12 +1062,13 @@ impl Registry {
         Ok(Pushed { digest, at })
     }
 
-    /// 145: the cache manifest `manifest` of `repository`, which the
-    /// entry of `build` names, deleted by its digest through the
-    /// distribution protocol, every tag at it with it: done where the
-    /// registry takes it, absent naming the entry where it answers 404,
-    /// and refused in its words, or unreadable for a 5xx, otherwise (58,
-    /// 59).
+    /// The cache manifest `manifest` of `repository`, which the entry of
+    /// `build` names, deleted by its digest through the distribution
+    /// protocol, every tag at it with it: done where the registry takes
+    /// it, absent naming the entry where it answers 404, and refused in
+    /// its words, or unreadable for a 5xx, otherwise
+    /// (absent-refused-and-unreadable-are-three-answers,
+    /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn delete_manifest(&self, repository: &str, manifest: &Digest, build: &BuildId) -> Answer<()> {
         let url = self.url_in(repository, &format!("manifests/{manifest}"));
         let answered = self.send(repository, Method::DELETE, &url, &[], None)?;
@@ -1056,8 +1080,7 @@ impl Registry {
     }
 
     /// A request to GitHub's API: `method` of `url` with the headers
-    /// every request names and `bearer`, where the host holds a token
-    /// (design D5).
+    /// every request names and `bearer`, where the host holds a token.
     fn github_send(&self, method: Method, url: &str, bearer: Option<&str>) -> Answer<Answered> {
         self.client.plain(
             method,
@@ -1072,7 +1095,7 @@ impl Registry {
 
     /// The root's namespace as GitHub's API answers it, an organization
     /// or a user, read once in the store's life and answered the same
-    /// after (design D5).
+    /// after.
     fn namespace(&self, api: &str, namespace: &str, bearer: Option<&str>) -> Answer<Namespace> {
         if let Some(kind) = *self.namespace.borrow() {
             return Ok(kind);
@@ -1107,14 +1130,15 @@ impl Registry {
         Ok(kind)
     }
 
-    /// 145: the cache manifest `manifest` of `repository` deleted through
+    /// The cache manifest `manifest` of `repository` deleted through
     /// GitHub's API: the package the repository is under the root's
     /// namespace, its path past the namespace with each `/` written
     /// `%2F`; its versions read page by page for the one named the
-    /// manifest's digest, and that version deleted by its id. Absent
-    /// naming the package and the digest where no version is, or GitHub
-    /// answers 404; refused in GitHub's words for a 401 or a 403, and
-    /// unreadable for a 5xx or a body that cannot be read (design D5).
+    /// manifest's digest, and that version deleted by its id
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// Absent naming the package and the digest where no version is, or
+    /// GitHub answers 404; refused in GitHub's words for a 401 or a 403,
+    /// and unreadable for a 5xx or a body that cannot be read.
     fn delete_version(&self, api: &str, repository: &str, manifest: &Digest) -> Answer<()> {
         #[derive(Deserialize)]
         struct Version {
@@ -1174,8 +1198,9 @@ impl Registry {
     /// held the same way, each blob mounted from the repository the
     /// manifest was found in, then the manifest put by its digest in its
     /// own bytes, since a registry takes a manifest only where what it
-    /// names is held, and then its attestations carried from there (8,
-    /// C.1, rule core.5; design D4, D5).
+    /// names is held, and then its attestations carried from there
+    /// (an-attestation-is-kept-only-beside-its-digest,
+    /// bytes-are-written-only-under-their-own-digest).
     fn hold(&self, repository: &str, digest: &Digest) -> Answer<()> {
         if self.manifest_head(repository, digest.as_str())?.is_some() {
             return Ok(());
@@ -1207,8 +1232,8 @@ impl Registry {
     /// `from`, the referrer put by its digest unless it is held, and
     /// listed in the subject's referrers tag where the put answers no
     /// `OCI-Subject`, or where it was held and the registry answers no
-    /// referrers API. Another tool's referrers stay where they are (8,
-    /// C.1, rule core.27; design D5).
+    /// referrers API. Another tool's referrers stay where they are
+    /// (an-attestation-is-kept-only-beside-its-digest).
     fn carry(&self, from: &str, repository: &str, subject: &Digest) -> Answer<()> {
         for referrer in self.referrers(from, subject)? {
             let at = referrer.digest.as_str();
@@ -1249,8 +1274,8 @@ impl Registry {
     /// in `from` and `from` is `repository`, or a `HEAD` finds it there;
     /// mounted from `from` otherwise, and, where the registry declines the
     /// mount, its bytes read from `from` and uploaded under their digest
-    /// through the upload the declined mount opened (rule core.5; design
-    /// D8, D9).
+    /// through the upload the declined mount opened
+    /// (bytes-are-written-only-under-their-own-digest).
     fn mount(&self, repository: &str, digest: &Digest, from: &str) -> Answer<()> {
         if repository == from || self.blob_size(repository, digest)?.is_some() {
             return Ok(());
@@ -1293,12 +1318,14 @@ impl Registry {
     /// held in `place`'s repository: `to`'s own where `to` is a manifest,
     /// held as [`Registry::hold`] holds it; and where `to` is bytes, the
     /// cache manifest of them made for `name`, the bytes held as
-    /// [`Registry::mount`] holds them (145; design D8, D14). `to` is asked of each repository it
-    /// was reached in, the repository's own and then the cache
-    /// repository, as a read is, and of the cache repository alone by a
-    /// push's store, which asks nothing of the repository's own its
-    /// credential may not read (135; design D4, D9). Absent where `to` is
-    /// neither.
+    /// [`Registry::mount`] holds them
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// `to` is asked of each repository it was reached in, the
+    /// repository's own and then the cache repository, as a read is, and
+    /// of the cache repository alone by a push's store, which asks
+    /// nothing of the repository's own its credential may not read
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Absent
+    /// where `to` is neither.
     fn named_at(&self, name: &Name, place: &Place, to: &Digest) -> Answer<(String, Vec<u8>)> {
         let asked = if self.push && place.space == Space::Cache {
             vec![place.repository.clone()]
@@ -1347,8 +1374,8 @@ impl Registry {
     /// may be held in beside the repository's own: its component's
     /// repository, the repository's own for the undeclared component,
     /// and each of its artifacts' names' repositories, read from the
-    /// index's own annotations (C.1; design D5). A name whose repository
-    /// would run past 255 characters is held nowhere, and is left out.
+    /// index's own annotations. A name whose repository would run past
+    /// 255 characters is held nowhere, and is left out.
     fn holders_of_index(&self, repository: &str, index: &Digest) -> Answer<Vec<String>> {
         let Some((bytes, typed)) = self.manifest(repository, index)? else {
             return Ok(Vec::new());
@@ -1388,7 +1415,8 @@ impl Registry {
     /// put by its digest, and listed in the subject's referrers tag where
     /// the put answers no `OCI-Subject`; where the referrer is held
     /// already, listed in the tag where the registry answers no referrers
-    /// API. True where it was held already (8, 68; design D5, D6).
+    /// API. True where it was held already
+    /// (an-attestation-is-kept-only-beside-its-digest).
     fn attach_in(
         &self,
         repository: &str,
@@ -1461,8 +1489,10 @@ impl Registry {
     /// shows the put: read back, and read again at growing intervals
     /// while it answers the former place, for at most the bound. A third
     /// digest is answered at once, and the former place once the bound
-    /// has passed; the put is never repeated (C.1, 109, ADR 0015, rule
-    /// core.6).
+    /// has passed; the put is never repeated
+    /// (a-store-profile-declares-whether-its-names-take-a-condition,
+    /// the-registry-store-checks-a-tag-before-and-after-its-put,
+    /// a-name-moves-only-from-the-digest-it-is-expected-at).
     fn shown(
         &self,
         repository: &str,
@@ -1486,7 +1516,7 @@ impl Registry {
 
     /// timber's referrers of `subject` in `repository`, from the
     /// referrers API or, where the registry answers none, the referrers
-    /// tag; another tool's referrers are never answered (design D5, D6).
+    /// tag; another tool's referrers are never answered.
     fn referrers(&self, repository: &str, subject: &Digest) -> Answer<Vec<Descriptor>> {
         Ok(match self.referrers_api(repository, subject)? {
             Some(listed) => listed,
@@ -1499,7 +1529,7 @@ impl Registry {
 
     /// The referrers index the referrers tag `tag` of `repository` holds;
     /// none when the tag names nothing, and refused naming it when it
-    /// names no image index (design D6).
+    /// names no image index.
     fn referrers_tag(&self, repository: &str, tag: &str) -> Answer<Option<Referrers>> {
         let url = self.url_in(repository, &format!("manifests/{tag}"));
         let answered = self.send(
@@ -1526,7 +1556,7 @@ impl Registry {
 
     /// The referrers of `subject` in `repository` of the envelope's type,
     /// as the referrers API answers them, every page of it; none where the
-    /// registry answers no referrers API (design D5, D6).
+    /// registry answers no referrers API.
     fn referrers_api(&self, repository: &str, subject: &Digest) -> Answer<Option<Vec<Descriptor>>> {
         let mut url = self.url_in(
             repository,
@@ -1566,8 +1596,8 @@ impl Registry {
     /// once, every entry already there kept, and the tag read back: true
     /// when it was added now. An entry missing on the read back is
     /// another writer's push over it, answered unreadable naming the tag
-    /// and the referrer, and nothing is pushed again (design D6, rule
-    /// core.6).
+    /// and the referrer, and nothing is pushed again
+    /// (a-name-moves-only-from-the-digest-it-is-expected-at).
     fn tag_referrer(
         &self,
         repository: &str,
@@ -1599,7 +1629,7 @@ impl Registry {
     }
 
     /// The envelope the referrer `referrer` of `repository` holds, byte
-    /// for byte (69).
+    /// for byte.
     fn envelope(&self, repository: &str, referrer: &Descriptor) -> Answer<Envelope> {
         let at = |digest: &Digest, words: String| {
             Not::unreadable(
@@ -1661,17 +1691,18 @@ fn next(link: &str) -> Option<String> {
 /// repository moved where the mark names a root this store does not carry
 /// to, with nothing written; an artifact's name, and the digests it
 /// reaches, are read as before. A push's store reads no mark, and writes
-/// its cache entries at a root left as at any root (C.1 as amended at
-/// `boomdrivedev/blueprints` e8700c8; design D4; record 0042). The
-/// listing and the removal of cache entries read no mark either, and
-/// reach the bound build profile's cache repository alone (145; record
-/// 0039).
+/// its cache entries at a root left as at any root
+/// (a-moved-repositorys-first-publish-carries-its-history). The listing
+/// and the removal of cache entries read no mark either, and reach the
+/// bound build profile's cache repository alone
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed;
+/// the-registry-store-on-githubs-registry-asks-to-pull-and-push).
 impl Store for Registry {
     /// The blob asked after first, and uploaded only when it is not held,
     /// in the repository's own, or, for a store bound for a push, its
     /// cache repository; the binding's answer where the store is bound
-    /// for no repository, with nothing written (5, 66, 135, C.1; design
-    /// D2, D3, D9).
+    /// for no repository, with nothing written
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
         let own = self.own()?;
         match self.cache_repository()? {
@@ -1684,13 +1715,13 @@ impl Store for Registry {
     /// digest it names asked after first, absent naming the first not
     /// held; the config put, and the manifest put by its digest alone
     /// unless it is held; the binding's answer where the store is bound
-    /// for no repository (1, 5, 67, C.1).
+    /// for no repository.
     fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
         let own = self.own()?;
-        // C.1: a declared component's index is held in its own
-        // repository under the repository's own too, from the publish
-        // that puts it (design D3). That repository is made, and a path
-        // past 255 characters refused, before anything is put.
+        // A declared component's index is held in its own repository
+        // under the repository's own too, from the publish that puts
+        // it. That repository is made, and a path past 255 characters
+        // refused, before anything is put.
         let component = match manifest {
             Manifest::Index(index) if index.component().as_str() != REPOSITORY_COMPONENT => {
                 Some(self.under_own(
@@ -1737,8 +1768,8 @@ impl Store for Registry {
     /// attach again after one that failed partway writes what the first
     /// left out. The subject is found as a read finds it: absent where it
     /// is no manifest held, and the binding's answer where the store is
-    /// bound for no repository, with nothing written (8, 68, C.1, rule
-    /// core.27; design D4 to D6).
+    /// bound for no repository, with nothing written
+    /// (an-attestation-is-kept-only-beside-its-digest).
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
         let own = self.own()?.to_string();
         let found = self.find(subject, |r| self.manifest_head(r, subject.as_str()))?;
@@ -1785,8 +1816,7 @@ impl Store for Registry {
     /// `digest` in the repository a read finds it in, from the referrers
     /// API or, where the registry answers none, the referrers tag;
     /// another tool's referrers are never answered, and bytes, which
-    /// attach never makes a subject, have none (69, C.1; design D4 to
-    /// D6).
+    /// attach never makes a subject, have none.
     fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
         let found = self.find(digest, |r| self.manifest_head(r, digest.as_str()))?;
         let Some((repository, _)) = found else {
@@ -1806,10 +1836,12 @@ impl Store for Registry {
     /// cache manifest of the bytes it names, and the tag read back until
     /// the registry shows the put: refused naming where it is otherwise,
     /// before the put or after it, the place it was moved from once the
-    /// bound has passed, and nothing is retried (70, 109, C.1, design D7,
-    /// D14, ADR 0015, rule core.6). A make is a write: the binding's
-    /// answer where the store is bound for no repository, an artifact's
-    /// name among them, with nothing written (C.1; design D2).
+    /// bound has passed, and nothing is retried
+    /// (a-store-profile-declares-whether-its-names-take-a-condition,
+    /// the-registry-store-checks-a-tag-before-and-after-its-put,
+    /// a-name-moves-only-from-the-digest-it-is-expected-at). A make is a
+    /// write: the binding's answer where the store is bound for no
+    /// repository, an artifact's name among them, with nothing written.
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
         self.own()?;
         let place = self.place(name)?;
@@ -1839,7 +1871,7 @@ impl Store for Registry {
 
     /// The digest the name's tag names, the bytes' at a cache manifest,
     /// kept as reached in the name's repository, so a read of it asks
-    /// there first (71, C.1; design D4, D14).
+    /// there first.
     fn resolve(&self, name: &Name) -> Answer<Digest> {
         let place = self.place(name)?;
         let digest = self
@@ -1854,22 +1886,26 @@ impl Store for Registry {
     /// manifest's bytes, or a blob's; asked of each repository the
     /// digest was reached in, then the repository's own and, where it
     /// holds no such digest, the bound build profile's cache repository,
-    /// so bytes a push left there are read (72, 135, 138, rule core.20;
-    /// design D4, D5, D9).
+    /// so bytes a push left there are read
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks,
+    /// an-artifacts-name-points-at-its-versions-index,
+    /// every-record-is-readable-with-no-timber-process-running).
     fn read(&self, digest: &Digest) -> Answer<Held> {
         self.find(digest, |r| self.read_in(r, digest))?
             .map(|(_, held)| held)
             .ok_or_else(|| Not::absent(&self.source, digest.to_string()))
     }
 
-    /// 138: the versions of `name` of `ecosystem`, each tag of the
-    /// name's repository read back but its index's referrers tag, which
-    /// `tag::of` gives no name, every page of its tag list followed;
-    /// the empty list where the registry holds no such repository or it
+    /// The versions of `name` of `ecosystem`, each tag of the name's
+    /// repository read back but its index's referrers tag, which
+    /// `tag::of` gives no name, every page of its tag list followed; the
+    /// empty list where the registry holds no such repository or it
     /// holds no tag, and unreadable naming the repository and a tag that
     /// does not read back as one the store wrote, never leaving it out,
     /// or naming a page after the first that is not found, never a part
-    /// of the list answered as the whole (rule core.19; design D11).
+    /// of the list answered as the whole
+    /// (absent-refused-and-unreadable-are-three-answers,
+    /// an-artifacts-name-points-at-its-versions-index).
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
         #[derive(Deserialize)]
         struct Tags {
@@ -1929,12 +1965,13 @@ impl Store for Registry {
         }
     }
 
-    /// 145: a cache entry for each tag of the bound build profile's cache
+    /// A cache entry for each tag of the bound build profile's cache
     /// repository, read page by page as the registry's `Link` header
     /// leads, a subject's referrers tag passed over; each its cache
     /// manifest's bytes and moment, or its own answer where the tag names
-    /// another manifest or one that cannot be read. A repository the
-    /// registry does not hold lists none.
+    /// another manifest or one that cannot be read
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// A repository the registry does not hold lists none.
     fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
         #[derive(Deserialize)]
         struct Tags {
@@ -1981,13 +2018,15 @@ impl Store for Registry {
         }
     }
 
-    /// 145, 54: the entry of `build` removed by deleting the cache
-    /// manifest its tag names, once that manifest is found to name `at`;
-    /// refused naming the bytes it names otherwise, or naming the tag
-    /// where it names no cache manifest, and absent where the repository
-    /// holds no such tag, with nothing deleted. A delete the registry
-    /// answers 404 is absent, and any other answer it does not take is
-    /// refused in its words, or unreadable for a 5xx (58, 59).
+    /// The entry of `build` removed by deleting the cache manifest its
+    /// tag names, once that manifest is found to name `at`; refused
+    /// naming the bytes it names otherwise, or naming the tag where it
+    /// names no cache manifest, and absent where the repository holds no
+    /// such tag, with nothing deleted
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// A delete the registry answers 404 is absent, and any other answer
+    /// it does not take is refused in its words, or unreadable for a 5xx
+    /// (absent-refused-and-unreadable-are-three-answers).
     fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
         let repository = self.cache_space()?;
         let tag = self.tag(&Name::new(build.as_str()))?;

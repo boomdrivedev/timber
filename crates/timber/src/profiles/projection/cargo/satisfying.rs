@@ -1,9 +1,11 @@
-//! satisfying (140, 23; design D8): which versions satisfy a range, and
-//! which of them is newest, by Cargo's own rules: the range read by the
-//! `semver` crate's `VersionReq`, which Cargo parses requirements with,
-//! so a bare `1` reads as `^1` and a prerelease is left out unless a
-//! comparator names one of the same version, and versions ordered by
-//! `semver`'s order, Cargo's own.
+//! satisfying
+//! (the-core-closes-a-layout-through-the-projection-and-the-store):
+//! which versions satisfy a range, and which of them is newest, by
+//! Cargo's own rules: the range read by the `semver` crate's
+//! `VersionReq`, which Cargo parses requirements with, so a bare `1`
+//! reads as `^1` and a prerelease is left out unless a comparator names
+//! one of the same version, and versions ordered by `semver`'s order,
+//! Cargo's own.
 
 use timber_seams::{Answer, Not, Range, Version, Why};
 

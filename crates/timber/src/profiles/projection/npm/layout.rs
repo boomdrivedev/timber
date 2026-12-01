@@ -1,5 +1,6 @@
-//! npm's layout (85, 47, 49; design D8): under the layout's place, each
-//! package name's packument and its tarballs,
+//! npm's layout (a-layout-holds-only-versions-its-policy-satisfies,
+//! an-address-a-client-records-names-no-host-and-no-owner): under the
+//! layout's place, each package name's packument and its tarballs,
 //!
 //! ```text
 //! <name>/index.json                    the packument
@@ -12,12 +13,14 @@
 //! leaves the layout as it was; then each tarball is written where one of
 //! that digest is not there already, each packument written whole, and
 //! every name and tarball not given removed, so the layout holds exactly
-//! the versions given (47). A packument lists a version with the
-//! `package.json` its tarball holds, never written back (C.11), its
-//! tarball's path within the layout, its `integrity` and its `shasum`,
-//! and names no address, so one layout serves under any base and names
-//! no host, store or place on disk (49). A version not given, one the
-//! policy refused among them, is in no packument (99).
+//! the versions given
+//! (a-layout-holds-only-versions-its-policy-satisfies). A packument lists
+//! a version with the `package.json` its tarball holds, never written
+//! back, its tarball's path within the layout, its `integrity` and its
+//! `shasum`, and names no address, so one layout serves under any base
+//! and names no host, store or place on disk
+//! (an-address-a-client-records-names-no-host-and-no-owner). A version
+//! not given, one the policy refused among them, is in no packument.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -203,8 +206,10 @@ fn names_held(at: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// 85, 47, 49: the layout at `at` of exactly `artifacts`, every tarball
-/// read through `store` before anything is written.
+/// The layout at `at` of exactly `artifacts`, every tarball read
+/// through `store` before anything is written
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// an-address-a-client-records-names-no-host-and-no-owner).
 pub(super) fn render(store: &dyn Store, artifacts: &[Artifact], at: &str) -> Answer<Rendered> {
     let given = artifacts
         .iter()

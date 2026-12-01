@@ -1,12 +1,12 @@
 //! A Dash0 that answers as a test sets, in the CLI's place, so the
 //! profile's refusals, its order of steps and the target group run in
-//! `check-fast` (design D9). It holds the dataset's dashboards and its
-//! markers in memory. A file handed it is a test's stand-in for a
-//! dashboard file: a JSON list of documents, each `{ kind, name, id }` as
-//! the CLI's dry run would read it, which its dry run answers and its
-//! apply upserts by identifier. Any operation fails with words a test
-//! gives, every time or at its n-th asking, and at a dataset a test makes
-//! unreachable; every operation asked is recorded in order.
+//! `check-fast`. It holds the dataset's dashboards and its markers in
+//! memory. A file handed it is a test's stand-in for a dashboard file: a
+//! JSON list of documents, each `{ kind, name, id }` as the CLI's dry run
+//! would read it, which its dry run answers and its apply upserts by
+//! identifier. Any operation fails with words a test gives, every time or
+//! at its n-th asking, and at a dataset a test makes unreachable; every
+//! operation asked is recorded in order.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};

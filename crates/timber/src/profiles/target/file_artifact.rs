@@ -1,19 +1,21 @@
-//! A version's files, read here for every target profile (the Dash0
-//! target's design D1). An output a component declares is packed by the
-//! file projection as one artifact of one layer, its file's bytes; a
-//! target profile that applies such files reads the verified version's
-//! index with [`index`], finds the artifact of an output in it with
-//! [`file_of`] or [`artifact_of`], and reads its bytes with [`bytes`],
-//! each through the profile's own store binding by digest (42, rules
-//! core.4, core.5). A version's notes are read here too: the artifact
-//! the index names in the ecosystem of notes with [`notes_of`], and its
-//! one layer, the rendered Markdown, with [`bytes`] (134; the GitHub
-//! release target's design D10).
+//! A version's files, read here for every target profile. An output a
+//! component declares is packed by the file projection as one artifact
+//! of one layer, its file's bytes; a target profile that applies such
+//! files reads the verified version's index with [`index`], finds the
+//! artifact of an output in it with [`file_of`] or [`artifact_of`], and
+//! reads its bytes with [`bytes`], each through the profile's own store
+//! binding by digest (a-reconciler-verifies-before-every-apply,
+//! every-act-resolves-a-name-to-a-digest-first,
+//! bytes-are-written-only-under-their-own-digest). A version's notes are
+//! read here too: the artifact the index names in the ecosystem of notes
+//! with [`notes_of`], and its one layer, the rendered Markdown, with
+//! [`bytes`] (a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
 //! Each answer names the artifact in the asking profile's own [`Words`]:
 //! a closure file to the Nix profiles, a dashboard file to the Dash0
 //! target. The profiles share this module so that none calls another
-//! (rule core.2), and it names no tool and no service.
+//! (each-seam-is-reached-through-one-interface), and it names no tool
+//! and no service.
 
 use std::fmt;
 
@@ -24,12 +26,14 @@ use timber_seams::{
 
 /// The ecosystem the file projection packs in, as an index names a file's
 /// artifact; read from the index, so no profile asks that projection
-/// anything (rule core.2).
+/// anything (each-seam-is-reached-through-one-interface).
 pub const FILE: &str = "file";
 
 /// The ecosystem a version's notes are named in, by the version's
 /// component, as an index names them; read from the index, so no profile
-/// asks the core anything (134, rule core.2).
+/// asks the core anything
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool,
+/// each-seam-is-reached-through-one-interface).
 pub const NOTES: &str = "notes";
 
 /// What an asking profile calls one of its file artifacts.
@@ -63,7 +67,8 @@ impl fmt::Display for Named<'_> {
 /// The index `version` names, read through `store` by its digest,
 /// naming the version verified: unreadable where the store holds none,
 /// and refused where the digest holds no index or an index of another
-/// version (42, rule core.4).
+/// version (a-reconciler-verifies-before-every-apply,
+/// every-act-resolves-a-name-to-a-digest-first).
 pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> Answer<IndexMeta> {
     let digest = version.index();
     let meta = match store.read(digest) {
@@ -132,9 +137,11 @@ pub fn artifact_of<'a>(
 }
 
 /// The notes `index` names: its artifact in the ecosystem [`NOTES`],
-/// named by the index's component (134); refused naming the version and
-/// what `words` says the notes carry where it names none, as an index
-/// of a version published before its notes were made names none.
+/// named by the index's component
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool); refused
+/// naming the version and what `words` says the notes carry where it
+/// names none, as an index of a version published before its notes were
+/// made names none.
 pub fn notes_of<'a>(index: &'a IndexMeta, words: Words, source: &Source) -> Answer<&'a Artifact> {
     let component = index.component();
     index
@@ -158,9 +165,10 @@ pub fn notes_of<'a>(index: &'a IndexMeta, words: Words, source: &Source) -> Answ
 
 /// The bytes of the file `artifact`, read through `store` by the one
 /// layer its manifest names and checked against that layer's digest
-/// (42, rule core.5): unreadable where the store holds the manifest or
-/// the layer not, and refused where they are not one file's, each
-/// naming the artifact in `words`.
+/// (a-reconciler-verifies-before-every-apply,
+/// bytes-are-written-only-under-their-own-digest): unreadable where the
+/// store holds the manifest or the layer not, and refused where they
+/// are not one file's, each naming the artifact in `words`.
 pub fn bytes(
     store: &dyn Store,
     artifact: &Artifact,

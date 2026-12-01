@@ -1,9 +1,9 @@
-//! The store seam (B.1) over an OCI image layout on disk, read and
-//! written with no server (C.2, ADR 0003): the `oci-layout` file,
-//! `index.json`, and every blob at `blobs/sha256/<hex>`, as the OCI image
-//! layout specification lays them out, so another tool can copy what the
-//! layout holds to a registry and a copy of the directory carries every
-//! artifact and attestation with it.
+//! The store seam over an OCI image layout on disk, read and written with
+//! no server (the-owners-oci-registry-is-the-store): the `oci-layout`
+//! file, `index.json`, and every blob at `blobs/sha256/<hex>`, as the OCI
+//! image layout specification lays them out, so another tool can copy
+//! what the layout holds to a registry and a copy of the directory
+//! carries every artifact and attestation with it.
 //!
 //! A name made or moved at bytes, as a cache entry's is, has its entry
 //! stamped `org.opencontainers.image.created` with the moment it was
@@ -12,13 +12,14 @@
 //! and that moment, none where its entry carries none, and removes one
 //! such entry under the index's lock where it names the digest given,
 //! the blob left on disk: a layout keeps no count of what reaches a blob,
-//! and the disk is the host's own (145, 54, C.2; design D6).
+//! and the disk is the host's own
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 //!
 //! A layout is made only by [`Layout::create`]. Every operation begins by
 //! reading `oci-layout`, so a layout that is gone or unreadable is
 //! answered unreadable with the operating system's words before anything
-//! is read or written (58, 59, rule core.19), and nothing an operation
-//! does makes one.
+//! is read or written (absent-refused-and-unreadable-are-three-answers),
+//! and nothing an operation does makes one.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -54,7 +55,8 @@ pub struct Layout {
 }
 
 /// The moment a name is stamped with, in seconds since the Unix epoch:
-/// the system's, or one a test sets (145).
+/// the system's, or one a test sets
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone)]
 struct Clock(Arc<dyn Fn() -> u64 + Send + Sync>);
 
@@ -91,7 +93,8 @@ impl Layout {
 
     /// The layout's clock set to `clock`, in seconds since the Unix epoch,
     /// in place of the system's: the moment each name made or moved at
-    /// bytes is stamped with, so a test fixes it (145).
+    /// bytes is stamped with, so a test fixes it
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub fn with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Layout {
         self.clock = Clock(Arc::new(clock));
         self
@@ -156,7 +159,7 @@ impl Layout {
 
     /// What every operation begins with: `oci-layout` opened and read,
     /// naming the version this store reads; the open file is what a
-    /// change to `index.json` locks (design D5).
+    /// change to `index.json` locks.
     fn opened(&self) -> Answer<File> {
         let marker = self.marker_path();
         let mut file = File::open(&marker).map_err(|e| self.unreadable(&marker, &e))?;
@@ -200,8 +203,8 @@ impl Store for Layout {
     }
 
     /// The manifest's blobs first, its config and then itself, and its
-    /// entry in `index.json` last; held already when that entry is there
-    /// (5, 67, design D4, D5).
+    /// entry in `index.json` last; held already when that entry is
+    /// there.
     fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
         let marker = self.opened()?;
         let written = oci::write(manifest, &self.source, &|d| self.blob_size(d))?;
@@ -232,7 +235,8 @@ impl Store for Layout {
     /// The envelope's canonical JSON held under its own digest, and one
     /// entry in `index.json` naming it, annotated with `subject`; absent
     /// when `subject` is not held, since an attestation is never kept
-    /// where its digest is not (8, 68, rule core.27).
+    /// where its digest is not
+    /// (an-attestation-is-kept-only-beside-its-digest).
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
         let marker = self.opened()?;
         self.blob_size(subject)?;
@@ -258,7 +262,7 @@ impl Store for Layout {
     }
 
     /// Every envelope whose entry names `digest` as its subject, in the
-    /// order of `index.json`, which is the order attached (69).
+    /// order of `index.json`, which is the order attached.
     fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
         self.opened()?;
         self.blob_size(digest)?;
@@ -281,10 +285,12 @@ impl Store for Layout {
     /// `name`'s one entry in `index.json` moved to `to`, only when it is
     /// at `expected`, read under the lock the change is written under, so
     /// two writers cannot both move it; refused naming where it is
-    /// otherwise, with nothing written and nothing retried (70, rule
-    /// core.6). The entry carries the media type and size of the manifest
-    /// `to` names, or of its bytes, stamped with the moment it was written
-    /// by the layout's clock (145).
+    /// otherwise, with nothing written and nothing retried
+    /// (a-name-moves-only-from-the-digest-it-is-expected-at). The entry
+    /// carries the media type and size of the manifest `to` names, or of
+    /// its bytes, stamped with the moment it was written by the layout's
+    /// clock
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
         let marker = self.opened()?;
         let size = self.blob_size(to)?;
@@ -306,7 +312,7 @@ impl Store for Layout {
         })
     }
 
-    /// The digest `name`'s entry names (71).
+    /// The digest `name`'s entry names.
     fn resolve(&self, name: &Name) -> Answer<Digest> {
         self.opened()?;
         self.read_index()?
@@ -317,7 +323,7 @@ impl Store for Layout {
 
     /// The manifest put-artifact held under `digest`, read by its entry's
     /// media type, its metadata from its config and never from its
-    /// artifact type; any other blob's bytes (72, design D4, D5).
+    /// artifact type; any other blob's bytes.
     fn read(&self, digest: &Digest) -> Answer<Held> {
         self.opened()?;
         let bytes = self.read_blob(digest)?;
@@ -342,9 +348,10 @@ impl Store for Layout {
         Ok(Held::Manifest(manifest))
     }
 
-    /// 138: the version of every ref name of `index.json` that reads back
-    /// as an artifact's of `ecosystem` and `name`, in the order of
-    /// `index.json`; nothing is written.
+    /// The version of every ref name of `index.json` that reads back as
+    /// an artifact's of `ecosystem` and `name`, in the order of
+    /// `index.json`; nothing is written
+    /// (an-artifacts-name-points-at-its-versions-index).
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
         self.opened()?;
         Ok(self
@@ -356,10 +363,11 @@ impl Store for Layout {
             .collect())
     }
 
-    /// 145: each entry of `index.json` whose ref name begins `cache/`,
-    /// in its order, with the digest it names and the moment its entry
-    /// was stamped with, none where it carries none; unreadable naming the
-    /// name where the moment is not written as `utc` writes one.
+    /// Each entry of `index.json` whose ref name begins `cache/`, in its
+    /// order, with the digest it names and the moment its entry was
+    /// stamped with, none where it carries none; unreadable naming the
+    /// name where the moment is not written as `utc` writes one
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
         self.opened()?;
         Ok(self
@@ -389,10 +397,12 @@ impl Store for Layout {
             .collect())
     }
 
-    /// 145, 54: the entry of `build`'s name removed from `index.json`
-    /// under the lock its changes are written under, only where it names
-    /// `at`; refused naming where it is otherwise and absent where there
-    /// is none, with nothing written. The blob stays on disk (100).
+    /// The entry of `build`'s name removed from `index.json` under the
+    /// lock its changes are written under, only where it names `at`;
+    /// refused naming where it is otherwise and absent where there is
+    /// none, with nothing written
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    /// The blob stays on disk.
     fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
         let marker = self.opened()?;
         let name = cache_name(build);
@@ -634,7 +644,8 @@ pub(super) mod tests {
         let index = Manifest::Index(site_index(&layout));
         let put = layout.put_artifact(&index).unwrap();
         // The digest under timber's annotation keys, which no index was
-        // written under before (ADR 0025).
+        // written under before
+        // (the-tool-is-named-timber-and-its-family-boomdrive).
         assert_eq!(
             put.digest.as_str(),
             "sha256:5abd65dc3fa3f89148bdd482e0ae6f006ec77f62795050006a81d87c255b45b7"

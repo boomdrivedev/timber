@@ -1,5 +1,5 @@
 //! The repository's declarations as the policy file writes them, which
-//! this profile alone reads (123, C.3, C.10;
+//! this profile alone reads (a-version-belongs-to-a-declared-component;
 //! `the-policy-seam-answers-the-repositorys-declarations`):
 //!
 //! - `outputs`, a list of output names: the one component's outputs when
@@ -20,7 +20,7 @@
 //!   two share a name or a prefix.
 //! - `[build.outputs.<output>]`, whose `task` names the build task that
 //!   makes the output, such as `web:build`, which the core hands the
-//!   build with the output (C.3).
+//!   build with the output.
 //!
 //! With no file, or no `[[component]]`, the repository is one component
 //! named `repository` over the paths `["**"]`, with the rule's prefix,
@@ -30,12 +30,13 @@
 //! which a version's notes are carried in, is refused naming the
 //! component and the output. A component's prefix, or the rule's where
 //! none is declared, beginning with a space of [`RESERVED`] is refused
-//! naming the component, the prefix and the space (138). A component
-//! named `artifact`, `cache` or `repository`, or whose name holds a `/`
-//! or a `:`, is refused naming it and what it would enter, and two whose
-//! names are one once lowercased are refused naming both, so every
-//! declared component has a repository of its own on every store (125,
-//! C.1).
+//! naming the component, the prefix and the space
+//! (an-artifacts-name-points-at-its-versions-index). A component named
+//! `artifact`, `cache` or `repository`, or whose name holds a `/` or a
+//! `:`, is refused naming it and what it would enter, and two whose names
+//! are one once lowercased are refused naming both, so every declared
+//! component has a repository of its own on every store
+//! (a-channel-is-its-component-and-its-name).
 
 use std::collections::BTreeMap;
 
@@ -101,11 +102,13 @@ struct OutputTable {
 }
 
 impl AtRevision {
-    /// 123, C.3, C.10: the components, each output's build task, the
-    /// rule and the projections the file at the revision declares; the
-    /// one component under the given rule where the revision holds no
-    /// file. Unreadable naming the file and the revision, with the
-    /// parser's words, where it is not well formed (58, 59); refused
+    /// The components, each output's build task, the rule and the
+    /// projections the file at the revision declares; the one component
+    /// under the given rule where the revision holds no file
+    /// (a-version-belongs-to-a-declared-component). Unreadable naming
+    /// the file and the revision, with the parser's words, where it is
+    /// not well formed
+    /// (absent-refused-and-unreadable-are-three-answers); refused
     /// [`Why::DeclaredTwice`] when two components share a name, once
     /// lowercased, or a prefix, [`Why::Reserved`] when a prefix enters a
     /// space of [`RESERVED`] or a name would name no repository of its
@@ -173,8 +176,9 @@ impl AtRevision {
             }
         };
 
-        // 138: a prefix is followed by a version, which begins with a
-        // digit, so a prefix enters a space only by beginning with it.
+        // A prefix is followed by a version, which begins with a digit,
+        // so a prefix enters a space only by beginning with it
+        // (an-artifacts-name-points-at-its-versions-index).
         let in_space = |name: &ComponentName, prefix: &str| match RESERVED
             .iter()
             .find(|space| prefix.starts_with(**space))
@@ -191,11 +195,12 @@ impl AtRevision {
             None => Ok(()),
         };
 
-        // C.1, 125: a declared component's name is one path segment of
-        // its own, apart from the store's spaces and the undeclared
-        // component's, so every store can place what it names. A
-        // registry writes each path part in lower case, so a reserved
-        // name is compared in lower case, as two components' names are.
+        // A declared component's name is one path segment of its own,
+        // apart from the store's spaces and the undeclared component's,
+        // so every store can place what it names
+        // (a-channel-is-its-component-and-its-name). A registry writes
+        // each path part in lower case, so a reserved name is compared
+        // in lower case, as two components' names are.
         let own_repository = |name: &ComponentName| {
             let text = name.as_str();
             let lower = text.to_lowercase();

@@ -1,7 +1,7 @@
 //! What moon recorded of a run, read from its run report, and where a
 //! task says its outputs are, read from `moon task <target> --json`
-//! (75, 139, C.3; design D4). sluice reads the same field of the same
-//! report for the key it signs (C.5).
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). sluice
+//! reads the same field of the same report for the key it signs.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,7 @@ pub(super) const RUN_REPORT: &str = ".moon/cache/runReport.json";
 
 /// moon's outputs directory, relative to the workspace's root: an
 /// archive per task hash that passed, `<hash>.tar.gz`, which moon
-/// replays a task from (C.3).
+/// replays a task from.
 pub(super) const OUTPUTS: &str = ".moon/cache/outputs";
 
 /// What the run report records of one task's action.

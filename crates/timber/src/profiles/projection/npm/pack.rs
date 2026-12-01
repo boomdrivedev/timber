@@ -1,10 +1,12 @@
-//! npm's pack (C.11, 84, 87; design D6): the package whose `package.json`
-//! is the shallowest an output holds, copied with the files the build
-//! left under it into a scratch directory, its version set there with
-//! `npm pkg set` and packed with `npm pack --ignore-scripts`, so the
-//! build's own files are never edited and no script of the package runs
-//! (15). The tarball is the artifact's bytes as npm wrote them (rule
-//! core.5), named in npm by the package's own name (4).
+//! npm's pack: the package whose `package.json` is the shallowest an
+//! output holds, copied with the files the build left under it into a
+//! scratch directory, its version set there with `npm pkg set` and packed
+//! with `npm pack --ignore-scripts`, so the build's own files are never
+//! edited and no script of the package runs
+//! (publish-offers-only-what-the-verdicts-name-and-moves-nothing). The
+//! tarball is the artifact's bytes as npm wrote them
+//! (bytes-are-written-only-under-their-own-digest), named in npm by the
+//! package's own name.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -28,9 +30,9 @@ struct PackedJson {
 
 /// `npm` run in `at` with `args`, under `path` where given, its notices
 /// of updates and funding off: its standard output, refused with its
-/// standard error verbatim where it exits other than 0 (59), and
-/// unreadable naming `npm` with the system's words where it cannot be
-/// run.
+/// standard error verbatim where it exits other than 0
+/// (absent-refused-and-unreadable-are-three-answers), and unreadable
+/// naming `npm` with the system's words where it cannot be run.
 fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> Answer<Vec<u8>> {
     let source = NpmProjection::source();
     let mut command = Command::new("npm");
@@ -78,7 +80,7 @@ fn manifest(output: &Output) -> Answer<&Path> {
         })
 }
 
-/// 84, 87: `output` packed at `version` by the npm `path` finds, or the
+/// `output` packed at `version` by the npm `path` finds, or the
 /// process's own where it names none.
 pub(super) fn pack(path: Option<&OsStr>, output: &Output, version: &Version) -> Answer<Packed> {
     let source = NpmProjection::source();

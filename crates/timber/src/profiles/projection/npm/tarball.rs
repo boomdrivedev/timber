@@ -1,7 +1,7 @@
 //! An npm artifact's tarball, read through the store seam by the one
 //! layer its manifest names and checked against that layer's digest, and
 //! the `package.json` inside it, read with `flate2` and `tar` and never
-//! written back (C.11, rule core.5).
+//! written back (bytes-are-written-only-under-their-own-digest).
 
 use std::io::Read as _;
 
@@ -30,9 +30,10 @@ fn unreadable(artifact: &Artifact, said: String) -> Not {
 /// The tarball `artifact` names, read through `store`: its layer's digest
 /// and its bytes. A manifest or layer the store does not hold, or a
 /// manifest naming other than one layer, is unreadable naming the
-/// artifact (58); bytes whose digest is not the layer's are refused
-/// naming both (rule core.5); a read the store cannot answer is its own
-/// answer.
+/// artifact (absent-refused-and-unreadable-are-three-answers); bytes
+/// whose digest is not the layer's are refused naming both
+/// (bytes-are-written-only-under-their-own-digest); a read the store
+/// cannot answer is its own answer.
 pub(super) fn read(store: &dyn Store, artifact: &Artifact) -> Answer<(Digest, Vec<u8>)> {
     let layers = match store.read(&artifact.digest) {
         Ok(Held::Manifest(Manifest::Artifact { layers, .. })) => layers,

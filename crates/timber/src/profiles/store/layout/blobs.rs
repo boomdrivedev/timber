@@ -1,6 +1,6 @@
 //! Blobs: bytes written once, whole, under their own digest, and answered
-//! only while they are still those bytes (design D2, D3; 2, 5, 66, 73,
-//! rule core.5).
+//! only while they are still those bytes
+//! (bytes-are-written-only-under-their-own-digest).
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -28,7 +28,7 @@ impl Layout {
     /// held is written to a temporary file and hard-linked to its path,
     /// which never replaces a file, so no reader sees part of one; a blob
     /// held, or linked first by another writer, is held already once the
-    /// bytes there are read and found to be these (5, 66).
+    /// bytes there are read and found to be these.
     pub(super) fn write_blob(&self, bytes: &[u8]) -> Answer<Put> {
         let digest = Digest::of(bytes);
         let path = self.blob_path(&digest);
@@ -63,7 +63,7 @@ impl Layout {
     }
 
     /// `bytes` in a new file of the layout's directory, synced, under a
-    /// name no other writer takes (design D2).
+    /// name no other writer takes.
     pub(super) fn write_temporary(&self, bytes: &[u8]) -> Answer<PathBuf> {
         let n = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
         let path = self
@@ -86,7 +86,8 @@ impl Layout {
 
     /// The bytes held under `digest`, once their own digest is found to
     /// be it: absent when nothing is held there, and refused naming both
-    /// digests when other bytes are, which are left as found (2, 73).
+    /// digests when other bytes are, which are left as found
+    /// (bytes-are-written-only-under-their-own-digest).
     pub(super) fn read_blob(&self, digest: &Digest) -> Answer<Vec<u8>> {
         let path = self.blob_path(digest);
         let bytes = fs::read(&path).map_err(|e| match e.kind() {
