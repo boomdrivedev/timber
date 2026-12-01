@@ -3,8 +3,9 @@
 # The pane: every repository the host's serving process knows, one row
 # each, and one repository whole, read at the core's address from the
 # process, which it starts where none answers, and redrawn every five
-# seconds and on r (114, 132). It renders what the process answers and
-# computes nothing of its own (56, core.31).
+# seconds and on r (one-serving-process-answers-a-host). It renders what
+# the process answers and computes nothing of its own
+# (every-surface-renders-the-one-cores-answer).
 #
 # Keys: the arrows or j and k move the cursor over the rows, Enter or a
 # row's number opens one, b or Backspace goes back, r asks again, Page Up
@@ -37,7 +38,7 @@ cursor=1
 top=0
 
 # The document at the path $1 in $pane/doc, as the process answered it
-# in the one form (57); otherwise what answered in its place, said.
+# in the one form; otherwise what answered in its place, said.
 document() {
   ask "$1" "$pane/doc"
   if [ "$rc" != 0 ]; then
@@ -144,7 +145,7 @@ open_row() {
   top=0
 }
 
-# Five seconds with no key, then the frame is asked again (132).
+# Five seconds with no key, then the frame is asked again.
 wait_keys() {
   stty -icanon -echo min 0 time 50
 }

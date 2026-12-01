@@ -1,8 +1,8 @@
 # The pane's words: how each document the serving process answers, and
-# each answer in the one form (57), is rendered, as lines {text, row},
-# row naming the row of every repository a line belongs to. It formats;
-# it never counts, takes a head from a chain, compares versions or turns
-# one answer into another (56, core.31).
+# each answer in the one form, is rendered, as lines {text, row}, row
+# naming the row of every repository a line belongs to. It formats; it
+# never counts, takes a head from a chain, compares versions or turns
+# one answer into another (every-surface-renders-the-one-cores-answer).
 
 # A text as the frame shows it: control characters, which would move the
 # pane's cursor, taken out, and a tab a space.
@@ -37,17 +37,19 @@ def plain: if type == "string" then short
     | join(", ")
   else tostring end;
 
-# 59: why the source refused, as the core's answer names it: its kind,
-# then each of its fields; a refusal that names nothing beyond the
-# source's words says only that it refused.
+# Why the source refused, as the core's answer names it: its kind, then
+# each of its fields; a refusal that names nothing beyond the source's
+# words says only that it refused
+# (absent-refused-and-unreadable-are-three-answers).
 def why_words: if . == "said" then "it refused"
   elif type == "string" then gsub("_"; " ")
   elif type == "object" and length == 1 then to_entries[0] | "\(.key | gsub("_"; " ")): \(.value | plain)"
   else plain end;
 
-# 58, 59: an answer that is not a value, as lines: $lead, then its own
-# leading word, absent, refused or unreadable, and what it was, then the
-# source's own words verbatim, a line of the frame each, under $indent.
+# An answer that is not a value, as lines: $lead, then its own leading
+# word, absent, refused or unreadable, and what it was, then the
+# source's own words verbatim, a line of the frame each, under $indent
+# (absent-refused-and-unreadable-are-three-answers).
 def not_lines($lead; $indent):
   .answer as $kind | (.[$kind] // {}) as $not
   | (if $kind == "absent" then "absent — \($not.source | source_words) holds no \($not.what | clean)"
@@ -57,7 +59,8 @@ def not_lines($lead; $indent):
   | [{text: $lead + $first}]
     + [($not.said // null) | strings | rtrimstr("\n") | split("\n") | .[] | {text: "\($indent)  \(clean)"}];
 
-# 98: the environments' four counts under their four words.
+# The environments' four counts under their four words
+# (status-reads-what-an-environment-runs-from-its-reports).
 def count_words:
   "\(.converged) running what they should · \(.behind) behind · \(.waiting) waiting on a person · \(.unreadable) cannot be read";
 
@@ -73,8 +76,8 @@ def head_inline:
      elif .value.state == "empty" then "empty"
      else .value | tojson | clean end);
 
-# 132: one repository's row, numbered $n, the cursor's mark where it is
-# on it: its channels' heads, each head that is not a value said beneath
+# One repository's row, numbered $n, the cursor's mark where it is on
+# it: its channels' heads, each head that is not a value said beneath
 # it, and its environments' counts or the answer in their place.
 def row_lines($n; $cursor; $width):
   .value as $r
@@ -87,9 +90,9 @@ def row_lines($n; $cursor; $width):
   + ($r.environments | environments_lines("      environments: "; "      "))
   | map(. + {row: $n});
 
-# 132: every repository the host knows, one row each in the process's
-# order; a row that is not a value is said where its number would be,
-# and has none, since it names no repository to open.
+# Every repository the host knows, one row each in the process's order;
+# a row that is not a value is said where its number would be, and has
+# none, since it names no repository to open.
 def every($cursor):
   if .answer != "ok" then [{text: "timber · every repository on this host"}, {text: ""}] + not_lines(""; "")
   else .value as $v
@@ -110,7 +113,7 @@ def every($cursor):
 # The repositories every repository's rows open, in their numbers' order.
 def openable: if .answer == "ok" then .value.repositories[] | select(.answer == "ok") | .value.repository | name_of else empty end;
 
-# 77: how the landing read the branch's head: nothing said where it read
+# How the landing read the branch's head: nothing said where it read
 # itself; where it read the host's copy, when that was fetched and the
 # remote's words.
 def landing_lines:
@@ -127,15 +130,17 @@ def moves_words: if .by == "bound" then ", bound to \(.to | clean)"
 def read_words: if type == "object" and has("kept") then ", as last read \(.kept.at | utc)" else "" end;
 def read_lines: if type == "object" and has("kept") then [.kept.said | strings | rtrimstr("\n") | split("\n") | .[] | {text: "    \(clean)"}] else [] end;
 
-# 33: one promotion of a chain: the version it moved the channel to and
-# from, who asked, when, and its claim.
+# One promotion of a chain: the version it moved the channel to and
+# from, who asked, when, and its claim
+# (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 def promoted_line:
   .[0] as $claim | .[1]
   | {text: "  ← \(.to.version | clean)\(if .from == null then ", the first" else " from \(.from.version | clean)" end), asked by \(.asked_by | clean) at \(.at | utc), claim \($claim | short)"};
 
-# 134: the notes of every version a channel's chain moved it to, newest
-# first as its chain is shown, each by its version and index: as
-# rendered, or why they cannot be.
+# The notes of every version a channel's chain moved it to, newest first
+# as its chain is shown, each by its version and index: as rendered, or
+# why they cannot be
+# (a-versions-notes-are-rendered-by-the-version-rules-tool).
 def logged_lines:
   [(. // []) | reverse | .[]
    | "  notes of \(.version | clean) \(.index | short)" as $lead
@@ -143,9 +148,10 @@ def logged_lines:
       else not_lines("\($lead): "; "  ") end)
    | .[]];
 
-# 31, 101, 134: one channel as the policy declares it and its chain puts
-# it: its version and index, or empty, or its own answer; then its chain
-# newest first, and its versions' notes.
+# One channel as the policy declares it and its chain puts it: its
+# version and index, or empty, or its own answer; then its chain newest
+# first, and its versions' notes
+# (a-versions-notes-are-rendered-by-the-version-rules-tool).
 def channel_lines:
   "\(.channel.name | clean)\(if .channel.component == null then "" else " (\(.channel.component | clean))" end)" as $name
   | (.moves | moves_words) as $moves
@@ -166,17 +172,19 @@ def channel_lines:
 def head_words: if .state == "at" then "\(.version | clean) \(.index | short)"
   elif .state == "empty" then "empty" else tojson | clean end;
 
-# 98: an environment's state as the core answers it: running what it
-# should, behind, waiting on a person, or cannot be read.
+# An environment's state as the core answers it: running what it should,
+# behind, waiting on a person, or cannot be read
+# (status-reads-what-an-environment-runs-from-its-reports).
 def state_words: if .answer != "ok" then "cannot be read"
   elif .value == "converged" then "running what it should"
   elif .value == "behind" then "behind"
   elif .value == "waiting" then "waiting on a person"
   else .value | tojson | clean end;
 
-# 134: the versions between what an environment that is behind runs and
-# what it should, each by its version and its tag's revision with its
-# notes beneath, as rendered, or why they cannot be.
+# The versions between what an environment that is behind runs and what
+# it should, each by its version and its tag's revision with its notes
+# beneath, as rendered, or why they cannot be
+# (a-versions-notes-are-rendered-by-the-version-rules-tool).
 def between_lines:
   if . == null then []
   elif .answer != "ok" then not_lines("  versions between: "; "  ")
@@ -192,12 +200,15 @@ def between_lines:
     end
   end;
 
-# 41, 43, 97, 98, 134: one environment: its state and the channel it
-# follows; what it runs and since when, saying where its reports were
-# read as last fetched, or why it cannot be read; what it should run,
-# said once with what it runs where the two are one answer;
-# what its channel moves on; a reason its state gives that no line above
-# says; and beside one that is behind the versions between.
+# One environment: its state and the channel it follows; what it runs
+# and since when, saying where its reports were read as last fetched, or
+# why it cannot be read; what it should run, said once with what it runs
+# where the two are one answer; what its channel moves on; a reason its
+# state gives that no line above says; and beside one that is behind the
+# versions between
+# (an-environment-that-waits-converges-only-by-a-promotion,
+# status-reads-what-an-environment-runs-from-its-reports,
+# a-versions-notes-are-rendered-by-the-version-rules-tool).
 def environment_lines:
   . as $e
   | [{text: "\($e.environment | clean) \($e.state | state_words) · follows \($e.component | clean) \($e.channel | clean)"}]
@@ -220,13 +231,13 @@ def environment_lines:
      then $e.state | not_lines("  "; "  ") else [] end)
   + ($e.between | between_lines);
 
-# 98, 132: every environment of a repository's answer, each beneath the
-# counts.
+# Every environment of a repository's answer, each beneath the counts
+# (status-reads-what-an-environment-runs-from-its-reports).
 def environment_list:
   if .answer == "ok" then [(.value.environments // [])[] | environment_lines[]] else [] end;
 
-# 61, 134: one version this host published, and its notes or why they
-# cannot be rendered.
+# One version this host published, and its notes or why they cannot be
+# rendered (a-versions-notes-are-rendered-by-the-version-rules-tool).
 def published_lines:
   if .answer != "ok" then not_lines("published on this host: "; "")
   elif (.value.components | length) == 0 then [{text: "published on this host: none"}]
@@ -239,9 +250,9 @@ def published_lines:
        | .[]]
   end;
 
-# 57, 132: one repository whole, as the process answers it at its path,
-# what `timber status --json` prints in its checkout: the branch and
-# the landed revision its policy was read at, each channel, the
+# One repository whole, as the process answers it at its path, what
+# `timber status --json` prints in its checkout: the branch and the
+# landed revision its policy was read at, each channel, the
 # environments' counts and every environment, and what this host
 # published.
 def one($repo):

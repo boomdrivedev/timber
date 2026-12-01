@@ -3,11 +3,12 @@
 # The pane against the real serving process at the core's address, by
 # hand: plugin-herdr's host task, tagged check-host and in no gate, since
 # `timber serve` always binds the core's port, which is the host's own
-# (114). It refuses to run where anything answers there. It builds
-# timber, names a scratch repository to a scratch state with
-# `timber status --page`, and ends the process that call started; then
-# two panes opened at once, where nothing answers, find one process, and
-# draw one frame. It ends the process before it exits.
+# (one-serving-process-answers-a-host). It refuses to run where anything
+# answers there. It builds timber, names a scratch repository to a
+# scratch state with `timber status --page`, and ends the process that
+# call started; then two panes opened at once, where nothing answers,
+# find one process, and draw one frame. It ends the process before it
+# exits.
 
 set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
