@@ -10,7 +10,8 @@
 //! is no one's observation: it is carried as every pass that ran on the
 //! same key and system, under whichever signer's ref it was found, and
 //! which of those counts is the policy's
-//! (a-claim-counts-only-through-a-signer-the-policy-names).
+//! (a-claim-counts-only-through-a-signer-the-policy-names,
+//! a-replay-counts-only-through-a-trusted-pass-for-its-key).
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
