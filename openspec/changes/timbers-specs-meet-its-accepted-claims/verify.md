@@ -1,8 +1,8 @@
 # Verify: timbers-specs-meet-its-accepted-claims
 
 Verified on 2026-11-30 against `change/timbers-specs-meet-its-accepted-claims`
-at `e15a9b4f`. The change is **not archived**. The whole checks fail: the
-specs that its archive writes fail `openspec validate --strict`.
+at `87fc17b9`. The change is **not archived**. The whole checks fail:
+`check-fast` fails on `cli:test`.
 
 ## The whole checks
 
@@ -10,58 +10,60 @@ Each layer ran once, as CLAUDE.md names it, inside `devenv shell`.
 
 | layer | command | outcome |
 |---|---|---|
-| `check-fast` | `devenv shell -- moon run ':#check-fast'` | **fails**, exit 1, on `root:changes` |
+| `check-fast` | `devenv shell -- moon run ':#check-fast'` | **fails**, exit 1, on `cli:test` |
 | `check-tools` | `devenv shell -- moon run ':#check-tools'` | passes, exit 0 (`cli:tools`, every test result ok) |
 
-`root:changes` (`check-changes.sh`) failed with these words:
+`cli:test` failed in the `end_to_end` test binary (89 passed, 1
+failed) with these words:
 
 ```
-changes: timbers-specs-meet-its-accepted-claims would not archive cleanly: the spec command-line it writes fails openspec validate --strict:
-  Specification 'command-line' has issues
-  ⚠ [WARNING] requirements[7]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
-changes: timbers-specs-meet-its-accepted-claims would not archive cleanly: the spec seam-contracts it writes fails openspec validate --strict:
-  Specification 'seam-contracts' has issues
-  ⚠ [WARNING] requirements[0]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
-  ⚠ [WARNING] requirements[8]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
+---- serve::a_served_layout_is_handed_the_base_of_the_address_the_process_is_bound_at stdout ----
+
+thread 'serve::a_served_layout_is_handed_the_base_of_the_address_the_process_is_bound_at' (1262277229) panicked at crates/timber/tests/end_to_end/serve.rs:501:39:
+the process answers: Unreadable(Unreadable { source: Source { seam: Host, profile: "serve at http://127.0.0.1:23166" }, what: "the serving process at http://127.0.0.1:23166, which was started and did not answer in 5 seconds", said: None })
+
+error: test failed, to rerun pass `-p timber --test end_to_end`
 ```
 
-These are three requirements of the change's delta specs, each over
-OpenSpec's 500 characters:
+The panic is `serving_with`'s `find_or_start(...).expect("the process
+answers")`. The serving thread did not answer within `find_or_start`'s
+5 seconds. The run held every crate's cargo tasks at once on one host,
+and they waited on cargo's lock on the build directory. No file on
+this branch changes the serve command
+(`crates/timber/src/commands/serve/`) or its test
+(`crates/timber/tests/end_to_end/serve.rs`).
 
-- `specs/command-line/spec.md`, MODIFIED "Push takes a landed revision"
-  (requirements[7] of the archived `command-line`).
-- `specs/seam-contracts/spec.md`, MODIFIED "One interface per seam"
-  (requirements[0] of the archived `seam-contracts`).
-- `specs/seam-contracts/spec.md`, MODIFIED "The build's contract"
-  (requirements[8] of the archived `seam-contracts`).
-
-The current specs under `openspec/specs/` pass (`root:specs`: 52 passed,
-0 failed). An archive in a scratch copy of `openspec/` gave the same
-three warnings and no other. Every other spec that the archive writes
-passes `--strict`: cache-push, moon-build, landed-policy, policy-file,
-seam-fakes, host-key-signer, key-service-signer and release-version.
-
-After `root:changes` failed, moon cancelled the `check-fast` tasks that
-were still waiting on cargo's lock. Thus this run gives no outcome for
-these tasks: `seams`, `fakes`, `core`, `conformance` and `cli`'s `test`,
-`lint` and `typecheck`, `conformance:coverage` and `site:build`. These
-tasks finished and passed: `root:format`, `root:toolchain`,
-`root:versions`, `root:release`, `root:targets`, `root:hooks`,
-`root:specs`, `root:changes-cases`, `root:lint-*`, and the `nix` and
-plugin tasks.
+After `cli:test` failed, moon cancelled the tasks that had not
+finished. Thus this run gives no outcome for `seams:lint`, `core:lint`
+and `conformance:lint`. Every other `check-fast` task finished and
+passed: `root:format`, `root:changes` ("1 open, each valid under
+openspec validate --strict and archiving to specs that are" valid),
+`root:specs` (52 passed, 0 failed), `root:changes-cases`,
+`root:toolchain`, `root:versions`, `root:release`, `root:targets`,
+`root:targets-cases`, `root:hooks`, `root:compile-server`,
+`root:marketplace`, `root:next-version`, `root:lint-*`, `seams:test`
+(103), `seams:typecheck`, `core:test` (24 and 518), `core:typecheck`,
+`fakes:test` (106), `fakes:typecheck`, `fakes:lint`,
+`conformance:test`, `conformance:typecheck`, `conformance:coverage`,
+`cli:typecheck`, `cli:lint`, `site:build`, and the `nix` and plugin
+tasks. `cli:test`'s other binaries passed (957 passed, 1 ignored).
 
 ## OpenSpec
 
 - `openspec instructions apply --change timbers-specs-meet-its-accepted-claims --json`:
-  `state: all_done`, 30 of 30 tasks done.
+  `state: all_done`, 31 of 31 tasks done.
 - `openspec validate timbers-specs-meet-its-accepted-claims --strict`:
   "Change 'timbers-specs-meet-its-accepted-claims' is valid", exit 0.
-  The change's own validation does not catch the three long
-  requirements. Only the specs that its archive writes show them.
+- `root:changes` passes, so each spec that the archive writes passes
+  `openspec validate --strict`. The three requirements that task 5.1
+  shortens keep their clauses and the claims they cite: command-line
+  "Push takes a landed revision", and seam-contracts "One interface per
+  seam" and "The build's contract".
 
 ## The work against the specs
 
-Each scenario of the delta specs has a test or a check that holds it:
+Each scenario of the delta specs has a test or a check that holds it.
+Each test named here passed in this run's `check-fast`:
 
 - **command-line.** `the_binary_names_its_revision_and_its_build` and
   `a_signer_no_bound_profile_reads_makes_verify_unreadable`
@@ -70,8 +72,8 @@ Each scenario of the delta specs has a test or a check that holds it:
   and `a_push_in_a_checkout_whose_run_left_nothing_writes_nothing_and_exits_0`
   (`crates/timber/src/commands/command_line.rs`). `VERSION_LINE` in
   `crates/timber/src/lib.rs` is `revision <revision>, built by <build>`.
-- **release-version.** `.github/workflows/ci.yml:55` and `:174` hold the
-  build job and the binaries job to `timber revision …, built by `.
+- **release-version.** `.github/workflows/ci.yml` holds the build job
+  and the binaries job to `timber revision …, built by `.
   `check-release.sh` names both, and `root:release` passed.
 - **seam-contracts.** The `reads` operation is in `Signer`
   (`crates/timber-seams/src/signer.rs`). The tests are
@@ -114,12 +116,14 @@ no version of either is accepted:
 
 ## What fails
 
-The work holds the scenarios, but the change cannot archive cleanly. Its
-delta specs give three requirements that are longer than 500
-characters, and `openspec validate --strict` fails them in the specs
-that the archive writes. These are command-line "Push takes a landed
-revision", and seam-contracts "One interface per seam" and "The build's
-contract". Each one must be shortened, or its examples moved into
-scenarios, or it must be split. Then the whole checks must run again,
-because this run gives no outcome for the cargo tests, lint, typecheck
-or `site:build` of `check-fast`.
+The work holds every scenario, and OpenSpec's checks pass. The whole
+checks fail. `check-fast` fails on `cli:test`:
+`serve::a_served_layout_is_handed_the_base_of_the_address_the_process_is_bound_at`
+panicked at `crates/timber/tests/end_to_end/serve.rs:501:39`, because
+"the serving process at http://127.0.0.1:23166, which was started
+and did not answer in 5 seconds". The branch does not change that test or
+the serve command. Either the test fails on main too when the whole
+layer runs, or this branch makes the serving process slow to answer.
+The code stage must find which, and make `check-fast` pass. Then the
+whole checks must run again, because this run gives no outcome for
+`seams:lint`, `core:lint` and `conformance:lint`.
