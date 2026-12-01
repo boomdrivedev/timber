@@ -1,9 +1,10 @@
 #!/bin/sh
 # The bun the site's tasks run is the build the Pages workflow publishes
-# the site with, on every host (rule core.26): devenv.nix carries bun's
-# release build and .github/workflows/pages.yml restates its version, so
-# a bun found outside the shell's, or a pin moved in one file and not the
-# other, fails here rather than building the site under another bun.
+# the site with, on every host (tools-at-their-pinned-versions):
+# devenv.nix carries bun's release build and .github/workflows/pages.yml
+# restates its version, so a bun found outside the shell's, or a pin
+# moved in one file and not the other, fails here rather than building
+# the site under another bun.
 set -eu
 
 fail() {
