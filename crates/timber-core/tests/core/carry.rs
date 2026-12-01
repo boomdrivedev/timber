@@ -450,6 +450,30 @@ fn a_carry_finding_two_heads_is_refused_as_a_fork() {
 }
 
 #[test]
+fn a_bound_chain_that_does_not_go_on_from_the_head_left_is_a_fork_where_the_name_is_made_now() {
+    // The bound ledger holds a chain of its own, and the bound store no
+    // name of the channel, as a ledger whose chain moves apart from the
+    // store leaves it.
+    let moving = Moving::new();
+    let (bound_keeper, apart) = (FakeKeeper::new(), FakeStore::new());
+    let elsewhere = published(&apart, "1.3.0");
+    let theirs = promoted(&apart, &bound_keeper, &beta(), "1.3.0", &elsewhere);
+    match moving.carry_with(&bound_keeper, &["1.1.0", "1.2.0"]) {
+        Err(Not::Refused(r)) => {
+            assert_eq!(r.source, moving.sources.1);
+            assert_eq!(
+                r.why,
+                Why::Fork {
+                    predecessor: None,
+                    claims: vec![moving.heads.0.digest(), theirs.digest()],
+                }
+            );
+        }
+        other => panic!("a parted chain was carried: {other:?}"),
+    }
+}
+
+#[test]
 fn a_carry_finding_a_mark_naming_another_root_is_refused_naming_it() {
     let moving = Moving::new();
     let web = moving
