@@ -9,7 +9,8 @@
 # (release-commit.sh, set-version.sh). The version, binaries and release
 # jobs each make that commit, one id wherever it is made, and the
 # binaries are built from it with nothing given, so a build of the tag,
-# here or anywhere, says the release's version (record 0031; core.74).
+# here or anywhere, says the release's version
+# (timbers-own-github-release-tags-a-release-commit).
 name: ci
 
 on:

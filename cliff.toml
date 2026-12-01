@@ -3,9 +3,9 @@
 # push to main; `devenv shell -- release-preview` shows what would be
 # released. The version lives in the tree of the tag's release commit,
 # which writes it into every file that carries timber's (set-version.sh,
-# release-commit.sh; record 0031); main's tree names 0.0.0. The tag names
-# that commit, off main's history, so CI reckons with `--unreleased`,
-# whose range starts at the newest tag.
+# release-commit.sh; timbers-own-github-release-tags-a-release-commit);
+# main's tree names 0.0.0. The tag names that commit, off main's history,
+# so CI reckons with `--unreleased`, whose range starts at the newest tag.
 
 [changelog]
 header = ""

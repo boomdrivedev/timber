@@ -12,6 +12,6 @@ devenv.local.nix
 /site/.astro/
 
 # Claude Code's project files, which devenv writes from devenv.nix at each
-# entry to the shell (ADR 0030)
+# entry to the shell (timbers-shell-declares-and-approves-its-mcp-servers)
 /.mcp.json
 /.claude/settings.json

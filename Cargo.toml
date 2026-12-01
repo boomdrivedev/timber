@@ -12,8 +12,8 @@ members = [
 # main gives 0.0.0, the version no release has. A release's tag names the
 # release commit that writes the release's version here and in every file
 # that carries timber's (set-version.sh, release-commit.sh), so a build
-# takes its version from the tree alone and the binary says it (record
-# 0031).
+# takes its version from the tree alone and the binary says it
+# (timbers-own-github-release-tags-a-release-commit).
 version = "0.0.0"
 edition = "2021"
 license = "MIT"
@@ -64,5 +64,7 @@ too_many_arguments = "allow"
 type_complexity = "allow"
 large_enum_variant = "allow"
 # A refusal or an unreadable answer carries what its clause names and the
-# source's own words verbatim (59), so it is as large as they are.
+# source's own words verbatim
+# (absent-refused-and-unreadable-are-three-answers), so it is as large as
+# they are.
 result_large_err = "allow"
