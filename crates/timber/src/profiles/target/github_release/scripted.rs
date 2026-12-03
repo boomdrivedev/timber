@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use timber_seams::{Answer, Digest, Not, Revision, Source};
+use timber_seams::{Digest, Revision, SeamError, SeamResult, Source};
 
 use super::gh::{Asset, At, Backend, Latest, Release, Upload};
 
@@ -178,7 +178,7 @@ impl Scripted {
 
     /// `asked` recorded with the token handed, then the words it fails
     /// with, where it fails: for its token, or as the test set it to.
-    fn ask(&self, asked: Asked, at: &At<'_>) -> Answer<()> {
+    fn ask(&self, asked: Asked, at: &At<'_>) -> SeamResult<()> {
         let name = asked.name();
         let mut state = self.state.borrow_mut();
         let token = at.token.secret().to_string();
@@ -186,15 +186,19 @@ impl Scripted {
         let what = format!("gh {name} in github.com/{}", at.repository);
         let words = state.refused.get(&token).or_else(|| state.fails.get(name));
         match words {
-            Some(words) => Err(Not::unreadable(&self.source, what, Some(words.clone()))),
+            Some(words) => Err(SeamError::unreadable(
+                &self.source,
+                what,
+                Some(words.clone()),
+            )),
             None => Ok(()),
         }
     }
 
     /// Unreadable as `gh` would be where a release a write names is not
     /// there.
-    fn not_found(&self, tag: &str) -> Not {
-        Not::unreadable(
+    fn not_found(&self, tag: &str) -> SeamError {
+        SeamError::unreadable(
             &self.source,
             format!("gh release of {tag}"),
             Some("release not found".into()),
@@ -203,19 +207,19 @@ impl Scripted {
 }
 
 impl Backend for Scripted {
-    fn tag(&self, at: &At<'_>, tag: &str) -> Answer<Option<Revision>> {
+    fn tag(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Revision>> {
         self.ask(Asked::Tag(tag.into()), at)?;
         Ok(self.state.borrow().tags.get(tag).cloned())
     }
 
-    fn release(&self, at: &At<'_>, tag: &str) -> Answer<Option<Release>> {
+    fn release(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Release>> {
         self.ask(Asked::Release(tag.into()), at)?;
         Ok(self.release_of(tag).map(|held| Release {
             assets: held.assets.into_values().collect(),
         }))
     }
 
-    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> Answer<()> {
+    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
         let notes = String::from_utf8(notes.to_vec()).unwrap();
         let asked = Asked::Create {
             tag: tag.into(),
@@ -237,7 +241,7 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> Answer<()> {
+    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> SeamResult<()> {
         let names = assets.iter().map(|a| a.output.to_string()).collect();
         let asked = Asked::Upload {
             tag: tag.into(),
@@ -260,7 +264,7 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> Answer<()> {
+    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
         let notes = String::from_utf8(notes.to_vec()).unwrap();
         let asked = Asked::Publish {
             tag: tag.into(),
@@ -284,7 +288,7 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn latest(&self, at: &At<'_>) -> Answer<Option<Latest>> {
+    fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>> {
         self.ask(Asked::Latest, at)?;
         let state = self.state.borrow();
         Ok(state.latest.as_ref().map(|tag| Latest {

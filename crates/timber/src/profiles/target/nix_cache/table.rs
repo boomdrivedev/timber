@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use serde_json::{Map, Value};
-use timber_seams::{Answer, Environment, Not, OutputName, Source};
+use timber_seams::{Environment, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -86,14 +86,14 @@ impl Table {
     /// `credential` that is no credential's name; or a `closures` that
     /// names no output, or one twice. A table naming no cache is
     /// unreadable naming the table.
-    pub fn read(environment: &Environment, source: &Source) -> Answer<Table> {
+    pub fn read(environment: &Environment, source: &Source) -> SeamResult<Table> {
         let named = Named(environment);
         let table = || format!("the {PROFILE} table of {named}");
         let wanting = |key: &str, said: String| {
-            Not::unreadable(source, format!("setting {key} of {named}"), Some(said))
+            SeamError::unreadable(source, format!("setting {key} of {named}"), Some(said))
         };
         let Some(settings) = environment.settings.as_object() else {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 source,
                 table(),
                 Some(format!(
@@ -125,7 +125,7 @@ impl Table {
                 ))
             }
             (None, None) => {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     source,
                     table(),
                     Some(format!(
@@ -187,8 +187,8 @@ impl Table {
 fn attic_of(
     attic: &Value,
     settings: &Map<String, Value>,
-    wanting: &dyn Fn(&str, String) -> Not,
-) -> Answer<String> {
+    wanting: &dyn Fn(&str, String) -> SeamError,
+) -> SeamResult<String> {
     if settings.contains_key(CREDENTIAL) {
         return Err(wanting(
             CREDENTIAL,
@@ -224,8 +224,8 @@ fn attic_of(
 fn cachix_of(
     cachix: &Value,
     settings: &Map<String, Value>,
-    wanting: &dyn Fn(&str, String) -> Not,
-) -> Answer<Cache> {
+    wanting: &dyn Fn(&str, String) -> SeamError,
+) -> SeamResult<Cache> {
     const NAME_FORM: &str = "the cache's name on Cachix, as `cachix push` takes it and never its \
                              address: one or more lowercase letters, digits and `-`, beginning \
                              with no `-`";
@@ -345,7 +345,7 @@ mod tests {
     /// The key `settings` is unreadable for, from `what`, and its words.
     fn wanting(settings: Value) -> (String, String) {
         match Table::read(&cache(settings.clone()), &source()) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());
                 (u.what, u.said.expect("the target's words"))
             }

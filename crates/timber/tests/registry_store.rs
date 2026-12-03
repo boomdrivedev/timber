@@ -25,9 +25,9 @@ use timber_conformance::seams::store::{self, BYTES};
 use timber_core::{copy, follow, End, Followed};
 use timber_fakes::FakeLedger;
 use timber_seams::{
-    canonical, Answer, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Ledger, Manifest,
-    Name, Not, Revision, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    canonical, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Ledger, Manifest, Name, Revision,
+    SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
@@ -85,9 +85,9 @@ fn attestation(subject: &Digest, says: &str) -> Envelope {
     )
 }
 
-fn refused<T: std::fmt::Debug>(answer: Answer<T>) -> timber_seams::Refusal {
+fn refused<T: std::fmt::Debug>(answer: SeamResult<T>) -> timber_seams::Refusal {
     match answer {
-        Err(Not::Refused(r)) => r,
+        Err(SeamError::Refused(r)) => r,
         other => panic!("answered {other:?}, not refused"),
     }
 }
@@ -169,7 +169,7 @@ fn both_registries_start_and_answer_a_name_never_made_as_absent() {
         let store = server.store();
         assert_eq!(
             store.resolve(&Name::new("never-made")),
-            Err(Not::absent(store.source(), "name never-made")),
+            Err(SeamError::absent(store.source(), "name never-made")),
             "{}",
             kind.name()
         );
@@ -624,7 +624,7 @@ fn a_manifest_naming_bytes_not_held_puts_nothing(kind: Kind) {
     for manifest in manifests {
         assert_eq!(
             store.put_artifact(&manifest),
-            Err(Not::absent(store.source(), missing.to_string()))
+            Err(SeamError::absent(store.source(), missing.to_string()))
         );
         let passed = proxy.passed();
         assert!(
@@ -841,7 +841,7 @@ fn a_referrers_tag_rewritten_before_the_read_back_is_unreadable() {
     proxy.passed();
     let tag = format!("sha256-{}", subject.hex());
     match store.attach(&subject, &envelope) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(&u.source, store.source());
             assert!(u.what.contains(&tag), "{u:?}");
             let said = u.said.unwrap();
@@ -1054,7 +1054,7 @@ fn bytes_are_named_through_a_cache_manifest(kind: Kind) {
     proxy.passed();
     assert_eq!(
         store.name(&Name::new("cache/none"), &missing, None),
-        Err(Not::absent(store.source(), missing.to_string()))
+        Err(SeamError::absent(store.source(), missing.to_string()))
     );
     let passed = proxy.passed();
     assert!(
@@ -1173,7 +1173,11 @@ fn a_registry_behind_a_credential_helper(kind: Kind) {
         .0
         .expect("an artifact put behind a credential")
         .digest;
-    assert!(matches!(answers.1, Err(Not::Absent(_))), "{:?}", answers.1);
+    assert!(
+        matches!(answers.1, Err(SeamError::Absent(_))),
+        "{:?}",
+        answers.1
+    );
     assert_eq!(
         store.read(&digest).map(|h| matches!(h, Held::Manifest(_))),
         Ok(true)
@@ -1469,7 +1473,7 @@ fn a_prune_removes_an_entry_past_its_time_and_leaves_a_released_version(kind: Ki
         },
     )
     .unwrap();
-    let fates: Vec<(String, Answer<timber_core::Fate>)> = pruned
+    let fates: Vec<(String, SeamResult<timber_core::Fate>)> = pruned
         .entries
         .iter()
         .map(|(build, fate)| (build.as_str().to_string(), fate.clone()))

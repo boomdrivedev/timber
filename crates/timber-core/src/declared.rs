@@ -6,7 +6,7 @@
 //! `the-policy-seam-answers-the-repositorys-declarations`,
 //! `the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy`).
 
-use timber_seams::{Answer, Declarations, Seams};
+use timber_seams::{Declarations, SeamResult, Seams};
 
 use crate::Landed;
 
@@ -22,6 +22,6 @@ pub use timber_seams::RESERVED;
 /// landed, which [`Landed`] proves
 /// (a-version-belongs-to-a-declared-component). The policy's absent,
 /// refused or unreadable answer is the whole answer.
-pub fn declared(seams: &Seams, landed: &Landed) -> Answer<Declarations> {
+pub fn declared(seams: &Seams, landed: &Landed) -> SeamResult<Declarations> {
     seams.policy.declarations(landed.revision())
 }

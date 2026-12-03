@@ -20,12 +20,12 @@ use timber_fakes::{
     LedgerOp, StoreOp, TargetOp,
 };
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
-    Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
-    EcosystemName, Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name,
-    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
-    Rendered, Report, Request, Requirement, Response, Revision, Seam, Seams, Signer, SignerId,
-    Source, Store, TargetProfile, Verdict, Version,
+    Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check, Claim,
+    ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem, EcosystemName,
+    Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name, NamedSigner,
+    Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Report,
+    Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer, SignerId, Source,
+    Store, TargetProfile, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -255,7 +255,7 @@ fn changes<T>(calls: Vec<Call<T>>) -> Vec<T> {
 /// The history of the repository at `path`, its shared history reached
 /// in the test's own process by the fakes, so no group's scenario pushes
 /// or lists with git.
-pub fn history_at(path: &std::path::Path) -> Answer<History> {
+pub fn history_at(path: &std::path::Path) -> SeamResult<History> {
     History::reaching(path, std::sync::Arc::new(FakeSharedHistory))
 }
 
@@ -552,12 +552,12 @@ impl FakeWorld {
         Kept::at(&self.history())
     }
 
-    pub fn publish(&self, ask: &Ask) -> Answer<Publish> {
+    pub fn publish(&self, ask: &Ask) -> SeamResult<Publish> {
         let history = self.history();
         publish(&self.seams(), &history, &Kept::at(&history), ask)
     }
 
-    pub fn verify(&self, ask: &VerifyAsk) -> Answer<Verified> {
+    pub fn verify(&self, ask: &VerifyAsk) -> SeamResult<Verified> {
         verify(&self.seams(), &self.history(), ask)
     }
 
@@ -796,7 +796,7 @@ impl FakeWorld {
         revision: &Revision,
         when: u64,
         trusted: &[NamedSigner],
-    ) -> Answer<CheckoutSynced> {
+    ) -> SeamResult<CheckoutSynced> {
         let ask = CheckoutAsk {
             branch: self.main.clone(),
             revision: revision.clone(),
@@ -818,7 +818,12 @@ struct Watched {
 }
 
 impl Projection for Watched {
-    fn pack(&self, output: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         let packed = self.inner.pack(output, at, version);
         if let (
             Ok(Packed {
@@ -836,23 +841,23 @@ impl Projection for Watched {
         packed
     }
 
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         self.inner.render(contents, at)
     }
 
-    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
         self.inner.serve(layout, request, miss)
     }
 
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         self.inner.pinned(checkout)
     }
 
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         self.inner.requires(held)
     }
 
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
     }
 }
@@ -911,7 +916,7 @@ impl FakeWorld {
         &self,
         ask: &timber_core::AcceptAsk,
         holding: &[&str],
-    ) -> Answer<timber_core::Judged> {
+    ) -> SeamResult<timber_core::Judged> {
         timber_core::accept(&self.seams_holding(holding), &self.history(), ask)
     }
 }
@@ -1016,7 +1021,7 @@ impl FakeWorld {
     }
 
     /// The promotion `ask` names, over [`FakeWorld::seams_as_gate`].
-    pub fn promote(&self, ask: &timber_core::PromoteAsk) -> Answer<timber_core::Promoted> {
+    pub fn promote(&self, ask: &timber_core::PromoteAsk) -> SeamResult<timber_core::Promoted> {
         timber_core::promote(&self.seams_as_gate(), &self.history(), ask)
     }
 }

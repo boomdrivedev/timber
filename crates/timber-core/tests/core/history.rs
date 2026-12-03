@@ -9,7 +9,7 @@ use semver::Version;
 use timber_core::{paths_hold, GitCommand, History, ROOT_REF};
 use timber_fakes::FakeSharedHistory;
 use timber_seams::{
-    Answer, Branch, Not, PushedRef, RepositoryName, Revision, Seam, SharedHistory, Why,
+    Branch, PushedRef, RepositoryName, Revision, Seam, SeamError, SeamResult, SharedHistory, Why,
 };
 
 #[test]
@@ -17,7 +17,7 @@ fn a_path_that_is_not_a_repository_is_unreadable_with_gits_words() {
     let fixture = Fixture::new();
     let nowhere = fixture.path("nowhere");
     fs::create_dir_all(&nowhere).unwrap();
-    let Err(Not::Unreadable(u)) = History::open(&nowhere) else {
+    let Err(SeamError::Unreadable(u)) = History::open(&nowhere) else {
         panic!("a directory with no repository opened")
     };
     assert_eq!(u.source.seam, Seam::History);
@@ -39,7 +39,7 @@ fn a_file_is_read_from_the_revision_while_the_working_tree_holds_another() {
     assert_eq!(history.blob(&at, "notes.txt").unwrap(), b"at the revision");
     assert!(matches!(
         history.blob(&at, "missing.txt"),
-        Err(Not::Absent(a)) if a.what.contains("missing.txt")
+        Err(SeamError::Absent(a)) if a.what.contains("missing.txt")
     ));
 }
 
@@ -100,7 +100,7 @@ fn a_commit_the_history_does_not_hold_is_absent_naming_it() {
     repo.commit("chore: start", &[("a.txt", "a")]);
     let history = repo.history();
     let gone = Revision::new("4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c");
-    let Err(Not::Absent(a)) = history.message(&gone) else {
+    let Err(SeamError::Absent(a)) = history.message(&gone) else {
         panic!("a commit the history does not hold was read")
     };
     assert_eq!(a.source.seam, Seam::History);
@@ -184,7 +184,7 @@ fn a_shared_history_that_cannot_be_reached_makes_the_tags_unreadable() {
     clone.push(&["refs/heads/main"]);
     fs::remove_dir_all(&shared.path).unwrap();
 
-    let Err(Not::Unreadable(u)) = clone.history().tags(&landed(&rev), "v") else {
+    let Err(SeamError::Unreadable(u)) = clone.history().tags(&landed(&rev), "v") else {
         panic!("tags read with the shared history gone")
     };
     assert_eq!(u.source.profile, "git, origin");
@@ -224,7 +224,7 @@ fn a_name_that_is_no_commit_is_absent_with_gits_words() {
     repo.commit("chore: start", &[("a", "a")]);
 
     let history = repo.history();
-    let Err(Not::Absent(a)) = history.resolve("no-such-thing") else {
+    let Err(SeamError::Absent(a)) = history.resolve("no-such-thing") else {
         panic!("a name that is no commit resolved")
     };
     assert_eq!(a.source.seam, Seam::History);
@@ -237,10 +237,10 @@ fn a_name_that_is_no_commit_is_absent_with_gits_words() {
         format!("commit named no-such-thing: {}", git.message())
     );
     let tree = repo.rev_parse("HEAD^{tree}");
-    assert!(matches!(history.resolve(&tree), Err(Not::Absent(_))));
+    assert!(matches!(history.resolve(&tree), Err(SeamError::Absent(_))));
     assert!(matches!(
         history.head(&Branch::new("elsewhere")),
-        Err(Not::Absent(a)) if a.what == "branch elsewhere"
+        Err(SeamError::Absent(a)) if a.what == "branch elsewhere"
     ));
 }
 
@@ -305,7 +305,7 @@ fn a_components_paths_hold_a_path_as_git_cliffs_filter_matches_it() {
     ] {
         assert!(!holds(path), "{path}");
     }
-    let Err(Not::Unreadable(u)) = paths_hold(&["crates/[".into()]) else {
+    let Err(SeamError::Unreadable(u)) = paths_hold(&["crates/[".into()]) else {
         panic!("a path that is no glob was read")
     };
     assert_eq!(u.source.seam, Seam::History);
@@ -374,13 +374,20 @@ impl SharedHistory for Racing {
         remote: &str,
         pattern: &str,
         what: &str,
-    ) -> Answer<Vec<(String, String)>> {
+    ) -> SeamResult<Vec<(String, String)>> {
         FakeSharedHistory.list(at, remote, pattern, what)
     }
 
     /// The first push of the record's ref finds another publisher's
     /// record, `refs/b/root`, there before it.
-    fn push(&self, at: &Path, remote: &str, from: &str, to: &str, what: &str) -> Answer<PushedRef> {
+    fn push(
+        &self,
+        at: &Path,
+        remote: &str,
+        from: &str,
+        to: &str,
+        what: &str,
+    ) -> SeamResult<PushedRef> {
         if to == ROOT_REF && !self.raced.swap(true, std::sync::atomic::Ordering::SeqCst) {
             let ours = git2::Repository::open(at).unwrap();
             let url = ours.find_remote(remote).unwrap().url().unwrap().to_string();
@@ -391,7 +398,7 @@ impl SharedHistory for Racing {
         FakeSharedHistory.push(at, remote, from, to, what)
     }
 
-    fn fetch(&self, at: &Path, remote: &str, name: &str, what: &str) -> Answer<()> {
+    fn fetch(&self, at: &Path, remote: &str, name: &str, what: &str) -> SeamResult<()> {
         FakeSharedHistory.fetch(at, remote, name, what)
     }
 }
@@ -491,7 +498,8 @@ fn the_root_record_refused_where_another_root_was_written_first_names_gits_words
     let (shared, clone, rev) = shared_clone(&fixture);
     let theirs = written_elsewhere(&clone, "acme/web", None);
     let history = History::reaching(&clone.path, std::sync::Arc::new(Racing::default())).unwrap();
-    let Err(Not::Refused(r)) = history.record_root(&landed(&rev), &root("acme", "site")) else {
+    let Err(SeamError::Refused(r)) = history.record_root(&landed(&rev), &root("acme", "site"))
+    else {
         panic!("a root written over another's was recorded")
     };
     assert_eq!(r.source.profile, "git, origin");
@@ -518,7 +526,7 @@ fn the_root_record_is_unreadable_where_the_remote_holds_less_than_the_copy() {
     let second = shared.rev_parse(ROOT_REF);
     shared.update_ref(ROOT_REF, &first);
 
-    let Err(Not::Unreadable(u)) = history.roots(&landed(&rev)) else {
+    let Err(SeamError::Unreadable(u)) = history.roots(&landed(&rev)) else {
         panic!("a remote holding less than the copy was read")
     };
     assert_eq!(u.source.profile, "git, origin");
@@ -527,7 +535,7 @@ fn the_root_record_is_unreadable_where_the_remote_holds_less_than_the_copy() {
     assert_eq!(clone.rev_parse(ROOT_REF), second, "the copy moved back");
 
     shared.delete_ref(ROOT_REF);
-    let Err(Not::Unreadable(u)) = history.roots(&landed(&rev)) else {
+    let Err(SeamError::Unreadable(u)) = history.roots(&landed(&rev)) else {
         panic!("a remote holding none of the copy was read")
     };
     assert!(
@@ -551,7 +559,7 @@ fn the_root_record_is_unreadable_where_the_remote_cannot_be_reached() {
         history.roots(&landed(&rev)).map(|_| ()),
         history.record_root(&landed(&rev), &root("acme", "site")),
     ] {
-        let Err(Not::Unreadable(u)) = answer else {
+        let Err(SeamError::Unreadable(u)) = answer else {
             panic!("the record was read with its remote gone: {answer:?}")
         };
         assert_eq!(u.source.profile, "git, origin");
@@ -586,10 +594,10 @@ fn the_root_record_of_a_branch_with_no_remote_is_the_own_ref() {
 /// What `answer` came to, its revisions named by `names` and a refusal by
 /// git's reason alone, so the git command's answers and the fake's
 /// compare.
-fn told<T: std::fmt::Debug>(answer: Answer<T>, names: &[(String, &str)]) -> String {
+fn told<T: std::fmt::Debug>(answer: SeamResult<T>, names: &[(String, &str)]) -> String {
     let mut text = match answer {
         Ok(value) => format!("{value:?}"),
-        Err(Not::Unreadable(_)) => "unreadable".into(),
+        Err(SeamError::Unreadable(_)) => "unreadable".into(),
         Err(other) => format!("{other:?}"),
     };
     if let Some(at) = text.find("[rejected] (") {

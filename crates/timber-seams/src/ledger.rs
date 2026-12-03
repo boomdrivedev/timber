@@ -10,8 +10,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope,
-    Name, Read, Revision, SignerId, Version,
+    BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, Name, Read,
+    Revision, SeamResult, SignerId, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -154,7 +154,7 @@ pub trait Ledger {
         channel: &ChannelId,
         promotion: &Envelope,
         predecessor: Option<&Digest>,
-    ) -> Answer<Digest>;
+    ) -> SeamResult<Digest>;
 
     /// Every promotion claim of `channel` in order from the first; absent
     /// only where the source itself answers that it holds none, and
@@ -166,7 +166,7 @@ pub trait Ledger {
     /// channel last read holding none answered as a chain of no claims so
     /// read, never absent
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-    fn chain(&self, channel: &ChannelId) -> Answer<Chain>;
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
 }
 
 #[cfg(test)]

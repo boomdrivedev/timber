@@ -43,8 +43,8 @@ use std::collections::BTreeMap;
 use semver::{Prerelease, Version};
 use serde::Deserialize;
 use timber_seams::{
-    Answer, BuildTask, Component, ComponentName, Declarations, Ecosystem, Not, OutputName,
-    VersionRule, Why, NOTES, REPOSITORY_COMPONENT as REPOSITORY, RESERVED,
+    BuildTask, Component, ComponentName, Declarations, Ecosystem, OutputName, SeamError,
+    SeamResult, VersionRule, Why, NOTES, REPOSITORY_COMPONENT as REPOSITORY, RESERVED,
 };
 
 use super::{AtRevision, File};
@@ -113,7 +113,7 @@ impl AtRevision {
     /// lowercased, or a prefix, [`Why::Reserved`] when a prefix enters a
     /// space of [`RESERVED`] or a name would name no repository of its
     /// own, and [`Why::Said`] when an output is packed as `notes`.
-    pub(super) fn declarations(&self) -> Answer<Declarations> {
+    pub(super) fn declarations(&self) -> SeamResult<Declarations> {
         let Some(read) = &self.read else {
             return Ok(Declarations::one_component());
         };
@@ -165,7 +165,7 @@ impl AtRevision {
         };
         let reserved = |name: &ComponentName, projections: &BTreeMap<OutputName, Ecosystem>| {
             match projections.iter().find(|(_, e)| e.as_str() == NOTES) {
-                Some((output, _)) => Err(Not::refused(
+                Some((output, _)) => Err(SeamError::refused(
                     source,
                     Why::Said,
                     Some(format!(
@@ -183,7 +183,7 @@ impl AtRevision {
             .iter()
             .find(|space| prefix.starts_with(**space))
         {
-            Some(space) => Err(Not::refused(
+            Some(space) => Err(SeamError::refused(
                 source,
                 Why::Reserved {
                     component: name.clone(),
@@ -219,7 +219,7 @@ impl AtRevision {
                     None => return Ok(()),
                 }
             };
-            Err(Not::refused(
+            Err(SeamError::refused(
                 source,
                 Why::Reserved {
                     component: name.clone(),
@@ -280,7 +280,7 @@ impl AtRevision {
                 } else {
                     continue;
                 };
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     source,
                     Why::DeclaredTwice {
                         first: other.name.clone(),

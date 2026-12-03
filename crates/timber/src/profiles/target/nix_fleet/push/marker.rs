@@ -19,7 +19,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use timber_seams::{Answer, Digest, Environment, Not, RepositoryName, Source, Version};
+use timber_seams::{Digest, Environment, RepositoryName, SeamError, SeamResult, Source, Version};
 
 /// The deploy user's state directory, as the machine's shell expands it.
 const STATE: &str = "${XDG_STATE_HOME:-$HOME/.local/state}";
@@ -80,7 +80,7 @@ impl MarkerPath {
         repository: &RepositoryName,
         environment: &Environment,
         source: &Source,
-    ) -> Answer<MarkerPath> {
+    ) -> SeamResult<MarkerPath> {
         let component = environment.channel.component_name();
         let parts = [
             ("the repository's owner", repository.owner.as_str()),
@@ -94,7 +94,7 @@ impl MarkerPath {
                 || part == ".."
                 || part.chars().any(|c| c == '/' || c.is_control());
             if wanting {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     source,
                     format!(
                         "the marker of environment {} on its machine",
@@ -278,7 +278,7 @@ mod tests {
     fn a_part_that_is_no_one_part_of_a_path_is_unreadable_naming_it() {
         for name in ["..", "a/b", "line\nbreak"] {
             match MarkerPath::of(&repository(), &environment(name), &source()) {
-                Err(Not::Unreadable(u)) => {
+                Err(SeamError::Unreadable(u)) => {
                     let said = u.said.unwrap();
                     assert!(said.starts_with("the environment, "), "{said}");
                 }

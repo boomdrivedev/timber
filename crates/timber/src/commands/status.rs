@@ -37,7 +37,8 @@ use timber_core::{
     Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    Answer, Branch, ChannelName, ComponentName, Digest, Moves, Not, Promotion, Read, Seam, Source,
+    Branch, ChannelName, ComponentName, Digest, Moves, Promotion, Read, Seam, SeamError,
+    SeamResult, Source,
 };
 
 use crate::commands::serve::{self, host, host::Host};
@@ -69,7 +70,12 @@ pub struct StatusArgs {
 /// whenever an overview is made, each part carrying its own answer, and
 /// the answer's own code only where the repository cannot be read at
 /// all. With `--page`, the page's address, with its answer's code.
-pub fn run(args: &StatusArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(
+    args: &StatusArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+) -> i32 {
     if args.page {
         let answer = Host::of_environment()
             .and_then(|host| page(at, &host, serve::address(), detached(&host)));
@@ -96,7 +102,7 @@ pub(crate) fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn ask(args: &StatusArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Overview> {
+fn ask(args: &StatusArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Overview> {
     overview_in(
         binding,
         at,
@@ -113,12 +119,12 @@ fn ask(args: &StatusArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Overvi
 /// (every-surface-renders-the-one-cores-answer,
 /// a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 pub(crate) fn overview_in(
-    binding: &Answer<Binding>,
+    binding: &SeamResult<Binding>,
     at: &Path,
     branch: &str,
     component: Option<&str>,
     revision: Option<&str>,
-) -> Answer<Overview> {
+) -> SeamResult<Overview> {
     let history = crate::history_of(binding, at)?;
     let ask = OverviewAsk {
         branch: Branch::new(branch),
@@ -146,8 +152,8 @@ pub fn page(
     checkout: &Path,
     host: &Host,
     address: SocketAddr,
-    start: impl FnOnce() -> Answer<()>,
-) -> Answer<String> {
+    start: impl FnOnce() -> SeamResult<()>,
+) -> SeamResult<String> {
     let repository = host::repository_of(host, checkout)?;
     let history = History::open(checkout)?;
     let root = history.workdir().unwrap_or_else(|| history.common_dir());
@@ -160,10 +166,10 @@ pub fn page(
 /// terminal and its signals, its working directory the state directory,
 /// never a checkout, and not waited for
 /// (one-serving-process-answers-a-host).
-pub(crate) fn detached(host: &Host) -> impl FnOnce() -> Answer<()> + '_ {
+pub(crate) fn detached(host: &Host) -> impl FnOnce() -> SeamResult<()> + '_ {
     move || {
         let unstarted = |said: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &Source::new(Seam::Host, "serve"),
                 "timber serve, started from this binary",
                 Some(said),
@@ -382,7 +388,7 @@ fn words(out: &mut dyn Write, said: &str) -> io::Result<()> {
 /// cannot be read, then each environment on a line of its own, or the
 /// part's own answer
 /// (status-reads-what-an-environment-runs-from-its-reports).
-fn environments(out: &mut dyn Write, answer: &Answer<Environments>) -> io::Result<()> {
+fn environments(out: &mut dyn Write, answer: &SeamResult<Environments>) -> io::Result<()> {
     let part = match answer {
         Ok(part) => part,
         Err(not) => return render::not(out, "  ", not),
@@ -432,7 +438,7 @@ fn environment(
         Err(_) => "unreadable",
     };
     let mut parts = Vec::new();
-    let mut reasons: Vec<&Not> = Vec::new();
+    let mut reasons: Vec<&SeamError> = Vec::new();
     match &environment.runs {
         Ok(runs) => parts.push(format!(
             "runs {} ({}) since {}",
@@ -484,7 +490,7 @@ fn environment(
     }
     // One reason said once: a chain that cannot be read is what the
     // environment should run, what it runs and its state alike.
-    let mut once: Vec<&Not> = Vec::new();
+    let mut once: Vec<&SeamError> = Vec::new();
     for not in reasons {
         if !once.contains(&not) {
             once.push(not);
@@ -529,7 +535,7 @@ fn head(at: &HeadAt, channel: &ChannelName) -> String {
 /// beneath it, as the changelog's are printed, or why they cannot be
 /// read (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn between(out: &mut dyn Write, indent: &str, answer: &Answer<Between>) -> io::Result<()> {
+fn between(out: &mut dyn Write, indent: &str, answer: &SeamResult<Between>) -> io::Result<()> {
     let between = match answer {
         Ok(between) => between,
         Err(not) => return render::not(out, indent, not),
@@ -557,7 +563,7 @@ fn between(out: &mut dyn Write, indent: &str, answer: &Answer<Between>) -> io::R
     Ok(())
 }
 
-fn published(out: &mut dyn Write, answer: &Answer<Status>) -> io::Result<()> {
+fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()> {
     let status = match answer {
         Ok(status) => status,
         Err(not) => return render::not(out, "  ", not),

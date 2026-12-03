@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use timber_seams::{
-    Answer, Branch, Claim, ClaimKind, Digest, NamedSigner, Revision, Seams, SignerId,
+    Branch, Claim, ClaimKind, Digest, NamedSigner, Revision, SeamResult, Seams, SignerId,
 };
 
 use crate::{ok, Rig, Scenario};
@@ -30,7 +30,7 @@ pub trait HostRig: Rig {
 
     /// The binding the host's file makes for a publish: the seams, and
     /// the signer it signs as.
-    fn bind(&self) -> Answer<(Seams, Option<SignerId>)>;
+    fn bind(&self) -> SeamResult<(Seams, Option<SignerId>)>;
 
     /// Whether the store the file names holds `digest`, read apart from
     /// the binding.

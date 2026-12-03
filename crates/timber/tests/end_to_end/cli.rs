@@ -20,9 +20,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeSharedHistory, Fakes};
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner,
-    OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
+    Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
+    ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner, OutputName,
+    Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SeamResult,
     SharedHistory, Signer, SignerId, Source, Store, Version,
 };
 
@@ -963,7 +963,7 @@ fn unanswered(k: u16) -> std::net::SocketAddr {
 fn starting(
     address: std::net::SocketAddr,
     started: &std::cell::Cell<u32>,
-) -> impl FnOnce() -> Answer<()> + '_ {
+) -> impl FnOnce() -> SeamResult<()> + '_ {
     move || {
         started.set(started.get() + 1);
         let listener = std::net::TcpListener::bind(address).unwrap();
@@ -993,7 +993,7 @@ fn synced_on(
     host: &Host,
     serving: &ServingHost,
     address: std::net::SocketAddr,
-    start: impl FnOnce() -> Answer<()>,
+    start: impl FnOnce() -> SeamResult<()>,
 ) -> (i32, Value) {
     let args = SyncArgs {
         revision: None,

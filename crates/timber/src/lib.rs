@@ -39,7 +39,9 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use timber_core::History;
-use timber_seams::{Answer, NamedSigner, Not, Seam, Seams, SharedHistory, SignerId, Source};
+use timber_seams::{
+    NamedSigner, Seam, SeamError, SeamResult, Seams, SharedHistory, SignerId, Source,
+};
 
 pub mod bindings;
 pub mod commands;
@@ -148,7 +150,7 @@ pub struct Binding {
 impl Binding {
     /// The history of the repository at `at`, its remotes reached as this
     /// binding reaches them.
-    pub fn history(&self, at: &Path) -> Answer<History> {
+    pub fn history(&self, at: &Path) -> SeamResult<History> {
         History::reaching(at, self.shared.clone())
     }
 }
@@ -156,7 +158,7 @@ impl Binding {
 /// The history of the repository at `at`, its remotes reached as
 /// `binding` reaches them, or with the git command where it bound
 /// nothing.
-pub(crate) fn history_of(binding: &Answer<Binding>, at: &Path) -> Answer<History> {
+pub(crate) fn history_of(binding: &SeamResult<Binding>, at: &Path) -> SeamResult<History> {
     match binding {
         Ok(binding) => binding.history(at),
         Err(_) => History::open(at),
@@ -166,7 +168,7 @@ pub(crate) fn history_of(binding: &Answer<Binding>, at: &Path) -> Answer<History
 /// `cli` asked in the repository at `at`, over the binding the host's
 /// file made or why it made none, its answer written to `out`; answers
 /// the exit code.
-pub fn run(cli: &Cli, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     match &cli.command {
         Command::Publish(args) => commands::publish::run(args, binding, at, out),
         Command::Verify(args) => commands::verify::run(args, binding, at, out),
@@ -185,8 +187,8 @@ pub fn run(cli: &Cli, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write)
 /// What publish and promote answer where the host binds no signer,
 /// before anything is read: each signs what it makes, and no identity is
 /// at hand.
-pub(crate) fn unsigned() -> Not {
-    Not::absent(
+pub(crate) fn unsigned() -> SeamError {
+    SeamError::absent(
         &Source::new(Seam::Host, "bindings"),
         "binding of the signer, [signing] in the bindings file",
     )

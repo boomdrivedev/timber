@@ -12,7 +12,7 @@ use crate::scratch::{git_fails, Scratch, MAIN};
 use timber::profiles::landing::branch::PlainBranch;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{Branch, IsLanded, Landing, Not, Read, Revision, Verdicts};
+use timber_seams::{Branch, IsLanded, Landing, Read, Revision, SeamError, Verdicts};
 
 /// A scratch repository and the plain branch landing over it, reading
 /// the repository's own branches or, bound to it, the remote's.
@@ -387,7 +387,7 @@ fn a_branch_the_remote_no_longer_lists_leaves_the_copy() {
     );
     fs::remove_dir_all(&scratch.remote).unwrap();
     assert!(
-        matches!(landing.landed(&next, &head), Err(Not::Unreadable(_))),
+        matches!(landing.landed(&next, &head), Err(SeamError::Unreadable(_))),
         "a branch the copy does not hold was answered"
     );
 }
@@ -403,7 +403,7 @@ fn a_landed_revisions_verdicts() {
     let missing = Revision::new("0000000000000000000000000000000000000001");
     assert!(matches!(
         rig.landing.verdicts_of(&missing).map(|v| v.verdicts),
-        Err(Not::Absent(a)) if a.what.contains(missing.as_str())
+        Err(SeamError::Absent(a)) if a.what.contains(missing.as_str())
     ));
 }
 
@@ -418,7 +418,7 @@ fn the_repository_is_gone() {
         rig.landing.verdicts_of(&landed).map(|_| ()),
     ] {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, *rig.landing.source());
                 assert_eq!(u.said.as_deref(), Some(words.as_str()));
             }
@@ -450,7 +450,7 @@ fn a_remote_never_fetched() {
         landing.verdicts_of(&landed).map(|_| ()),
     ] {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, *landing.source());
                 assert_eq!(u.said.as_deref(), Some(words.as_str()));
             }
@@ -490,10 +490,10 @@ fn landed_as_last_fetched() {
     let missing = Revision::new("0000000000000000000000000000000000000001");
     assert!(matches!(
         landing.verdicts_of(&missing),
-        Err(Not::Absent(a)) if a.what.contains(missing.as_str())
+        Err(SeamError::Absent(a)) if a.what.contains(missing.as_str())
     ));
     match landing.landed(&Branch::new("never-fetched"), &landed) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said, Some(words)),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said, Some(words)),
         other => panic!("a branch never fetched answered {other:?}"),
     }
 }

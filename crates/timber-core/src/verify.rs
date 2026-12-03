@@ -10,9 +10,9 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    version_name, Answer, Artifact, Audience, Branch, Check, Claim, ClaimKind, Component,
-    ComponentName, Declarations, Digest, Envelope, EnvironmentName, Held, Manifest, NamedSigner,
-    Not, Required, Revision, Seam, Seams, SignerId, Source, Version, Why,
+    version_name, Artifact, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName,
+    Declarations, Digest, Envelope, EnvironmentName, Held, Manifest, NamedSigner, Required,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::ledger::listed;
@@ -51,7 +51,7 @@ pub struct Verified {
     /// index that names none
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     #[serde(serialize_with = "notes_json", skip_serializing_if = "Option::is_none")]
-    pub notes: Option<Answer<VerifiedNotes>>,
+    pub notes: Option<SeamResult<VerifiedNotes>>,
 }
 
 /// A version's notes as verify shows them: the digest of their artifact,
@@ -64,7 +64,7 @@ pub struct VerifiedNotes {
 }
 
 fn notes_json<S: Serializer>(
-    notes: &Option<Answer<VerifiedNotes>>,
+    notes: &Option<SeamResult<VerifiedNotes>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     notes.as_ref().map(answer_json).serialize(serializer)
@@ -103,7 +103,7 @@ fn local() -> Source {
 /// every-act-resolves-a-name-to-a-digest-first,
 /// a-lapsed-signers-signature-is-made-and-expired,
 /// a-claim-counts-only-through-a-signer-the-policy-names).
-pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verified> {
+pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<Verified> {
     // 1: the component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
@@ -122,7 +122,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
         .into_iter()
         .find(|t| t.name == tag)
         .map(|t| t.revision)
-        .ok_or_else(|| Not::absent(&local(), format!("tag {tag} reached from {head}")))?;
+        .ok_or_else(|| SeamError::absent(&local(), format!("tag {tag} reached from {head}")))?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &revision)?;
     // A channel asked by its name alone is the version's component's, as
     // the policy at the revision lists it
@@ -135,7 +135,9 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
     };
     let required =
         policy_at(seams.policy.as_ref(), &landed, &audience).map_err(|not| match not {
-            Not::Absent(a) => Not::absent(&a.source, format!("{} at {revision}", a.what)),
+            SeamError::Absent(a) => {
+                SeamError::absent(&a.source, format!("{} at {revision}", a.what))
+            }
             other => other,
         })?;
 
@@ -144,7 +146,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
 
     // 5, 6: the index and each artifact, each attestation told.
     let Held::Manifest(Manifest::Index(meta)) = seams.store.read(&index)? else {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &Source::new(Seam::Store, BOUND),
             format!("{index} as an index"),
             Some(format!("{index} holds no index")),
@@ -209,13 +211,13 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> Answer<Verif
 /// artifact of one layer there, or bytes that are not text
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn notes_at(seams: &Seams, digest: &Digest) -> Answer<VerifiedNotes> {
+fn notes_at(seams: &Seams, digest: &Digest) -> SeamResult<VerifiedNotes> {
     let store = Source::new(Seam::Store, BOUND);
     let what = format!("the notes {digest}");
     let layer = match seams.store.read(digest)? {
         Held::Manifest(Manifest::Artifact { layers, .. }) if layers.len() == 1 => layers[0].clone(),
         _ => {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &store,
                 what,
                 Some(format!("{digest} holds no artifact of one layer")),
@@ -223,14 +225,15 @@ fn notes_at(seams: &Seams, digest: &Digest) -> Answer<VerifiedNotes> {
         }
     };
     let Held::Bytes(bytes) = seams.store.read(&layer)? else {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &store,
             what,
             Some(format!("{layer} holds no bytes")),
         ));
     };
-    let text = String::from_utf8(bytes)
-        .map_err(|e| Not::unreadable(&store, what, Some(format!("{layer} is not text: {e}"))))?;
+    let text = String::from_utf8(bytes).map_err(|e| {
+        SeamError::unreadable(&store, what, Some(format!("{layer} is not text: {e}")))
+    })?;
     Ok(VerifiedNotes {
         digest: digest.clone(),
         text,
@@ -271,21 +274,21 @@ pub(crate) fn chosen<'d>(
     declared: &'d Declarations,
     named: Option<&ComponentName>,
     head: &Revision,
-) -> Answer<&'d Component> {
+) -> SeamResult<&'d Component> {
     match named {
         Some(name) => declared
             .components
             .iter()
             .find(|c| c.name == *name)
             .ok_or_else(|| {
-                Not::absent(
+                SeamError::absent(
                     &local(),
                     format!("component {name} in the policy at {head}"),
                 )
             }),
         None => match declared.components.as_slice() {
             [one] => Ok(one),
-            several => Err(Not::refused(
+            several => Err(SeamError::refused(
                 &local(),
                 Why::WhichComponent {
                     declared: several.iter().map(|c| c.name.clone()).collect(),
@@ -319,12 +322,12 @@ pub(crate) fn tell(
     kind: Option<ClaimKind>,
     check: Option<Check>,
     carried_in: Option<Digest>,
-) -> Answer<Told> {
+) -> SeamResult<Told> {
     if let Some(unread) = signers
         .iter()
         .find(|listing| !seams.signers.iter().any(|s| s.reads(listing)))
     {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &Source::new(Seam::Signer, BOUND),
             format!(
                 "the listing {} of the signer {}",
@@ -340,7 +343,7 @@ pub(crate) fn tell(
                 made = Some(m);
                 break;
             }
-            Err(Not::Refused(_)) => continue,
+            Err(SeamError::Refused(_)) => continue,
             Err(not) => return Err(not),
         }
     }

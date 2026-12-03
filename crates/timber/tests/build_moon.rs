@@ -19,7 +19,7 @@ use timber::profiles::build::moon::Moon;
 use timber_conformance::seams::build::{self, BuildRig, Made};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Build, BuildTask, Left, Not, Outcome, OutputName, OutputTask, Revision, Seam, Why,
+    Build, BuildTask, Left, Outcome, OutputName, OutputTask, Revision, Seam, SeamError, Why,
 };
 
 /// A scratch repository, a second clone of it, and moon over each, run
@@ -226,7 +226,7 @@ fn an_output_with_no_task() {
     assert_eq!(
         rig.build
             .ensure(&revision, &[rig.handed("site"), rig.handed("server")]),
-        Err(Not::refused(
+        Err(SeamError::refused(
             rig.build.source(),
             Why::Unmade {
                 outputs: vec![OutputName::new("server")]
@@ -403,7 +403,7 @@ fn nothing_ensured() {
         &[("site", "web:build")],
     );
     match rig.build.report(&revision, &rig.handed("site")) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::Build);
             assert!(a.what.contains("site"), "{a:?}");
         }
@@ -466,7 +466,7 @@ fn moon_not_there() {
             .map(|_| ()),
     ] {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, *rig.build.source());
                 assert_eq!(u.said.as_deref(), Some(words.as_str()));
             }

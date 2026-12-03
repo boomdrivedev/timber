@@ -7,16 +7,16 @@
 //! one of the same version, and versions ordered by `semver`'s order,
 //! Cargo's own.
 
-use timber_seams::{Answer, Not, Range, Version, Why};
+use timber_seams::{Range, SeamError, SeamResult, Version, Why};
 
 use super::CargoProjection;
 
 /// Those of `versions` that satisfy `range`, newest first; a version
 /// that is no version Cargo reads satisfying none. Refused naming the
 /// range with the parser's words where Cargo reads no requirement in it.
-pub(super) fn satisfying(range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+pub(super) fn satisfying(range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
     let req = semver::VersionReq::parse(range.as_str()).map_err(|e| {
-        Not::refused(
+        SeamError::refused(
             &CargoProjection::source(),
             Why::Said,
             Some(format!(
@@ -75,7 +75,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         match satisfying(&Range::new("not-a-range"), &versions(&["1.0.0"])) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, CargoProjection::source());
                 assert_eq!(
                     r.said,

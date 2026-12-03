@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use timber_seams::{Answer, Not, Source};
+use timber_seams::{SeamError, SeamResult, Source};
 
 /// The variables that point git at another repository, work tree or
 /// index than the one a profile names, as a hook or a gate running
@@ -74,7 +74,7 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
         allowed: &[i32],
-    ) -> Answer<Ran> {
+    ) -> SeamResult<Ran> {
         let ran = self.ran(dir, args, env_drop, env_set)?;
         if ran.code.is_some_and(|code| allowed.contains(&code)) {
             return Ok(ran);
@@ -90,7 +90,7 @@ impl Tool {
         args: &[S],
         env_drop: &[&str],
         env_set: EnvSet<'_>,
-    ) -> Answer<Ran> {
+    ) -> SeamResult<Ran> {
         self.spawn(dir, args, env_drop, env_set, None)
     }
 
@@ -103,7 +103,7 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
         input: &[u8],
-    ) -> Answer<Ran> {
+    ) -> SeamResult<Ran> {
         self.spawn(dir, args, env_drop, env_set, Some(input))
     }
 
@@ -114,7 +114,7 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
         input: Option<&[u8]>,
-    ) -> Answer<Ran> {
+    ) -> SeamResult<Ran> {
         let mut command = Command::new(&self.program);
         command
             .args(args)
@@ -164,7 +164,7 @@ impl Tool {
 
     /// Unreadable naming the command `ran` came from, carrying its
     /// stderr, trimmed, or its exit where it printed nothing.
-    pub fn failed<S: AsRef<OsStr>>(&self, args: &[S], ran: &Ran) -> Not {
+    pub fn failed<S: AsRef<OsStr>>(&self, args: &[S], ran: &Ran) -> SeamError {
         let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
         self.unreadable(
             args,
@@ -177,13 +177,13 @@ impl Tool {
     }
 
     /// Unreadable naming the command run and carrying `said`.
-    pub fn unreadable<S: AsRef<OsStr>>(&self, args: &[S], said: String) -> Not {
+    pub fn unreadable<S: AsRef<OsStr>>(&self, args: &[S], said: String) -> SeamError {
         let mut what = self.program.display().to_string();
         for arg in args {
             what.push(' ');
             what.push_str(&arg.as_ref().to_string_lossy());
         }
-        Not::unreadable(&self.source, what, Some(said))
+        SeamError::unreadable(&self.source, what, Some(said))
     }
 }
 
@@ -221,9 +221,9 @@ mod tests {
         Tool::new(program, Source::new(Seam::Build, "a tool"))
     }
 
-    fn said(answer: Answer<Ran>) -> String {
+    fn said(answer: SeamResult<Ran>) -> String {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, Source::new(Seam::Build, "a tool"));
                 u.said.expect("the tool's words")
             }

@@ -17,8 +17,8 @@ use std::path::Path;
 
 use timber_core::origin;
 use timber_seams::{
-    Answer, ArtifactMeta, Ecosystem, EcosystemName, Not, Output, Projection, Source, Store,
-    Version, Why,
+    ArtifactMeta, Ecosystem, EcosystemName, Output, Projection, SeamError, SeamResult, Source,
+    Store, Version, Why,
 };
 
 use cargo::CargoProjection;
@@ -60,7 +60,7 @@ pub fn bound(
 
 /// The one file `output` left; refused naming the output and every file
 /// it left where it left none or several, since `projection` packs one.
-fn one_file<'a>(output: &'a Output, source: &Source, projection: &str) -> Answer<&'a str> {
+fn one_file<'a>(output: &'a Output, source: &Source, projection: &str) -> SeamResult<&'a str> {
     match output.files.as_slice() {
         [one] => Ok(one),
         files => {
@@ -68,7 +68,7 @@ fn one_file<'a>(output: &'a Output, source: &Source, projection: &str) -> Answer
                 [] => "no file".to_string(),
                 several => format!("{} files, {}", several.len(), several.join(", ")),
             };
-            Err(Not::refused(
+            Err(SeamError::refused(
                 source,
                 Why::Said,
                 Some(format!(
@@ -82,8 +82,8 @@ fn one_file<'a>(output: &'a Output, source: &Source, projection: &str) -> Answer
 
 /// The bytes at `path`, or unreadable naming it with the operating
 /// system's words (absent-refused-and-unreadable-are-three-answers).
-fn read(path: &str, source: &Source) -> Answer<Vec<u8>> {
-    fs::read(path).map_err(|e| Not::unreadable(source, path, Some(e.to_string())))
+fn read(path: &str, source: &Source) -> SeamResult<Vec<u8>> {
+    fs::read(path).map_err(|e| SeamError::unreadable(source, path, Some(e.to_string())))
 }
 
 /// The metadata of `output` packed in `ecosystem` at `version`: the
@@ -94,18 +94,18 @@ fn meta(
     output: &Output,
     version: &Version,
     source: &Source,
-) -> Answer<ArtifactMeta> {
+) -> SeamResult<ArtifactMeta> {
     ArtifactMeta::new(
         Ecosystem::new(ecosystem),
         EcosystemName::new(output.name.as_str()),
         version.clone(),
     )
-    .map_err(|bad| Not::refused(source, Why::Said, Some(bad.to_string())))
+    .map_err(|bad| SeamError::refused(source, Why::Said, Some(bad.to_string())))
 }
 
 /// What a projection that renders nothing yet answers for `operation`.
-fn not_built(operation: &str, projection: &str, source: &Source) -> Not {
-    Not::absent(
+fn not_built(operation: &str, projection: &str, source: &Source) -> SeamError {
+    SeamError::absent(
         source,
         format!("{operation} of the {projection} projection"),
     )

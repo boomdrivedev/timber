@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    Answer, Digest, Environment, EnvironmentName, Head, Not, Running, Seam, Source, Target,
-    Verified,
+    Digest, Environment, EnvironmentName, Head, Running, Seam, SeamError, SeamResult, Source,
+    Target, Verified,
 };
 
 use crate::Fake;
@@ -105,13 +105,13 @@ impl TargetState {
     /// Unreadable naming the first key of `environment`'s settings the
     /// target does not read, where it reads only some
     /// (timber-keeps-no-credential).
-    fn settings(&self, environment: &Environment, source: &Source) -> Answer<()> {
+    fn settings(&self, environment: &Environment, source: &Source) -> SeamResult<()> {
         let (Some(reads), Some(settings)) = (&self.reads, environment.settings.as_object()) else {
             return Ok(());
         };
         match settings.keys().find(|key| !reads.contains(*key)) {
             None => Ok(()),
-            Some(key) => Err(Not::unreadable(
+            Some(key) => Err(SeamError::unreadable(
                 source,
                 format!("setting {key} of {}", environment.name),
                 Some(format!("the fake target reads no setting {key}")),
@@ -119,16 +119,16 @@ impl TargetState {
         }
     }
 
-    fn running(&self, environment: &Environment, source: &Source) -> Answer<&Running> {
+    fn running(&self, environment: &Environment, source: &Source) -> SeamResult<&Running> {
         if !self.marker {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 source,
                 runs(environment),
                 Some(NO_MARKER.into()),
             ));
         }
         if let Some(words) = self.unreadable.get(&environment.name) {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 source,
                 runs(environment),
                 Some(words.clone()),
@@ -136,14 +136,14 @@ impl TargetState {
         }
         self.running
             .get(&environment.name)
-            .ok_or_else(|| Not::absent(source, runs(environment)))
+            .ok_or_else(|| SeamError::absent(source, runs(environment)))
     }
 }
 
 impl Target for FakeTarget {
     /// The head the core handed, as a target that is pushed to answers
     /// it: its digest, or its absent where the channel is empty.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         let given = json!({ "environment": environment });
         let what = format!("the head of channel {}", environment.channel);
         self.ask(TargetOp::Desired, given, what, |s, source| {
@@ -152,7 +152,7 @@ impl Target for FakeTarget {
         })
     }
 
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         let given = json!({ "environment": environment });
         self.ask(TargetOp::Current, given, runs(environment), |s, source| {
             s.settings(environment, source)?;
@@ -160,7 +160,7 @@ impl Target for FakeTarget {
         })
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         let given = json!({ "environment": environment, "version": version });
         self.ask(TargetOp::Apply, given, runs(environment), |s, source| {
             s.settings(environment, source)?;
@@ -173,7 +173,7 @@ impl Target for FakeTarget {
         })
     }
 
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         let given = json!({ "environment": environment });
         self.ask(TargetOp::Report, given, runs(environment), |s, source| {
             s.running(environment, source).cloned()
@@ -199,8 +199,8 @@ mod tests {
 
     /// The head of a channel the chain holds none of, as the core hands
     /// it.
-    fn empty() -> Answer<Digest> {
-        Err(Not::absent(
+    fn empty() -> SeamResult<Digest> {
+        Err(SeamError::absent(
             &Source::new(Seam::Ledger, "fake"),
             "the head of channel web/stable",
         ))
@@ -239,7 +239,7 @@ mod tests {
             },
         );
         target.unreadable(&production().name, "no marker on the target");
-        let unreadable = Err(Not::unreadable(
+        let unreadable = Err(SeamError::unreadable(
             &source(),
             "what production runs",
             Some("no marker on the target".into()),
@@ -254,7 +254,10 @@ mod tests {
     #[test]
     fn an_apply_converges_and_is_reported() {
         let target = FakeTarget::new();
-        assert!(matches!(target.current(&production()), Err(Not::Absent(_))));
+        assert!(matches!(
+            target.current(&production()),
+            Err(SeamError::Absent(_))
+        ));
         target.at("2026-10-23T09:00:00Z");
         let verified = Verified::new(Digest::of(b"index"), Version::new("1.0.0"), "web-v1.0.0");
         assert_eq!(target.apply(&production(), &verified), Ok(()));
@@ -274,7 +277,8 @@ mod tests {
         target.holds_no_marker();
         let verified = Verified::new(index(2), Version::new("1.0.0"), "web-v1.0.0");
         assert_eq!(target.apply(&production(), &verified), Ok(()));
-        let unreadable = Not::unreadable(&source(), "what production runs", Some(NO_MARKER.into()));
+        let unreadable =
+            SeamError::unreadable(&source(), "what production runs", Some(NO_MARKER.into()));
         assert_eq!(target.current(&production()), Err(unreadable.clone()));
         assert_eq!(target.report(&production()), Err(unreadable));
         let ops: Vec<TargetOp> = target.calls().iter().map(|c| c.op).collect();
@@ -301,8 +305,8 @@ mod tests {
             settings: json!({ "cache": "a place of its own", "token": "a credential" }),
             ..production()
         };
-        let naming_token = |answer: Answer<()>| match answer {
-            Err(Not::Unreadable(u)) => {
+        let naming_token = |answer: SeamResult<()>| match answer {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source(), "{u:?}");
                 assert!(u.what.contains("token"), "{u:?}");
                 assert!(!u.what.contains("cache"), "{u:?}");
@@ -319,7 +323,7 @@ mod tests {
             ..production()
         };
         assert!(
-            matches!(target.current(&read), Err(Not::Absent(_))),
+            matches!(target.current(&read), Err(SeamError::Absent(_))),
             "nothing was applied"
         );
         assert_eq!(target.desired(&read, &|| Ok(index(2))), Ok(index(2)));
@@ -351,7 +355,7 @@ mod tests {
         assert!(target
             .calls()
             .iter()
-            .all(|c| matches!(&c.answer, Err(Not::Unreadable(u)) if u.said.as_deref() == Some("cluster unreachable"))));
+            .all(|c| matches!(&c.answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("cluster unreachable"))));
         assert_eq!(target.calls().iter().map(|c| c.op).collect::<Vec<_>>(), ops);
     }
 }

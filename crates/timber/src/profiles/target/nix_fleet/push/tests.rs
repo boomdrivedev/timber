@@ -108,39 +108,41 @@ struct Aliased {
 }
 
 impl Store for Aliased {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.store.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.store.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.store.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.store.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.store.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.store.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         let to = self.aliases.borrow().get(digest).cloned();
         self.store.read(to.as_ref().unwrap_or(digest))
     }
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.store.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.store.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.store.remove_cache_entry(build, at)
     }
 }
@@ -161,7 +163,7 @@ impl World {
         World::of(Ok(repository()))
     }
 
-    fn of(repository: Answer<RepositoryName>) -> World {
+    fn of(repository: SeamResult<RepositoryName>) -> World {
         let dir = TempDir::new().unwrap();
         let checkout = dir.path().join("fleet");
         std::fs::create_dir_all(&checkout).unwrap();
@@ -251,9 +253,9 @@ impl World {
     }
 }
 
-fn refused_said<T: std::fmt::Debug>(answer: Answer<T>) -> String {
+fn refused_said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, ClanPush::source());
             assert_eq!(r.why, Why::Said);
             r.said.expect("the target's words")
@@ -262,9 +264,9 @@ fn refused_said<T: std::fmt::Debug>(answer: Answer<T>) -> String {
     }
 }
 
-fn unreadable<T: std::fmt::Debug>(answer: Answer<T>) -> (String, String) {
+fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, ClanPush::source());
             (u.what, u.said.expect("the words"))
         }
@@ -320,8 +322,8 @@ fn no_closure_named_is_unreadable_naming_it_as_required_and_nothing_runs() {
 fn desired_answers_the_head_it_is_handed_and_an_empty_channels_absence() {
     let world = World::new();
     assert_eq!(world.target.desired(&srv(), &|| Ok(index(3))), Ok(index(3)));
-    let empty = || -> Answer<Digest> {
-        Err(Not::absent(
+    let empty = || -> SeamResult<Digest> {
+        Err(SeamError::absent(
             &Source::new(Seam::Ledger, "fake"),
             "the head of the chain of swancloud-srv/stable",
         ))
@@ -354,7 +356,7 @@ fn no_artifact_of_the_output_is_absent_naming_it_and_the_index_and_nothing_runs(
     let world = World::new();
     let version = world.publish(&[("file", "notes", &closure_of(&[root()]))]);
     match world.target.apply(&srv(), &version) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, ClanPush::source());
             assert_eq!(
                 a.what,
@@ -402,7 +404,9 @@ fn a_revision_the_checkout_lacks_is_absent_naming_it_and_nothing_runs() {
     let missing = "0123456789abcdef0123456789abcdef01234567";
     let version = world.publish_from(&files, Some(Revision::new(missing)), Some(repository()));
     match world.target.apply(&srv(), &version) {
-        Err(Not::Absent(a)) => assert!(a.what.starts_with(&format!("revision {missing}")), "{a:?}"),
+        Err(SeamError::Absent(a)) => {
+            assert!(a.what.starts_with(&format!("revision {missing}")), "{a:?}")
+        }
         other => panic!("answered {other:?}, not absent"),
     }
     assert!(world.fleet.ran().is_empty());
@@ -410,7 +414,7 @@ fn a_revision_the_checkout_lacks_is_absent_naming_it_and_nothing_runs() {
 
 #[test]
 fn a_checkout_whose_repository_is_unread_answers_so_at_every_operation_and_nothing_runs() {
-    let words = Not::absent(
+    let words = SeamError::absent(
         &Source::history("fleet"),
         "remote of the landing, which neither [landing] nor the repository names",
     );

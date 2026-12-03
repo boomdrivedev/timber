@@ -42,8 +42,8 @@ use timber::profiles::store::layout::Layout;
 use timber_core::{paths_hold, RepositoryName};
 use timber_seams::{
     artifact_name, Artifact, BuildId, Claim, ClaimKind, Component, ComponentName, Digest,
-    Ecosystem, IndexMeta, Manifest, Not, Output, OutputName, PackAt, Projection, Refusal, Revision,
-    Signer, SignerId, Store, Version,
+    Ecosystem, IndexMeta, Manifest, Output, OutputName, PackAt, Projection, Refusal, Revision,
+    SeamError, Signer, SignerId, Store, Version,
 };
 
 /// The publisher's served Cargo address, which its workspace's cargo
@@ -432,9 +432,9 @@ fn refreshed(answer: &Value) -> &Value {
 }
 
 /// The refusal `answer` gives, as the answer a person reads.
-fn refusal(answer: &Value) -> Not {
+fn refusal(answer: &Value) -> SeamError {
     assert_eq!(answer["answer"], "refused", "{answer}");
-    Not::Refused(serde_json::from_value::<Refusal>(answer["refused"].clone()).unwrap())
+    SeamError::Refused(serde_json::from_value::<Refusal>(answer["refused"].clone()).unwrap())
 }
 
 /// The versions the index file at `path` lists, as Cargo reads its lines.
@@ -544,7 +544,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
         [("fam-a", UNACCEPTED), ("fam-b", UNACCEPTED)],
         "{layout_answer:#}"
     );
-    let wanting: Vec<Not> = asked
+    let wanting: Vec<SeamError> = asked
         .iter()
         .filter(|a| a["answer"] == "refused")
         .map(refusal)

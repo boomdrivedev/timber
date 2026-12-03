@@ -11,8 +11,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, Artifact, ArtifactMeta, BuildId, Component, Digest, EcosystemName, Not, Output, Source,
-    Version,
+    Artifact, ArtifactMeta, BuildId, Component, Digest, EcosystemName, Output, SeamError,
+    SeamResult, Source, Version,
 };
 
 /// What an output is packed at as an artifact: its component's one
@@ -135,14 +135,14 @@ mod base64_body {
 /// unreadable, with the source's own words
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-layout-holds-only-versions-its-policy-satisfies).
-pub type Miss<'a> = &'a dyn Fn(&Pinned) -> Answer<()>;
+pub type Miss<'a> = &'a dyn Fn(&Pinned) -> SeamResult<()>;
 
 /// What a projection whose ecosystem's clients read files answers every
 /// request with: absent, never refused or unreadable
 /// (absent-refused-and-unreadable-are-three-answers,
 /// sync-renders-each-ecosystems-own-layout-under-the-policy).
-pub fn no_serving(source: &Source) -> Not {
-    Not::absent(source, "serving")
+pub fn no_serving(source: &Source) -> SeamError {
+    SeamError::absent(source, "serving")
 }
 
 /// A version a checkout's lockfile pins, by its name in the ecosystem
@@ -185,16 +185,16 @@ pub enum Pin {
 /// What a projection that packs no cache entries answers for one:
 /// absent, never refused or unreadable
 /// (absent-refused-and-unreadable-are-three-answers).
-pub fn no_cache_entries(source: &Source) -> Not {
-    Not::absent(source, "cache entries")
+pub fn no_cache_entries(source: &Source) -> SeamError {
+    SeamError::absent(source, "cache entries")
 }
 
 /// What a projection answers for the pins of a checkout holding no
 /// lockfile of its ecosystem: absent, never refused, unreadable or an
 /// empty list of pins (absent-refused-and-unreadable-are-three-answers,
 /// the-core-closes-a-layout-through-the-projection-and-the-store).
-pub fn no_lockfile(source: &Source) -> Not {
-    Not::absent(source, "lockfile")
+pub fn no_lockfile(source: &Source) -> SeamError {
+    SeamError::absent(source, "lockfile")
 }
 
 pub trait Projection {
@@ -206,13 +206,18 @@ pub trait Projection {
     /// `same_again` false where the projection cannot promise the same
     /// output and version, or the same build identity, pack to the same
     /// bytes.
-    fn pack(&self, output: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed>;
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed>;
 
     /// A consumer layout of `contents` in the ecosystem's own form,
     /// rendered at `at`, and the versions or build identities it holds;
     /// [`no_cache_entries`] for cache entries from a projection that packs
     /// none.
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered>;
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered>;
 
     /// `request`, one request of the ecosystem's own client of `layout`,
     /// answered in the client's own protocol from the layout alone
@@ -228,7 +233,7 @@ pub trait Projection {
     /// clients read files answers [`no_serving`] for every request and asks
     /// the core nothing. It reaches no store, policy or claim: the judgment
     /// is the core's (each-seam-is-reached-through-one-interface).
-    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response>;
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response>;
 
     /// The versions the lockfile of the ecosystem in the checkout at
     /// `checkout` pins, as the lockfile spells them, and for each name
@@ -240,7 +245,7 @@ pub trait Projection {
     /// It reads the checkout alone: the store, the policy and a version's
     /// claims are the core's
     /// (each-seam-is-reached-through-one-interface).
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>>;
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>>;
 
     /// Every name the manifest of `held`, an artifact a layout holds,
     /// requires that the layout serves, with the range it requires of it,
@@ -255,7 +260,7 @@ pub trait Projection {
     /// (each-seam-is-reached-through-one-interface). An ecosystem with no
     /// manifest answers none, an empty list, reading nothing, and never
     /// absent.
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>>;
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>>;
 
     /// Those of `versions` that satisfy `range` by the ecosystem's own
     /// rules, newest first by the ecosystem's own ordering, never by
@@ -264,7 +269,7 @@ pub trait Projection {
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
     /// An ecosystem with no manifest answers none, an empty list, and
     /// never absent.
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>>;
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>>;
 }
 
 #[cfg(test)]
@@ -340,7 +345,7 @@ mod tests {
     fn a_projection_that_serves_none_answers_absent_naming_serving() {
         let source = Source::new(Seam::Projection, "file");
         match no_serving(&source) {
-            Not::Absent(a) => {
+            SeamError::Absent(a) => {
                 assert_eq!(a.source, source);
                 assert_eq!(a.what, "serving");
             }
@@ -401,7 +406,7 @@ mod tests {
     fn a_checkout_with_no_lockfile_is_absent_naming_the_lockfile() {
         let source = Source::new(Seam::Projection, "file");
         match no_lockfile(&source) {
-            Not::Absent(a) => {
+            SeamError::Absent(a) => {
                 assert_eq!(a.source, source);
                 assert_eq!(a.what, "lockfile");
             }
@@ -430,7 +435,7 @@ mod tests {
     fn a_projection_that_packs_none_answers_absent_naming_cache_entries() {
         let source = Source::new(Seam::Projection, "file");
         match no_cache_entries(&source) {
-            Not::Absent(a) => {
+            SeamError::Absent(a) => {
                 assert_eq!(a.source, source);
                 assert_eq!(a.what, "cache entries");
             }

@@ -14,8 +14,8 @@
 
 use serde::Serialize;
 use timber_seams::{
-    channel_name, moved_name, version_name, Answer, ChannelId, Declarations, Digest, Envelope,
-    Held, Ledger, MovedTo, Name, Not, RepositoryName, Seam, Seams, Source, Store, Why,
+    channel_name, moved_name, version_name, ChannelId, Declarations, Digest, Envelope, Held,
+    Ledger, MovedTo, Name, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
 };
 
 use crate::repair::{from_source, head_of};
@@ -47,7 +47,7 @@ pub fn root(
     history: &History,
     landed: &Landed,
     declared: &Declarations,
-) -> Answer<Option<Rooted>> {
+) -> SeamResult<Option<Rooted>> {
     let Some(bound) = seams.roots.bound()? else {
         return Ok(None);
     };
@@ -55,7 +55,7 @@ pub fn root(
     let source = Source::new(Seam::Store, BOUND);
     match seams.store.resolve(&moved_name()) {
         Ok(at) => return Err(moved_away(seams.store.as_ref(), &source, &bound, &at)),
-        Err(Not::Absent(_)) => {}
+        Err(SeamError::Absent(_)) => {}
         Err(not) => return Err(not),
     }
 
@@ -95,7 +95,11 @@ pub fn root(
 /// policy declares at the landed revision, each tag carrying its prefix
 /// that the landed revision reaches, in version order
 /// (the-version-is-derived-and-claimed-before-anything-is-packed).
-fn versions_of(history: &History, landed: &Landed, declared: &Declarations) -> Answer<Vec<Name>> {
+fn versions_of(
+    history: &History,
+    landed: &Landed,
+    declared: &Declarations,
+) -> SeamResult<Vec<Name>> {
     let mut names = Vec::new();
     for component in &declared.components {
         let mut tags = history.tags(landed, &component.prefix)?;
@@ -111,16 +115,16 @@ fn versions_of(history: &History, landed: &Landed, declared: &Declarations) -> A
 /// Each channel the policy answers in force at the landed revision, then
 /// each environment's channel, once each; a policy that declares none,
 /// none (a-channel-is-its-component-and-its-name).
-fn channels_of(seams: &Seams, landed: &Landed) -> Answer<Vec<ChannelId>> {
+fn channels_of(seams: &Seams, landed: &Landed) -> SeamResult<Vec<ChannelId>> {
     let mut channels: Vec<ChannelId> = Vec::new();
     let in_force = match channels_at(seams.policy.as_ref(), landed) {
         Ok(in_force) => in_force,
-        Err(Not::Absent(_)) => Vec::new(),
+        Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
     let environments = match seams.policy.environments(landed.revision()) {
         Ok(environments) => environments,
-        Err(Not::Absent(_)) => Vec::new(),
+        Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
     for channel in in_force
@@ -137,14 +141,14 @@ fn channels_of(seams: &Seams, landed: &Landed) -> Answer<Vec<ChannelId>> {
 
 /// `from`, whose `moved` names `at`, refused naming the root its mark
 /// names; unreadable naming the mark where its bytes are no mark.
-fn moved_away(store: &dyn Store, source: &Source, from: &RepositoryName, at: &Digest) -> Not {
+fn moved_away(store: &dyn Store, source: &Source, from: &RepositoryName, at: &Digest) -> SeamError {
     let mark = match store.read(at) {
         Ok(Held::Bytes(bytes)) => MovedTo::of_bytes(&bytes),
         Ok(Held::Manifest(_)) => None,
         Err(not) => return not,
     };
     match mark {
-        Some(mark) => Not::refused(
+        Some(mark) => SeamError::refused(
             source,
             Why::RootMoved {
                 from: from.lowercased(),
@@ -152,7 +156,7 @@ fn moved_away(store: &dyn Store, source: &Source, from: &RepositoryName, at: &Di
             },
             None,
         ),
-        None => Not::unreadable(
+        None => SeamError::unreadable(
             source,
             format!("the mark {} at {at}", moved_name()),
             Some(format!("{at} holds no mark naming a root")),
@@ -248,13 +252,18 @@ pub enum ChannelCarried {
 /// source holds it, its name made in the bound store at its head's index,
 /// and the bound ledger's chain checked to hold that head. It reads no git
 /// and no policy, and nothing of the cache.
-pub fn history(from: Root, to: Root, versions: &[Name], channels: &[ChannelId]) -> Answer<Carried> {
+pub fn history(
+    from: Root,
+    to: Root,
+    versions: &[Name],
+    channels: &[ChannelId],
+) -> SeamResult<Carried> {
     let mark = mark(from, to)?;
 
     let mut carried_versions = Vec::new();
     for name in versions {
         let carried = match from.store.resolve(name) {
-            Err(Not::Absent(_)) => VersionCarried::NotHeld,
+            Err(SeamError::Absent(_)) => VersionCarried::NotHeld,
             Err(not) => return Err(not),
             Ok(_) => {
                 let copied = copy(from.end(), to.end(), name)?;
@@ -291,7 +300,7 @@ pub fn history(from: Root, to: Root, versions: &[Name], channels: &[ChannelId]) 
 /// bytes and `moved` named at them from nothing; a mark at the same bytes
 /// is a carry again, and one at other bytes refused naming the root it
 /// names, or unreadable naming it where its bytes are no mark.
-fn mark(from: Root, to: Root) -> Answer<Marked> {
+fn mark(from: Root, to: Root) -> SeamResult<Marked> {
     let bytes = MovedTo {
         to: to.repository.lowercased(),
     }
@@ -299,10 +308,10 @@ fn mark(from: Root, to: Root) -> Answer<Marked> {
     let put = from.store.put_bytes(&bytes)?;
     let at = match from.store.name(&moved_name(), &put.digest, None) {
         Ok(()) => return Ok(Marked::Made),
-        Err(Not::Refused(r)) => match &r.why {
+        Err(SeamError::Refused(r)) => match &r.why {
             Why::NameAt { at: Some(at) } if *at == put.digest => return Ok(Marked::HeldAlready),
             Why::NameAt { at: Some(at) } => at.clone(),
-            _ => return Err(Not::Refused(r)),
+            _ => return Err(SeamError::Refused(r)),
         },
         Err(not) => return Err(not),
     };
@@ -317,32 +326,32 @@ fn mark(from: Root, to: Root) -> Answer<Marked> {
 /// is refused as a fork naming both heads, whether the name was made now,
 /// held already or found elsewhere
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> Answer<Option<CarriedChannel>> {
+fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> SeamResult<Option<CarriedChannel>> {
     let left = match from_source(from.ledger, channel) {
         Ok(claims) => claims,
-        Err(Not::Absent(_)) => return Ok(None),
+        Err(SeamError::Absent(_)) => return Ok(None),
         Err(not) => return Err(not),
     };
     let (head, index) = match head_of(channel, &left) {
         Ok(head) => head,
-        Err(Not::Absent(_)) => return Ok(None),
+        Err(SeamError::Absent(_)) => return Ok(None),
         Err(not) => return Err(not),
     };
     let head_digest = head.digest();
     let name = channel_name(channel);
     let made = match to.store.name(&name, &index, None) {
         Ok(()) => ChannelCarried::Made,
-        Err(Not::Refused(r)) => match &r.why {
+        Err(SeamError::Refused(r)) => match &r.why {
             Why::NameAt { at: Some(at) } if *at == index => ChannelCarried::HeldAlready,
             Why::NameAt { at: Some(_) } => ChannelCarried::MovedOn,
-            _ => return Err(Not::Refused(r)),
+            _ => return Err(SeamError::Refused(r)),
         },
         Err(not) => return Err(not),
     };
 
     let bound = match from_source(to.ledger, channel) {
         Ok(claims) => claims,
-        Err(Not::Absent(_)) => Vec::new(),
+        Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
     if !bound.iter().any(|claim| claim.digest() == head_digest) {
@@ -360,7 +369,7 @@ fn carry_channel(from: Root, to: Root, channel: &ChannelId) -> Answer<Option<Car
 /// naming both heads, after the last claim they share, none where they
 /// share none
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-fn fork(source: &Source, left: &[Envelope], bound: &[Envelope]) -> Not {
+fn fork(source: &Source, left: &[Envelope], bound: &[Envelope]) -> SeamError {
     let shared = left
         .iter()
         .zip(bound)
@@ -372,7 +381,7 @@ fn fork(source: &Source, left: &[Envelope], bound: &[Envelope]) -> Not {
         .chain(bound.last())
         .map(Envelope::digest)
         .collect();
-    Not::refused(
+    SeamError::refused(
         source,
         Why::Fork {
             predecessor: shared.checked_sub(1).map(|i| left[i].digest()),

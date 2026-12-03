@@ -13,7 +13,7 @@ use timber_core::{
     answer_json, cache_name, push, push_left, LeftAsk, Push, PushAsk, PushedLeft, BOUND,
 };
 use timber_fakes::{BuildOp, Fault, LandingOp, ProjectionOp, StoreOp, Times};
-use timber_seams::{Answer, BuildId, Held, Left, Not, Outcome, Seam, Why};
+use timber_seams::{BuildId, Held, Left, Outcome, Seam, SeamError, SeamResult, Why};
 
 fn ask(world: &World) -> PushAsk {
     PushAsk {
@@ -28,7 +28,7 @@ fn pushed(world: &World) -> Push {
         .unwrap_or_else(|not| panic!("the push answered {not:?}"))
 }
 
-fn written(answer: &Answer<Written>) -> &Written {
+fn written(answer: &SeamResult<Written>) -> &Written {
     answer
         .as_ref()
         .unwrap_or_else(|not| panic!("the entry answered {not:?}"))
@@ -105,7 +105,7 @@ fn a_revision_not_landed_is_refused_and_the_store_and_projections_are_asked_noth
         },
     );
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(
                 r.why,
                 Why::NotLanded {
@@ -208,7 +208,7 @@ fn a_build_the_checkouts_run_did_not_leave_is_absent_naming_the_checkout() {
     let answer = pushed(&world);
     assert_eq!(written(&answer.entries[0].1).entry.build, build("b7e1"));
     match &answer.entries[1] {
-        (b, Err(Not::Absent(a))) => {
+        (b, Err(SeamError::Absent(a))) => {
             assert_eq!(*b, build("d5f6"));
             assert_eq!(a.source.seam, Seam::Build);
             assert!(
@@ -231,7 +231,7 @@ fn a_checkout_that_ran_nothing_pushes_nothing() {
     assert_eq!(builds, ["b7e1", "d5f6"]);
     for (b, entry) in &answer.entries {
         match entry {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Build);
                 assert!(a.what.contains(CHECKOUT), "{b}: {}", a.what);
             }
@@ -291,7 +291,7 @@ fn an_archive_not_on_this_host_is_absent_and_the_other_is_written() {
     }
     let answer = pushed(&world);
     match &answer.entries[0] {
-        (b, Err(Not::Absent(a))) => {
+        (b, Err(SeamError::Absent(a))) => {
             assert_eq!(*b, build("b7e1"));
             assert_eq!(a.source.seam, Seam::Projection);
             assert!(a.what.contains("b7e1"), "{}", a.what);
@@ -310,7 +310,7 @@ fn an_archive_not_on_this_host_is_absent_and_the_other_is_written() {
         .collect();
     assert_eq!(names, ["cache/d5f6"]);
 
-    let json = answer_json(&Ok::<_, Not>(answer));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
     assert_eq!(json["answer"], "ok");
     let entries = &json["value"]["entries"];
     assert_eq!(entries[0]["answer"], "absent");
@@ -334,7 +334,7 @@ fn a_refused_write_is_that_build_identitys_answer_and_the_next_is_written() {
     );
     let answer = pushed(&world);
     match &answer.entries[0].1 {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source.seam, Seam::Store);
             assert_eq!(r.said.as_deref(), Some("quota exceeded"));
         }
@@ -362,7 +362,7 @@ fn verdicts_that_cannot_be_read_are_the_whole_answer() {
         Times::Once,
     );
     match push(&world.fakes.seams(), &ask(&world)) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("the run log is gone")),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("the run log is gone")),
         other => panic!("answered {other:?}"),
     }
     assert_eq!(store_ops(&world), []);
@@ -454,7 +454,7 @@ fn with_no_projection_that_packs_cache_entries_each_is_absent_and_nothing_writte
     }
     let answer = pushed(&world);
     match &answer.entries[0].1 {
-        Err(Not::Absent(a)) => assert_eq!(a.what, "cache entries"),
+        Err(SeamError::Absent(a)) => assert_eq!(a.what, "cache entries"),
         other => panic!("answered {other:?}"),
     }
     assert_eq!(store_ops(&world), []);
@@ -627,7 +627,7 @@ fn an_archive_not_in_the_checkout_is_absent_and_the_other_is_written() {
     }
     let answer = pushed_left(&world, CHECKOUT);
     match &answer.entries[0] {
-        (b, Err(Not::Absent(a))) => {
+        (b, Err(SeamError::Absent(a))) => {
             assert_eq!(*b, build("b7e1"));
             assert_eq!(a.source.seam, Seam::Projection);
             assert!(a.what.contains("b7e1"), "{}", a.what);
@@ -637,7 +637,7 @@ fn an_archive_not_in_the_checkout_is_absent_and_the_other_is_written() {
     let kept = written(&answer.entries[1].1).clone();
     assert_eq!(kept.entry.build, build("d5f6"));
 
-    let json = answer_json(&Ok::<_, Not>(answer));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
     assert_eq!(json["answer"], "ok");
     assert_eq!(json["value"]["at"], CHECKOUT);
     let entries = &json["value"]["entries"];
@@ -664,7 +664,7 @@ fn a_refused_write_before_the_landing_is_that_build_identitys_answer() {
     );
     let answer = pushed_left(&world, CHECKOUT);
     match &answer.entries[0].1 {
-        Err(Not::Refused(r)) => assert_eq!(r.said.as_deref(), Some("quota exceeded")),
+        Err(SeamError::Refused(r)) => assert_eq!(r.said.as_deref(), Some("quota exceeded")),
         other => panic!("the refused write answered {other:?}"),
     }
     assert_eq!(written(&answer.entries[1].1).entry.build, build("d5f6"));
@@ -679,7 +679,9 @@ fn what_the_checkout_left_unreadable_is_the_whole_answer() {
         Times::Once,
     );
     match push_left(&world.fakes.seams(), &left_ask(CHECKOUT)) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("the run report is gone")),
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("the run report is gone"))
+        }
         other => panic!("answered {other:?}"),
     }
     assert_eq!(store_ops(&world), []);

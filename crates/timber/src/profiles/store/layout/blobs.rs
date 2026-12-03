@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use timber_seams::{Answer, Digest, Not, Put, Why};
+use timber_seams::{Digest, Put, SeamError, SeamResult, Why};
 
 use super::Layout;
 
@@ -29,7 +29,7 @@ impl Layout {
     /// which never replaces a file, so no reader sees part of one; a blob
     /// held, or linked first by another writer, is held already once the
     /// bytes there are read and found to be these.
-    pub(super) fn write_blob(&self, bytes: &[u8]) -> Answer<Put> {
+    pub(super) fn write_blob(&self, bytes: &[u8]) -> SeamResult<Put> {
         let digest = Digest::of(bytes);
         let path = self.blob_path(&digest);
         let written = match fs::metadata(&path) {
@@ -48,7 +48,7 @@ impl Layout {
 
     /// `bytes` linked to `path` through a temporary file: true when this
     /// write made the blob, false when the path was taken first.
-    fn link(&self, bytes: &[u8], path: &Path) -> Answer<bool> {
+    fn link(&self, bytes: &[u8], path: &Path) -> SeamResult<bool> {
         let temporary = self.write_temporary(bytes)?;
         let linked = fs::hard_link(&temporary, path);
         // The blob is whole at its path or absent whatever this removal
@@ -64,7 +64,7 @@ impl Layout {
 
     /// `bytes` in a new file of the layout's directory, synced, under a
     /// name no other writer takes.
-    pub(super) fn write_temporary(&self, bytes: &[u8]) -> Answer<PathBuf> {
+    pub(super) fn write_temporary(&self, bytes: &[u8]) -> SeamResult<PathBuf> {
         let n = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
         let path = self
             .root
@@ -88,15 +88,15 @@ impl Layout {
     /// be it: absent when nothing is held there, and refused naming both
     /// digests when other bytes are, which are left as found
     /// (bytes-are-written-only-under-their-own-digest).
-    pub(super) fn read_blob(&self, digest: &Digest) -> Answer<Vec<u8>> {
+    pub(super) fn read_blob(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
         let path = self.blob_path(digest);
         let bytes = fs::read(&path).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => Not::absent(&self.source, digest.to_string()),
+            io::ErrorKind::NotFound => SeamError::absent(&self.source, digest.to_string()),
             _ => self.unreadable(&path, &e),
         })?;
         let found = Digest::of(&bytes);
         if &found != digest {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &self.source,
                 Why::OtherBytes {
                     expected: digest.clone(),
@@ -109,12 +109,12 @@ impl Layout {
     }
 
     /// The size of the blob held under `digest`; absent when none is.
-    pub(super) fn blob_size(&self, digest: &Digest) -> Answer<u64> {
+    pub(super) fn blob_size(&self, digest: &Digest) -> SeamResult<u64> {
         let path = self.blob_path(digest);
         match fs::metadata(&path) {
             Ok(metadata) => Ok(metadata.len()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                Err(Not::absent(&self.source, digest.to_string()))
+                Err(SeamError::absent(&self.source, digest.to_string()))
             }
             Err(e) => Err(self.unreadable(&path, &e)),
         }
@@ -128,9 +128,9 @@ mod tests {
     use super::*;
     use crate::profiles::store::layout::tests::fresh;
 
-    fn other_bytes(answer: Answer<impl std::fmt::Debug>) -> (Digest, Digest) {
+    fn other_bytes(answer: SeamResult<impl std::fmt::Debug>) -> (Digest, Digest) {
         match answer {
-            Err(Not::Refused(r)) => match r.why {
+            Err(SeamError::Refused(r)) => match r.why {
                 Why::OtherBytes { expected, answered } => (expected, answered),
                 why => panic!("refused for {why:?}"),
             },
@@ -184,11 +184,11 @@ mod tests {
         let digest = Digest::of(b"never put");
         assert_eq!(
             layout.read(&digest),
-            Err(Not::absent(layout.source(), digest.to_string()))
+            Err(SeamError::absent(layout.source(), digest.to_string()))
         );
         assert_eq!(
             layout.blob_size(&digest),
-            Err(Not::absent(layout.source(), digest.to_string()))
+            Err(SeamError::absent(layout.source(), digest.to_string()))
         );
     }
 

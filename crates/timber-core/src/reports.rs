@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    Answer, ChannelId, Claim, Digest, Envelope, EnvironmentName, Not, Read, Source, Store,
+    ChannelId, Claim, Digest, Envelope, EnvironmentName, Read, SeamError, SeamResult, Source, Store,
 };
 
 use crate::after::{index_absent, reports, ReportClaim, Reports};
@@ -89,8 +89,8 @@ impl ReportsCopy {
     /// A file of the copy the system could not read or write,
     /// unreadable naming it with the system's words
     /// (absent-refused-and-unreadable-are-three-answers).
-    fn cannot(path: &Path, said: impl ToString) -> Not {
-        Not::unreadable(
+    fn cannot(path: &Path, said: impl ToString) -> SeamError {
+        SeamError::unreadable(
             &Source::host(path),
             path.display().to_string(),
             Some(said.to_string()),
@@ -99,7 +99,7 @@ impl ReportsCopy {
 
     /// `reports` kept as fetched at `at`, written beside the file and
     /// renamed over it, so a reader never sees half a copy.
-    fn keep(&self, channel: &ChannelId, reports: &Reports, at: u64) -> Answer<()> {
+    fn keep(&self, channel: &ChannelId, reports: &Reports, at: u64) -> SeamResult<()> {
         let path = self.path(&reports.environment, channel);
         let dir = path.parent().expect("a copy's file is under its directory");
         fs::create_dir_all(dir).map_err(|e| Self::cannot(dir, e))?;
@@ -138,8 +138,8 @@ impl ReportsCopy {
         &self,
         environment: &EnvironmentName,
         channel: &ChannelId,
-        failed: Not,
-    ) -> Answer<Fetched> {
+        failed: SeamError,
+    ) -> SeamResult<Fetched> {
         let component = channel.component_name();
         let path = self.path(environment, channel);
         let text = match fs::read(&path) {
@@ -147,8 +147,8 @@ impl ReportsCopy {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let what = format!("the reports of environment {environment} of {component}");
                 return Err(match failed {
-                    Not::Unreadable(u) => Not::unreadable(&u.source, what, u.said),
-                    other => Not::unreadable(other.source(), what, Some(other.to_string())),
+                    SeamError::Unreadable(u) => SeamError::unreadable(&u.source, what, u.said),
+                    other => SeamError::unreadable(other.source(), what, Some(other.to_string())),
                 });
             }
             Err(e) => return Err(Self::cannot(&path, e)),
@@ -177,10 +177,10 @@ impl ReportsCopy {
             });
         }
         let said = match failed {
-            Not::Unreadable(u) => u
+            SeamError::Unreadable(u) => u
                 .said
                 .clone()
-                .unwrap_or_else(|| Not::Unreadable(u).to_string()),
+                .unwrap_or_else(|| SeamError::Unreadable(u).to_string()),
             other => other.to_string(),
         };
         Ok(Fetched {
@@ -216,7 +216,7 @@ pub struct Fetch<'a> {
     store: &'a dyn Store,
     copy: &'a ReportsCopy,
     at: u64,
-    claims: BTreeMap<Digest, Answer<Vec<Envelope>>>,
+    claims: BTreeMap<Digest, SeamResult<Vec<Envelope>>>,
 }
 
 impl<'a> Fetch<'a> {
@@ -231,7 +231,7 @@ impl<'a> Fetch<'a> {
 
     /// The claims of `index` as the store answered them, asked on the
     /// first ask of this fetch and the same answer on every ask after.
-    fn claims_of(&mut self, index: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&mut self, index: &Digest) -> SeamResult<Vec<Envelope>> {
         self.claims
             .entry(index.clone())
             .or_insert_with(|| self.store.claims_of(index))
@@ -255,12 +255,14 @@ impl<'a> Fetch<'a> {
         environment: &EnvironmentName,
         channel: &ChannelId,
         indexes: &[Digest],
-    ) -> Answer<Fetched> {
+    ) -> SeamResult<Fetched> {
         for index in indexes {
             match self.claims_of(index) {
                 Ok(_) => {}
-                Err(Not::Unreadable(u)) => {
-                    return self.copy.kept(environment, channel, Not::Unreadable(u))
+                Err(SeamError::Unreadable(u)) => {
+                    return self
+                        .copy
+                        .kept(environment, channel, SeamError::Unreadable(u))
                 }
                 Err(not) => return Err(index_absent(channel, index, not)),
             }

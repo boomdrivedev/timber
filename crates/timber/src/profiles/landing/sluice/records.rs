@@ -18,7 +18,7 @@ use std::ffi::OsStr;
 
 use serde::Deserialize;
 use timber_seams::{
-    Answer, BuildId, Check, Envelope, Not, Outcome, SignerId, Source, Verdict, IN_TOTO,
+    BuildId, Check, Envelope, Outcome, SeamError, SeamResult, SignerId, Source, Verdict, IN_TOTO,
 };
 
 use super::{dsse, Sluice};
@@ -106,7 +106,7 @@ pub(super) fn record(
     signer: &str,
     path: &str,
     bytes: &[u8],
-) -> Answer<Record> {
+) -> SeamResult<Record> {
     let read = || -> Result<Record, String> {
         let envelope = dsse::read(bytes, &SignerId::new(signer))?;
         if envelope.payload_type != IN_TOTO {
@@ -143,7 +143,7 @@ pub(super) fn record(
         }
         Ok(Record { envelope, run })
     };
-    read().map_err(|why| Not::unreadable(source, found(remote, signer, path), Some(why)))
+    read().map_err(|why| SeamError::unreadable(source, found(remote, signer, path), Some(why)))
 }
 
 /// The verdict `result` of the record `held` is.
@@ -169,8 +169,8 @@ pub(super) fn verdicts(
     remote: &str,
     combination: &str,
     under: &[Held],
-    all: impl FnOnce() -> Answer<Vec<Held>>,
-) -> Answer<Vec<Verdict>> {
+    all: impl FnOnce() -> SeamResult<Vec<Held>>,
+) -> SeamResult<Vec<Verdict>> {
     let mut verdicts = Vec::new();
     let mut replayed = Vec::new();
     for held in under {
@@ -217,7 +217,7 @@ impl Sluice {
         remote: &str,
         runs: &[(String, String)],
         prefix: Option<&str>,
-    ) -> Answer<Vec<Held>> {
+    ) -> SeamResult<Vec<Held>> {
         let mut listed = Vec::new();
         for (signer, commit) in runs {
             let mut args = vec!["ls-tree", "-r", "-z", commit.as_str()];
@@ -269,7 +269,7 @@ impl Sluice {
     }
 
     /// The bytes of each of `blobs`, read in one `git cat-file --batch`.
-    fn blobs(&self, blobs: &[&str]) -> Answer<BTreeMap<String, Vec<u8>>> {
+    fn blobs(&self, blobs: &[&str]) -> SeamResult<BTreeMap<String, Vec<u8>>> {
         let mut read = BTreeMap::new();
         if blobs.is_empty() {
             return Ok(read);
@@ -378,7 +378,7 @@ mod tests {
         }
     }
 
-    fn none() -> Answer<Vec<Held>> {
+    fn none() -> SeamResult<Vec<Held>> {
         panic!("no result was replayed, and every record was read")
     }
 
@@ -553,7 +553,7 @@ mod tests {
         ];
         for (bytes, why) in cases {
             match record(&source(), REMOTE, "box", path, bytes) {
-                Err(Not::Unreadable(u)) => {
+                Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.source, source());
                     assert_eq!(u.what, format!("origin refs/sluice/runs/box:{path}"));
                     let said = u.said.unwrap();
@@ -585,7 +585,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             record(&source(), REMOTE, "box", path, &forged),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("the statement's subjects are not its results")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the statement's subjects are not its results")
         ));
     }
 }

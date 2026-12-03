@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use timber_seams::{Answer, Not, Source, Why};
+use timber_seams::{SeamError, SeamResult, Source, Why};
 
 use super::fleet::Fleet;
 use super::marker::{MarkerPath, Read};
@@ -148,23 +148,27 @@ impl Scripted {
     }
 
     /// ssh's words where `machine` cannot be reached.
-    fn reach(&self, machine: &str, what: String) -> Answer<()> {
+    fn reach(&self, machine: &str, what: String) -> SeamResult<()> {
         match self.state.borrow().unreachable.get(machine) {
-            Some(words) => Err(Not::unreadable(&self.source, what, Some(words.clone()))),
+            Some(words) => Err(SeamError::unreadable(
+                &self.source,
+                what,
+                Some(words.clone()),
+            )),
             None => Ok(()),
         }
     }
 }
 
 impl Fleet for Scripted {
-    fn eval_toplevel(&self, flake: &Path, machine: &str) -> Answer<String> {
+    fn eval_toplevel(&self, flake: &Path, machine: &str) -> SeamResult<String> {
         self.ask(Asked::Eval {
             flake: flake.into(),
             machine: machine.into(),
         });
         let toplevel = self.state.borrow().toplevels.get(machine).cloned();
         toplevel.ok_or_else(|| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!(
                     "the toplevel of {machine} in the flake at {}",
@@ -178,15 +182,19 @@ impl Fleet for Scripted {
         })
     }
 
-    fn realise(&self, root: &StorePath) -> Answer<()> {
+    fn realise(&self, root: &StorePath) -> SeamResult<()> {
         self.ask(Asked::Realise(root.to_string()));
         match self.state.borrow().unsubstitutable.get(root.as_str()) {
-            Some(words) => Err(Not::refused(&self.source, Why::Said, Some(words.clone()))),
+            Some(words) => Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(words.clone()),
+            )),
             None => Ok(()),
         }
     }
 
-    fn update(&self, flake: &Path, machine: &str) -> Answer<()> {
+    fn update(&self, flake: &Path, machine: &str) -> SeamResult<()> {
         self.ask(Asked::Update {
             flake: flake.into(),
             machine: machine.into(),
@@ -195,7 +203,11 @@ impl Fleet for Scripted {
         self.reach(machine, what.clone())?;
         let mut state = self.state.borrow_mut();
         if let Some(words) = &state.update_fails {
-            return Err(Not::unreadable(&self.source, what, Some(words.clone())));
+            return Err(SeamError::unreadable(
+                &self.source,
+                what,
+                Some(words.clone()),
+            ));
         }
         let to = state
             .switches_to
@@ -207,7 +219,7 @@ impl Fleet for Scripted {
         Ok(())
     }
 
-    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> Answer<Read> {
+    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> SeamResult<Read> {
         self.ask(Asked::Read {
             flake: flake.into(),
             machine: machine.into(),
@@ -223,7 +235,7 @@ impl Fleet for Scripted {
         })
     }
 
-    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> Answer<()> {
+    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()> {
         self.ask(Asked::Mark {
             flake: flake.into(),
             machine: machine.into(),
@@ -231,7 +243,7 @@ impl Fleet for Scripted {
         let what = format!("clan ssh {machine}: the write of the marker {marker}");
         self.reach(machine, what.clone())?;
         if let Some(words) = self.state.borrow().mark_fails.clone() {
-            return Err(Not::unreadable(&self.source, what, Some(words)));
+            return Err(SeamError::unreadable(&self.source, what, Some(words)));
         }
         self.holds(
             machine,

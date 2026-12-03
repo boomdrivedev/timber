@@ -37,8 +37,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    version_name, Answer, Branch, ComponentName, Digest, Held, IndexMeta, Manifest, Not, Revision,
-    Seams, Source, Version, Why,
+    version_name, Branch, ComponentName, Digest, Held, IndexMeta, Manifest, Revision, SeamError,
+    SeamResult, Seams, Source, Version, Why,
 };
 
 use crate::notes::noted;
@@ -63,7 +63,7 @@ pub struct Rebuilt {
     /// Each entry the store and git give, in the order the policy
     /// declares the components and by the version rules, with what
     /// writing it answered.
-    pub entries: Vec<(Entry, Answer<Written>)>,
+    pub entries: Vec<(Entry, SeamResult<Written>)>,
 }
 
 impl Serialize for Rebuilt {
@@ -89,7 +89,12 @@ impl Serialize for Rebuilt {
 /// did not land, or whose name the store does not hold, or whose index
 /// it does not hold, is passed over; every other answer that is not an
 /// entry is the whole answer, and nothing is written.
-pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) -> Answer<Rebuilt> {
+pub fn rebuild(
+    seams: &Seams,
+    history: &History,
+    kept: &Kept,
+    ask: &RebuildAsk,
+) -> SeamResult<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
     let mut entries = Vec::new();
@@ -103,7 +108,7 @@ pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) 
         for tag in tags {
             let at = match Landed::check(seams.landing.as_ref(), &ask.branch, &tag.revision) {
                 Ok(at) => at,
-                Err(Not::Refused(r))
+                Err(SeamError::Refused(r))
                     if matches!(
                         r.why,
                         Why::NotLanded { .. } | Why::NotLandedAsFetched { .. }
@@ -111,7 +116,7 @@ pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) 
                 {
                     continue
                 }
-                Err(Not::Absent(_)) => continue,
+                Err(SeamError::Absent(_)) => continue,
                 Err(not) => return Err(not),
             };
             let index = match seams
@@ -119,12 +124,12 @@ pub fn rebuild(seams: &Seams, history: &History, kept: &Kept, ask: &RebuildAsk) 
                 .resolve(&version_name(&component.name, &tag.name))
             {
                 Ok(index) => index,
-                Err(Not::Absent(_)) => continue,
+                Err(SeamError::Absent(_)) => continue,
                 Err(not) => return Err(not),
             };
             let held = match seams.store.read(&index) {
                 Ok(held) => held,
-                Err(Not::Absent(_)) => continue,
+                Err(SeamError::Absent(_)) => continue,
                 Err(not) => return Err(not),
             };
             let version = Version::new(tag.version.to_string());
@@ -174,7 +179,7 @@ fn indexed(
     tag: &Tag,
     index: &Digest,
     held: Held,
-) -> Answer<IndexMeta> {
+) -> SeamResult<IndexMeta> {
     let what = format!(
         "the index of {component} {version} that {} names, {index}",
         tag.name
@@ -191,7 +196,7 @@ fn indexed(
         Held::Manifest(Manifest::Artifact { .. }) => "an artifact's manifest".to_string(),
         Held::Bytes(_) => "bytes".to_string(),
     };
-    Err(Not::unreadable(
+    Err(SeamError::unreadable(
         &ask.store,
         what,
         Some(format!("{index} holds {holds}")),

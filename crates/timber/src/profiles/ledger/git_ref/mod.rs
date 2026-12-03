@@ -36,8 +36,8 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use timber_seams::{
-    canonical, Answer, Chain, ChannelId, Claim, Digest, Envelope, Ledger, Not, Promotion, Read,
-    Seam, Source, Why,
+    canonical, Chain, ChannelId, Claim, Digest, Envelope, Ledger, Promotion, Read, Seam, SeamError,
+    SeamResult, Source, Why,
 };
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -135,14 +135,14 @@ impl GitRef {
 
     /// git run in the repository with `args`, answering when it exits
     /// with one of `allowed`.
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> Answer<Ran> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
         self.git
             .output(None, &self.args(args), GIT_REPOSITORY_ENV, &[], allowed)
     }
 
     /// git run with `input` on its stdin, answering what it printed,
     /// trimmed, when it exits 0.
-    fn fed<S: AsRef<OsStr>>(&self, args: &[S], input: &[u8]) -> Answer<String> {
+    fn fed<S: AsRef<OsStr>>(&self, args: &[S], input: &[u8]) -> SeamResult<String> {
         let all = self.args(args);
         let ran = self.git.fed(None, &all, GIT_REPOSITORY_ENV, &[], input)?;
         if ran.code != Some(0) {
@@ -152,7 +152,7 @@ impl GitRef {
     }
 
     /// The commit `name` names, `None` when it names none.
-    fn commit_at(&self, name: &str) -> Answer<Option<String>> {
+    fn commit_at(&self, name: &str) -> SeamResult<Option<String>> {
         let ran = self.git(
             &[
                 "rev-parse",
@@ -165,14 +165,14 @@ impl GitRef {
         Ok((ran.code == Some(0)).then(|| String::from_utf8_lossy(&ran.stdout).trim().to_string()))
     }
 
-    fn is_ancestor(&self, ancestor: &str, of: &str) -> Answer<bool> {
+    fn is_ancestor(&self, ancestor: &str, of: &str) -> SeamResult<bool> {
         let ran = self.git(&["merge-base", "--is-ancestor", ancestor, of], &[0, 1])?;
         Ok(ran.code == Some(0))
     }
 
     /// `name` moved to `to` from `from`, or made where `from` is `None`,
     /// its move logged.
-    fn move_ref(&self, name: &str, to: &str, from: Option<&str>, why: &str) -> Answer<Ran> {
+    fn move_ref(&self, name: &str, to: &str, from: Option<&str>, why: &str) -> SeamResult<Ran> {
         self.git(
             &[
                 "update-ref",
@@ -189,7 +189,7 @@ impl GitRef {
 
     /// The claim `commit` holds; unreadable naming the commit where its
     /// tree holds no claim.
-    fn envelope_at(&self, channel: &ChannelId, commit: &str) -> Answer<Envelope> {
+    fn envelope_at(&self, channel: &ChannelId, commit: &str) -> SeamResult<Envelope> {
         let ran = self.git(
             &["cat-file", "blob", &format!("{commit}:{FILE}")],
             &[0, 128],
@@ -198,7 +198,7 @@ impl GitRef {
             .then(|| serde_json::from_slice::<Envelope>(&ran.stdout).ok())
             .flatten();
         envelope.ok_or_else(|| {
-            Not::unreadable(
+            SeamError::unreadable(
                 self.source(),
                 format!("the chain of {channel} at {commit}"),
                 Some(format!("{commit} holds no {FILE} holding a claim")),
@@ -209,14 +209,14 @@ impl GitRef {
     /// Every claim from the first commit to `tip`, in order; unreadable
     /// naming the first commit with two parents, or holding no claim,
     /// never answered in part.
-    fn walk(&self, channel: &ChannelId, tip: &str) -> Answer<Vec<(String, Envelope)>> {
+    fn walk(&self, channel: &ChannelId, tip: &str) -> SeamResult<Vec<(String, Envelope)>> {
         let ran = self.git(&["rev-list", "--reverse", "--parents", tip], &[0])?;
         let mut links = Vec::new();
         for line in String::from_utf8_lossy(&ran.stdout).lines() {
             let mut ids = line.split_whitespace();
             let Some(commit) = ids.next() else { continue };
             if ids.count() > 1 {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     self.source(),
                     format!("the chain of {channel} at {commit}"),
                     Some(format!("{commit} has more than one parent")),
@@ -230,7 +230,7 @@ impl GitRef {
     /// The newest time, in seconds since the Unix epoch, the repository
     /// wrote `channel`'s ref or fetched its remote's, from their reflogs;
     /// `None` where neither logged a write.
-    fn when(&self, channel: &ChannelId) -> Answer<Option<u64>> {
+    fn when(&self, channel: &ChannelId) -> SeamResult<Option<u64>> {
         let mut newest = None;
         for name in [ledger(channel), fetched(channel)] {
             if self.commit_at(&name)?.is_none() {
@@ -262,7 +262,7 @@ impl GitRef {
     /// `channel`, in the repository's common git directory beside the
     /// fetched refs
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-    fn empty_mark(&self, channel: &ChannelId) -> Answer<PathBuf> {
+    fn empty_mark(&self, channel: &ChannelId) -> SeamResult<PathBuf> {
         let ran = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             &[0],
@@ -274,8 +274,8 @@ impl GitRef {
             .join(channel.spelled()))
     }
 
-    fn cannot(path: &std::path::Path, e: &io::Error) -> Not {
-        Not::unreadable(
+    fn cannot(path: &std::path::Path, e: &io::Error) -> SeamError {
+        SeamError::unreadable(
             &Source::host(path),
             path.display().to_string(),
             Some(e.to_string()),
@@ -286,7 +286,7 @@ impl GitRef {
     /// beside the fetched refs, so a later read the remote does not
     /// answer is that empty chain as last read
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-    fn keep_empty(&self, channel: &ChannelId) -> Answer<()> {
+    fn keep_empty(&self, channel: &ChannelId) -> SeamResult<()> {
         let path = self.empty_mark(channel)?;
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(|e| Self::cannot(dir, &e))?;
@@ -296,11 +296,11 @@ impl GitRef {
 
     /// When the remote last held none of `channel`, `None` where no read
     /// found it so.
-    fn kept_empty(&self, channel: &ChannelId) -> Answer<Option<u64>> {
+    fn kept_empty(&self, channel: &ChannelId) -> SeamResult<Option<u64>> {
         let path = self.empty_mark(channel)?;
         match fs::read_to_string(&path) {
             Ok(text) => text.trim().parse::<u64>().map(Some).map_err(|e| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &Source::host(&path),
                     path.display().to_string(),
                     Some(e.to_string()),
@@ -316,9 +316,9 @@ impl GitRef {
     /// appended, saying when, a channel last read holding none a chain of
     /// no claims; `failed` itself where the copy holds nothing of it
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-    fn kept(&self, channel: &ChannelId, failed: Not) -> Answer<Held> {
+    fn kept(&self, channel: &ChannelId, failed: SeamError) -> SeamResult<Held> {
         let said = match &failed {
-            Not::Unreadable(u) => u.said.clone().unwrap_or_default(),
+            SeamError::Unreadable(u) => u.said.clone().unwrap_or_default(),
             _ => return Err(failed),
         };
         let Some(local) = self.commit_at(&ledger(channel))? else {
@@ -347,7 +347,7 @@ impl GitRef {
     /// fork naming the first claim of each side, the copy kept
     /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     /// With none, the repository's own ref.
-    fn read(&self, channel: &ChannelId) -> Answer<Held> {
+    fn read(&self, channel: &ChannelId) -> SeamResult<Held> {
         let name = ledger(channel);
         let Some(remote) = &self.remote else {
             let links = match self.commit_at(&name)? {
@@ -398,7 +398,7 @@ impl GitRef {
             return self.kept(channel, failed);
         }
         let Some(theirs) = self.commit_at(&scratch)? else {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 self.source(),
                 format!("the chain of {channel} fetched from {remote}"),
                 Some(format!("{scratch} names no commit after the fetch")),
@@ -433,7 +433,7 @@ impl GitRef {
         if shared == fetched_links.len() {
             return Err(self.lost(channel, remote, &ours[shared..]));
         }
-        Err(Not::refused(
+        Err(SeamError::refused(
             self.source(),
             Why::Fork {
                 predecessor: shared.checked_sub(1).map(|i| ours[i].1.digest()),
@@ -445,8 +445,8 @@ impl GitRef {
 
     /// `remote` no longer holds `claims`, which this repository read from
     /// it.
-    fn lost(&self, channel: &ChannelId, remote: &str, claims: &[(String, Envelope)]) -> Not {
-        Not::unreadable(
+    fn lost(&self, channel: &ChannelId, remote: &str, claims: &[(String, Envelope)]) -> SeamError {
+        SeamError::unreadable(
             self.source(),
             format!(
                 "the chain of {channel} on {remote}, which no longer holds {}",
@@ -463,7 +463,7 @@ impl GitRef {
     /// the envelope's canonical JSON, written by timber at the claim's
     /// time where it reads as a promotion, so no index or working tree is
     /// touched.
-    fn commit_of(&self, promotion: &Envelope, parent: Option<&str>) -> Answer<String> {
+    fn commit_of(&self, promotion: &Envelope, parent: Option<&str>) -> SeamResult<String> {
         let blob = self.fed(&["hash-object", "-w", "--stdin"], &canonical(promotion))?;
         let tree = self.fed(
             &["mktree"],
@@ -501,10 +501,10 @@ impl Ledger for GitRef {
         channel: &ChannelId,
         promotion: &Envelope,
         predecessor: Option<&Digest>,
-    ) -> Answer<Digest> {
+    ) -> SeamResult<Digest> {
         let held = self.read(channel)?;
         if let Read::Kept { said, .. } = &held.read {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 self.source(),
                 format!("the chain of {channel}"),
                 Some(said.clone()),
@@ -512,7 +512,11 @@ impl Ledger for GitRef {
         }
         let head = held.head_digest();
         if head.as_ref() != predecessor {
-            return Err(Not::refused(self.source(), Why::NotHead { head }, None));
+            return Err(SeamError::refused(
+                self.source(),
+                Why::NotHead { head },
+                None,
+            ));
         }
         let parent = held.head().map(|(commit, _)| commit.as_str());
         let commit = self.commit_of(promotion, parent)?;
@@ -523,7 +527,11 @@ impl Ledger for GitRef {
                 return Ok(promotion.digest());
             }
             let head = self.read(channel)?.head_digest();
-            return Err(Not::refused(self.source(), Why::NotHead { head }, None));
+            return Err(SeamError::refused(
+                self.source(),
+                Why::NotHead { head },
+                None,
+            ));
         };
         let pushed = self.git(
             &["push", "--quiet", remote, &format!("{commit}:{name}")],
@@ -542,7 +550,7 @@ impl Ledger for GitRef {
         } else {
             Why::NotHead { head: now }
         };
-        Err(Not::refused(self.source(), why, Some(words)))
+        Err(SeamError::refused(self.source(), why, Some(words)))
     }
 
     /// Every claim of `channel` from the first, read from the remote
@@ -551,10 +559,13 @@ impl Ledger for GitRef {
     /// chain of no claims so read
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
     /// absent where the source holds none.
-    fn chain(&self, channel: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
         let held = self.read(channel)?;
         if held.links.is_empty() && held.read == Read::Source {
-            return Err(Not::absent(self.source(), format!("chain of {channel}")));
+            return Err(SeamError::absent(
+                self.source(),
+                format!("chain of {channel}"),
+            ));
         }
         Ok(Chain {
             claims: held.links.into_iter().map(|(_, e)| e).collect(),

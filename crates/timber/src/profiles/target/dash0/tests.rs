@@ -93,39 +93,41 @@ struct Aliased {
 }
 
 impl Store for Aliased {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.store.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.store.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.store.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.store.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.store.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.store.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Holds> {
+    fn read(&self, digest: &Digest) -> SeamResult<Holds> {
         let to = self.aliases.borrow().get(digest).cloned();
         self.store.read(to.as_ref().unwrap_or(digest))
     }
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.store.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.store.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.store.remove_cache_entry(build, at)
     }
 }
@@ -142,7 +144,7 @@ impl World {
         World::of(Ok(repository()), &credentials())
     }
 
-    fn of(repository: Answer<RepositoryName>, credentials: &Credentials) -> World {
+    fn of(repository: SeamResult<RepositoryName>, credentials: &Credentials) -> World {
         let store = Aliased::default();
         let dash0 = Scripted::new(&Dash0::source());
         let target = Dash0::with_backend(
@@ -221,9 +223,9 @@ impl World {
 }
 
 /// The words of a refusal by the target.
-fn refused_said<T: std::fmt::Debug>(answer: Answer<T>) -> String {
+fn refused_said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, Dash0::source());
             assert_eq!(r.why, Why::Said);
             r.said.expect("the target's words")
@@ -233,9 +235,9 @@ fn refused_said<T: std::fmt::Debug>(answer: Answer<T>) -> String {
 }
 
 /// What an unreadable answer by the target names, and its words.
-fn unreadable<T: std::fmt::Debug>(answer: Answer<T>) -> (String, String) {
+fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Dash0::source());
             (u.what, u.said.expect("the words"))
         }
@@ -275,8 +277,8 @@ mod reads {
             world.target.desired(&deneb(), &|| Ok(index(3))),
             Ok(index(3))
         );
-        let empty = || -> Answer<Digest> {
-            Err(Not::absent(
+        let empty = || -> SeamResult<Digest> {
+            Err(SeamError::absent(
                 &Source::new(Seam::Ledger, "fake"),
                 "the head of the chain of dashboards/stable",
             ))

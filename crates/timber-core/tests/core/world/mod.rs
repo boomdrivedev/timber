@@ -11,10 +11,11 @@ use serde_json::json;
 use timber_core::{cache_name, publish, Ask, Entry, History, Kept, Publish, Published, NOTES};
 use timber_fakes::{FakeBuild, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Answer, Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
+    Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
     Declarations, Digest, Ecosystem, Envelope, Held, IndexMeta, Layout, Manifest, Miss, Name,
     Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range, Rendered, Report,
-    Request, Requirement, Response, Revision, Seam, SignerId, Source, Store, Verdict, Version,
+    Request, Requirement, Response, Revision, Seam, SeamResult, SignerId, Source, Store, Verdict,
+    Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -284,13 +285,13 @@ impl World {
         Kept::at(&self.history())
     }
 
-    pub fn publish(&self, ask: &Ask) -> Answer<Publish> {
+    pub fn publish(&self, ask: &Ask) -> SeamResult<Publish> {
         let history = self.history();
         publish(&self.fakes.seams(), &history, &Kept::at(&history), ask)
     }
 
     /// The one component's answer of a publish that answered.
-    pub fn publish_one(&self, ask: &Ask) -> Answer<Published> {
+    pub fn publish_one(&self, ask: &Ask) -> SeamResult<Published> {
         let publish = self.publish(ask).expect("the publish answered");
         assert_eq!(publish.components.len(), 1, "{publish:?}");
         publish.components.into_iter().next().unwrap().1
@@ -366,28 +367,33 @@ pub struct Watched<T, F: Fn() -> T> {
 }
 
 impl<T, F: Fn() -> T> Projection for Watched<T, F> {
-    fn pack(&self, output: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         self.seen.borrow_mut().push((self.watch)());
         self.inner.pack(output, at, version)
     }
 
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         self.inner.render(contents, at)
     }
 
-    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
         self.inner.serve(layout, request, miss)
     }
 
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         self.inner.pinned(checkout)
     }
 
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         self.inner.requires(held)
     }
 
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
     }
 }
@@ -420,10 +426,10 @@ pub fn by_host(envelopes: &[Envelope]) -> Vec<&Envelope> {
 pub struct BeforeNotes(pub FakeStore);
 
 impl Store for BeforeNotes {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.0.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let Manifest::Index(meta) = manifest else {
             return self.0.put_artifact(manifest);
         };
@@ -436,36 +442,38 @@ impl Store for BeforeNotes {
         let index = IndexMeta::new(meta.component().clone(), meta.version().clone(), outputs);
         self.0.put_artifact(&Manifest::Index(index.unwrap()))
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.0.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.0.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.0.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.0.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.0.read(digest)
     }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
         name: &timber_seams::EcosystemName,
-    ) -> Answer<Vec<timber_seams::Version>> {
+    ) -> SeamResult<Vec<timber_seams::Version>> {
         self.0.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.0.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.0.remove_cache_entry(build, at)
     }
 }

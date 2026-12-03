@@ -7,7 +7,9 @@
 //! a-version-is-derived-for-one-declared-component).
 
 use timber_core::{declared, touched, Landed, Publish, Published, Versioned};
-use timber_seams::{Answer, ComponentName, Held, Manifest, Not, Outcome, Revision, Seam, Why};
+use timber_seams::{
+    ComponentName, Held, Manifest, Outcome, Revision, Seam, SeamError, SeamResult, Why,
+};
 
 use crate::core::publish::version_of;
 use crate::fixture::POLICY_FILE;
@@ -77,7 +79,7 @@ fn landed(world: &FakeWorld, revision: &Revision) {
 }
 
 /// Each component a publish answered, by name, with its answer.
-fn components(answer: Answer<Publish>) -> Vec<(String, Answer<Published>)> {
+fn components(answer: SeamResult<Publish>) -> Vec<(String, SeamResult<Published>)> {
     ok(answer, "the publish")
         .components
         .into_iter()
@@ -261,7 +263,7 @@ fn a_name_another_revision_holds(world: &FakeWorld) {
     let answered = components(world.publish(&world.ask(&world.head)));
     assert_eq!(answered.len(), 1);
     match &answered[0].1 {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(
                 r.why,
                 Why::NameHeld {

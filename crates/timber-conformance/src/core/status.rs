@@ -37,8 +37,8 @@ use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, AskedOf, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, Envelope, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
-    NamedSigner, Not, Read, Required, RequiredClaim, Revision, Seam, Signer, SignerId, Source,
-    Store, TargetProfile, TargetTable, Version, Why,
+    NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId,
+    Source, Store, TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing, TAG, VERSION};
@@ -298,7 +298,7 @@ fn the_record_read_with_a_file_reader(world: &FakeWorld) {
 fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
     let kept = world.kept();
     match status(&world.history(), &kept, &StatusAsk::default()) {
-        Err(Not::Absent(a)) => assert_eq!(
+        Err(SeamError::Absent(a)) => assert_eq!(
             a.source,
             Source::host(kept.dir()),
             "the absence names another directory"
@@ -311,7 +311,7 @@ fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
     fs::create_dir_all(bad.parent().expect("under the record")).expect("the record is writable");
     fs::write(&bad, "{\"component\": \"repository\", \"version\": 9").expect("writable");
     match status(&world.history(), &kept, &StatusAsk::default()) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, bad.display().to_string(), "{u:?}");
             assert_eq!(u.source, Source::host(kept.dir()));
             assert!(
@@ -553,7 +553,7 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
         );
     }
     assert!(
-        !matches!(again.published, Err(Not::Refused(_))),
+        !matches!(again.published, Err(SeamError::Refused(_))),
         "the record's part was refused: {:?}",
         again.published
     );
@@ -601,7 +601,7 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
     declares_no_environment(&answer);
     let channels = channels_of(&answer);
     match &channels[0].at {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
@@ -612,7 +612,7 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
         other => panic!("the first channel asked answered {other:?}, not unreadable"),
     }
     match &channels[1].at {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::Fork {
                 predecessor: None,
@@ -648,7 +648,7 @@ fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
         "the channels answered otherwise with what timber keeps deleted"
     );
     assert!(
-        matches!(deleted.published, Err(Not::Absent(_))),
+        matches!(deleted.published, Err(SeamError::Absent(_))),
         "the record's part answered {:?} once deleted",
         deleted.published
     );
@@ -974,9 +974,9 @@ fn asked_at(world: &FakeWorld, moment: u64) -> Overview {
 }
 
 /// The absent answer `answer` carries, naming what is not there.
-fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::Answer<T>) -> String {
+fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::SeamResult<T>) -> String {
     match answer {
-        Err(Not::Absent(a)) => a.what.clone(),
+        Err(SeamError::Absent(a)) => a.what.clone(),
         other => panic!("answered {other:?}, not absent"),
     }
 }
@@ -1059,7 +1059,7 @@ fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
         panic!("srv's versions between answered {:?}", srv.between)
     };
     assert_eq!(between.direction, Direction::Ahead);
-    let versions: Vec<(&str, &Revision, &timber_seams::Answer<String>)> = between
+    let versions: Vec<(&str, &Revision, &timber_seams::SeamResult<String>)> = between
         .versions
         .iter()
         .map(|v| (v.version.as_str(), &v.revision, &v.notes))
@@ -1105,7 +1105,7 @@ fn an_environment_its_channel_moved_back(world: &FakeWorld) {
         Direction::Back,
         "srv's channel moved back, and it moves ahead"
     );
-    let versions: Vec<(&str, &timber_seams::Answer<String>)> = between
+    let versions: Vec<(&str, &timber_seams::SeamResult<String>)> = between
         .versions
         .iter()
         .map(|v| (v.version.as_str(), &v.notes))
@@ -1307,7 +1307,7 @@ fn an_environment_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) {
         channels_of(&answer)[0].at.as_ref().err(),
         "what web should run is not its chain's own answer"
     );
-    let Err(Not::Unreadable(u)) = &web.state else {
+    let Err(SeamError::Unreadable(u)) = &web.state else {
         panic!("web's state answered {:?}", web.state)
     };
     assert_eq!(
@@ -1332,7 +1332,7 @@ fn an_environments_reports_read_across_a_chain_as_last_read(world: &FakeWorld) {
     world.promote_fake(STABLE, VERSION);
     let unreported = asked(world);
     assert!(
-        matches!(of(&unreported, SRV).runs, Err(Not::Absent(_))),
+        matches!(of(&unreported, SRV).runs, Err(SeamError::Absent(_))),
         "srv answered {:?} before any apply",
         of(&unreported, SRV).runs
     );
@@ -1457,8 +1457,14 @@ fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld)
         environments_of(&first).counts
     );
     for (part, refused) in [
-        ("channels", matches!(again.channels, Err(Not::Refused(_)))),
-        ("published", matches!(again.published, Err(Not::Refused(_)))),
+        (
+            "channels",
+            matches!(again.channels, Err(SeamError::Refused(_))),
+        ),
+        (
+            "published",
+            matches!(again.published, Err(SeamError::Refused(_))),
+        ),
     ] {
         assert!(
             !refused,
@@ -1544,7 +1550,7 @@ fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWor
     let answer = asked(world);
     let shown: Vec<(
         &str,
-        &timber_seams::Answer<HeadAt>,
+        &timber_seams::SeamResult<HeadAt>,
         Option<&Digest>,
         Option<State>,
     )> = environments_of(&answer)

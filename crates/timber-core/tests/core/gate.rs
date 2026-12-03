@@ -18,11 +18,11 @@ use timber_fakes::{
     FakeLedger, FakeSigner, Fakes, Fault, LedgerOp, PolicyOp, SignerOp, StoreOp, Times,
 };
 use timber_seams::{
-    channel_name, Answer, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, IndexMeta, Ledger, Manifest, Name, NamedSigner, Not, Outcome, Promotion, Put,
-    Required, RequiredClaim, Revision, Satisfied, Seam, Seams, Signer, SignerId, Source, Store,
-    Version, Why, REPOSITORY_COMPONENT,
+    channel_name, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName,
+    Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held,
+    IndexMeta, Ledger, Manifest, Name, NamedSigner, Outcome, Promotion, Put, Required,
+    RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
+    Source, Store, Version, Why, REPOSITORY_COMPONENT,
 };
 
 /// The identity the gate signs as, held by a signer of its own beside
@@ -215,7 +215,7 @@ fn holding(world: &World, holding: &[&str]) -> Seams {
 }
 
 /// The gate's judgment of `ask`, the gate's identity at hand.
-fn judged(world: &World, ask: &AcceptAsk) -> Answer<Judged> {
+fn judged(world: &World, ask: &AcceptAsk) -> SeamResult<Judged> {
     accept(&holding(world, &[GATE]), &world.history(), ask)
 }
 
@@ -270,7 +270,7 @@ fn each_answer_renders_in_the_one_form_naming_the_index_and_both_revisions() {
         asked_of: AskedOf::Every,
     };
     let promotion = Digest::of(b"promotion");
-    let accepted: Answer<Judged> = Ok(Judged::Accepted {
+    let accepted: SeamResult<Judged> = Ok(Judged::Accepted {
         component: ComponentName::new("lib"),
         version: Version::new("0.2.0"),
         index: index.clone(),
@@ -299,7 +299,7 @@ fn each_answer_renders_in_the_one_form_naming_the_index_and_both_revisions() {
             ),
             (
                 ChannelId::new(None, ChannelName::new("next")),
-                Err(Not::refused(
+                Err(SeamError::refused(
                     &Source::new(Seam::Ledger, "bound"),
                     Why::NotHead {
                         head: Some(promotion.clone()),
@@ -336,7 +336,7 @@ fn each_answer_renders_in_the_one_form_naming_the_index_and_both_revisions() {
         json!({ "not_head": { "head": promotion.as_str() } })
     );
 
-    let refused: Answer<Judged> = Ok(Judged::Refused {
+    let refused: SeamResult<Judged> = Ok(Judged::Refused {
         component: ComponentName::new("lib"),
         version: Version::new("0.2.0"),
         index: index.clone(),
@@ -435,7 +435,7 @@ fn told_an_index_the_name_does_not_resolve_to_is_unreadable_naming_both_and_writ
             },
         ),
     );
-    let Err(Not::Unreadable(u)) = answer else {
+    let Err(SeamError::Unreadable(u)) = answer else {
         panic!("a told index the name does not resolve to was answered {answer:?}")
     };
     assert_eq!(u.source.seam, Seam::Store);
@@ -462,7 +462,7 @@ fn told_an_index_the_name_does_not_resolve_to_is_unreadable_naming_both_and_writ
 fn a_version_never_offered_is_absent_naming_its_tag_and_nothing_is_written() {
     let (world, _) = published_under(provenance_only());
     let before = counts(&world);
-    let Err(Not::Absent(a)) = judged(&world, &ask("9.9.9", ToldBy::Asked)) else {
+    let Err(SeamError::Absent(a)) = judged(&world, &ask("9.9.9", ToldBy::Asked)) else {
         panic!("a version never offered was judged")
     };
     assert!(a.what.contains("lib-v9.9.9"), "{}", a.what);
@@ -477,7 +477,7 @@ fn a_branch_head_not_landed_is_refused_and_nothing_is_read_of_the_policy_or_writ
     let (world, _) = published_under(provenance_only());
     let later = world.repo.touch("feat: lib again", &["crates/lib"]);
     let (before, policy) = (counts(&world), world.fakes.policy.calls().len());
-    let Err(Not::Refused(r)) = judged(&world, &ask("0.2.0", ToldBy::Asked)) else {
+    let Err(SeamError::Refused(r)) = judged(&world, &ask("0.2.0", ToldBy::Asked)) else {
         panic!("a head the landing has not landed was judged")
     };
     assert_eq!(
@@ -554,7 +554,7 @@ fn a_version_whose_revision_did_not_land_is_refused_naming_it_and_nothing_is_att
     let mut seams = holding(&world, &[GATE]);
     seams.landing = Box::new(landing);
     let before = counts(&world);
-    let Err(Not::Refused(r)) = accept(&seams, &world.history(), &ask("0.2.0", ToldBy::Asked))
+    let Err(SeamError::Refused(r)) = accept(&seams, &world.history(), &ask("0.2.0", ToldBy::Asked))
     else {
         panic!("a version whose revision did not land was judged")
     };
@@ -594,7 +594,7 @@ fn notes(published: &Published) -> (Digest, Digest) {
 
 /// The refusal a judgment answered: the artifact, the claim wanting and
 /// why.
-fn refusal(answer: Answer<Judged>) -> (Digest, RequiredClaim, WhyWanting) {
+fn refusal(answer: SeamResult<Judged>) -> (Digest, RequiredClaim, WhyWanting) {
     match answer {
         Ok(Judged::Refused {
             artifact,
@@ -869,7 +869,7 @@ fn a_rebuild_that_did_not_match_does_not_count_and_one_that_did_does() {
 /// move asked.
 struct Hooked {
     inner: timber_fakes::FakeStore,
-    claims_of: Box<dyn Fn(&Digest) -> Option<Answer<Vec<Envelope>>>>,
+    claims_of: Box<dyn Fn(&Digest) -> Option<SeamResult<Vec<Envelope>>>>,
     on_name: Box<dyn Fn(&Name)>,
 }
 
@@ -884,43 +884,45 @@ impl Hooked {
 }
 
 impl Store for Hooked {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.inner.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         (self.claims_of)(digest).unwrap_or_else(|| self.inner.claims_of(digest))
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         (self.on_name)(name);
         self.inner.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.inner.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
         name: &timber_seams::EcosystemName,
-    ) -> Answer<Vec<timber_seams::Version>> {
+    ) -> SeamResult<Vec<timber_seams::Version>> {
         self.inner.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.inner.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.inner.remove_cache_entry(build, at)
     }
 }
@@ -934,7 +936,7 @@ fn claims_that_cannot_be_read_are_unreadable_naming_the_digest_with_the_stores_w
     seams.store = Box::new(Hooked {
         claims_of: Box::new(move |digest| {
             (*digest == failing).then(|| {
-                Err(Not::unreadable(
+                Err(SeamError::unreadable(
                     &Source::new(Seam::Store, "failing"),
                     format!("the claims of {digest}"),
                     Some("connection reset by peer".into()),
@@ -944,7 +946,8 @@ fn claims_that_cannot_be_read_are_unreadable_naming_the_digest_with_the_stores_w
         ..Hooked::over(&world.fakes.store)
     });
     let before = counts(&world);
-    let Err(Not::Unreadable(u)) = accept(&seams, &world.history(), &ask("0.2.0", ToldBy::Asked))
+    let Err(SeamError::Unreadable(u)) =
+        accept(&seams, &world.history(), &ask("0.2.0", ToldBy::Asked))
     else {
         panic!("claims that cannot be read were answered")
     };
@@ -965,7 +968,7 @@ fn a_name_that_resolves_to_no_index_is_unreadable_and_no_refusal() {
         .store
         .name(&tag, &artifact, Some(index))
         .unwrap();
-    let Err(Not::Unreadable(u)) = judged(&world, &ask("0.2.0", ToldBy::Asked)) else {
+    let Err(SeamError::Unreadable(u)) = judged(&world, &ask("0.2.0", ToldBy::Asked)) else {
         panic!("a name naming no index was judged")
     };
     assert!(u.what.contains(artifact.as_str()), "{}", u.what);
@@ -1046,7 +1049,7 @@ fn an_accepted_version_holds_one_more_claim_on_its_index_and_no_byte_changes() {
 fn a_host_with_no_gate_key_answers_absent_naming_the_identity_and_writes_nothing() {
     let (world, published) = published_under(acceptance());
     let before = counts(&world);
-    let Err(Not::Absent(a)) = accept(
+    let Err(SeamError::Absent(a)) = accept(
         &world.fakes.seams(),
         &world.history(),
         &ask("0.2.0", told(&published)),
@@ -1074,7 +1077,7 @@ fn a_gate_the_policy_lets_claim_no_acceptance_refuses_naming_its_signer_and_writ
         ..ask("0.2.0", told(&published))
     };
     let answer = accept(&holding(&world, &[HOST]), &world.history(), &as_host);
-    let Err(Not::Refused(r)) = answer else {
+    let Err(SeamError::Refused(r)) = answer else {
         panic!("a gate the policy names for no acceptance answered {answer:?}")
     };
     assert_eq!(r.source.seam, Seam::Policy);
@@ -1172,7 +1175,7 @@ fn a_separated_gates_acceptance_names_the_offerer() {
 
 /// What `following` answers for a release of `component` at the
 /// world's head.
-fn followers(world: &World, component: &str) -> Answer<Vec<ChannelId>> {
+fn followers(world: &World, component: &str) -> SeamResult<Vec<ChannelId>> {
     following(
         &world.fakes.seams(),
         &common::landed(&world.head),
@@ -1241,7 +1244,7 @@ fn two_components_beta_only_the_published_ones_moves() {
     );
     assert!(matches!(
         world.fakes.ledger.chain(&of("web", "beta")),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -1266,7 +1269,7 @@ fn a_following_channel_whose_promoters_exclude_the_gate_is_refused_while_the_acc
     assert_eq!(channels.len(), 1, "{channels:?}");
     let (channel, moved) = channels.remove(0);
     assert_eq!(channel, edge);
-    let Err(Not::Refused(r)) = moved else {
+    let Err(SeamError::Refused(r)) = moved else {
         panic!("a channel the gate may not promote was answered {moved:?}")
     };
     assert_eq!(
@@ -1300,7 +1303,7 @@ fn an_unreadable_channels_answer_accepts_nothing() {
     );
     let before = counts(&world);
     let answer = judged(&world, &ask("0.2.0", told(&published)));
-    let Err(Not::Unreadable(u)) = answer else {
+    let Err(SeamError::Unreadable(u)) = answer else {
         panic!("an unreadable channels answer was answered {answer:?}")
     };
     assert_eq!(u.said.as_deref(), Some("the policy cannot be read"));
@@ -1328,7 +1331,7 @@ fn follows_publishes(world: &World, name: &str, prereleases: bool, approvers: &[
 }
 
 /// Each channel a judgment that accepted answered, with whether it moved.
-fn moved_of(answer: Answer<Judged>) -> Vec<(ChannelId, bool)> {
+fn moved_of(answer: SeamResult<Judged>) -> Vec<(ChannelId, bool)> {
     let Ok(Judged::Accepted {
         already: false,
         channels,
@@ -1358,7 +1361,7 @@ fn a_prerelease_moves_the_channel_that_takes_prereleases_alone() {
     assert_eq!(named_at(&world, &beta()), None);
     assert!(matches!(
         world.fakes.ledger.chain(&beta()),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -1566,7 +1569,7 @@ fn beta_world() -> (World, Published) {
 }
 
 /// `beta`'s answer of a judgment that accepted.
-fn beta_moved(answer: Answer<Judged>) -> Answer<Moved> {
+fn beta_moved(answer: SeamResult<Judged>) -> SeamResult<Moved> {
     let Ok(Judged::Accepted { mut channels, .. }) = answer else {
         panic!("the version was not accepted: {answer:?}")
     };
@@ -1729,11 +1732,11 @@ impl Ledger for Racing {
         channel: &ChannelId,
         promotion: &Envelope,
         predecessor: Option<&Digest>,
-    ) -> Answer<Digest> {
+    ) -> SeamResult<Digest> {
         self.appended.set(self.appended.get() + 1);
         self.inner.append(channel, promotion, predecessor)
     }
-    fn chain(&self, channel: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
         let answer = self.inner.chain(channel);
         if !self.raced.replace(true) {
             let head = answer
@@ -1768,7 +1771,7 @@ fn a_chain_moved_between_read_and_append_is_refused_naming_its_head_and_nothing_
         &world.history(),
         &ask("0.2.0", told(&published)),
     ));
-    let Err(Not::Refused(r)) = moved else {
+    let Err(SeamError::Refused(r)) = moved else {
         panic!("an append after another was answered {moved:?}")
     };
     assert_eq!(
@@ -1804,7 +1807,7 @@ fn a_forked_chain_is_reported_and_nothing_is_appended_or_moved() {
     let before = appends(&world);
 
     let moved = beta_moved(judged(&world, &ask("0.2.0", told(&published))));
-    let Err(Not::Refused(r)) = moved else {
+    let Err(SeamError::Refused(r)) = moved else {
         panic!("a forked chain was answered {moved:?}")
     };
     assert_eq!(
@@ -1943,7 +1946,7 @@ fn a_gate_over_a_fake_policy_moves_edge_in_a_history_holding_no_policy_file() {
     assert!(
         matches!(
             history.blob(&common::landed(&head), common::POLICY_FILE),
-            Err(Not::Absent(_))
+            Err(SeamError::Absent(_))
         ),
         "the history holds a policy file"
     );

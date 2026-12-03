@@ -221,10 +221,10 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use timber_seams::{
-    Answer, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
-    Declarations, DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping,
-    Moves, NamedSigner, Not, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision,
-    Seam, SignerId, Source, TargetProfile, TargetTable, Why,
+    AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations,
+    DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves,
+    NamedSigner, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable, Why,
 };
 use toml::Spanned;
 
@@ -466,7 +466,7 @@ impl PolicyFile {
 
     /// git run in the repository with `args`, answering when it exits
     /// with one of `allowed`.
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> Answer<Ran> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
         let mut all = vec![OsStr::new("-C"), self.repository.as_os_str()];
         all.extend(args.iter().map(AsRef::as_ref));
         self.git
@@ -476,7 +476,7 @@ impl PolicyFile {
     /// The commit `revision` names, resolved before anything is read at
     /// it (every-act-resolves-a-name-to-a-digest-first); absent when
     /// the repository holds none.
-    fn commit(&self, revision: &Revision) -> Answer<String> {
+    fn commit(&self, revision: &Revision) -> SeamResult<String> {
         let ran = self.git(
             &[
                 "rev-parse",
@@ -487,14 +487,17 @@ impl PolicyFile {
             &[0, 1],
         )?;
         if ran.code != Some(0) {
-            return Err(Not::absent(self.source(), format!("revision {revision}")));
+            return Err(SeamError::absent(
+                self.source(),
+                format!("revision {revision}"),
+            ));
         }
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
     }
 
     /// The policy file's text in `commit`'s tree, `None` where the tree
     /// holds none.
-    fn text(&self, commit: &str) -> Answer<Option<Vec<u8>>> {
+    fn text(&self, commit: &str) -> SeamResult<Option<Vec<u8>>> {
         let listed = self.git(&["ls-tree", "-z", commit, "--", POLICY_FILE], &[0])?;
         let Some(blob) = String::from_utf8_lossy(&listed.stdout)
             .split('\0')
@@ -508,17 +511,17 @@ impl PolicyFile {
     /// The fragment, or unreadable naming it with the words it could not
     /// be read with, so a fragment one operation cannot read no other
     /// reads either.
-    fn givens(&self) -> Answer<&Givens> {
+    fn givens(&self) -> SeamResult<&Givens> {
         self.givens
             .as_ref()
-            .map_err(|said| Not::unreadable(self.source(), GIVENS_NAME, Some(said.clone())))
+            .map_err(|said| SeamError::unreadable(self.source(), GIVENS_NAME, Some(said.clone())))
     }
 
     /// The policy file at `revision` with the fragment beneath it: the
     /// fragment read first, then the revision resolved and its tree's
     /// file taken with git, and the text judged apart from git
     /// (the-policy-is-read-from-a-landed-revision).
-    fn at(&self, revision: &Revision) -> Answer<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
         let givens = self.givens()?.clone();
         let commit = self.commit(revision)?;
         let text = self.text(&commit)?;
@@ -546,7 +549,7 @@ impl AtRevision {
         revision: Revision,
         givens: Givens,
         text: Option<Vec<u8>>,
-    ) -> Answer<AtRevision> {
+    ) -> SeamResult<AtRevision> {
         let mut at = AtRevision {
             source,
             revision,
@@ -580,8 +583,8 @@ impl AtRevision {
 
     /// Refused, wanting an acceptance no signer may make, in
     /// [`NO_GATE`]'s words, where several may publish and none accept.
-    fn no_gate(&self) -> Not {
-        Not::refused(
+    fn no_gate(&self) -> SeamError {
+        SeamError::refused(
             &self.source,
             Why::Wanting {
                 kind: ClaimKind::Acceptance,
@@ -594,8 +597,8 @@ impl AtRevision {
     }
 
     /// Unreadable naming the file and the revision, with `said`.
-    fn unreadable(&self, said: String) -> Not {
-        Not::unreadable(
+    fn unreadable(&self, said: String) -> SeamError {
+        SeamError::unreadable(
             &self.source,
             format!("{POLICY_FILE} at {}", self.revision),
             Some(said),
@@ -1678,9 +1681,9 @@ impl AtRevision {
     /// in the table in force nor made, and unreadable naming the file and
     /// the revision, with git's or the parser's words, where it cannot be
     /// read.
-    fn policy_for(&self, audience: &Audience) -> Answer<Required> {
+    fn policy_for(&self, audience: &Audience) -> SeamResult<Required> {
         let absent = || {
-            Not::absent(
+            SeamError::absent(
                 &self.source,
                 format!("policy for {} in {POLICY_FILE}", audience_name(audience)),
             )
@@ -1774,7 +1777,7 @@ impl AtRevision {
     /// file and the revision, with the words of the first table that
     /// breaks a channel's component, its binding or the file's form,
     /// where one does.
-    fn channels(&self) -> Answer<PolicyChannels> {
+    fn channels(&self) -> SeamResult<PolicyChannels> {
         let file = match &self.read {
             Some(Read { file, .. }) => file,
             None => &File::none(),
@@ -1816,7 +1819,7 @@ impl AtRevision {
     /// or the file declares no environment; unreadable naming the file and
     /// the revision, with the words the channels are unreadable with,
     /// where they are.
-    fn environments(&self) -> Answer<Vec<DeclaredEnvironment>> {
+    fn environments(&self) -> SeamResult<Vec<DeclaredEnvironment>> {
         let file = match &self.read {
             Some(Read { file, .. }) => file,
             None => &File::none(),
@@ -1831,7 +1834,7 @@ impl AtRevision {
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// Unreadable naming the key and the file where `[cache]` breaks
     /// its form, and naming the fragment where neither gives a time.
-    fn cache_kept(&self) -> Answer<Keeping> {
+    fn cache_kept(&self) -> SeamResult<Keeping> {
         let given = self.givens.keep_days;
         let written = match self.read.as_ref().and_then(|r| r.file.cache.as_ref()) {
             Some(cache) => keep_days(cache).map_err(|said| self.unreadable(said))?,
@@ -1840,7 +1843,7 @@ impl AtRevision {
         match (written, given) {
             (Some(days), _) => Ok(Keeping { days, given: false }),
             (None, Some(days)) => Ok(Keeping { days, given: true }),
-            (None, None) => Err(Not::unreadable(
+            (None, None) => Err(SeamError::unreadable(
                 &self.source,
                 GIVENS_NAME,
                 Some("the givens give no [cache] keep_days".into()),
@@ -1850,23 +1853,23 @@ impl AtRevision {
 }
 
 impl Policy for PolicyFile {
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required> {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         self.at(revision)?.policy_for(audience)
     }
 
-    fn channels(&self, revision: &Revision) -> Answer<PolicyChannels> {
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
         self.at(revision)?.channels()
     }
 
-    fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
+    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
         self.at(revision)?.environments()
     }
 
-    fn cache_kept(&self, revision: &Revision) -> Answer<Keeping> {
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
         self.at(revision)?.cache_kept()
     }
 
-    fn declarations(&self, revision: &Revision) -> Answer<Declarations> {
+    fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         self.at(revision)?.declarations()
     }
 }

@@ -15,9 +15,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Answer, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
-    Envelope, IndexMeta, Ledger, Manifest, Moved, Name, Not, Promotion, Read, Signature, Signer,
-    SignerId, Store, Version, Why, IN_TOTO,
+    channel_name, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope,
+    IndexMeta, Ledger, Manifest, Moved, Name, Promotion, Read, SeamError, SeamResult, Signature,
+    Signer, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::core::publish::{one, passing};
@@ -226,7 +226,7 @@ fn two_versions(world: &FakeWorld) -> (Digest, Digest) {
 }
 
 /// The claim's digest of a promotion that moved its channel.
-fn moved(answer: Answer<Promoted>, asked: &str) -> (Digest, Answer<Mirrored>) {
+fn moved(answer: SeamResult<Promoted>, asked: &str) -> (Digest, SeamResult<Mirrored>) {
     match answer {
         Ok(Promoted::Moved { claim, store, .. }) => (claim, store),
         other => panic!("{asked} answered {other:?}, not a move"),
@@ -234,13 +234,13 @@ fn moved(answer: Answer<Promoted>, asked: &str) -> (Digest, Answer<Mirrored>) {
 }
 
 /// The claim's digest of a promotion that moved its channel.
-fn claim_of(answer: Answer<Promoted>, asked: &str) -> Digest {
+fn claim_of(answer: SeamResult<Promoted>, asked: &str) -> Digest {
     moved(answer, asked).0
 }
 
-fn refused<T: std::fmt::Debug>(answer: Answer<T>, asked: &str) -> Why {
+fn refused<T: std::fmt::Debug>(answer: SeamResult<T>, asked: &str) -> Why {
     match answer {
-        Err(Not::Refused(r)) => r.why,
+        Err(SeamError::Refused(r)) => r.why,
         other => panic!("{asked} answered {other:?}, not a refusal"),
     }
 }
@@ -288,7 +288,7 @@ struct Watching {
 }
 
 impl Ledger for Watching {
-    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> Answer<Digest> {
+    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         let writes = self
             .store
             .calls()
@@ -303,7 +303,7 @@ impl Ledger for Watching {
         self.at.set(Some(writes));
         self.inner.append(c, p, d)
     }
-    fn chain(&self, c: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
         self.inner.chain(c)
     }
 }
@@ -804,7 +804,10 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
         "a refused promotion wrote or signed"
     );
     assert!(
-        matches!(other.fakes.ledger.chain(&stable()), Err(Not::Absent(_))),
+        matches!(
+            other.fakes.ledger.chain(&stable()),
+            Err(SeamError::Absent(_))
+        ),
         "stable's chain was appended to"
     );
 }
@@ -856,7 +859,10 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     );
     assert_eq!(written(world), before, "a refused asking wrote or signed");
     assert!(
-        matches!(world.fakes.ledger.chain(&stable()), Err(Not::Absent(_))),
+        matches!(
+            world.fakes.ledger.chain(&stable()),
+            Err(SeamError::Absent(_))
+        ),
         "stable's chain was appended to"
     );
 

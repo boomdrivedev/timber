@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 
 use serde_json::json;
 use timber_seams::{
-    canonical, Answer, Claim, Digest, Envelope, Made, NamedSigner, Not, Seam, Signature, Signer,
-    SignerId, Why, IN_TOTO,
+    canonical, Claim, Digest, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature,
+    Signer, SignerId, Why, IN_TOTO,
 };
 
 use crate::Fake;
@@ -72,7 +72,7 @@ impl FakeSigner {
 }
 
 impl Signer for FakeSigner {
-    fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope> {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
         let given = json!({ "claim": claim, "identity": identity });
         self.ask(
             SignerOp::Sign,
@@ -80,7 +80,7 @@ impl Signer for FakeSigner {
             format!("the identity {identity}"),
             |s, source| {
                 if s.identity.as_ref() != Some(identity) {
-                    return Err(Not::absent(source, format!("identity {identity}")));
+                    return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
                 let payload = claim.payload();
                 let sig = signature(identity, IN_TOTO, &payload);
@@ -97,7 +97,7 @@ impl Signer for FakeSigner {
         )
     }
 
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
+    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
         let given = json!({ "attestation": attestation, "signers": signers });
         let what = format!("the signature of {}", attestation.digest());
         self.ask(SignerOp::Verify, given, what, |s, source| {
@@ -113,7 +113,7 @@ impl Signer for FakeSigner {
                     signer: named.id.clone(),
                     expired: s.expired.contains(&named.id),
                 }),
-                None => Err(Not::refused(
+                None => Err(SeamError::refused(
                     source,
                     Why::NoNamedSigner {
                         checked: signers.iter().map(|n| n.id.clone()).collect(),
@@ -189,12 +189,12 @@ mod tests {
         let signer = FakeSigner::new();
         assert_eq!(
             signer.sign(&claim(), &SignerId::new("gate")),
-            Err(Not::absent(&source(), "identity gate"))
+            Err(SeamError::absent(&source(), "identity gate"))
         );
         signer.hold(&SignerId::new("host"));
         assert!(matches!(
             signer.sign(&claim(), &SignerId::new("gate")),
-            Err(Not::Absent(_))
+            Err(SeamError::Absent(_))
         ));
     }
 
@@ -227,7 +227,7 @@ mod tests {
         .payload();
         assert_eq!(
             signer.verify(&envelope, &[named("gate"), named("host")]),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source(),
                 Why::NoNamedSigner {
                     checked: vec![SignerId::new("gate"), SignerId::new("host")]
@@ -245,7 +245,7 @@ mod tests {
         let envelope = signer.sign(&claim(), &gate).unwrap();
         assert!(matches!(
             signer.verify(&envelope, &[named("host")]),
-            Err(Not::Refused(r)) if r.why == Why::NoNamedSigner { checked: vec![SignerId::new("host")] }
+            Err(SeamError::Refused(r)) if r.why == Why::NoNamedSigner { checked: vec![SignerId::new("host")] }
         ));
     }
 
@@ -288,11 +288,11 @@ mod tests {
         );
         assert!(matches!(
             signer.sign(&claim(), &SignerId::new("gate")),
-            Err(Not::Unreadable(_))
+            Err(SeamError::Unreadable(_))
         ));
         let envelope = signer.sign(&claim(), &SignerId::new("gate")).unwrap();
         assert!(
-            matches!(signer.verify(&envelope, &[named("gate")]), Err(Not::Refused(r)) if r.why == Why::Said)
+            matches!(signer.verify(&envelope, &[named("gate")]), Err(SeamError::Refused(r)) if r.why == Why::Said)
         );
         assert_eq!(
             signer.calls().iter().map(|c| c.op).collect::<Vec<_>>(),

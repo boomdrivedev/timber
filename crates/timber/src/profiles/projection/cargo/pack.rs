@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use timber_seams::{Answer, Ecosystem, EcosystemName, Not, Output, PackAt, Version, Why};
+use timber_seams::{Ecosystem, EcosystemName, Output, PackAt, SeamError, SeamResult, Version, Why};
 use toml_edit::{DocumentMut, Item, TableLike};
 
 use super::{crate_file, CargoProjection, ECOSYSTEM};
@@ -83,7 +83,7 @@ impl CargoProjection {
     /// the output and its files where it left none or several, and naming
     /// the crate where it names no place in the repository; unreadable
     /// naming a crate file that cannot be read, with the reader's words.
-    pub(super) fn crate_of(&self, output: &Output) -> Answer<Found> {
+    pub(super) fn crate_of(&self, output: &Output) -> SeamResult<Found> {
         let crates = self.crate_files(output);
         let [file] = crates.as_slice() else {
             let left = match crates.as_slice() {
@@ -102,7 +102,7 @@ impl CargoProjection {
                 [] => "no file".to_string(),
                 files => files.join(", "),
             };
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &CargoProjection::source(),
                 Why::Said,
                 Some(format!(
@@ -116,7 +116,7 @@ impl CargoProjection {
         let (manifest, path) =
             crate_file::packed_from(&bytes).map_err(|said| unreadable(file, said))?;
         let Some(path) = path else {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &CargoProjection::source(),
                 Why::Said,
                 Some(format!(
@@ -162,7 +162,7 @@ impl CargoProjection {
     /// checked against the store before cargo packs, every edited file
     /// written, `cargo package` run, and every file's own bytes written
     /// back before this answers, whatever cargo answered.
-    pub(super) fn packed(&self, found: &Found, at: &PackAt<'_>) -> Answer<Vec<u8>> {
+    pub(super) fn packed(&self, found: &Found, at: &PackAt<'_>) -> SeamResult<Vec<u8>> {
         let workspace = self.metadata(found)?;
         let plan = self.plan(&found.manifest, &workspace, at)?;
         self.within_store(&plan.others)?;
@@ -179,7 +179,7 @@ impl CargoProjection {
     /// The root of the workspace of the package `found` names, as `cargo
     /// metadata` answers it; refused where cargo names no package of that
     /// name at its manifest.
-    fn metadata(&self, found: &Found) -> Answer<PathBuf> {
+    fn metadata(&self, found: &Found) -> SeamResult<PathBuf> {
         let manifest = &found.manifest;
         let args = [
             OsStr::new("metadata"),
@@ -203,7 +203,7 @@ impl CargoProjection {
         if named.as_deref() == Some(found.name.as_str()) {
             return Ok(metadata.workspace_root);
         }
-        Err(Not::refused(
+        Err(SeamError::refused(
             &CargoProjection::source(),
             Why::Said,
             Some(format!(
@@ -224,7 +224,12 @@ impl CargoProjection {
     /// Refused naming a sibling none of the component's outputs packs, and
     /// the component; and naming a crate of another component its
     /// dependency writes no version of.
-    pub(super) fn plan(&self, manifest: &Path, workspace: &Path, at: &PackAt<'_>) -> Answer<Plan> {
+    pub(super) fn plan(
+        &self,
+        manifest: &Path,
+        workspace: &Path,
+        at: &PackAt<'_>,
+    ) -> SeamResult<Plan> {
         let published = self.published(at.outputs);
         let version = at.version.as_str();
         let mut plan = Plan::default();
@@ -243,7 +248,7 @@ impl CargoProjection {
                 let name = package_name(&theirs)?;
                 if (at.holds)(&self.relative(&theirs)) {
                     if !published.contains(&name) {
-                        return Err(Not::refused(
+                        return Err(SeamError::refused(
                             &CargoProjection::source(),
                             Why::Said,
                             Some(format!(
@@ -263,7 +268,7 @@ impl CargoProjection {
                     reached.push(theirs);
                 } else {
                     let Some(requirement) = dependency.version else {
-                        return Err(Not::refused(
+                        return Err(SeamError::refused(
                             &CargoProjection::source(),
                             Why::Said,
                             Some(format!(
@@ -297,11 +302,11 @@ impl CargoProjection {
     /// a listing the store answers unreadable or refused is this answer as
     /// the store gave it (an-artifacts-name-points-at-its-versions-index,
     /// absent-refused-and-unreadable-are-three-answers).
-    pub(super) fn within_store(&self, others: &[Other]) -> Answer<()> {
+    pub(super) fn within_store(&self, others: &[Other]) -> SeamResult<()> {
         let ecosystem = Ecosystem::new(ECOSYSTEM);
         for other in others {
             let refused = |said: String| {
-                Not::refused(
+                SeamError::refused(
                     &CargoProjection::source(),
                     Why::Said,
                     Some(format!(
@@ -336,7 +341,7 @@ impl CargoProjection {
     /// names alone, offline and with no lockfile of its own, in the
     /// registry `timber`, into a temporary target directory removed after,
     /// so nothing is left in the checkout's own.
-    fn package(&self, found: &Found, workspace: &Path, version: &Version) -> Answer<Vec<u8>> {
+    fn package(&self, found: &Found, workspace: &Path, version: &Version) -> SeamResult<Vec<u8>> {
         let target = tempfile::TempDir::new()
             .map_err(|e| unreadable(&std::env::temp_dir(), e.to_string()))?;
         let root = workspace.join(MANIFEST);
@@ -387,8 +392,8 @@ impl Plan {
         &mut self,
         path: &Path,
         keys: &[String],
-        change: impl FnOnce(&Path, &mut dyn TableLike) -> Answer<()>,
-    ) -> Answer<()> {
+        change: impl FnOnce(&Path, &mut dyn TableLike) -> SeamResult<()>,
+    ) -> SeamResult<()> {
         let at = canonical(path);
         if !self.files.contains_key(&at) {
             let original = fs::read(&at).map_err(|e| unreadable(&at, e.to_string()))?;
@@ -424,7 +429,7 @@ impl Plan {
     }
 
     /// Every edited file written as edited.
-    fn write(&self) -> Answer<()> {
+    fn write(&self) -> SeamResult<()> {
         for (path, edited) in &self.files {
             fs::write(path, edited.doc.to_string()).map_err(|e| unreadable(path, e.to_string()))?;
         }
@@ -434,7 +439,7 @@ impl Plan {
     /// Every edited file's own bytes written back, each tried whatever
     /// another answered; the first that could not be written is the
     /// answer.
-    fn restore(&self) -> Answer<()> {
+    fn restore(&self) -> SeamResult<()> {
         let mut first = Ok(());
         for (path, edited) in &self.files {
             if let Err(e) = fs::write(path, &edited.original) {
@@ -450,7 +455,7 @@ impl Plan {
 /// The dependencies with a path the manifest at `manifest` writes in its
 /// build's tables, its own or inherited from the workspace at
 /// `workspace`'s `workspace.dependencies`.
-fn path_dependencies(manifest: &Path, workspace: &Path) -> Answer<Vec<PathDependency>> {
+fn path_dependencies(manifest: &Path, workspace: &Path) -> SeamResult<Vec<PathDependency>> {
     let doc = read_doc(manifest)?;
     let root = workspace.join(MANIFEST);
     let root_doc = read_doc(&root)?;
@@ -519,7 +524,7 @@ fn table_at<'a>(doc: &'a DocumentMut, keys: &[String]) -> Option<&'a dyn TableLi
 
 /// The name the package of the manifest at `path` declares; unreadable
 /// naming the manifest where it declares none.
-fn package_name(path: &Path) -> Answer<String> {
+fn package_name(path: &Path) -> SeamResult<String> {
     read_doc(path)?
         .get("package")
         .and_then(|p| p.get("name"))
@@ -528,7 +533,7 @@ fn package_name(path: &Path) -> Answer<String> {
         .ok_or_else(|| names_none(path, "package.name"))
 }
 
-fn read_doc(path: &Path) -> Answer<DocumentMut> {
+fn read_doc(path: &Path) -> SeamResult<DocumentMut> {
     let text = fs::read_to_string(path).map_err(|e| unreadable(path, e.to_string()))?;
     text.parse()
         .map_err(|e: toml_edit::TomlError| unreadable(path, e.to_string()))
@@ -566,14 +571,14 @@ fn set(table: &mut dyn TableLike, key: &str, value: &str) {
 /// `manifest`, names another package or version than `name` and
 /// `version`, as when two packs edit one checkout at once; unreadable
 /// where its manifest cannot be read, with the reader's words.
-fn names_package(bytes: &[u8], manifest: &Path, name: &str, version: &Version) -> Answer<()> {
+fn names_package(bytes: &[u8], manifest: &Path, name: &str, version: &Version) -> SeamResult<()> {
     let what = || format!("the crate cargo packed of {}", manifest.display());
     let found = crate_file::manifest(bytes)
-        .map_err(|said| Not::unreadable(&CargoProjection::source(), what(), Some(said)))?;
+        .map_err(|said| SeamError::unreadable(&CargoProjection::source(), what(), Some(said)))?;
     if found.name == name && found.version == version.as_str() {
         return Ok(());
     }
-    Err(Not::refused(
+    Err(SeamError::refused(
         &CargoProjection::source(),
         Why::Said,
         Some(format!(
@@ -619,7 +624,7 @@ impl Held {
 /// The file that holds the version of the package at `manifest`, and
 /// which value of it: the workspace's manifest under `workspace_root`
 /// where the package writes `version.workspace = true`, else its own.
-fn holder(manifest: &Path, workspace_root: &Path) -> Answer<(PathBuf, Held)> {
+fn holder(manifest: &Path, workspace_root: &Path) -> SeamResult<(PathBuf, Held)> {
     let doc = read_doc(manifest)?;
     let version = doc.get("package").and_then(|p| p.get("version"));
     match version {
@@ -634,7 +639,7 @@ fn holder(manifest: &Path, workspace_root: &Path) -> Answer<(PathBuf, Held)> {
         {
             Ok((workspace_root.join(MANIFEST), Held::Workspace))
         }
-        Some(_) => Err(Not::refused(
+        Some(_) => Err(SeamError::refused(
             &CargoProjection::source(),
             Why::Said,
             Some(format!(
@@ -649,7 +654,12 @@ fn holder(manifest: &Path, workspace_root: &Path) -> Answer<(PathBuf, Held)> {
 /// `path`, and the rest of the file as it was: the value's own comments
 /// and spacing kept, and the value written where a package's own manifest
 /// names none.
-fn set_version(doc: &mut dyn TableLike, path: &Path, held: Held, version: &Version) -> Answer<()> {
+fn set_version(
+    doc: &mut dyn TableLike,
+    path: &Path,
+    held: Held,
+    version: &Version,
+) -> SeamResult<()> {
     let keys = held.keys();
     let (last, tables) = keys.split_last().expect("a value is named by keys");
     let mut table = doc;
@@ -666,7 +676,7 @@ fn set_version(doc: &mut dyn TableLike, path: &Path, held: Held, version: &Versi
     Ok(())
 }
 
-fn names_none(path: &Path, keys: &str) -> Not {
+fn names_none(path: &Path, keys: &str) -> SeamError {
     unreadable(path, format!("the manifest names no {keys}"))
 }
 
@@ -676,8 +686,8 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// `path` could not be read or written, for `said`.
-fn unreadable(path: &Path, said: String) -> Not {
-    Not::unreadable(
+fn unreadable(path: &Path, said: String) -> SeamError {
+    SeamError::unreadable(
         &CargoProjection::source(),
         path.display().to_string(),
         Some(said),

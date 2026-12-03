@@ -5,7 +5,9 @@
 //! from the policy's declarations
 //! (`the-policy-seam-answers-the-repositorys-declarations`).
 
-use timber_seams::{Build, BuildTask, Not, Outcome, OutputName, OutputTask, Revision, Seam, Why};
+use timber_seams::{
+    Build, BuildTask, Outcome, OutputName, OutputTask, Revision, Seam, SeamError, Why,
+};
 
 use crate::seams::unreadable;
 use crate::{ok, Rig, Scenario};
@@ -151,7 +153,7 @@ fn outputs_the_build_could_not_make(rig: &dyn BuildRig) {
         (outputs[2].clone(), Made::Unmade),
     ]);
     match rig.build().ensure(&revision, &all_handed(rig, &outputs)) {
-        Err(Not::Refused(r)) => match r.why {
+        Err(SeamError::Refused(r)) => match r.why {
             Why::Unmade {
                 outputs: mut unmade,
             } => {

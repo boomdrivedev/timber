@@ -26,8 +26,8 @@ use timber_core::{
 use timber_fakes::{Fakes, StoreOp};
 use timber_seams::{
     AskedOf, Audience, Branch, Build, BuildTask, Check, Claim, ClaimKind, ComponentName,
-    Declarations, Ecosystem, Landing, NamedSigner, Not, OutputName, OutputTask, Policy, Read,
-    Required, RequiredClaim, Revision, Seam, Seams, SignerId, Source, Store, Version, Why,
+    Declarations, Ecosystem, Landing, NamedSigner, OutputName, OutputTask, Policy, Read, Required,
+    RequiredClaim, Revision, Seam, SeamError, Seams, SignerId, Source, Store, Version, Why,
 };
 
 /// The identity of the party running timber, which signs
@@ -136,7 +136,11 @@ impl World {
     }
 
     /// The one component published from `revision` on `main`.
-    fn publish(&self, landing: Box<dyn Landing>, revision: &Revision) -> Result<Published, Not> {
+    fn publish(
+        &self,
+        landing: Box<dyn Landing>,
+        revision: &Revision,
+    ) -> Result<Published, SeamError> {
         let history = self.history();
         let ask = Ask {
             branch: Branch::new(MAIN),
@@ -297,7 +301,7 @@ fn an_output_no_verdict_names_is_refused() {
     let pushed = world.puts().len();
 
     match world.publish(world.sluice(), &landed) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::Unnamed {
                 output: OutputName::new("site"),

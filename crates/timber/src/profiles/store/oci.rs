@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use timber_seams::{
-    canonical, utc, utc_seconds, Answer, Artifact, ArtifactMeta, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, IndexMeta, Manifest, Name, Not, RepositoryName, Revision, Source,
-    Version, Why, IN_TOTO,
+    canonical, utc, utc_seconds, Artifact, ArtifactMeta, ComponentName, Digest, Ecosystem,
+    EcosystemName, Envelope, IndexMeta, Manifest, Name, RepositoryName, Revision, SeamError,
+    SeamResult, Source, Version, Why, IN_TOTO,
 };
 
 pub(super) const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
@@ -163,10 +163,10 @@ pub(super) fn is_timbers(artifact_type: &str) -> bool {
 /// The artifact type of an artifact of `ecosystem`, refused naming an
 /// ecosystem holding a character outside RFC 6838's restricted name
 /// characters, which no media type carries.
-pub(super) fn artifact_type(ecosystem: &Ecosystem, source: &Source) -> Answer<String> {
+pub(super) fn artifact_type(ecosystem: &Ecosystem, source: &Source) -> SeamResult<String> {
     let restricted = |c: char| c.is_ascii_alphanumeric() || "!#$&-^_.+".contains(c);
     match ecosystem.as_str().chars().find(|c| !restricted(*c)) {
-        Some(c) => Err(Not::refused(
+        Some(c) => Err(SeamError::refused(
             source,
             Why::Said,
             Some(format!(
@@ -183,8 +183,8 @@ pub(super) fn artifact_type(ecosystem: &Ecosystem, source: &Source) -> Answer<St
 pub(super) fn write(
     manifest: &Manifest,
     source: &Source,
-    size: &dyn Fn(&Digest) -> Answer<u64>,
-) -> Answer<Written> {
+    size: &dyn Fn(&Digest) -> SeamResult<u64>,
+) -> SeamResult<Written> {
     match manifest {
         Manifest::Artifact { meta, layers } => {
             let artifact_type = artifact_type(meta.ecosystem(), source)?;
@@ -199,7 +199,7 @@ pub(super) fn write(
                         annotations: BTreeMap::new(),
                     })
                 })
-                .collect::<Answer<Vec<_>>>()?;
+                .collect::<SeamResult<Vec<_>>>()?;
             let config = canonical(meta);
             let bytes = canonical(&ImageManifest {
                 schema_version: 2,
@@ -227,7 +227,7 @@ pub(super) fn write(
                 .artifacts()
                 .iter()
                 .map(|a| artifact_type(a.meta.ecosystem(), source))
-                .collect::<Answer<Vec<_>>>()?;
+                .collect::<SeamResult<Vec<_>>>()?;
             let manifests = index
                 .artifacts()
                 .iter()
@@ -245,7 +245,7 @@ pub(super) fn write(
                         ]),
                     })
                 })
-                .collect::<Answer<Vec<_>>>()?;
+                .collect::<SeamResult<Vec<_>>>()?;
             let mut annotations = BTreeMap::from([
                 (COMPONENT.into(), index.component().to_string()),
                 (VERSION.into(), index.version().to_string()),
@@ -644,7 +644,7 @@ mod tests {
 
     /// The size of a blob as a layout would answer it, here its digest's
     /// first byte.
-    fn size(digest: &Digest) -> Answer<u64> {
+    fn size(digest: &Digest) -> SeamResult<u64> {
         Ok(u64::from_str_radix(&digest.hex()[..2], 16).unwrap())
     }
 
@@ -787,7 +787,7 @@ mod tests {
             layers: vec![],
         };
         match write(&manifest, &source(), &size) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.why, Why::Said);
                 assert!(r.said.unwrap().contains("`my eco`"));
             }
@@ -800,14 +800,14 @@ mod tests {
         let missing = Digest::of(b"two");
         let size = |d: &Digest| {
             if d == &missing {
-                Err(Not::absent(&source(), d.to_string()))
+                Err(SeamError::absent(&source(), d.to_string()))
             } else {
                 Ok(1)
             }
         };
         assert_eq!(
             write(&artifact(), &source(), &size).unwrap_err(),
-            Not::absent(&source(), missing.to_string())
+            SeamError::absent(&source(), missing.to_string())
         );
     }
 

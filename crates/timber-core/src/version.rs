@@ -14,7 +14,7 @@ use git_cliff_core::config::{Bump, ChangelogConfig, Config, GitConfig, RemoteCon
 use git_cliff_core::release::Release;
 use semver::{BuildMetadata, Prerelease, Version};
 use timber_seams::{
-    Answer, Component, ComponentName, Declarations, Not, PushedRef, Revision, Source,
+    Component, ComponentName, Declarations, PushedRef, Revision, SeamError, SeamResult, Source,
     Version as Named, VersionRule, Why,
 };
 
@@ -62,8 +62,8 @@ pub enum Derived {
     },
 }
 
-fn rule_failed(component: &Component, said: String) -> Not {
-    Not::unreadable(
+fn rule_failed(component: &Component, said: String) -> SeamError {
+    SeamError::unreadable(
         &Source::history(LOCAL),
         format!("the version of {}", component.name),
         Some(said),
@@ -92,7 +92,7 @@ pub fn derive(
     landed: &Landed,
     rule: &VersionRule,
     component: &Component,
-) -> Answer<Derived> {
+) -> SeamResult<Derived> {
     let revision = history.revision(landed)?;
     let tags = history.tags(landed, &component.prefix)?;
     let release = |t: &&Tag| t.version.pre.is_empty();
@@ -233,7 +233,7 @@ pub fn touched(
     history: &History,
     landed: &Landed,
     declared: &Declarations,
-) -> Answer<Vec<Versioned>> {
+) -> SeamResult<Vec<Versioned>> {
     let mut touched = Vec::new();
     for component in &declared.components {
         if let Derived::Versioned(v) = derive(history, landed, &declared.rule, component)? {
@@ -264,11 +264,11 @@ pub struct Claimed {
 /// (a-name-moves-only-from-the-digest-it-is-expected-at). A shared
 /// history that cannot be reached is unreadable with git's words, and the
 /// local tag stays for a later claim at the revision to push again.
-pub fn claim(history: &History, landed: &Landed, versioned: &Versioned) -> Answer<Claimed> {
+pub fn claim(history: &History, landed: &Landed, versioned: &Versioned) -> SeamResult<Claimed> {
     let name = &versioned.name;
     let revision = history.revision(landed)?;
     let held = |at: &str, other: Revision, said: Option<String>| {
-        Not::refused(
+        SeamError::refused(
             &Source::history(at),
             Why::NameHeld {
                 name: name.clone(),
@@ -305,7 +305,7 @@ pub fn claim(history: &History, landed: &Landed, versioned: &Versioned) -> Answe
                 }
                 Err(match other {
                     Some(other) => held(&remote, other, Some(words)),
-                    None => Not::refused(&Source::history(&remote), Why::Said, Some(words)),
+                    None => SeamError::refused(&Source::history(&remote), Why::Said, Some(words)),
                 })
             }
         },

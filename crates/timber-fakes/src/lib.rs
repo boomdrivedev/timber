@@ -138,9 +138,9 @@ mod tests {
     use serde_json::Value;
     use timber_seams::{
         Artifact, Audience, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Contents,
-        Environment, EnvironmentName, IsLanded, Layout, Manifest, Name, NamedSigner, Not, Output,
-        OutputName, Read, Request, Required, Revision, Seam, SignerId, Source, Verdicts, Verified,
-        Version,
+        Environment, EnvironmentName, IsLanded, Layout, Manifest, Name, NamedSigner, Output,
+        OutputName, Read, Request, Required, Revision, Seam, SeamError, SignerId, Source, Verdicts,
+        Verified, Version,
     };
 
     use super::*;
@@ -312,7 +312,7 @@ mod tests {
 
         let bound = seams.target(&pushed).expect("pushed is bound");
         let empty = || {
-            Err(Not::absent(
+            Err(SeamError::absent(
                 &Source::new(Seam::Ledger, "fake"),
                 "the head of channel stable",
             ))

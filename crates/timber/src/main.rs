@@ -3,7 +3,7 @@ use std::io::Write;
 use clap::Parser;
 use timber::bindings::{self, For};
 use timber::{run, Cli, Command};
-use timber_seams::{Not, Seam, Source};
+use timber_seams::{Seam, SeamError, Source};
 
 /// The command line over the host's bindings file
 /// (the-host-binds-its-seams-in-one-file): publish, verify, sync, push,
@@ -32,7 +32,7 @@ fn main() {
         Command::Status(_) => bindings::load(&at, For::Status),
         Command::Policy(_) => bindings::load(&at, For::Policy),
         Command::Prune(_) => bindings::load(&at, For::Prune),
-        Command::Serve(_) => Err(Not::absent(
+        Command::Serve(_) => Err(SeamError::absent(
             &Source::new(Seam::Host, "bindings"),
             "binding, since serve binds each request's checkout itself",
         )),

@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Answer, Build, Ecosystem, Landing, Ledger, Not, Policy, Projection, RepositoryName, Seam,
-    Signer, Source, Store, Target, TargetProfile,
+    Build, Ecosystem, Landing, Ledger, Policy, Projection, RepositoryName, Seam, SeamError,
+    SeamResult, Signer, Source, Store, Target, TargetProfile,
 };
 
 /// Exactly one store written, one build asked, one landing read, one
@@ -50,11 +50,11 @@ impl Seams {
 pub trait Roots {
     /// The repository the store is bound for, whose root holds its
     /// spaces; none where the store places no name by repository.
-    fn bound(&self) -> Answer<Option<RepositoryName>>;
+    fn bound(&self) -> SeamResult<Option<RepositoryName>>;
     /// The store and the ledger bound for `from`, a root the repository
     /// left for the bound one, reading past the mark naming the bound
     /// one.
-    fn left(&self, from: &RepositoryName) -> Answer<RootLeft>;
+    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft>;
 }
 
 /// A root the repository left, bound: its store, which reads past the mark
@@ -74,12 +74,12 @@ pub struct RootLeft {
 pub struct NoRoots;
 
 impl Roots for NoRoots {
-    fn bound(&self) -> Answer<Option<RepositoryName>> {
+    fn bound(&self) -> SeamResult<Option<RepositoryName>> {
         Ok(None)
     }
 
-    fn left(&self, from: &RepositoryName) -> Answer<RootLeft> {
-        Err(Not::absent(
+    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+        Err(SeamError::absent(
             &Source::new(Seam::Host, "no roots"),
             format!("root left {from}"),
         ))
@@ -99,7 +99,7 @@ mod tests {
             name: "app".into(),
         };
         match roots.left(&app) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Host);
                 assert_eq!(a.what, "root left acme/app");
             }

@@ -93,7 +93,7 @@ struct Judged<'a> {
 }
 
 impl Judged<'_> {
-    fn at(&self, revision: &Revision) -> Answer<AtRevision> {
+    fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
         let givens = self.profile.givens()?.clone();
         let text = self.repo.text(revision);
         AtRevision::new(
@@ -106,23 +106,23 @@ impl Judged<'_> {
 }
 
 impl Policy for Judged<'_> {
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required> {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         self.at(revision)?.policy_for(audience)
     }
 
-    fn channels(&self, revision: &Revision) -> Answer<PolicyChannels> {
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
         self.at(revision)?.channels()
     }
 
-    fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
+    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
         self.at(revision)?.environments()
     }
 
-    fn cache_kept(&self, revision: &Revision) -> Answer<Keeping> {
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
         self.at(revision)?.cache_kept()
     }
 
-    fn declarations(&self, revision: &Revision) -> Answer<Declarations> {
+    fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         self.at(revision)?.declarations()
     }
 }
@@ -157,9 +157,9 @@ fn signers() -> String {
 
 /// The words of an unreadable answer, once it names the file and the
 /// revision.
-fn unreadable<T: std::fmt::Debug>(answer: Answer<T>, revision: &Revision) -> String {
+fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>, revision: &Revision) -> String {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, source());
             assert_eq!(u.what, format!("{POLICY_FILE} at {revision}"));
             u.said.expect("the words it was read with")
@@ -169,9 +169,9 @@ fn unreadable<T: std::fmt::Debug>(answer: Answer<T>, revision: &Revision) -> Str
 }
 
 /// That `answer` is absent from this profile, naming `audience`.
-fn absent(answer: Answer<Required>, audience: &str) {
+fn absent(answer: SeamResult<Required>, audience: &str) {
     match answer {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, source());
             assert!(a.what.contains(audience), "{a:?} names no {audience}");
         }
@@ -516,11 +516,11 @@ fn givens(component: Option<&str>) -> Vec<DeclaredChannel> {
 
 /// The channels in force a policy answers at a revision.
 trait Listed {
-    fn listed(&self, at: &Revision) -> Answer<Vec<DeclaredChannel>>;
+    fn listed(&self, at: &Revision) -> SeamResult<Vec<DeclaredChannel>>;
 }
 
 impl Listed for Judged<'_> {
-    fn listed(&self, at: &Revision) -> Answer<Vec<DeclaredChannel>> {
+    fn listed(&self, at: &Revision) -> SeamResult<Vec<DeclaredChannel>> {
         self.channels(at).map(|channels| channels.in_force)
     }
 }
@@ -531,12 +531,12 @@ fn sorted(mut channels: Vec<DeclaredChannel>) -> Vec<DeclaredChannel> {
     channels
 }
 
-fn channel_policy(repo: &Repo, at: &Revision, channel: &ChannelId) -> Answer<Required> {
+fn channel_policy(repo: &Repo, at: &Revision, channel: &ChannelId) -> SeamResult<Required> {
     channel_policy_in(&repo.policy(), at, channel)
 }
 
 /// The policy `policy` answers for `channel` at `at`.
-fn channel_policy_in(policy: &Judged, at: &Revision, channel: &ChannelId) -> Answer<Required> {
+fn channel_policy_in(policy: &Judged, at: &Revision, channel: &ChannelId) -> SeamResult<Required> {
     policy.policy_for(at, &Audience::Channel(channel.clone()))
 }
 
@@ -2007,7 +2007,7 @@ fn a_fragment_that_cannot_be_read_makes_every_answer_unreadable_naming_the_given
         ),
     ] {
         let policy = repo.with_givens(text);
-        let not = Not::unreadable(&source(), GIVENS_NAME, Some(said));
+        let not = SeamError::unreadable(&source(), GIVENS_NAME, Some(said));
         assert_eq!(policy.listed(&at), Err(not.clone()));
         assert_eq!(policy.environments(&at), Err(not.clone()));
         for audience in [
@@ -2248,10 +2248,10 @@ fn two_publishers() -> String {
 
 /// That `answer` is the refusal of a policy with several publishers and
 /// no gate, wanting an acceptance no signer may make, in its own words.
-fn refused_for_no_gate(answer: Answer<Required>, what: &str) {
+fn refused_for_no_gate(answer: SeamResult<Required>, what: &str) {
     assert_eq!(
         answer,
-        Err(Not::refused(
+        Err(SeamError::refused(
             &source(),
             Why::Wanting {
                 kind: ClaimKind::Acceptance,
@@ -2613,7 +2613,7 @@ fn a_revision_with_no_file_answers_the_givens_thirty_days() {
     let policy = repo.with_givens("[channels.edge]\non_each_publish = true\n");
     assert_eq!(
         policy.cache_kept(&none),
-        Err(Not::unreadable(
+        Err(SeamError::unreadable(
             &source(),
             GIVENS_NAME,
             Some("the givens give no [cache] keep_days".into())
@@ -2708,7 +2708,7 @@ fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str
 }
 
 /// The declarations the file `text` declares at a commit of its own.
-fn declarations_of(text: &str) -> Answer<Declarations> {
+fn declarations_of(text: &str) -> SeamResult<Declarations> {
     let repo = Repo::new();
     let at = repo.at(text);
     repo.policy().declarations(&at)
@@ -2791,7 +2791,7 @@ fn a_task_that_is_no_text_is_unreadable_with_the_parsers_words() {
 
 #[test]
 fn two_components_with_one_prefix_are_refused_naming_both() {
-    let Err(Not::Refused(r)) = declarations_of(&TWO.replace("web-v", "lib-v")) else {
+    let Err(SeamError::Refused(r)) = declarations_of(&TWO.replace("web-v", "lib-v")) else {
         panic!("one prefix twice was read")
     };
     assert_eq!(
@@ -2849,7 +2849,7 @@ fn two_components_are_read_each_with_its_own_outputs_paths_and_prefix() {
 
 #[test]
 fn two_components_with_one_name_are_refused_naming_both() {
-    let Err(Not::Refused(r)) = declarations_of(&TWO.replace("\"web\"", "\"lib\"")) else {
+    let Err(SeamError::Refused(r)) = declarations_of(&TWO.replace("\"web\"", "\"lib\"")) else {
         panic!("one name twice was read")
     };
     assert_eq!(
@@ -2979,7 +2979,7 @@ fn a_projection_naming_an_undeclared_output_is_unreadable_naming_it() {
 
 #[test]
 fn an_output_packed_as_notes_is_refused_naming_the_component_and_the_output() {
-    let Err(Not::Refused(r)) = declarations_of(
+    let Err(SeamError::Refused(r)) = declarations_of(
         "outputs = [\"site\", \"changelog\"]\n[projections]\nsite = \"file\"\nchangelog = \"notes\"\n",
     ) else {
         panic!("an output packed as notes was read")
@@ -2999,7 +2999,7 @@ fn a_components_output_packed_as_notes_is_refused_naming_both() {
         "prefix = \"web-v\"\n",
         "prefix = \"web-v\"\nprojections = { site = \"file\", cli = { ecosystem = \"notes\" } }\n",
     );
-    let Err(Not::Refused(r)) = declarations_of(&policy) else {
+    let Err(SeamError::Refused(r)) = declarations_of(&policy) else {
         panic!("a component's output packed as notes was read")
     };
     assert_eq!(r.why, Why::Said);
@@ -3023,7 +3023,7 @@ fn reserved(component: &str, what: &str, space: &str) -> Why {
 
 fn refused_reading(policy: &str) -> timber_seams::Refusal {
     match declarations_of(policy) {
-        Err(Not::Refused(r)) => r,
+        Err(SeamError::Refused(r)) => r,
         other => panic!("{policy} was read: {other:?}"),
     }
 }

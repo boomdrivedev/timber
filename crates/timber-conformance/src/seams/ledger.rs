@@ -12,7 +12,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use timber_seams::{
-    Chain, ChannelId, ChannelName, ComponentName, Envelope, Ledger, Not, Read, Seam, Why,
+    Chain, ChannelId, ChannelName, ComponentName, Envelope, Ledger, Read, Seam, SeamError, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -130,9 +130,9 @@ fn a_chain_appended_in_order(rig: &dyn LedgerRig) {
     assert_eq!(first, second, "two readers were answered two chains");
 }
 
-fn not_head(answer: timber_seams::Answer<timber_seams::Digest>, head: &Envelope, asked: &str) {
+fn not_head(answer: timber_seams::SeamResult<timber_seams::Digest>, head: &Envelope, asked: &str) {
     match answer {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NotHead {
                 head: Some(head.digest())
@@ -170,7 +170,7 @@ fn a_fork(rig: &dyn LedgerRig) {
     let [a, b] = rig.fork(&channel);
     for reader in ["the first reader", "the second reader"] {
         match rig.ledger().chain(&channel) {
-            Err(Not::Refused(r)) => match r.why {
+            Err(SeamError::Refused(r)) => match r.why {
                 Why::Fork { claims, .. } => {
                     for claim in [&a, &b] {
                         assert!(

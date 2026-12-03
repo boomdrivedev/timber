@@ -34,7 +34,7 @@
 //! | [`apply`](mod@apply) | one environment the policy declares at the branch's landed head converged on its channel's head, read from the ledger's chain: the target bound for its profile handed that head as desired, nothing applied where it runs it already, and the claims the channel's policy requires judged of the head's index before the target is handed the version, verified; its report after, and what it ran before, each its own answer; once the report names the index applied, a report claim the host signs attached beside it, made again where the environment's newest report names another index or none and never twice; no name moved and nothing else written | timber-signs-only-what-its-own-party-observed, a-channel-moves-only-from-the-version-it-is-at, a-reconciler-verifies-before-every-apply, the-host-binds-its-seams-in-one-file, every-act-resolves-a-name-to-a-digest-first, every-claim-names-its-revision-and-its-build, absent-refused-and-unreadable-are-three-answers, an-attestation-is-kept-only-beside-its-digest, a-channels-head-is-read-from-its-chain |
 //!
 //! Every read and the claim take a [`Landed`], which only the landing
-//! seam's yes makes, and answer an `Answer`: absent, refused and unreadable
+//! seam's yes makes, and answer a `SeamResult`: absent, refused and unreadable
 //! kept apart, with the source's own words
 //! (absent-refused-and-unreadable-are-three-answers). Deriving and claiming
 //! ask nothing of the build seam, so no build learns its version

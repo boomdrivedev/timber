@@ -10,8 +10,8 @@
 
 use serde::Serialize;
 use timber_seams::{
-    Answer, ChannelId, Claim, ClaimKind, Digest, Envelope, Ledger, Name, Not, Read, Seam, Source,
-    Store, Why,
+    ChannelId, Claim, ClaimKind, Digest, Envelope, Ledger, Name, Read, Seam, SeamError, SeamResult,
+    Source, Store, Why,
 };
 
 use crate::BOUND;
@@ -41,7 +41,7 @@ pub enum Followed {
 /// timber's form, and unreadable naming the chain, with the ledger's
 /// words, when the ledger answered it as last read, whose head may be
 /// behind the one held.
-fn head(ledger: &dyn Ledger, channel: &ChannelId) -> Answer<Digest> {
+fn head(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Digest> {
     Ok(head_of(channel, &from_source(ledger, channel)?)?.1)
 }
 
@@ -49,10 +49,10 @@ fn head(ledger: &dyn Ledger, channel: &ChannelId) -> Answer<Digest> {
 /// unreadable naming the chain, with the ledger's words, where the ledger
 /// answered it as last read, whose head may be behind the one held; any
 /// other answer as the ledger gives it.
-pub(crate) fn from_source(ledger: &dyn Ledger, channel: &ChannelId) -> Answer<Vec<Envelope>> {
+pub(crate) fn from_source(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
     let chain = ledger.chain(channel)?;
     if let Read::Kept { said, .. } = chain.read {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &Source::new(Seam::Ledger, BOUND),
             format!("the chain of {channel}"),
             Some(said),
@@ -64,16 +64,16 @@ pub(crate) fn from_source(ledger: &dyn Ledger, channel: &ChannelId) -> Answer<Ve
 /// The claim at the head of `claims`, `channel`'s chain, and the digest
 /// it is a promotion about: absent for an empty chain; unreadable
 /// naming the head where it holds no promotion claim of timber's form.
-pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> Answer<(Envelope, Digest)> {
+pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<(Envelope, Digest)> {
     let Some(head) = claims.last() else {
-        return Err(Not::absent(
+        return Err(SeamError::absent(
             &Source::new(Seam::Ledger, BOUND),
             format!("chain of {channel}"),
         ));
     };
     match Claim::from_envelope(head) {
         Some(claim) if claim.kind == ClaimKind::Promotion => Ok((head.clone(), claim.subject)),
-        _ => Err(Not::unreadable(
+        _ => Err(SeamError::unreadable(
             &Source::new(Seam::Ledger, BOUND),
             format!("the head of the chain of {channel}, {}", head.digest()),
             Some(format!(
@@ -98,14 +98,14 @@ pub fn follow(
     channel: &ChannelId,
     name: &Name,
     expected: Option<&Digest>,
-) -> Answer<Followed> {
+) -> SeamResult<Followed> {
     let to = head(ledger, channel)?;
     let found = match store.name(name, &to, expected) {
         Ok(()) => return Ok(Followed::Moved { to }),
-        Err(Not::Refused(r)) => match &r.why {
+        Err(SeamError::Refused(r)) => match &r.why {
             Why::NameAt { at: Some(at) } if *at == to => return Ok(Followed::There { at: to }),
             Why::NameAt { at } => at.clone(),
-            _ => return Err(Not::Refused(r)),
+            _ => return Err(SeamError::Refused(r)),
         },
         Err(not) => return Err(not),
     };
@@ -203,7 +203,7 @@ mod tests {
         let empty = FakeLedger::new();
         assert!(matches!(
             follow(&store, &empty, &stable(), &channel_name(), None),
-            Err(Not::Absent(a)) if a.what == "chain of stable"
+            Err(SeamError::Absent(a)) if a.what == "chain of stable"
         ));
         let forked = FakeLedger::new();
         let root = signed(&before, ClaimKind::Promotion);
@@ -214,7 +214,7 @@ mod tests {
         );
         forked.fork(&stable(), &a, &b);
         match follow(&store, &forked, &stable(), &channel_name(), Some(&before)) {
-            Err(Not::Refused(r)) => assert_eq!(
+            Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::Fork {
                     predecessor: Some(root.digest()),
@@ -233,7 +233,7 @@ mod tests {
         let acceptance = signed(&head, ClaimKind::Acceptance);
         ledger.append(&stable(), &acceptance, None).unwrap();
         match follow(&store, &ledger, &stable(), &channel_name(), None) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains(acceptance.digest().as_str()), "{u:?}")
             }
             other => panic!("answered {other:?}"),
@@ -249,7 +249,7 @@ mod tests {
         ledger.chain(&stable()).unwrap();
         ledger.unreachable("ref unreadable");
         match follow(&store, &ledger, &stable(), &channel_name(), Some(&before)) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source.seam, Seam::Ledger);
                 assert_eq!(u.what, "the chain of stable");
                 assert_eq!(u.said.as_deref(), Some("ref unreadable"));
@@ -303,19 +303,19 @@ mod tests {
     }
 
     impl Store for Racing {
-        fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+        fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
             self.inner.put_bytes(bytes)
         }
-        fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+        fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
             self.inner.put_artifact(manifest)
         }
-        fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+        fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
             self.inner.attach(subject, attestation)
         }
-        fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+        fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
             self.inner.claims_of(digest)
         }
-        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
             self.asked.set(self.asked.get() + 1);
             let answer = self.inner.name(name, to, expected);
             if self.asked.get() == 1 {
@@ -324,29 +324,29 @@ mod tests {
             }
             answer
         }
-        fn resolve(&self, name: &Name) -> Answer<Digest> {
+        fn resolve(&self, name: &Name) -> SeamResult<Digest> {
             self.inner.resolve(name)
         }
-        fn read(&self, digest: &Digest) -> Answer<Held> {
+        fn read(&self, digest: &Digest) -> SeamResult<Held> {
             self.inner.read(digest)
         }
         fn versions(
             &self,
             ecosystem: &timber_seams::Ecosystem,
             name: &timber_seams::EcosystemName,
-        ) -> Answer<Vec<timber_seams::Version>> {
+        ) -> SeamResult<Vec<timber_seams::Version>> {
             self.inner.versions(ecosystem, name)
         }
         fn cache_entries(
             &self,
-        ) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+        ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
             self.inner.cache_entries()
         }
         fn remove_cache_entry(
             &self,
             build: &timber_seams::BuildId,
             at: &timber_seams::Digest,
-        ) -> Answer<()> {
+        ) -> SeamResult<()> {
             self.inner.remove_cache_entry(build, at)
         }
     }
@@ -363,7 +363,7 @@ mod tests {
         store.inner.name(&channel_name(), &other, None).unwrap();
         let ledger = ledger(&before, &head);
         match follow(&store, &ledger, &stable(), &channel_name(), Some(&before)) {
-            Err(Not::Refused(r)) => assert_eq!(
+            Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::NameAt {
                     at: Some(again.clone())

@@ -71,8 +71,8 @@ mod tests;
 use std::path::PathBuf;
 
 use timber_seams::{
-    version_name, Answer, Digest, Environment, Head, Held, IndexMeta, Manifest, Not,
-    RepositoryName, Revision, Running, Seam, Source, Store, Target, Verified, Why,
+    version_name, Digest, Environment, Head, Held, IndexMeta, Manifest, RepositoryName, Revision,
+    Running, Seam, SeamError, SeamResult, Source, Store, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -103,7 +103,7 @@ const UPLOADED: &str = "uploaded";
 /// own, opened and never made, and running `gh`.
 pub struct GithubRelease {
     store: Box<dyn Store>,
-    repository: Answer<RepositoryName>,
+    repository: SeamResult<RepositoryName>,
     credentials: Credentials,
     backend: Box<dyn Backend>,
     source: Source,
@@ -123,7 +123,7 @@ impl GithubRelease {
     /// `PATH`.
     pub fn new(
         store: Box<dyn Store>,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
     ) -> GithubRelease {
         GithubRelease::with_program(store, repository, credentials, "gh")
@@ -133,7 +133,7 @@ impl GithubRelease {
     /// `program`.
     pub fn with_program(
         store: Box<dyn Store>,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         program: impl Into<PathBuf>,
     ) -> GithubRelease {
@@ -147,7 +147,7 @@ impl GithubRelease {
 
     fn with_backend(
         store: Box<dyn Store>,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         backend: Box<dyn Backend>,
     ) -> GithubRelease {
@@ -166,8 +166,8 @@ impl GithubRelease {
     }
 
     /// Refused, by this target, for `said`.
-    fn refused(&self, said: String) -> Not {
-        Not::refused(&self.source, Why::Said, Some(said))
+    fn refused(&self, said: String) -> SeamError {
+        SeamError::refused(&self.source, Why::Said, Some(said))
     }
 
     /// The token the table's credential names, read through the family's
@@ -178,7 +178,7 @@ impl GithubRelease {
     /// with the operating system's words where the file cannot be read,
     /// and the credential where it holds nothing but whitespace, so
     /// nothing runs.
-    fn token(&self, environment: &Environment, table: &Table) -> Answer<Token> {
+    fn token(&self, environment: &Environment, table: &Table) -> SeamResult<Token> {
         let hands = format!("the {PROFILE} target hands gh");
         let credential = Credential {
             name: &table.credential,
@@ -196,7 +196,7 @@ impl GithubRelease {
     /// holds the tag at no commit or at another than the index names,
     /// since the index is answered only once GitHub's tag is read and
     /// peeled (a-github-release-is-made-only-for-its-versions-tag).
-    fn running(&self, environment: &Environment) -> Answer<(Digest, Latest)> {
+    fn running(&self, environment: &Environment) -> SeamResult<(Digest, Latest)> {
         let table = Table::read(environment, &self.source)?;
         let repository = self.repository.clone()?;
         let token = self.token(environment, &table)?;
@@ -205,7 +205,7 @@ impl GithubRelease {
             token: &token,
         };
         let unread = |said: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("what {} runs", Named(environment)),
                 Some(said),
@@ -220,7 +220,7 @@ impl GithubRelease {
         let name = version_name(&component, &latest.tag);
         let digest = match self.store.resolve(&name) {
             Ok(digest) => digest,
-            Err(Not::Absent(_)) => {
+            Err(SeamError::Absent(_)) => {
                 return Err(unread(format!(
                     "the release {HOST}/{repository} marks latest is of the tag {}, which names \
                      no version of {component} in the store: a release made by hand, or another \
@@ -265,7 +265,7 @@ impl GithubRelease {
         &self,
         repository: &RepositoryName,
         version: &Verified,
-    ) -> Answer<(IndexMeta, Revision)> {
+    ) -> SeamResult<(IndexMeta, Revision)> {
         let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
         let (digest, number) = (version.index(), version.version());
         match index.repository() {
@@ -297,7 +297,7 @@ impl GithubRelease {
     /// The version's notes, read by digest through the family module and
     /// refused where the index names none or they are not UTF-8
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
-    fn notes(&self, index: &IndexMeta, version: &Verified) -> Answer<String> {
+    fn notes(&self, index: &IndexMeta, version: &Verified) -> SeamResult<String> {
         let artifact = file_artifact::notes_of(index, NOTES, &self.source)?;
         let bytes = file_artifact::bytes(self.store.as_ref(), artifact, NOTES, &self.source)?;
         String::from_utf8(bytes).map_err(|e| {
@@ -311,7 +311,7 @@ impl GithubRelease {
     /// The file of each output the table names, read by digest through
     /// the family module (a-reconciler-verifies-before-every-apply,
     /// every-act-resolves-a-name-to-a-digest-first).
-    fn assets(&self, index: &IndexMeta, table: &Table) -> Answer<Vec<Read>> {
+    fn assets(&self, index: &IndexMeta, table: &Table) -> SeamResult<Vec<Read>> {
         let mut read = Vec::new();
         for output in &table.assets {
             let artifact = file_artifact::artifact_of(index, output, ASSET, &self.source)?;
@@ -330,7 +330,7 @@ impl GithubRelease {
     /// revision
     /// (the-version-is-derived-and-claimed-before-anything-is-packed,
     /// a-github-release-is-made-only-for-its-versions-tag).
-    fn tagged(&self, at: &At<'_>, version: &Verified, revision: &Revision) -> Answer<()> {
+    fn tagged(&self, at: &At<'_>, version: &Verified, revision: &Revision) -> SeamResult<()> {
         let (tag, repository) = (version.tag(), at.repository);
         match self.backend.tag(at, tag)? {
             None => Err(self.refused(format!(
@@ -351,19 +351,19 @@ impl GithubRelease {
 impl Target for GithubRelease {
     /// The head the core handed, as a target that is pushed to answers it,
     /// once the table is read; no credential is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(environment, &self.source)?;
         head()
     }
 
     /// The index of the version the release GitHub marks latest is of.
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         self.running(environment).map(|(index, _)| index)
     }
 
     /// The version's release made or updated on its tag, a draft until its
     /// assets are attached, and published last, marked latest.
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         let table = Table::read(environment, &self.source)?;
         let repository = self.repository.clone()?;
         let (index, revision) = self.index(&repository, version)?;
@@ -405,10 +405,10 @@ impl Target for GithubRelease {
 
     /// The index of the version the release GitHub marks latest is of, and
     /// when GitHub says that release was last updated.
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         let (digest, latest) = self.running(environment)?;
         let converged_at = latest.updated_at.ok_or_else(|| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("when {} converged", Named(environment)),
                 Some(format!(

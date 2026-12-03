@@ -17,7 +17,7 @@ use timber_conformance::seams::{
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
-use timber_seams::{ChannelId, Digest, Envelope, Ledger, Not};
+use timber_seams::{ChannelId, Digest, Envelope, Ledger, SeamError};
 
 #[test]
 fn the_fake_store_keeps_the_stores_contract() {
@@ -363,7 +363,7 @@ fn puts(rig: &dyn StoreRig) {
 
 fn reads(rig: &dyn StoreRig) {
     let answer = rig.store().read(&Digest::of(BYTES));
-    assert!(matches!(answer, Err(Not::Absent(_))), "{answer:?}");
+    assert!(matches!(answer, Err(SeamError::Absent(_))), "{answer:?}");
 }
 
 #[test]

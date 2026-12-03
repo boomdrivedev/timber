@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, ChannelId, ChannelName, Check, ClaimKind, Declarations, EnvironmentName, NamedSigner,
-    Revision, SignerId,
+    ChannelId, ChannelName, Check, ClaimKind, Declarations, EnvironmentName, NamedSigner, Revision,
+    SeamResult, SignerId,
 };
 
 /// Whom a policy is for: the gate's acceptance, a channel with its
@@ -267,7 +267,7 @@ pub trait Policy {
     /// (the-policy-is-read-from-a-landed-revision); absent where no
     /// policy is declared for it. For a channel, the signers whose
     /// promotion of it counts (offering-is-never-trusting).
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required>;
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required>;
 
     /// Every channel the policy at `revision` declares or gives, once
     /// each, ordered by name and then component, each with its component
@@ -278,21 +278,21 @@ pub trait Policy {
     /// given it holds off that the repository has not switched on, with
     /// the line that switches it on, an empty list where it holds none;
     /// one answer, so the two never disagree.
-    fn channels(&self, revision: &Revision) -> Answer<PolicyChannels>;
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels>;
 
     /// Every environment the policy at `revision` declares, ordered by
     /// component and then name, each with the channel it follows,
     /// whether it waits, whom it waits on and its target with its own
     /// settings as written; an empty list, never absent, where it
     /// declares none.
-    fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>>;
+    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>>;
 
     /// How long the repository at `revision` keeps its cache entries
     /// from their push, the repository's own and none of a component's;
     /// the givens' thirty days where the policy writes none or the
     /// revision holds no policy, answered given
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn cache_kept(&self, revision: &Revision) -> Answer<Keeping>;
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping>;
 
     /// What the repository declares at `revision`, a landed revision:
     /// its components, each output's build task where one is named, the
@@ -302,7 +302,7 @@ pub trait Policy {
     /// build take them from this answer, and only the policy profile
     /// reads them
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
-    fn declarations(&self, revision: &Revision) -> Answer<Declarations>;
+    fn declarations(&self, revision: &Revision) -> SeamResult<Declarations>;
 }
 
 #[cfg(test)]

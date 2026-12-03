@@ -18,7 +18,7 @@
 //! through these traits alone, so the types that cross a seam are defined
 //! here and nowhere else, each readable by a program.
 //!
-//! Every operation answers an [`Answer`]: what was asked, or [`Not`],
+//! Every operation answers a [`SeamResult`]: what was asked, or [`SeamError`],
 //! which is absent, refused or unreadable, naming the seam and profile
 //! that answered and carrying the source's own words verbatim where it
 //! gave any (absent-refused-and-unreadable-are-three-answers). No
@@ -53,13 +53,13 @@ macro_rules! text {
     };
 }
 
-pub mod answer;
 pub mod artifact;
 pub mod bind;
 pub mod build;
 pub mod claim;
 pub mod declarations;
 pub mod digest;
+pub mod error;
 pub mod landing;
 pub mod ledger;
 pub mod policy;
@@ -70,13 +70,13 @@ pub mod signer;
 pub mod store;
 pub mod target;
 
-pub use answer::*;
 pub use artifact::*;
 pub use bind::*;
 pub use build::*;
 pub use claim::*;
 pub use declarations::*;
 pub use digest::*;
+pub use error::*;
 pub use landing::*;
 pub use ledger::*;
 pub use policy::*;
@@ -108,69 +108,69 @@ mod tests {
     /// boxed as the binding holds it.
     struct Nowhere;
 
-    fn nothing<T>(seam: Seam, what: &str) -> Answer<T> {
-        Err(Not::absent(&Source::new(seam, "nowhere"), what))
+    fn nothing<T>(seam: Seam, what: &str) -> SeamResult<T> {
+        Err(SeamError::absent(&Source::new(seam, "nowhere"), what))
     }
 
     impl Store for Nowhere {
-        fn put_bytes(&self, _: &[u8]) -> Answer<Put> {
+        fn put_bytes(&self, _: &[u8]) -> SeamResult<Put> {
             nothing(Seam::Store, "put-bytes")
         }
-        fn put_artifact(&self, _: &Manifest) -> Answer<Put> {
+        fn put_artifact(&self, _: &Manifest) -> SeamResult<Put> {
             nothing(Seam::Store, "put-artifact")
         }
-        fn attach(&self, _: &Digest, _: &Envelope) -> Answer<Put> {
+        fn attach(&self, _: &Digest, _: &Envelope) -> SeamResult<Put> {
             nothing(Seam::Store, "attach")
         }
-        fn claims_of(&self, _: &Digest) -> Answer<Vec<Envelope>> {
+        fn claims_of(&self, _: &Digest) -> SeamResult<Vec<Envelope>> {
             nothing(Seam::Store, "claims-of")
         }
-        fn name(&self, _: &Name, _: &Digest, _: Option<&Digest>) -> Answer<()> {
+        fn name(&self, _: &Name, _: &Digest, _: Option<&Digest>) -> SeamResult<()> {
             nothing(Seam::Store, "name")
         }
-        fn resolve(&self, _: &Name) -> Answer<Digest> {
+        fn resolve(&self, _: &Name) -> SeamResult<Digest> {
             nothing(Seam::Store, "resolve")
         }
-        fn read(&self, _: &Digest) -> Answer<Held> {
+        fn read(&self, _: &Digest) -> SeamResult<Held> {
             nothing(Seam::Store, "read")
         }
-        fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> Answer<Vec<Version>> {
+        fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
             nothing(Seam::Store, "versions")
         }
-        fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
+        fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
             nothing(Seam::Store, "cache entries")
         }
-        fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> Answer<()> {
+        fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> SeamResult<()> {
             nothing(Seam::Store, "cache entries")
         }
     }
 
     impl Build for Nowhere {
-        fn ensure(&self, _: &Revision, _: &[OutputTask]) -> Answer<()> {
+        fn ensure(&self, _: &Revision, _: &[OutputTask]) -> SeamResult<()> {
             nothing(Seam::Build, "ensure")
         }
-        fn report(&self, _: &Revision, _: &OutputTask) -> Answer<Report> {
+        fn report(&self, _: &Revision, _: &OutputTask) -> SeamResult<Report> {
             nothing(Seam::Build, "report")
         }
-        fn left(&self, _: &str) -> Answer<Vec<Left>> {
+        fn left(&self, _: &str) -> SeamResult<Vec<Left>> {
             nothing(Seam::Build, "left")
         }
     }
 
     impl Landing for Nowhere {
-        fn landed(&self, _: &Branch, _: &Revision) -> Answer<IsLanded> {
+        fn landed(&self, _: &Branch, _: &Revision) -> SeamResult<IsLanded> {
             nothing(Seam::Landing, "landed")
         }
-        fn verdicts_of(&self, _: &Revision) -> Answer<Verdicts> {
+        fn verdicts_of(&self, _: &Revision) -> SeamResult<Verdicts> {
             nothing(Seam::Landing, "verdicts-of")
         }
     }
 
     impl Signer for Nowhere {
-        fn sign(&self, _: &Claim, _: &SignerId) -> Answer<Envelope> {
+        fn sign(&self, _: &Claim, _: &SignerId) -> SeamResult<Envelope> {
             nothing(Seam::Signer, "sign")
         }
-        fn verify(&self, _: &Envelope, _: &[NamedSigner]) -> Answer<Made> {
+        fn verify(&self, _: &Envelope, _: &[NamedSigner]) -> SeamResult<Made> {
             nothing(Seam::Signer, "verify")
         }
         fn reads(&self, _: &NamedSigner) -> bool {
@@ -179,71 +179,71 @@ mod tests {
     }
 
     impl Policy for Nowhere {
-        fn policy_for(&self, _: &Revision, _: &Audience) -> Answer<Required> {
+        fn policy_for(&self, _: &Revision, _: &Audience) -> SeamResult<Required> {
             nothing(Seam::Policy, "policy-for")
         }
-        fn channels(&self, _: &Revision) -> Answer<PolicyChannels> {
+        fn channels(&self, _: &Revision) -> SeamResult<PolicyChannels> {
             nothing(Seam::Policy, "channels")
         }
-        fn environments(&self, _: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
+        fn environments(&self, _: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
             nothing(Seam::Policy, "environments")
         }
-        fn cache_kept(&self, _: &Revision) -> Answer<Keeping> {
+        fn cache_kept(&self, _: &Revision) -> SeamResult<Keeping> {
             nothing(Seam::Policy, "cache-kept")
         }
-        fn declarations(&self, _: &Revision) -> Answer<Declarations> {
+        fn declarations(&self, _: &Revision) -> SeamResult<Declarations> {
             nothing(Seam::Policy, "declarations")
         }
     }
 
     impl Projection for Nowhere {
-        fn pack(&self, _: &Output, _: &BuildId, _: Option<&PackAt<'_>>) -> Answer<Packed> {
+        fn pack(&self, _: &Output, _: &BuildId, _: Option<&PackAt<'_>>) -> SeamResult<Packed> {
             nothing(Seam::Projection, "pack")
         }
-        fn render(&self, _: Contents<'_>, _: &str) -> Answer<Rendered> {
+        fn render(&self, _: Contents<'_>, _: &str) -> SeamResult<Rendered> {
             nothing(Seam::Projection, "render")
         }
-        fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
+        fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> SeamResult<Response> {
             nothing(Seam::Projection, "serve")
         }
-        fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
+        fn pinned(&self, _: &str) -> SeamResult<Vec<Pin>> {
             nothing(Seam::Projection, "pinned")
         }
-        fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
+        fn requires(&self, _: &Artifact) -> SeamResult<Vec<Requirement>> {
             nothing(Seam::Projection, "requires")
         }
-        fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
+        fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
             nothing(Seam::Projection, "satisfying")
         }
     }
 
     impl Target for Nowhere {
-        fn desired(&self, _: &Environment, _: Head<'_>) -> Answer<Digest> {
+        fn desired(&self, _: &Environment, _: Head<'_>) -> SeamResult<Digest> {
             nothing(Seam::Target, "desired")
         }
-        fn current(&self, _: &Environment) -> Answer<Digest> {
+        fn current(&self, _: &Environment) -> SeamResult<Digest> {
             nothing(Seam::Target, "current")
         }
-        fn apply(&self, _: &Environment, _: &Verified) -> Answer<()> {
+        fn apply(&self, _: &Environment, _: &Verified) -> SeamResult<()> {
             nothing(Seam::Target, "apply")
         }
-        fn report(&self, _: &Environment) -> Answer<Running> {
+        fn report(&self, _: &Environment) -> SeamResult<Running> {
             nothing(Seam::Target, "report")
         }
     }
 
     impl Ledger for Nowhere {
-        fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> Answer<Digest> {
+        fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
             nothing(Seam::Ledger, "append")
         }
-        fn chain(&self, _: &ChannelId) -> Answer<Chain> {
+        fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
             nothing(Seam::Ledger, "chain")
         }
     }
 
-    fn asked<T>(answer: Answer<T>) -> (Seam, String) {
+    fn asked<T>(answer: SeamResult<T>) -> (Seam, String) {
         match answer {
-            Err(Not::Absent(a)) => (a.source.seam, a.what),
+            Err(SeamError::Absent(a)) => (a.source.seam, a.what),
             _ => panic!("nowhere answered something"),
         }
     }
@@ -434,22 +434,22 @@ mod tests {
     struct Profiled(&'static str);
 
     impl Profiled {
-        fn nothing<T>(&self, what: &str) -> Answer<T> {
-            Err(Not::absent(&Source::new(Seam::Target, self.0), what))
+        fn nothing<T>(&self, what: &str) -> SeamResult<T> {
+            Err(SeamError::absent(&Source::new(Seam::Target, self.0), what))
         }
     }
 
     impl Target for Profiled {
-        fn desired(&self, _: &Environment, _: Head<'_>) -> Answer<Digest> {
+        fn desired(&self, _: &Environment, _: Head<'_>) -> SeamResult<Digest> {
             self.nothing("desired")
         }
-        fn current(&self, _: &Environment) -> Answer<Digest> {
+        fn current(&self, _: &Environment) -> SeamResult<Digest> {
             self.nothing("current")
         }
-        fn apply(&self, _: &Environment, _: &Verified) -> Answer<()> {
+        fn apply(&self, _: &Environment, _: &Verified) -> SeamResult<()> {
             self.nothing("apply")
         }
-        fn report(&self, _: &Environment) -> Answer<Running> {
+        fn report(&self, _: &Environment) -> SeamResult<Running> {
             self.nothing("report")
         }
     }
@@ -491,7 +491,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("no target is bound for {profile}"));
             for component in ["web", "api"] {
                 match target.current(&environment(component)) {
-                    Err(Not::Absent(a)) => assert_eq!(a.source.profile, profile.as_str()),
+                    Err(SeamError::Absent(a)) => assert_eq!(a.source.profile, profile.as_str()),
                     other => panic!("the target bound for {profile} answered {other:?}"),
                 }
             }

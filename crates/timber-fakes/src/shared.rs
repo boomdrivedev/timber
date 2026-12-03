@@ -9,15 +9,15 @@ use std::io::Write;
 use std::path::Path;
 
 use git2::{ErrorCode, ObjectType, Oid, Repository};
-use timber_seams::{Answer, Not, PushedRef, SharedHistory, Source};
+use timber_seams::{PushedRef, SeamError, SeamResult, SharedHistory, Source};
 
 /// The shared history every remote names, reached in process.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FakeSharedHistory;
 
 /// Unreadable naming `remote` and `what`, with libgit2's words.
-fn unreadable(remote: &str, what: &str, e: &git2::Error) -> Not {
-    Not::unreadable(
+fn unreadable(remote: &str, what: &str, e: &git2::Error) -> SeamError {
+    SeamError::unreadable(
         &Source::history(remote),
         what,
         Some(e.message().to_string()),
@@ -27,7 +27,7 @@ fn unreadable(remote: &str, what: &str, e: &git2::Error) -> Not {
 /// The repository at `repository`, and the shared history its remote
 /// `remote` names: the address `remote.<remote>.url` gives, or `remote`
 /// itself where the repository names no such remote.
-fn opened(repository: &Path, remote: &str, what: &str) -> Answer<(Repository, Repository)> {
+fn opened(repository: &Path, remote: &str, what: &str) -> SeamResult<(Repository, Repository)> {
     let ours = Repository::open(repository).map_err(|e| unreadable(remote, what, &e))?;
     let url = match ours.find_remote(remote) {
         Ok(named) => named.url().unwrap_or(remote).to_string(),
@@ -74,7 +74,7 @@ impl SharedHistory for FakeSharedHistory {
         remote: &str,
         pattern: &str,
         what: &str,
-    ) -> Answer<Vec<(String, String)>> {
+    ) -> SeamResult<Vec<(String, String)>> {
         let (_, theirs) = opened(repository, remote, what)?;
         let named = |name: &str| match pattern.strip_suffix('*') {
             Some(prefix) => name.starts_with(prefix),
@@ -114,7 +114,7 @@ impl SharedHistory for FakeSharedHistory {
         from: &str,
         to: &str,
         what: &str,
-    ) -> Answer<PushedRef> {
+    ) -> SeamResult<PushedRef> {
         let (ours, theirs) = opened(repository, remote, what)?;
         let oid = ours
             .revparse_single(from)
@@ -147,7 +147,7 @@ impl SharedHistory for FakeSharedHistory {
         Ok(PushedRef::Held)
     }
 
-    fn fetch(&self, repository: &Path, remote: &str, name: &str, what: &str) -> Answer<()> {
+    fn fetch(&self, repository: &Path, remote: &str, name: &str, what: &str) -> SeamResult<()> {
         let (ours, theirs) = opened(repository, remote, what)?;
         let oid = theirs
             .refname_to_id(name)

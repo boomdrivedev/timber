@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tempfile::TempDir;
-use timber_seams::{Answer, Claim, ClaimKind, Digest, Not, Revision, Seam, Source};
+use timber_seams::{Claim, ClaimKind, Digest, Revision, Seam, SeamError, SeamResult, Source};
 
 use super::*;
 use crate::bindings::{self, For};
@@ -21,7 +21,7 @@ fn file() -> PathBuf {
 }
 
 /// `[signing]` as `text` holds it, read by the family.
-fn signing(text: &str) -> Answer<Signing> {
+fn signing(text: &str) -> SeamResult<Signing> {
     let table: toml::Table = toml::from_str(text).unwrap();
     read(&file(), Some(Path::new("/home/a")), &table)
 }
@@ -30,7 +30,7 @@ fn signing(text: &str) -> Answer<Signing> {
 /// `at`.
 fn unreadable(text: &str, at: &str) -> String {
     match signing(text) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::host(file()));
             assert_eq!(u.what, format!("{}, {at}", file().display()));
             u.said.expect("the words it was read with")
@@ -154,7 +154,7 @@ fn a_key_service_host_is_bound_for_publish_signing_as_the_arn() {
     };
     for (signer, source) in [(first, Kms::source()), (second, HostKey::source())] {
         match signer.sign(&claim, &SignerId::new("laptop")) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source, source);
                 assert_eq!(a.source.seam, Seam::Signer);
             }
@@ -167,9 +167,9 @@ fn a_key_service_host_is_bound_for_publish_signing_as_the_arn() {
 
 /// The words of an unreadable answer from the host key profile, once it
 /// names `what`.
-fn unreadable_naming(answer: Answer<SignerId>, what: &str) -> String {
+fn unreadable_naming(answer: SeamResult<SignerId>, what: &str) -> String {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, HostKey::source());
             assert_eq!(u.what, what);
             u.said.expect("the words it was read with")
@@ -376,7 +376,7 @@ fn with_neither_the_data_directory_nor_the_home_a_publish_naming_no_signer_is_ab
     let dir = TempDir::new().unwrap();
     let file = unsigned_file(dir.path());
     match bindings::bind(&file, None, None, dir.path(), For::Publish) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::host(&file));
             assert_eq!(
                 a.what,
@@ -443,7 +443,7 @@ mod own {
     use ssh_key::rand_core::OsRng;
     use ssh_key::{Algorithm, LineEnding, PrivateKey};
     use tempfile::TempDir;
-    use timber_seams::{Claim, ClaimKind, Digest, Not, Revision, Signer, SignerId};
+    use timber_seams::{Claim, ClaimKind, Digest, Revision, SeamError, Signer, SignerId};
 
     use super::super::*;
 
@@ -472,9 +472,9 @@ mod own {
     }
 
     /// The words of an unreadable answer naming the public half beside `key`.
-    fn unreadable(answer: Answer<Option<NamedSigner>>, key: &Path) -> String {
+    fn unreadable(answer: SeamResult<Option<NamedSigner>>, key: &Path) -> String {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, HostKey::source());
                 assert_eq!(
                     u.what,

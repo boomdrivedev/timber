@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use timber_seams::{Answer, Build, Left, Not, OutputName, OutputTask, Report, Revision, Seam, Why};
+use timber_seams::{
+    Build, Left, OutputName, OutputTask, Report, Revision, Seam, SeamError, SeamResult, Why,
+};
 
 use crate::Fake;
 
@@ -61,7 +63,7 @@ impl FakeBuild {
 }
 
 impl Build for FakeBuild {
-    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> Answer<()> {
+    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> SeamResult<()> {
         let given = json!({ "revision": revision, "outputs": outputs });
         self.ask(
             BuildOp::Ensure,
@@ -77,24 +79,28 @@ impl Build for FakeBuild {
                 if unmade.is_empty() {
                     Ok(())
                 } else {
-                    Err(Not::refused(source, Why::Unmade { outputs: unmade }, None))
+                    Err(SeamError::refused(
+                        source,
+                        Why::Unmade { outputs: unmade },
+                        None,
+                    ))
                 }
             },
         )
     }
 
-    fn report(&self, revision: &Revision, output: &OutputTask) -> Answer<Report> {
+    fn report(&self, revision: &Revision, output: &OutputTask) -> SeamResult<Report> {
         let given = json!({ "revision": revision, "output": output });
         let what = format!("output {} at {revision}", output.output);
         self.ask(BuildOp::Report, given, what.clone(), |s, source| {
             s.made
                 .get(&(revision.clone(), output.output.clone()))
                 .cloned()
-                .ok_or_else(|| Not::absent(source, what))
+                .ok_or_else(|| SeamError::absent(source, what))
         })
     }
 
-    fn left(&self, at: &str) -> Answer<Vec<Left>> {
+    fn left(&self, at: &str) -> SeamResult<Vec<Left>> {
         let given = json!({ "at": at });
         self.ask(BuildOp::Left, given, format!("what {at} left"), |s, _| {
             Ok(s.left.get(at).cloned().unwrap_or_default())
@@ -141,7 +147,7 @@ mod tests {
         build.made(&rev, &OutputName::new("cli"), report(Outcome::Pass));
         assert_eq!(
             build.ensure(&rev, &handed(&["site", "cli", "docs"])),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &Source::new(Seam::Build, "fake"),
                 Why::Unmade {
                     outputs: outputs(&["docs"])
@@ -190,7 +196,7 @@ mod tests {
         );
         assert_eq!(
             build.report(&rev, &task("docs", None)),
-            Err(Not::absent(
+            Err(SeamError::absent(
                 &Source::new(Seam::Build, "fake"),
                 "output docs at 4f2a9c1"
             ))
@@ -241,11 +247,11 @@ mod tests {
             Times::Once,
         );
         assert!(
-            matches!(build.ensure(&rev, &[]), Err(Not::Unreadable(u)) if u.said.as_deref() == Some("runner gone"))
+            matches!(build.ensure(&rev, &[]), Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("runner gone"))
         );
         assert!(matches!(
             build.report(&rev, &task("site", None)),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("runner gone")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("runner gone")
         ));
         build.fault(
             BuildOp::Left,
@@ -254,7 +260,7 @@ mod tests {
         );
         assert!(matches!(
             build.left("/work"),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("runner gone")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("runner gone")
         ));
         assert_eq!(
             build.calls().iter().map(|c| c.op).collect::<Vec<_>>(),

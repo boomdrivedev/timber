@@ -1451,7 +1451,10 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
             at: asked_at,
         },
     );
-    assert_eq!(printed, answer_json(&Ok::<_, timber_seams::Not>(core)));
+    assert_eq!(
+        printed,
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))
+    );
     let channels = &printed["value"]["channels"]["value"]["channels"];
     assert_eq!(channels[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
     assert_eq!(printed["value"]["published"]["answer"], "ok");
@@ -1702,7 +1705,7 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
     );
     assert_eq!(
         *part,
-        answer_json(&Ok::<_, timber_seams::Not>(core))["value"]["environments"]
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))["value"]["environments"]
     );
 
     let (code, printed) = host.run(&["status"]);

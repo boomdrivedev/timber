@@ -21,9 +21,9 @@
 //! an empty list, and read nothing.
 
 use timber_seams::{
-    no_cache_entries, no_lockfile, no_serving, Answer, Artifact, BuildId, Contents, Layout, Miss,
-    Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Seam,
-    Source, Version,
+    no_cache_entries, no_lockfile, no_serving, Artifact, BuildId, Contents, Layout, Miss, Output,
+    PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Seam,
+    SeamResult, Source, Version,
 };
 
 use super::{meta, not_built, one_file, read};
@@ -51,7 +51,12 @@ impl Projection for FileProjection {
     /// The output's one file's bytes unchanged, named by the output and
     /// the version, packing the same again at every build identity;
     /// absent for a cache entry, which it packs none of.
-    fn pack(&self, output: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        _: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         let source = FileProjection::source();
         let Some(&PackAt { version, .. }) = version else {
             return Err(no_cache_entries(&source));
@@ -65,7 +70,7 @@ impl Projection for FileProjection {
         })
     }
 
-    fn render(&self, contents: Contents<'_>, _: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, _: &str) -> SeamResult<Rendered> {
         let source = FileProjection::source();
         match contents {
             Contents::Artifacts(_) => Err(not_built("render", ECOSYSTEM, &source)),
@@ -76,28 +81,28 @@ impl Projection for FileProjection {
     /// Absent naming serving for every request, since the ecosystem's
     /// clients read files; the core is asked nothing
     /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
-    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> SeamResult<Response> {
         Err(no_serving(&FileProjection::source()))
     }
 
     /// Absent naming the lockfile for every checkout, since a file has
     /// no lockfile
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, _: &str) -> SeamResult<Vec<Pin>> {
         Err(no_lockfile(&FileProjection::source()))
     }
 
     /// None for every artifact, since a file has no manifest; it reads
     /// nothing
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, _: &Artifact) -> SeamResult<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
     /// None for any range and any versions, since a file has no
     /// manifest to require a range
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
     }
 }
@@ -109,8 +114,8 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::Alone;
     use timber_seams::{
-        Artifact, ArtifactMeta, CacheEntry, Digest, Ecosystem, EcosystemName, Not, OutputName,
-        Pinned, Seam, Why,
+        Artifact, ArtifactMeta, CacheEntry, Digest, Ecosystem, EcosystemName, OutputName, Pinned,
+        Seam, SeamError, Why,
     };
 
     use super::*;
@@ -139,7 +144,7 @@ mod tests {
     }
 
     /// `output` packed at `b7e1` with `version`.
-    fn pack(output: &Output, version: &str) -> Answer<Packed> {
+    fn pack(output: &Output, version: &str) -> SeamResult<Packed> {
         FileProjection.pack(output, &b7e1(), Some(&Alone::new(output, version).at()))
     }
 
@@ -180,7 +185,7 @@ mod tests {
             files,
         };
         match pack(&output, "1.4.0") {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, FileProjection::source());
                 assert_eq!(r.why, Why::Said);
                 assert_eq!(
@@ -199,7 +204,7 @@ mod tests {
         };
         assert!(matches!(
             pack(&none, "1.4.0"),
-            Err(Not::Refused(r)) if r.said.as_deref().is_some_and(|s| s.contains("left no file"))
+            Err(SeamError::Refused(r)) if r.said.as_deref().is_some_and(|s| s.contains("left no file"))
         ));
     }
 
@@ -210,7 +215,7 @@ mod tests {
         fs::remove_file(&output.files[0]).unwrap();
         let words = fs::read(&output.files[0]).unwrap_err().to_string();
         match pack(&output, "1.4.0") {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source.seam, Seam::Projection);
                 assert_eq!(u.what, output.files[0]);
                 assert_eq!(u.said, Some(words));
@@ -230,7 +235,7 @@ mod tests {
         let rendered = FileProjection.render(Contents::Artifacts(&artifacts), at.to_str().unwrap());
         assert_eq!(
             rendered,
-            Err(Not::absent(
+            Err(SeamError::absent(
                 &FileProjection::source(),
                 "render of the file projection"
             ))
@@ -252,7 +257,7 @@ mod tests {
             };
             assert_eq!(
                 FileProjection.serve(&layout, &request, &miss),
-                Err(Not::absent(&FileProjection::source(), "serving")),
+                Err(SeamError::absent(&FileProjection::source(), "serving")),
                 "{path}"
             );
         }
@@ -263,7 +268,7 @@ mod tests {
     fn the_pins_of_a_checkout_are_absent_naming_the_lockfile() {
         let dir = TempDir::new().unwrap();
         fs::write(dir.path().join("site.tar"), b"abc").unwrap();
-        let absent = Not::absent(&FileProjection::source(), "lockfile");
+        let absent = SeamError::absent(&FileProjection::source(), "lockfile");
         for checkout in [dir.path().to_path_buf(), dir.path().join("no checkout")] {
             assert_eq!(
                 FileProjection.pinned(checkout.to_str().unwrap()),
@@ -300,7 +305,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let output = site(&dir, b"abc");
         fs::remove_file(&output.files[0]).unwrap();
-        let absent = Not::absent(&FileProjection::source(), "cache entries");
+        let absent = SeamError::absent(&FileProjection::source(), "cache entries");
         assert_eq!(
             FileProjection.pack(&output, &b7e1(), None),
             Err(absent.clone())

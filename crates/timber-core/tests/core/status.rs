@@ -16,8 +16,8 @@ use timber_core::{
 use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times};
 use timber_seams::{
     Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held, Ledger,
-    Manifest, Moved, Moves, Not, Outcome, Promotion, Read, Required, Revision, Satisfied, Seam,
-    Signer, SignerId, Source, Store, TargetProfile, Version, Why,
+    Manifest, Moved, Moves, Outcome, Promotion, Read, Required, Revision, Satisfied, Seam,
+    SeamError, Signer, SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
@@ -230,7 +230,7 @@ fn an_entry_held_with_other_content_is_refused_and_left_as_it_is() {
         revision: Revision::new("77b0e3d"),
         ..first.clone()
     };
-    let Err(Not::Refused(r)) = kept.write(&other) else {
+    let Err(SeamError::Refused(r)) = kept.write(&other) else {
         panic!("another entry was written over the first")
     };
     let path = kept.dir().join("lib").join("lib-v1.0.0.json");
@@ -333,7 +333,7 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
     assert_eq!(shown[0].entry, entry("lib", "0.1.0", world.start.as_str()));
     assert_eq!(shown[0].notes, None);
     assert_eq!(shown[1].entry, lost);
-    let Some(Err(Not::Unreadable(u))) = &shown[1].notes else {
+    let Some(Err(SeamError::Unreadable(u))) = &shown[1].notes else {
         panic!(
             "notes rendered from a commit the history lacks: {:?}",
             shown[1]
@@ -441,7 +441,7 @@ fn versions_are_ordered_by_the_version_rules() {
 fn nothing_kept_is_absent_naming_the_record() {
     let world = World::new();
     let kept = world.kept();
-    let Err(Not::Absent(a)) = status(&world.history(), &kept, &StatusAsk::default()) else {
+    let Err(SeamError::Absent(a)) = status(&world.history(), &kept, &StatusAsk::default()) else {
         panic!("a record holding nothing answered")
     };
     assert_eq!(a.source, Source::host(kept.dir()));
@@ -456,7 +456,8 @@ fn an_entry_that_cannot_be_read_is_unreadable_with_the_parsers_words() {
     let bad = kept.dir().join("lib").join("lib-v9.0.0.json");
     let text = "{\"component\": \"lib\", \"version\": 9";
     fs::write(&bad, text).unwrap();
-    let Err(Not::Unreadable(u)) = status(&world.history(), &kept, &StatusAsk::default()) else {
+    let Err(SeamError::Unreadable(u)) = status(&world.history(), &kept, &StatusAsk::default())
+    else {
         panic!("an entry that cannot be read was answered")
     };
     assert_eq!(u.what, bad.display().to_string());
@@ -643,7 +644,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
 
     // A host that never published: the record's part is absent, naming
     // the record, apart from the channels.
-    let Err(Not::Absent(a)) = &answer.published else {
+    let Err(SeamError::Absent(a)) = &answer.published else {
         panic!("the record answered {:?}", answer.published)
     };
     assert_eq!(a.source, Source::host(world.kept().dir()));
@@ -700,7 +701,7 @@ fn a_head_not_landed_refuses_the_channels_and_the_record_still_answers() {
     let (version, _) = published(&world);
     let unlanded = world.repo.touch("feat: lib grows again", &["crates/lib"]);
     let answer = asked(&world, &ask(&world));
-    let Err(Not::Refused(r)) = &answer.channels else {
+    let Err(SeamError::Refused(r)) = &answer.channels else {
         panic!("the channels answered {:?}", answer.channels)
     };
     assert_eq!(
@@ -736,12 +737,12 @@ fn one_chain_unreadable_and_one_forked_are_each_that_channels_own_answer() {
 
     let answer = asked(&world, &ask(&world));
     let channels = channels_of(&answer);
-    let Err(Not::Unreadable(u)) = &channels[0].at else {
+    let Err(SeamError::Unreadable(u)) = &channels[0].at else {
         panic!("beta answered {:?}", channels[0].at)
     };
     assert_eq!(u.source.seam, Seam::Ledger);
     assert_eq!(u.said.as_deref(), Some("fatal: unable to access"));
-    let Err(Not::Refused(r)) = &channels[1].at else {
+    let Err(SeamError::Refused(r)) = &channels[1].at else {
         panic!("edge answered {:?}", channels[1].at)
     };
     assert_eq!(
@@ -808,7 +809,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
     let asked_of_ledger = world.fakes.ledger.calls().len();
 
     let answer = asked(&world, &ask(&world));
-    let Err(Not::Unreadable(u)) = &answer.channels else {
+    let Err(SeamError::Unreadable(u)) = &answer.channels else {
         panic!("the channels answered {:?}", answer.channels)
     };
     assert_eq!(u.source.seam, Seam::Landing);
@@ -820,7 +821,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
     assert!(answer.published.is_ok(), "{:?}", answer.published);
     assert_eq!(
         answer.environments.as_ref().err(),
-        Some(&Not::Unreadable(u.clone())),
+        Some(&SeamError::Unreadable(u.clone())),
         "the environments are not the landing's answer"
     );
     assert!(before.environments.is_ok(), "{:?}", before.environments);
@@ -900,7 +901,7 @@ fn a_head_not_landed_as_last_fetched_refuses_the_channels_and_the_record_still_a
     world.fakes.landing.unreachable(UNREACHABLE);
 
     let answer = asked(&world, &ask(&world));
-    let Err(Not::Refused(r)) = &answer.channels else {
+    let Err(SeamError::Refused(r)) = &answer.channels else {
         panic!("the channels answered {:?}", answer.channels)
     };
     let Why::NotLandedAsFetched {
@@ -1096,7 +1097,7 @@ fn an_empty_channel_and_one_whose_chain_is_not_answered_answer_no_notes() {
     assert_eq!(channels[0].at, Ok(Channel::Empty { read: Read::Source }));
     assert_eq!(channels[0].notes, []);
     assert!(
-        matches!(&channels[1].at, Err(Not::Refused(_))),
+        matches!(&channels[1].at, Err(SeamError::Refused(_))),
         "{:?}",
         channels[1].at
     );
@@ -1183,7 +1184,7 @@ fn a_tag_the_history_does_not_hold_leaves_that_versions_notes_unreadable_and_the
         (&stable.notes[0].version, &stable.notes[0].index),
         (&first.version, &first.index)
     );
-    let Err(Not::Unreadable(u)) = &stable.notes[0].notes else {
+    let Err(SeamError::Unreadable(u)) = &stable.notes[0].notes else {
         panic!("the notes of a tag gone answered {:?}", stable.notes[0])
     };
     assert_eq!(u.source, Source::history(LOCAL));
@@ -1237,7 +1238,7 @@ fn a_commit_the_history_no_longer_holds_leaves_the_notes_unreadable_naming_it() 
         (&logged.version, &logged.index),
         (&second.version, &second.index)
     );
-    let Err(Not::Unreadable(u)) = &logged.notes else {
+    let Err(SeamError::Unreadable(u)) = &logged.notes else {
         panic!("notes rendered past a commit gone answered {logged:?}")
     };
     assert!(
@@ -1332,9 +1333,9 @@ fn at(version: &str) -> HeadAt {
 }
 
 /// The absent answer `answer` carries, naming what is not there.
-fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::Answer<T>) -> String {
+fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::SeamResult<T>) -> String {
     match answer {
-        Err(Not::Absent(a)) => a.what.clone(),
+        Err(SeamError::Absent(a)) => a.what.clone(),
         other => panic!("answered {other:?}, not absent"),
     }
 }
@@ -1586,7 +1587,11 @@ fn an_environment_whose_channel_is_empty_is_unread_saying_so() {
     assert!(what.contains("environment srv of lib"), "{what}");
     assert!(what.contains("its channel lib/stable is empty"), "{what}");
     assert_eq!(srv.state.as_ref().err(), srv.runs.as_ref().err());
-    assert!(matches!(&srv.state, Err(Not::Absent(_))), "{:?}", srv.state);
+    assert!(
+        matches!(&srv.state, Err(SeamError::Absent(_))),
+        "{:?}",
+        srv.state
+    );
     assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
     assert_eq!(
         world.fakes.store.calls().len(),
@@ -1768,7 +1773,7 @@ fn a_chain_that_cannot_be_read_is_what_the_environment_should_run_and_it_is_unre
         srv.should.as_ref().err(),
         channels_of(&answer)[0].at.as_ref().err()
     );
-    let Err(Not::Unreadable(u)) = &srv.state else {
+    let Err(SeamError::Unreadable(u)) = &srv.state else {
         panic!("srv's state answered {:?}", srv.state)
     };
     assert_eq!(u.said.as_deref(), Some("fatal: unable to access"));
@@ -2000,7 +2005,7 @@ fn a_version_whose_notes_cannot_be_rendered_is_its_own_answer_and_the_rest_shown
             (Version::new("0.4.0"), four.clone()),
         ]
     );
-    let Err(Not::Unreadable(u)) = &between.versions[0].notes else {
+    let Err(SeamError::Unreadable(u)) = &between.versions[0].notes else {
         panic!("0.3.0's notes answered {:?}", between.versions[0].notes)
     };
     assert!(u.what.contains("cliff.toml"), "{u:?}");
@@ -2035,7 +2040,7 @@ fn a_commit_the_history_lacks_makes_the_versions_between_unreadable_naming_it() 
     .unwrap();
     let answer = behind(&world, &["0.2.0", "0.4.0"], "0.2.0");
     let srv = one(&answer, "srv");
-    let Some(Err(Not::Unreadable(u))) = &srv.between else {
+    let Some(Err(SeamError::Unreadable(u))) = &srv.between else {
         panic!("srv's between answered {:?}", srv.between)
     };
     assert_eq!(u.source, Source::history(LOCAL));
@@ -2052,7 +2057,7 @@ fn a_version_that_is_no_semantic_version_makes_the_versions_between_unreadable_n
     let answer = behind(&world, &["0.2.0", "latest"], "0.2.0");
     let srv = one(&answer, "srv");
     assert_eq!(srv.state, Ok(timber_core::State::Behind));
-    let Some(Err(Not::Unreadable(u))) = &srv.between else {
+    let Some(Err(SeamError::Unreadable(u))) = &srv.between else {
         panic!("srv's between answered {:?}", srv.between)
     };
     assert!(u.what.contains("between 0.2.0 and latest"), "{u:?}");
@@ -2236,7 +2241,7 @@ fn a_row_names_every_channels_head_and_the_environments_counts() {
     );
     let answer = asked(&world, &ask(&world));
     let row = timber_core::row(&repository(), &answer);
-    let Err(Not::Unreadable(u)) = &row.environments else {
+    let Err(SeamError::Unreadable(u)) = &row.environments else {
         panic!("the row's environments answered {:?}", row.environments)
     };
     assert_eq!(u.said.as_deref(), Some("policy file: expected `]`"));
@@ -2257,11 +2262,11 @@ fn a_row_whose_channels_cannot_be_read_carries_that_answer() {
     );
     let answer = asked(&world, &ask(&world));
     let row = row(&repository(), &answer);
-    let Err(Not::Unreadable(u)) = &row.heads else {
+    let Err(SeamError::Unreadable(u)) = &row.heads else {
         panic!("the heads answered {:?}", row.heads)
     };
     assert_eq!(u.said.as_deref(), Some("policy file: expected `]`"));
-    assert_eq!(Err(Not::Unreadable(u.clone())), answer.channels);
+    assert_eq!(Err(SeamError::Unreadable(u.clone())), answer.channels);
 }
 
 #[test]
@@ -2278,7 +2283,7 @@ fn one_channels_unreadable_chain_is_that_heads_own_answer() {
     );
     let row = row(&repository(), &asked(&world, &ask(&world)));
     let heads = row.heads.expect("the heads answered");
-    let Err(Not::Unreadable(u)) = &heads[0].at else {
+    let Err(SeamError::Unreadable(u)) = &heads[0].at else {
         panic!("beta answered {:?}", heads[0].at)
     };
     assert_eq!(u.said.as_deref(), Some("fatal: unable to access"));
@@ -2392,7 +2397,7 @@ fn fetched(
     channel: &ChannelId,
     indexes: &[Digest],
     at: u64,
-) -> timber_seams::Answer<timber_core::Fetched> {
+) -> timber_seams::SeamResult<timber_core::Fetched> {
     let copy = copy_of(world);
     timber_core::Fetch::new(&world.fakes.store, &copy, at).reports(
         &env(environment),
@@ -2527,7 +2532,7 @@ fn with_no_copy_and_the_store_unreadable_the_reports_are_unreadable_naming_them(
         Times::Once,
     );
     match fetched(&world, "srv", &stable(), &[index], AT) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Store);
             assert!(
                 u.what.contains("the reports of environment srv of lib"),
@@ -2554,7 +2559,7 @@ fn an_index_the_store_holds_none_of_is_unreadable_naming_it_and_the_copy_is_left
 
     let gone = Digest::of(b"an index the store never held");
     match fetched(&world, "srv", &stable(), &[index, gone.clone()], AT + 100) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Store);
             assert!(u.what.contains(gone.as_str()), "{}", u.what);
             assert!(u.what.contains("lib/stable"), "{}", u.what);
@@ -2577,7 +2582,7 @@ fn a_copy_that_cannot_be_read_is_unreadable_naming_its_file() {
         Times::Once,
     );
     match fetched(&world, "srv", &stable(), &[index], AT) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::host(&path));
             assert_eq!(u.what, path.display().to_string());
             assert!(u.said.is_some(), "{u:?}");
@@ -2594,7 +2599,7 @@ fn a_copy_that_cannot_be_written_is_unreadable_naming_its_file() {
     let path = copy_of(&world).path(&env("srv"), &stable());
     fs::create_dir_all(path.join("in the way")).unwrap();
     match fetched(&world, "srv", &stable(), &[index], AT) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::host(&path));
             assert_eq!(u.what, path.display().to_string());
             assert!(u.said.is_some(), "{u:?}");

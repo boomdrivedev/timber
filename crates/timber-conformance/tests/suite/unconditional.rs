@@ -16,7 +16,7 @@ use timber_conformance::seams::store::{self, StoreRig};
 use timber_conformance::{run, Report, Rig};
 use timber_fakes::{FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
-    Answer, Digest, Envelope, Held, Manifest, Name, Not, Put, Seam, Source, Store, Why,
+    Digest, Envelope, Held, Manifest, Name, Put, Seam, SeamError, SeamResult, Source, Store, Why,
 };
 
 const UNCONDITIONAL: &str = "a store whose names take no condition";
@@ -30,23 +30,23 @@ struct Unconditional {
 }
 
 impl Store for Unconditional {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.inner.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.inner.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         let at = self.inner.resolve(name).ok();
         let behind = self.before.borrow().get(name).cloned();
         if expected != at.as_ref() && behind.as_ref().map(Option::as_ref) != Some(expected) {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &Source::new(Seam::Store, UNCONDITIONAL),
                 Why::NameAt { at },
                 None,
@@ -56,27 +56,29 @@ impl Store for Unconditional {
         self.before.borrow_mut().insert(name.clone(), at);
         Ok(())
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.inner.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
         name: &timber_seams::EcosystemName,
-    ) -> Answer<Vec<timber_seams::Version>> {
+    ) -> SeamResult<Vec<timber_seams::Version>> {
         self.inner.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.inner.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.inner.remove_cache_entry(build, at)
     }
 }

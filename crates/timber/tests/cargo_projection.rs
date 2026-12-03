@@ -23,9 +23,9 @@ use timber_conformance::{run, Rig};
 use timber_core::paths_hold;
 use timber_fakes::FakeStore;
 use timber_seams::{
-    artifact_name, Answer, Artifact, ArtifactMeta, BuildId, Component, ComponentName, Ecosystem,
-    EcosystemName, Manifest, Not, Output, OutputName, PackAt, Packed, Pinned, Projection, Range,
-    Requirement, Store, Version,
+    artifact_name, Artifact, ArtifactMeta, BuildId, Component, ComponentName, Ecosystem,
+    EcosystemName, Manifest, Output, OutputName, PackAt, Packed, Pinned, Projection, Range,
+    Requirement, SeamError, SeamResult, Store, Version,
 };
 
 /// The family crate packed, which depends by path on its sibling.
@@ -191,7 +191,7 @@ impl Workspace {
 
     /// `fam-a` packed at `version` by `projection`, as a publish of the
     /// component `fam` hands it.
-    fn pack(&self, projection: &dyn Projection, version: &str, fam_b: bool) -> Answer<Packed> {
+    fn pack(&self, projection: &dyn Projection, version: &str, fam_b: bool) -> SeamResult<Packed> {
         let (component, outputs) = self.fam(fam_b);
         let holds = paths_hold(&component.paths).unwrap();
         projection.pack(
@@ -532,7 +532,7 @@ fn a_sibling_none_of_the_components_outputs_packs_is_refused_naming_it_and_the_c
         "1.4.0",
         false,
     ) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             let said = r.said.unwrap();
             assert!(said.starts_with("the crate fam-b, at "), "{said}");
             assert!(said.contains("of the component fam by its paths"), "{said}");
@@ -550,7 +550,7 @@ fn a_version_cargo_refuses_is_unreadable_in_cargos_words_and_the_manifests_are_w
         "not.a.version",
         true,
     ) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, CargoProjection::source());
             assert!(
                 u.what.contains(" package --no-verify --allow-dirty"),
@@ -583,9 +583,9 @@ fn holding(workspace: &Workspace, versions: &[&str]) -> Layout {
     layout
 }
 
-fn refused(answer: Answer<Packed>) -> String {
+fn refused(answer: SeamResult<Packed>) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, CargoProjection::source());
             r.said.unwrap()
         }

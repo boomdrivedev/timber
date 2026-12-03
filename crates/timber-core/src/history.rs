@@ -22,7 +22,7 @@ use glob::Pattern;
 use regex::Regex;
 use semver::Version;
 use timber_seams::{
-    Answer, Branch, Not, PushedRef, RepositoryName, Revision, SharedHistory, Source, Why,
+    Branch, PushedRef, RepositoryName, Revision, SeamError, SeamResult, SharedHistory, Source, Why,
 };
 
 use crate::{GitCommand, Landed};
@@ -62,7 +62,7 @@ pub struct Tag {
 /// it and a leading `./` dropped
 /// (a-version-belongs-to-a-declared-component). Unreadable naming the
 /// pattern with the parser's words where one is no glob.
-pub fn paths_hold(paths: &[String]) -> Answer<impl Fn(&str) -> bool> {
+pub fn paths_hold(paths: &[String]) -> SeamResult<impl Fn(&str) -> bool> {
     let patterns = paths
         .iter()
         .map(|path| {
@@ -72,10 +72,10 @@ pub fn paths_hold(paths: &[String]) -> Answer<impl Fn(&str) -> bool> {
             };
             let path = path.strip_prefix("./").unwrap_or(&path);
             Pattern::new(path).map_err(|e| {
-                Not::unreadable(&local(), format!("the paths {path}"), Some(e.to_string()))
+                SeamError::unreadable(&local(), format!("the paths {path}"), Some(e.to_string()))
             })
         })
-        .collect::<Answer<Vec<Pattern>>>()?;
+        .collect::<SeamResult<Vec<Pattern>>>()?;
     Ok(move |path: &str| patterns.iter().any(|p| p.matches_path(Path::new(path))))
 }
 
@@ -92,19 +92,19 @@ impl History {
     /// with no search of its parents, its remotes reached with the git
     /// command; unreadable naming the path with git's words when it is
     /// none.
-    pub fn open(path: impl AsRef<Path>) -> Answer<History> {
+    pub fn open(path: impl AsRef<Path>) -> SeamResult<History> {
         History::reaching(path, Arc::new(GitCommand))
     }
 
     /// The repository at `path`, as [`History::open`] opens it, its
     /// remotes reached as `shared`.
-    pub fn reaching(path: impl AsRef<Path>, shared: Arc<dyn SharedHistory>) -> Answer<History> {
+    pub fn reaching(path: impl AsRef<Path>, shared: Arc<dyn SharedHistory>) -> SeamResult<History> {
         let path = path.as_ref().to_path_buf();
         let what = format!("the repository at {}", path.display());
         let git = Repository::open(&path)
-            .map_err(|e| Not::unreadable(&local(), what.clone(), words(&e)))?;
+            .map_err(|e| SeamError::unreadable(&local(), what.clone(), words(&e)))?;
         let cliff = git_cliff_core::repo::Repository::init(path.clone())
-            .map_err(|e| Not::unreadable(&local(), what, Some(e.to_string())))?;
+            .map_err(|e| SeamError::unreadable(&local(), what, Some(e.to_string())))?;
         Ok(History {
             path,
             git,
@@ -115,14 +115,16 @@ impl History {
 
     /// The commit the landed revision names; unreadable when this
     /// repository does not hold it.
-    fn commit(&self, revision: &Revision) -> Answer<git2::Commit<'_>> {
+    fn commit(&self, revision: &Revision) -> SeamResult<git2::Commit<'_>> {
         self.git
             .find_commit_by_prefix(revision.as_str())
-            .map_err(|e| Not::unreadable(&local(), format!("the revision {revision}"), words(&e)))
+            .map_err(|e| {
+                SeamError::unreadable(&local(), format!("the revision {revision}"), words(&e))
+            })
     }
 
     /// The landed revision by its full git id, as tags name revisions.
-    pub fn revision(&self, landed: &Landed) -> Answer<Revision> {
+    pub fn revision(&self, landed: &Landed) -> SeamResult<Revision> {
         Ok(Revision::new(
             self.commit(landed.revision())?.id().to_string(),
         ))
@@ -131,28 +133,28 @@ impl History {
     /// The file at `path` in the landed revision's tree, never the working
     /// tree's (the-policy-is-read-from-a-landed-revision); absent when the
     /// tree holds nothing there.
-    pub fn blob(&self, landed: &Landed, path: &str) -> Answer<Vec<u8>> {
+    pub fn blob(&self, landed: &Landed, path: &str) -> SeamResult<Vec<u8>> {
         self.file(landed.revision(), path)
     }
 
     /// The file at `path` in `revision`'s tree, never the working tree's
     /// (the-policy-is-read-from-a-landed-revision); absent when the tree
     /// holds nothing there.
-    pub(crate) fn file(&self, revision: &Revision, path: &str) -> Answer<Vec<u8>> {
+    pub(crate) fn file(&self, revision: &Revision, path: &str) -> SeamResult<Vec<u8>> {
         let what = format!("{path} at {revision}");
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), what.clone(), words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
         let tree = self.commit(revision)?.tree().map_err(unreadable)?;
         let entry = match tree.get_path(Path::new(path)) {
             Ok(entry) => entry,
             Err(e) if e.code() == ErrorCode::NotFound => {
-                return Err(Not::absent(&local(), what));
+                return Err(SeamError::absent(&local(), what));
             }
             Err(e) => return Err(unreadable(e)),
         };
         let object = entry.to_object(&self.git).map_err(unreadable)?;
         match object.into_blob() {
             Ok(blob) => Ok(blob.content().to_vec()),
-            Err(_) => Err(Not::unreadable(
+            Err(_) => Err(SeamError::unreadable(
                 &local(),
                 what.clone(),
                 Some(format!("{path} is a tree, not a file")),
@@ -169,7 +171,7 @@ impl History {
         landed: &Landed,
         since: Option<&Revision>,
         paths: &[String],
-    ) -> Answer<Vec<Commit>> {
+    ) -> SeamResult<Vec<Commit>> {
         let revision = self.commit(landed.revision())?.id();
         let range = match since {
             Some(since) => format!("{}..{revision}", self.commit(since)?.id()),
@@ -180,11 +182,11 @@ impl History {
             .iter()
             .map(|p| Pattern::new(p))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| Not::unreadable(&local(), what.clone(), Some(e.to_string())))?;
+            .map_err(|e| SeamError::unreadable(&local(), what.clone(), Some(e.to_string())))?;
         let commits = self
             .cliff
             .commits(Some(&range), Some(patterns), None, false)
-            .map_err(|e| Not::unreadable(&local(), what, Some(e.to_string())))?;
+            .map_err(|e| SeamError::unreadable(&local(), what, Some(e.to_string())))?;
         Ok(commits
             .iter()
             .map(|c| Commit {
@@ -199,7 +201,7 @@ impl History {
     /// revision when the history holds no such commit
     /// (absent-refused-and-unreadable-are-three-answers,
     /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-    pub fn message(&self, revision: &Revision) -> Answer<String> {
+    pub fn message(&self, revision: &Revision) -> SeamResult<String> {
         let commit = self.held(revision)?;
         Ok(String::from_utf8_lossy(commit.message_bytes()).into_owned())
     }
@@ -210,20 +212,20 @@ impl History {
     /// holds no such commit
     /// (absent-refused-and-unreadable-are-three-answers,
     /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-    pub(crate) fn cliff_commit(&self, revision: &Revision) -> Answer<CliffCommit<'static>> {
+    pub(crate) fn cliff_commit(&self, revision: &Revision) -> SeamResult<CliffCommit<'static>> {
         Ok(CliffCommit::from(&self.held(revision)?))
     }
 
     /// The commit `revision` names in full, from the local history alone;
     /// absent naming it when the history holds no such commit.
-    fn held(&self, revision: &Revision) -> Answer<git2::Commit<'_>> {
+    fn held(&self, revision: &Revision) -> SeamResult<git2::Commit<'_>> {
         let what = format!("the commit {revision}");
-        let absent = || Not::absent(&local(), what.clone());
+        let absent = || SeamError::absent(&local(), what.clone());
         let oid = Oid::from_str(revision.as_str()).map_err(|_| absent())?;
         match self.git.find_commit(oid) {
             Ok(commit) => Ok(commit),
             Err(e) if e.code() == ErrorCode::NotFound => Err(absent()),
-            Err(e) => Err(Not::unreadable(&local(), what.clone(), words(&e))),
+            Err(e) => Err(SeamError::unreadable(&local(), what.clone(), words(&e))),
         }
     }
 
@@ -235,9 +237,9 @@ impl History {
     /// history holds is read with `git ls-remote`, which writes nothing;
     /// a shared history that cannot be reached makes the read unreadable,
     /// never one of the local history alone.
-    pub fn tags(&self, landed: &Landed, prefix: &str) -> Answer<Vec<Tag>> {
+    pub fn tags(&self, landed: &Landed, prefix: &str) -> SeamResult<Vec<Tag>> {
         let pattern = Regex::new(&format!("^{}(.+)$", regex::escape(prefix))).map_err(|e| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &local(),
                 format!("the prefix {prefix}"),
                 Some(e.to_string()),
@@ -249,7 +251,7 @@ impl History {
                 .and_then(|c| Version::parse(&c[1]).ok())
         };
         let what = format!("the tags carrying {prefix}");
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), what.clone(), words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
 
         let mut found = BTreeSet::new();
         let names = self.git.tag_names(None).map_err(unreadable)?;
@@ -306,9 +308,9 @@ impl History {
     /// shares, as `branch.<name>.remote` names it; none when it names no
     /// remote, and the local history is then the whole of it
     /// (the-version-is-derived-and-claimed-before-anything-is-packed).
-    pub fn remote(&self, branch: &Branch) -> Answer<Option<String>> {
+    pub fn remote(&self, branch: &Branch) -> SeamResult<Option<String>> {
         let key = format!("branch.{branch}.remote");
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), key.clone(), words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), key.clone(), words(&e));
         match self.git.config().map_err(unreadable)?.get_string(&key) {
             Ok(remote) if remote == "." => Ok(None),
             Ok(remote) => Ok(Some(remote)),
@@ -320,9 +322,9 @@ impl History {
     /// The address `remote.<remote>.url` names in the repository's git
     /// configuration, as written, no `insteadOf` applied; none where it
     /// names no such remote (one-serving-process-answers-a-host).
-    pub fn remote_url(&self, remote: &str) -> Answer<Option<String>> {
+    pub fn remote_url(&self, remote: &str) -> SeamResult<Option<String>> {
         let key = format!("remote.{remote}.url");
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), key.clone(), words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), key.clone(), words(&e));
         match self.git.config().map_err(unreadable)?.get_string(&key) {
             Ok(url) => Ok(Some(url)),
             Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
@@ -332,7 +334,7 @@ impl History {
 
     /// The tags `remote` holds matching `pattern`, each peeled to the
     /// revision it names.
-    fn remote_tags(&self, remote: &str, pattern: &str) -> Answer<Vec<(String, Oid)>> {
+    fn remote_tags(&self, remote: &str, pattern: &str) -> SeamResult<Vec<(String, Oid)>> {
         let what = format!("the tags of {remote}");
         let listed = self.shared.list(&self.path, remote, pattern, &what)?;
         let mut tags: Vec<(String, Oid)> = Vec::new();
@@ -340,8 +342,9 @@ impl History {
             let Some(name) = name.strip_prefix("refs/tags/") else {
                 continue;
             };
-            let oid = Oid::from_str(oid)
-                .map_err(|e| Not::unreadable(&Source::history(remote), what.clone(), words(&e)))?;
+            let oid = Oid::from_str(oid).map_err(|e| {
+                SeamError::unreadable(&Source::history(remote), what.clone(), words(&e))
+            })?;
             match name.strip_suffix("^{}") {
                 Some(name) => match tags.iter_mut().find(|(n, _)| n == name) {
                     Some(tag) => tag.1 = oid,
@@ -356,9 +359,9 @@ impl History {
 
     /// The revision the local tag `name` names, peeled, or none when the
     /// local history holds no such tag.
-    pub(crate) fn tag_at(&self, name: &str) -> Answer<Option<Revision>> {
+    pub(crate) fn tag_at(&self, name: &str) -> SeamResult<Option<Revision>> {
         let what = format!("the tag {name}");
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), what.clone(), words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
         match self.git.revparse_single(&format!("refs/tags/{name}")) {
             Ok(object) => Ok(peeled(object)
                 .map_err(unreadable)?
@@ -371,26 +374,26 @@ impl History {
     /// A lightweight tag `name` at the landed revision in the local
     /// history, never forced over one already there
     /// (a-name-moves-only-from-the-digest-it-is-expected-at).
-    pub(crate) fn make_tag(&self, name: &str, landed: &Landed) -> Answer<()> {
+    pub(crate) fn make_tag(&self, name: &str, landed: &Landed) -> SeamResult<()> {
         let what = format!("the tag {name}");
         let commit = self.commit(landed.revision())?;
         self.git
             .tag_lightweight(name, commit.as_object(), false)
             .map(|_| ())
-            .map_err(|e| Not::unreadable(&local(), what, words(&e)))
+            .map_err(|e| SeamError::unreadable(&local(), what, words(&e)))
     }
 
     /// Removes the local tag `name`, made by a claim the shared history
     /// refused.
-    pub(crate) fn drop_tag(&self, name: &str) -> Answer<()> {
+    pub(crate) fn drop_tag(&self, name: &str) -> SeamResult<()> {
         self.git
             .tag_delete(name)
-            .map_err(|e| Not::unreadable(&local(), format!("the tag {name}"), words(&e)))
+            .map_err(|e| SeamError::unreadable(&local(), format!("the tag {name}"), words(&e)))
     }
 
     /// Pushes the local tag `name` to `remote` without force, as the
     /// shared history is reached (timber-keeps-no-credential).
-    pub(crate) fn push_tag(&self, remote: &str, name: &str) -> Answer<PushedRef> {
+    pub(crate) fn push_tag(&self, remote: &str, name: &str) -> SeamResult<PushedRef> {
         let what = format!("{remote}, pushing {name}");
         let tag = format!("refs/tags/{name}");
         self.shared.push(&self.path, remote, &tag, &tag, &what)
@@ -398,7 +401,7 @@ impl History {
 
     /// The revision the tag `name` names in `remote`'s history, peeled,
     /// or none when it holds no such tag.
-    pub(crate) fn remote_tag(&self, remote: &str, name: &str) -> Answer<Option<Revision>> {
+    pub(crate) fn remote_tag(&self, remote: &str, name: &str) -> SeamResult<Option<Revision>> {
         let refname = format!("refs/tags/{name}");
         Ok(self
             .remote_tags(remote, &refname)?
@@ -436,7 +439,7 @@ impl History {
     /// one that cannot be reached is unreadable with git's words, never
     /// the copy alone. Where it names none, the repository's own ref; the
     /// empty list where neither holds it.
-    pub fn roots(&self, landed: &Landed) -> Answer<Vec<RepositoryName>> {
+    pub fn roots(&self, landed: &Landed) -> SeamResult<Vec<RepositoryName>> {
         Ok(self.root_record(landed)?.roots)
     }
 
@@ -448,7 +451,7 @@ impl History {
     /// `root`, refused with git's words otherwise, and never retried
     /// (a-name-moves-only-from-the-digest-it-is-expected-at). With no
     /// remote, the own ref moved from the commit it was read at.
-    pub fn record_root(&self, landed: &Landed, root: &RepositoryName) -> Answer<()> {
+    pub fn record_root(&self, landed: &Landed, root: &RepositoryName) -> SeamResult<()> {
         let root = root.lowercased();
         let read = self.root_record(landed)?;
         let commit = self.root_commit(landed, &root, read.tip)?;
@@ -479,17 +482,17 @@ impl History {
         root: &RepositoryName,
         source: Source,
         words: String,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         let again = self.root_record(landed)?;
         if again.roots.last().map(RepositoryName::lowercased).as_ref() == Some(root) {
             return Ok(());
         }
-        Err(Not::refused(&source, Why::Said, Some(words)))
+        Err(SeamError::refused(&source, Why::Said, Some(words)))
     }
 
     /// The record as read now: the remote's where the landed branch names
     /// one, fetched into the copy, the repository's own ref otherwise.
-    fn root_record(&self, landed: &Landed) -> Answer<RootRecord> {
+    fn root_record(&self, landed: &Landed) -> SeamResult<RootRecord> {
         let copy = self.root_copy()?;
         let Some(remote) = self.remote(landed.branch())? else {
             return Ok(RootRecord {
@@ -506,7 +509,7 @@ impl History {
             .find(|(name, _)| name == ROOT_REF)
             .map(|(_, oid)| Oid::from_str(&oid))
             .transpose()
-            .map_err(|e| Not::unreadable(&at, what.clone(), words(&e)))?;
+            .map_err(|e| SeamError::unreadable(&at, what.clone(), words(&e)))?;
         let Some(theirs) = listed else {
             return match copy {
                 None => Ok(RootRecord {
@@ -517,7 +520,7 @@ impl History {
             };
         };
         self.shared.fetch(&self.path, &remote, ROOT_REF, &what)?;
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), ROOT_REF, words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), ROOT_REF, words(&e));
         match copy {
             Some(copy) if copy == theirs => {}
             Some(copy) if self.reaches(theirs, copy).map_err(unreadable)? => {
@@ -534,11 +537,11 @@ impl History {
 
     /// The commit the repository's copy of [`ROOT_REF`] names, none where
     /// it holds no such ref.
-    fn root_copy(&self) -> Answer<Option<Oid>> {
+    fn root_copy(&self) -> SeamResult<Option<Oid>> {
         match self.git.refname_to_id(ROOT_REF) {
             Ok(oid) => Ok(Some(oid)),
             Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
-            Err(e) => Err(Not::unreadable(&local(), ROOT_REF, words(&e))),
+            Err(e) => Err(SeamError::unreadable(&local(), ROOT_REF, words(&e))),
         }
     }
 
@@ -557,7 +560,7 @@ impl History {
 
     /// `remote` no longer holds what the copy read from it, the commits
     /// from `copy` that `theirs` does not reach.
-    fn lost(&self, remote: &str, copy: Oid, theirs: Option<Oid>) -> Not {
+    fn lost(&self, remote: &str, copy: Oid, theirs: Option<Oid>) -> SeamError {
         let mut lost = Vec::new();
         let walked = self.git.revwalk().and_then(|mut walk| {
             walk.push(copy)?;
@@ -570,7 +573,7 @@ impl History {
             Ok(oids) => lost.extend(oids.into_iter().rev().map(|o| o.to_string())),
             Err(_) => lost.push(copy.to_string()),
         }
-        Not::unreadable(
+        SeamError::unreadable(
             &Source::history(remote),
             format!(
                 "the record of roots on {remote}, which no longer holds {}",
@@ -585,15 +588,15 @@ impl History {
     /// Each root the chain at `tip` names, from the first; unreadable
     /// naming the first commit with two parents, or naming no root, never
     /// answered in part.
-    fn walk_roots(&self, tip: Option<Oid>, at: &Source) -> Answer<Vec<RepositoryName>> {
+    fn walk_roots(&self, tip: Option<Oid>, at: &Source) -> SeamResult<Vec<RepositoryName>> {
         let mut roots = Vec::new();
         let mut next = tip;
         while let Some(oid) = next {
             let what = format!("the record of roots at {oid}");
-            let unreadable = |e: git2::Error| Not::unreadable(at, what.clone(), words(&e));
+            let unreadable = |e: git2::Error| SeamError::unreadable(at, what.clone(), words(&e));
             let commit = self.git.find_commit(oid).map_err(unreadable)?;
             if commit.parent_count() > 1 {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     at,
                     what,
                     Some(format!("{oid} has more than one parent")),
@@ -607,7 +610,7 @@ impl History {
                 .and_then(|object| object.into_blob().ok())
                 .and_then(|blob| root_named(blob.content()));
             let Some(root) = named else {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     at,
                     what,
                     Some(format!("{oid} holds no {ROOT_FILE} naming a root")),
@@ -628,9 +631,9 @@ impl History {
         landed: &Landed,
         root: &RepositoryName,
         parent: Option<Oid>,
-    ) -> Answer<Oid> {
+    ) -> SeamResult<Oid> {
         let what = format!("the record of roots, naming {root}");
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), what.clone(), words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
         let text = format!("{root}\n");
         let blob = self.git.blob(text.as_bytes()).map_err(unreadable)?;
         let mut tree = self.git.treebuilder(None).map_err(unreadable)?;
@@ -654,7 +657,7 @@ impl History {
 
     /// The record's next commit pushed to `remote` without force, as the
     /// shared history is reached (timber-keeps-no-credential).
-    fn push_root(&self, remote: &str, commit: Oid) -> Answer<PushedRef> {
+    fn push_root(&self, remote: &str, commit: Oid) -> SeamResult<PushedRef> {
         let what = format!("{remote}, pushing {ROOT_REF}");
         self.shared
             .push(&self.path, remote, &commit.to_string(), ROOT_REF, &what)
@@ -695,7 +698,7 @@ fn peeled(mut object: Object<'_>) -> Result<Option<Oid>, git2::Error> {
 impl History {
     /// The commit the local branch `branch` names, by its full id; absent
     /// when the repository holds no such branch.
-    pub fn head(&self, branch: &Branch) -> Answer<Revision> {
+    pub fn head(&self, branch: &Branch) -> SeamResult<Revision> {
         let what = format!("branch {branch}");
         match self
             .git
@@ -705,9 +708,9 @@ impl History {
                 .get()
                 .peel_to_commit()
                 .map(|c| Revision::new(c.id().to_string()))
-                .map_err(|e| Not::unreadable(&local(), what, words(&e))),
-            Err(e) if e.code() == ErrorCode::NotFound => Err(Not::absent(&local(), what)),
-            Err(e) => Err(Not::unreadable(&local(), what, words(&e))),
+                .map_err(|e| SeamError::unreadable(&local(), what, words(&e))),
+            Err(e) if e.code() == ErrorCode::NotFound => Err(SeamError::absent(&local(), what)),
+            Err(e) => Err(SeamError::unreadable(&local(), what, words(&e))),
         }
     }
 
@@ -715,10 +718,10 @@ impl History {
     /// checkout's head descends from, their common ancestor, by its full
     /// id; absent naming the branch when the repository holds no such
     /// branch or the two share no history.
-    pub fn base(&self, branch: &Branch) -> Answer<Revision> {
+    pub fn base(&self, branch: &Branch) -> SeamResult<Revision> {
         let tip = self.head(branch)?;
         let what = format!("a revision of branch {branch} that HEAD descends from");
-        let unreadable = |e: git2::Error| Not::unreadable(&local(), what.clone(), words(&e));
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
         let head = self
             .git
             .head()
@@ -727,7 +730,7 @@ impl History {
         let tip = Oid::from_str(tip.as_str()).map_err(unreadable)?;
         match self.git.merge_base(head.id(), tip) {
             Ok(base) => Ok(Revision::new(base.to_string())),
-            Err(e) if e.code() == ErrorCode::NotFound => Err(Not::absent(&local(), what)),
+            Err(e) if e.code() == ErrorCode::NotFound => Err(SeamError::absent(&local(), what)),
             Err(e) => Err(unreadable(e)),
         }
     }
@@ -736,9 +739,10 @@ impl History {
     /// any revision git reads, by its full id, so every act records the
     /// revision it acted on (every-act-resolves-a-name-to-a-digest-first);
     /// absent with git's words when it names no commit.
-    pub fn resolve(&self, text: &str) -> Answer<Revision> {
-        let absent =
-            |e: git2::Error| Not::absent(&local(), format!("commit named {text}: {}", e.message()));
+    pub fn resolve(&self, text: &str) -> SeamResult<Revision> {
+        let absent = |e: git2::Error| {
+            SeamError::absent(&local(), format!("commit named {text}: {}", e.message()))
+        };
         let object = match self.git.revparse_single(text) {
             Ok(object) => object,
             Err(e)
@@ -750,7 +754,7 @@ impl History {
                 return Err(absent(e));
             }
             Err(e) => {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     &local(),
                     format!("the revision {text}"),
                     words(&e),

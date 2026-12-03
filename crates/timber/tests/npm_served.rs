@@ -52,8 +52,8 @@ use timber::profiles::store::layout::Layout;
 use timber_core::{origin, Provenance};
 use timber_fakes::Alone;
 use timber_seams::{
-    artifact_name, Answer, Artifact, BuildId, ComponentName, Ecosystem, IndexMeta, Manifest,
-    Outcome, Output, OutputName, Projection, Revision, Signer, SignerId, Store,
+    artifact_name, Artifact, BuildId, ComponentName, Ecosystem, IndexMeta, Manifest, Outcome,
+    Output, OutputName, Projection, Revision, SeamResult, Signer, SignerId, Store,
 };
 
 /// The publisher's signer, as the consumer's policy file names it.
@@ -297,7 +297,7 @@ fn sync(
     at: &Path,
     host: &Host,
     address: SocketAddr,
-    start: impl FnOnce() -> Answer<()>,
+    start: impl FnOnce() -> SeamResult<()>,
 ) -> (i32, Value) {
     let args = SyncArgs {
         revision: None,
@@ -318,20 +318,20 @@ fn sync(
 }
 
 /// A sync that finds the process and starts none.
-fn found() -> Answer<()> {
+fn found() -> SeamResult<()> {
     panic!("sync started a second process")
 }
 
 /// The host's serving process at `address` with an idle of moments,
 /// started on a thread of its own as sync starts it.
-fn started(host: &Host, address: SocketAddr) -> JoinHandle<Answer<Served>> {
+fn started(host: &Host, address: SocketAddr) -> JoinHandle<SeamResult<Served>> {
     let host = host.clone();
     thread::spawn(move || serve_on(address, &host, IDLE))
 }
 
 /// `process` ended at its next idle once nothing it serves holds a
 /// layout: the layouts of `checkouts` removed, and its thread joined.
-fn ended(process: JoinHandle<Answer<Served>>, checkouts: &[&Path]) {
+fn ended(process: JoinHandle<SeamResult<Served>>, checkouts: &[&Path]) {
     for at in checkouts {
         fs::remove_dir_all(at.join(".timber")).unwrap();
     }
