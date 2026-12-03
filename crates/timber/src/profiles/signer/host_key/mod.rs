@@ -6,9 +6,10 @@
 //! apart by the public key the policy lists for each signer.
 //!
 //! The profile is a signer's name and a path, and whether the key is the
-//! host's given one, and nothing else: the key is read at the moment it
-//! signs and dropped before sign answers, so no credential is kept
-//! (timber-keeps-no-credential). The given key, which a host whose
+//! host's given one, and nothing else of the key: the key is read at the
+//! moment it signs and dropped before sign answers, so no credential is
+//! kept (timber-keeps-no-credential). A listing's `valid-before` is told
+//! against the system's clock, or a moment a test sets. The given key, which a host whose
 //! bindings file names no `[signing]` signs with, is made the first time
 //! it signs, with its public half beside it as a policy lists it
 //! (the-host-binds-its-seams-in-one-file). A host that only verifies
@@ -40,10 +41,13 @@ mod tests;
 pub const NAMESPACE: &str = "timber-claim";
 
 /// A signer bound to the key file at a path, signing as one identity, or
-/// bound to no key on a host that only verifies.
+/// bound to no key on a host that only verifies; and the moment a
+/// listing's `valid-before` is told against, the system clock's where
+/// none is set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostKey {
     signing: Option<Signing>,
+    now: Option<i64>,
 }
 
 /// The identity a host key signs as, the path of its key file, and
@@ -74,6 +78,7 @@ impl HostKey {
                 key: key.into(),
                 given: false,
             }),
+            now: None,
         }
     }
 
@@ -89,6 +94,7 @@ impl HostKey {
                 key: key.into(),
                 given: true,
             }),
+            now: None,
         }
     }
 
@@ -96,7 +102,20 @@ impl HostKey {
     /// profile with a key does, by the keys the policy lists, and
     /// answers every sign absent, reading no file.
     pub fn verifying() -> HostKey {
-        HostKey { signing: None }
+        HostKey {
+            signing: None,
+            now: None,
+        }
+    }
+
+    /// The profile telling a listing's `valid-before` against `now`, in
+    /// seconds since the epoch, in place of the system's clock, so a test
+    /// fixes the moment
+    /// (a-lapsed-signers-signature-is-made-and-expired,
+    /// logic-is-tested-as-units-and-few-tests-run-the-binary).
+    pub fn at(mut self, now: i64) -> HostKey {
+        self.now = Some(now);
+        self
     }
 
     /// The identity this profile signs as, `None` where it only verifies.
@@ -366,7 +385,9 @@ impl Signer for HostKey {
         if let Some((named, listed)) = made {
             return Ok(Made {
                 signer: named.id.clone(),
-                expired: listed.valid_before.is_some_and(|before| now() >= before),
+                expired: listed
+                    .valid_before
+                    .is_some_and(|before| self.now.unwrap_or_else(now) >= before),
             });
         }
         let said: Vec<_> = attestation
@@ -417,7 +438,7 @@ fn read_sig(held: &Signature) -> Result<SshSig, String> {
     Ok(sig)
 }
 
-/// Seconds since the epoch, now.
+/// Seconds since the epoch, now, by the system's clock.
 fn now() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_secs()).unwrap_or(i64::MAX),

@@ -380,15 +380,20 @@ fn the_profile_is_its_signer_and_its_path_alone() {
     // fails to compile here.
     let HostKey {
         signing: Some(Signing { signer, key, given }),
+        now: None,
     } = bound
     else {
-        panic!("a keyed host key holds no signer and path")
+        panic!("a keyed host key holds no signer and path, or a moment of its own")
     };
     assert_eq!(signer, SignerId::new("host"));
     assert_eq!(key, path);
     assert!(!given, "a named key is taken for the given one");
-    let HostKey { signing: None } = HostKey::verifying() else {
-        panic!("the verify-only host key holds a signer")
+    let HostKey {
+        signing: None,
+        now: None,
+    } = HostKey::verifying()
+    else {
+        panic!("the verify-only host key holds a signer, or a moment of its own")
     };
 }
 
@@ -410,6 +415,15 @@ fn listed_as(id: &str, public: &Path) -> NamedSigner {
         verified_by: fs::read_to_string(public).unwrap().trim().to_string(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+    }
+}
+
+/// Each file's modification time set to a moment long past, so a write
+/// after shows in the time it leaves, with no wait for the clock to move.
+fn set_back(paths: &[&Path]) {
+    let past = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for path in paths {
+        fs::File::open(path).unwrap().set_modified(past).unwrap();
     }
 }
 
@@ -487,8 +501,8 @@ fn the_second_sign_signs_with_the_key_the_first_made_and_writes_neither_file() {
     let first = sign_given(&host).unwrap();
     let key = dir.path().join("timber/signing");
     let public = public_half(&key);
+    set_back(&[&key, &public]);
     let before = state(&[&key, &public]);
-    std::thread::sleep(std::time::Duration::from_millis(20));
     let second = sign_given(&host).unwrap();
     assert_eq!(state(&[&key, &public]), before);
     let listing = listed_as("laptop", &public);
@@ -624,9 +638,14 @@ fn signed_by(key: &PrivateKey) -> Envelope {
     sign(&host(&written(dir.path(), "host", key))).unwrap()
 }
 
-/// A profile with no key file, as a machine that only verifies has.
+/// The moment the verifier tells a listing's `valid-before` against:
+/// 2026-11-17 00:00:00 UTC.
+const AT: i64 = 1_794_873_600;
+
+/// A profile with no key file, as a machine that only verifies has, its
+/// moment fixed at [`AT`].
 fn verifier() -> HostKey {
-    HostKey::new(SignerId::new("a verifier"), "/no/key/file/here")
+    HostKey::new(SignerId::new("a verifier"), "/no/key/file/here").at(AT)
 }
 
 fn made_by(id: &str) -> SeamResult<Made> {
@@ -840,7 +859,7 @@ fn a_listing_still_standing_is_not_expired() {
     assert_eq!(date(0), "19700101");
     assert_eq!(date(10_957), "20000101");
     assert_eq!(date(19_782), "20240229");
-    let ahead = format!("{}Z", date(now() / 86_400 + 365));
+    let ahead = format!("{}Z", date(AT / 86_400 + 365));
     let key = new_key();
     let signers = [listing("host", &key, Some(&ahead))];
     assert_eq!(
