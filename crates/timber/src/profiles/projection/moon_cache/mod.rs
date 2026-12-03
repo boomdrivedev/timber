@@ -34,9 +34,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    no_lockfile, no_serving, Answer, Artifact, BuildId, CacheEntry, Contents, Digest, Held, Holds,
-    Layout, Miss, Not, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request,
-    Requirement, Response, Seam, Source, Store, Version, Why,
+    no_lockfile, no_serving, Artifact, BuildId, CacheEntry, Contents, Digest, Held, Holds, Layout,
+    Miss, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response,
+    Seam, SeamError, SeamResult, Source, Store, Version, Why,
 };
 
 /// The ecosystem this projection packs in, as the bindings bind it.
@@ -89,7 +89,7 @@ impl MoonCache {
     /// one is there already: the bytes read through the store, checked
     /// against the entry's digest, written beside it and renamed onto it,
     /// so moon never reads half an archive.
-    fn fill(&self, dir: &Path, entry: &CacheEntry) -> Answer<()> {
+    fn fill(&self, dir: &Path, entry: &CacheEntry) -> SeamResult<()> {
         let source = MoonCache::source();
         let archive = dir.join(format!("{}{ARCHIVE}", entry.build));
         if archive.exists() {
@@ -98,7 +98,7 @@ impl MoonCache {
         let bytes = match self.store.read(&entry.digest)? {
             Held::Bytes(bytes) => bytes,
             Held::Manifest(_) => {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &source,
                     Why::Said,
                     Some(format!(
@@ -111,7 +111,7 @@ impl MoonCache {
         };
         let answered = Digest::of(&bytes);
         if answered != entry.digest {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &source,
                 Why::OtherBytes {
                     expected: entry.digest.clone(),
@@ -134,12 +134,12 @@ impl MoonCache {
 }
 
 /// `build` as a task hash, or refused naming it.
-fn task_hash(build: &BuildId) -> Answer<()> {
+fn task_hash(build: &BuildId) -> SeamResult<()> {
     let text = build.as_str();
     if !text.is_empty() && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return Ok(());
     }
-    Err(Not::refused(
+    Err(SeamError::refused(
         &MoonCache::source(),
         Why::Said,
         Some(format!(
@@ -149,16 +149,16 @@ fn task_hash(build: &BuildId) -> Answer<()> {
     ))
 }
 
-fn unreadable(path: &Path, e: &io::Error) -> Not {
-    Not::unreadable(
+fn unreadable(path: &Path, e: &io::Error) -> SeamError {
+    SeamError::unreadable(
         &MoonCache::source(),
         path.display().to_string(),
         Some(e.to_string()),
     )
 }
 
-fn no_artifacts() -> Not {
-    Not::absent(&MoonCache::source(), "artifacts")
+fn no_artifacts() -> SeamError {
+    SeamError::absent(&MoonCache::source(), "artifacts")
 }
 
 impl Projection for MoonCache {
@@ -166,7 +166,7 @@ impl Projection for MoonCache {
     /// with no metadata, never promised the same again; absent naming
     /// the archive's path where moon left none. `output` is not read:
     /// the archive holds the task's outputs as moon declared them.
-    fn pack(&self, _: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(&self, _: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> SeamResult<Packed> {
         if version.is_some() {
             return Err(no_artifacts());
         }
@@ -174,7 +174,7 @@ impl Projection for MoonCache {
         let archive = MoonCache::archive(&self.root, at);
         let bytes = fs::read(&archive).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => {
-                Not::absent(&MoonCache::source(), archive.display().to_string())
+                SeamError::absent(&MoonCache::source(), archive.display().to_string())
             }
             _ => unreadable(&archive, &e),
         })?;
@@ -187,7 +187,7 @@ impl Projection for MoonCache {
 
     /// Each entry's archive in the outputs directory of the checkout
     /// `at`, and the build identities given, in the order given.
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         let Contents::CacheEntries(entries) = contents else {
             return Err(no_artifacts());
         };
@@ -210,7 +210,7 @@ impl Projection for MoonCache {
     /// Absent naming serving for every request, since moon reads its
     /// outputs directory itself; the core is asked nothing
     /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
-    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> SeamResult<Response> {
         Err(no_serving(&MoonCache::source()))
     }
 
@@ -218,21 +218,21 @@ impl Projection for MoonCache {
     /// has no lockfile: sync fills it from the landing's verdicts, never
     /// from a pin
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, _: &str) -> SeamResult<Vec<Pin>> {
         Err(no_lockfile(&MoonCache::source()))
     }
 
     /// None for every artifact, since moon's cache has no manifest; it
     /// reaches neither the store nor the checkout
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, _: &Artifact) -> SeamResult<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
     /// None for any range and any versions, since moon's cache has no
     /// manifest to require a range
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
     }
 }

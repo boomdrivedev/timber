@@ -16,9 +16,9 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Answer, AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves, NamedSigner, Not, Policy,
-    PolicyChannels, Required, RequiredClaim, Revision, Seam,
+    AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
+    DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves, NamedSigner, Policy,
+    PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
 };
 
 /// The givens' keeping time, which the fake answers where a test sets
@@ -229,7 +229,7 @@ fn with_reporters(scripted: Option<Required>, reporters: &[NamedSigner]) -> Requ
 }
 
 impl Policy for FakePolicy {
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required> {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         let given = json!({ "revision": revision, "audience": audience });
         self.ask(PolicyOp::PolicyFor, given, of(audience), |s, source| {
             let scripted =
@@ -240,7 +240,7 @@ impl Policy for FakePolicy {
                 (Audience::Layout, scripted) if !s.reporters.is_empty() => {
                     Ok(with_reporters(scripted, &s.reporters))
                 }
-                (_, scripted) => scripted.ok_or_else(|| Not::absent(source, of(audience))),
+                (_, scripted) => scripted.ok_or_else(|| SeamError::absent(source, of(audience))),
             }
         })
     }
@@ -255,7 +255,7 @@ impl Policy for FakePolicy {
     /// binding is answered as scripted, never checked. Apart from them,
     /// each given scripted held off, by name and then component, with how
     /// it would move and its line; an empty list where none is.
-    fn channels(&self, revision: &Revision) -> Answer<PolicyChannels> {
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
         let given = json!({ "revision": revision });
         self.ask(PolicyOp::Channels, given, "the channels", |s, _| {
             let mut scripted: BTreeMap<&ChannelId, &Required> = BTreeMap::new();
@@ -309,7 +309,7 @@ impl Policy for FakePolicy {
 
     /// The environments the test declared at `revision`, by component and
     /// then name, as set; an empty list at a revision given none.
-    fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
+    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
         let given = json!({ "revision": revision });
         self.ask(PolicyOp::Environments, given, "the environments", |s, _| {
             Ok(s.environments
@@ -322,7 +322,7 @@ impl Policy for FakePolicy {
     /// The time set at `revision`, or at every revision, written;
     /// otherwise the givens' thirty days, given
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn cache_kept(&self, revision: &Revision) -> Answer<Keeping> {
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
         let given = json!({ "revision": revision });
         self.ask(PolicyOp::CacheKept, given, "the keeping time", |s, _| {
             Ok(match s.keeps_at.get(revision).copied().or(s.keeps) {
@@ -335,7 +335,7 @@ impl Policy for FakePolicy {
         })
     }
 
-    fn declarations(&self, revision: &Revision) -> Answer<Declarations> {
+    fn declarations(&self, revision: &Revision) -> SeamResult<Declarations> {
         let given = json!({ "revision": revision });
         self.ask(
             PolicyOp::Declarations,
@@ -437,7 +437,7 @@ mod tests {
         let policy = FakePolicy::new();
         assert_eq!(
             policy.policy_for(&Revision::new("4f2a9c1"), &Audience::Acceptance),
-            Err(Not::absent(
+            Err(SeamError::absent(
                 &Source::new(Seam::Policy, "fake"),
                 "a policy for acceptance"
             ))
@@ -454,7 +454,7 @@ mod tests {
         );
         assert!(matches!(
             policy.policy_for(&Revision::new("4f2a9c1"), &Audience::Acceptance),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
         ));
         assert_eq!(policy.calls().len(), 1);
     }
@@ -473,7 +473,7 @@ mod tests {
     }
 
     /// The channels in force `policy` answers at `at`.
-    fn listed(policy: &FakePolicy, at: &Revision) -> Answer<Vec<DeclaredChannel>> {
+    fn listed(policy: &FakePolicy, at: &Revision) -> SeamResult<Vec<DeclaredChannel>> {
         policy.channels(at).map(|channels| channels.in_force)
     }
 
@@ -626,11 +626,11 @@ mod tests {
         }
         assert!(matches!(
             listed(&policy, &at),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
         ));
         assert!(matches!(
             policy.policy_for(&at, &Audience::Channel(second)),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
         ));
         assert_eq!(policy.calls().len(), 4);
 
@@ -764,7 +764,7 @@ mod tests {
         );
         assert!(matches!(
             policy.channels(&rev),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
         ));
         let calls = policy.calls();
         assert_eq!(calls.len(), 3);
@@ -784,7 +784,7 @@ mod tests {
         let rev = Revision::new("4f2a9c1");
         assert!(matches!(
             listed(&policy, &rev),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
         ));
         assert_eq!(listed(&policy, &rev).map(|c| c.len()), Ok(1));
         let calls = policy.calls();
@@ -868,13 +868,13 @@ mod tests {
         );
         assert!(matches!(
             policy.environments(&rev),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
         ));
         assert_eq!(policy.environments(&rev).map(|e| e.len()), Ok(1));
         let calls = policy.calls();
         assert_eq!(calls.len(), 2);
         assert!(calls.iter().all(|c| c.op == PolicyOp::Environments));
-        assert!(matches!(&calls[0].answer, Err(Not::Unreadable(_))));
+        assert!(matches!(&calls[0].answer, Err(SeamError::Unreadable(_))));
     }
 
     #[test]
@@ -902,7 +902,7 @@ mod tests {
         );
         assert!(matches!(
             policy.cache_kept(&Revision::new("4f2a9c1")),
-            Err(Not::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
+            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("no such revision")
         ));
         let calls = policy.calls();
         assert_eq!(calls.len(), 3);
@@ -976,7 +976,7 @@ mod tests {
         );
         assert!(matches!(
             policy.declarations(&Revision::new("4f2a9c1")),
-            Err(Not::Unreadable(u))
+            Err(SeamError::Unreadable(u))
                 if u.said.as_deref() == Some("the policy is not well formed")
                     && u.source == Source::new(Seam::Policy, "fake")
         ));

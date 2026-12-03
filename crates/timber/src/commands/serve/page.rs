@@ -15,7 +15,7 @@ use timber_core::{
     Environments, HeadAt, Logged, MovesOn, Overview, Repositories, RepositoryName, Row, State,
     Status,
 };
-use timber_seams::{Answer, ComponentName, Digest, Moves, Not, Promotion, Read};
+use timber_seams::{ComponentName, Digest, Moves, Promotion, Read, SeamError, SeamResult};
 
 use crate::commands::status::satisfied;
 use crate::render::utc;
@@ -56,12 +56,12 @@ fn document(title: &str, body: &str) -> String {
 /// `not` as a person reads it: timber's reason, then the source's own
 /// words, unchanged, in a `<pre>` of their own
 /// (absent-refused-and-unreadable-are-three-answers).
-pub fn not(not: &Not) -> String {
+pub fn not(not: &SeamError) -> String {
     let mut reason = not.clone();
     let said = match &mut reason {
-        Not::Absent(_) => None,
-        Not::Refused(r) => r.said.take(),
-        Not::Unreadable(u) => u.said.take(),
+        SeamError::Absent(_) => None,
+        SeamError::Refused(r) => r.said.take(),
+        SeamError::Unreadable(u) => u.said.take(),
     };
     let mut html = format!("<span class=\"not\">{}</span>", escape(&reason.to_string()));
     if let Some(said) = said {
@@ -83,7 +83,7 @@ fn link(repository: &RepositoryName) -> String {
 /// the repository linked to its own page, every channel's head, and the
 /// environments' four counts or the answer given in their place; a row's
 /// own answer spanning the row.
-pub fn root(answer: &Answer<Repositories>) -> String {
+pub fn root(answer: &SeamResult<Repositories>) -> String {
     let mut body = String::from("<h1>Every repository on this host</h1>\n");
     match answer {
         Err(not) => {
@@ -163,7 +163,7 @@ fn row_html(body: &mut String, row: &Row) {
 /// notes beneath it
 /// (status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-pub fn repository(repository: &RepositoryName, answer: &Answer<Overview>) -> String {
+pub fn repository(repository: &RepositoryName, answer: &SeamResult<Overview>) -> String {
     let mut body = String::from("<p><a href=\"/\">Every repository on this host</a></p>\n");
     let _ = writeln!(body, "<h1>{}</h1>", escape(&repository.to_string()));
     match answer {
@@ -342,7 +342,7 @@ fn logged(notes: &[Logged], promotion: &Promotion) -> String {
 /// cannot be read with the source's own words
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn notes_html(notes: &Answer<String>) -> String {
+fn notes_html(notes: &SeamResult<String>) -> String {
     match notes {
         Ok(text) => format!("<pre>{}</pre>", escape(text)),
         Err(not) => self::not(not),
@@ -356,7 +356,7 @@ fn notes_html(notes: &Answer<String>) -> String {
 /// or the part's own answer
 /// (status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn environments_html(body: &mut String, answer: &Answer<Environments>) {
+fn environments_html(body: &mut String, answer: &SeamResult<Environments>) {
     body.push_str("<h2>Environments</h2>\n");
     let part = match answer {
         Ok(part) => part,
@@ -387,7 +387,7 @@ fn environments_html(body: &mut String, answer: &Answer<Environments>) {
 /// an-environment-that-waits-converges-only-by-a-promotion,
 /// status-reads-what-an-environment-runs-from-its-reports).
 fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
-    let mut shown: Vec<&Not> = Vec::new();
+    let mut shown: Vec<&SeamError> = Vec::new();
     let runs = match &environment.runs {
         Ok(runs) => {
             let mut cell = format!(
@@ -490,7 +490,7 @@ fn head_html(at: &HeadAt) -> String {
 /// with its notes escaped in a `<pre>` beneath, or why they cannot be
 /// read (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn between_html(answer: &Answer<Between>) -> String {
+fn between_html(answer: &SeamResult<Between>) -> String {
     let between = match answer {
         Ok(between) => between,
         Err(not) => return self::not(not),
@@ -518,7 +518,7 @@ fn between_html(answer: &Answer<Between>) -> String {
 
 /// The environments' four counts, or the part's own answer
 /// (status-reads-what-an-environment-runs-from-its-reports).
-pub fn environments(answer: &Answer<EnvironmentCounts>) -> String {
+pub fn environments(answer: &SeamResult<EnvironmentCounts>) -> String {
     match answer {
         Ok(counts) => format!(
             "{} running what they should, {} behind, {} waiting on a person, {} unreadable",
@@ -528,7 +528,7 @@ pub fn environments(answer: &Answer<EnvironmentCounts>) -> String {
     }
 }
 
-fn published(body: &mut String, answer: &Answer<Status>) {
+fn published(body: &mut String, answer: &SeamResult<Status>) {
     let status = match answer {
         Ok(status) => status,
         Err(not) => {

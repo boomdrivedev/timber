@@ -16,7 +16,7 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{prune, Fate, PruneAsk, Pruned};
-use timber_seams::{Answer, Branch, BuildId, Not};
+use timber_seams::{Branch, BuildId, SeamError, SeamResult};
 
 use crate::commands::status::now;
 use crate::{render, Binding};
@@ -37,7 +37,7 @@ pub struct PruneArgs {
 /// Prune asked over `binding` in the repository at `at`: exit 0 where
 /// every entry was answered, the worst of the entries' answers
 /// otherwise, and the answer's own code where none was made.
-pub fn run(args: &PruneArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(args: &PruneArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let answer = ask(args, binding, at);
     let _ = if args.json {
         render::json(out, &answer)
@@ -50,8 +50,8 @@ pub fn run(args: &PruneArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn
     }
 }
 
-fn ask(args: &PruneArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Pruned> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &PruneArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Pruned> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
     let revision = match &args.revision {
@@ -70,9 +70,9 @@ fn ask(args: &PruneArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Pruned>
 
 /// The worst of the entries' refused and unreadable answers, an entry
 /// gone since it was listed counting as an answer.
-fn worst(entries: &[(BuildId, Answer<Fate>)]) -> i32 {
+fn worst(entries: &[(BuildId, SeamResult<Fate>)]) -> i32 {
     render::worst(entries.iter().map(|(_, entry)| match entry {
-        Ok(_) | Err(Not::Absent(_)) => render::OK,
+        Ok(_) | Err(SeamError::Absent(_)) => render::OK,
         Err(not) => render::code(not),
     }))
 }
@@ -80,7 +80,7 @@ fn worst(entries: &[(BuildId, Answer<Fate>)]) -> i32 {
 /// The branch, the revision and the keeping time, then a line per entry:
 /// removed with its push moment, gone already, kept until its time
 /// passes, or why not.
-fn text(out: &mut dyn Write, answer: &Answer<Pruned>) -> io::Result<()> {
+fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
     let pruned = match answer {
         Ok(pruned) => pruned,
         Err(not) => return render::not(out, "", not),

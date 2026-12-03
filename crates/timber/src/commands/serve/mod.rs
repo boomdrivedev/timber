@@ -38,7 +38,7 @@ use timber_core::{
     SERVING_HOST, SERVING_PORT,
 };
 use timber_seams::{
-    no_serving, Answer, Branch, Ecosystem, Layout, Not, Pinned, Request, Seam, Source,
+    no_serving, Branch, Ecosystem, Layout, Pinned, Request, Seam, SeamError, SeamResult, Source,
 };
 
 use crate::bindings::For;
@@ -124,7 +124,7 @@ fn serving(address: SocketAddr) -> Source {
 /// cannot be bound is unreadable naming it with the system's words
 /// (absent-refused-and-unreadable-are-three-answers). The lock is let go
 /// as it returns.
-pub fn serve_on(address: SocketAddr, host: &Host, idle: Duration) -> Answer<Served> {
+pub fn serve_on(address: SocketAddr, host: &Host, idle: Duration) -> SeamResult<Served> {
     let bound = host.clone();
     serve_with(
         address,
@@ -135,7 +135,7 @@ pub fn serve_on(address: SocketAddr, host: &Host, idle: Duration) -> Answer<Serv
 }
 
 /// How the process binds a checkout on any of its threads.
-pub type Binder = Arc<dyn Fn(&Path, For) -> Answer<Binding> + Send + Sync>;
+pub type Binder = Arc<dyn Fn(&Path, For) -> SeamResult<Binding> + Send + Sync>;
 
 /// [`serve_on`] with each checkout bound by `bind`, for its requests and
 /// for whether a layout is served: a test binds over fakes.
@@ -144,7 +144,7 @@ pub fn serve_with(
     host: &Host,
     idle: Duration,
     bind: Binder,
-) -> Answer<Served> {
+) -> SeamResult<Served> {
     let lock = host::serving_lock(host)?;
     let lock_path = host.state.join(host::SERVING);
     // A process spawned at the moment the last holder let go may hold a
@@ -159,7 +159,7 @@ pub fn serve_with(
             }
             Err(std::fs::TryLockError::WouldBlock) => thread::sleep(POLL),
             Err(std::fs::TryLockError::Error(e)) => {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     &Source::host(&lock_path),
                     lock_path.display().to_string(),
                     Some(e.to_string()),
@@ -168,7 +168,7 @@ pub fn serve_with(
         }
     }
     let unbound = |e: io::Error| {
-        Not::unreadable(
+        SeamError::unreadable(
             &serving(address),
             format!("the address http://{address}"),
             Some(e.to_string()),
@@ -325,17 +325,17 @@ impl Response {
 
 /// The status a page or its JSON is served with: 200 for an answer,
 /// 404 for an absence, 500 for anything else.
-fn status_of<T>(answer: &Answer<T>) -> u16 {
+fn status_of<T>(answer: &SeamResult<T>) -> u16 {
     match answer {
         Ok(_) => 200,
-        Err(Not::Absent(_)) => 404,
+        Err(SeamError::Absent(_)) => 404,
         Err(_) => 500,
     }
 }
 
 /// How the process binds a checkout for a command: as the host binds it,
 /// or, in a test, over fakes.
-pub type Bind<'a> = &'a dyn Fn(&Path, For) -> Answer<Binding>;
+pub type Bind<'a> = &'a dyn Fn(&Path, For) -> SeamResult<Binding>;
 
 /// `method` of `target` asked of `host`'s process at the core's address,
 /// each checkout bound as `host` binds it.
@@ -454,7 +454,7 @@ fn layout(
     rest: &str,
 ) -> Response {
     let words =
-        |not: Not| Response::text(status_of(&Err::<(), _>(not.clone())), format!("{not}\n"));
+        |not: SeamError| Response::text(status_of(&Err::<(), _>(not.clone())), format!("{not}\n"));
     let checkout = match host::checkout_of(host, repository) {
         Ok(checkout) => checkout,
         Err(not) => return words(not),
@@ -518,7 +518,7 @@ fn not_found(path: &str) -> Response {
 
 /// The status answer in the checkout that last named `repository`, as
 /// `timber status --json` makes it there.
-fn overview_of(host: &Host, bind: Bind<'_>, repository: &RepositoryName) -> Answer<Overview> {
+fn overview_of(host: &Host, bind: Bind<'_>, repository: &RepositoryName) -> SeamResult<Overview> {
     let checkout = host::checkout_of(host, repository)?;
     overview_in(&bind(&checkout, For::Status), &checkout, "main", None, None)
 }
@@ -528,7 +528,7 @@ fn overview_of(host: &Host, bind: Bind<'_>, repository: &RepositoryName) -> Answ
 /// where its checkout is gone or its status cannot be asked; none where
 /// the file is not there, and unreadable with the parser's words where
 /// it cannot be read.
-fn repositories(host: &Host, bind: Bind<'_>) -> Answer<Repositories> {
+fn repositories(host: &Host, bind: Bind<'_>) -> SeamResult<Repositories> {
     let asked_at = now();
     let repositories = host::named(host)?
         .into_iter()

@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use timber_seams::{Answer, Not, RepositoryName, RootLeft, Roots, Seam, Source};
+use timber_seams::{RepositoryName, RootLeft, Roots, Seam, SeamError, SeamResult, Source};
 
 use crate::{Fake, FakeKeeper, FakeStore, PROFILE};
 
@@ -62,13 +62,13 @@ impl FakeRoots {
 }
 
 impl Roots for FakeRoots {
-    fn bound(&self) -> Answer<Option<RepositoryName>> {
+    fn bound(&self) -> SeamResult<Option<RepositoryName>> {
         self.ask(RootsOp::Bound, json!({}), "the root bound", |s, _| {
             Ok(s.bound.clone())
         })
     }
 
-    fn left(&self, from: &RepositoryName) -> Answer<RootLeft> {
+    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
         let mut found = None;
         self.ask(
             RootsOp::Left,
@@ -79,7 +79,7 @@ impl Roots for FakeRoots {
                     found = Some(pair.clone());
                     Ok(from.clone())
                 }
-                None => Err(Not::absent(source, format!("root left {from}"))),
+                None => Err(SeamError::absent(source, format!("root left {from}"))),
             },
         )?;
         let (store, keeper) = found.expect("a root left answered is one bound");
@@ -140,7 +140,7 @@ mod tests {
         let roots = FakeRoots::new();
         roots.leave(&root("acme", "app"), &FakeStore::new(), &FakeKeeper::new());
         match roots.left(&root("acme", "web")) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source, Source::new(Seam::Host, PROFILE));
                 assert_eq!(a.what, "root left acme/web");
             }

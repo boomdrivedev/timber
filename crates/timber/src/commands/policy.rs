@@ -24,7 +24,8 @@ use std::path::Path;
 use clap::Args;
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk};
 use timber_seams::{
-    Answer, AskedOf, Branch, HeldChannel, Keeping, Moves, NamedSigner, Not, Required, RequiredClaim,
+    AskedOf, Branch, HeldChannel, Keeping, Moves, NamedSigner, Required, RequiredClaim, SeamError,
+    SeamResult,
 };
 
 use crate::{render, Binding};
@@ -43,7 +44,12 @@ pub struct PolicyArgs {
 /// exit 0 whenever an answer is made, each part carrying its own, and the
 /// answer's own code where the branch's head cannot be read or has not
 /// landed.
-pub fn run(args: &PolicyArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(
+    args: &PolicyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+) -> i32 {
     let answer = ask(args, binding, at);
     let _ = match (&answer, args.json) {
         (_, true) => render::json(out, &answer),
@@ -53,8 +59,8 @@ pub fn run(args: &PolicyArgs, binding: &Answer<Binding>, at: &Path, out: &mut dy
     render::exit(&answer)
 }
 
-fn ask(args: &PolicyArgs, binding: &Answer<Binding>, at: &Path) -> Answer<InForce> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &PolicyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<InForce> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     in_force(
         &binding.seams,
@@ -98,7 +104,7 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
 /// givens or the file says so; or the answer that was not one
 /// (absent-refused-and-unreadable-are-three-answers,
 /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-fn cache(out: &mut dyn Write, answer: &Answer<Keeping>) -> io::Result<()> {
+fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
     match answer {
         Ok(Keeping { days, given }) => writeln!(
             out,
@@ -139,7 +145,7 @@ fn held(out: &mut dyn Write, held: &HeldChannel) -> io::Result<()> {
 /// The claims an audience requires, by kind, its check and its signers,
 /// in the order the verdict reads them; or its own answer
 /// (absent-refused-and-unreadable-are-three-answers).
-fn required(out: &mut dyn Write, answer: &Answer<Required>) -> io::Result<()> {
+fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()> {
     match answer {
         Ok(required) if required.claims().is_empty() => writeln!(out, "  requires no claim"),
         Ok(required) => {
@@ -221,12 +227,12 @@ mod tests {
 
     use super::*;
 
-    fn shown(cache: Answer<Keeping>) -> String {
+    fn shown(cache: SeamResult<Keeping>) -> String {
         let in_force = InForce {
             branch: Branch::new("main"),
             revision: Revision::new("4f2a9c1"),
             acceptance: Ok(Required::Acceptance { claims: vec![] }),
-            layout: Err(Not::absent(
+            layout: Err(SeamError::absent(
                 &Source::new(Seam::Policy, "policy file"),
                 "policy for layout in .config/timber.toml",
             )),
@@ -265,7 +271,7 @@ mod tests {
             "{written}"
         );
 
-        let not = Not::unreadable(
+        let not = SeamError::unreadable(
             &Source::new(Seam::Policy, "policy file"),
             ".config/timber.toml at 4f2a9c1",
             Some("[cache] names keep, and [cache] holds keep_days alone".into()),

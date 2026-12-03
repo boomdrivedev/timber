@@ -44,7 +44,7 @@ use timber_core::{
     answer_json, sync_checkout, CheckoutAsk, CheckoutSynced, History, Layouts, PinAnswer, PolicyOf,
     RangeAnswer, Refresh, RepositoryName, Under, LOCAL,
 };
-use timber_seams::{Answer, Branch, Ecosystem, Not, Source};
+use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source};
 
 use crate::commands::serve::{self, host, host::Host, host::Serving};
 use crate::commands::status::detached;
@@ -68,7 +68,7 @@ pub struct SyncArgs {
 /// Sync asked over `binding` in the repository at `at`, on the host the
 /// environment places, its serving process at the core's address, started
 /// from this binary where none answers.
-pub fn run(args: &SyncArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(args: &SyncArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let host = Host::of_environment();
     let start = || match &host {
         Ok(host) => detached(host)(),
@@ -84,12 +84,12 @@ pub fn run(args: &SyncArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn 
 /// so it reads no file of the host running it and starts nothing real.
 pub fn run_on(
     args: &SyncArgs,
-    binding: &Answer<Binding>,
+    binding: &SeamResult<Binding>,
     at: &Path,
     out: &mut dyn Write,
-    host: &Answer<Host>,
+    host: &SeamResult<Host>,
     address: SocketAddr,
-    start: impl FnOnce() -> Answer<()>,
+    start: impl FnOnce() -> SeamResult<()>,
 ) -> i32 {
     let (answer, repository) = ask(args, binding, at, host);
     let serving = answer
@@ -123,18 +123,18 @@ pub fn run_on(
 /// named or started (one-serving-process-answers-a-host).
 fn serving(
     synced: &CheckoutSynced,
-    repository: &Answer<RepositoryName>,
-    host: &Answer<Host>,
+    repository: &SeamResult<RepositoryName>,
+    host: &SeamResult<Host>,
     at: &Path,
     address: SocketAddr,
-    start: impl FnOnce() -> Answer<()>,
-) -> Option<Answer<Serving>> {
+    start: impl FnOnce() -> SeamResult<()>,
+) -> Option<SeamResult<Serving>> {
     if !synced.served.values().any(Result::is_ok) {
         return None;
     }
     let found = || {
-        let host = host.as_ref().map_err(Not::clone)?;
-        let repository = repository.as_ref().map_err(Not::clone)?;
+        let host = host.as_ref().map_err(SeamError::clone)?;
+        let repository = repository.as_ref().map_err(SeamError::clone)?;
         let history = History::open(at)?;
         let root = history.workdir().unwrap_or_else(|| history.common_dir());
         host::name(host, repository, &root)?;
@@ -156,13 +156,13 @@ fn now() -> u64 {
 /// names it.
 fn ask(
     args: &SyncArgs,
-    binding: &Answer<Binding>,
+    binding: &SeamResult<Binding>,
     at: &Path,
-    host: &Answer<Host>,
-) -> (Answer<CheckoutSynced>, Answer<RepositoryName>) {
+    host: &SeamResult<Host>,
+) -> (SeamResult<CheckoutSynced>, SeamResult<RepositoryName>) {
     let repository = host
         .as_ref()
-        .map_err(Not::clone)
+        .map_err(SeamError::clone)
         .and_then(|host| host::repository_of(host, at));
     let synced = synced(args, binding, at, &repository);
     (synced, repository)
@@ -170,11 +170,11 @@ fn ask(
 
 fn synced(
     args: &SyncArgs,
-    binding: &Answer<Binding>,
+    binding: &SeamResult<Binding>,
     at: &Path,
-    repository: &Answer<RepositoryName>,
-) -> Answer<CheckoutSynced> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+    repository: &SeamResult<RepositoryName>,
+) -> SeamResult<CheckoutSynced> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
     let revision = match &args.revision {
@@ -182,7 +182,7 @@ fn synced(
         None => history.base(&branch)?,
     };
     let tree = history.workdir().ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::history(LOCAL),
             format!("working tree at {}, to render into", at.display()),
         )
@@ -202,7 +202,7 @@ fn synced(
 /// an answer.
 fn pin_code(pin: &PinAnswer) -> i32 {
     match &pin.answer {
-        Ok(_) | Err(Not::Absent(_)) => render::OK,
+        Ok(_) | Err(SeamError::Absent(_)) => render::OK,
         Err(not) => render::code(not),
     }
 }
@@ -211,13 +211,13 @@ fn pin_code(pin: &PinAnswer) -> i32 {
 /// the entries' and the pins' refused and unreadable answers, an entry
 /// gone or a pin the store does not name counting as an answer, and a
 /// layout that cannot be refreshed as what stopped it.
-fn exit(answer: &Answer<CheckoutSynced>) -> i32 {
+fn exit(answer: &SeamResult<CheckoutSynced>) -> i32 {
     let synced = match answer {
         Err(not) => return render::code(not),
         Ok(synced) => synced,
     };
     let entries = synced.entries.iter().map(|(_, entry)| match entry {
-        Ok(_) | Err(Not::Absent(_)) => render::OK,
+        Ok(_) | Err(SeamError::Absent(_)) => render::OK,
         Err(not) => render::code(not),
     });
     let layouts = synced.layouts.iter().map(|(_, layout)| match layout {
@@ -312,7 +312,7 @@ fn refreshed(out: &mut dyn Write, ecosystem: &Ecosystem, layout: &Refreshed) -> 
                 held.index,
                 judged_by(&pin.policy)
             )?,
-            Err(Not::Absent(_)) => absent += 1,
+            Err(SeamError::Absent(_)) => absent += 1,
             Err(not) => render::not(out, &format!("  {name} {version}: "), not)?,
         }
     }
@@ -366,7 +366,7 @@ fn kept(out: &mut dyn Write, ecosystem: &Ecosystem, layout: &Kept) -> io::Result
     render::not(out, "  ", &layout.because)
 }
 
-fn text(out: &mut dyn Write, answer: &Answer<CheckoutSynced>) -> io::Result<()> {
+fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<()> {
     let synced = match answer {
         Ok(synced) => synced,
         Err(not) => return render::not(out, "", not),
@@ -389,7 +389,7 @@ fn text(out: &mut dyn Write, answer: &Answer<CheckoutSynced>) -> io::Result<()> 
                     filled.digest
                 )?;
             }
-            Err(Not::Absent(a)) => writeln!(out, "{build} absent: {}", a.what)?,
+            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", a.what)?,
             Err(not) => render::not(out, &format!("{build}: "), not)?,
         }
     }
@@ -413,7 +413,7 @@ fn text(out: &mut dyn Write, answer: &Answer<CheckoutSynced>) -> io::Result<()> 
 fn serving_text(
     out: &mut dyn Write,
     address: SocketAddr,
-    serving: &Answer<Serving>,
+    serving: &SeamResult<Serving>,
 ) -> io::Result<()> {
     match serving {
         Ok(serving) => writeln!(
@@ -508,7 +508,7 @@ mod tests {
     /// by the range `1`, the store naming each of `published` and the
     /// consumer's policy requiring acceptance by the gate, those accepted
     /// admitted: its answer, its text and its exit.
-    fn synced(published: &[(&str, bool)]) -> (Answer<CheckoutSynced>, String, i32) {
+    fn synced(published: &[(&str, bool)]) -> (SeamResult<CheckoutSynced>, String, i32) {
         let mut fakes = Fakes::new();
         fakes.projection(&eco());
         for (version, accepted) in published {

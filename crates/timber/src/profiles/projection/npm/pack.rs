@@ -15,7 +15,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 use timber_seams::{
-    Answer, ArtifactMeta, Ecosystem, EcosystemName, Not, Output, Packed, Version, Why,
+    ArtifactMeta, Ecosystem, EcosystemName, Output, Packed, SeamError, SeamResult, Version, Why,
 };
 
 use super::{NpmProjection, ECOSYSTEM};
@@ -33,7 +33,7 @@ struct PackedJson {
 /// standard error verbatim where it exits other than 0
 /// (absent-refused-and-unreadable-are-three-answers), and unreadable
 /// naming `npm` with the system's words where it cannot be run.
-fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> Answer<Vec<u8>> {
+fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> SeamResult<Vec<u8>> {
     let source = NpmProjection::source();
     let mut command = Command::new("npm");
     command
@@ -47,9 +47,9 @@ fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> Answer<Vec<u8>> {
     }
     let ran = command
         .output()
-        .map_err(|e| Not::unreadable(&source, "npm", Some(e.to_string())))?;
+        .map_err(|e| SeamError::unreadable(&source, "npm", Some(e.to_string())))?;
     if !ran.status.success() {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &source,
             Why::Said,
             Some(String::from_utf8_lossy(&ran.stderr).into_owned()),
@@ -60,7 +60,7 @@ fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> Answer<Vec<u8>> {
 
 /// The shallowest `package.json` among `output`'s files; refused naming
 /// the output where it holds none.
-fn manifest(output: &Output) -> Answer<&Path> {
+fn manifest(output: &Output) -> SeamResult<&Path> {
     output
         .files
         .iter()
@@ -68,7 +68,7 @@ fn manifest(output: &Output) -> Answer<&Path> {
         .filter(|file| file.file_name() == Some(OsStr::new("package.json")))
         .min_by_key(|file| file.components().count())
         .ok_or_else(|| {
-            Not::refused(
+            SeamError::refused(
                 &NpmProjection::source(),
                 Why::Said,
                 Some(format!(
@@ -82,12 +82,12 @@ fn manifest(output: &Output) -> Answer<&Path> {
 
 /// `output` packed at `version` by the npm `path` finds, or the
 /// process's own where it names none.
-pub(super) fn pack(path: Option<&OsStr>, output: &Output, version: &Version) -> Answer<Packed> {
+pub(super) fn pack(path: Option<&OsStr>, output: &Output, version: &Version) -> SeamResult<Packed> {
     let source = NpmProjection::source();
     let package_json = manifest(output)?;
     let dir = package_json.parent().unwrap_or(Path::new(""));
     let scratch = tempfile::tempdir().map_err(|e| {
-        Not::unreadable(
+        SeamError::unreadable(
             &source,
             "a scratch directory to pack in",
             Some(e.to_string()),
@@ -96,7 +96,7 @@ pub(super) fn pack(path: Option<&OsStr>, output: &Output, version: &Version) -> 
     let package = scratch.path().join("package");
     let packed = scratch.path().join("packed");
     let unwritten = |at: &Path, e: std::io::Error| {
-        Not::unreadable(&source, at.display().to_string(), Some(e.to_string()))
+        SeamError::unreadable(&source, at.display().to_string(), Some(e.to_string()))
     };
     fs::create_dir_all(&packed).map_err(|e| unwritten(&packed, e))?;
     for file in output.files.iter().map(Path::new) {
@@ -128,13 +128,13 @@ pub(super) fn pack(path: Option<&OsStr>, output: &Output, version: &Version) -> 
         ],
     )?;
     let unread =
-        |said: String| Not::unreadable(&source, "what npm pack --json printed", Some(said));
+        |said: String| SeamError::unreadable(&source, "what npm pack --json printed", Some(said));
     let listed: Vec<PackedJson> =
         serde_json::from_slice(&listed).map_err(|e| unread(e.to_string()))?;
     let [made] = <[PackedJson; 1]>::try_from(listed)
         .map_err(|listed| unread(format!("{} tarballs, and a pack makes one", listed.len())))?;
     if made.version != version.as_str() {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &source,
             Why::Said,
             Some(format!(
@@ -150,7 +150,7 @@ pub(super) fn pack(path: Option<&OsStr>, output: &Output, version: &Version) -> 
         EcosystemName::new(made.name),
         version.clone(),
     )
-    .map_err(|bad| Not::refused(&source, Why::Said, Some(bad.to_string())))?;
+    .map_err(|bad| SeamError::refused(&source, Why::Said, Some(bad.to_string())))?;
     Ok(Packed {
         bytes,
         meta: Some(meta),
@@ -192,7 +192,7 @@ mod tests {
             Some(&Alone::new(&output, "1.4.0").at()),
         );
         match packed {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source.seam, Seam::Projection);
                 let said = r.said.unwrap();
                 assert!(said.contains("widget"), "{said}");
@@ -210,7 +210,7 @@ mod tests {
             files: vec![dir.path().join("package.json").display().to_string()],
         };
         match projection(&dir).pack(&output, &BuildId::new("b7e1"), None) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source, NpmProjection::source());
                 assert_eq!(a.what, "cache entries");
             }
@@ -234,7 +234,7 @@ mod tests {
             Some(&Alone::new(&output, "1.4.0").at()),
         );
         match packed {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.what, "npm");
                 assert!(u.said.is_some(), "{u:?}");
             }

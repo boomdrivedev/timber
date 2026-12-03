@@ -32,10 +32,10 @@ use timber_core::{
 };
 use timber_fakes::{FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind,
-    ComponentName, Contents, Ecosystem, EcosystemName, IndexMeta, Layout, Manifest, Miss,
-    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
-    Required, RequiredClaim, Requirement, Revision, Seam, Signer, SignerId, Source, Store, Version,
+    Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
+    Contents, Ecosystem, EcosystemName, IndexMeta, Layout, Manifest, Miss, NamedSigner, Output,
+    PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request, Required, RequiredClaim,
+    Requirement, Revision, Seam, SeamResult, Signer, SignerId, Source, Store, Version,
 };
 
 const MAIN: &str = "main";
@@ -142,7 +142,7 @@ fn json(address: SocketAddr, path: &str) -> (u16, Value) {
 
 /// `serve_on` over `host` at a port of the test's own, in a thread, once
 /// it answers: its address and the thread.
-fn serving(host: &Host, idle: Duration) -> (SocketAddr, JoinHandle<Answer<Served>>) {
+fn serving(host: &Host, idle: Duration) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
     let address = free();
     let host = host.clone();
     let server = thread::spawn(move || serve_on(address, &host, idle));
@@ -494,7 +494,7 @@ const MOMENTS: Duration = Duration::from_millis(200);
 
 /// `serve_with` over `host` at a port of the test's own, each checkout
 /// bound by `bind`, in a thread, not yet asked.
-fn started_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<Answer<Served>>) {
+fn started_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
     let address = free();
     let host = host.clone();
     let server = thread::spawn(move || serve_with(address, &host, MOMENTS, bind));
@@ -506,14 +506,14 @@ fn started_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<Answer<Ser
 /// an asker that polls every 100 ms; so each test that asks the process
 /// renders a served layout first, and a test of the idle ending does not
 /// ask.
-fn serving_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<Answer<Served>>) {
+fn serving_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
     let (address, server) = started_with(host, bind);
     find_or_start(address, || Ok(())).expect("the process answers");
     (address, server)
 }
 
 /// The process's answer once it ends within a few seconds.
-fn ends(server: JoinHandle<Answer<Served>>) -> Answer<Served> {
+fn ends(server: JoinHandle<SeamResult<Served>>) -> SeamResult<Served> {
     let asked = Instant::now();
     while !server.is_finished() {
         assert!(
@@ -530,15 +530,25 @@ fn ends(server: JoinHandle<Answer<Served>>) -> Answer<Served> {
 struct Based(FakeProjection);
 
 impl Projection for Based {
-    fn pack(&self, output: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         self.0.pack(output, at, version)
     }
 
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         self.0.render(contents, at)
     }
 
-    fn serve(&self, _: &Layout, request: &Request, _: Miss<'_>) -> Answer<timber_seams::Response> {
+    fn serve(
+        &self,
+        _: &Layout,
+        request: &Request,
+        _: Miss<'_>,
+    ) -> SeamResult<timber_seams::Response> {
         Ok(timber_seams::Response {
             status: 200,
             content_type: "text/plain; charset=utf-8".into(),
@@ -546,15 +556,15 @@ impl Projection for Based {
         })
     }
 
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         self.0.pinned(checkout)
     }
 
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         self.0.requires(held)
     }
 
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.0.satisfying(range, versions)
     }
 }

@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
-use timber_seams::{Answer, Not, Source};
+use timber_seams::{SeamError, SeamResult, Source};
 
 use super::marker::{Held, Marker, Record};
 use crate::profiles::run::{Ran, Tool};
@@ -66,20 +66,20 @@ pub(super) trait Backend {
     /// Every document of `files`, read by one dry run of the CLI, which
     /// reaches no API and is handed no token, address or dataset; the
     /// CLI's words where it refuses one.
-    fn validate(&self, files: &[Vec<u8>]) -> Answer<Vec<Document>>;
+    fn validate(&self, files: &[Vec<u8>]) -> SeamResult<Vec<Document>>;
 
     /// The dashboard `id`, the marker, as Dash0 at `at` holds it, deleted
     /// or not; none where Dash0 says it holds no such dashboard.
-    fn marker(&self, at: &At<'_>, id: &str) -> Answer<Option<Held>>;
+    fn marker(&self, at: &At<'_>, id: &str) -> SeamResult<Option<Held>>;
 
     /// The marker written, holding `record`.
-    fn put_marker(&self, at: &At<'_>, marker: &Marker, record: &Record) -> Answer<()>;
+    fn put_marker(&self, at: &At<'_>, marker: &Marker, record: &Record) -> SeamResult<()>;
 
     /// Every document of `files` applied by its identifier, in one run.
-    fn apply(&self, at: &At<'_>, files: &[Vec<u8>]) -> Answer<()>;
+    fn apply(&self, at: &At<'_>, files: &[Vec<u8>]) -> SeamResult<()>;
 
     /// The dashboard `id` deleted; one already gone counts as deleted.
-    fn delete(&self, at: &At<'_>, id: &str) -> Answer<()>;
+    fn delete(&self, at: &At<'_>, id: &str) -> SeamResult<()>;
 }
 
 /// Dash0's own CLI.
@@ -131,13 +131,13 @@ impl Cli {
     }
 
     /// Unreadable naming `what`, for `said`.
-    fn unreadable(&self, what: impl Into<String>, said: String) -> Not {
-        Not::unreadable(&self.source, what, Some(said))
+    fn unreadable(&self, what: impl Into<String>, said: String) -> SeamError {
+        SeamError::unreadable(&self.source, what, Some(said))
     }
 
     /// A folder of the run's own under the system's temporary directory,
     /// holding an empty `config/`.
-    fn folder(&self) -> Answer<Folder> {
+    fn folder(&self) -> SeamResult<Folder> {
         let made = tempfile::Builder::new()
             .prefix("timber-dash0-")
             .tempdir()
@@ -157,7 +157,7 @@ impl Cli {
     }
 
     /// `bytes` written at `path`.
-    fn write(&self, path: &Path, bytes: &[u8]) -> Answer<()> {
+    fn write(&self, path: &Path, bytes: &[u8]) -> SeamResult<()> {
         fs::write(path, bytes)
             .map_err(|e| self.unreadable(path.display().to_string(), e.to_string()))
     }
@@ -165,7 +165,7 @@ impl Cli {
     /// Each of `files` written into the run's folder as
     /// `dashboards/<n>.yaml`, `<n>` its place, so no output's name becomes
     /// a path; and that directory.
-    fn dashboards(&self, folder: &Folder, files: &[Vec<u8>]) -> Answer<PathBuf> {
+    fn dashboards(&self, folder: &Folder, files: &[Vec<u8>]) -> SeamResult<PathBuf> {
         let dir = folder.path().join("dashboards");
         fs::create_dir(&dir)
             .map_err(|e| self.unreadable(dir.display().to_string(), e.to_string()))?;
@@ -203,14 +203,14 @@ impl Cli {
         folder: &Folder,
         at: Option<&At<'_>>,
         subcommand: &[&OsStr],
-    ) -> Answer<(Vec<OsString>, Ran)> {
+    ) -> SeamResult<(Vec<OsString>, Ran)> {
         let args = Cli::args(folder, at, subcommand);
         let ran = self.dash0.ran(None, &args, DASH0_ENV, &[])?;
         Ok((args, ran))
     }
 
     /// A run in `folder` that must exit 0, answering what it printed.
-    fn run(&self, folder: &Folder, at: Option<&At<'_>>, subcommand: &[&OsStr]) -> Answer<Ran> {
+    fn run(&self, folder: &Folder, at: Option<&At<'_>>, subcommand: &[&OsStr]) -> SeamResult<Ran> {
         let (args, ran) = self.ran(folder, at, subcommand)?;
         if ran.code == Some(0) {
             return Ok(ran);
@@ -232,7 +232,7 @@ fn not_found(stderr: &[u8], id: &str) -> bool {
 }
 
 impl Backend for Cli {
-    fn validate(&self, files: &[Vec<u8>]) -> Answer<Vec<Document>> {
+    fn validate(&self, files: &[Vec<u8>]) -> SeamResult<Vec<Document>> {
         let folder = self.folder()?;
         let dir = self.dashboards(&folder, files)?;
         let subcommand = [
@@ -283,7 +283,7 @@ impl Backend for Cli {
         Ok(documents)
     }
 
-    fn marker(&self, at: &At<'_>, id: &str) -> Answer<Option<Held>> {
+    fn marker(&self, at: &At<'_>, id: &str) -> SeamResult<Option<Held>> {
         let folder = self.folder()?;
         let subcommand = ["dashboards", "get", id, "-o", "json"].map(OsStr::new);
         let (args, ran) = self.ran(&folder, Some(at), &subcommand)?;
@@ -301,7 +301,7 @@ impl Backend for Cli {
         })
     }
 
-    fn put_marker(&self, at: &At<'_>, marker: &Marker, record: &Record) -> Answer<()> {
+    fn put_marker(&self, at: &At<'_>, marker: &Marker, record: &Record) -> SeamResult<()> {
         let folder = self.folder()?;
         let file = folder.path().join("marker.yaml");
         self.write(&file, &marker.document(record))?;
@@ -309,14 +309,14 @@ impl Backend for Cli {
         self.run(&folder, Some(at), &subcommand).map(drop)
     }
 
-    fn apply(&self, at: &At<'_>, files: &[Vec<u8>]) -> Answer<()> {
+    fn apply(&self, at: &At<'_>, files: &[Vec<u8>]) -> SeamResult<()> {
         let folder = self.folder()?;
         let dir = self.dashboards(&folder, files)?;
         let subcommand = [OsStr::new("apply"), OsStr::new("-f"), dir.as_os_str()];
         self.run(&folder, Some(at), &subcommand).map(drop)
     }
 
-    fn delete(&self, at: &At<'_>, id: &str) -> Answer<()> {
+    fn delete(&self, at: &At<'_>, id: &str) -> SeamResult<()> {
         let folder = self.folder()?;
         let subcommand = ["dashboards", "delete", id, "--force"].map(OsStr::new);
         self.run(&folder, Some(at), &subcommand).map(drop)
@@ -614,7 +614,7 @@ mod tests {
         let printed = json!([{ "path": "../other.yaml", "changes": [] }]);
         stand_in.answers(0, &printed.to_string(), "", 0);
         match stand_in.cli().validate(&[b"kind: Dashboard\n".to_vec()]) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 let said = u.said.unwrap();
                 assert!(said.contains("\"../other.yaml\""), "{said}");
             }
@@ -752,7 +752,7 @@ mod tests {
             cli.put_marker(&at(&token), &marker(), &record()),
         ] {
             match answer {
-                Err(Not::Unreadable(u)) => {
+                Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.source, source());
                     assert_eq!(u.said.as_deref(), Some(words));
                     let program = stand_in.dir.join("dash0").display().to_string();

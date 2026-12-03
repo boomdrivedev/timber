@@ -87,8 +87,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use timber_seams::{
-    moved_name, Answer, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest,
-    MovedTo, Name, Not, Pushed, Put, RepositoryName, Seam, Source, Store, Version, Why,
+    moved_name, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, MovedTo, Name,
+    Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Version, Why,
     REPOSITORY_COMPONENT,
 };
 use ureq::http::{Method, StatusCode};
@@ -124,7 +124,7 @@ pub struct Registry {
     repository: String,
     host: String,
     root: String,
-    own: Answer<String>,
+    own: SeamResult<String>,
     origin: String,
     base: String,
     source: Source,
@@ -137,7 +137,7 @@ pub struct Registry {
     reached: RefCell<Vec<(Digest, String)>>,
     named_for: Option<RepositoryName>,
     carrying: Option<RepositoryName>,
-    mark: RefCell<Option<Answer<()>>>,
+    mark: RefCell<Option<SeamResult<()>>>,
     clock: Box<dyn Fn() -> u64>,
     github: Option<String>,
     namespace: RefCell<Option<Namespace>>,
@@ -218,10 +218,10 @@ impl Registry {
     /// repository it is bound for until [`Registry::for_repository`]
     /// gives one; refused naming the text when it names no host or no
     /// root.
-    pub fn new(repository: &str) -> Answer<Registry> {
+    pub fn new(repository: &str) -> SeamResult<Registry> {
         let source = Source::new(Seam::Store, format!("OCI registry {repository}"));
         let refused = |why: &str| {
-            Not::refused(
+            SeamError::refused(
                 &source,
                 Why::Said,
                 Some(format!(
@@ -247,7 +247,10 @@ impl Registry {
             repository: repository.to_string(),
             host: host.to_string(),
             root: root.to_string(),
-            own: Err(Not::absent(&source, "repository this store is bound for")),
+            own: Err(SeamError::absent(
+                &source,
+                "repository this store is bound for",
+            )),
             base: format!("{origin}/v2/{root}/"),
             origin,
             client: Client::new(host, &source),
@@ -277,11 +280,11 @@ impl Registry {
     /// repository would share, so nothing is written
     /// (one-serving-process-answers-a-host,
     /// an-artifacts-name-points-at-its-versions-index).
-    pub fn for_repository(mut self, repository: Answer<RepositoryName>) -> Registry {
+    pub fn for_repository(mut self, repository: SeamResult<RepositoryName>) -> Registry {
         self.named_for = repository.as_ref().ok().map(RepositoryName::lowercased);
         self.own = repository.and_then(|named| {
             if tag::component(&named.owner) == ARTIFACT_SPACE {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &self.source,
                     Why::Said,
                     Some(format!(
@@ -424,7 +427,7 @@ impl Registry {
         url: &str,
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
-    ) -> Answer<Answered> {
+    ) -> SeamResult<Answered> {
         self.client.send(repository, method, url, headers, body)
     }
 
@@ -437,7 +440,7 @@ impl Registry {
         url: &str,
         accept: &[(&str, &str)],
         head: &Answered,
-    ) -> Not {
+    ) -> SeamError {
         match self.send(repository, Method::GET, url, accept, None) {
             Ok(got) if !got.status.is_success() => self.other(url, &got),
             Ok(_) => self.other(url, head),
@@ -447,11 +450,11 @@ impl Registry {
 
     /// What an answer the operation does not take is: refused in the
     /// registry's words, or unreadable naming `url` for a 5xx.
-    fn other(&self, url: &str, answered: &Answered) -> Not {
+    fn other(&self, url: &str, answered: &Answered) -> SeamError {
         if answered.status.is_server_error() {
-            Not::unreadable(&self.source, url, Some(answered.words()))
+            SeamError::unreadable(&self.source, url, Some(answered.words()))
         } else {
-            Not::refused(&self.source, Why::Said, Some(answered.words()))
+            SeamError::refused(&self.source, Why::Said, Some(answered.words()))
         }
     }
 
@@ -462,11 +465,11 @@ impl Registry {
     /// naming the repository the write was for beside the registry's own
     /// words, so an operator reads which one to make; nothing is asked
     /// again (absent-refused-and-unreadable-are-three-answers).
-    fn other_put(&self, repository: &str, url: &str, answered: &Answered) -> Not {
+    fn other_put(&self, repository: &str, url: &str, answered: &Answered) -> SeamError {
         if answered.status != StatusCode::NOT_FOUND {
             return self.other(url, answered);
         }
-        Not::refused(
+        SeamError::refused(
             &self.source,
             Why::Said,
             Some(format!(
@@ -479,10 +482,10 @@ impl Registry {
 
     /// That `bytes`, answered for `digest`, are its bytes; refused naming
     /// both otherwise (bytes-are-written-only-under-their-own-digest).
-    fn same(&self, digest: &Digest, bytes: &[u8]) -> Answer<()> {
+    fn same(&self, digest: &Digest, bytes: &[u8]) -> SeamResult<()> {
         let answered = Digest::of(bytes);
         if &answered != digest {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &self.source,
                 Why::OtherBytes {
                     expected: digest.clone(),
@@ -496,12 +499,12 @@ impl Registry {
 
     /// That the digest a put's answer names, where it names one, is the
     /// digest of what was put; refused naming both otherwise.
-    fn named(&self, digest: &Digest, answered: &Answered) -> Answer<()> {
+    fn named(&self, digest: &Digest, answered: &Answered) -> SeamResult<()> {
         match answered
             .header("docker-content-digest")
             .and_then(|d| Digest::parse(d).ok())
         {
-            Some(named) if &named != digest => Err(Not::refused(
+            Some(named) if &named != digest => Err(SeamError::refused(
                 &self.source,
                 Why::OtherBytes {
                     expected: digest.clone(),
@@ -514,7 +517,7 @@ impl Registry {
     }
 
     /// The size of the blob held under `digest`; none when it is not.
-    fn blob_size(&self, repository: &str, digest: &Digest) -> Answer<Option<u64>> {
+    fn blob_size(&self, repository: &str, digest: &Digest) -> SeamResult<Option<u64>> {
         let url = self.url_in(repository, &format!("blobs/{digest}"));
         let answered = self.send(repository, Method::HEAD, &url, &[], None)?;
         match answered.status {
@@ -530,7 +533,7 @@ impl Registry {
         &self,
         repository: &str,
         reference: &str,
-    ) -> Answer<Option<(String, u64, Option<Digest>)>> {
+    ) -> SeamResult<Option<(String, u64, Option<Digest>)>> {
         let url = self.url_in(repository, &format!("manifests/{reference}"));
         let accept = [("accept", MANIFESTS)];
         let answered = self.send(repository, Method::HEAD, &url, &accept, None)?;
@@ -551,12 +554,12 @@ impl Registry {
         }
     }
 
-    fn length(&self, url: &str, answered: &Answered) -> Answer<u64> {
+    fn length(&self, url: &str, answered: &Answered) -> SeamResult<u64> {
         answered
             .header("content-length")
             .and_then(|l| l.parse().ok())
             .ok_or_else(|| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &self.source,
                     url,
                     Some("the registry answered no Content-Length".into()),
@@ -566,14 +569,14 @@ impl Registry {
 
     /// `bytes` uploaded as the blob `digest` in one request after the
     /// upload is opened.
-    fn upload(&self, repository: &str, digest: &Digest, bytes: &[u8]) -> Answer<()> {
+    fn upload(&self, repository: &str, digest: &Digest, bytes: &[u8]) -> SeamResult<()> {
         let url = self.url_in(repository, "blobs/uploads/");
         let opened = self.send(repository, Method::POST, &url, &[], Some(&[]))?;
         if opened.status != StatusCode::ACCEPTED {
             return Err(self.other_put(repository, &url, &opened));
         }
         let location = opened.header("location").ok_or_else(|| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 &url,
                 Some("the registry opened an upload and answered no Location".into()),
@@ -590,7 +593,7 @@ impl Registry {
         location: &str,
         digest: &Digest,
         bytes: &[u8],
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         let location = self.absolute(location);
         let sep = if location.contains('?') { '&' } else { '?' };
         let url = format!("{location}{sep}digest={}", encoded(digest.as_str()));
@@ -615,7 +618,7 @@ impl Registry {
         reference: &str,
         media_type: &str,
         bytes: &[u8],
-    ) -> Answer<Answered> {
+    ) -> SeamResult<Answered> {
         let url = self.url_in(repository, &format!("manifests/{reference}"));
         let put = self.send(
             repository,
@@ -640,7 +643,7 @@ impl Registry {
     /// registry's words, never absent
     /// (absent-refused-and-unreadable-are-three-answers;
     /// the-registry-store-on-githubs-registry-asks-to-pull-and-push).
-    fn blob(&self, repository: &str, digest: &Digest) -> Answer<Option<Vec<u8>>> {
+    fn blob(&self, repository: &str, digest: &Digest) -> SeamResult<Option<Vec<u8>>> {
         let url = self.url_in(repository, &format!("blobs/{digest}"));
         let answered = self.send(repository, Method::GET, &url, &[], None)?;
         match answered.status {
@@ -650,7 +653,7 @@ impl Registry {
             }
             StatusCode::NOT_FOUND => match self.blob_size(repository, digest)? {
                 None => Ok(None),
-                Some(_) => Err(Not::unreadable(
+                Some(_) => Err(SeamError::unreadable(
                     &self.source,
                     &url,
                     Some(format!(
@@ -668,7 +671,7 @@ impl Registry {
     /// type they name, once they are found to be its; none when it is not
     /// held. Each digest the manifest names is kept as reached in
     /// `repository`.
-    fn manifest(&self, repository: &str, digest: &Digest) -> Answer<Option<(Vec<u8>, Typed)>> {
+    fn manifest(&self, repository: &str, digest: &Digest) -> SeamResult<Option<(Vec<u8>, Typed)>> {
         let url = self.url_in(repository, &format!("manifests/{digest}"));
         let answered = self.send(
             repository,
@@ -681,7 +684,7 @@ impl Registry {
             StatusCode::OK => {
                 self.same(digest, &answered.body)?;
                 let mut typed: Typed = serde_json::from_slice(&answered.body)
-                    .map_err(|e| Not::unreadable(&self.source, &url, Some(e.to_string())))?;
+                    .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
                 if typed.media_type.is_none() {
                     typed.media_type = answered
                         .header("content-type")
@@ -699,15 +702,15 @@ impl Registry {
 
     /// The tag a name is held under; refused naming the name when no
     /// tag can hold it.
-    fn tag(&self, name: &Name) -> Answer<String> {
-        tag::of(name).map_err(|words| Not::refused(&self.source, Why::Said, Some(words)))
+    fn tag(&self, name: &Name) -> SeamResult<String> {
+        tag::of(name).map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
     }
 
     /// The digest `tag` names; none when it names nothing. At a cache
     /// manifest it is the digest of the bytes the manifest names; at any
     /// other manifest the one the registry names it by, or the digest of
     /// the manifest's bytes where it names none.
-    fn tag_at(&self, repository: &str, tag: &str) -> Answer<Option<Digest>> {
+    fn tag_at(&self, repository: &str, tag: &str) -> SeamResult<Option<Digest>> {
         let url = self.url_in(repository, &format!("manifests/{tag}"));
         let answered = self.send(
             repository,
@@ -722,7 +725,7 @@ impl Registry {
             _ => return Err(self.other(&url, &answered)),
         }
         let cached = oci::cached(&answered.body)
-            .map_err(|words| Not::unreadable(&self.source, &url, Some(words)))?;
+            .map_err(|words| SeamError::unreadable(&self.source, &url, Some(words)))?;
         Ok(Some(cached.unwrap_or_else(|| {
             answered
                 .header("docker-content-digest")
@@ -736,7 +739,13 @@ impl Registry {
     /// repository: the empty config put, and the manifest put by its
     /// digest unless it is held already
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn cache(&self, repository: &str, name: &Name, digest: &Digest, size: u64) -> Answer<Vec<u8>> {
+    fn cache(
+        &self,
+        repository: &str,
+        name: &Name,
+        digest: &Digest,
+        size: u64,
+    ) -> SeamResult<Vec<u8>> {
         let bytes = oci::cache(digest, size, name, (self.clock)());
         let at = Digest::of(&bytes);
         if self.manifest_head(repository, at.as_str())?.is_none() {
@@ -748,7 +757,7 @@ impl Registry {
 
     /// `bytes` held as a blob of `repository`: asked after first, and
     /// uploaded only when it is not held.
-    fn put_bytes_in(&self, repository: &str, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes_in(&self, repository: &str, bytes: &[u8]) -> SeamResult<Put> {
         let digest = Digest::of(bytes);
         if self.blob_size(repository, &digest)?.is_some() {
             return Ok(Put {
@@ -795,8 +804,8 @@ impl Registry {
     fn find<T>(
         &self,
         digest: &Digest,
-        ask: impl Fn(&str) -> Answer<Option<T>>,
-    ) -> Answer<Option<(String, T)>> {
+        ask: impl Fn(&str) -> SeamResult<Option<T>>,
+    ) -> SeamResult<Option<(String, T)>> {
         let reached = self.reached_in(digest);
         for repository in &reached {
             if let Some(found) = ask(repository)? {
@@ -817,16 +826,16 @@ impl Registry {
     /// one path component, for what `held` names as written; refused
     /// naming it, the path and its length where the path runs past 255
     /// characters.
-    fn under(&self, parts: &[&str], held: &str) -> Answer<String> {
+    fn under(&self, parts: &[&str], held: &str) -> SeamResult<String> {
         tag::repository(&self.host, &self.root, parts, held)
-            .map_err(|words| Not::refused(&self.source, Why::Said, Some(words)))
+            .map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
     }
 
     /// The repository's own, `<root>/<owner>/<name>`; what the binding
     /// answered for the repository where it gave none, so every write
     /// and every name of the repository's own spaces answers it and
     /// nothing is written.
-    fn own(&self) -> Answer<&str> {
+    fn own(&self) -> SeamResult<&str> {
         let own = self.own.as_deref().map_err(Clone::clone)?;
         // A push's store asks nothing of the repository's own, which its
         // credential may not read
@@ -845,7 +854,7 @@ impl Registry {
     /// naming the root this store carries to, read once in the store's
     /// life and answered the same after; refused naming the repository
     /// and where it moved where the mark names another root.
-    fn unmarked(&self, own: &str) -> Answer<()> {
+    fn unmarked(&self, own: &str) -> SeamResult<()> {
         if let Some(answer) = &*self.mark.borrow() {
             return answer.clone();
         }
@@ -858,11 +867,11 @@ impl Registry {
     /// that name no root, or a tag or bytes that cannot be read, are
     /// unreadable naming the mark
     /// (absent-refused-and-unreadable-are-three-answers).
-    fn read_mark(&self, own: &str) -> Answer<()> {
+    fn read_mark(&self, own: &str) -> SeamResult<()> {
         let tag = self.tag(&moved_name())?;
         let what = format!("the mark {tag} of {}/{own}", self.host);
-        let unreadable = |not: Not| match not {
-            Not::Unreadable(u) => Not::unreadable(&self.source, what.clone(), u.said),
+        let unreadable = |not: SeamError| match not {
+            SeamError::Unreadable(u) => SeamError::unreadable(&self.source, what.clone(), u.said),
             other => other,
         };
         let Some(at) = self.tag_at(own, &tag).map_err(unreadable)? else {
@@ -870,7 +879,7 @@ impl Registry {
         };
         let bytes = self.blob(own, &at).map_err(unreadable)?;
         let Some(mark) = bytes.as_deref().and_then(MovedTo::of_bytes) else {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &self.source,
                 what,
                 Some(format!(
@@ -886,7 +895,7 @@ impl Registry {
             .named_for
             .clone()
             .expect("a store with a repository's own is bound for that repository");
-        Err(Not::refused(
+        Err(SeamError::refused(
             &self.source,
             Why::RootMoved { from, to },
             None,
@@ -895,9 +904,9 @@ impl Registry {
 
     /// The repository path `parts` make under the repository's own, as
     /// [`Registry::under`] makes one under the root.
-    fn under_own(&self, parts: &[&str], held: &str) -> Answer<String> {
+    fn under_own(&self, parts: &[&str], held: &str) -> SeamResult<String> {
         tag::repository(&self.host, self.own()?, parts, held)
-            .map_err(|words| Not::refused(&self.source, Why::Said, Some(words)))
+            .map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
     }
 
     /// Where `name` is held: the repository it is a tag of, and the tag,
@@ -917,7 +926,7 @@ impl Registry {
     /// an-artifacts-name-points-at-its-versions-index). A name outside
     /// the artifact space answers the binding's answer where the store is
     /// bound for no repository.
-    fn place(&self, name: &Name) -> Answer<Place> {
+    fn place(&self, name: &Name) -> SeamResult<Place> {
         if let Some((ecosystem, artifact, version)) = name.as_artifact() {
             return Ok(Place {
                 repository: self.under(
@@ -934,7 +943,7 @@ impl Registry {
             .and_then(|rest| rest.strip_prefix('/'))
         {
             let repository = self.cache_repository()?.ok_or_else(|| {
-                Not::refused(
+                SeamError::refused(
                     &self.source,
                     Why::Said,
                     Some(format!(
@@ -972,7 +981,7 @@ impl Registry {
 
     /// The bound build profile's cache repository, `cache/<build>` under
     /// the repository's own; none where the store is bound for none.
-    fn cache_repository(&self) -> Answer<Option<String>> {
+    fn cache_repository(&self) -> SeamResult<Option<String>> {
         self.build
             .as_deref()
             .map(|build| {
@@ -991,10 +1000,10 @@ impl Registry {
     /// binding's answer where the store is bound for no repository, and
     /// refused where it is bound for no build profile
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn cache_space(&self) -> Answer<String> {
+    fn cache_space(&self) -> SeamResult<String> {
         let own = self.own.as_deref().map_err(Clone::clone)?;
         let Some(build) = self.build.as_deref() else {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &self.source,
                 Why::Said,
                 Some(
@@ -1010,13 +1019,13 @@ impl Registry {
             &[CACHE_SPACE, build],
             &format!("the cache of the build profile {build}"),
         )
-        .map_err(|words| Not::refused(&self.source, Why::Said, Some(words)))
+        .map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
     }
 
     /// The manifest `tag` of `repository` names, by the digest of the
     /// bytes the registry answered, and those bytes; none where the
     /// repository holds no such tag.
-    fn tagged(&self, repository: &str, tag: &str) -> Answer<Option<(Digest, Vec<u8>)>> {
+    fn tagged(&self, repository: &str, tag: &str) -> SeamResult<Option<(Digest, Vec<u8>)>> {
         let url = self.url_in(repository, &format!("manifests/{tag}"));
         let answered = self.send(
             repository,
@@ -1038,16 +1047,17 @@ impl Registry {
     /// Absent where the tag is gone since it was listed; unreadable
     /// naming the tag where it names another manifest or one that cannot
     /// be read, in the registry's or the parser's words.
-    fn cache_entry(&self, repository: &str, tag: &str) -> Answer<Pushed> {
+    fn cache_entry(&self, repository: &str, tag: &str) -> SeamResult<Pushed> {
         let what = format!("the cache entry {tag} of {}/{repository}", self.host);
-        let unreadable = |said: String| Not::unreadable(&self.source, what.clone(), Some(said));
+        let unreadable =
+            |said: String| SeamError::unreadable(&self.source, what.clone(), Some(said));
         let found = self.tagged(repository, tag).map_err(|not| match not {
-            Not::Absent(_) => not,
-            Not::Refused(r) => unreadable(r.said.unwrap_or_else(|| r.why.to_string())),
-            Not::Unreadable(u) => unreadable(u.said.unwrap_or(u.what)),
+            SeamError::Absent(_) => not,
+            SeamError::Refused(r) => unreadable(r.said.unwrap_or_else(|| r.why.to_string())),
+            SeamError::Unreadable(u) => unreadable(u.said.unwrap_or(u.what)),
         })?;
         let Some((manifest, bytes)) = found else {
-            return Err(Not::absent(&self.source, what));
+            return Err(SeamError::absent(&self.source, what));
         };
         let digest = match oci::cached(&bytes) {
             Ok(Some(layer)) => layer,
@@ -1069,19 +1079,27 @@ impl Registry {
     /// its words, or unreadable for a 5xx, otherwise
     /// (absent-refused-and-unreadable-are-three-answers,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn delete_manifest(&self, repository: &str, manifest: &Digest, build: &BuildId) -> Answer<()> {
+    fn delete_manifest(
+        &self,
+        repository: &str,
+        manifest: &Digest,
+        build: &BuildId,
+    ) -> SeamResult<()> {
         let url = self.url_in(repository, &format!("manifests/{manifest}"));
         let answered = self.send(repository, Method::DELETE, &url, &[], None)?;
         match answered.status {
             status if status.is_success() => Ok(()),
-            StatusCode::NOT_FOUND => Err(Not::absent(&self.source, format!("cache entry {build}"))),
+            StatusCode::NOT_FOUND => Err(SeamError::absent(
+                &self.source,
+                format!("cache entry {build}"),
+            )),
             _ => Err(self.other(&url, &answered)),
         }
     }
 
     /// A request to GitHub's API: `method` of `url` with the headers
     /// every request names and `bearer`, where the host holds a token.
-    fn github_send(&self, method: Method, url: &str, bearer: Option<&str>) -> Answer<Answered> {
+    fn github_send(&self, method: Method, url: &str, bearer: Option<&str>) -> SeamResult<Answered> {
         self.client.plain(
             method,
             url,
@@ -1096,7 +1114,7 @@ impl Registry {
     /// The root's namespace as GitHub's API answers it, an organization
     /// or a user, read once in the store's life and answered the same
     /// after.
-    fn namespace(&self, api: &str, namespace: &str, bearer: Option<&str>) -> Answer<Namespace> {
+    fn namespace(&self, api: &str, namespace: &str, bearer: Option<&str>) -> SeamResult<Namespace> {
         if let Some(kind) = *self.namespace.borrow() {
             return Ok(kind);
         }
@@ -1111,12 +1129,12 @@ impl Registry {
             return Err(self.other(&url, &answered));
         }
         let account: Account = serde_json::from_slice(&answered.body)
-            .map_err(|e| Not::unreadable(&self.source, &url, Some(e.to_string())))?;
+            .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
         let kind = match account.kind.as_str() {
             "Organization" => Namespace::Organization,
             "User" => Namespace::User,
             other => {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     &self.source,
                     &url,
                     Some(format!(
@@ -1139,7 +1157,7 @@ impl Registry {
     /// Absent naming the package and the digest where no version is, or
     /// GitHub answers 404; refused in GitHub's words for a 401 or a 403,
     /// and unreadable for a 5xx or a body that cannot be read.
-    fn delete_version(&self, api: &str, repository: &str, manifest: &Digest) -> Answer<()> {
+    fn delete_version(&self, api: &str, repository: &str, manifest: &Digest) -> SeamResult<()> {
         #[derive(Deserialize)]
         struct Version {
             id: u64,
@@ -1151,7 +1169,7 @@ impl Registry {
             .unwrap_or(repository);
         let package = path.replace('/', "%2F");
         let absent = || {
-            Not::absent(
+            SeamError::absent(
                 &self.source,
                 format!("version {manifest} of the package {path} of {namespace}"),
             )
@@ -1173,7 +1191,7 @@ impl Registry {
                 _ => return Err(self.other(&url, &answered)),
             }
             let listed: Vec<Version> = serde_json::from_slice(&answered.body)
-                .map_err(|e| Not::unreadable(&self.source, &url, Some(e.to_string())))?;
+                .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
             if let Some(version) = listed.iter().find(|v| v.name == manifest.as_str()) {
                 break version.id;
             }
@@ -1201,15 +1219,15 @@ impl Registry {
     /// names is held, and then its attestations carried from there
     /// (an-attestation-is-kept-only-beside-its-digest,
     /// bytes-are-written-only-under-their-own-digest).
-    fn hold(&self, repository: &str, digest: &Digest) -> Answer<()> {
+    fn hold(&self, repository: &str, digest: &Digest) -> SeamResult<()> {
         if self.manifest_head(repository, digest.as_str())?.is_some() {
             return Ok(());
         }
         let Some((from, (bytes, typed))) = self.find(digest, |r| self.manifest(r, digest))? else {
-            return Err(Not::absent(&self.source, digest.to_string()));
+            return Err(SeamError::absent(&self.source, digest.to_string()));
         };
         let unreadable = |words: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 self.url_in(&from, &format!("manifests/{digest}")),
                 Some(words),
@@ -1234,12 +1252,12 @@ impl Registry {
     /// `OCI-Subject`, or where it was held and the registry answers no
     /// referrers API. Another tool's referrers stay where they are
     /// (an-attestation-is-kept-only-beside-its-digest).
-    fn carry(&self, from: &str, repository: &str, subject: &Digest) -> Answer<()> {
+    fn carry(&self, from: &str, repository: &str, subject: &Digest) -> SeamResult<()> {
         for referrer in self.referrers(from, subject)? {
             let at = referrer.digest.as_str();
             if self.manifest_head(repository, at)?.is_none() {
                 let Some((bytes, _)) = self.manifest(from, &referrer.digest)? else {
-                    return Err(Not::unreadable(
+                    return Err(SeamError::unreadable(
                         &self.source,
                         self.url_in(from, &format!("manifests/{at}")),
                         Some(format!(
@@ -1249,7 +1267,7 @@ impl Registry {
                     ));
                 };
                 let named = oci::named(&bytes).map_err(|words| {
-                    Not::unreadable(
+                    SeamError::unreadable(
                         &self.source,
                         self.url_in(from, &format!("manifests/{at}")),
                         Some(words),
@@ -1276,7 +1294,7 @@ impl Registry {
     /// mount, its bytes read from `from` and uploaded under their digest
     /// through the upload the declined mount opened
     /// (bytes-are-written-only-under-their-own-digest).
-    fn mount(&self, repository: &str, digest: &Digest, from: &str) -> Answer<()> {
+    fn mount(&self, repository: &str, digest: &Digest, from: &str) -> SeamResult<()> {
         if repository == from || self.blob_size(repository, digest)?.is_some() {
             return Ok(());
         }
@@ -1299,10 +1317,10 @@ impl Registry {
             StatusCode::CREATED => Ok(()),
             StatusCode::ACCEPTED => {
                 let Some(bytes) = self.blob(from, digest)? else {
-                    return Err(Not::absent(&self.source, digest.to_string()));
+                    return Err(SeamError::absent(&self.source, digest.to_string()));
                 };
                 let location = answered.header("location").ok_or_else(|| {
-                    Not::unreadable(
+                    SeamError::unreadable(
                         &self.source,
                         &url,
                         Some("the registry declined the mount and answered no Location".into()),
@@ -1326,7 +1344,7 @@ impl Registry {
     /// nothing of the repository's own its credential may not read
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Absent
     /// where `to` is neither.
-    fn named_at(&self, name: &Name, place: &Place, to: &Digest) -> Answer<(String, Vec<u8>)> {
+    fn named_at(&self, name: &Name, place: &Place, to: &Digest) -> SeamResult<(String, Vec<u8>)> {
         let asked = if self.push && place.space == Space::Cache {
             vec![place.repository.clone()]
         } else {
@@ -1345,7 +1363,7 @@ impl Registry {
                 continue;
             };
             if let Ok(Some(layer)) = oci::cached(&bytes) {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &self.source,
                     Why::Said,
                     Some(format!(
@@ -1367,7 +1385,7 @@ impl Registry {
                 ));
             }
         }
-        Err(Not::absent(&self.source, to.to_string()))
+        Err(SeamError::absent(&self.source, to.to_string()))
     }
 
     /// The repositories timber's index `index`, read from `repository`,
@@ -1376,7 +1394,7 @@ impl Registry {
     /// and each of its artifacts' names' repositories, read from the
     /// index's own annotations. A name whose repository would run past
     /// 255 characters is held nowhere, and is left out.
-    fn holders_of_index(&self, repository: &str, index: &Digest) -> Answer<Vec<String>> {
+    fn holders_of_index(&self, repository: &str, index: &Digest) -> SeamResult<Vec<String>> {
         let Some((bytes, typed)) = self.manifest(repository, index)? else {
             return Ok(Vec::new());
         };
@@ -1385,7 +1403,7 @@ impl Registry {
         }
         let media_type = typed.media_type.unwrap_or_default();
         let oci::Read::Index(meta) = oci::read(&media_type, &bytes).map_err(|words| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 self.url_in(repository, &format!("manifests/{index}")),
                 Some(words),
@@ -1422,7 +1440,7 @@ impl Registry {
         repository: &str,
         subject: &Digest,
         referrer: &oci::Referrer,
-    ) -> Answer<bool> {
+    ) -> SeamResult<bool> {
         let descriptor = referrer.descriptor();
         if self
             .manifest_head(repository, descriptor.digest.as_str())?
@@ -1449,7 +1467,7 @@ impl Registry {
 
     /// What `digest` holds in `repository`, read as [`Store::read`]
     /// answers it; none where the repository holds no such digest.
-    fn read_in(&self, repository: &str, digest: &Digest) -> Answer<Option<Held>> {
+    fn read_in(&self, repository: &str, digest: &Digest) -> SeamResult<Option<Held>> {
         let Some((bytes, typed)) = self.manifest(repository, digest)? else {
             return Ok(self.blob(repository, digest)?.map(Held::Bytes));
         };
@@ -1457,7 +1475,7 @@ impl Registry {
             return Ok(Some(Held::Bytes(bytes)));
         }
         let none = |digest: &Digest, words: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 self.url_in(repository, &format!("manifests/{digest}")),
                 Some(words),
@@ -1499,7 +1517,7 @@ impl Registry {
         tag: &str,
         former: Option<&Digest>,
         to: &Digest,
-    ) -> Answer<Option<Digest>> {
+    ) -> SeamResult<Option<Digest>> {
         self.read_back(tag);
         let deadline = Instant::now() + self.bound;
         let mut wait = FIRST_WAIT;
@@ -1517,7 +1535,7 @@ impl Registry {
     /// timber's referrers of `subject` in `repository`, from the
     /// referrers API or, where the registry answers none, the referrers
     /// tag; another tool's referrers are never answered.
-    fn referrers(&self, repository: &str, subject: &Digest) -> Answer<Vec<Descriptor>> {
+    fn referrers(&self, repository: &str, subject: &Digest) -> SeamResult<Vec<Descriptor>> {
         Ok(match self.referrers_api(repository, subject)? {
             Some(listed) => listed,
             None => self
@@ -1530,7 +1548,7 @@ impl Registry {
     /// The referrers index the referrers tag `tag` of `repository` holds;
     /// none when the tag names nothing, and refused naming it when it
     /// names no image index.
-    fn referrers_tag(&self, repository: &str, tag: &str) -> Answer<Option<Referrers>> {
+    fn referrers_tag(&self, repository: &str, tag: &str) -> SeamResult<Option<Referrers>> {
         let url = self.url_in(repository, &format!("manifests/{tag}"));
         let answered = self.send(
             repository,
@@ -1541,7 +1559,7 @@ impl Registry {
         )?;
         match answered.status {
             StatusCode::OK => Referrers::parse(&answered.body).map(Some).map_err(|words| {
-                Not::refused(
+                SeamError::refused(
                     &self.source,
                     Why::Said,
                     Some(format!(
@@ -1557,7 +1575,11 @@ impl Registry {
     /// The referrers of `subject` in `repository` of the envelope's type,
     /// as the referrers API answers them, every page of it; none where the
     /// registry answers no referrers API.
-    fn referrers_api(&self, repository: &str, subject: &Digest) -> Answer<Option<Vec<Descriptor>>> {
+    fn referrers_api(
+        &self,
+        repository: &str,
+        subject: &Digest,
+    ) -> SeamResult<Option<Vec<Descriptor>>> {
         let mut url = self.url_in(
             repository,
             &format!("referrers/{subject}?artifactType={}", encoded(ENVELOPE)),
@@ -1578,7 +1600,7 @@ impl Registry {
                 _ => return Err(self.other(&url, &answered)),
             }
             let page = Referrers::parse(&answered.body)
-                .map_err(|words| Not::unreadable(&self.source, &url, Some(words)))?;
+                .map_err(|words| SeamError::unreadable(&self.source, &url, Some(words)))?;
             for descriptor in page.envelopes() {
                 if !listed.iter().any(|d| d.digest == descriptor.digest) {
                     listed.push(descriptor);
@@ -1603,7 +1625,7 @@ impl Registry {
         repository: &str,
         subject: &Digest,
         referrer: &Descriptor,
-    ) -> Answer<bool> {
+    ) -> SeamResult<bool> {
         let tag = tag::referrers(subject.hex());
         let mut referrers = self
             .referrers_tag(repository, &tag)?
@@ -1615,7 +1637,7 @@ impl Registry {
         self.read_back(&tag);
         let back = self.referrers_tag(repository, &tag)?;
         if !back.is_some_and(|r| r.lists(&referrer.digest)) {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &self.source,
                 format!("the referrers tag {tag}"),
                 Some(format!(
@@ -1630,9 +1652,9 @@ impl Registry {
 
     /// The envelope the referrer `referrer` of `repository` holds, byte
     /// for byte.
-    fn envelope(&self, repository: &str, referrer: &Descriptor) -> Answer<Envelope> {
+    fn envelope(&self, repository: &str, referrer: &Descriptor) -> SeamResult<Envelope> {
         let at = |digest: &Digest, words: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 self.url_in(repository, &format!("manifests/{digest}")),
                 Some(words),
@@ -1649,7 +1671,7 @@ impl Registry {
         };
         let layer = oci::referred(&bytes).map_err(|words| at(&referrer.digest, words))?;
         let Some(bytes) = self.blob(repository, &layer.digest)? else {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &self.source,
                 self.url_in(repository, &format!("blobs/{}", layer.digest)),
                 Some(format!(
@@ -1659,7 +1681,7 @@ impl Registry {
             ));
         };
         serde_json::from_slice(&bytes).map_err(|e| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 self.url_in(repository, &format!("blobs/{}", layer.digest)),
                 Some(e.to_string()),
@@ -1703,7 +1725,7 @@ impl Store for Registry {
     /// cache repository; the binding's answer where the store is bound
     /// for no repository, with nothing written
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         let own = self.own()?;
         match self.cache_repository()? {
             Some(cache) if self.push => self.put_bytes_in(&cache, bytes),
@@ -1716,7 +1738,7 @@ impl Store for Registry {
     /// held; the config put, and the manifest put by its digest alone
     /// unless it is held; the binding's answer where the store is bound
     /// for no repository.
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let own = self.own()?;
         // A declared component's index is held in its own repository
         // under the repository's own too, from the publish that puts
@@ -1731,12 +1753,12 @@ impl Store for Registry {
             }
             _ => None,
         };
-        let size = |digest: &Digest| -> Answer<u64> {
+        let size = |digest: &Digest| -> SeamResult<u64> {
             let held = match manifest {
                 Manifest::Artifact { .. } => self.blob_size(own, digest)?,
                 Manifest::Index(_) => self.manifest_head(own, digest.as_str())?.map(|(_, s, _)| s),
             };
-            held.ok_or_else(|| Not::absent(&self.source, digest.to_string()))
+            held.ok_or_else(|| SeamError::absent(&self.source, digest.to_string()))
         };
         let written = oci::write(manifest, &self.source, &size)?;
         let digest = Digest::of(&written.bytes);
@@ -1770,11 +1792,11 @@ impl Store for Registry {
     /// is no manifest held, and the binding's answer where the store is
     /// bound for no repository, with nothing written
     /// (an-attestation-is-kept-only-beside-its-digest).
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         let own = self.own()?.to_string();
         let found = self.find(subject, |r| self.manifest_head(r, subject.as_str()))?;
         let Some((found_in, (media_type, size, _))) = found else {
-            return Err(Not::absent(&self.source, subject.to_string()));
+            return Err(SeamError::absent(&self.source, subject.to_string()));
         };
         let mut holders = vec![own];
         holders.extend(self.reached_in(subject));
@@ -1817,12 +1839,12 @@ impl Store for Registry {
     /// API or, where the registry answers none, the referrers tag;
     /// another tool's referrers are never answered, and bytes, which
     /// attach never makes a subject, have none.
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         let found = self.find(digest, |r| self.manifest_head(r, digest.as_str()))?;
         let Some((repository, _)) = found else {
             return match self.find(digest, |r| self.blob_size(r, digest))? {
                 Some(_) => Ok(Vec::new()),
-                None => Err(Not::absent(&self.source, digest.to_string())),
+                None => Err(SeamError::absent(&self.source, digest.to_string())),
             };
         };
         self.referrers(&repository, digest)?
@@ -1842,13 +1864,13 @@ impl Store for Registry {
     /// a-name-moves-only-from-the-digest-it-is-expected-at). A make is a
     /// write: the binding's answer where the store is bound for no
     /// repository, an artifact's name among them, with nothing written.
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.own()?;
         let place = self.place(name)?;
         let (repository, tag) = (&place.repository, &place.tag);
         let at = self.tag_at(repository, tag)?;
         if at.as_ref() != expected {
-            return Err(Not::refused(&self.source, Why::NameAt { at }, None));
+            return Err(SeamError::refused(&self.source, Why::NameAt { at }, None));
         }
         let (media_type, bytes) = self.named_at(name, &place, to)?;
         self.put_manifest(repository, tag, &media_type, &bytes)?;
@@ -1866,17 +1888,21 @@ impl Store for Registry {
                 self.bound
             )
             });
-        Err(Not::refused(&self.source, Why::NameAt { at: found }, said))
+        Err(SeamError::refused(
+            &self.source,
+            Why::NameAt { at: found },
+            said,
+        ))
     }
 
     /// The digest the name's tag names, the bytes' at a cache manifest,
     /// kept as reached in the name's repository, so a read of it asks
     /// there first.
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         let place = self.place(name)?;
         let digest = self
             .tag_at(&place.repository, &place.tag)?
-            .ok_or_else(|| Not::absent(&self.source, format!("name {name}")))?;
+            .ok_or_else(|| SeamError::absent(&self.source, format!("name {name}")))?;
         self.keep(&digest, &place.repository);
         Ok(digest)
     }
@@ -1890,10 +1916,10 @@ impl Store for Registry {
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks,
     /// an-artifacts-name-points-at-its-versions-index,
     /// every-record-is-readable-with-no-timber-process-running).
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.find(digest, |r| self.read_in(r, digest))?
             .map(|(_, held)| held)
-            .ok_or_else(|| Not::absent(&self.source, digest.to_string()))
+            .ok_or_else(|| SeamError::absent(&self.source, digest.to_string()))
     }
 
     /// The versions of `name` of `ecosystem`, each tag of the name's
@@ -1906,7 +1932,7 @@ impl Store for Registry {
     /// of the list answered as the whole
     /// (absent-refused-and-unreadable-are-three-answers,
     /// an-artifacts-name-points-at-its-versions-index).
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         #[derive(Deserialize)]
         struct Tags {
             #[serde(default)]
@@ -1925,7 +1951,7 @@ impl Store for Registry {
                 StatusCode::OK => {}
                 StatusCode::NOT_FOUND if first => return Ok(versions),
                 StatusCode::NOT_FOUND => {
-                    return Err(Not::unreadable(
+                    return Err(SeamError::unreadable(
                         &self.source,
                         &url,
                         Some(format!(
@@ -1939,13 +1965,13 @@ impl Store for Registry {
                 _ => return Err(self.other(&url, &answered)),
             }
             let page: Tags = serde_json::from_slice(&answered.body)
-                .map_err(|e| Not::unreadable(&self.source, &url, Some(e.to_string())))?;
+                .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
             for written in page.tags.unwrap_or_default() {
                 if tag::is_referrers(&written) {
                     continue;
                 }
                 let Some(version) = tag::read(&written) else {
-                    return Err(Not::unreadable(
+                    return Err(SeamError::unreadable(
                         &self.source,
                         format!("the tag {written} of {}/{repository}", self.host),
                         Some(format!(
@@ -1972,7 +1998,7 @@ impl Store for Registry {
     /// another manifest or one that cannot be read
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// A repository the registry does not hold lists none.
-    fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         #[derive(Deserialize)]
         struct Tags {
             #[serde(default)]
@@ -1988,7 +2014,7 @@ impl Store for Registry {
                 StatusCode::OK => {}
                 StatusCode::NOT_FOUND if first => return Ok(entries),
                 StatusCode::NOT_FOUND => {
-                    return Err(Not::unreadable(
+                    return Err(SeamError::unreadable(
                         &self.source,
                         &url,
                         Some(format!(
@@ -2002,7 +2028,7 @@ impl Store for Registry {
                 _ => return Err(self.other(&url, &answered)),
             }
             let page: Tags = serde_json::from_slice(&answered.body)
-                .map_err(|e| Not::unreadable(&self.source, &url, Some(e.to_string())))?;
+                .map_err(|e| SeamError::unreadable(&self.source, &url, Some(e.to_string())))?;
             for written in page.tags.unwrap_or_default() {
                 if tag::is_referrers(&written) {
                     continue;
@@ -2027,10 +2053,10 @@ impl Store for Registry {
     /// A delete the registry answers 404 is absent, and any other answer
     /// it does not take is refused in its words, or unreadable for a 5xx
     /// (absent-refused-and-unreadable-are-three-answers).
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
+    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
         let repository = self.cache_space()?;
         let tag = self.tag(&Name::new(build.as_str()))?;
-        let absent = || Not::absent(&self.source, format!("cache entry {build}"));
+        let absent = || SeamError::absent(&self.source, format!("cache entry {build}"));
         let Some((manifest, bytes)) = self.tagged(&repository, &tag)? else {
             return Err(absent());
         };
@@ -2038,14 +2064,14 @@ impl Store for Registry {
         match oci::cached(&bytes) {
             Ok(Some(layer)) if &layer == at => {}
             Ok(Some(layer)) => {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &self.source,
                     Why::NameAt { at: Some(layer) },
                     None,
                 ))
             }
             Ok(None) => {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &self.source,
                     Why::Said,
                     Some(format!(
@@ -2056,7 +2082,7 @@ impl Store for Registry {
                     )),
                 ))
             }
-            Err(words) => return Err(Not::unreadable(&self.source, url, Some(words))),
+            Err(words) => return Err(SeamError::unreadable(&self.source, url, Some(words))),
         }
         match &self.github {
             Some(api) => self.delete_version(api, &repository, &manifest),
@@ -2236,9 +2262,9 @@ mod tests {
         before
     }
 
-    fn root_moved(answer: Answer<()>, from: (&str, &str), to: (&str, &str)) {
+    fn root_moved(answer: SeamResult<()>, from: (&str, &str), to: (&str, &str)) {
         match answer {
-            Err(Not::Refused(r)) => assert_eq!(
+            Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::RootMoved {
                     from: repository(from.0, from.1),
@@ -2250,7 +2276,7 @@ mod tests {
     }
 
     /// Every operation of the repository's own spaces `store` is asked.
-    fn own_operations(store: &Registry, before: &Before) -> Vec<Answer<()>> {
+    fn own_operations(store: &Registry, before: &Before) -> Vec<SeamResult<()>> {
         vec![
             store.resolve(&before.channel).map(drop),
             store.resolve(&before.version).map(drop),
@@ -2409,7 +2435,7 @@ mod tests {
         writer.name(&moved_name(), &bytes, None).unwrap();
         let app = store_for(&stub, "acme", "app");
         match app.resolve(&Name::new("channel/beta")) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, *app.source());
                 assert!(u.what.contains("the mark moved"), "{}", u.what);
                 assert!(
@@ -2603,7 +2629,7 @@ mod tests {
         let other = later.put_bytes(b"another host's entry").unwrap().digest;
         let since_put = stub.asked().len();
         match later.name(&entry, &other, None) {
-            Err(Not::Refused(r)) => assert_eq!(r.why, Why::NameAt { at: Some(bytes) }),
+            Err(SeamError::Refused(r)) => assert_eq!(r.why, Why::NameAt { at: Some(bytes) }),
             answered => panic!("a name held was answered {answered:?}"),
         }
         assert_eq!(stub.held(cache).unwrap().manifests.len(), manifests);
@@ -2670,7 +2696,7 @@ mod tests {
     }
 
     /// The entries `store` lists, by build identity.
-    fn listed(store: &Registry) -> std::collections::BTreeMap<String, Answer<Pushed>> {
+    fn listed(store: &Registry) -> std::collections::BTreeMap<String, SeamResult<Pushed>> {
         store
             .cache_entries()
             .unwrap()
@@ -2747,7 +2773,7 @@ mod tests {
             })
         );
         match &entries["x1"] {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains("x1"), "{u:?}");
                 assert!(
                     u.said.as_deref().unwrap().contains("no cache manifest"),
@@ -2840,7 +2866,7 @@ mod tests {
         let prune = store(&stub).bound_for("moon", true);
         assert_eq!(
             prune.remove_cache_entry(&BuildId::new("b7e1"), &Digest::of(b"other bytes")),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 prune.source(),
                 Why::NameAt {
                     at: Some(bytes.clone())
@@ -2859,13 +2885,13 @@ mod tests {
         let prune = store(&stub).bound_for("moon", true);
         assert_eq!(
             prune.remove_cache_entry(&BuildId::new("c9d2"), &bytes),
-            Err(Not::absent(prune.source(), "cache entry c9d2"))
+            Err(SeamError::absent(prune.source(), "cache entry c9d2"))
         );
         let never = Stub::start(Behaviour::default(), &[]);
         let prune = store(&never).bound_for("moon", true);
         assert_eq!(
             prune.remove_cache_entry(&BuildId::new("c9d2"), &bytes),
-            Err(Not::absent(prune.source(), "cache entry c9d2"))
+            Err(SeamError::absent(prune.source(), "cache entry c9d2"))
         );
         assert!(stub.asked().iter().all(|a| a.method != "DELETE"));
     }
@@ -2883,7 +2909,7 @@ mod tests {
         let prune = store(&stub).bound_for("moon", true);
         assert_eq!(
             prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 prune.source(),
                 Why::Said,
                 Some(stub::UNSUPPORTED.into())
@@ -3119,7 +3145,7 @@ mod tests {
         });
         assert_eq!(
             answered,
-            Err(Not::absent(
+            Err(SeamError::absent(
                 prune.source(),
                 format!("version {manifest} of the package store/acme/site/cache/moon of acme")
             ))
@@ -3144,7 +3170,7 @@ mod tests {
         });
         assert_eq!(
             answered,
-            Err(Not::refused(
+            Err(SeamError::refused(
                 prune.source(),
                 Why::Said,
                 Some(stub::GITHUB_FORBIDDEN.into())
@@ -3248,7 +3274,7 @@ mod tests {
         fn unreachable(&self) -> String {
             self.down.set(true);
             match self.dead.resolve(&Name::new("anything")) {
-                Err(Not::Unreadable(u)) => u.said.expect("the client's words"),
+                Err(SeamError::Unreadable(u)) => u.said.expect("the client's words"),
                 other => panic!("a store nothing listens for answered {other:?}"),
             }
         }
@@ -3281,7 +3307,7 @@ mod tests {
         let bytes = store.put_bytes(b"a cache entry").unwrap().digest;
         let before = stub.asked().len();
         match store.name(&Name::new("cache/b7e1"), &bytes, None) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert!(r.said.unwrap().contains("cache/b7e1"));
             }
             other => panic!("a cache entry with no build profile answered {other:?}"),
@@ -3439,7 +3465,7 @@ mod tests {
                 ),
             ] {
                 match answer {
-                    Err(Not::Refused(r)) => {
+                    Err(SeamError::Refused(r)) => {
                         assert_eq!(r.why, Why::Said);
                         let said = r.said.unwrap();
                         assert!(said.contains(&format!("the owner {owner} ")), "{said}");
@@ -3502,7 +3528,7 @@ mod tests {
             unbound.resolve(&Name::new("v1.2.0")).map(drop),
         ] {
             match answer {
-                Err(Not::Absent(a)) => {
+                Err(SeamError::Absent(a)) => {
                     assert_eq!(a.source, *unbound.source());
                     assert_eq!(a.what, "repository this store is bound for");
                 }
@@ -3553,12 +3579,12 @@ mod tests {
         let app = store_for(&stub, "acme", "app");
         let (answers, asked) = asked_while(&stub, || {
             let resolved = app.resolve(&name);
-            let read: Vec<Answer<Held>> =
+            let read: Vec<SeamResult<Held>> =
                 [&version.index, &version.artifacts[0], &version.blobs[1]]
                     .into_iter()
                     .map(|digest| app.read(digest))
                     .collect();
-            let claims: Vec<Answer<Vec<Envelope>>> = [&version.index, &version.artifacts[0]]
+            let claims: Vec<SeamResult<Vec<Envelope>>> = [&version.index, &version.artifacts[0]]
                 .into_iter()
                 .map(|digest| app.claims_of(digest))
                 .collect();
@@ -3809,7 +3835,7 @@ mod tests {
         assert_eq!(asked, [own, cache]);
 
         let (held, asked) = asked_while(&stub, || sync.read(&Digest::of(b"never put")));
-        assert!(matches!(held, Err(Not::Absent(_))), "{held:?}");
+        assert!(matches!(held, Err(SeamError::Absent(_))), "{held:?}");
         assert_eq!(asked, [own, cache]);
     }
 
@@ -3822,7 +3848,7 @@ mod tests {
         let beta = Name::new("channel/lib/beta");
         store.name(&beta, &one.index, None).unwrap();
         match store.name(&beta, &two.index, Some(&three.index)) {
-            Err(Not::Refused(r)) => assert_eq!(
+            Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::NameAt {
                     at: Some(one.index.clone())
@@ -3896,9 +3922,9 @@ mod tests {
 
     /// A refusal's words, once it carries the registry's words for a
     /// repository it does not hold and names `repository` of `stub`.
-    fn refused_naming(stub: &Stub, answer: Answer<()>, repository: &str) {
+    fn refused_naming(stub: &Stub, answer: SeamResult<()>, repository: &str) {
         match answer {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 let said = r.said.unwrap();
                 assert!(said.contains(super::stub::NAME_UNKNOWN), "{said}");
                 assert!(said.contains(&stub.repository(repository)), "{said}");
@@ -4099,7 +4125,7 @@ mod tests {
                 .unwrap();
         }
         match store.versions(&Ecosystem::new("eco"), &EcosystemName::new("site")) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains("/tags/list?"), "{}", u.what);
                 let said = u.said.unwrap();
                 assert!(said.contains(super::stub::NAME_UNKNOWN), "{said}");
@@ -4171,7 +4197,7 @@ mod tests {
         let store = store(&stub);
         stub.tag("acme/store/artifact/eco/site", "_zz", &Digest::of(b"x"));
         match store.versions(&Ecosystem::new("eco"), &EcosystemName::new("site")) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains("_zz"), "{}", u.what);
                 assert!(
                     u.what.contains("acme/store/artifact/eco/site"),
@@ -4197,7 +4223,7 @@ mod tests {
         let digest = store.put_bytes(bytes).unwrap().digest;
         assert!(store.put_bytes(bytes).unwrap().held_already);
         match store.read(&digest) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, *store.source());
                 assert_eq!(u.what, format!("{}acme/site/blobs/{digest}", store.base()));
                 let said = u.said.unwrap();
@@ -4210,7 +4236,7 @@ mod tests {
         }
         assert!(matches!(
             store.read(&Digest::of(b"bytes never put")),
-            Err(Not::Absent(_))
+            Err(SeamError::Absent(_))
         ));
 
         let manifest = Manifest::Artifact {
@@ -4358,7 +4384,7 @@ mod tests {
         let name = named("eco", "site", "1.3.0");
         store.name(&name, &first.index, None).unwrap();
         match store.name(&name, &second.index, None) {
-            Err(Not::Refused(r)) => assert_eq!(
+            Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::NameAt {
                     at: Some(first.index.clone())
@@ -4383,7 +4409,7 @@ mod tests {
             "n".repeat(230)
         );
         match store.name(&long, &version.index, None) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 let said = r.said.unwrap();
                 assert!(
                     said.starts_with(&format!("the name artifact/npm/{written}@1.3.0 ")),
@@ -4424,7 +4450,7 @@ mod tests {
         .unwrap();
         let before = stub.asked().len();
         match store.put_artifact(&Manifest::Index(index)) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 let said = r.said.unwrap();
                 assert!(
                     said.starts_with(&format!("the index of the component {component} ")),
@@ -4448,9 +4474,9 @@ mod tests {
         assert_eq!(writes, Vec::<String>::new(), "the index was written");
     }
 
-    fn refused(answer: Answer<Registry>) -> String {
+    fn refused(answer: SeamResult<Registry>) -> String {
         match answer {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.why, Why::Said);
                 r.said.unwrap()
             }

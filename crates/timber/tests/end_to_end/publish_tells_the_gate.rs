@@ -19,8 +19,8 @@ use timber_core::{accept, answer_json, publish, AcceptAsk, Kept, Published, Told
 use timber_fakes::KeeperOp;
 use timber_seams::{
     AskedOf, Audience, Chain, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, Keeper, NamedSigner, Not, Outcome, Promotion, Required, RequiredClaim,
-    Revision, Seam, Source, Store, Version,
+    Digest, Envelope, Keeper, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision,
+    Seam, SeamError, Source, Store, Version,
 };
 
 /// The channel that follows each publish.
@@ -377,8 +377,8 @@ fn a_channel_held_is_refused_while_the_version_is_accepted() {
 struct Unbound;
 
 impl Unbound {
-    fn absent() -> Not {
-        Not::absent(
+    fn absent() -> SeamError {
+        SeamError::absent(
             &Source::new(Seam::Keeper, "unbound"),
             "binding of the ledger, [ledger] in /home/a/.config/timber/config.toml",
         )
@@ -391,11 +391,11 @@ impl Keeper for Unbound {
         _: &ChannelId,
         _: &Envelope,
         _: Option<&Digest>,
-    ) -> timber_seams::Answer<Digest> {
+    ) -> timber_seams::SeamResult<Digest> {
         Err(Unbound::absent())
     }
 
-    fn chain(&self, _: &ChannelId) -> timber_seams::Answer<Chain> {
+    fn chain(&self, _: &ChannelId) -> timber_seams::SeamResult<Chain> {
         Err(Unbound::absent())
     }
 }

@@ -24,8 +24,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, SshSig};
 use timber_seams::{
-    Answer, Claim, Envelope, Made, NamedSigner, Not, Seam, Signature, Signer, SignerId, Source,
-    Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
+    Source, Why, IN_TOTO,
 };
 
 #[cfg(test)]
@@ -124,7 +124,7 @@ impl Signing {
     /// at once one key is kept and both read it; then its public half the
     /// same way, by the sign whose key was kept. A file that is there,
     /// whatever it holds, is never replaced.
-    fn make(&self, source: &Source) -> Answer<()> {
+    fn make(&self, source: &Source) -> SeamResult<()> {
         match fs::metadata(&self.key) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             _ => return Ok(()),
@@ -158,7 +158,7 @@ impl Signing {
                 place(&public, format!("{line}\n").as_bytes(), 0o644).map_err(|e| e.to_string())
             })
             .map_err(|said| {
-                Not::unreadable(
+                SeamError::unreadable(
                     source,
                     format!("the public key file {}", public.display()),
                     Some(said),
@@ -170,12 +170,12 @@ impl Signing {
     /// The key from its file, read now and checked in sluice's order:
     /// there, a regular file, only its owner may read it, an OpenSSH
     /// private key, no passphrase, Ed25519.
-    fn read_key(&self, source: &Source) -> Answer<PrivateKey> {
+    fn read_key(&self, source: &Source) -> SeamResult<PrivateKey> {
         let path = self.key.display();
         let meta = match fs::metadata(&self.key) {
             Ok(meta) => meta,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Err(Not::absent(
+                return Err(SeamError::absent(
                     source,
                     format!("identity {}: no key file at {path}", self.signer),
                 ));
@@ -198,7 +198,7 @@ impl Signing {
         }
         let mode = meta.permissions().mode() & 0o777;
         if mode & 0o077 != 0 {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 source,
                 Why::Said,
                 Some(format!(
@@ -212,7 +212,7 @@ impl Signing {
         wipe(&mut text);
         let key = parsed.map_err(|e| self.unreadable(source, e.to_string()))?;
         if key.is_encrypted() {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 source,
                 Why::Said,
                 Some(format!(
@@ -221,7 +221,7 @@ impl Signing {
             ));
         }
         if key.algorithm() != Algorithm::Ed25519 {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 source,
                 Why::Said,
                 Some(format!(
@@ -236,8 +236,8 @@ impl Signing {
 
     /// The key file could not be read, or what it holds could not be
     /// parsed or used: `said` the operating system's or ssh-key's words.
-    fn unreadable(&self, source: &Source, said: String) -> Not {
-        Not::unreadable(
+    fn unreadable(&self, source: &Source, said: String) -> SeamError {
+        SeamError::unreadable(
             source,
             format!("the key file {}", self.key.display()),
             Some(said),
@@ -294,10 +294,10 @@ impl Signer for HostKey {
     /// absent for any other identity, and for every identity where no
     /// key is bound, with no file touched
     /// (timber-signs-only-what-its-own-party-observed).
-    fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope> {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
         let source = HostKey::source();
         let Some(signing) = &self.signing else {
-            return Err(Not::absent(
+            return Err(SeamError::absent(
                 &source,
                 format!(
                     "identity {identity}: no identity is at hand, since this host binds no key"
@@ -305,7 +305,7 @@ impl Signer for HostKey {
             ));
         };
         if identity != &signing.signer {
-            return Err(Not::absent(&source, format!("identity {identity}")));
+            return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
         if signing.given {
             signing.make(&source)?;
@@ -338,7 +338,7 @@ impl Signer for HostKey {
     /// (a-claim-counts-only-through-a-signer-the-policy-names). A
     /// signature this profile cannot read is refused, never unreadable, so
     /// the core asks the next signer bound.
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
+    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
         let source = HostKey::source();
         let mut keys = Vec::new();
         for named in signers {
@@ -347,7 +347,7 @@ impl Signer for HostKey {
             }
         }
         let refused = |said: String| {
-            Not::refused(
+            SeamError::refused(
                 &source,
                 Why::NoNamedSigner {
                     checked: signers.iter().map(|n| n.id.clone()).collect(),

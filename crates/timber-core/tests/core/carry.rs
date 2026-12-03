@@ -9,11 +9,11 @@ use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarr
 use timber_core::{Landed, ROOT_REF};
 use timber_fakes::{FakeKeeper, FakeStore, KeeperOp, RootsOp, StoreOp};
 use timber_seams::{
-    channel_name, moved_name, Answer, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
-    Envelope, EnvironmentName, Held, IndexMeta, Keeper, Manifest, Moved, MovedTo, Name, Not,
-    Promotion, RepositoryName, Required, Revision, Satisfied, Seam, Signature, SignerId, Source,
-    Store, Version, Why, IN_TOTO,
+    channel_name, moved_name, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, Envelope,
+    EnvironmentName, Held, IndexMeta, Keeper, Manifest, Moved, MovedTo, Name, Promotion,
+    RepositoryName, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
+    SignerId, Source, Store, Version, Why, IN_TOTO,
 };
 
 fn root(owner: &str, name: &str) -> RepositoryName {
@@ -192,7 +192,11 @@ impl Moving {
         }
     }
 
-    fn carry_with(&self, bound_keeper: &dyn Keeper, versions: &[&str]) -> Answer<carry::Carried> {
+    fn carry_with(
+        &self,
+        bound_keeper: &dyn Keeper,
+        versions: &[&str],
+    ) -> SeamResult<carry::Carried> {
         let (app, site) = (app(), site());
         let names: Vec<Name> = versions.iter().map(|v| name(v)).collect();
         carry::history(
@@ -213,7 +217,7 @@ impl Moving {
         )
     }
 
-    fn carry(&self) -> Answer<carry::Carried> {
+    fn carry(&self) -> SeamResult<carry::Carried> {
         self.carry_with(&self.keeper, &["1.1.0", "1.2.0"])
     }
 }
@@ -350,7 +354,7 @@ fn a_carry_of_a_chain_as_last_read_is_unreadable() {
     moving.keeper.chain(&beta()).unwrap();
     moving.keeper.unreachable("ref unreadable");
     match moving.carry() {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Keeper);
             assert_eq!(u.what, "the chain of beta");
             assert_eq!(u.said.as_deref(), Some("ref unreadable"));
@@ -432,7 +436,7 @@ fn a_carry_finding_two_heads_is_refused_as_a_fork() {
     let (bound_keeper, elsewhere) = (FakeKeeper::new(), published(&moving.bound, "1.3.0"));
     let theirs = promoted(&moving.bound, &bound_keeper, &beta(), "1.3.0", &elsewhere);
     match moving.carry_with(&bound_keeper, &["1.1.0", "1.2.0"]) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, moving.sources.1);
             assert_eq!(
                 r.why,
@@ -460,7 +464,7 @@ fn a_bound_chain_that_does_not_go_on_from_the_head_left_is_a_fork_where_the_name
     let elsewhere = published(&apart, "1.3.0");
     let theirs = promoted(&apart, &bound_keeper, &beta(), "1.3.0", &elsewhere);
     match moving.carry_with(&bound_keeper, &["1.1.0", "1.2.0"]) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, moving.sources.1);
             assert_eq!(
                 r.why,
@@ -490,7 +494,7 @@ fn a_carry_finding_a_mark_naming_another_root_is_refused_naming_it() {
     moving.left.name(&moved_name(), &web, None).unwrap();
     assert_eq!(
         moving.carry().map(|_| ()),
-        Err(Not::refused(
+        Err(SeamError::refused(
             &moving.sources.0,
             Why::RootMoved {
                 from: app(),
@@ -533,7 +537,7 @@ fn landed(world: &World) -> (Landed, timber_seams::Declarations) {
     (landed, world.declared.clone())
 }
 
-fn rooted(world: &World) -> Answer<Option<Rooted>> {
+fn rooted(world: &World) -> SeamResult<Option<Rooted>> {
     let (landed, declared) = landed(world);
     carry::root(&world.fakes.seams(), &world.history(), &landed, &declared)
 }
@@ -697,7 +701,7 @@ fn a_carry_refused_leaves_the_record_at_the_root_left() {
         .digest;
     left.name(&moved_name(), &web_mark, None).unwrap();
     match rooted(&world) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::RootMoved {
                 from: app(),
@@ -727,7 +731,7 @@ fn a_bound_root_holding_a_mark_is_refused_naming_where_it_went() {
     store.name(&moved_name(), &web_mark, None).unwrap();
     assert_eq!(
         rooted(&world),
-        Err(Not::refused(
+        Err(SeamError::refused(
             &Source::new(Seam::Store, "bound"),
             Why::RootMoved {
                 from: site(),

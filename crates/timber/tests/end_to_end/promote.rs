@@ -24,8 +24,8 @@ use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
 use timber_core::{channel, Channel};
 use timber_seams::{
-    channel_name, Answer, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
-    IndexMeta, Manifest, Name, Not, Promotion, Read, Revision, SignerId, Store, Version,
+    channel_name, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, IndexMeta,
+    Manifest, Name, Promotion, Read, Revision, SeamError, SeamResult, SignerId, Store, Version,
 };
 
 const GATE: &str = "gate";
@@ -90,7 +90,7 @@ impl Machine {
         bindings::path(Some(self.dir.join("config").as_os_str()), None).unwrap()
     }
 
-    fn bind(&self, command: For) -> Answer<Binding> {
+    fn bind(&self, command: For) -> SeamResult<Binding> {
         bindings::bind(
             &self.bindings_file(),
             Some(&self.home()),
@@ -102,7 +102,7 @@ impl Machine {
 
     /// `args` asked through `timber::run` over `binding`: the exit and
     /// what it printed.
-    fn run(&self, binding: &Answer<Binding>, args: &[&str]) -> (i32, String) {
+    fn run(&self, binding: &SeamResult<Binding>, args: &[&str]) -> (i32, String) {
         let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
             .expect("the arguments parse");
         let mut out = Vec::new();
@@ -207,7 +207,7 @@ fn two_with(kinds: &str, channels: &str) -> Two {
     }
 }
 
-fn at_of(channel: Answer<Channel>) -> (timber_seams::Promotion, Vec<Digest>, Read) {
+fn at_of(channel: SeamResult<Channel>) -> (timber_seams::Promotion, Vec<Digest>, Read) {
     match channel {
         Ok(Channel::At { head, chain, read }) => {
             (head, chain.into_iter().map(|(d, _)| d).collect(), read)
@@ -311,7 +311,7 @@ fn a_promotion_found_wanting_on_real_profiles_writes_nothing() {
     let layout = Layout::open(a.layout()).unwrap();
     assert!(matches!(
         layout.resolve(&channel_name(&rc())),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -502,7 +502,7 @@ fn an_asker_the_approvers_do_not_name_is_refused_naming_both_and_nothing_is_appe
     let layout = Layout::open(a.layout()).unwrap();
     assert!(matches!(
         layout.resolve(&channel_name(&rc())),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 

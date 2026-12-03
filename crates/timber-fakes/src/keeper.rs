@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
-use timber_seams::{Answer, Chain, ChannelId, Digest, Envelope, Keeper, Not, Read, Seam, Why};
+use timber_seams::{
+    Chain, ChannelId, Digest, Envelope, Keeper, Read, Seam, SeamError, SeamResult, Why,
+};
 
 use crate::Fake;
 
@@ -118,7 +120,7 @@ impl Keeper for FakeKeeper {
         channel: &ChannelId,
         promotion: &Envelope,
         predecessor: Option<&Digest>,
-    ) -> Answer<Digest> {
+    ) -> SeamResult<Digest> {
         let given =
             json!({ "channel": channel, "promotion": promotion, "predecessor": predecessor });
         self.ask(
@@ -128,15 +130,15 @@ impl Keeper for FakeKeeper {
             |s, source| {
                 if let Some(words) = &s.unreachable {
                     let what = format!("the chain of {channel}");
-                    return Err(Not::unreadable(source, what, Some(words.clone())));
+                    return Err(SeamError::unreadable(source, what, Some(words.clone())));
                 }
                 let chain = s.chains.entry(channel.clone()).or_default();
                 if let Some(why) = fork(chain) {
-                    return Err(Not::refused(source, why, None));
+                    return Err(SeamError::refused(source, why, None));
                 }
                 let head = chain.last().map(|l| l.promotion.digest());
                 if head.as_ref() != predecessor {
-                    return Err(Not::refused(source, Why::NotHead { head }, None));
+                    return Err(SeamError::refused(source, Why::NotHead { head }, None));
                 }
                 chain.push(Link {
                     promotion: promotion.clone(),
@@ -147,7 +149,7 @@ impl Keeper for FakeKeeper {
         )
     }
 
-    fn chain(&self, channel: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
         let given = json!({ "channel": channel });
         self.ask(
             KeeperOp::Chain,
@@ -163,7 +165,7 @@ impl Keeper for FakeKeeper {
                                 said: words.clone(),
                             },
                         }),
-                        None => Err(Not::unreadable(
+                        None => Err(SeamError::unreadable(
                             source,
                             format!("the chain of {channel}"),
                             Some(words.clone()),
@@ -174,11 +176,11 @@ impl Keeper for FakeKeeper {
                     Some(chain) if !chain.is_empty() => chain,
                     _ => {
                         s.answered.insert(channel.clone(), (Vec::new(), now()));
-                        return Err(Not::absent(source, format!("chain of {channel}")));
+                        return Err(SeamError::absent(source, format!("chain of {channel}")));
                     }
                 };
                 if let Some(why) = fork(chain) {
-                    return Err(Not::refused(source, why, None));
+                    return Err(SeamError::refused(source, why, None));
                 }
                 let claims: Vec<Envelope> = chain.iter().map(|l| l.promotion.clone()).collect();
                 s.answered.insert(channel.clone(), (claims.clone(), now()));
@@ -225,7 +227,7 @@ mod tests {
         let stable = id(None, "stable");
         assert_eq!(
             keeper.chain(&stable),
-            Err(Not::absent(&source(), "chain of stable"))
+            Err(SeamError::absent(&source(), "chain of stable"))
         );
         let (one, two) = (promotion("1.0.0"), promotion("1.1.0"));
         assert_eq!(keeper.append(&stable, &one, None), Ok(one.digest()));
@@ -248,7 +250,7 @@ mod tests {
         );
         assert_eq!(
             keeper.append(&stable, &b, Some(&root.digest())),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source(),
                 Why::NotHead {
                     head: Some(a.digest())
@@ -263,7 +265,7 @@ mod tests {
         );
         assert_eq!(
             keeper.append(&stable, &b, None),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source(),
                 Why::NotHead {
                     head: Some(a.digest())
@@ -273,7 +275,11 @@ mod tests {
         );
         assert_eq!(
             keeper.append(&id(None, "beta"), &b, Some(&root.digest())),
-            Err(Not::refused(&source(), Why::NotHead { head: None }, None))
+            Err(SeamError::refused(
+                &source(),
+                Why::NotHead { head: None },
+                None
+            ))
         );
     }
 
@@ -284,7 +290,7 @@ mod tests {
         let (root, a, b) = (promotion("1.0.0"), promotion("1.1.0"), promotion("1.2.0"));
         keeper.append(&stable, &root, None).unwrap();
         keeper.fork(&stable, &a, &b);
-        let forked = Err(Not::refused(
+        let forked = Err(SeamError::refused(
             &source(),
             Why::Fork {
                 predecessor: Some(root.digest()),
@@ -315,12 +321,15 @@ mod tests {
         );
         assert!(matches!(
             keeper.append(&stable, &promotion("1.0.0"), None),
-            Err(Not::Refused(r)) if r.said.as_deref() == Some("ref locked")
+            Err(SeamError::Refused(r)) if r.said.as_deref() == Some("ref locked")
         ));
-        assert!(matches!(keeper.chain(&stable), Err(Not::Unreadable(_))));
+        assert!(matches!(
+            keeper.chain(&stable),
+            Err(SeamError::Unreadable(_))
+        ));
         assert_eq!(
             keeper.chain(&stable),
-            Err(Not::absent(&source(), "chain of stable"))
+            Err(SeamError::absent(&source(), "chain of stable"))
         );
         assert_eq!(
             keeper.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
@@ -362,7 +371,7 @@ mod tests {
         assert_eq!(said, "ref unreadable");
 
         let unreadable =
-            |what: &str| Not::unreadable(&source(), what, Some("ref unreadable".into()));
+            |what: &str| SeamError::unreadable(&source(), what, Some("ref unreadable".into()));
         assert_eq!(keeper.chain(&beta), Err(unreadable("the chain of beta")));
         assert_eq!(
             keeper.append(&stable, &two, Some(&one.digest())),
@@ -388,7 +397,7 @@ mod tests {
         let before = now();
         assert_eq!(
             keeper.chain(&beta),
-            Err(Not::absent(&source(), "chain of beta"))
+            Err(SeamError::absent(&source(), "chain of beta"))
         );
         let after = now();
         keeper.unreachable("ref unreadable");
@@ -416,11 +425,11 @@ mod tests {
         assert_eq!(keeper.chain(&libs).map(|c| c.claims), Ok(vec![one]));
         assert_eq!(
             keeper.chain(&id(Some("web"), "beta")),
-            Err(Not::absent(&source(), "chain of web/beta"))
+            Err(SeamError::absent(&source(), "chain of web/beta"))
         );
         assert_eq!(
             keeper.chain(&id(None, "beta")),
-            Err(Not::absent(&source(), "chain of beta"))
+            Err(SeamError::absent(&source(), "chain of beta"))
         );
     }
 }

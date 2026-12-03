@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use timber_seams::{
-    Answer, Branch, IsLanded, Landing, Not, Read, Revision, Seam, Source, Verdict, Verdicts,
+    Branch, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source, Verdict,
+    Verdicts,
 };
 
 use crate::Fake;
@@ -59,7 +60,7 @@ impl LandingState {
         source: &Source,
         what: String,
         answer: impl Fn(&Held) -> T,
-    ) -> Answer<(T, Read)> {
+    ) -> SeamResult<(T, Read)> {
         match (&self.unreachable, &self.copy) {
             (None, _) => {
                 self.copy = Some((self.held.clone(), now()));
@@ -72,7 +73,7 @@ impl LandingState {
                     said: words.clone(),
                 },
             )),
-            (Some(words), None) => Err(Not::unreadable(source, what, Some(words.clone()))),
+            (Some(words), None) => Err(SeamError::unreadable(source, what, Some(words.clone()))),
         }
     }
 }
@@ -127,7 +128,7 @@ impl FakeLanding {
 }
 
 impl Landing for FakeLanding {
-    fn landed(&self, branch: &Branch, revision: &Revision) -> Answer<IsLanded> {
+    fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
         let given = json!({ "branch": branch, "revision": revision });
         let what = format!("branch {branch}");
         self.ask(LandingOp::Landed, given, what.clone(), |s, source| {
@@ -136,7 +137,7 @@ impl Landing for FakeLanding {
         })
     }
 
-    fn verdicts_of(&self, revision: &Revision) -> Answer<Verdicts> {
+    fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
         let given = json!({ "revision": revision });
         let what = format!("the verdicts of {revision}");
         self.ask(LandingOp::VerdictsOf, given, what.clone(), |s, source| {
@@ -172,7 +173,7 @@ mod tests {
         }
     }
 
-    fn landed(landed: bool) -> Answer<IsLanded> {
+    fn landed(landed: bool) -> SeamResult<IsLanded> {
         Ok(IsLanded {
             landed,
             read: Read::Source,
@@ -233,10 +234,10 @@ mod tests {
         );
         assert!(matches!(
             landing.landed(&Branch::new("main"), &rev),
-            Err(Not::Refused(_))
+            Err(SeamError::Refused(_))
         ));
         assert!(
-            matches!(landing.verdicts_of(&rev), Err(Not::Unreadable(u)) if u.said.as_deref() == Some("timed out"))
+            matches!(landing.verdicts_of(&rev), Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("timed out"))
         );
         assert_eq!(
             landing.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
@@ -319,11 +320,19 @@ mod tests {
         let words = Some("remote hung up".to_string());
         assert_eq!(
             landing.landed(&main, &rev),
-            Err(Not::unreadable(&source(), "branch main", words.clone()))
+            Err(SeamError::unreadable(
+                &source(),
+                "branch main",
+                words.clone()
+            ))
         );
         assert_eq!(
             landing.verdicts_of(&rev),
-            Err(Not::unreadable(&source(), "the verdicts of 4f2a9c1", words))
+            Err(SeamError::unreadable(
+                &source(),
+                "the verdicts of 4f2a9c1",
+                words
+            ))
         );
     }
 
@@ -341,7 +350,7 @@ mod tests {
         );
         assert!(matches!(
             landing.landed(&main, &rev),
-            Err(Not::Refused(r)) if r.said.as_deref() == Some("denied")
+            Err(SeamError::Refused(r)) if r.said.as_deref() == Some("denied")
         ));
         assert!(matches!(
             landing.landed(&main, &rev),

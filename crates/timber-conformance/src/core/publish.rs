@@ -29,10 +29,10 @@ use timber_core::{
 };
 use timber_fakes::{FakeBuild, FakeStore, PROFILE};
 use timber_seams::{
-    Answer, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
-    Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest, Miss, Name,
-    NamedSigner, Not, Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range,
-    Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam, Source,
+    Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Contents,
+    Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest, Miss, Name, NamedSigner,
+    Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range, Rendered, Request,
+    Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult, Source,
     Store, Verdict, Version, Why,
 };
 
@@ -186,7 +186,7 @@ pub(crate) fn landed(world: &FakeWorld, revision: &Revision) -> Vec<Verdict> {
 }
 
 /// The one component's answer of a publish that answered.
-pub(crate) fn one(answer: Answer<Publish>) -> Answer<Published> {
+pub(crate) fn one(answer: SeamResult<Publish>) -> SeamResult<Published> {
     let publish = answer?;
     assert_eq!(
         publish.components.len(),
@@ -210,9 +210,9 @@ pub(crate) fn version_of(published: &Published) -> (&Version, &Digest) {
     }
 }
 
-fn refused(answer: Answer<Published>, asked: &str) -> timber_seams::Refusal {
+fn refused(answer: SeamResult<Published>, asked: &str) -> timber_seams::Refusal {
     match answer {
-        Err(Not::Refused(r)) => r,
+        Err(SeamError::Refused(r)) => r,
         other => panic!("{asked} answered {other:?}, not refused"),
     }
 }
@@ -501,7 +501,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
     }
 
     // The answer names every digest and where each claim is attached.
-    let json = answer_json(&Ok::<_, Not>(published.clone()));
+    let json = answer_json(&Ok::<_, SeamError>(published.clone()));
     let value = &json["value"];
     assert_eq!(value["index"], index.as_str());
     assert_eq!(value["version"], VERSION);
@@ -622,7 +622,7 @@ fn a_revision_not_landed(world: &FakeWorld) {
         &[("site", Outcome::Pass), ("server", Outcome::Pass)],
     );
     match world.publish(&world.ask(&world.head)) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NotLanded {
                 branch: world.main.clone(),
@@ -801,44 +801,44 @@ const NOT_THESE: &[u8] = b"not these bytes";
 macro_rules! delegate {
     ($store:ident) => {
         impl Store for $store {
-            fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+            fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
                 self.put_bytes_as(bytes)
             }
-            fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+            fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
                 self.put_artifact_as(manifest)
             }
-            fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+            fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
                 self.0.attach(subject, attestation)
             }
-            fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+            fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
                 self.0.claims_of(digest)
             }
-            fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+            fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
                 self.0.name(name, to, expected)
             }
-            fn resolve(&self, name: &Name) -> Answer<Digest> {
+            fn resolve(&self, name: &Name) -> SeamResult<Digest> {
                 self.0.resolve(name)
             }
-            fn read(&self, digest: &Digest) -> Answer<Held> {
+            fn read(&self, digest: &Digest) -> SeamResult<Held> {
                 self.0.read(digest)
             }
             fn versions(
                 &self,
                 ecosystem: &timber_seams::Ecosystem,
                 name: &timber_seams::EcosystemName,
-            ) -> Answer<Vec<timber_seams::Version>> {
+            ) -> SeamResult<Vec<timber_seams::Version>> {
                 self.0.versions(ecosystem, name)
             }
             fn cache_entries(
                 &self,
-            ) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+            ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
                 self.0.cache_entries()
             }
             fn remove_cache_entry(
                 &self,
                 build: &timber_seams::BuildId,
                 at: &timber_seams::Digest,
-            ) -> Answer<()> {
+            ) -> SeamResult<()> {
                 self.0.remove_cache_entry(build, at)
             }
         }
@@ -849,13 +849,13 @@ delegate!(RefusingIndex);
 delegate!(Misnaming);
 
 impl RefusingIndex {
-    fn put_bytes_as(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes_as(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.0.put_bytes(bytes)
     }
 
-    fn put_artifact_as(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact_as(&self, manifest: &Manifest) -> SeamResult<Put> {
         match manifest {
-            Manifest::Index(_) => Err(Not::refused(
+            Manifest::Index(_) => Err(SeamError::refused(
                 &Source::new(Seam::Store, PROFILE),
                 Why::Said,
                 Some("the index is refused".into()),
@@ -866,7 +866,7 @@ impl RefusingIndex {
 }
 
 impl Misnaming {
-    fn put_bytes_as(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes_as(&self, bytes: &[u8]) -> SeamResult<Put> {
         let put = self.0.put_bytes(bytes)?;
         Ok(Put {
             digest: Digest::of(NOT_THESE),
@@ -874,14 +874,14 @@ impl Misnaming {
         })
     }
 
-    fn put_artifact_as(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact_as(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.0.put_artifact(manifest)
     }
 }
 
 /// `world`'s publish of its head over its seams with `store` bound in the
 /// fake store's place.
-fn over(world: &FakeWorld, store: Box<dyn Store>) -> Answer<Published> {
+fn over(world: &FakeWorld, store: Box<dyn Store>) -> SeamResult<Published> {
     let mut seams = world.seams();
     seams.store = store;
     let history = world.history();
@@ -907,7 +907,7 @@ fn a_publish_that_stops_before_its_index(world: &FakeWorld) {
         "an index is held"
     );
     match world.fakes.store.resolve(&Name::new(TAG)) {
-        Err(Not::Absent(_)) => {}
+        Err(SeamError::Absent(_)) => {}
         other => panic!("the version's name names {other:?}"),
     }
     assert_eq!(world.record(), [], "the host recorded a version");
@@ -1069,11 +1069,16 @@ struct Filling {
 }
 
 impl Projection for Filling {
-    fn pack(&self, output: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         self.inner.pack(output, at, version)
     }
 
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         if let Contents::CacheEntries(entries) = contents {
             let builds = entries.iter().map(|e| e.build.clone()).collect();
             self.seen
@@ -1083,19 +1088,19 @@ impl Projection for Filling {
         self.inner.render(contents, at)
     }
 
-    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
         self.inner.serve(layout, request, miss)
     }
 
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         self.inner.pinned(checkout)
     }
 
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         self.inner.requires(held)
     }
 
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         self.inner.satisfying(range, versions)
     }
 }
@@ -1154,7 +1159,7 @@ fn s1_with_the_outputs_read_from_the_cache(world: &FakeWorld) {
         unreachable!()
     };
     assert_eq!(artifacts.len(), OUTPUTS.len(), "{artifacts:?}");
-    let json = answer_json(&Ok::<_, Not>(published.clone()));
+    let json = answer_json(&Ok::<_, SeamError>(published.clone()));
     assert_eq!(json["value"]["index"], index.as_str());
     for (i, artifact) in artifacts.iter().enumerate() {
         assert_eq!(
@@ -1510,7 +1515,7 @@ fn a_publish_under_a_root_left_is_refused(world: &FakeWorld) {
 
     let answer = world.publish(&world.ask(&world.head));
     match answer {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::RootMoved {
                 from: site(),

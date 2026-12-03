@@ -21,8 +21,8 @@ use timber_fakes::{FakeKeeper, FakeProjection, FakeSharedHistory, FakeSigner, Fa
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, EnvironmentName,
-    IndexMeta, Keeper as _, Manifest, Moved, NamedSigner, Not, Pinned, Promotion, Request,
-    Required, RequiredClaim, Revision, Satisfied, Seam, Signer as _, SignerId, Source, Store as _,
+    IndexMeta, Keeper as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request, Required,
+    RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source, Store as _,
     Version,
 };
 
@@ -231,7 +231,7 @@ impl World {
                 at: 0,
             },
         );
-        answer_json(&Ok::<_, Not>(timber_core::row(repository, &overview)))
+        answer_json(&Ok::<_, SeamError>(timber_core::row(repository, &overview)))
     }
 
     /// `channel` promoted in the fake keeper to each version in turn, from
@@ -1260,7 +1260,7 @@ fn a_repository_none_named_and_a_checkout_that_cannot_be_bound_are_their_own_ans
         "{}",
         text(&response)
     );
-    let unbound = Not::unreadable(
+    let unbound = SeamError::unreadable(
         &Source::new(Seam::Host, "bindings"),
         "the bindings file",
         Some("expected `=`".into()),

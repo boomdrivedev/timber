@@ -7,7 +7,7 @@
 //! (timber-keeps-no-credential,
 //! absent-refused-and-unreadable-are-three-answers).
 
-use timber_seams::{Answer, Digest, Environment, Not, Seam, Source, Target, Verified};
+use timber_seams::{Digest, Environment, Seam, SeamError, SeamResult, Source, Target, Verified};
 
 use crate::{not_applicable, ok, Rig, Scenario};
 
@@ -99,13 +99,13 @@ fn what_an_environment_should_run(rig: &dyn TargetRig) {
         "the environment should run another digest than its channel's head"
     );
     let none = || {
-        Err(Not::absent(
+        Err(SeamError::absent(
             &Source::new(Seam::Keeper, "the suite"),
             format!("the head of channel {}", empty.channel),
         ))
     };
     match target.desired(&empty, &none) {
-        Err(Not::Absent(_)) => {}
+        Err(SeamError::Absent(_)) => {}
         other => panic!("desired of an empty channel answered {other:?}, not empty"),
     }
 }
@@ -113,7 +113,7 @@ fn what_an_environment_should_run(rig: &dyn TargetRig) {
 fn an_environment_that_cannot_be_read(rig: &dyn TargetRig) {
     let (environment, reason) = rig.unreadable_environment();
     match rig.target().current(&environment) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Target, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),
@@ -155,9 +155,9 @@ fn converged_and_reported(rig: &dyn TargetRig) {
 /// The reason `answer` gives for what it could not read, where it is
 /// unreadable from the target and names no `applied`; else a panic naming
 /// what it answered.
-fn unread<T: std::fmt::Debug>(answer: Answer<T>, asked: &str, applied: &Digest) -> String {
+fn unread<T: std::fmt::Debug>(answer: SeamResult<T>, asked: &str, applied: &Digest) -> String {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Target, "{asked}: {u:?}");
             let said = u
                 .said
@@ -195,8 +195,8 @@ fn a_table_with_a_key_the_target_does_not_read(rig: &dyn TargetRig) {
     let version = rig.verified(&index(4));
     let applied = version.index().clone();
     let (foreign, key) = rig.foreign_settings();
-    let names_it = |answer: Answer<()>, asked: &str| match answer {
-        Err(Not::Unreadable(u)) => {
+    let names_it = |answer: SeamResult<()>, asked: &str| match answer {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Target, "{asked}: {u:?}");
             assert!(u.what.contains(&key), "{asked} did not name {key}: {u:?}");
         }

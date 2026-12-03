@@ -7,7 +7,7 @@ pub mod store;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use timber_seams::{Answer, Keeper, RepositoryName, Seam, Source, Store};
+use timber_seams::{Keeper, RepositoryName, Seam, SeamResult, Source, Store};
 
 use crate::bindings::Table;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -40,8 +40,8 @@ struct StoreOptions {}
 pub fn bind(
     table: &Table,
     repository: &Path,
-    open: &dyn Fn() -> Answer<Box<dyn Store>>,
-) -> Answer<Box<dyn Keeper>> {
+    open: &dyn Fn() -> SeamResult<Box<dyn Store>>,
+) -> SeamResult<Box<dyn Keeper>> {
     match table.key() {
         "git_ref" => {
             let options: GitRefOptions = table.options()?;
@@ -68,9 +68,9 @@ pub fn left(
     table: Option<&Table>,
     repository: &Path,
     remote: Option<String>,
-    open: &dyn Fn() -> Answer<Box<dyn Store>>,
+    open: &dyn Fn() -> SeamResult<Box<dyn Store>>,
     from: &RepositoryName,
-) -> Answer<Box<dyn Keeper>> {
+) -> SeamResult<Box<dyn Keeper>> {
     let Some(table) = table else {
         return Ok(given(repository, remote));
     };
@@ -103,7 +103,7 @@ pub fn given(repository: &Path, remote: Option<String>) -> Box<dyn Keeper> {
 /// The common git directory of the repository at `repository`, which
 /// every worktree of it on the host shares and no push carries
 /// (every-record-is-readable-with-no-timber-process-running).
-fn common_dir(repository: &Path) -> Answer<PathBuf> {
+fn common_dir(repository: &Path) -> SeamResult<PathBuf> {
     let git = Tool::new("git", Source::new(Seam::Keeper, "store"));
     let ran = git.output(
         None,
@@ -216,7 +216,7 @@ mod tests {
         let head = promotion(&index);
         store.attach(&index, &head).unwrap();
         store.name(&channel_name(&beta()), &index, None).unwrap();
-        let open = || -> Answer<Box<dyn Store>> { Ok(Box::new(store.clone())) };
+        let open = || -> SeamResult<Box<dyn Store>> { Ok(Box::new(store.clone())) };
 
         let left = left(Some(&table), repo.path(), None, &open, &app()).unwrap();
         assert_eq!(left.chain(&beta()).unwrap().claims, vec![head]);
@@ -237,7 +237,7 @@ mod tests {
         let head = promotion(&index);
         let bound = given(repo.path(), None);
         bound.append(&beta(), &head, None).unwrap();
-        let open = || -> Answer<Box<dyn Store>> { panic!("a git ref ledger opened a store") };
+        let open = || -> SeamResult<Box<dyn Store>> { panic!("a git ref ledger opened a store") };
 
         let left = left(None, repo.path(), None, &open, &app()).unwrap();
         assert_eq!(left.chain(&beta()).unwrap().claims, vec![head.clone()]);

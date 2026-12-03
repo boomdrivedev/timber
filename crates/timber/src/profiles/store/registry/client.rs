@@ -25,7 +25,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use docker_credential::{CredentialRetrievalError, DockerCredential};
 use serde::Deserialize;
-use timber_seams::{Answer, Not, Source, Why};
+use timber_seams::{SeamError, SeamResult, Source, Why};
 use ureq::http::{HeaderMap, Method, Request, StatusCode};
 
 /// What the registry answered: its status, headers and whole body.
@@ -202,7 +202,7 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
-    ) -> Answer<Answered> {
+    ) -> SeamResult<Answered> {
         let held = self.authorization.borrow().get(repository).cloned();
         let first = self.once(&method, url, headers, body, held.as_deref())?;
         if first.status != StatusCode::UNAUTHORIZED {
@@ -230,7 +230,7 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
         authorization: Option<&str>,
-    ) -> Answer<Answered> {
+    ) -> SeamResult<Answered> {
         self.once(&method, url, headers, None, authorization)
     }
 
@@ -239,7 +239,7 @@ impl Client {
     /// none where the host holds no credential for the registry
     /// (timber-keeps-no-credential;
     /// the-registry-store-checks-a-tag-before-and-after-its-put).
-    pub(super) fn token(&self) -> Answer<Option<String>> {
+    pub(super) fn token(&self) -> SeamResult<Option<String>> {
         Ok(self.credential()?.map(|credential| match credential {
             DockerCredential::UsernamePassword(_, password) => password,
             DockerCredential::IdentityToken(token) => token,
@@ -259,7 +259,7 @@ impl Client {
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
         authorization: Option<&str>,
-    ) -> Answer<Answered> {
+    ) -> SeamResult<Answered> {
         let read = [Method::GET, Method::HEAD].contains(method);
         match self.exchange(method, url, headers, body, authorization, false) {
             Err(e) if read && closed(&e) => {
@@ -267,7 +267,7 @@ impl Client {
             }
             answered => answered,
         }
-        .map_err(|e| Not::unreadable(&self.source, url, Some(e.to_string())))
+        .map_err(|e| SeamError::unreadable(&self.source, url, Some(e.to_string())))
     }
 
     /// `method` of `url` sent once and its answer read whole, on a new
@@ -329,7 +329,7 @@ impl Client {
         challenge: &Challenge,
         method: &Method,
         repository: &str,
-    ) -> Answer<Option<String>> {
+    ) -> SeamResult<Option<String>> {
         let credential = self.credential()?;
         match challenge {
             Challenge::Basic => Ok(match credential {
@@ -390,13 +390,17 @@ impl Client {
                     }
                 };
                 if !asked.status.is_success() {
-                    return Err(Not::refused(&self.source, Why::Said, Some(asked.words())));
+                    return Err(SeamError::refused(
+                        &self.source,
+                        Why::Said,
+                        Some(asked.words()),
+                    ));
                 }
                 let token: Token = serde_json::from_slice(&asked.body)
-                    .map_err(|e| Not::unreadable(&self.source, realm, Some(e.to_string())))?;
+                    .map_err(|e| SeamError::unreadable(&self.source, realm, Some(e.to_string())))?;
                 match token.token.or(token.access_token) {
                     Some(token) if !token.is_empty() => Ok(Some(format!("Bearer {token}"))),
-                    _ => Err(Not::unreadable(
+                    _ => Err(SeamError::unreadable(
                         &self.source,
                         realm,
                         Some(format!("{realm} answered no token: {}", asked.words())),
@@ -411,7 +415,7 @@ impl Client {
     /// none where the configuration names none for the registry. A
     /// configuration or helper that cannot be read is unreadable naming
     /// the credential, in the reader's words.
-    fn credential(&self) -> Answer<Option<DockerCredential>> {
+    fn credential(&self) -> SeamResult<Option<DockerCredential>> {
         let named = std::env::var_os("DOCKER_CONFIG").filter(|d| !d.is_empty());
         // A test that read the host's configuration would ask the helper
         // it names, the keychain among them, which no gate check may
@@ -437,7 +441,7 @@ impl Client {
             {
                 Ok(None)
             }
-            Err(e) => Err(Not::unreadable(
+            Err(e) => Err(SeamError::unreadable(
                 &self.source,
                 format!("the credential for {}", self.host),
                 Some(e.to_string()),
@@ -898,7 +902,7 @@ pub(super) mod tests {
         client.send("acme", Method::GET, &blob, &[], None).unwrap();
         let tag = format!("http://127.0.0.1:{port}/v2/acme/manifests/v1");
         match client.send("acme", Method::PUT, &tag, &[], Some(b"{}")) {
-            Err(Not::Unreadable(u)) => assert_eq!(u.what, tag),
+            Err(SeamError::Unreadable(u)) => assert_eq!(u.what, tag),
             other => panic!("a put whose connection closed answered {other:?}"),
         }
         assert_eq!(
@@ -917,7 +921,7 @@ pub(super) mod tests {
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
         let url = format!("http://127.0.0.1:{port}/v2/acme/blobs/gone");
         match client.send("acme", Method::GET, &url, &[], None) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source);
                 assert_eq!(u.what, url);
                 assert!(u.said.is_some_and(|w| w.starts_with("io: ")));
@@ -940,7 +944,7 @@ pub(super) mod tests {
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
         let url = format!("http://127.0.0.1:{port}/v2/");
         match client.send("", Method::GET, &url, &[], None) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source);
                 assert_eq!(u.what, url);
                 let words = u.said.unwrap();

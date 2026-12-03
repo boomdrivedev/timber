@@ -12,9 +12,9 @@ use serde_json::json;
 use timber_core::{follow, Followed};
 use timber_fakes::FakeKeeper;
 use timber_seams::{
-    cache_name, Answer, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest,
-    Ecosystem, EcosystemName, Envelope, Held, Keeper, Manifest, Name, Not, Pushed, Revision, Seam,
-    Signature, SignerId, Store, Version, Why, IN_TOTO,
+    cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest, Ecosystem,
+    EcosystemName, Envelope, Held, Keeper, Manifest, Name, Pushed, Revision, Seam, SeamError,
+    SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -185,8 +185,8 @@ fn attestation(subject: &Digest, says: &str) -> Envelope {
     )
 }
 
-fn is_absent<T: std::fmt::Debug>(answer: &Answer<T>) -> bool {
-    matches!(answer, Err(Not::Absent(a)) if a.source.seam == Seam::Store)
+fn is_absent<T: std::fmt::Debug>(answer: &SeamResult<T>) -> bool {
+    matches!(answer, Err(SeamError::Absent(a)) if a.source.seam == Seam::Store)
 }
 
 /// What `name`, moved to `to`, resolves to in `store` once it settles:
@@ -202,7 +202,7 @@ pub fn settled(
     name: &Name,
     to: &Digest,
     was: &[Option<&Digest>],
-) -> Answer<Digest> {
+) -> SeamResult<Digest> {
     let deadline = Instant::now() + within;
     let mut wait = Duration::from_millis(250);
     loop {
@@ -323,8 +323,8 @@ fn a_name_moved_from_where_it_is_not(rig: &dyn StoreRig) {
     );
     let name = Name::new("site-v1");
     ok(store.name(&name, &at, None), "a name made from nothing");
-    let refused = |answer: Answer<()>, asked: &str| match answer {
-        Err(Not::Refused(r)) => assert_eq!(
+    let refused = |answer: SeamResult<()>, asked: &str| match answer {
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NameAt {
                 at: Some(at.clone())
@@ -548,7 +548,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     let was = [None, Some(&left), Some(&head)];
     let now = match store.name(&name, &stale, Some(&left)) {
         Ok(()) => &stale,
-        Err(Not::Refused(r)) => match &r.why {
+        Err(SeamError::Refused(r)) => match &r.why {
             Why::NameAt { at } if was.contains(&at.as_ref()) => &head,
             _ => panic!("a move from a place the name has left was refused naming {r:?}"),
         },
@@ -616,7 +616,7 @@ fn cache_entry(rig: &dyn StoreRig, build: &BuildId) -> Digest {
 
 /// The entry of `build` as the store lists it; panics where it is not
 /// listed.
-fn listed(store: &dyn Store, build: &BuildId) -> Answer<Pushed> {
+fn listed(store: &dyn Store, build: &BuildId) -> SeamResult<Pushed> {
     let entries = ok(store.cache_entries(), "cache-entries");
     entries
         .into_iter()
@@ -716,7 +716,7 @@ fn a_cache_entrys_removal_from_where_it_is_not(rig: &dyn StoreRig) {
     let build = BuildId::new("b7e1");
     let bytes = cache_entry(rig, &build);
     match store.remove_cache_entry(&build, &Digest::of(NEVER_PUT)) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NameAt {
                 at: Some(bytes.clone())

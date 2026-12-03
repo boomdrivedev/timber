@@ -29,9 +29,10 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    channel_name, version_name, Answer, Audience, Branch, ChannelId, Claim, ClaimKind,
-    ComponentName, Digest, Envelope, Held, Manifest, Moves, NamedSigner, Not, Outcome, Promotion,
-    Required, RequiredClaim, Revision, Satisfied, Seam, Seams, SignerId, Source, Version, Why,
+    channel_name, version_name, Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName,
+    Digest, Envelope, Held, Manifest, Moves, NamedSigner, Outcome, Promotion, Required,
+    RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    Version, Why,
 };
 
 use crate::ledger::{held, may_promote, promotion_of};
@@ -92,7 +93,7 @@ pub enum Judged {
         already: bool,
         one_host: bool,
         #[serde(serialize_with = "each_channel")]
-        channels: Vec<(ChannelId, Answer<Moved>)>,
+        channels: Vec<(ChannelId, SeamResult<Moved>)>,
     },
     /// `artifact`, the first found wanting in the index's order, lacks
     /// `wanting`, the first required claim in the policy's order it does
@@ -160,7 +161,7 @@ pub enum WhyWanting {
 /// component (a-channel-is-its-component-and-its-name), as a publish
 /// names each component's.
 fn each_channel<S: Serializer>(
-    channels: &[(ChannelId, Answer<Moved>)],
+    channels: &[(ChannelId, SeamResult<Moved>)],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     let answers: Vec<Value> = channels
@@ -181,7 +182,7 @@ fn each_channel<S: Serializer>(
 /// offering-is-never-trusting,
 /// a-version-with-one-refused-artifact-is-refused-whole,
 /// the-policy-is-read-from-a-landed-revision).
-pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judged> {
+pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<Judged> {
     // 1: the branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.
@@ -197,7 +198,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     let index = seams.store.resolve(&version_name(&component.name, &tag))?;
     if let ToldBy::Publish { index: told } = &ask.told {
         if *told != index {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &Source::new(Seam::Store, BOUND),
                 format!("{tag} as the index a publish named"),
                 Some(format!(
@@ -215,7 +216,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
         .find(|t| t.name == tag)
         .map(|t| t.revision)
         .ok_or_else(|| {
-            Not::absent(
+            SeamError::absent(
                 &Source::history(LOCAL),
                 format!("tag {tag} reached from {head}"),
             )
@@ -237,7 +238,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
     // artifact was made, told once under the acceptance policy
     // (a-versions-notes-are-rendered-by-the-version-rules-tool).
     let Held::Manifest(Manifest::Index(meta)) = seams.store.read(&index)? else {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &Source::new(Seam::Store, BOUND),
             format!("{index} as an index"),
             Some(format!("{index} holds no index")),
@@ -303,7 +304,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> Answer<Judge
             // nothing, since a claim by any other never counts
             // (only-the-gate-accepts-or-promotes).
             if gate_named(seams, &at_head, &required, &ask.gate)?.is_none() {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &Source::new(Seam::Policy, BOUND),
                     Why::Said,
                     Some(format!(
@@ -374,7 +375,7 @@ pub fn following(
     landed: &Landed,
     component: &ComponentName,
     version: &Version,
-) -> Answer<Vec<ChannelId>> {
+) -> SeamResult<Vec<ChannelId>> {
     let prerelease = is_prerelease(version);
     Ok(channels_at(seams.policy.as_ref(), landed)?
         .into_iter()
@@ -391,9 +392,11 @@ pub fn following(
 /// What `audience` requires at the landed head; absent naming the head
 /// where no policy is declared for it
 /// (the-policy-is-read-from-a-landed-revision).
-fn required_at(seams: &Seams, at_head: &Landed, audience: &Audience) -> Answer<Required> {
+fn required_at(seams: &Seams, at_head: &Landed, audience: &Audience) -> SeamResult<Required> {
     policy_at(seams.policy.as_ref(), at_head, audience).map_err(|not| match not {
-        Not::Absent(a) => Not::absent(&a.source, format!("{} at {}", a.what, at_head.revision())),
+        SeamError::Absent(a) => {
+            SeamError::absent(&a.source, format!("{} at {}", a.what, at_head.revision()))
+        }
         other => other,
     })
 }
@@ -409,7 +412,7 @@ fn gate_named(
     at_head: &Landed,
     acceptance: &Required,
     gate: &SignerId,
-) -> Answer<Option<NamedSigner>> {
+) -> SeamResult<Option<NamedSigner>> {
     let named = |required: &Required| {
         required
             .claims()
@@ -428,7 +431,7 @@ fn gate_named(
                     return Ok(Some(found));
                 }
             }
-            Err(Not::Absent(_)) => continue,
+            Err(SeamError::Absent(_)) => continue,
             Err(not) => return Err(not),
         }
     }
@@ -437,15 +440,15 @@ fn gate_named(
 
 /// `claim` signed as `gate` by the first bound signer that holds it at
 /// hand; absent naming the identity where none does.
-fn sign(seams: &Seams, claim: &Claim, gate: &SignerId) -> Answer<Envelope> {
+fn sign(seams: &Seams, claim: &Claim, gate: &SignerId) -> SeamResult<Envelope> {
     for signer in &seams.signers {
         match signer.sign(claim, gate) {
             Ok(envelope) => return Ok(envelope),
-            Err(Not::Absent(_)) => continue,
+            Err(SeamError::Absent(_)) => continue,
             Err(not) => return Err(not),
         }
     }
-    Err(Not::absent(
+    Err(SeamError::absent(
         &Source::new(Seam::Signer, BOUND),
         format!("identity {gate}"),
     ))
@@ -477,7 +480,7 @@ fn made(
     revision: &Revision,
     artifact: &Digest,
     own: &[Envelope],
-) -> Answer<Made> {
+) -> SeamResult<Made> {
     let mut signers: Vec<NamedSigner> = Vec::new();
     for signer in required
         .claims()
@@ -592,7 +595,7 @@ impl Judging<'_> {
     /// gate's identity, made and may make, and whether it said one host;
     /// none where the gate made none, a forged one by another signer
     /// among them.
-    fn already(&self, named: &NamedSigner) -> Answer<Option<(Digest, bool)>> {
+    fn already(&self, named: &NamedSigner) -> SeamResult<Option<(Digest, bool)>> {
         for envelope in &self.on_index {
             let Some(claim) = Claim::from_envelope(envelope) else {
                 continue;
@@ -622,7 +625,7 @@ impl Judging<'_> {
     /// wanting refuses the whole
     /// (a-version-with-one-refused-artifact-is-refused-whole,
     /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-    fn count(&self, required: &Required) -> Answer<Count> {
+    fn count(&self, required: &Required) -> SeamResult<Count> {
         let named = named_in(required);
         let (mut claims, mut offered_by, mut one_host) = (Vec::new(), Vec::new(), false);
         for (artifact, made, own) in &self.artifacts {
@@ -678,7 +681,7 @@ impl Judging<'_> {
         artifact: &Digest,
         own: &[Envelope],
         named: &[NamedSigner],
-    ) -> Answer<Result<(Digest, SignerId), WhyWanting>> {
+    ) -> SeamResult<Result<(Digest, SignerId), WhyWanting>> {
         let attached = own
             .iter()
             .map(|e| (artifact, e))
@@ -771,7 +774,7 @@ impl Judging<'_> {
     /// a-channel-moves-only-from-the-version-it-is-at). A refused append,
     /// a fork or any other answer is the channel's, and nothing after it
     /// is done or retried.
-    fn promote(&self, at_head: &Landed, channel: &ChannelId, when: u64) -> Answer<Moved> {
+    fn promote(&self, at_head: &Landed, channel: &ChannelId, when: u64) -> SeamResult<Moved> {
         // 1: the channel's own policy at the head
         // (the-policy-is-read-from-a-landed-revision), and the gate one
         // of the signers whose promotion of it counts
@@ -866,7 +869,7 @@ impl Judging<'_> {
         artifact: &Digest,
         own: &[Envelope],
         named: &[NamedSigner],
-    ) -> Answer<Vec<SignerId>> {
+    ) -> SeamResult<Vec<SignerId>> {
         let mut makers = Vec::new();
         for envelope in own {
             let Some(claim) = Claim::from_envelope(envelope) else {

@@ -26,8 +26,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Answer, Build, BuildId, BuildTask, Left, Not, OutputName, OutputTask, Report, Revision, Seam,
-    Source, Why,
+    Build, BuildId, BuildTask, Left, OutputName, OutputTask, Report, Revision, Seam, SeamError,
+    SeamResult, Source, Why,
 };
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -77,7 +77,7 @@ impl Moon {
 impl Moon {
     /// git run in the repository with `args`, answering when it exits
     /// with one of `allowed`.
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> Answer<Ran> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
         let mut all = vec![OsStr::new("-C"), self.repository.as_os_str()];
         all.extend(args.iter().map(AsRef::as_ref));
         self.git
@@ -86,7 +86,7 @@ impl Moon {
 
     /// The opening read of every operation: the repository's common git
     /// directory, where the checkouts are kept.
-    fn common(&self) -> Answer<PathBuf> {
+    fn common(&self) -> SeamResult<PathBuf> {
         let ran = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             &[0],
@@ -99,7 +99,7 @@ impl Moon {
     /// The opening read of every operation: the repository's common git
     /// directory, then moon's version in the repository, so neither
     /// absent nor refused is answered by a build that cannot run moon.
-    fn open(&self) -> Answer<PathBuf> {
+    fn open(&self) -> SeamResult<PathBuf> {
         let common = self.common()?;
         let args = ["--version"];
         let ran = self.moon(&self.repository, &args)?;
@@ -112,7 +112,7 @@ impl Moon {
     /// The commit `revision` names, resolved before anything is read at
     /// it (every-act-resolves-a-name-to-a-digest-first); absent when
     /// the repository holds none.
-    fn commit(&self, revision: &Revision) -> Answer<String> {
+    fn commit(&self, revision: &Revision) -> SeamResult<String> {
         let ran = self.git(
             &[
                 "rev-parse",
@@ -123,7 +123,10 @@ impl Moon {
             &[0, 1],
         )?;
         if ran.code != Some(0) {
-            return Err(Not::absent(self.source(), format!("revision {revision}")));
+            return Err(SeamError::absent(
+                self.source(),
+                format!("revision {revision}"),
+            ));
         }
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
     }
@@ -131,7 +134,7 @@ impl Moon {
     /// moon run in `checkout` with `args`, with no variable of
     /// timber's own environment that names moon's settings or points
     /// git elsewhere, whatever it exits with.
-    fn moon<S: AsRef<OsStr>>(&self, checkout: &Path, args: &[S]) -> Answer<Ran> {
+    fn moon<S: AsRef<OsStr>>(&self, checkout: &Path, args: &[S]) -> SeamResult<Ran> {
         let mut env_drop = vec!["MOON_*"];
         env_drop.extend(GIT_REPOSITORY_ENV);
         self.moon.ran(Some(checkout), args, &env_drop, &[])
@@ -139,7 +142,7 @@ impl Moon {
 
     /// Where `target` says its outputs are, from `moon task <target>
     /// --json` in `checkout`.
-    fn declared(&self, checkout: &Path, target: &str) -> Answer<Declared> {
+    fn declared(&self, checkout: &Path, target: &str) -> SeamResult<Declared> {
         let args = ["task", target, "--json"];
         let ran = self.moon(checkout, &args)?;
         if ran.code != Some(0) {
@@ -149,7 +152,7 @@ impl Moon {
     }
 
     /// The run report moon left in `checkout`, `None` when it left none.
-    fn run_report(&self, checkout: &Path) -> Answer<Option<RunReport>> {
+    fn run_report(&self, checkout: &Path) -> SeamResult<Option<RunReport>> {
         let at = checkout.join(RUN_REPORT);
         let bytes = match fs::read(&at) {
             Ok(bytes) => bytes,
@@ -161,8 +164,8 @@ impl Moon {
             .map_err(|why| self.unreadable_file(&at, why))
     }
 
-    fn unreadable_file(&self, path: &Path, said: String) -> Not {
-        Not::unreadable(self.source(), path.display().to_string(), Some(said))
+    fn unreadable_file(&self, path: &Path, said: String) -> SeamError {
+        SeamError::unreadable(self.source(), path.display().to_string(), Some(said))
     }
 }
 
@@ -173,7 +176,7 @@ impl Build for Moon {
     /// output is unmade when it is handed no task, when its task has no
     /// action in the run report, or when the files its task declares are
     /// not there.
-    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> Answer<()> {
+    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> SeamResult<()> {
         let common = self.open()?;
         let commit = self.commit(revision)?;
         let checkout = self.checkout(&common, &commit)?;
@@ -221,7 +224,7 @@ impl Build for Moon {
         if unmade.is_empty() {
             Ok(())
         } else {
-            Err(Not::refused(
+            Err(SeamError::refused(
                 self.source(),
                 Why::Unmade { outputs: unmade },
                 None,
@@ -234,11 +237,11 @@ impl Build for Moon {
     /// outputs name in the checkout, from what moon recorded of the last
     /// ensure at the revision; absent naming the output where it is
     /// handed no task or moon recorded nothing of its task.
-    fn report(&self, revision: &Revision, output: &OutputTask) -> Answer<Report> {
+    fn report(&self, revision: &Revision, output: &OutputTask) -> SeamResult<Report> {
         let common = self.open()?;
         let commit = self.commit(revision)?;
         let name = &output.output;
-        let absent = || Not::absent(self.source(), format!("output {name} at {commit}"));
+        let absent = || SeamError::absent(self.source(), format!("output {name} at {commit}"));
         let Some(target) = output.task.as_ref().map(BuildTask::as_str) else {
             return Err(absent());
         };
@@ -276,7 +279,7 @@ impl Build for Moon {
     /// never one that fails, so a failed task is never named. A checkout
     /// with no run report ran nothing and answers an empty list. No task
     /// is run.
-    fn left(&self, at: &str) -> Answer<Vec<Left>> {
+    fn left(&self, at: &str) -> SeamResult<Vec<Left>> {
         self.open()?;
         let checkout = Path::new(at);
         let Some(report) = self.run_report(checkout)? else {
@@ -628,7 +631,7 @@ pub(super) mod tests {
         left_by_a_run(repo.path(), "not a run report", &[]);
         let moon = repo.moon().moon_program(repo.path().join("no-moon"));
         match moon.left(at(&repo)) {
-            Err(Not::Unreadable(u)) => assert!(!u.what.contains(RUN_REPORT), "{u:?}"),
+            Err(SeamError::Unreadable(u)) => assert!(!u.what.contains(RUN_REPORT), "{u:?}"),
             other => panic!("answered {other:?}"),
         }
     }
@@ -728,7 +731,7 @@ pub(super) mod tests {
         let moon = repo.moon().moon_program(stub.program());
         assert_eq!(
             moon.ensure(&Revision::new(landed.clone()), &[handed("site", None)]),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source(),
                 Why::Unmade {
                     outputs: vec![output("site")]
@@ -743,7 +746,10 @@ pub(super) mod tests {
         );
         assert_eq!(
             moon.report(&Revision::new(landed.clone()), &handed("site", None)),
-            Err(Not::absent(&source(), format!("output site at {landed}")))
+            Err(SeamError::absent(
+                &source(),
+                format!("output site at {landed}")
+            ))
         );
     }
 
@@ -784,7 +790,7 @@ pub(super) mod tests {
         let missing = Revision::new("0000000000000000000000000000000000000001");
         assert_eq!(
             repo.moon().commit(&missing),
-            Err(Not::absent(&source(), format!("revision {missing}")))
+            Err(SeamError::absent(&source(), format!("revision {missing}")))
         );
     }
 }

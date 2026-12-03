@@ -32,7 +32,7 @@ use base64::Engine as _;
 use serde_json::{json, Map, Value};
 use sha1::Digest as _;
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, Digest, Holds, Layout, Not, Rendered, Store, Why,
+    Artifact, ArtifactMeta, Digest, Holds, Layout, Rendered, SeamError, SeamResult, Store, Why,
 };
 
 use super::{tarball, NpmProjection, ECOSYSTEM};
@@ -79,11 +79,11 @@ struct Given {
 /// `artifact` read through `store`, checked against its layer's digest,
 /// and its `package.json` read from its tarball; refused naming it where
 /// it is of another ecosystem or a name no layout can hold.
-fn read(store: &dyn Store, artifact: &Artifact) -> Answer<Given> {
+fn read(store: &dyn Store, artifact: &Artifact) -> SeamResult<Given> {
     let source = NpmProjection::source();
     let meta = &artifact.meta;
     if meta.ecosystem().as_str() != ECOSYSTEM || !is_name(meta.name().as_str()) {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &source,
             Why::Said,
             Some(format!(
@@ -97,7 +97,7 @@ fn read(store: &dyn Store, artifact: &Artifact) -> Answer<Given> {
     let (layer, bytes) = tarball::read(store, artifact)?;
     let manifest = tarball::package_json(artifact, &bytes)?;
     let manifest: Map<String, Value> = serde_json::from_slice(&manifest).map_err(|e| {
-        Not::unreadable(
+        SeamError::unreadable(
             &source,
             format!(
                 "the package.json of {} {} at {}",
@@ -159,8 +159,8 @@ fn packument(name: &str, versions: &BTreeMap<String, &Given>) -> Value {
     })
 }
 
-fn unwritten(path: &Path, e: io::Error) -> Not {
-    Not::unreadable(
+fn unwritten(path: &Path, e: io::Error) -> SeamError {
+    SeamError::unreadable(
         &NpmProjection::source(),
         path.display().to_string(),
         Some(e.to_string()),
@@ -169,7 +169,7 @@ fn unwritten(path: &Path, e: io::Error) -> Not {
 
 /// `bytes` written at `path`, beside it first and renamed over it, so
 /// npm never reads half a file.
-fn write(path: &Path, bytes: &[u8]) -> Answer<()> {
+fn write(path: &Path, bytes: &[u8]) -> SeamResult<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(dir).map_err(|e| unwritten(dir, e))?;
     let file = path
@@ -210,11 +210,11 @@ fn names_held(at: &Path) -> io::Result<Vec<String>> {
 /// through `store` before anything is written
 /// (a-layout-holds-only-versions-its-policy-satisfies,
 /// an-address-a-client-records-names-no-host-and-no-owner).
-pub(super) fn render(store: &dyn Store, artifacts: &[Artifact], at: &str) -> Answer<Rendered> {
+pub(super) fn render(store: &dyn Store, artifacts: &[Artifact], at: &str) -> SeamResult<Rendered> {
     let given = artifacts
         .iter()
         .map(|artifact| read(store, artifact))
-        .collect::<Answer<Vec<Given>>>()?;
+        .collect::<SeamResult<Vec<Given>>>()?;
     let mut by_name: BTreeMap<String, BTreeMap<String, &Given>> = BTreeMap::new();
     for one in &given {
         by_name

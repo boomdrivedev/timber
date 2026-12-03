@@ -6,8 +6,8 @@
 //! it.
 
 use timber_seams::{
-    Answer, Audience, Branch, DeclaredChannel, IsLanded, Landing, Not, Policy, PolicyChannels,
-    Read, Required, Revision, Seam, Source, Why,
+    Audience, Branch, DeclaredChannel, IsLanded, Landing, Policy, PolicyChannels, Read, Required,
+    Revision, Seam, SeamError, SeamResult, Source, Why,
 };
 
 /// The profile a refusal the core makes from a seam's own answer names:
@@ -33,7 +33,11 @@ impl Landed {
     /// naming when the copy was fetched, with the remote's words, so it
     /// is asked again once the remote answers
     /// (absent-refused-and-unreadable-are-three-answers).
-    pub fn check(landing: &dyn Landing, branch: &Branch, revision: &Revision) -> Answer<Landed> {
+    pub fn check(
+        landing: &dyn Landing,
+        branch: &Branch,
+        revision: &Revision,
+    ) -> SeamResult<Landed> {
         let source = Source::new(Seam::Landing, BOUND);
         match landing.landed(branch, revision)? {
             IsLanded { landed: true, read } => Ok(Landed {
@@ -44,7 +48,7 @@ impl Landed {
             IsLanded {
                 landed: false,
                 read: Read::Source,
-            } => Err(Not::refused(
+            } => Err(SeamError::refused(
                 &source,
                 Why::NotLanded {
                     branch: branch.clone(),
@@ -55,7 +59,7 @@ impl Landed {
             IsLanded {
                 landed: false,
                 read: Read::Kept { at, said },
-            } => Err(Not::refused(
+            } => Err(SeamError::refused(
                 &source,
                 Why::NotLandedAsFetched {
                     branch: branch.clone(),
@@ -84,7 +88,11 @@ impl Landed {
 
 /// What `audience` requires at the landed revision, as the policy seam
 /// answers it (the-policy-is-read-from-a-landed-revision).
-pub fn policy_at(policy: &dyn Policy, landed: &Landed, audience: &Audience) -> Answer<Required> {
+pub fn policy_at(
+    policy: &dyn Policy,
+    landed: &Landed,
+    audience: &Audience,
+) -> SeamResult<Required> {
     policy.policy_for(&landed.revision, audience)
 }
 
@@ -92,7 +100,7 @@ pub fn policy_at(policy: &dyn Policy, landed: &Landed, audience: &Audience) -> A
 /// force and the givens held off apart from them, as the policy seam
 /// answers it (the-policy-is-read-from-a-landed-revision,
 /// a-channel-is-its-component-and-its-name).
-pub fn policy_channels_at(policy: &dyn Policy, landed: &Landed) -> Answer<PolicyChannels> {
+pub fn policy_channels_at(policy: &dyn Policy, landed: &Landed) -> SeamResult<PolicyChannels> {
     policy.channels(&landed.revision)
 }
 
@@ -100,7 +108,7 @@ pub fn policy_channels_at(policy: &dyn Policy, landed: &Landed) -> Answer<Policy
 /// answers them; never a given held off
 /// (the-policy-is-read-from-a-landed-revision,
 /// a-channel-is-its-component-and-its-name).
-pub fn channels_at(policy: &dyn Policy, landed: &Landed) -> Answer<Vec<DeclaredChannel>> {
+pub fn channels_at(policy: &dyn Policy, landed: &Landed) -> SeamResult<Vec<DeclaredChannel>> {
     policy_channels_at(policy, landed).map(|channels| channels.in_force)
 }
 
@@ -159,9 +167,9 @@ mod tests {
         assert_eq!(channels_at(&policy, &landed), Ok(vec![]));
     }
 
-    fn refused(not: Not) -> (Why, Option<String>) {
+    fn refused(not: SeamError) -> (Why, Option<String>) {
         match not {
-            Not::Refused(r) => {
+            SeamError::Refused(r) => {
                 assert_eq!(r.source, Source::new(Seam::Landing, BOUND));
                 (r.why, r.said)
             }

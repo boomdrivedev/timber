@@ -40,9 +40,9 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Answer, Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Moved, Moves, NamedSigner, Not,
-    Required, Seam, Seams, SignerId, Source, Why,
+    Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
+    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Moved, Moves, NamedSigner, Required,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
 use crate::ledger::{held, moved, promotion_of, Asked, Move};
@@ -95,11 +95,11 @@ pub struct Reports {
 /// a-channels-head-is-read-from-its-chain). What `claims_of` answers in
 /// place of an index's claims is the answer, the first in that order.
 pub fn reports(
-    claims_of: &mut dyn FnMut(&Digest) -> Answer<Vec<Envelope>>,
+    claims_of: &mut dyn FnMut(&Digest) -> SeamResult<Vec<Envelope>>,
     indexes: &[Digest],
     environment: &EnvironmentName,
     component: &ComponentName,
-) -> Answer<Reports> {
+) -> SeamResult<Reports> {
     let mut asked: Vec<&Digest> = Vec::new();
     let mut attached = Vec::new();
     for index in indexes {
@@ -139,7 +139,11 @@ pub fn reports(
 /// Absent naming the environment where none counts, saying so where
 /// `reporters` is empty, the policy letting no signer claim a report
 /// (absent-refused-and-unreadable-are-three-answers).
-pub fn newest_of(seams: &Seams, reporters: &[NamedSigner], reports: &Reports) -> Answer<Counted> {
+pub fn newest_of(
+    seams: &Seams,
+    reporters: &[NamedSigner],
+    reports: &Reports,
+) -> SeamResult<Counted> {
     let mut newest_first: Vec<(usize, &ReportClaim)> =
         reports.attached.iter().enumerate().collect();
     newest_first.sort_by(|(i, a), (j, b)| (b.report.at, j).cmp(&(a.report.at, i)));
@@ -167,7 +171,7 @@ pub fn newest_of(seams: &Seams, reporters: &[NamedSigner], reports: &Reports) ->
     }
     let (environment, component) = (&reports.environment, &reports.component);
     let what = format!("a counted report of environment {environment} of {component}");
-    Err(Not::absent(
+    Err(SeamError::absent(
         &Source::new(Seam::Store, BOUND),
         if reporters.is_empty() {
             format!("{what}: the policy lets no signer claim a report")
@@ -180,7 +184,7 @@ pub fn newest_of(seams: &Seams, reporters: &[NamedSigner], reports: &Reports) ->
 /// What a signer answered in place of telling `attached`, unreadable
 /// naming the report, with the signer's source and words
 /// (a-listed-signer-that-cannot-be-read-is-unreadable).
-fn untold(reports: &Reports, attached: &ReportClaim, not: Not) -> Not {
+fn untold(reports: &Reports, attached: &ReportClaim, not: SeamError) -> SeamError {
     let what = format!(
         "the report {} of environment {} of {} on {}",
         attached.envelope.digest(),
@@ -189,8 +193,10 @@ fn untold(reports: &Reports, attached: &ReportClaim, not: Not) -> Not {
         attached.index
     );
     match not {
-        Not::Unreadable(u) => Not::unreadable(&u.source, format!("{what}: {}", u.what), u.said),
-        other => Not::unreadable(other.source(), what, Some(other.to_string())),
+        SeamError::Unreadable(u) => {
+            SeamError::unreadable(&u.source, format!("{what}: {}", u.what), u.said)
+        }
+        other => SeamError::unreadable(other.source(), what, Some(other.to_string())),
     }
 }
 
@@ -202,10 +208,10 @@ fn untold(reports: &Reports, attached: &ReportClaim, not: Not) -> Not {
 /// gate's move on reports and status count an environment's reports
 /// through them alike
 /// (a-pushed-machines-report-is-a-claim-beside-its-version).
-pub fn reporters(seams: &Seams, landed: &Landed) -> Answer<Vec<NamedSigner>> {
+pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>> {
     let signers = match policy_at(seams.policy.as_ref(), landed, &Audience::Layout) {
         Ok(Required::Layout { signers, .. }) => signers,
-        Ok(_) | Err(Not::Absent(_)) => Vec::new(),
+        Ok(_) | Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
     Ok(signers
@@ -232,7 +238,7 @@ pub fn newest(
     component: &ComponentName,
     channel: &ChannelId,
     reporters: &[NamedSigner],
-) -> Answer<Newest> {
+) -> SeamResult<Newest> {
     let mut indexes: Vec<Digest> = Vec::new();
     for envelope in held(seams.keeper.as_ref(), channel)? {
         indexes.push(promotion_of(channel, &envelope)?.to.index);
@@ -254,7 +260,7 @@ pub(crate) fn claims_of(
     seams: &Seams,
     channel: &ChannelId,
     index: &Digest,
-) -> Answer<Vec<Envelope>> {
+) -> SeamResult<Vec<Envelope>> {
     seams
         .store
         .claims_of(index)
@@ -263,9 +269,9 @@ pub(crate) fn claims_of(
 
 /// An index whose claims the store answered absent, unreadable naming
 /// it; any other answer as it is.
-pub(crate) fn index_absent(channel: &ChannelId, index: &Digest, not: Not) -> Not {
+pub(crate) fn index_absent(channel: &ChannelId, index: &Digest, not: SeamError) -> SeamError {
     match not {
-        Not::Absent(a) => Not::unreadable(
+        SeamError::Absent(a) => SeamError::unreadable(
             &a.source,
             format!(
                 "the claims of {index}, which the chain of {channel} moved to and the store \
@@ -312,7 +318,7 @@ pub enum After {
     /// (absent-refused-and-unreadable-are-three-answers).
     Held {
         #[serde(serialize_with = "each_report")]
-        reports: Vec<(EnvironmentName, Answer<Newest>)>,
+        reports: Vec<(EnvironmentName, SeamResult<Newest>)>,
     },
 }
 
@@ -323,12 +329,12 @@ pub enum After {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Follows {
     #[serde(serialize_with = "each_channel")]
-    pub channels: Vec<(ChannelId, Answer<After>)>,
+    pub channels: Vec<(ChannelId, SeamResult<After>)>,
 }
 
 /// Each environment's newest report in the one form, naming it.
 fn each_report<S: Serializer>(
-    reports: &[(EnvironmentName, Answer<Newest>)],
+    reports: &[(EnvironmentName, SeamResult<Newest>)],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     let answers: Vec<Value> = reports
@@ -346,7 +352,7 @@ fn each_report<S: Serializer>(
 /// component (a-channel-is-its-component-and-its-name), as the gate
 /// names each channel it moves.
 fn each_channel<S: Serializer>(
-    channels: &[(ChannelId, Answer<After>)],
+    channels: &[(ChannelId, SeamResult<After>)],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     let answers: Vec<Value> = channels
@@ -374,7 +380,7 @@ fn each_channel<S: Serializer>(
 /// channel naming both, and reads none of its reports
 /// (offering-is-never-trusting). An empty list where no channel comes
 /// after the environment.
-pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> Answer<Follows> {
+pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
     // 1: the branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), the component it
     // declares (a-version-belongs-to-a-declared-component), and the
@@ -438,8 +444,8 @@ struct Following<'a> {
     ask: &'a FollowAsk,
     at_head: &'a Landed,
     component: &'a timber_seams::Component,
-    environments: &'a Answer<Vec<DeclaredEnvironment>>,
-    reporters: &'a Answer<Vec<NamedSigner>>,
+    environments: &'a SeamResult<Vec<DeclaredEnvironment>>,
+    reporters: &'a SeamResult<Vec<NamedSigner>>,
 }
 
 /// One channel an `after` makes, coming after `after`, followed: its
@@ -456,7 +462,7 @@ fn one(
     f: &Following<'_>,
     listed: &DeclaredChannel,
     after: &[EnvironmentName],
-) -> Answer<After> {
+) -> SeamResult<After> {
     let channel = &listed.channel;
     let head = f.at_head.revision();
     let required = policy_at(
@@ -465,7 +471,7 @@ fn one(
         &Audience::Channel(channel.clone()),
     )
     .map_err(|not| match not {
-        Not::Absent(a) => Not::absent(&a.source, format!("{} at {head}", a.what)),
+        SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
         other => other,
     })?;
 
@@ -473,7 +479,7 @@ fn one(
     // reports is read (offering-is-never-trusting).
     let promoters = required.promoted_by();
     if !promoters.iter().any(|s| s.id == f.ask.signer) {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &Source::new(Seam::Policy, BOUND),
             Why::NotPromoter {
                 channel: channel.clone(),
@@ -485,7 +491,7 @@ fn one(
     }
 
     // 2: the newest report of each environment it comes after.
-    let reports: Vec<(EnvironmentName, Answer<Newest>)> = after
+    let reports: Vec<(EnvironmentName, SeamResult<Newest>)> = after
         .iter()
         .map(|environment| {
             let newest = reported(seams, f, environment);
@@ -534,16 +540,16 @@ fn one(
 /// (a-claim-counts-only-through-a-signer-the-policy-names); absent
 /// naming the environment where the policy declares none of that name in
 /// the component (a-channel-moves-only-from-the-version-it-is-at).
-fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> Answer<Newest> {
+fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> SeamResult<Newest> {
     let component = &f.component.name;
     let declared = f
         .environments
         .as_ref()
-        .map_err(Not::clone)?
+        .map_err(SeamError::clone)?
         .iter()
         .find(|e| e.name == *environment && e.channel.component_name() == *component)
         .ok_or_else(|| {
-            Not::absent(
+            SeamError::absent(
                 &Source::new(Seam::Policy, BOUND),
                 format!(
                     "environment {environment} of {component} at {}",
@@ -551,6 +557,6 @@ fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> 
                 ),
             )
         })?;
-    let reporters = f.reporters.as_ref().map_err(Not::clone)?;
+    let reporters = f.reporters.as_ref().map_err(SeamError::clone)?;
     newest(seams, environment, component, &declared.channel, reporters)
 }

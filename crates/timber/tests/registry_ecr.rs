@@ -99,7 +99,7 @@ fn ecr_mounts_into_an_artifacts_repository_and_refuses_one_nobody_made() {
     let uncovered = format!("{host}/{path}-{prefix}-uncovered");
     let nobodys = live(&uncovered);
     match nobodys.put_bytes(b"bytes for a repository nobody made") {
-        Err(timber_seams::Not::Refused(r)) => {
+        Err(timber_seams::SeamError::Refused(r)) => {
             let said = r.said.unwrap_or_default();
             println!("ecr: a repository no template covers answered: {said}");
             assert!(

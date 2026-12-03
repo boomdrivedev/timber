@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use timber_core::{origin, place, serves, History, Layouts, RepositoryName};
-use timber_seams::{Answer, Not, Seam, Source};
+use timber_seams::{Seam, SeamError, SeamResult, Source};
 
 use super::Bind;
 use crate::bindings::{self, For};
@@ -64,12 +64,12 @@ pub struct Host {
 impl Host {
     /// The host this process's `XDG_STATE_HOME`, `XDG_CONFIG_HOME`,
     /// `XDG_DATA_HOME` and `HOME` place; absent naming them where none places a directory.
-    pub fn of_environment() -> Answer<Host> {
+    pub fn of_environment() -> SeamResult<Host> {
         let home = std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
             .map(PathBuf::from);
         let unplaced = |what: &str| {
-            Not::absent(
+            SeamError::absent(
                 &Source::new(Seam::Host, "serve"),
                 format!("{what}: neither its variable nor HOME is set"),
             )
@@ -98,7 +98,7 @@ impl Host {
     /// Status's binding in the checkout at `checkout`, from this host's
     /// bindings file or, where it has none, from the givens
     /// (a-host-with-no-bindings-file-is-bound-to-the-givens).
-    pub fn bind(&self, checkout: &Path) -> Answer<Binding> {
+    pub fn bind(&self, checkout: &Path) -> SeamResult<Binding> {
         self.bind_for(checkout, For::Status)
     }
 
@@ -107,7 +107,7 @@ impl Host {
     /// (a-host-with-no-bindings-file-is-bound-to-the-givens): a served
     /// layout's is sync's, whose projections and trust render a version
     /// the layout lacks as a sync would.
-    pub fn bind_for(&self, checkout: &Path, command: For) -> Answer<Binding> {
+    pub fn bind_for(&self, checkout: &Path, command: For) -> SeamResult<Binding> {
         bindings::bind(
             &self.config,
             self.home.as_deref(),
@@ -148,12 +148,12 @@ fn source(path: &Path) -> Source {
 
 /// The file at `path`; empty where there is none, unreadable with the
 /// system's or the parser's words otherwise.
-fn read(path: &Path) -> Answer<Named> {
+fn read(path: &Path) -> SeamResult<Named> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Named::new()),
         Err(e) => {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &source(path),
                 path.display().to_string(),
                 Some(e.to_string()),
@@ -161,7 +161,7 @@ fn read(path: &Path) -> Answer<Named> {
         }
     };
     toml::from_str(&text).map_err(|e| {
-        Not::unreadable(
+        SeamError::unreadable(
             &source(path),
             path.display().to_string(),
             Some(e.to_string()),
@@ -169,8 +169,8 @@ fn read(path: &Path) -> Answer<Named> {
     })
 }
 
-fn written(path: &Path, e: io::Error) -> Not {
-    Not::unreadable(
+fn written(path: &Path, e: io::Error) -> SeamError {
+    SeamError::unreadable(
         &source(path),
         format!("{} as written", path.display()),
         Some(e.to_string()),
@@ -180,7 +180,7 @@ fn written(path: &Path, e: io::Error) -> Not {
 /// `repository` named to the host's serving process by the checkout at
 /// `checkout`, the one entry for it naming that checkout; under the
 /// naming lock, held for the read and the write.
-pub fn name(host: &Host, repository: &RepositoryName, checkout: &Path) -> Answer<()> {
+pub fn name(host: &Host, repository: &RepositoryName, checkout: &Path) -> SeamResult<()> {
     fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
     let lock_path = host.state.join(NAMING);
     let lock = OpenOptions::new()
@@ -215,14 +215,14 @@ pub fn name(host: &Host, repository: &RepositoryName, checkout: &Path) -> Answer
 /// remote or the remote no address, and unreadable naming the remote and
 /// its address where it ends in no owner and name. It reads the bindings
 /// file and the checkout's history, and writes nothing.
-pub fn repository_of(host: &Host, checkout: &Path) -> Answer<RepositoryName> {
+pub fn repository_of(host: &Host, checkout: &Path) -> SeamResult<RepositoryName> {
     let remote = bindings::landing_remote(&host.config, host.home.as_deref(), checkout)?;
     bindings::repository_named(checkout, remote.as_deref())
 }
 
 /// What a repository none named answers.
-fn unnamed(path: &Path, repository: &RepositoryName) -> Not {
-    Not::absent(
+fn unnamed(path: &Path, repository: &RepositoryName) -> SeamError {
+    SeamError::absent(
         &source(path),
         format!(
             "repository {repository}: no command run in a checkout of it on this host has named it"
@@ -232,15 +232,15 @@ fn unnamed(path: &Path, repository: &RepositoryName) -> Not {
 
 /// The checkout `entry` names for `repository`, unreadable naming its
 /// path where it is no repository.
-fn checkout(repository: &RepositoryName, entry: &Entry) -> Answer<PathBuf> {
+fn checkout(repository: &RepositoryName, entry: &Entry) -> SeamResult<PathBuf> {
     match History::open(&entry.checkout) {
         Ok(_) => Ok(entry.checkout.clone()),
         Err(not) => {
             let said = match &not {
-                Not::Unreadable(u) => u.said.clone(),
+                SeamError::Unreadable(u) => u.said.clone(),
                 _ => None,
             };
-            Err(Not::unreadable(
+            Err(SeamError::unreadable(
                 &source(&entry.checkout),
                 format!(
                     "the checkout of {repository} at {}",
@@ -257,7 +257,7 @@ fn checkout(repository: &RepositoryName, entry: &Entry) -> Answer<PathBuf> {
 /// read, and naming the path where the checkout is gone
 /// (absent-refused-and-unreadable-are-three-answers). It takes no lock
 /// and writes nothing.
-pub fn checkout_of(host: &Host, repository: &RepositoryName) -> Answer<PathBuf> {
+pub fn checkout_of(host: &Host, repository: &RepositoryName) -> SeamResult<PathBuf> {
     let path = host.repositories();
     let named = read(&path)?;
     let entry = named
@@ -309,9 +309,9 @@ pub fn serves_a_layout(host: &Host, bind: Bind<'_>) -> bool {
 /// Every repository the file names, ordered by owner and name, each with
 /// its checkout or why it cannot be read; none where there is no file,
 /// and unreadable with the parser's words where it cannot be read.
-pub fn named(host: &Host) -> Answer<Vec<(RepositoryName, Answer<PathBuf>)>> {
+pub fn named(host: &Host) -> SeamResult<Vec<(RepositoryName, SeamResult<PathBuf>)>> {
     let path = host.repositories();
-    let mut all: Vec<(RepositoryName, Answer<PathBuf>)> = Vec::new();
+    let mut all: Vec<(RepositoryName, SeamResult<PathBuf>)> = Vec::new();
     for (key, entry) in read(&path)? {
         let repository = key
             .split_once('/')
@@ -321,7 +321,7 @@ pub fn named(host: &Host) -> Answer<Vec<(RepositoryName, Answer<PathBuf>)>> {
             })
             .filter(|r| !r.owner.is_empty() && !r.name.is_empty() && !r.name.contains('/'))
             .ok_or_else(|| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &source(&path),
                     path.display().to_string(),
                     Some(format!("{key:?} names no owner and name")),
@@ -360,7 +360,7 @@ enum Found {
 /// answer: nothing where the connection is refused, reset or left
 /// unanswered, or reaches the asker itself; unreadable naming the
 /// address and what answered where it is not timber's document.
-fn ask(address: SocketAddr) -> Answer<Found> {
+fn ask(address: SocketAddr) -> SeamResult<Found> {
     let mut stream = match TcpStream::connect_timeout(&address, ASKED) {
         Ok(stream) => stream,
         // Refused, or reset while a process is still starting to listen;
@@ -380,7 +380,7 @@ fn ask(address: SocketAddr) -> Answer<Found> {
             return Ok(Found::Nothing)
         }
         Err(e) => {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &asker(address),
                 format!("the serving process at http://{address}"),
                 Some(e.to_string()),
@@ -393,7 +393,7 @@ fn ask(address: SocketAddr) -> Answer<Found> {
         return Ok(Found::Nothing);
     }
     let unread = |said: String| {
-        Not::unreadable(
+        SeamError::unreadable(
             &asker(address),
             format!("the serving process at http://{address}, which answered as something else"),
             Some(said),
@@ -433,7 +433,10 @@ fn ask(address: SocketAddr) -> Answer<Found> {
 /// unreadable naming the address and what it answered, and starts
 /// nothing; a process started that has not answered in five seconds is
 /// unreadable saying so.
-pub fn find_or_start(address: SocketAddr, start: impl FnOnce() -> Answer<()>) -> Answer<Serving> {
+pub fn find_or_start(
+    address: SocketAddr,
+    start: impl FnOnce() -> SeamResult<()>,
+) -> SeamResult<Serving> {
     if let Found::Serving(serving) = ask(address)? {
         return Ok(serving);
     }
@@ -444,7 +447,7 @@ pub fn find_or_start(address: SocketAddr, start: impl FnOnce() -> Answer<()>) ->
             return Ok(serving);
         }
         if started.elapsed() >= STARTING {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &asker(address),
                 format!(
                     "the serving process at http://{address}, which was started and did not answer in {} seconds",
@@ -459,7 +462,7 @@ pub fn find_or_start(address: SocketAddr, start: impl FnOnce() -> Answer<()>) ->
 
 /// The serving lock in `host`'s state directory, opened and made where it
 /// is not there, and not yet taken.
-pub fn serving_lock(host: &Host) -> Answer<File> {
+pub fn serving_lock(host: &Host) -> SeamResult<File> {
     fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
     let path = host.state.join(SERVING);
     OpenOptions::new()
@@ -550,14 +553,17 @@ mod tests {
         let host = host(&dir);
         let other = named_as("o/r");
         match checkout_of(&host, &other) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert!(a.what.contains("o/r"), "{a:?}");
                 assert!(a.what.contains("has named it"), "{a:?}");
             }
             answered => panic!("answered {answered:?}"),
         }
         name(&host, &named_as("o/s"), &repository(&dir.path().join("s"))).unwrap();
-        assert!(matches!(checkout_of(&host, &other), Err(Not::Absent(_))));
+        assert!(matches!(
+            checkout_of(&host, &other),
+            Err(SeamError::Absent(_))
+        ));
         assert!(!host.state.join("o").exists());
     }
 
@@ -570,13 +576,16 @@ mod tests {
         name(&host, &repository, &gone).unwrap();
         fs::remove_dir_all(&gone).unwrap();
         match checkout_of(&host, &repository) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains(&gone.display().to_string()), "{u:?}");
             }
             answered => panic!("answered {answered:?}"),
         }
         let all = named(&host).unwrap();
-        assert!(matches!(&all[0].1, Err(Not::Unreadable(_))), "{all:?}");
+        assert!(
+            matches!(&all[0].1, Err(SeamError::Unreadable(_))),
+            "{all:?}"
+        );
     }
 
     #[test]
@@ -592,7 +601,7 @@ mod tests {
             named(&host).map(|_| ()),
         ] {
             match answered {
-                Err(Not::Unreadable(u)) => {
+                Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.source, Source::host(host.state.join(REPOSITORIES)));
                     assert_eq!(u.said.as_deref(), Some(words.as_str()));
                 }
@@ -687,7 +696,7 @@ mod tests {
     fn anything_else_answering_is_unreadable_naming_the_address_and_starts_nothing() {
         let address = answering("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n<p>hello</p>");
         match find_or_start(address, || panic!("started a process")) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains(&address.to_string()), "{u:?}");
                 assert!(
                     u.said.as_deref().is_some_and(|s| s.contains("hello")),

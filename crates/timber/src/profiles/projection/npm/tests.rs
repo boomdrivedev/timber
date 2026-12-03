@@ -9,8 +9,8 @@ use sha1::Digest as _;
 use tempfile::TempDir;
 use timber_fakes::{FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
-    Contents, Digest, EcosystemName, Held, Holds, Layout, Manifest, Not, Pinned, Projection, Range,
-    Request, Requirement, Response, Store, Version, Why,
+    Contents, Digest, EcosystemName, Held, Holds, Layout, Manifest, Pinned, Projection, Range,
+    Request, Requirement, Response, SeamError, Store, Version, Why,
 };
 
 use super::fixture::{artifact_of, held, tarball};
@@ -150,7 +150,7 @@ fn a_tarball_the_store_does_not_hold_is_unreadable_naming_the_artifact() {
         &json!({ "name": "@family/widget", "version": "1.4.0" }),
     );
     match rig.projection().requires(&widget) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, NpmProjection::source());
             assert!(u.what.contains("@family/widget 1.4.0"), "{u:?}");
             assert!(u.what.contains(&widget.digest.to_string()), "{u:?}");
@@ -178,7 +178,7 @@ fn a_tarball_with_no_package_json_is_unreadable_naming_the_artifact() {
     };
     let widget = artifact_of(&rig.store, "@family/widget", "1.4.0", &empty);
     match rig.projection().requires(&widget) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert!(u.what.contains("@family/widget 1.4.0"), "{u:?}");
             assert!(
                 u.said
@@ -206,7 +206,7 @@ fn a_store_that_cannot_be_read_is_its_own_answer() {
         Times::UntilHealed,
     );
     match rig.projection().requires(&widget) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.said.as_deref(), Some("connection refused"));
         }
         other => panic!("an unreachable store answered {other:?}"),
@@ -222,7 +222,7 @@ fn a_tarball_whose_bytes_are_not_its_layers_is_refused_naming_both() {
     let other = b"other bytes".to_vec();
     rig.store.corrupt(&layer, &other);
     match rig.projection().requires(&widget) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::OtherBytes {
                 expected: layer,
@@ -411,7 +411,7 @@ fn a_tarball_the_store_cannot_answer_leaves_the_layout_as_it_was() {
         Contents::Artifacts(&[held_one.clone(), missing.clone()]),
         at.to_str().unwrap(),
     ) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert!(u.what.contains(&missing.digest.to_string()), "{u:?}")
         }
         other => panic!("a tarball the store does not hold answered {other:?}"),
@@ -424,7 +424,7 @@ fn a_tarball_the_store_cannot_answer_leaves_the_layout_as_it_was() {
         Times::Once,
     );
     match projection.render(Contents::Artifacts(&[held_one]), at.to_str().unwrap()) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
         other => panic!("an unreachable store answered {other:?}"),
     }
     assert_eq!(files(&at), before, "the layout changed");
@@ -442,7 +442,7 @@ fn a_tarball_of_other_bytes_is_refused_and_written_nowhere() {
         .projection()
         .render(Contents::Artifacts(&[widget]), at.to_str().unwrap())
     {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::OtherBytes {
                 expected: layer,
@@ -490,7 +490,7 @@ fn cache_entries_are_absent_and_another_ecosystem_is_refused() {
         .projection()
         .render(Contents::CacheEntries(&[entry]), at.to_str().unwrap())
     {
-        Err(Not::Absent(a)) => assert_eq!(a.what, "cache entries"),
+        Err(SeamError::Absent(a)) => assert_eq!(a.what, "cache entries"),
         other => panic!("cache entries answered {other:?}"),
     }
     let file = timber_seams::Artifact {
@@ -505,7 +505,7 @@ fn cache_entries_are_absent_and_another_ecosystem_is_refused() {
     assert!(matches!(
         rig.projection()
             .render(Contents::Artifacts(&[file]), at.to_str().unwrap()),
-        Err(Not::Refused(_))
+        Err(SeamError::Refused(_))
     ));
     assert!(!at.exists(), "a refused render made the layout");
 }
@@ -521,7 +521,7 @@ fn get(path: &str) -> Request {
 }
 
 /// The core asked nothing: a miss that fails the test where it is called.
-fn no_miss(pin: &Pinned) -> timber_seams::Answer<()> {
+fn no_miss(pin: &Pinned) -> timber_seams::SeamResult<()> {
     panic!("the core was asked for {} {}", pin.name, pin.version)
 }
 
@@ -639,7 +639,7 @@ fn a_missed_tarball_the_core_answers_otherwise_is_its_status_and_words() {
     let rig = Rig::new();
     let (at, _) = served(&rig);
     let source = timber_seams::Source::new(timber_seams::Seam::Policy, "the policy");
-    let refused = Not::refused(
+    let refused = SeamError::refused(
         &source,
         Why::Said,
         Some("npm @family/widget 1.2.0 wants a claim of acceptance".into()),
@@ -647,11 +647,11 @@ fn a_missed_tarball_the_core_answers_otherwise_is_its_status_and_words() {
     let answers = [
         (refused, 403),
         (
-            Not::absent(&source, "artifact/npm/@family/widget@1.2.0"),
+            SeamError::absent(&source, "artifact/npm/@family/widget@1.2.0"),
             404,
         ),
         (
-            Not::unreadable(&source, "the store", Some("connection refused".into())),
+            SeamError::unreadable(&source, "the store", Some("connection refused".into())),
             502,
         ),
     ];

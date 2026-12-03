@@ -15,9 +15,9 @@ use std::cell::RefCell;
 
 use timber_core::paths_hold;
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, BuildId, CacheEntry, Component, ComponentName, Contents,
-    Digest, Holds, Layout, Not, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Request,
-    Requirement, Response, Seam, Source, Version, Why,
+    Artifact, ArtifactMeta, BuildId, CacheEntry, Component, ComponentName, Contents, Digest, Holds,
+    Layout, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Request, Requirement, Response,
+    Seam, SeamError, SeamResult, Source, Version, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -222,7 +222,7 @@ fn packed_at(
     output: &Output,
     build: &BuildId,
     version: &Version,
-) -> Answer<Packed> {
+) -> SeamResult<Packed> {
     let (component, outputs) = rig.component();
     let holds = paths_hold(&component.paths).expect("the rig's component's paths are globs");
     rig.projection().pack(
@@ -283,12 +283,12 @@ fn holds(bytes: &[u8], words: &str) -> bool {
 
 /// The versions a miss asked the core for, recorded, the core answering
 /// each with `answer`.
-struct Asked<F: Fn() -> Answer<()>> {
+struct Asked<F: Fn() -> SeamResult<()>> {
     pins: RefCell<Vec<Pinned>>,
     answer: F,
 }
 
-impl<F: Fn() -> Answer<()>> Asked<F> {
+impl<F: Fn() -> SeamResult<()>> Asked<F> {
     fn new(answer: F) -> Self {
         Asked {
             pins: RefCell::new(Vec::new()),
@@ -296,7 +296,7 @@ impl<F: Fn() -> Answer<()>> Asked<F> {
         }
     }
 
-    fn miss(&self, pin: &Pinned) -> Answer<()> {
+    fn miss(&self, pin: &Pinned) -> SeamResult<()> {
         self.pins.borrow_mut().push(pin.clone());
         (self.answer)()
     }
@@ -686,7 +686,7 @@ fn a_refusal_in_the_response(rig: &dyn ProjectionRig) {
         projection.render(Contents::Artifacts(&artifacts[..1]), AT),
         "render of the first",
     );
-    let refused = Not::refused(
+    let refused = SeamError::refused(
         &Source::new(Seam::Policy, "conformance"),
         Why::Said,
         Some(WANTING.into()),

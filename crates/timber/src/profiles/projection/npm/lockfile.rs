@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use timber_seams::{Answer, EcosystemName, Not, Pinned, Version};
+use timber_seams::{EcosystemName, Pinned, SeamError, SeamResult, Version};
 
 use super::NpmProjection;
 
@@ -29,13 +29,13 @@ pub(super) fn find(checkout: &Path) -> Option<PathBuf> {
 }
 
 /// The lockfile at `path` unreadable, naming it, with `said`.
-fn unreadable(path: &Path, what: Option<&str>, said: Option<String>) -> Not {
+fn unreadable(path: &Path, what: Option<&str>, said: Option<String>) -> SeamError {
     let file = path.display().to_string();
     let what = match what {
         Some(what) => format!("{file}, {what}"),
         None => file,
     };
-    Not::unreadable(&NpmProjection::source(), what, said)
+    SeamError::unreadable(&NpmProjection::source(), what, said)
 }
 
 /// Every package the lockfile at `path` pins, by the entry's `name`
@@ -47,7 +47,7 @@ fn unreadable(path: &Path, what: Option<&str>, said: Option<String>) -> Not {
 /// registry holds, are passed over. A lockfile of `lockfileVersion` 1,
 /// or one that does not parse, is unreadable naming the file
 /// (absent-refused-and-unreadable-are-three-answers).
-pub(super) fn pins(path: &Path) -> Answer<Vec<Pinned>> {
+pub(super) fn pins(path: &Path) -> SeamResult<Vec<Pinned>> {
     let text = fs::read_to_string(path).map_err(|e| unreadable(path, None, Some(e.to_string())))?;
     let lockfile: Value =
         serde_json::from_str(&text).map_err(|e| unreadable(path, None, Some(e.to_string())))?;
@@ -181,7 +181,7 @@ mod tests {
             "http://127.0.0.1:7420/",
         );
         match projection.pinned(&dir.path().display().to_string()) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source, NpmProjection::source());
                 assert_eq!(a.what, "lockfile");
             }
@@ -203,7 +203,7 @@ mod tests {
         );
         let path = find(dir.path()).unwrap();
         match pins(&path) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, NpmProjection::source());
                 assert!(u.what.contains(&path.display().to_string()), "{u:?}");
                 assert!(u.what.contains("lockfileVersion 1"), "{u:?}");
@@ -221,7 +221,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         match pins(&path) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.what, path.display().to_string());
                 assert_eq!(u.said, Some(words));
             }

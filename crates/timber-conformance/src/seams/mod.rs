@@ -14,13 +14,13 @@ pub mod target;
 
 use std::fmt::Debug;
 
-use timber_seams::{Answer, Not, Seam};
+use timber_seams::{Seam, SeamError, SeamResult};
 
 /// That `asked` answered unreadable, from `seam`, carrying `words`
 /// unchanged (absent-refused-and-unreadable-are-three-answers).
-pub(crate) fn unreadable<T: Debug>(answer: Answer<T>, seam: Seam, words: &str, asked: &str) {
+pub(crate) fn unreadable<T: Debug>(answer: SeamResult<T>, seam: Seam, words: &str, asked: &str) {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, seam, "{asked} answered {u:?}");
             assert_eq!(
                 u.said.as_deref(),
@@ -33,9 +33,9 @@ pub(crate) fn unreadable<T: Debug>(answer: Answer<T>, seam: Seam, words: &str, a
 }
 
 /// That `asked` answered absent, from `seam`, and named `what`.
-pub(crate) fn absent<T: Debug>(answer: Answer<T>, seam: Seam, what: &str, asked: &str) {
+pub(crate) fn absent<T: Debug>(answer: SeamResult<T>, seam: Seam, what: &str, asked: &str) {
     match answer {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, seam, "{asked} answered {a:?}");
             assert!(
                 a.what.contains(what),

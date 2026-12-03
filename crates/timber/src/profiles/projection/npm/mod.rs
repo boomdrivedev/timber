@@ -14,9 +14,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    no_cache_entries, no_lockfile, Answer, Artifact, BuildId, Contents, EcosystemName, Layout,
-    Miss, Not, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement,
-    Response, Seam, Source, Store, Version,
+    no_cache_entries, no_lockfile, Artifact, BuildId, Contents, EcosystemName, Layout, Miss,
+    Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Seam,
+    SeamError, SeamResult, Source, Store, Version,
 };
 
 mod declared;
@@ -83,7 +83,12 @@ impl Projection for NpmProjection {
     /// npm promises no same bytes across its versions, so it answers it
     /// cannot promise them. With no version, absent naming cache
     /// entries: npm packs none.
-    fn pack(&self, output: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        _: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         let Some(at) = version else {
             return Err(no_cache_entries(&NpmProjection::source()));
         };
@@ -96,7 +101,7 @@ impl Projection for NpmProjection {
     /// given; absent naming cache entries for cache entries, which npm
     /// packs none of (a-layout-holds-only-versions-its-policy-satisfies,
     /// an-address-a-client-records-names-no-host-and-no-owner).
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         match contents {
             Contents::Artifacts(artifacts) => layout::render(self.store.as_ref(), artifacts, at),
             Contents::CacheEntries(_) => Err(no_cache_entries(&NpmProjection::source())),
@@ -112,7 +117,7 @@ impl Projection for NpmProjection {
     /// a-layout-holds-only-versions-its-policy-satisfies). Every answer
     /// npm reads is a response, a refusal, an absence or an unreadable
     /// answer one whose `error` carries its words.
-    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
         serve::serve(layout, request, miss)
     }
 
@@ -124,7 +129,7 @@ impl Projection for NpmProjection {
     /// name and range once; absent naming the lockfile where it holds no
     /// lockfile and no family range
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         let checkout = Path::new(checkout);
         let pinned = match lockfile::find(checkout) {
             Some(path) => Some(lockfile::pins(&path)?),
@@ -154,12 +159,12 @@ impl Projection for NpmProjection {
     /// The tarball is read through the store by the digest `held` names
     /// and checked against it; one the store does not hold, or with no
     /// `package.json`, is unreadable naming the artifact.
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         let scopes = family::scopes(&self.root, &self.origin)?;
         let (_, bytes) = tarball::read(self.store.as_ref(), held)?;
         let manifest = tarball::package_json(held, &bytes)?;
         let manifest: family::Manifest = serde_json::from_slice(&manifest).map_err(|e| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &NpmProjection::source(),
                 format!(
                     "the package.json of {} {} at {}",
@@ -178,7 +183,7 @@ impl Projection for NpmProjection {
     /// range only where npm takes it there; a version or a range that
     /// does not parse is within nothing
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         let Ok(range) = nodejs_semver::Range::parse(range.as_str()) else {
             return Ok(Vec::new());
         };

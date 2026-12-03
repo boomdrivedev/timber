@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use timber_core::{rebuild, status, RebuildAsk, Rebuilt, Status, StatusAsk};
 use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
-use timber_seams::{Answer, Name, Not, Outcome, Revision};
+use timber_seams::{Name, Outcome, Revision, SeamError, SeamResult};
 
 use crate::world::FakeWorld;
 use crate::{ok, Scenario};
@@ -69,7 +69,7 @@ fn published(world: &FakeWorld) {
     }
 }
 
-fn rebuilt(world: &FakeWorld) -> Answer<Rebuilt> {
+fn rebuilt(world: &FakeWorld) -> SeamResult<Rebuilt> {
     let history = world.history();
     let ask = RebuildAsk {
         branch: world.main.clone(),
@@ -214,7 +214,7 @@ fn a_rebuild_that_cannot_read_the_store(world: &FakeWorld) {
         Times::UntilHealed,
     );
     match rebuilt(world) {
-        Err(Not::Unreadable(u)) => assert_eq!(
+        Err(SeamError::Unreadable(u)) => assert_eq!(
             u.said.as_deref(),
             Some("connection refused"),
             "the store's words were not carried verbatim"

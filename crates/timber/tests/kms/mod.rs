@@ -34,7 +34,7 @@ use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::EncodePublicKey;
 use serde_json::{json, Value};
 use timber::profiles::signer::kms::{https, KeyArn, Kms, Reach};
-use timber_seams::{Answer, Claim, ClaimKind, Envelope, Made, NamedSigner, Signer, SignerId};
+use timber_seams::{Claim, ClaimKind, Envelope, Made, NamedSigner, SeamResult, Signer, SignerId};
 
 /// The account and region every key of the stand-in is in.
 pub const ACCOUNT: &str = "111122223333";
@@ -414,11 +414,11 @@ impl Bound {
 }
 
 impl Signer for Bound {
-    fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope> {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
         self.0.borrow().sign(claim, identity)
     }
 
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
+    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
         self.0.borrow().verify(attestation, signers)
     }
 

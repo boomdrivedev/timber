@@ -21,7 +21,7 @@ pub mod token;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use timber_seams::{Answer, RepositoryName, Store, Target, TargetProfile};
+use timber_seams::{RepositoryName, SeamResult, Store, Target, TargetProfile};
 
 use crate::bindings::Credentials;
 use dash0::Dash0;
@@ -48,11 +48,11 @@ use nix_fleet::push::{self, ClanPush};
 /// them, and the binding opens none
 /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
 pub fn bound(
-    store: &dyn Fn() -> Answer<Box<dyn Store>>,
+    store: &dyn Fn() -> SeamResult<Box<dyn Store>>,
     checkout: &Path,
-    repository: Answer<RepositoryName>,
+    repository: SeamResult<RepositoryName>,
     credentials: &Credentials,
-) -> Answer<BTreeMap<TargetProfile, Box<dyn Target>>> {
+) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
     Ok(BTreeMap::from([
         (
             TargetProfile::new(dash0::PROFILE),

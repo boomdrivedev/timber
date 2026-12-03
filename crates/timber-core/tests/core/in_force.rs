@@ -7,9 +7,9 @@ use crate::world::World;
 use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForce, InForceAsk};
 use timber_fakes::{FakePolicy, LandingOp, PolicyOp, PROFILE};
 use timber_seams::{
-    Answer, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, HeldChannel, Keeping, Moves, Not, Policy, PolicyChannels, Required,
-    RequiredClaim, Revision, Seam, Seams, Source, TargetProfile, Why,
+    AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredChannel,
+    DeclaredEnvironment, HeldChannel, Keeping, Moves, Policy, PolicyChannels, Required,
+    RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source, TargetProfile, Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -59,11 +59,11 @@ fn ask(world: &World) -> InForceAsk {
     }
 }
 
-fn asked(world: &World, seams: &Seams) -> Answer<InForce> {
+fn asked(world: &World, seams: &Seams) -> SeamResult<InForce> {
     in_force(seams, &world.history(), &ask(world))
 }
 
-fn listed(channel: ChannelId, moves: Moves, policy: Answer<Required>) -> ChannelInForce {
+fn listed(channel: ChannelId, moves: Moves, policy: SeamResult<Required>) -> ChannelInForce {
     ChannelInForce {
         channel: DeclaredChannel { channel, moves },
         policy,
@@ -77,7 +77,7 @@ fn a_head_not_landed_is_refused_before_the_policy_is_asked() {
     let world = World::new();
     declare(&world.fakes.policy);
     let unlanded = world.repo.touch("feat: lib grows again", &["crates/lib"]);
-    let Err(Not::Refused(r)) = asked(&world, &world.fakes.seams()) else {
+    let Err(SeamError::Refused(r)) = asked(&world, &world.fakes.seams()) else {
         panic!("a head not landed was answered")
     };
     assert_eq!(
@@ -129,7 +129,7 @@ fn the_keeping_time_is_in_force() {
         [serde_json::json!(world.head), serde_json::json!(world.head)]
     );
 
-    let json = answer_json(&Ok::<_, Not>(answer));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
     assert_eq!(json["value"]["cache"]["answer"], "ok", "{json}");
     assert_eq!(
         json["value"]["cache"]["value"],
@@ -144,7 +144,7 @@ fn the_keeping_time_is_in_force() {
     );
     let answer = asked(&world, &world.fakes.seams()).unwrap();
     assert!(
-        matches!(&answer.cache, Err(Not::Unreadable(u)) if u.said.as_deref() == Some("[cache] names keep")),
+        matches!(&answer.cache, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("[cache] names keep")),
         "{:?}",
         answer.cache
     );
@@ -161,7 +161,7 @@ fn an_absent_layout_is_shown_beside_the_channels() {
         (&world.main, &world.head)
     );
     assert_eq!(answer.acceptance, Ok(acceptance()));
-    let Err(Not::Absent(a)) = &answer.layout else {
+    let Err(SeamError::Absent(a)) = &answer.layout else {
         panic!("the layout answered {:?}", answer.layout)
     };
     assert!(a.what.contains("layout"), "{a:?}");
@@ -190,7 +190,7 @@ fn an_absent_layout_is_shown_beside_the_channels() {
     );
 
     // Each part carries its own answer in the one form.
-    let json = answer_json(&Ok::<_, Not>(answer));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
     let value = &json["value"];
     assert_eq!(value["acceptance"]["answer"], "ok", "{json}");
     assert_eq!(value["layout"]["answer"], "absent", "{json}");
@@ -210,9 +210,9 @@ struct OneUnreadable {
 }
 
 impl Policy for OneUnreadable {
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required> {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         if *audience == Audience::Channel(self.channel.clone()) {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &Source::new(Seam::Policy, PROFILE),
                 format!("the policy for {}", self.channel),
                 Some(self.said.into()),
@@ -221,19 +221,19 @@ impl Policy for OneUnreadable {
         self.inner.policy_for(revision, audience)
     }
 
-    fn channels(&self, revision: &Revision) -> Answer<PolicyChannels> {
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
         self.inner.channels(revision)
     }
 
-    fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
+    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
         self.inner.environments(revision)
     }
 
-    fn cache_kept(&self, revision: &Revision) -> Answer<timber_seams::Keeping> {
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<timber_seams::Keeping> {
         self.inner.cache_kept(revision)
     }
 
-    fn declarations(&self, revision: &Revision) -> Answer<timber_seams::Declarations> {
+    fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
 }
@@ -263,7 +263,7 @@ fn one_channels_policy_unreadable_leaves_the_rest_standing() {
             ("lib/stable".to_string(), true),
         ]
     );
-    let Err(Not::Unreadable(u)) = &channels[1].policy else {
+    let Err(SeamError::Unreadable(u)) = &channels[1].policy else {
         panic!("edge answered {:?}", channels[1].policy)
     };
     assert_eq!(u.said.as_deref(), Some("edge's table cannot be read"));
@@ -353,7 +353,7 @@ fn the_givens_held_off_are_shown_beside_the_channels_from_one_answer() {
         .count();
     assert_eq!(channels_asked, 1, "the channels were asked more than once");
 
-    let json = answer_json(&Ok::<_, Not>(answer));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
     let held = &json["value"]["channels"]["value"]["held"][0];
     assert_eq!(held["channel"]["name"], "canary", "{json}");
     assert_eq!(held["switch"], "[channels.lib.canary]", "{json}");
@@ -380,7 +380,7 @@ fn an_unreadable_channels_answer_leaves_the_acceptance_and_the_layout_shown() {
     let answer = asked(&world, &world.fakes.seams()).unwrap();
     assert_eq!(answer.acceptance, Ok(acceptance()));
     assert_eq!(answer.layout, Ok(layout()));
-    let Err(Not::Unreadable(u)) = &answer.channels else {
+    let Err(SeamError::Unreadable(u)) = &answer.channels else {
         panic!("the channels answered {:?}", answer.channels)
     };
     assert_eq!(u.said.as_deref(), Some("the channels cannot be read"));

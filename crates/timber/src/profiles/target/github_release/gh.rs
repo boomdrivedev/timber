@@ -32,7 +32,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use timber_seams::{Answer, Digest, Not, OutputName, RepositoryName, Revision, Source};
+use timber_seams::{Digest, OutputName, RepositoryName, Revision, SeamError, SeamResult, Source};
 
 use crate::profiles::run::{Ran, Tool};
 use crate::profiles::target::token::Token;
@@ -97,25 +97,25 @@ pub(super) struct Upload<'a> {
 pub(super) trait Backend {
     /// The commit `tag` names in the repository on GitHub, peeled through
     /// any tag object; none where GitHub holds no such tag.
-    fn tag(&self, at: &At<'_>, tag: &str) -> Answer<Option<Revision>>;
+    fn tag(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Revision>>;
 
     /// `tag`'s release, a draft or published; none where it has none.
-    fn release(&self, at: &At<'_>, tag: &str) -> Answer<Option<Release>>;
+    fn release(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Release>>;
 
     /// A draft release of `tag`, titled by it, holding `notes` as its
     /// text, made only where GitHub holds the tag.
-    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> Answer<()>;
+    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()>;
 
     /// `assets` attached to `tag`'s release, each under its output's name,
     /// replacing one of that name, in one run.
-    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> Answer<()>;
+    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> SeamResult<()>;
 
     /// `tag`'s release published, not a prerelease, marked latest, titled
     /// by the tag and holding `notes` as its text.
-    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> Answer<()>;
+    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()>;
 
     /// The release GitHub marks latest; none where it marks none.
-    fn latest(&self, at: &At<'_>) -> Answer<Option<Latest>>;
+    fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>>;
 }
 
 /// GitHub's own CLI.
@@ -188,13 +188,13 @@ impl Gh {
     }
 
     /// Unreadable naming `what`, for `said`.
-    fn unreadable(&self, what: impl Into<String>, said: String) -> Not {
-        Not::unreadable(&self.source, what, Some(said))
+    fn unreadable(&self, what: impl Into<String>, said: String) -> SeamError {
+        SeamError::unreadable(&self.source, what, Some(said))
     }
 
     /// A folder of the operation's own under the system's temporary
     /// directory, holding an empty `config/`.
-    fn folder(&self) -> Answer<Folder> {
+    fn folder(&self) -> SeamResult<Folder> {
         let made = tempfile::Builder::new()
             .prefix("timber-gh-")
             .tempdir()
@@ -214,14 +214,14 @@ impl Gh {
     }
 
     /// `bytes` written at `path`.
-    fn write(&self, path: &Path, bytes: &[u8]) -> Answer<()> {
+    fn write(&self, path: &Path, bytes: &[u8]) -> SeamResult<()> {
         fs::write(path, bytes)
             .map_err(|e| self.unreadable(path.display().to_string(), e.to_string()))
     }
 
     /// The notes written into the operation's folder as `notes.md`, and
     /// that file.
-    fn notes(&self, folder: &Folder, notes: &[u8]) -> Answer<PathBuf> {
+    fn notes(&self, folder: &Folder, notes: &[u8]) -> SeamResult<PathBuf> {
         let file = folder.path().join("notes.md");
         self.write(&file, notes)?;
         Ok(file)
@@ -236,7 +236,7 @@ impl Gh {
     /// A run in `folder` with no `GH_*` or `GITHUB_*` variable of the
     /// host's, handed the token and the folder's configuration, answering
     /// what it printed whatever it exits with.
-    fn ran(&self, folder: &Folder, at: &At<'_>, args: &[OsString]) -> Answer<Ran> {
+    fn ran(&self, folder: &Folder, at: &At<'_>, args: &[OsString]) -> SeamResult<Ran> {
         let config = folder.config();
         let set: [(&str, &OsStr); 4] = [
             ("GH_CONFIG_DIR", config.as_os_str()),
@@ -248,7 +248,7 @@ impl Gh {
     }
 
     /// A run in `folder` that must exit 0, answering what it printed.
-    fn run(&self, folder: &Folder, at: &At<'_>, args: &[OsString]) -> Answer<Ran> {
+    fn run(&self, folder: &Folder, at: &At<'_>, args: &[OsString]) -> SeamResult<Ran> {
         let ran = self.ran(folder, at, args)?;
         if ran.code == Some(0) {
             return Ok(ran);
@@ -265,7 +265,7 @@ impl Gh {
         at: &At<'_>,
         args: &[OsString],
         missing: &str,
-    ) -> Answer<Option<Ran>> {
+    ) -> SeamResult<Option<Ran>> {
         let ran = self.ran(folder, at, args)?;
         if ran.code == Some(0) {
             return Ok(Some(ran));
@@ -284,7 +284,7 @@ impl Gh {
         folder: &Folder,
         at: &At<'_>,
         path: String,
-    ) -> Answer<Option<T>> {
+    ) -> SeamResult<Option<T>> {
         let args: Vec<OsString> = ["api", "--hostname", HOST]
             .into_iter()
             .map(OsString::from)
@@ -303,7 +303,7 @@ impl Gh {
 }
 
 impl Backend for Gh {
-    fn tag(&self, at: &At<'_>, tag: &str) -> Answer<Option<Revision>> {
+    fn tag(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Revision>> {
         let folder = self.folder()?;
         let repository = at.repository;
         let path = format!("repos/{repository}/git/ref/tags/{tag}");
@@ -341,7 +341,7 @@ impl Backend for Gh {
         ))
     }
 
-    fn release(&self, at: &At<'_>, tag: &str) -> Answer<Option<Release>> {
+    fn release(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Release>> {
         let folder = self.folder()?;
         let mut args: Vec<OsString> = vec!["release".into(), "view".into(), tag.into()];
         args.extend(Gh::repo(at));
@@ -368,7 +368,7 @@ impl Backend for Gh {
         }))
     }
 
-    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> Answer<()> {
+    fn create(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
         let folder = self.folder()?;
         let notes = self.notes(&folder, notes)?;
         let mut args: Vec<OsString> = vec!["release".into(), "create".into(), tag.into()];
@@ -380,7 +380,7 @@ impl Backend for Gh {
         self.run(&folder, at, &args).map(drop)
     }
 
-    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> Answer<()> {
+    fn upload(&self, at: &At<'_>, tag: &str, assets: &[Upload<'_>]) -> SeamResult<()> {
         let folder = self.folder()?;
         let dir = folder.path().join("assets");
         fs::create_dir(&dir)
@@ -396,7 +396,7 @@ impl Backend for Gh {
         self.run(&folder, at, &args).map(drop)
     }
 
-    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> Answer<()> {
+    fn publish(&self, at: &At<'_>, tag: &str, notes: &[u8]) -> SeamResult<()> {
         let folder = self.folder()?;
         let notes = self.notes(&folder, notes)?;
         let mut args: Vec<OsString> = vec!["release".into(), "edit".into(), tag.into()];
@@ -417,7 +417,7 @@ impl Backend for Gh {
         self.run(&folder, at, &args).map(drop)
     }
 
-    fn latest(&self, at: &At<'_>) -> Answer<Option<Latest>> {
+    fn latest(&self, at: &At<'_>) -> SeamResult<Option<Latest>> {
         let folder = self.folder()?;
         let path = format!("repos/{}/releases/latest", at.repository);
         Ok(self
@@ -926,7 +926,7 @@ mod tests {
             ),
         ] {
             match answer {
-                Err(Not::Unreadable(u)) => {
+                Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.source, source());
                     assert_eq!(u.said.as_deref(), Some(said));
                     assert!(

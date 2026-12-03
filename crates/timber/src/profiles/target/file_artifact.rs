@@ -20,8 +20,8 @@
 use std::fmt;
 
 use timber_seams::{
-    Answer, Artifact, Digest, Held, IndexMeta, Manifest, Not, OutputName, Source, Store, Verified,
-    Why,
+    Artifact, Digest, Held, IndexMeta, Manifest, OutputName, SeamError, SeamResult, Source, Store,
+    Verified, Why,
 };
 
 /// The ecosystem the file projection packs in, as an index names a file's
@@ -69,7 +69,7 @@ impl fmt::Display for Named<'_> {
 /// and refused where the digest holds no index or an index of another
 /// version (a-reconciler-verifies-before-every-apply,
 /// every-act-resolves-a-name-to-a-digest-first).
-pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> Answer<IndexMeta> {
+pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> SeamResult<IndexMeta> {
     let digest = version.index();
     let meta = match store.read(digest) {
         Ok(Held::Manifest(Manifest::Index(meta))) => meta,
@@ -82,8 +82,8 @@ pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> Answer<I
                 ),
             ))
         }
-        Err(Not::Absent(_)) => {
-            return Err(Not::unreadable(
+        Err(SeamError::Absent(_)) => {
+            return Err(SeamError::unreadable(
                 source,
                 format!("the index of version {}", version.version()),
                 Some(format!("the store holds no {digest}")),
@@ -121,7 +121,7 @@ pub fn artifact_of<'a>(
     output: &OutputName,
     words: Words,
     source: &Source,
-) -> Answer<&'a Artifact> {
+) -> SeamResult<&'a Artifact> {
     file_of(index, output).ok_or_else(|| {
         refused(
             source,
@@ -142,7 +142,11 @@ pub fn artifact_of<'a>(
 /// naming the version and what `words` says the notes carry where it
 /// names none, as an index of a version published before its notes were
 /// made names none.
-pub fn notes_of<'a>(index: &'a IndexMeta, words: Words, source: &Source) -> Answer<&'a Artifact> {
+pub fn notes_of<'a>(
+    index: &'a IndexMeta,
+    words: Words,
+    source: &Source,
+) -> SeamResult<&'a Artifact> {
     let component = index.component();
     index
         .artifacts()
@@ -174,10 +178,10 @@ pub fn bytes(
     artifact: &Artifact,
     words: Words,
     source: &Source,
-) -> Answer<Vec<u8>> {
+) -> SeamResult<Vec<u8>> {
     let (digest, file) = (&artifact.digest, Named(artifact, words));
     let unheld = |what: &Digest| {
-        Not::unreadable(
+        SeamError::unreadable(
             source,
             file.to_string(),
             Some(format!("the store holds no {what}")),
@@ -202,7 +206,7 @@ pub fn bytes(
                 format!("{digest} holds no artifact's manifest, and {file}"),
             ))
         }
-        Err(Not::Absent(_)) => return Err(unheld(digest)),
+        Err(SeamError::Absent(_)) => return Err(unheld(digest)),
         Err(not) => return Err(not),
     };
     let [layer] = layers.as_slice() else {
@@ -223,12 +227,12 @@ pub fn bytes(
                 format!("the layer {layer} of {file} holds a manifest and not a file"),
             ))
         }
-        Err(Not::Absent(_)) => return Err(unheld(layer)),
+        Err(SeamError::Absent(_)) => return Err(unheld(layer)),
         Err(not) => return Err(not),
     };
     let answered = Digest::of(&bytes);
     if &answered != layer {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             source,
             Why::OtherBytes {
                 expected: layer.clone(),
@@ -240,8 +244,8 @@ pub fn bytes(
     Ok(bytes)
 }
 
-fn refused(source: &Source, said: String) -> Not {
-    Not::refused(source, Why::Said, Some(said))
+fn refused(source: &Source, said: String) -> SeamError {
+    SeamError::refused(source, Why::Said, Some(said))
 }
 
 #[cfg(test)]
@@ -276,43 +280,47 @@ mod tests {
     }
 
     impl Store for Changed {
-        fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+        fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
             self.store.put_bytes(bytes)
         }
-        fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+        fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
             self.store.put_artifact(manifest)
         }
-        fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+        fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
             self.store.attach(subject, attestation)
         }
-        fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+        fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
             self.store.claims_of(digest)
         }
-        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
             self.store.name(name, to, expected)
         }
-        fn resolve(&self, name: &Name) -> Answer<Digest> {
+        fn resolve(&self, name: &Name) -> SeamResult<Digest> {
             self.store.resolve(name)
         }
-        fn read(&self, digest: &Digest) -> Answer<Held> {
+        fn read(&self, digest: &Digest) -> SeamResult<Held> {
             match self.changed.borrow().get(digest) {
                 Some(bytes) => Ok(Held::Bytes(bytes.clone())),
                 None => self.store.read(digest),
             }
         }
-        fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+        fn versions(
+            &self,
+            ecosystem: &Ecosystem,
+            name: &EcosystemName,
+        ) -> SeamResult<Vec<Version>> {
             self.store.versions(ecosystem, name)
         }
         fn cache_entries(
             &self,
-        ) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+        ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
             self.store.cache_entries()
         }
         fn remove_cache_entry(
             &self,
             build: &timber_seams::BuildId,
             at: &timber_seams::Digest,
-        ) -> Answer<()> {
+        ) -> SeamResult<()> {
             self.store.remove_cache_entry(build, at)
         }
     }
@@ -350,9 +358,9 @@ mod tests {
         store.put_artifact(&Manifest::Index(index)).unwrap().digest
     }
 
-    fn refused_said<T: fmt::Debug>(answer: Answer<T>) -> String {
+    fn refused_said<T: fmt::Debug>(answer: SeamResult<T>) -> String {
         match answer {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, source());
                 assert_eq!(r.why, Why::Said);
                 r.said.expect("the profile's words")
@@ -414,7 +422,7 @@ mod tests {
             .borrow_mut()
             .insert(layer.clone(), b"kind: CheckRule\n".to_vec());
         match bytes(&store, &file, WORDS, &source()) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, source());
                 assert_eq!(
                     r.why,
@@ -434,7 +442,7 @@ mod tests {
         let layer = Digest::of(b"never put");
         let file = artifact(&store, vec![layer.clone()]);
         match bytes(&store, &file, WORDS, &source()) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());
                 assert_eq!(
                     u.what,
@@ -450,7 +458,7 @@ mod tests {
             "dashboards-v1.3.0",
         );
         match index(&store, &gone, &source()) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.what, "the index of version 1.3.0");
                 assert_eq!(
                     u.said,

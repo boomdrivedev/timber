@@ -10,7 +10,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use timber_seams::{Answer, Branch, ComponentName, Digest, Not, Revision, Source, Version, Why};
+use timber_seams::{
+    Branch, ComponentName, Digest, Revision, SeamError, SeamResult, Source, Version, Why,
+};
 
 use crate::{History, Versioned};
 
@@ -116,20 +118,20 @@ impl Kept {
     /// renamed, so a reader never sees half an entry. An entry held with
     /// the same content is left untouched; one held with other content is
     /// refused [`Why::KeptOther`] and left as it is.
-    pub fn write(&self, entry: &Entry) -> Answer<Written> {
+    pub fn write(&self, entry: &Entry) -> SeamResult<Written> {
         let path = self.path_of(entry);
         match fs::read(&path) {
             Ok(held) => {
                 return match serde_json::from_slice::<Entry>(&held) {
                     Ok(held) if held == *entry => Ok(Written::Held),
-                    Ok(_) => Err(Not::refused(
+                    Ok(_) => Err(SeamError::refused(
                         &self.source(),
                         Why::KeptOther {
                             path: path.display().to_string(),
                         },
                         None,
                     )),
-                    Err(e) => Err(Not::unreadable(
+                    Err(e) => Err(SeamError::unreadable(
                         &self.source(),
                         path.display().to_string(),
                         Some(e.to_string()),
@@ -152,8 +154,8 @@ impl Kept {
         Ok(Written::Wrote)
     }
 
-    fn cannot(&self, path: &Path, e: io::Error) -> Not {
-        Not::unreadable(
+    fn cannot(&self, path: &Path, e: io::Error) -> SeamError {
+        SeamError::unreadable(
             &self.source(),
             path.display().to_string(),
             Some(e.to_string()),
@@ -165,7 +167,7 @@ impl Kept {
     /// holds none; unreadable, naming the file with the parser's words,
     /// when an entry cannot be read
     /// (absent-refused-and-unreadable-are-three-answers).
-    pub fn read(&self, filter: &Filter) -> Answer<Vec<Entry>> {
+    pub fn read(&self, filter: &Filter) -> SeamResult<Vec<Entry>> {
         let mut entries = Vec::new();
         let components = match fs::read_dir(&self.dir) {
             Ok(components) => components,
@@ -186,7 +188,7 @@ impl Kept {
                 }
                 let text = fs::read_to_string(&path).map_err(|e| self.cannot(&path, e))?;
                 let entry: Entry = serde_json::from_str(&text).map_err(|e| {
-                    Not::unreadable(
+                    SeamError::unreadable(
                         &self.source(),
                         path.display().to_string(),
                         Some(e.to_string()),
@@ -208,7 +210,7 @@ impl Kept {
         Ok(entries)
     }
 
-    fn nothing(&self, filter: &Filter) -> Not {
+    fn nothing(&self, filter: &Filter) -> SeamError {
         let mut what = String::from("version it published");
         if let Some(component) = &filter.component {
             what.push_str(&format!(" of {component}"));
@@ -216,7 +218,7 @@ impl Kept {
         if let Some(revision) = &filter.revision {
             what.push_str(&format!(" at {revision}"));
         }
-        Not::absent(&self.source(), what)
+        SeamError::absent(&self.source(), what)
     }
 }
 

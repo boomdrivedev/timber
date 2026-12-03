@@ -37,9 +37,9 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Answer, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component, ComponentName,
-    Digest, Environment, EnvironmentName, Held, Manifest, Not, Read, Revision, Running, Seam,
-    Seams, SignerId, Source, Verified, Version, Why,
+    Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component, ComponentName, Digest,
+    Environment, EnvironmentName, Held, Manifest, Read, Revision, Running, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Verified, Version, Why,
 };
 
 use crate::ledger::judge;
@@ -82,11 +82,11 @@ pub struct Applied {
     pub index: Digest,
     pub applied: bool,
     #[serde(serialize_with = "one_answer")]
-    pub current: Answer<Digest>,
+    pub current: SeamResult<Digest>,
     #[serde(serialize_with = "one_answer")]
-    pub running: Answer<Running>,
+    pub running: SeamResult<Running>,
     #[serde(serialize_with = "one_answer")]
-    pub report: Answer<Digest>,
+    pub report: SeamResult<Digest>,
 }
 
 /// The body of a report claim, what the host that ran an apply observed
@@ -136,7 +136,7 @@ impl Reported {
 
 /// An answer in the one form every surface renders.
 fn one_answer<T: Serialize, S: Serializer>(
-    answer: &Answer<T>,
+    answer: &SeamResult<T>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     answer_json(answer).serialize(serializer)
@@ -156,20 +156,20 @@ fn keeper() -> Source {
 /// words, where the ledger answered it as last read
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
-fn head_of(seams: &Seams, channel_id: &ChannelId) -> Answer<(Version, Digest)> {
+fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<(Version, Digest)> {
     let (read, head) = match channel(seams.keeper.as_ref(), channel_id)? {
         Channel::Empty { read } => (read, None),
         Channel::At { head, read, .. } => (read, Some(head)),
     };
     if let Read::Kept { said, .. } = read {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &keeper(),
             format!("the chain of {channel_id}"),
             Some(said),
         ));
     }
     head.map(|promotion| (promotion.to.version, promotion.to.index))
-        .ok_or_else(|| Not::absent(&keeper(), format!("head of the chain of {channel_id}")))
+        .ok_or_else(|| SeamError::absent(&keeper(), format!("head of the chain of {channel_id}")))
 }
 
 /// The environment `ask` names converged on its channel's head, in this
@@ -187,7 +187,7 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> Answer<(Version, Digest)> {
 /// is asked nothing before the chain's head is read; what stops the
 /// report claim is its part of the answer, the convergence answered as
 /// made (absent-refused-and-unreadable-are-three-answers).
-pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied> {
+pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<Applied> {
     // 1: the branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares (a-version-belongs-to-a-declared-component).
@@ -206,7 +206,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
         .into_iter()
         .find(|e| e.name == ask.environment && e.channel.component_name() == component.name)
         .ok_or_else(|| {
-            Not::absent(
+            SeamError::absent(
                 &policy(),
                 format!(
                     "environment {} of {} at {head}",
@@ -215,7 +215,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
             )
         })?;
     let table = declared_environment.target.ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &policy(),
             format!(
                 "target of environment {} of {} at {head}",
@@ -224,7 +224,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
         )
     })?;
     let target = seams.target(&table.profile).ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::new(Seam::Target, BOUND),
             format!("target profile {}", table.profile),
         )
@@ -246,7 +246,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
     // runs, where nothing is applied if it runs the head already.
     let desired = target.desired(&environment, &|| Ok(index.clone()))?;
     if desired != index {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &Source::new(Seam::Target, table.profile.as_str()),
             Why::Desired {
                 channel: environment.channel.clone(),
@@ -269,7 +269,9 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> Answer<Applied
         let audience = Audience::Channel(environment.channel.clone());
         let required =
             policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
-                Not::Absent(a) => Not::absent(&a.source, format!("{} at {head}", a.what)),
+                SeamError::Absent(a) => {
+                    SeamError::absent(&a.source, format!("{} at {head}", a.what))
+                }
                 other => other,
             })?;
         judge(seams, &required, &index)?;
@@ -337,13 +339,13 @@ struct Converged<'a> {
 fn reported(
     seams: &Seams,
     c: &Converged<'_>,
-    running: &Answer<Running>,
+    running: &SeamResult<Running>,
     ask: &ApplyAsk,
-) -> Answer<Digest> {
+) -> SeamResult<Digest> {
     let environment = &c.environment.name;
-    let running = running.as_ref().map_err(Not::clone)?;
+    let running = running.as_ref().map_err(SeamError::clone)?;
     if running.digest != *c.index {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &Source::new(Seam::Target, c.profile),
             format!(
                 "the report of {environment}, which names {} where {} was applied",
@@ -361,7 +363,7 @@ fn reported(
         let channel = &c.environment.channel;
         match newest(seams, environment, &c.component.name, channel, &reporters) {
             Ok(held) if held.report.index == *c.index => return Ok(held.claim),
-            Ok(_) | Err(Not::Absent(_)) => {}
+            Ok(_) | Err(SeamError::Absent(_)) => {}
             Err(not) => return Err(not),
         }
     }
@@ -377,7 +379,7 @@ fn reported(
             None => tagged(c)?,
         },
         _ => {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &Source::new(Seam::Store, BOUND),
                 format!("{} as an index", c.index),
                 Some(format!("{} holds no index", c.index)),
@@ -398,7 +400,7 @@ fn reported(
     let signer = seams
         .signers
         .first()
-        .ok_or_else(|| Not::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
+        .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&claim, &ask.signer)?;
     seams.store.attach(c.index, &envelope)?;
     Ok(envelope.digest())
@@ -415,7 +417,7 @@ fn tag(component: &Component, version: &Version) -> String {
 /// The revision the tag of `c`'s version names, reached from the
 /// branch's landed head; absent naming the tag where none is
 /// (every-claim-names-its-revision-and-its-build).
-fn tagged(c: &Converged<'_>) -> Answer<Revision> {
+fn tagged(c: &Converged<'_>) -> SeamResult<Revision> {
     let tag = tag(c.component, c.version);
     c.history
         .tags(c.at_head, &c.component.prefix)?
@@ -423,7 +425,7 @@ fn tagged(c: &Converged<'_>) -> Answer<Revision> {
         .find(|t| t.name == tag)
         .map(|t| t.revision)
         .ok_or_else(|| {
-            Not::absent(
+            SeamError::absent(
                 &Source::history(LOCAL),
                 format!("tag {tag} reached from {}", c.at_head.revision()),
             )
