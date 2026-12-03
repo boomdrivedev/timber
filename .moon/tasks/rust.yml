@@ -9,12 +9,13 @@ inheritedBy:
 fileGroups:
   # What a project's dependents build or read of it; of a crate, its
   # library and binaries, its manifest, and its build script and what
-  # that reads. A dependent builds no binary of a crate, but moon applies
+  # that reads. The build script is a glob, the Rust files at the crate's
+  # root, since moon warns of a file input that a crate lacks. A dependent builds no binary of a crate, but moon applies
   # a negated glob to every group of a task, so leaving the binaries out
   # here would leave the crate's own binaries out of its own key.
   sources:
     - 'src/**/*'
-    - 'build.rs'
+    - '*.rs'
     - 'build/**/*'
     - 'Cargo.toml'
   # Its unit and seam tests' own files: every file under `tests` but the
