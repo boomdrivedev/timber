@@ -26,7 +26,6 @@
 
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Args;
 use serde_json::{json, Value};
@@ -35,7 +34,7 @@ use timber_core::{answer_json, apply, Applied, ApplyAsk};
 use timber_seams::{Branch, ComponentName, EnvironmentName, SeamError, SeamResult};
 
 use crate::bindings::Teller;
-use crate::commands::promote;
+use crate::commands::{now, promote};
 use crate::{render, unsigned, Binding};
 
 #[derive(Debug, Args)]
@@ -119,12 +118,6 @@ pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut
         ),
         Err(not) => render::code(not),
     }
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Converged> {

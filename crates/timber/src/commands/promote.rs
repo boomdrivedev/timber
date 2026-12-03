@@ -11,12 +11,12 @@
 
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{ArgGroup, Args};
 use timber_core::{promote, Followed, Mirrored, PromoteAsk, Promoted, To};
 use timber_seams::{Branch, ChannelName, ComponentName, Moved, SeamError, SeamResult, Version};
 
+use crate::commands::now;
 use crate::{render, unsigned, Binding};
 
 #[derive(Debug, Args)]
@@ -76,9 +76,7 @@ fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
             .map_or(To::Back, |v| To::Version(Version::new(v))),
         from: args.from.as_ref().map(Version::new),
         signer,
-        at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
+        at: now(),
     };
     promote(&binding.seams, &history, &ask)
 }

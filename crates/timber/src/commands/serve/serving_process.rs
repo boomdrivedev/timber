@@ -30,7 +30,7 @@ use super::host::{name, Host, REPOSITORIES};
 use super::page::escape;
 use super::{respond_with, Response};
 use crate::bindings::{For, Teller};
-use crate::commands::status::now;
+use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 
 const MAIN: &str = "main";
@@ -45,9 +45,10 @@ const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n
 /// The environments' four counts of none, as a page renders them.
 const NONE: &str = "0 running what they should, 0 behind, 0 waiting on a person, 0 unreadable";
 
-/// The fixed author, committing now.
+/// The fixed author, committing at the moment the commands ask.
 fn author() -> Signature<'static> {
-    Signature::now("A. Uthor", "author@example.com").unwrap()
+    let at = git2::Time::new(i64::try_from(MOMENT).unwrap(), 0);
+    Signature::new("A. Uthor", "author@example.com", &at).unwrap()
 }
 
 /// A commit in the repository at `path` with `message` writing each
@@ -386,12 +387,9 @@ fn a_named_repositorys_json_is_its_status_answer_in_its_checkout() {
     let world = World::new();
     let repository = world.named();
     world.promote("stable", &["0.1.0", "0.2.0"]);
-    let before = now();
     let (status, served) = world.json(&format!("{}/status.json", repository.path()));
-    let after = now();
     assert_eq!(status, 200, "{served}");
-    let asked = served["value"]["asked_at"].as_u64().unwrap();
-    assert!((before..=after).contains(&asked), "{asked}");
+    assert_eq!(served["value"]["asked_at"], MOMENT, "{served}");
     let printed = world.status();
     assert_eq!(unasked(served.clone()), unasked(printed));
     let channels = &served["value"]["channels"]["value"]["channels"];
@@ -756,7 +754,7 @@ fn srv_behind(world: &World) -> Revision {
         index: runs.clone(),
         runs: runs.clone(),
         converged_at: "2026-11-05T09:00:00Z".into(),
-        at: now(),
+        at: MOMENT,
     };
     let signer = FakeSigner::new();
     signer.hold(&deployer);
@@ -849,14 +847,11 @@ fn two_repositories_named_are_answered_together_at_the_root() {
     first.promote("stable", &["0.1.0", "0.2.0"]);
     second.promote("beta", &["0.3.0"]);
     let both = [&first, &second];
-    let before = now();
     let response = among(&both, "GET", "/status.json");
-    let after = now();
     let served: Value = serde_json::from_slice(&response.body).unwrap();
     assert_eq!(response.status, 200, "{served}");
     assert_eq!(served["answer"], "ok", "{served}");
-    let asked = served["value"]["asked_at"].as_u64().unwrap();
-    assert!((before..=after).contains(&asked), "{asked}");
+    assert_eq!(served["value"]["asked_at"], MOMENT, "{served}");
     let rows = served["value"]["repositories"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{served}");
     assert_eq!(rows[0], first.row(&one));
@@ -1043,7 +1038,7 @@ impl Consumer {
                 branch: main,
                 revision: world.head.clone(),
                 tree: tree.clone(),
-                when: now(),
+                when: MOMENT,
                 trusted: vec![],
                 repository: Ok(RepositoryName {
                     owner: "agentplot".into(),

@@ -1,12 +1,14 @@
 //! Spec command-line: each command calls the one core and renders its
 //! answer, asked through `run` in the test's own process over the
-//! fakes; the built binary's main paths are the end-to-end set's,
+//! fakes, at the fixed moment [`MOMENT`]; the built binary's main paths
+//! are the end-to-end set's,
 //! `tests/end_to_end/cli.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::bindings::Teller;
+use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 use clap::Parser;
 use serde_json::Value;
@@ -80,12 +82,11 @@ impl Host {
         }
         index.write().unwrap();
         let tree = cloned.find_tree(index.write_tree().unwrap()).unwrap();
-        let author = git2::Signature::now("A. Uthor", "author@example.com").unwrap();
         let made = cloned
             .commit(
                 Some("HEAD"),
-                &author,
-                &author,
+                &author(),
+                &author(),
                 "feat: the site\n",
                 &tree,
                 &[],
@@ -136,10 +137,16 @@ impl Host {
         index.write().unwrap();
         let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
         let parent = repo.head().unwrap().peel_to_commit().unwrap();
-        let author = git2::Signature::now("A. Uthor", "author@example.com").unwrap();
         let message = git2::message_prettify(message, None).unwrap();
         let made = repo
-            .commit(Some("HEAD"), &author, &author, &message, &tree, &[&parent])
+            .commit(
+                Some("HEAD"),
+                &author(),
+                &author(),
+                &message,
+                &tree,
+                &[&parent],
+            )
             .unwrap();
         Revision::new(made.to_string())
     }
@@ -170,6 +177,12 @@ impl Host {
         let seconds = u64::try_from(commit.committer().when().seconds()).unwrap();
         timber_seams::utc(seconds)[..10].to_string()
     }
+}
+
+/// The fixed author, committing at the moment the commands ask.
+fn author() -> git2::Signature<'static> {
+    let at = git2::Time::new(i64::try_from(MOMENT).unwrap(), 0);
+    git2::Signature::new("A. Uthor", "author@example.com", &at).unwrap()
 }
 
 /// The fakes bound to publish `head`: landed on `main`, its one output
@@ -1313,13 +1326,6 @@ fn status_prints_the_notes_beneath_the_versions_line_and_carries_them_in_its_jso
 }
 
 // Requirement: An unbound host answers absent
-/// The moment now, in seconds since the Unix epoch.
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
 
 /// `channel` declared over `fakes`' policy in the one component, bound
 /// to nothing.
@@ -1391,16 +1397,11 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
     declared(&host.fakes, "beta");
     declared(&host.fakes, "stable");
     chained(&host, "stable", &["0.1.0", "0.2.0"]);
-    let before = now();
     let (code, printed) = host.run(&["status", "--json"]);
-    let after = now();
     assert_eq!(code, 0, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let asked_at = printed["value"]["asked_at"].as_u64().expect("asked_at");
-    assert!(
-        (before..=after).contains(&asked_at),
-        "asked at {asked_at}, not between {before} and {after}"
-    );
+    assert_eq!(asked_at, MOMENT, "{printed}");
 
     let history = History::open(&host.repo).unwrap();
     let core = timber_core::overview(
@@ -1856,9 +1857,7 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
     declared(&host.fakes, "beta");
     declared(&host.fakes, "stable");
     chained(&host, "stable", &["0.1.0", "0.2.0"]);
-    let before = now();
     let (code, first) = host.run(&["status"]);
-    let after = now();
     assert_eq!(code, 0, "{first}");
     assert!(
         !first.contains("landing:"),
@@ -1876,8 +1875,11 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
     let at = lines[1]
         .strip_prefix("  landing: as last fetched ")
         .unwrap_or_else(|| panic!("the landing's read is not under the branch: {printed}"));
-    let fetched = (before..=after).map(crate::render::utc).find(|t| t == at);
-    assert!(fetched.is_some(), "fetched at {at}, not when first read");
+    assert_eq!(
+        at,
+        crate::render::utc(timber_fakes::NOW),
+        "fetched at {at}, not when the fake landing first answered"
+    );
     assert!(
         printed.contains(&format!("{at}\n{UNREACHABLE}")),
         "the remote's words are not beneath, unchanged: {printed}"
@@ -1910,9 +1912,7 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
 fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words() {
     let host = Host::new();
     declared(&host.fakes, "preview");
-    let before = now();
     assert_eq!(host.run(&["status"]).0, 0);
-    let after = now();
     host.fakes.ledger.unreachable("fatal: unable to access");
 
     let (code, printed) = host.run(&["status"]);
@@ -1940,8 +1940,7 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
     assert_eq!(at["state"], "empty", "{printed}");
     let kept = &at["read"]["kept"];
     assert_eq!(kept["said"], "fatal: unable to access", "{printed}");
-    let read_at = kept["at"].as_u64().expect("the copy's time");
-    assert!((before..=after).contains(&read_at), "{printed}");
+    assert_eq!(kept["at"], timber_fakes::NOW, "{printed}");
 }
 
 // Requirement: Policy shows the policy in force
