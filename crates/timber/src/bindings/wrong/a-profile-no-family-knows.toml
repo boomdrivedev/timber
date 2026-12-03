@@ -1,0 +1,6 @@
+# A store of a profile no store profile is bound by.
+[store]
+bucket = "/b"
+
+[landing]
+branch = {}

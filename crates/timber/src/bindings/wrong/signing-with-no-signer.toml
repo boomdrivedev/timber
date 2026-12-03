@@ -1,0 +1,9 @@
+# A host key's signing naming its key and no signer.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+key = "/keys/laptop"

@@ -1,0 +1,11 @@
+# A host key's signing with a passphrase beside it.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+signer = "laptop"
+key = "/k"
+passphrase = "x"

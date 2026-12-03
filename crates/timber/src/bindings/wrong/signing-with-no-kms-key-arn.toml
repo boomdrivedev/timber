@@ -1,0 +1,9 @@
+# A key service signer named by what is no ARN.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+kms = "alias/fleet"

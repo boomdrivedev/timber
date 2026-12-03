@@ -1,0 +1,9 @@
+# A table that is none of the file's.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[deploy]
+x = 1

@@ -1,0 +1,9 @@
+# A job as what tells the gate, with no words naming it.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[gate]
+job = "  "
