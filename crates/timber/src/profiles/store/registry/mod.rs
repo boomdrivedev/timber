@@ -85,7 +85,7 @@ pub(crate) mod stub;
 
 use std::cell::{OnceCell, RefCell};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Deserialize;
 use timber_seams::{
@@ -193,7 +193,7 @@ enum Namespace {
 
 /// The system's clock, in seconds since the Unix epoch.
 fn system_clock() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
 }

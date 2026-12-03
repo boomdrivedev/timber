@@ -20,7 +20,7 @@ use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, SshSig};
@@ -440,7 +440,7 @@ fn read_sig(held: &Signature) -> Result<SshSig, String> {
 
 /// Seconds since the epoch, now, by the system's clock.
 fn now() -> i64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::clock::now().duration_since(UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_secs()).unwrap_or(i64::MAX),
         Err(before) => -i64::try_from(before.duration().as_secs()).unwrap_or(i64::MAX),
     }

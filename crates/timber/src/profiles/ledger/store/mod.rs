@@ -42,29 +42,14 @@ struct Clock(Box<dyn Fn() -> u64 + Send + Sync>);
 
 impl Clock {
     /// The system's clock.
-    #[cfg(not(test))]
     fn system() -> Clock {
         Clock(Box::new(|| {
-            std::time::SystemTime::now()
+            crate::clock::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs())
         }))
     }
-
-    /// In the library's unit tests, which read no real clock, the
-    /// system's clock paused at [`PAUSED`]: a ledger a binding makes
-    /// inside them keeps its chains at that moment
-    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
-    #[cfg(test)]
-    fn system() -> Clock {
-        Clock(Box::new(|| PAUSED))
-    }
 }
-
-/// The moment the system's clock is paused at in the library's unit
-/// tests, in seconds since the Unix epoch.
-#[cfg(test)]
-pub(crate) const PAUSED: u64 = 1_767_225_600;
 
 fn source() -> Source {
     Source::new(Seam::Ledger, "store")

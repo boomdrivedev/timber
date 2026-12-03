@@ -44,6 +44,7 @@ use timber_seams::{
 };
 
 pub mod bindings;
+mod clock;
 pub mod commands;
 pub mod profiles;
 pub mod render;

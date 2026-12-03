@@ -27,7 +27,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use serde::Deserialize;
 use timber_seams::{
@@ -70,7 +70,7 @@ impl fmt::Debug for Clock {
 impl Clock {
     fn system() -> Clock {
         Clock(Arc::new(|| {
-            SystemTime::now()
+            crate::clock::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs())
         }))
