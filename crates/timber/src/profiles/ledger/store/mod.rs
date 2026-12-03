@@ -15,12 +15,12 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! every-record-is-readable-with-no-timber-process-running). What is kept is
 //! the chain alone: no credential, and nothing else the store holds
-//! (timber-keeps-no-credential).
+//! (timber-keeps-no-credential). When a chain was read is the ledger's
+//! clock's, the system's unless a test sets one.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
@@ -33,7 +33,38 @@ use timber_seams::{
 pub struct InStore {
     store: Box<dyn Store>,
     kept: PathBuf,
+    clock: Clock,
 }
+
+/// The moment a chain read is kept with, in seconds since the Unix
+/// epoch: the system's, or one a test sets.
+struct Clock(Box<dyn Fn() -> u64 + Send + Sync>);
+
+impl Clock {
+    /// The system's clock.
+    #[cfg(not(test))]
+    fn system() -> Clock {
+        Clock(Box::new(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs())
+        }))
+    }
+
+    /// In the library's unit tests, which read no real clock, the
+    /// system's clock paused at [`PAUSED`]: a ledger a binding makes
+    /// inside them keeps its chains at that moment
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    #[cfg(test)]
+    fn system() -> Clock {
+        Clock(Box::new(|| PAUSED))
+    }
+}
+
+/// The moment the system's clock is paused at in the library's unit
+/// tests, in seconds since the Unix epoch.
+#[cfg(test)]
+pub(crate) const PAUSED: u64 = 1_767_225_600;
 
 fn source() -> Source {
     Source::new(Seam::Ledger, "store")
@@ -58,12 +89,6 @@ impl Link {
 struct Kept {
     at: u64,
     claims: Vec<Envelope>,
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 /// The fork of two walks neither of which holds the other: the claim both
@@ -91,7 +116,17 @@ impl InStore {
         InStore {
             store,
             kept: kept.into(),
+            clock: Clock::system(),
         }
+    }
+
+    /// The ledger's clock set to `clock`, in seconds since the Unix
+    /// epoch, in place of the system's: the moment each chain read is
+    /// kept with, so a test fixes it
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    pub fn with_clock(mut self, clock: impl Fn() -> u64 + Send + Sync + 'static) -> InStore {
+        self.clock = Clock(Box::new(clock));
+        self
     }
 
     /// The promotion claims of `channel` attached to `index`, each naming
@@ -228,15 +263,15 @@ impl InStore {
         )
     }
 
-    /// `claims` kept as the chain of `channel` last read, now, written
-    /// beside the last and renamed over it, so a reader never sees half a
-    /// chain.
+    /// `claims` kept as the chain of `channel` last read, at the moment
+    /// the ledger's clock answers, written beside the last and renamed
+    /// over it, so a reader never sees half a chain.
     fn keep(&self, channel: &ChannelId, claims: &[Envelope]) -> SeamResult<()> {
         let path = self.path(channel);
         let dir = path.parent().unwrap_or(&self.kept);
         fs::create_dir_all(dir).map_err(|e| Self::cannot(dir, e))?;
         let mut text = serde_json::to_string_pretty(&Kept {
-            at: now(),
+            at: (self.clock.0)(),
             claims: claims.to_vec(),
         })
         .expect("a chain is plain data");

@@ -1,7 +1,9 @@
 //! Spec store-ledger: the ledger seam held in an OCI layout in a
 //! temporary directory, its chains kept beside it, and the suite's ledger
 //! group over it. Needs nothing beyond the file system, so it is in the
-//! fast layer.
+//! fast layer. The layout and the ledger each run on a clock set to one
+//! moment, so no test reads the real clock
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::fs;
 use std::path::PathBuf;
@@ -19,6 +21,10 @@ use timber_seams::{
 };
 
 const GATE: &str = "gate";
+
+/// The moment the layout's clock and the ledger's answer, in seconds
+/// since the Unix epoch.
+const AT: u64 = 1_793_000_000;
 
 fn stable() -> ChannelId {
     ChannelId::new(None, ChannelName::new("stable"))
@@ -43,8 +49,11 @@ struct StoreRig {
 impl StoreRig {
     fn new() -> StoreRig {
         let dir = TempDir::new().unwrap();
-        let layout = Layout::create(dir.path().join("layout")).unwrap();
-        let ledger = InStore::new(Box::new(layout.clone()), dir.path().join("kept"));
+        let layout = Layout::create(dir.path().join("layout"))
+            .unwrap()
+            .with_clock(|| AT);
+        let ledger =
+            InStore::new(Box::new(layout.clone()), dir.path().join("kept")).with_clock(|| AT);
         StoreRig {
             dir,
             layout,
@@ -156,6 +165,10 @@ impl LedgerRig for StoreRig {
             Err(SeamError::Unreadable(u)) => u.said.expect("the operating system's words"),
             other => panic!("a layout removed answered {other:?}"),
         }
+    }
+
+    fn now(&self) -> u64 {
+        AT
     }
 }
 
@@ -365,10 +378,6 @@ fn the_store_gone_after_a_read_answers_the_chain_as_kept_with_its_time_and_words
     let rig = StoreRig::new();
     let first = rig.nth(&stable(), 1);
     rig.ledger.append(&stable(), &first, None).unwrap();
-    let before = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
     rig.ledger.chain(&stable()).unwrap();
 
     let file = rig.kept().join("stable.json");
@@ -396,7 +405,7 @@ fn the_store_gone_after_a_read_answers_the_chain_as_kept_with_its_time_and_words
             read: Read::Kept { at, said },
         }) => {
             assert_eq!(claims, vec![first.clone()]);
-            assert!(at >= before, "kept at {at}, read at {before}");
+            assert_eq!(at, AT, "kept at another moment than it was read");
             assert_eq!(said, words);
         }
         other => panic!("the store gone answered {other:?}"),
@@ -418,10 +427,6 @@ fn the_store_gone_after_a_read_answers_the_chain_as_kept_with_its_time_and_words
 fn an_empty_channel_read_then_the_store_gone_answers_no_claims_as_last_read() {
     let rig = StoreRig::new();
     let beta = ChannelId::new(None, ChannelName::new("beta"));
-    let before = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
     assert!(matches!(rig.ledger.chain(&beta), Err(SeamError::Absent(_))));
     let next = rig.nth(&beta, 1);
     let words = rig.unreachable();
@@ -431,7 +436,7 @@ fn an_empty_channel_read_then_the_store_gone_answers_no_claims_as_last_read() {
             read: Read::Kept { at, said },
         }) => {
             assert_eq!(claims, []);
-            assert!(at >= before, "kept at {at}, read at {before}");
+            assert_eq!(at, AT, "kept at another moment than it was read");
             assert_eq!(said, words);
         }
         other => panic!("an empty channel with the store gone answered {other:?}"),
