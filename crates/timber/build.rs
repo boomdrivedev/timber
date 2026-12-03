@@ -5,6 +5,11 @@
 //! build in a checkout reads git's HEAD, and runs again whenever HEAD or
 //! the branch it names moves, so no two builds of one commit stamp two
 //! revisions.
+//!
+//! It names the workspace's root to insta as INSTA_WORKSPACE_ROOT, which
+//! insta otherwise asks `cargo metadata` for, so a test that compares a
+//! snapshot starts no program
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::path::Path;
 use std::process::Command;
@@ -30,6 +35,14 @@ fn main() {
     let target = std::env::var("TARGET").unwrap_or_default();
     println!("cargo:rustc-env=TIMBER_REVISION={revision}");
     println!("cargo:rustc-env=TIMBER_BUILD={compiler} for {target}");
+    let crate_dir =
+        std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    if let Some(workspace) = crate_dir.parent().and_then(Path::parent) {
+        println!(
+            "cargo:rustc-env=INSTA_WORKSPACE_ROOT={}",
+            workspace.display()
+        );
+    }
     println!("cargo:rerun-if-env-changed=TIMBER_REVISION");
     for path in revision::watched(checkout) {
         println!("cargo:rerun-if-changed={}", path.display());
