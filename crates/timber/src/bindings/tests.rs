@@ -49,13 +49,13 @@ impl Host {
         self.data().join("timber/layout")
     }
 
-    fn read(&self) -> Answer<Bindings> {
+    fn read(&self) -> SeamResult<Bindings> {
         read(&self.file(), Some(&self.home()))
     }
 
     /// The binding the host's file, or its lack, makes for `command` in
     /// the repository at `repository`.
-    fn bind(&self, repository: &Path, command: For) -> Answer<Binding> {
+    fn bind(&self, repository: &Path, command: For) -> SeamResult<Binding> {
         bind(
             &self.file(),
             Some(&self.home()),
@@ -70,7 +70,7 @@ impl Host {
     fn unreadable(&self, at: Option<&str>) -> String {
         let file = self.file();
         match self.read() {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, Source::host(&file));
                 let what = match at {
                     Some(at) => format!("{}, {at}", file.display()),
@@ -294,7 +294,7 @@ fn a_relative_path_is_unreadable_naming_its_key() {
     host.write("[store]\nlayout = \"layout\"\n");
     let store = host.read().unwrap().store.unwrap();
     match store.path() {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, format!("{}, [store] layout", host.file().display()));
             assert_eq!(
                 u.said.as_deref(),
@@ -311,7 +311,7 @@ fn a_given_tables_answers_name_the_file_and_the_table_as_given() {
     let file = host.file();
     let given = Table::given(&file, "store", "layout", "data/timber/layout".into());
     match given.path() {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::host(&file));
             assert_eq!(
                 u.what,
@@ -328,7 +328,7 @@ fn a_given_tables_answers_name_the_file_and_the_table_as_given() {
     assert_eq!(given.path(), Ok(PathBuf::from("/data/timber/layout")));
     assert_eq!(
         given.unreadable("said"),
-        Not::unreadable(
+        SeamError::unreadable(
             &Source::host(&file),
             format!("{}, [store] layout (given)", file.display()),
             Some("said".into())
@@ -504,7 +504,7 @@ fn a_profile_no_family_knows_is_unreadable_naming_the_table() {
     host.write("[store]\nbucket = \"/b\"\n");
     let store = host.read().unwrap().store.unwrap();
     match store.unknown(&["layout"]) {
-        Not::Unreadable(u) => {
+        SeamError::Unreadable(u) => {
             assert_eq!(u.what, format!("{}, [store]", host.file().display()));
             assert_eq!(
                 u.said.as_deref(),
@@ -536,7 +536,7 @@ fn a_registry_binds_a_store_named_by_its_host_and_root() {
         .store
         .resolve(&timber_seams::Name::new("artifact/eco/site@1.0.0"))
     {
-        Err(Not::Unreadable(u)) => assert_eq!(
+        Err(SeamError::Unreadable(u)) => assert_eq!(
             u.source,
             Source::new(Seam::Store, format!("OCI registry 127.0.0.1:{port}/timber"))
         ),
@@ -629,7 +629,7 @@ fn a_store_whose_landing_names_no_remote_resolves_an_artifacts_name_and_refuses_
     let name = Name::new("artifact/eco/site@1.3.0");
     assert!(matches!(
         sync.seams.store.resolve(&name),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
     let asked = asked_of(&stub, 0);
     assert!(
@@ -643,7 +643,9 @@ fn a_store_whose_landing_names_no_remote_resolves_an_artifacts_name_and_refuses_
     let publish = host.bind(host.dir.path(), For::Publish).unwrap();
     let before = stub.asked().len();
     match publish.seams.store.put_bytes(b"site") {
-        Err(Not::Absent(a)) => assert!(a.what.contains("remote of the landing"), "{}", a.what),
+        Err(SeamError::Absent(a)) => {
+            assert!(a.what.contains("remote of the landing"), "{}", a.what)
+        }
         other => panic!("a put with no remote answered {other:?}"),
     }
     assert_eq!(stub.asked().len(), before, "the stub was asked");
@@ -657,7 +659,7 @@ fn a_registry_named_by_what_is_no_repository_is_unreadable_naming_the_key_and_th
             "[store]\nregistry = {value}\n\n[landing]\nbranch = {{}}\n"
         ));
         match host.bind(host.dir.path(), For::Verify) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, Source::host(host.file()));
                 assert_eq!(
                     u.what,
@@ -676,7 +678,7 @@ fn a_store_key_no_profile_reads_is_unreadable_listing_both_keys() {
     let host = Host::new();
     host.write("[store]\nbucket = \"/b\"\n\n[landing]\nbranch = {}\n");
     match host.bind(host.dir.path(), For::Verify) {
-        Err(Not::Unreadable(u)) => assert_eq!(
+        Err(SeamError::Unreadable(u)) => assert_eq!(
             u.said.as_deref(),
             Some(
                 "[store] names bucket, which no store profile is bound by; \
@@ -690,7 +692,7 @@ fn a_store_key_no_profile_reads_is_unreadable_listing_both_keys() {
 /// A file binding the layout at `layout`, a branch with no remote and,
 /// where `signing`, the signer `laptop`; and the binding it makes for
 /// `command`.
-fn bound(host: &Host, layout: &Path, signing: bool, command: For) -> Answer<Binding> {
+fn bound(host: &Host, layout: &Path, signing: bool, command: For) -> SeamResult<Binding> {
     let signing = if signing {
         "\n[signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n"
     } else {
@@ -719,7 +721,7 @@ fn publish_makes_the_layout_it_names_and_verify_never_does() {
     let layout = host.dir.path().join("layouts").join("laptop");
     let verify = bound(&host, &layout, true, For::Verify);
     assert!(
-        matches!(&verify, Err(Not::Unreadable(u)) if u.source.seam == Seam::Store
+        matches!(&verify, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store
             && u.said.as_deref().is_some_and(|s| s.contains("No such file or directory"))),
         "{:?}",
         verify.err()
@@ -769,7 +771,7 @@ fn with_no_signing_the_host_only_verifies() {
     assert_eq!(binding.seams.signers.len(), 2);
     for signer in &binding.seams.signers {
         match signer.sign(&claim(), &SignerId::new("laptop")) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Signer);
                 assert!(a.what.contains("no identity is at hand"), "{a:?}");
             }
@@ -785,7 +787,7 @@ fn a_file_naming_no_ledger_binds_the_git_ref_in_the_repository() {
     let layout = host.dir.path().join("layout");
     let binding = bound_with(&host, &repo, &layout, "", true, For::Publish).unwrap();
     match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
@@ -807,7 +809,7 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_makes() {
     let layout = host.dir.path().join("layouts").join("laptop");
     let apply = bound(&host, &layout, true, For::Apply);
     assert!(
-        matches!(&apply, Err(Not::Unreadable(u)) if u.source.seam == Seam::Store
+        matches!(&apply, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store
             && u.said.as_deref().is_some_and(|s| s.contains("No such file or directory"))),
         "{:?}",
         apply.err()
@@ -844,7 +846,7 @@ fn an_apply_signs_as_the_signer_signing_names_and_binds_every_other_verify_only(
     );
     for signer in &binding.seams.signers[1..] {
         match signer.sign(&claim(), &SignerId::new("laptop")) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Signer);
                 assert!(a.what.contains("no identity is at hand"), "{a:?}");
             }
@@ -861,7 +863,7 @@ fn an_apply_with_no_file_signs_as_the_given_host_key_made_at_its_first_sign() {
     // The given layout is opened and never made: a host that never
     // published has none to apply from.
     assert!(
-        matches!(&apply, Err(Not::Unreadable(u)) if u.source.seam == Seam::Store),
+        matches!(&apply, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store),
         "{:?}",
         apply.err()
     );
@@ -934,7 +936,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
     for signer in &binding.seams.signers {
         for identity in [ARN, "laptop"] {
             match signer.sign(&claim(), &SignerId::new(identity)) {
-                Err(Not::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
+                Err(SeamError::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
                 other => panic!("status's signer signed as {identity}: {other:?}"),
             }
         }
@@ -950,9 +952,12 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         checks: Vec::new(),
     };
     let host_key = binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet));
-    assert!(matches!(host_key, Err(Not::Refused(_))), "{host_key:?}");
+    assert!(
+        matches!(host_key, Err(SeamError::Refused(_))),
+        "{host_key:?}"
+    );
     match binding.seams.signers[1].verify(&envelope, &[fleet]) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(
                 u.source,
                 profiles::signer::kms::Kms::source(),
@@ -1001,7 +1006,7 @@ fn bound_with(
     ledger: &str,
     signing: bool,
     command: For,
-) -> Answer<Binding> {
+) -> SeamResult<Binding> {
     let signing = if signing {
         "\n[signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n"
     } else {
@@ -1020,7 +1025,7 @@ fn bound_with(
 }
 
 /// What the bound ledger answers for `stable`'s chain.
-fn chain_of(binding: Answer<Binding>) -> Answer<Chain> {
+fn chain_of(binding: SeamResult<Binding>) -> SeamResult<Chain> {
     binding
         .unwrap_or_else(|not| panic!("the file bound nothing: {not}"))
         .seams
@@ -1043,7 +1048,7 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
         true,
         For::Promote,
     )) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
@@ -1058,7 +1063,7 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
         true,
         For::Promote,
     )) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Keeper, "git_ref"));
             assert!(
                 u.said.as_deref().is_some_and(|s| s.contains("'nowhere'")),
@@ -1075,7 +1080,7 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
         true,
         For::Promote,
     )) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::new(Seam::Keeper, "store"));
             assert_eq!(a.what, "chain of stable");
         }
@@ -1120,7 +1125,7 @@ fn a_ledger_table_naming_two_profiles_none_or_an_option_its_profile_does_not_rea
     ] {
         for command in [For::Verify, For::Promote] {
             match bound_with(&host, &repo, &layout, ledger, true, command) {
-                Err(Not::Unreadable(u)) => {
+                Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.what, format!("{}, {at}", host.file().display()));
                     assert!(
                         u.said.as_deref().is_some_and(|s| s.contains(words)),
@@ -1140,7 +1145,7 @@ fn the_store_ledgers_binding_never_makes_the_layout() {
     let layout = host.dir.path().join("layouts").join("laptop");
     let promote = bound_with(&host, &repo, &layout, "store = {}", true, For::Promote);
     assert!(
-        matches!(&promote, Err(Not::Unreadable(u)) if u.source.seam == Seam::Store
+        matches!(&promote, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store
             && u.said.as_deref().is_some_and(|s| s.contains("No such file or directory"))),
         "{:?}",
         promote.err()
@@ -1157,7 +1162,7 @@ fn the_store_ledgers_binding_never_makes_the_layout() {
                 .seams
                 .keeper
                 .chain(&ChannelId::new(None, ChannelName::new("stable"))),
-            Err(Not::Absent(_))
+            Err(SeamError::Absent(_))
         ),
         "the store ledger did not read the layout a publish made"
     );
@@ -1189,7 +1194,7 @@ fn sync_is_bound_as_verify_is_and_never_makes_the_layout() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
     assert!(
-        matches!(bound(&host, &layout, false, For::Sync), Err(Not::Unreadable(u)) if u.source.seam == Seam::Store),
+        matches!(bound(&host, &layout, false, For::Sync), Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store),
         "sync bound a layout that is not there"
     );
     assert!(!layout.exists(), "sync made {}", layout.display());
@@ -1226,7 +1231,7 @@ fn rebuild_is_bound_as_verify_is_and_never_makes_the_layout() {
     let layout = host.dir.path().join("layout");
     let rebuild = bound(&host, &layout, false, For::Rebuild);
     assert!(
-        matches!(&rebuild, Err(Not::Unreadable(u)) if u.source.seam == Seam::Store
+        matches!(&rebuild, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store
             && u.said.as_deref().is_some_and(|s| s.contains("No such file or directory"))),
         "{:?}",
         rebuild.err()
@@ -1247,7 +1252,7 @@ fn a_profile_no_family_reads_is_unreadable_and_makes_nothing() {
         layout.display()
     ));
     match host.bind(host.dir.path(), For::Publish) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, format!("{}, [landing]", host.file().display()));
             assert!(
                 u.said.as_deref().is_some_and(|s| s.contains("queue")),
@@ -1342,7 +1347,7 @@ fn sync_with_no_public_half_beside_the_signing_key_is_unreadable_and_makes_nothi
     let host = Host::new();
     let layout = host.dir.path().join("layout");
     match bound(&host, &layout, true, For::Sync) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Signer);
             assert!(u.what.contains(".config/timber/signing.pub"), "{}", u.what);
             assert!(u.what.contains("own signer laptop"), "{}", u.what);
@@ -1390,7 +1395,7 @@ fn sync_on_a_broken_trust_table_is_unreadable_and_makes_nothing() {
         layout.display()
     ));
     match host.bind(host.dir.path(), For::Sync) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::host(host.file()));
             assert_eq!(u.what, format!("{}, [trust.gate]", host.file().display()));
         }
@@ -1407,7 +1412,7 @@ fn a_push_before_a_landing_binds_with_a_store_alone() {
     let binding = host.bind(host.dir.path(), For::Left).unwrap();
     assert!(!layout.exists(), "binding the push made the layout");
     assert_eq!(binding.signer, None);
-    let absent = Not::absent(
+    let absent = SeamError::absent(
         &Source::new(Seam::Landing, "unbound"),
         "binding of the landing",
     );
@@ -1457,7 +1462,7 @@ fn a_push_before_a_landing_binds_where_the_given_landing_cannot_and_no_other_com
         For::Publish,
     ] {
         match host.bind(&repo, command) {
-            Err(Not::Unreadable(u)) => assert_eq!(u.source, branch(), "{command:?}"),
+            Err(SeamError::Unreadable(u)) => assert_eq!(u.source, branch(), "{command:?}"),
             other => panic!("{command:?} answered {:?}", other.err()),
         }
     }
@@ -1467,7 +1472,7 @@ fn a_push_before_a_landing_binds_where_the_given_landing_cannot_and_no_other_com
             &timber_seams::Branch::new("main"),
             &timber_seams::Revision::new("4f2a9c1")
         ),
-        Err(Not::absent(
+        Err(SeamError::absent(
             &Source::new(Seam::Landing, "unbound"),
             "binding of the landing"
         ))
@@ -1485,7 +1490,7 @@ fn a_push_before_a_landing_on_a_file_naming_a_landing_binds_it() {
     );
     assert_ne!(
         answer,
-        Err(Not::absent(
+        Err(SeamError::absent(
             &Source::new(Seam::Landing, "unbound"),
             "binding of the landing"
         )),
@@ -1496,7 +1501,7 @@ fn a_push_before_a_landing_on_a_file_naming_a_landing_binds_it() {
 /// A file binding the layout at `layout`, a branch with no remote, the
 /// signer `laptop` and `gate` as its `[gate]` where it is not empty; and
 /// the binding it makes for `command`.
-fn bound_telling(host: &Host, layout: &Path, gate: &str, command: For) -> Answer<Binding> {
+fn bound_telling(host: &Host, layout: &Path, gate: &str, command: For) -> SeamResult<Binding> {
     let gate = if gate.is_empty() {
         String::new()
     } else {
@@ -1511,9 +1516,9 @@ fn bound_telling(host: &Host, layout: &Path, gate: &str, command: For) -> Answer
 }
 
 /// Where in the file an unreadable binding names, and its words.
-fn unreadable_at(host: &Host, answer: Answer<Binding>) -> (String, String) {
+fn unreadable_at(host: &Host, answer: SeamResult<Binding>) -> (String, String) {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::host(host.file()));
             let at = u
                 .what
@@ -1659,23 +1664,23 @@ fn stable() -> ChannelId {
 
 /// What opening the layout at `layout` answers, which a store status
 /// binds over it answers at every operation where it cannot be opened.
-fn opening(layout: &Path) -> Not {
+fn opening(layout: &Path) -> SeamError {
     profiles::store::layout::Layout::open(layout)
         .err()
         .unwrap_or_else(|| panic!("the layout at {} opened", layout.display()))
 }
 
 /// The words `not` is unreadable with, where it is.
-fn said(not: &Not) -> Option<String> {
+fn said(not: &SeamError) -> Option<String> {
     match not {
-        Not::Unreadable(u) => u.said.clone(),
+        SeamError::Unreadable(u) => u.said.clone(),
         _ => None,
     }
 }
 
 /// That every operation `store` is asked answers `not`, so a store that
 /// cannot be opened is read as unreadable in the opening's words.
-fn answers_every_operation(store: &dyn Store, not: &Not) {
+fn answers_every_operation(store: &dyn Store, not: &SeamError) {
     let digest = Digest::of(b"an index");
     let name = Name::new("v0.1.0");
     let eco = Ecosystem::new("eco");
@@ -1707,12 +1712,12 @@ fn a_file_naming_a_store_ledger_binds_status_opening_the_layout_and_never_making
         .bind(&repo, For::Status)
         .unwrap_or_else(|not| panic!("a missing layout bound nothing: {not}"));
     let not = opening(&layout);
-    assert!(matches!(&not, Not::Unreadable(u) if u.source.seam == Seam::Store));
+    assert!(matches!(&not, SeamError::Unreadable(u) if u.source.seam == Seam::Store));
     answers_every_operation(binding.seams.store.as_ref(), &not);
     // The ledger held in the store reads it through a store of its own,
     // which answers the same, with nothing kept to answer from.
     match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Keeper, "store"));
             assert_eq!(u.said, said(&not));
         }
@@ -1721,7 +1726,7 @@ fn a_file_naming_a_store_ledger_binds_status_opening_the_layout_and_never_making
     assert!(!layout.exists(), "status made {}", layout.display());
     profiles::store::layout::Layout::create(&layout).unwrap();
     match chain_of(host.bind(&repo, For::Status)) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
+        Err(SeamError::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
         other => panic!("a store ledger answered {other:?}"),
     }
 }
@@ -1745,12 +1750,12 @@ fn a_git_ref_ledger_binds_status_with_a_store_that_cannot_be_opened_answering_it
         "the store is named as the file names it"
     );
     match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref")),
+        Err(SeamError::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref")),
         other => panic!("a git ref ledger answered {other:?}"),
     }
     let not = opening(&layout);
     match &not {
-        Not::Unreadable(u) => {
+        SeamError::Unreadable(u) => {
             assert!(
                 u.source.profile.contains(&layout.display().to_string()),
                 "{u:?}"
@@ -1795,7 +1800,7 @@ fn the_policy_command_binds_no_store_and_no_signer_whatever_the_file_names() {
         layout.display()
     ));
     let no_store = || {
-        Err(Not::absent(
+        Err(SeamError::absent(
             &Source::new(Seam::Store, "unbound"),
             "binding of the store, which timber policy binds none",
         ))
@@ -1869,7 +1874,7 @@ fn the_landings_remote_is_the_files_or_the_given_one_with_the_file_there_or_not(
     host.write("[landing]\nsluice = {}\n");
     assert_eq!(remote(), Ok(None));
     host.write("[landing]\nqueue = {}\n");
-    assert!(matches!(remote(), Err(Not::Unreadable(_))));
+    assert!(matches!(remote(), Err(SeamError::Unreadable(_))));
 
     let one = Host::new();
     let (repo, _) = with_remotes(&one, &["github"]);
@@ -1880,7 +1885,7 @@ fn the_landings_remote_is_the_files_or_the_given_one_with_the_file_there_or_not(
     let several = Host::new();
     let (repo, _) = with_remotes(&several, &["github", "gitlab"]);
     match landing_remote(&several.file(), Some(&several.home()), &repo) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
             assert!(
                 said.contains("github, gitlab") && said.contains("[landing]"),
@@ -1939,7 +1944,7 @@ fn landing_source(landing: &dyn timber_seams::Landing, repo: &Path) -> Source {
     );
     fs::rename(&moved, repo).unwrap();
     match answer {
-        Err(Not::Unreadable(u)) => u.source,
+        Err(SeamError::Unreadable(u)) => u.source,
         other => panic!("a landing over no repository answered {other:?}"),
     }
 }
@@ -1990,7 +1995,7 @@ fn a_directory_git_cannot_open_is_unreadable_in_gits_words() {
     let dir = host.dir.path().join("plain");
     fs::create_dir(&dir).unwrap();
     match profiles::landing::given(&host.file(), &dir) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, sluice());
             let said = u.said.unwrap();
             assert!(said.starts_with("fatal: not a git repository"), "{said}");
@@ -2028,7 +2033,7 @@ fn remote_read(
             landed: true,
             read: timber_seams::Read::Source,
         }) => None,
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
             let read: Vec<&str> = ["origin", "upstream", "github", "gitlab"]
                 .into_iter()
@@ -2092,7 +2097,7 @@ fn no_remote_reads_the_repositorys_own_refs() {
 fn several_remotes_none_origin_are_unreadable_naming_each_and_the_landing_table() {
     let host = Host::new();
     let (repo, _) = with_remotes(&host, &["gitlab", "github"]);
-    let unreadable = Not::unreadable(
+    let unreadable = SeamError::unreadable(
         &branch(),
         format!("the landing remote of the checkout at {}", repo.display()),
         Some(format!(
@@ -2281,7 +2286,7 @@ fn a_fresh_repositorys_given_ledger_answers_that_no_chain_is_held() {
     let host = Host::new();
     let repo = repository(&host);
     match chain_of(host.bind(&repo, For::Status)) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
@@ -2322,7 +2327,7 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
         branch()
     );
     match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
@@ -2374,7 +2379,7 @@ fn status_with_no_file_binds_the_given_landing_and_the_git_ref_on_its_remote_and
     );
     let origin = host.dir.path().join("origin.git");
     match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Keeper, "git_ref"));
             let said = u.said.unwrap_or_default();
             assert!(said.contains(&origin.display().to_string()), "{said}");
@@ -2411,7 +2416,7 @@ fn a_registry_alone_binds_it_and_the_given_rest() {
         branch()
     );
     match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref")),
+        Err(SeamError::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref")),
         other => panic!("the given ledger answered {other:?}"),
     }
     assert_eq!(binding.signer, Some(given_signer(&host)));
@@ -2459,7 +2464,7 @@ fn a_store_ledger_over_the_given_layout_holds_the_chain_there_and_never_makes_it
     let (repo, _) = committed(&host, None);
     host.write("[ledger]\nstore = {}\n");
     match host.bind(&repo, For::Verify) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Store);
             assert!(
                 u.what
@@ -2471,7 +2476,7 @@ fn a_store_ledger_over_the_given_layout_holds_the_chain_there_and_never_makes_it
     }
     // Status is bound, and its store ledger answers the opening's words.
     match chain_of(host.bind(&repo, For::Status)) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Keeper, "store"));
             assert_eq!(u.said, said(&opening(&host.given_layout())));
         }
@@ -2481,11 +2486,11 @@ fn a_store_ledger_over_the_given_layout_holds_the_chain_there_and_never_makes_it
     let binding = host.bind(&repo, For::Publish).unwrap();
     assert_eq!(binding.store, given_store(&host));
     match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
+        Err(SeamError::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
         other => panic!("the store ledger answered {other:?}"),
     }
     match chain_of(host.bind(&repo, For::Status)) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
+        Err(SeamError::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
         other => panic!("status's store ledger answered {other:?}"),
     }
 }
@@ -2499,7 +2504,7 @@ fn a_malformed_file_is_unreadable_and_binds_nothing_given() {
     let words = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
     for command in [For::Publish, For::Verify, For::Status] {
         match host.bind(&repo, command) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, Source::host(host.file()));
                 assert_eq!(u.what, host.file().display().to_string());
                 assert_eq!(u.said.as_deref(), Some(words.as_str()));
@@ -2528,7 +2533,7 @@ fn several_remotes_none_origin_are_unreadable_for_every_command_and_make_no_layo
     );
     for command in [For::Publish, For::Verify, For::Status] {
         match host.bind(&repo, command) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, branch(), "{command:?}");
                 assert_eq!(u.said.as_deref(), Some(said.as_str()));
             }
@@ -2546,7 +2551,7 @@ fn publish_makes_the_given_layout_with_its_parents_and_verify_over_none_makes_no
     let (repo, _) = committed(&host, None);
     let layout = host.given_layout();
     match host.bind(&repo, For::Verify) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Store);
             assert!(u.what.starts_with(&layout.display().to_string()), "{u:?}");
         }
@@ -2605,7 +2610,7 @@ fn a_layouts_binding_answers_no_root() {
         name: "app".into(),
     };
     match binding.seams.roots.left(&app) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::host(host.file()));
             assert!(a.what.contains("root left acme/app"), "{}", a.what);
             assert!(a.what.contains("[store] layout (given)"), "{}", a.what);
@@ -2622,7 +2627,9 @@ fn a_binding_with_no_landing_remote_answers_its_root_absent() {
     host.write("[store]\nregistry = \"localhost:5000/timber\"\n\n[landing]\nbranch = {}\n");
     let binding = host.bind(host.dir.path(), For::Publish).unwrap();
     match binding.seams.roots.bound() {
-        Err(Not::Absent(a)) => assert!(a.what.contains("remote of the landing"), "{}", a.what),
+        Err(SeamError::Absent(a)) => {
+            assert!(a.what.contains("remote of the landing"), "{}", a.what)
+        }
         other => panic!("a binding with no landing remote answered {other:?}"),
     }
 }
@@ -2732,7 +2739,7 @@ fn prune_makes_no_layout() {
         .unwrap_or_else(|not| panic!("prune bound nothing: {not}"));
     let layout = host.given_layout();
     match binding.seams.store.cache_entries() {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Store);
             assert!(
                 u.said
@@ -2762,14 +2769,14 @@ fn prune_binds_no_keeper_and_reaches_no_signer() {
     for signer in &binding.seams.signers {
         for identity in [ARN, "laptop"] {
             match signer.sign(&claim(), &SignerId::new(identity)) {
-                Err(Not::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
+                Err(SeamError::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
                 other => panic!("prune's signer signed as {identity}: {other:?}"),
             }
         }
     }
     let stable = ChannelId::new(None, ChannelName::new("stable"));
     match binding.seams.keeper.chain(&stable) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::Keeper);
             assert!(a.what.contains("binding of the ledger"), "{a:?}");
         }

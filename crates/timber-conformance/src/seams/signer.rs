@@ -5,8 +5,8 @@
 
 use serde_json::json;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Not, Revision, Seam, Signer, SignerId,
-    Why,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, Seam, SeamError, Signer,
+    SignerId, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -119,9 +119,9 @@ fn signed(rig: &dyn SignerRig) -> Envelope {
     )
 }
 
-fn no_named_signer(answer: timber_seams::Answer<Made>, checked: &[SignerId], asked: &str) {
+fn no_named_signer(answer: timber_seams::SeamResult<Made>, checked: &[SignerId], asked: &str) {
     match answer {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NoNamedSigner {
                 checked: checked.to_vec()

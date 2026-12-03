@@ -21,7 +21,7 @@ use std::path::Path;
 use clap::Args;
 use timber_core::cache::Written;
 use timber_core::{push, push_left, LeftAsk, Push, PushAsk, PushedLeft, LOCAL};
-use timber_seams::{Answer, Branch, BuildId, Not, Source};
+use timber_seams::{Branch, BuildId, SeamError, SeamResult, Source};
 
 use crate::{render, Binding};
 
@@ -43,7 +43,7 @@ pub struct PushArgs {
     pub json: bool,
 }
 
-pub fn run(args: &PushArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(args: &PushArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     if args.left {
         let answer = ask_left(binding, at);
         let _ = if args.json {
@@ -68,8 +68,8 @@ pub fn run(args: &PushArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn 
     }
 }
 
-fn ask(args: &PushArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Push> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &PushArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Push> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
     let revision = match &args.revision {
@@ -90,8 +90,8 @@ fn ask(args: &PushArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Push> {
 /// The push of what the working tree of the repository at `at` left, the
 /// moon cache projection's root, so each entry is packed from the
 /// archives the build named.
-fn ask_left(binding: &Answer<Binding>, at: &Path) -> Answer<PushedLeft> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask_left(binding: &SeamResult<Binding>, at: &Path) -> SeamResult<PushedLeft> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let ask = LeftAsk {
         at: working_tree(&history, at)?,
@@ -101,9 +101,9 @@ fn ask_left(binding: &Answer<Binding>, at: &Path) -> Answer<PushedLeft> {
 
 /// The working tree of the repository at `at`, whose run a push writes,
 /// as the build is given it; absent naming it where there is none.
-fn working_tree(history: &timber_core::History, at: &Path) -> Answer<String> {
+fn working_tree(history: &timber_core::History, at: &Path) -> SeamResult<String> {
     let tree = history.workdir().ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::history(LOCAL),
             format!("working tree at {}, whose run is pushed", at.display()),
         )
@@ -113,14 +113,14 @@ fn working_tree(history: &timber_core::History, at: &Path) -> Answer<String> {
 
 /// The worst of the entries' refused and unreadable answers, an archive
 /// not on the host counting as an answer.
-fn worst(entries: &[(BuildId, Answer<Written>)]) -> i32 {
+fn worst(entries: &[(BuildId, SeamResult<Written>)]) -> i32 {
     render::worst(entries.iter().map(|(_, entry)| match entry {
-        Ok(_) | Err(Not::Absent(_)) => render::OK,
+        Ok(_) | Err(SeamError::Absent(_)) => render::OK,
         Err(not) => render::code(not),
     }))
 }
 
-fn text(out: &mut dyn Write, answer: &Answer<Push>) -> io::Result<()> {
+fn text(out: &mut dyn Write, answer: &SeamResult<Push>) -> io::Result<()> {
     let push = match answer {
         Ok(push) => push,
         Err(not) => return render::not(out, "", not),
@@ -131,7 +131,7 @@ fn text(out: &mut dyn Write, answer: &Answer<Push>) -> io::Result<()> {
     lines(out, &push.entries)
 }
 
-fn text_left(out: &mut dyn Write, answer: &Answer<PushedLeft>) -> io::Result<()> {
+fn text_left(out: &mut dyn Write, answer: &SeamResult<PushedLeft>) -> io::Result<()> {
     let pushed = match answer {
         Ok(pushed) => pushed,
         Err(not) => return render::not(out, "", not),
@@ -144,14 +144,14 @@ fn text_left(out: &mut dyn Write, answer: &Answer<PushedLeft>) -> io::Result<()>
 
 /// One line per build identity: pushed with its digest, held already,
 /// absent, or why not.
-fn lines(out: &mut dyn Write, entries: &[(BuildId, Answer<Written>)]) -> io::Result<()> {
+fn lines(out: &mut dyn Write, entries: &[(BuildId, SeamResult<Written>)]) -> io::Result<()> {
     for (build, entry) in entries {
         match entry {
             Ok(written) => match &written.held_at {
                 None => writeln!(out, "{build} pushed, {}", written.entry.digest)?,
                 Some(at) => writeln!(out, "{build} held already at {at}")?,
             },
-            Err(Not::Absent(a)) => writeln!(out, "{build} absent: {}", a.what)?,
+            Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", a.what)?,
             Err(not) => render::not(out, &format!("{build}: "), not)?,
         }
     }

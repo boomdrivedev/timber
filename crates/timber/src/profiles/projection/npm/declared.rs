@@ -12,7 +12,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use timber_seams::{Answer, Not, Requirement};
+use timber_seams::{Requirement, SeamError, SeamResult};
 
 use super::family::Manifest;
 use super::NpmProjection;
@@ -29,7 +29,7 @@ const MANIFEST: &str = "package.json";
 /// where the checkout holds no `package.json`; a manifest that cannot be
 /// read or does not parse is unreadable naming it with the system's or
 /// the parser's words (absent-refused-and-unreadable-are-three-answers).
-pub(super) fn declared(checkout: &Path, scopes: &BTreeSet<String>) -> Answer<Vec<Requirement>> {
+pub(super) fn declared(checkout: &Path, scopes: &BTreeSet<String>) -> SeamResult<Vec<Requirement>> {
     let Some(root) = read(&checkout.join(MANIFEST))? else {
         return Ok(Vec::new());
     };
@@ -54,9 +54,9 @@ pub(super) fn declared(checkout: &Path, scopes: &BTreeSet<String>) -> Answer<Vec
 /// The manifest at `path`, none where there is no file there; unreadable
 /// naming it with the system's words where it cannot be read, and with
 /// the parser's where it is no manifest.
-fn read(path: &Path) -> Answer<Option<Manifest>> {
+fn read(path: &Path) -> SeamResult<Option<Manifest>> {
     let unreadable = |said: String| {
-        Not::unreadable(
+        SeamError::unreadable(
             &NpmProjection::source(),
             path.display().to_string(),
             Some(said),
@@ -131,7 +131,7 @@ mod tests {
     /// A checkout holding `files`, each JSON value written as its text and
     /// each string as itself, and what the projection of it answers for
     /// its pins.
-    fn pinned(files: &[(&str, Value)]) -> (TempDir, Answer<Vec<Pin>>) {
+    fn pinned(files: &[(&str, Value)]) -> (TempDir, SeamResult<Vec<Pin>>) {
         let dir = TempDir::new().unwrap();
         for (path, content) in files {
             let at = dir.path().join(path);
@@ -222,7 +222,7 @@ mod tests {
                 files.push((".npmrc", json!(npmrc)));
             }
             match pinned(&files) {
-                (_, Err(Not::Absent(a))) => {
+                (_, Err(SeamError::Absent(a))) => {
                     assert_eq!(a.source, NpmProjection::source());
                     assert_eq!(a.what, "lockfile");
                 }
@@ -302,7 +302,7 @@ mod tests {
             ("packages/a/package.json", json!(text)),
         ]);
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, NpmProjection::source());
                 assert_eq!(
                     u.what,

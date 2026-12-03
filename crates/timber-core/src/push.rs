@@ -33,7 +33,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Answer, Branch, BuildId, Check, Not, Outcome, Output, OutputName, Revision, Seam, Seams, Source,
+    Branch, BuildId, Check, Outcome, Output, OutputName, Revision, Seam, SeamError, SeamResult,
+    Seams, Source,
 };
 
 use crate::{answer_json, cache, Landed, BOUND};
@@ -56,12 +57,12 @@ pub struct Push {
     pub revision: Revision,
     /// Each build identity a passing verdict names, once, in the order
     /// the verdicts name them, with what its write answered.
-    pub entries: Vec<(BuildId, Answer<cache::Written>)>,
+    pub entries: Vec<(BuildId, SeamResult<cache::Written>)>,
 }
 
 /// Each build identity's answer as a program reads it, the build
 /// identity beside it.
-fn entries_json(entries: &[(BuildId, Answer<cache::Written>)]) -> Vec<Value> {
+fn entries_json(entries: &[(BuildId, SeamResult<cache::Written>)]) -> Vec<Value> {
     entries
         .iter()
         .map(|(build, answer)| {
@@ -98,7 +99,7 @@ pub struct PushedLeft {
     pub at: String,
     /// Each build identity that passed, once, in the order the build
     /// names them, with what its write answered.
-    pub entries: Vec<(BuildId, Answer<cache::Written>)>,
+    pub entries: Vec<(BuildId, SeamResult<cache::Written>)>,
 }
 
 impl Serialize for PushedLeft {
@@ -124,7 +125,7 @@ impl Serialize for PushedLeft {
 /// identity named only by verdicts that did not pass is not written: an
 /// entry carries no outcome. One build identity's answer never stops the
 /// next; a `left` that cannot be read is the whole answer.
-pub fn push(seams: &Seams, ask: &PushAsk) -> Answer<Push> {
+pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<(BuildId, Check)> = Vec::new();
     for verdict in seams.landing.verdicts_of(landed.revision())?.verdicts {
@@ -140,7 +141,7 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> Answer<Push> {
                 .iter()
                 .find(|l| l.build == build && l.outcome == Outcome::Pass)
             else {
-                let absent = Not::absent(
+                let absent = SeamError::absent(
                     &Source::new(Seam::Build, BOUND),
                     format!(
                         "the build {build} in what the run in the checkout {} left with a pass",
@@ -172,8 +173,8 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> Answer<Push> {
 /// build identity that did not pass is not written. Nothing is asked of
 /// the landing, so it runs before the landing is decided; one build
 /// identity's answer never stops the next.
-pub fn push_left(seams: &Seams, ask: &LeftAsk) -> Answer<PushedLeft> {
-    let mut entries: Vec<(BuildId, Answer<cache::Written>)> = Vec::new();
+pub fn push_left(seams: &Seams, ask: &LeftAsk) -> SeamResult<PushedLeft> {
+    let mut entries: Vec<(BuildId, SeamResult<cache::Written>)> = Vec::new();
     for left in seams.build.left(&ask.at)? {
         if left.outcome != Outcome::Pass || entries.iter().any(|(b, _)| *b == left.build) {
             continue;

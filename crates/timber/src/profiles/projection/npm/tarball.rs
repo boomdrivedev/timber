@@ -6,7 +6,7 @@
 use std::io::Read as _;
 
 use flate2::read::GzDecoder;
-use timber_seams::{Answer, Artifact, Digest, Held, Manifest, Not, Store, Why};
+use timber_seams::{Artifact, Digest, Held, Manifest, SeamError, SeamResult, Store, Why};
 
 use super::NpmProjection;
 
@@ -14,8 +14,8 @@ use super::NpmProjection;
 const PACKAGE_JSON: &str = "package/package.json";
 
 /// `artifact` unreadable, naming it, with `said`.
-fn unreadable(artifact: &Artifact, said: String) -> Not {
-    Not::unreadable(
+fn unreadable(artifact: &Artifact, said: String) -> SeamError {
+    SeamError::unreadable(
         &NpmProjection::source(),
         format!(
             "the tarball of {} {} at {}",
@@ -34,7 +34,7 @@ fn unreadable(artifact: &Artifact, said: String) -> Not {
 /// whose digest is not the layer's are refused naming both
 /// (bytes-are-written-only-under-their-own-digest); a read the store
 /// cannot answer is its own answer.
-pub(super) fn read(store: &dyn Store, artifact: &Artifact) -> Answer<(Digest, Vec<u8>)> {
+pub(super) fn read(store: &dyn Store, artifact: &Artifact) -> SeamResult<(Digest, Vec<u8>)> {
     let layers = match store.read(&artifact.digest) {
         Ok(Held::Manifest(Manifest::Artifact { layers, .. })) => layers,
         Ok(_) => {
@@ -43,7 +43,7 @@ pub(super) fn read(store: &dyn Store, artifact: &Artifact) -> Answer<(Digest, Ve
                 format!("{} holds no artifact's manifest", artifact.digest),
             ))
         }
-        Err(Not::Absent(_)) => {
+        Err(SeamError::Absent(_)) => {
             return Err(unreadable(
                 artifact,
                 format!("{} is not held", artifact.digest),
@@ -68,12 +68,14 @@ pub(super) fn read(store: &dyn Store, artifact: &Artifact) -> Answer<(Digest, Ve
                 format!("{layer} holds a manifest and not a tarball"),
             ))
         }
-        Err(Not::Absent(_)) => return Err(unreadable(artifact, format!("{layer} is not held"))),
+        Err(SeamError::Absent(_)) => {
+            return Err(unreadable(artifact, format!("{layer} is not held")))
+        }
         Err(not) => return Err(not),
     };
     let answered = Digest::of(&bytes);
     if &answered != layer {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &NpmProjection::source(),
             Why::OtherBytes {
                 expected: layer.clone(),
@@ -88,7 +90,7 @@ pub(super) fn read(store: &dyn Store, artifact: &Artifact) -> Answer<(Digest, Ve
 /// The bytes of `package/package.json` in the tarball `bytes` of
 /// `artifact`: unreadable naming the artifact where it holds none or
 /// cannot be read as a gzipped tar, with the reader's words.
-pub(super) fn package_json(artifact: &Artifact, bytes: &[u8]) -> Answer<Vec<u8>> {
+pub(super) fn package_json(artifact: &Artifact, bytes: &[u8]) -> SeamResult<Vec<u8>> {
     let read = || -> std::io::Result<Option<Vec<u8>>> {
         let mut archive = tar::Archive::new(GzDecoder::new(bytes));
         for entry in archive.entries()? {

@@ -25,8 +25,8 @@ use p256::ecdsa::VerifyingKey;
 use p256::pkcs8::DecodePublicKey;
 use sha2::{Digest as _, Sha256};
 use timber_seams::{
-    Answer, Claim, Envelope, Made, NamedSigner, Not, Seam, Signature, Signer, SignerId, Source,
-    Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
+    Source, Why, IN_TOTO,
 };
 
 use super::host_key::pae;
@@ -156,10 +156,10 @@ impl Signer for Kms {
     /// prune bind it, every identity is absent in the decision's words,
     /// with nothing reached
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-    fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope> {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
         let source = Kms::source();
         if matches!(self.reach, Reach::None) {
-            return Err(Not::absent(
+            return Err(SeamError::absent(
                 &source,
                 format!(
                     "identity {identity}: no identity is at hand, since status reaches no key \
@@ -168,7 +168,7 @@ impl Signer for Kms {
             ));
         }
         let Some(key) = &self.signing else {
-            return Err(Not::absent(
+            return Err(SeamError::absent(
                 &source,
                 format!(
                     "identity {identity}: no identity is at hand, since this host binds no KMS \
@@ -177,11 +177,12 @@ impl Signer for Kms {
             ));
         };
         if identity.as_str() != key.as_str() {
-            return Err(Not::absent(&source, format!("identity {identity}")));
+            return Err(SeamError::absent(&source, format!("identity {identity}")));
         }
-        let absent = |words: String| Not::absent(&source, format!("identity {identity}: {words}"));
+        let absent =
+            |words: String| SeamError::absent(&source, format!("identity {identity}: {words}"));
         let unreadable =
-            |words: String| Not::unreadable(&source, format!("the key {key}"), Some(words));
+            |words: String| SeamError::unreadable(&source, format!("the key {key}"), Some(words));
         let failed = |failure: Failure| match failure {
             Failure::NoCredentials(words) => absent(words),
             Failure::Kms { code, words } if STANDING.contains(&code.as_str()) => absent(words),
@@ -196,7 +197,7 @@ impl Signer for Kms {
             .key_metadata()
             .ok_or_else(|| unreadable("KMS described the key with no metadata".into()))?;
         if let Some(said) = unfit(key, metadata) {
-            return Err(Not::refused(&source, Why::Said, Some(said)));
+            return Err(SeamError::refused(&source, Why::Said, Some(said)));
         }
         let payload = claim.payload();
         let digest = Sha256::digest(pae(IN_TOTO, &payload));
@@ -250,14 +251,14 @@ impl Signer for Kms {
     /// reaches no key service
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
     /// a-listed-signer-that-cannot-be-read-is-unreadable).
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
+    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
         let source = Kms::source();
         let mut keys = Vec::new();
         for named in signers {
             match KeyArn::parse(&named.verified_by) {
                 Ok(key) => keys.push((named, key)),
                 Err(NotKeyArn::Broken(words)) => {
-                    return Err(Not::unreadable(
+                    return Err(SeamError::unreadable(
                         &source,
                         format!("the key the policy lists for the signer {}", named.id),
                         Some(words),
@@ -267,7 +268,7 @@ impl Signer for Kms {
             }
         }
         let refused = |said: String| {
-            Not::refused(
+            SeamError::refused(
                 &source,
                 Why::NoNamedSigner {
                     checked: signers.iter().map(|n| n.id.clone()).collect(),
@@ -283,7 +284,7 @@ impl Signer for Kms {
             return Err(refused(not_made(attestation, &sigs)));
         }
         let listed = |named: &NamedSigner, key: &KeyArn, words: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &source,
                 format!("the key {key} the policy lists for the signer {}", named.id),
                 Some(words),

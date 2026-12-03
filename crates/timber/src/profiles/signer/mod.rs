@@ -13,7 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ssh_key::PublicKey;
-use timber_seams::{Answer, NamedSigner, Not, Signer, SignerId};
+use timber_seams::{NamedSigner, SeamError, SeamResult, Signer, SignerId};
 
 use crate::bindings::{path_of, unreadable};
 use host_key::{public_half, HostKey};
@@ -54,7 +54,7 @@ impl Signing {
 /// layout is under, signing as [`given_signer`] names it from the key's
 /// public half, `signing.key.pub`. That public half is the one file
 /// read, and nothing is made: the key is made by its first sign.
-pub fn given(data: &Path) -> Answer<Signing> {
+pub fn given(data: &Path) -> SeamResult<Signing> {
     let key = data.join(HOST_KEY);
     let signer = given_signer(&public_half(&key))?;
     Ok(Signing::Given { signer, key })
@@ -67,13 +67,13 @@ pub fn given(data: &Path) -> Answer<Signing> {
 /// [`host_signer`] cuts it. Unreadable naming the file where it holds
 /// no OpenSSH public key line naming a signer, with the parser's words,
 /// or naming the host's name where it cannot be read.
-pub fn given_signer(public: &Path) -> Answer<SignerId> {
+pub fn given_signer(public: &Path) -> SeamResult<SignerId> {
     let shown = || format!("the public key file {}", public.display());
     let text = match fs::read_to_string(public) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return host_signer(&host_name()?),
         Err(e) => {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &HostKey::source(),
                 shown(),
                 Some(e.to_string()),
@@ -81,16 +81,16 @@ pub fn given_signer(public: &Path) -> Answer<SignerId> {
         }
     };
     let Some(line) = text.lines().map(str::trim).find(|line| !line.is_empty()) else {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &HostKey::source(),
             shown(),
             Some(format!("{} holds no key line", public.display())),
         ));
     };
     let key = PublicKey::from_openssh(line)
-        .map_err(|e| Not::unreadable(&HostKey::source(), shown(), Some(e.to_string())))?;
+        .map_err(|e| SeamError::unreadable(&HostKey::source(), shown(), Some(e.to_string())))?;
     match key.comment().trim() {
-        "" => Err(Not::unreadable(
+        "" => Err(SeamError::unreadable(
             &HostKey::source(),
             shown(),
             Some(format!(
@@ -105,10 +105,10 @@ pub fn given_signer(public: &Path) -> Answer<SignerId> {
 /// The signer a host named `name` signs as: its first label, cut at its
 /// first `.`, in lower case, so `Laptop.local` is `laptop`; unreadable
 /// naming the host's name where that leaves nothing.
-pub fn host_signer(name: &str) -> Answer<SignerId> {
+pub fn host_signer(name: &str) -> SeamResult<SignerId> {
     let label = name.split('.').next().unwrap_or_default().to_lowercase();
     if label.is_empty() {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &HostKey::source(),
             "the host's name",
             Some(format!(
@@ -121,13 +121,13 @@ pub fn host_signer(name: &str) -> Answer<SignerId> {
 
 /// The host's name as the operating system answers it; unreadable naming
 /// it, in the operating system's words, where it cannot be read.
-fn host_name() -> Answer<String> {
+fn host_name() -> SeamResult<String> {
     let mut name = [0u8; 256];
     // SAFETY: the pointer and the length are the buffer's own, and
     // gethostname writes no more than the length it is given.
     let made = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
     if made != 0 {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             &HostKey::source(),
             "the host's name",
             Some(io::Error::last_os_error().to_string()),
@@ -135,7 +135,7 @@ fn host_name() -> Answer<String> {
     }
     let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
     String::from_utf8(name[..end].to_vec()).map_err(|e| {
-        Not::unreadable(
+        SeamError::unreadable(
             &HostKey::source(),
             "the host's name",
             Some(format!("the host's name is not UTF-8: {e}")),
@@ -156,7 +156,7 @@ pub enum Bound {
 /// alone, a KMS key by its key ARN; unreadable naming the file and the
 /// table or the key otherwise
 /// (absent-refused-and-unreadable-are-three-answers).
-pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> Answer<Signing> {
+pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> SeamResult<Signing> {
     if table.contains_key("kms") {
         let others: Vec<&str> = table
             .keys()
@@ -192,7 +192,7 @@ pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> Answer<Sig
             format!("[signing] names {other}, and reads signer and key alone"),
         ));
     }
-    let text = |key: &str| -> Answer<&str> {
+    let text = |key: &str| -> SeamResult<&str> {
         let at = format!("[signing] {key}");
         match table.get(key) {
             Some(value) => value
@@ -278,7 +278,7 @@ pub fn unreaching() -> Vec<Box<dyn Signer>> {
 /// Unreadable naming the public key file, in the operating system's or
 /// the parser's words, where it cannot be read or holds no OpenSSH public
 /// key line.
-pub fn own(signing: Option<&Signing>) -> Answer<Option<NamedSigner>> {
+pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
     let (signer, key) = match signing {
         Some(Signing::HostKey { signer, key }) => (signer, key),
         Some(Signing::Kms(key)) => {
@@ -293,7 +293,7 @@ pub fn own(signing: Option<&Signing>) -> Answer<Option<NamedSigner>> {
     };
     let public = public_half(key);
     let cannot = |said: String| {
-        Not::unreadable(
+        SeamError::unreadable(
             &HostKey::source(),
             format!(
                 "the public key file {}, which the host's own signer {signer} is trusted by",

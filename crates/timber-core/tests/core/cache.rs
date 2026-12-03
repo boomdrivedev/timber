@@ -8,10 +8,10 @@ use timber_core::cache::Written;
 use timber_core::{answer_json, cache_name, sync, write, Filled, SyncAsk, Synced, BOUND};
 use timber_fakes::{Call, FakeSigner, Fakes, Fault, LandingOp, ProjectionOp, StoreOp, Times};
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest,
-    Ecosystem, EcosystemName, Held, Layout, Miss, Name, Not, Outcome, Output, OutputName, PackAt,
-    Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam,
-    Signer, SignerId, Store, Verdict, Version, Why,
+    Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest, Ecosystem,
+    EcosystemName, Held, Layout, Miss, Name, Outcome, Output, OutputName, PackAt, Packed, Pin,
+    Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam, SeamError,
+    SeamResult, Signer, SignerId, Store, Verdict, Version, Why,
 };
 
 fn site() -> Output {
@@ -37,7 +37,7 @@ fn store_ops(fakes: &Fakes) -> Vec<StoreOp> {
     fakes.store.calls().into_iter().map(|c| c.op).collect()
 }
 
-fn written(answer: Answer<Written>) -> Written {
+fn written(answer: SeamResult<Written>) -> Written {
     answer.unwrap_or_else(|not| panic!("the write answered {not:?}"))
 }
 
@@ -93,7 +93,7 @@ fn with_no_projection_that_packs_cache_entries_nothing_is_written() {
         projection.packs_no_cache_entries();
     }
     match write(&fakes.seams(), &site(), &b7e1()) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.what, "cache entries");
             assert_eq!(a.source.seam, Seam::Projection);
         }
@@ -109,7 +109,7 @@ fn with_no_projection_that_packs_cache_entries_nothing_is_written() {
 struct Offering;
 
 impl Projection for Offering {
-    fn pack(&self, output: &Output, _: &BuildId, _: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(&self, output: &Output, _: &BuildId, _: Option<&PackAt<'_>>) -> SeamResult<Packed> {
         Ok(Packed {
             bytes: output.name.as_str().as_bytes().to_vec(),
             meta: Some(
@@ -124,23 +124,23 @@ impl Projection for Offering {
         })
     }
 
-    fn render(&self, _: Contents<'_>, _: &str) -> Answer<Rendered> {
+    fn render(&self, _: Contents<'_>, _: &str) -> SeamResult<Rendered> {
         unreachable!("a write renders nothing")
     }
 
-    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> SeamResult<Response> {
         unreachable!("a write serves nothing")
     }
 
-    fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, _: &str) -> SeamResult<Vec<Pin>> {
         unreachable!("a write reads no lockfile")
     }
 
-    fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, _: &Artifact) -> SeamResult<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
-    fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
     }
 }
@@ -153,7 +153,7 @@ fn a_pack_with_no_version_that_answers_metadata_is_refused_before_any_put() {
         .projections
         .insert(Ecosystem::new("offering"), Box::new(Offering));
     match write(&seams, &site(), &b7e1()) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source.seam, Seam::Projection);
             assert_eq!(r.source.profile, "offering");
             assert_eq!(r.why, Why::Said);
@@ -247,7 +247,7 @@ fn a_projection_answering_unreadable_is_the_writes_answer() {
         Times::Once,
     );
     match write(&fakes.seams(), &site(), &b7e1()) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("no archive")),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("no archive")),
         other => panic!("answered {other:?}"),
     }
     assert_eq!(store_ops(&fakes), []);
@@ -297,7 +297,7 @@ fn a_branch_the_repository_lacks_is_absent_naming_it() {
     let repo = fixture.repo("repo");
     repo.commit("chore: start", &[("a", "a")]);
     match repo.history().base(&Branch::new("elsewhere")) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::History);
             assert!(a.what.contains("elsewhere"), "{}", a.what);
         }
@@ -313,7 +313,7 @@ fn a_branch_that_shares_no_history_with_the_checkout_is_absent_naming_it() {
     repo.orphan("apart");
     repo.commit("chore: apart", &[("z", "z")]);
     match repo.history().base(&Branch::new("main")) {
-        Err(Not::Absent(a)) => assert!(a.what.contains("branch main"), "{}", a.what),
+        Err(SeamError::Absent(a)) => assert!(a.what.contains("branch main"), "{}", a.what),
         other => panic!("answered {other:?}"),
     }
 }
@@ -384,7 +384,7 @@ fn synced(fakes: &Fakes) -> Synced {
     sync(&fakes.seams(), &ask()).unwrap_or_else(|not| panic!("the sync answered {not:?}"))
 }
 
-fn filled(answer: &Answer<Filled>) -> &Filled {
+fn filled(answer: &SeamResult<Filled>) -> &Filled {
     answer
         .as_ref()
         .unwrap_or_else(|not| panic!("the entry answered {not:?}"))
@@ -412,7 +412,7 @@ fn rendered_by(fakes: &Fakes, projection: &str) -> Vec<Vec<String>> {
 fn a_revision_the_branch_has_not_landed_is_refused_and_the_store_is_asked_nothing() {
     let fakes = fakes();
     match sync(&fakes.seams(), &ask()) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(
                 r.why,
                 Why::NotLanded {
@@ -489,7 +489,7 @@ fn an_entry_the_store_names_nothing_for_is_absent_and_the_others_render() {
     let (gone, kept) = (&answer.entries[0], &answer.entries[1]);
     assert_eq!(gone.0, BuildId::new("b7e1"));
     match &gone.1 {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::Store);
             assert!(a.what.contains("b7e1"), "{}", a.what);
         }
@@ -499,7 +499,7 @@ fn an_entry_the_store_names_nothing_for_is_absent_and_the_others_render() {
     filled(&kept.1);
     assert_eq!(rendered_by(&fakes, "eco-a"), [["c3d4"]]);
 
-    let json = answer_json(&Ok::<_, Not>(answer.clone()));
+    let json = answer_json(&Ok::<_, SeamError>(answer.clone()));
     assert_eq!(json["answer"], "ok");
     let entries = &json["value"]["entries"];
     assert_eq!(entries[0]["answer"], "absent");
@@ -552,7 +552,7 @@ fn no_projection_that_packs_cache_entries_renders_none_and_is_no_refusal() {
     }
     let answer = synced(&fakes);
     match &answer.entries[0].1 {
-        Err(Not::Absent(a)) => assert_eq!(a.what, "cache entries"),
+        Err(SeamError::Absent(a)) => assert_eq!(a.what, "cache entries"),
         other => panic!("answered {other:?}"),
     }
 }
@@ -570,7 +570,7 @@ fn a_renders_refusal_is_that_entrys_answer_alone() {
     );
     let answer = synced(&fakes);
     match &answer.entries[0].1 {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.said.as_deref(), Some("the archive is not moon's"))
         }
         other => panic!("the first entry answered {other:?}"),

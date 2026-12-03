@@ -16,7 +16,7 @@ use std::path::Path;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::Value;
-use timber_seams::{Answer, EcosystemName, Not, Range, Requirement};
+use timber_seams::{EcosystemName, Range, Requirement, SeamError, SeamResult};
 
 use super::NpmProjection;
 
@@ -26,13 +26,13 @@ use super::NpmProjection;
 /// scope, begins with `origin`. None where the checkout holds no
 /// `.npmrc`; unreadable naming it with the system's words where it
 /// cannot be read.
-pub(super) fn scopes(checkout: &Path, origin: &str) -> Answer<BTreeSet<String>> {
+pub(super) fn scopes(checkout: &Path, origin: &str) -> SeamResult<BTreeSet<String>> {
     let path = checkout.join(".npmrc");
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
         Err(e) => {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &NpmProjection::source(),
                 path.display().to_string(),
                 Some(e.to_string()),

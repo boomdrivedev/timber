@@ -9,7 +9,7 @@ use std::io::ErrorKind;
 
 use serde::Deserialize;
 use serde_json::Value;
-use timber_seams::{Answer, Branch, Not};
+use timber_seams::{Branch, SeamError, SeamResult};
 
 use super::{Opened, Sluice};
 
@@ -87,7 +87,7 @@ impl Sluice {
     /// has landed nothing. From the copy, a log it does not hold is the
     /// remote's failure, since the copy cannot say whether the remote held
     /// one.
-    pub(super) fn log(&self, opened: &Opened, branch: &Branch) -> Answer<Log> {
+    pub(super) fn log(&self, opened: &Opened, branch: &Branch) -> SeamResult<Log> {
         let state = format!("refs/sluice/state/{branch}");
         if let (Some(remote), Some(commit)) = (&self.remote, opened.listed.get(&state)) {
             let bytes = self.file_at(commit, LOG_FILE)?.unwrap_or_default();
@@ -108,7 +108,11 @@ impl Sluice {
         match fs::read(&path) {
             Ok(bytes) => Ok(Log { at, bytes }),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Log { at, bytes: vec![] }),
-            Err(e) => Err(Not::unreadable(self.source(), at, Some(e.to_string()))),
+            Err(e) => Err(SeamError::unreadable(
+                self.source(),
+                at,
+                Some(e.to_string()),
+            )),
         }
     }
 }

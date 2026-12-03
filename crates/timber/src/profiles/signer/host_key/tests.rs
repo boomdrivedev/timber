@@ -12,8 +12,8 @@ use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Answer, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Not, Revision, Seam, Signature,
-    Signer, SignerId, Why, IN_TOTO,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, Seam, SeamError, SeamResult,
+    Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
 use super::*;
@@ -88,7 +88,7 @@ fn claim() -> Claim {
     }
 }
 
-fn sign(host: &HostKey) -> Answer<Envelope> {
+fn sign(host: &HostKey) -> SeamResult<Envelope> {
     host.sign(&claim(), &SignerId::new("host"))
 }
 
@@ -99,9 +99,9 @@ fn ssh_sig(envelope: &Envelope) -> SshSig {
     SshSig::from_pem(pem).expect("the signature is an SSH signature")
 }
 
-fn absent(answer: Answer<Envelope>) -> String {
+fn absent(answer: SeamResult<Envelope>) -> String {
     match answer {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, HostKey::source());
             a.what
         }
@@ -110,9 +110,9 @@ fn absent(answer: Answer<Envelope>) -> String {
 }
 
 /// The words of a refusal that names nothing beyond them.
-fn refused(answer: Answer<Envelope>) -> String {
+fn refused(answer: SeamResult<Envelope>) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, HostKey::source());
             assert_eq!(r.why, Why::Said);
             r.said.expect("the refusal says why")
@@ -122,9 +122,9 @@ fn refused(answer: Answer<Envelope>) -> String {
 }
 
 /// What could not be read, and the words it was said in.
-fn unreadable(answer: Answer<Envelope>) -> (String, String) {
+fn unreadable(answer: SeamResult<Envelope>) -> (String, String) {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, HostKey::source());
             (u.what, u.said.expect("the source's words"))
         }
@@ -399,7 +399,7 @@ fn given(dir: &Path) -> HostKey {
     HostKey::given(SignerId::new("laptop"), dir.join("timber/signing"))
 }
 
-fn sign_given(host: &HostKey) -> Answer<Envelope> {
+fn sign_given(host: &HostKey) -> SeamResult<Envelope> {
     host.sign(&claim(), &SignerId::new("laptop"))
 }
 
@@ -629,11 +629,11 @@ fn verifier() -> HostKey {
     HostKey::new(SignerId::new("a verifier"), "/no/key/file/here")
 }
 
-fn made_by(id: &str) -> Answer<Made> {
+fn made_by(id: &str) -> SeamResult<Made> {
     made(id, false)
 }
 
-fn made(id: &str, expired: bool) -> Answer<Made> {
+fn made(id: &str, expired: bool) -> SeamResult<Made> {
     Ok(Made {
         signer: SignerId::new(id),
         expired,
@@ -641,9 +641,9 @@ fn made(id: &str, expired: bool) -> Answer<Made> {
 }
 
 /// The words of a refusal that none of `checked` made the envelope.
-fn none_of(answer: Answer<Made>, checked: &[&str]) -> String {
+fn none_of(answer: SeamResult<Made>, checked: &[&str]) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, HostKey::source());
             assert_eq!(
                 r.why,
@@ -878,7 +878,7 @@ fn a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer() {
             },
         ];
         match verifier().verify(&envelope, &signers) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, HostKey::source());
                 assert_eq!(u.what, "the key the policy lists for the signer gate");
                 assert_eq!(u.said.as_deref(), Some(words.as_str()));
@@ -1004,7 +1004,7 @@ fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
     let key = written(dir.path(), "signing", &new_key());
     let envelope = sign(&host(&key)).unwrap();
     match HostKey::verifying().verify(&envelope, &[broken]) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, HostKey::source());
             assert_eq!(u.what, "the key the policy lists for the signer x");
         }

@@ -90,7 +90,7 @@ pub mod world;
 pub use scenario::*;
 
 /// What `asked` answered, or a panic naming what it answered instead.
-pub(crate) fn ok<T>(answer: timber_seams::Answer<T>, asked: &str) -> T {
+pub(crate) fn ok<T>(answer: timber_seams::SeamResult<T>, asked: &str) -> T {
     match answer {
         Ok(value) => value,
         Err(not) => panic!("{asked} answered {not:?}"),

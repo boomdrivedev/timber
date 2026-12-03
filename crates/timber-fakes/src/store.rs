@@ -9,8 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use timber_seams::{
-    artifact_name, cache_name, canonical, Answer, BuildId, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, Manifest, Name, Not, Pushed, Put, Seam, Store, Version, Why, CACHE,
+    artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
+    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Store, Version, Why, CACHE,
 };
 
 use crate::Fake;
@@ -130,7 +130,7 @@ impl FakeStore {
 }
 
 impl Store for FakeStore {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         let digest = Digest::of(bytes);
         self.ask(
             StoreOp::PutBytes,
@@ -140,7 +140,7 @@ impl Store for FakeStore {
         )
     }
 
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let digest = Digest::of(&canonical(manifest));
         self.ask(
             StoreOp::PutArtifact,
@@ -150,7 +150,7 @@ impl Store for FakeStore {
         )
     }
 
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         let given = json!({ "subject": subject, "attestation": attestation });
         self.ask(
             StoreOp::Attach,
@@ -158,7 +158,7 @@ impl Store for FakeStore {
             format!("the claims of {subject}"),
             |s, source| {
                 if !s.held.contains_key(subject) {
-                    return Err(Not::absent(source, subject.to_string()));
+                    return Err(SeamError::absent(source, subject.to_string()));
                 }
                 let attached = s.attached.entry(subject.clone()).or_default();
                 let held_already = attached.contains(attestation);
@@ -173,21 +173,21 @@ impl Store for FakeStore {
         )
     }
 
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.ask(
             StoreOp::ClaimsOf,
             json!({ "digest": digest }),
             format!("the claims of {digest}"),
             |s, source| {
                 if !s.held.contains_key(digest) {
-                    return Err(Not::absent(source, digest.to_string()));
+                    return Err(SeamError::absent(source, digest.to_string()));
                 }
                 Ok(s.attached.get(digest).cloned().unwrap_or_default())
             },
         )
     }
 
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         let given = json!({ "name": name, "to": to, "expected": expected });
         self.ask(
             StoreOp::Name,
@@ -196,7 +196,7 @@ impl Store for FakeStore {
             |s, source| {
                 let at = s.names.get(name).cloned();
                 if at.as_ref() != expected {
-                    return Err(Not::refused(source, Why::NameAt { at }, None));
+                    return Err(SeamError::refused(source, Why::NameAt { at }, None));
                 }
                 s.names.insert(name.clone(), to.clone());
                 if name.as_str().starts_with(CACHE) {
@@ -208,7 +208,7 @@ impl Store for FakeStore {
         )
     }
 
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.ask(
             StoreOp::Resolve,
             json!({ "name": name }),
@@ -217,12 +217,12 @@ impl Store for FakeStore {
                 s.names
                     .get(name)
                     .cloned()
-                    .ok_or_else(|| Not::absent(source, format!("name {name}")))
+                    .ok_or_else(|| SeamError::absent(source, format!("name {name}")))
             },
         )
     }
 
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.ask(
             StoreOp::Read,
             json!({ "digest": digest }),
@@ -231,7 +231,7 @@ impl Store for FakeStore {
                 s.held
                     .get(digest)
                     .cloned()
-                    .ok_or_else(|| Not::absent(source, digest.to_string()))
+                    .ok_or_else(|| SeamError::absent(source, digest.to_string()))
             },
         )
     }
@@ -239,7 +239,7 @@ impl Store for FakeStore {
     /// The version of every name it holds that reads back as an
     /// artifact's of `ecosystem` and `name`, in the order of its names
     /// (an-artifacts-name-points-at-its-versions-index).
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         let given = json!({ "ecosystem": ecosystem, "name": name });
         let of = artifact_name(ecosystem, name, &Version::new(""));
         self.ask(
@@ -260,7 +260,7 @@ impl Store for FakeStore {
     /// Every name under `cache/`, in the order of its names, with the
     /// digest it is at and its moment, none where it has none
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.ask(
             StoreOp::CacheEntries,
             json!({}),
@@ -284,7 +284,7 @@ impl Store for FakeStore {
     /// The name of `build`'s entry removed where it is at `at`, its
     /// moment with it, and the bytes it named kept
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
+    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
         let name = cache_name(build);
         let given = json!({ "build": build, "at": at });
         self.ask(
@@ -292,8 +292,8 @@ impl Store for FakeStore {
             given,
             format!("the name {name}"),
             |s, source| match s.names.get(&name) {
-                None => Err(Not::absent(source, format!("cache entry {build}"))),
-                Some(held) if held != at => Err(Not::refused(
+                None => Err(SeamError::absent(source, format!("cache entry {build}"))),
+                Some(held) if held != at => Err(SeamError::refused(
                     source,
                     Why::NameAt {
                         at: Some(held.clone()),
@@ -464,7 +464,10 @@ mod tests {
         );
         assert_eq!(
             store.read(&Digest::of(b"site")),
-            Err(Not::absent(&source(), Digest::of(b"site").to_string()))
+            Err(SeamError::absent(
+                &source(),
+                Digest::of(b"site").to_string()
+            ))
         );
     }
 
@@ -472,7 +475,10 @@ mod tests {
     fn a_digest_not_held_is_absent_never_refused_or_unreadable() {
         let store = FakeStore::new();
         let d = Digest::of(b"nowhere");
-        assert_eq!(store.read(&d), Err(Not::absent(&source(), d.to_string())));
+        assert_eq!(
+            store.read(&d),
+            Err(SeamError::absent(&source(), d.to_string()))
+        );
     }
 
     #[test]
@@ -482,7 +488,7 @@ mod tests {
         let (a, b, c) = (Digest::of(b"a"), Digest::of(b"b"), Digest::of(b"c"));
         assert_eq!(
             store.resolve(&name),
-            Err(Not::absent(&source(), "name web-v1.0.0"))
+            Err(SeamError::absent(&source(), "name web-v1.0.0"))
         );
         assert_eq!(
             store.name(&name, &a, None),
@@ -492,7 +498,7 @@ mod tests {
         assert_eq!(store.resolve(&name), Ok(a.clone()));
         assert_eq!(
             store.name(&name, &b, Some(&c)),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source(),
                 Why::NameAt {
                     at: Some(a.clone())
@@ -502,7 +508,7 @@ mod tests {
         );
         assert_eq!(
             store.name(&name, &b, None),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source(),
                 Why::NameAt {
                     at: Some(a.clone())
@@ -513,7 +519,11 @@ mod tests {
         assert_eq!(store.resolve(&name), Ok(a.clone()), "the name stays");
         assert_eq!(
             store.name(&Name::new("other"), &b, Some(&a)),
-            Err(Not::refused(&source(), Why::NameAt { at: None }, None))
+            Err(SeamError::refused(
+                &source(),
+                Why::NameAt { at: None },
+                None
+            ))
         );
         assert_eq!(store.name(&name, &b, Some(&a)), Ok(()));
         assert_eq!(store.resolve(&name), Ok(b));
@@ -539,11 +549,11 @@ mod tests {
         let elsewhere = Digest::of(b"not held");
         assert_eq!(
             store.claims_of(&elsewhere),
-            Err(Not::absent(&source(), elsewhere.to_string()))
+            Err(SeamError::absent(&source(), elsewhere.to_string()))
         );
         assert_eq!(
             store.attach(&elsewhere, &e1),
-            Err(Not::absent(&source(), elsewhere.to_string()))
+            Err(SeamError::absent(&source(), elsewhere.to_string()))
         );
         assert!(!store.contents().attached.contains_key(&elsewhere));
     }
@@ -560,13 +570,13 @@ mod tests {
         let answer = store.claims_of(&d);
         assert_eq!(
             answer,
-            Err(Not::unreadable(
+            Err(SeamError::unreadable(
                 &source(),
                 format!("the claims of {d}"),
                 Some("connection refused".into())
             ))
         );
-        let Err(Not::Unreadable(u)) = answer else {
+        let Err(SeamError::Unreadable(u)) = answer else {
             unreachable!()
         };
         assert_eq!(
@@ -587,7 +597,7 @@ mod tests {
         );
         assert_eq!(
             store.put_bytes(b"site"),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source(),
                 Why::Said,
                 Some("quota exceeded".into())
@@ -615,7 +625,7 @@ mod tests {
         store.forget(&name);
         assert_eq!(
             store.resolve(&name),
-            Err(Not::absent(&source(), "name cache/b7e1"))
+            Err(SeamError::absent(&source(), "name cache/b7e1"))
         );
         assert_eq!(store.read(&d), Ok(Held::Bytes(b"archive".to_vec())));
         assert_eq!(
@@ -673,7 +683,7 @@ mod tests {
         for answer in answers {
             assert_eq!(
                 answer,
-                Err(Not::refused(&source(), Why::Said, Some("no".into())))
+                Err(SeamError::refused(&source(), Why::Said, Some("no".into())))
             );
         }
         assert_eq!(store.calls().iter().map(|c| c.op).collect::<Vec<_>>(), ops);
@@ -728,7 +738,7 @@ mod tests {
         assert_eq!(store.remove_cache_entry(&BuildId::new("b7e1"), &d), Ok(()));
         assert_eq!(
             store.resolve(&cache_name(&BuildId::new("b7e1"))),
-            Err(Not::absent(&source(), "name cache/b7e1"))
+            Err(SeamError::absent(&source(), "name cache/b7e1"))
         );
         assert_eq!(
             store.resolve(&cache_name(&BuildId::new("c9d2"))),
@@ -754,7 +764,11 @@ mod tests {
         let held = store.contents();
         assert_eq!(
             store.remove_cache_entry(&BuildId::new("b7e1"), &Digest::of(b"other")),
-            Err(Not::refused(&source(), Why::NameAt { at: Some(d) }, None))
+            Err(SeamError::refused(
+                &source(),
+                Why::NameAt { at: Some(d) },
+                None
+            ))
         );
         assert_eq!(store.contents(), held);
     }
@@ -766,7 +780,7 @@ mod tests {
         let held = store.contents();
         assert_eq!(
             store.remove_cache_entry(&BuildId::new("c9d2"), &d),
-            Err(Not::absent(&source(), "cache entry c9d2"))
+            Err(SeamError::absent(&source(), "cache entry c9d2"))
         );
         assert_eq!(store.contents(), held, "a name outside cache/ is no entry");
     }

@@ -15,7 +15,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use timber_seams::Answer;
+use timber_seams::SeamResult;
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
@@ -54,13 +54,13 @@ impl Refs<'_> {
         all
     }
 
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> Answer<Ran> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
         self.git
             .output(None, &self.args(args), GIT_REPOSITORY_ENV, &[], allowed)
     }
 
     /// One `update-ref --stdin` transaction of `lines`.
-    fn transaction(&self, lines: &str) -> Answer<()> {
+    fn transaction(&self, lines: &str) -> SeamResult<()> {
         let args = ["update-ref", "--create-reflog", "-m", FETCHED, "--stdin"];
         let all = self.args(&args);
         let ran = self
@@ -87,7 +87,7 @@ impl Refs<'_> {
     /// remake is then pruned. What is held is read after the remake's
     /// time is taken, so where another read moved a copy meanwhile its
     /// entry is kept.
-    pub fn remake(&self, under: &str, fetched: &BTreeMap<String, String>) -> Answer<()> {
+    pub fn remake(&self, under: &str, fetched: &BTreeMap<String, String>) -> SeamResult<()> {
         let at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
@@ -134,7 +134,7 @@ impl Refs<'_> {
 
     /// Every ref the copy holds under the remote's `under`, by the
     /// remote's name, each by the object it names.
-    pub fn held(&self, under: &str) -> Answer<BTreeMap<String, String>> {
+    pub fn held(&self, under: &str) -> SeamResult<BTreeMap<String, String>> {
         let ran = self.git(
             &[
                 "for-each-ref",
@@ -156,7 +156,7 @@ impl Refs<'_> {
     /// When the copy of the remote's ref `name` was fetched, in seconds
     /// since the Unix epoch, from its reflog's newest entry; `None` where
     /// the copy holds no such ref, or one with no reflog.
-    pub fn when(&self, name: &str) -> Answer<Option<u64>> {
+    pub fn when(&self, name: &str) -> SeamResult<Option<u64>> {
         let copy = of(name);
         let held = self.git(&["rev-parse", "--verify", "--quiet", &copy], &[0, 1])?;
         if held.code != Some(0) {

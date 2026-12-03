@@ -28,8 +28,8 @@ use timber::profiles::signer::kms::{KeyArn, Kms, Reach};
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Answer, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Not, Revision, Signer, SignerId,
-    Why,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult, Signer,
+    SignerId, Why,
 };
 
 /// A claim about one digest.
@@ -206,9 +206,9 @@ fn a_key_of_the_stand_in_signs_through_the_sdk_and_verifies_with_its_public_half
 }
 
 /// That `answer` is absent from the signer, naming `what`, and its words.
-fn absent<T: std::fmt::Debug>(answer: Answer<T>, what: &str) -> String {
+fn absent<T: std::fmt::Debug>(answer: SeamResult<T>, what: &str) -> String {
     match answer {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Kms::source());
             assert!(a.what.contains(what), "{a:?} names no {what}");
             a.what
@@ -219,9 +219,9 @@ fn absent<T: std::fmt::Debug>(answer: Answer<T>, what: &str) -> String {
 
 /// That `answer` is unreadable from the signer, naming `what`, and its
 /// words.
-fn unreadable<T: std::fmt::Debug>(answer: Answer<T>, what: &str) -> String {
+fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>, what: &str) -> String {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Kms::source());
             assert_eq!(u.what, what);
             u.said.expect("the words it was read with")
@@ -231,9 +231,9 @@ fn unreadable<T: std::fmt::Debug>(answer: Answer<T>, what: &str) -> String {
 }
 
 /// That `answer` is refused as made by none of `checked`, and its words.
-fn no_named_signer(answer: Answer<Made>, checked: &[&str]) -> String {
+fn no_named_signer(answer: SeamResult<Made>, checked: &[&str]) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, Kms::source());
             assert_eq!(
                 r.why,
@@ -418,7 +418,7 @@ fn a_key_of_the_wrong_kind_is_refused_naming_it() {
     ] {
         let before = world.stand_in.requests();
         match world.bound(arn).sign(&provenance(), &SignerId::new(arn)) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, Kms::source());
                 assert_eq!(r.why, Why::Said);
                 let said = r.said.unwrap();
@@ -698,7 +698,7 @@ fn bound_by_an_alias_the_binding_is_unreadable_naming_the_value() {
     let file = std::path::Path::new("/config/timber/config.toml");
     let table: toml::Table = toml::from_str(&format!("kms = \"{alias}\"")).unwrap();
     match timber::profiles::signer::read(file, None, &table) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, format!("{}, [signing] kms", file.display()));
             let said = u.said.unwrap();
             assert!(said.starts_with(alias), "{said}");

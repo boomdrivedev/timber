@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use timber_seams::{Answer, Not, PushedRef, SharedHistory, Source};
+use timber_seams::{PushedRef, SeamError, SeamResult, SharedHistory, Source};
 
 /// The shared history as the git command at the repository reaches it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -23,14 +23,20 @@ fn said(output: &Output) -> Option<String> {
 impl GitCommand {
     /// The git command at `repository` with `args`, with no prompt;
     /// unreadable naming `remote` and `what` where it cannot start.
-    fn run(&self, repository: &Path, remote: &str, what: &str, args: &[&str]) -> Answer<Output> {
+    fn run(
+        &self,
+        repository: &Path,
+        remote: &str,
+        what: &str,
+        args: &[&str],
+    ) -> SeamResult<Output> {
         Command::new("git")
             .arg("-C")
             .arg(repository)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .output()
-            .map_err(|e| Not::unreadable(&Source::history(remote), what, Some(e.to_string())))
+            .map_err(|e| SeamError::unreadable(&Source::history(remote), what, Some(e.to_string())))
     }
 }
 
@@ -43,7 +49,7 @@ impl SharedHistory for GitCommand {
         remote: &str,
         pattern: &str,
         what: &str,
-    ) -> Answer<Vec<(String, String)>> {
+    ) -> SeamResult<Vec<(String, String)>> {
         let mut args = vec!["ls-remote"];
         if pattern.starts_with("refs/tags/") {
             args.push("--tags");
@@ -51,7 +57,11 @@ impl SharedHistory for GitCommand {
         args.extend([remote, pattern]);
         let out = self.run(repository, remote, what, &args)?;
         if !out.status.success() {
-            return Err(Not::unreadable(&Source::history(remote), what, said(&out)));
+            return Err(SeamError::unreadable(
+                &Source::history(remote),
+                what,
+                said(&out),
+            ));
         }
         Ok(String::from_utf8_lossy(&out.stdout)
             .lines()
@@ -71,7 +81,7 @@ impl SharedHistory for GitCommand {
         from: &str,
         to: &str,
         what: &str,
-    ) -> Answer<PushedRef> {
+    ) -> SeamResult<PushedRef> {
         let refspec = format!("{from}:{to}");
         let out = self.run(
             repository,
@@ -94,12 +104,16 @@ impl SharedHistory for GitCommand {
                 "{stdout}{}",
                 String::from_utf8_lossy(&out.stderr)
             ))),
-            _ => Err(Not::unreadable(&Source::history(remote), what, said(&out))),
+            _ => Err(SeamError::unreadable(
+                &Source::history(remote),
+                what,
+                said(&out),
+            )),
         }
     }
 
     /// `git fetch` of `name` alone, with no tags and no `FETCH_HEAD`.
-    fn fetch(&self, repository: &Path, remote: &str, name: &str, what: &str) -> Answer<()> {
+    fn fetch(&self, repository: &Path, remote: &str, name: &str, what: &str) -> SeamResult<()> {
         let out = self.run(
             repository,
             remote,
@@ -114,7 +128,11 @@ impl SharedHistory for GitCommand {
             ],
         )?;
         if !out.status.success() {
-            return Err(Not::unreadable(&Source::history(remote), what, said(&out)));
+            return Err(SeamError::unreadable(
+                &Source::history(remote),
+                what,
+                said(&out),
+            ));
         }
         Ok(())
     }

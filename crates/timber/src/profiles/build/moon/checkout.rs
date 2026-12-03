@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use timber_seams::Answer;
+use timber_seams::SeamResult;
 
 use super::report::OUTPUTS;
 use super::Moon;
@@ -24,7 +24,7 @@ impl Moon {
     /// The checkout of `commit`, made by `git worktree add --detach` the
     /// first time and reused after, its outputs directory shared with the
     /// bound repository's at every asking.
-    pub(super) fn checkout(&self, common: &Path, commit: &str) -> Answer<PathBuf> {
+    pub(super) fn checkout(&self, common: &Path, commit: &str) -> SeamResult<PathBuf> {
         let at = path(common, commit);
         if self.made(common, commit).is_none() {
             self.git(
@@ -49,7 +49,7 @@ impl Moon {
     /// it is missing, so the archives any checkout on the host holds are
     /// the ones moon replays here. A directory of the checkout's own there
     /// is removed first: what it holds is cache, which may go at any time.
-    fn share_outputs(&self, checkout: &Path) -> Answer<()> {
+    fn share_outputs(&self, checkout: &Path) -> SeamResult<()> {
         let bound = self.repository.join(OUTPUTS);
         let target = match (fs::read_link(&bound), bound.parent()) {
             (Ok(to), Some(dir)) => dir.join(to),

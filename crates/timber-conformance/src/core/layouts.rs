@@ -29,9 +29,9 @@ use timber_core::{
 };
 use timber_fakes::{Fault, StoreOp, Times};
 use timber_seams::{
-    Answer, Artifact, AskedOf, Audience, ClaimKind, Digest, Ecosystem, EcosystemName, NamedSigner,
-    Not, Pinned, Range, Required, RequiredClaim, Requirement, Revision, SignerId, Store, Version,
-    Why,
+    Artifact, AskedOf, Audience, ClaimKind, Digest, Ecosystem, EcosystemName, NamedSigner, Pinned,
+    Range, Required, RequiredClaim, Requirement, Revision, SeamError, SeamResult, SignerId, Store,
+    Version, Why,
 };
 
 use crate::world::{FakeWorld, FILE, HOST};
@@ -292,7 +292,7 @@ fn pin<'a>(layout: &'a Refreshed, version: &str) -> &'a PinAnswer {
 /// against.
 fn wanting(pin: &PinAnswer) -> (RequiredClaim, Vec<SignerId>) {
     match &pin.answer {
-        Err(Not::Refused(r)) => match &r.why {
+        Err(SeamError::Refused(r)) => match &r.why {
             Why::VersionWanting {
                 wanting, checked, ..
             } => (wanting.clone(), checked.clone()),
@@ -392,7 +392,7 @@ fn a_pin_the_store_does_not_name(world: &FakeWorld) {
         pin(layout, "1.0.0").answer
     );
     match &pin(layout, "1.3.0").answer {
-        Err(Not::Absent(a)) => assert!(
+        Err(SeamError::Absent(a)) => assert!(
             a.what.contains("artifact/file/left-pad@1.3.0"),
             "the third-party pin's absence names {:?}",
             a.what
@@ -403,7 +403,7 @@ fn a_pin_the_store_does_not_name(world: &FakeWorld) {
         !layout
             .pins
             .iter()
-            .any(|p| matches!(p.answer, Err(Not::Refused(_)))),
+            .any(|p| matches!(p.answer, Err(SeamError::Refused(_)))),
         "a pin was refused: {layout:?}"
     );
 }
@@ -599,7 +599,7 @@ fn a_version_refused_naming_its_claim(world: &FakeWorld) {
     world.lockfile(FILE, &[("site", "1.0.0")]);
     let synced = synced(world, &revision, 1, &[]);
     match &pin(refreshed(&synced), "1.0.0").answer {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::VersionWanting {
                 version: artifact.meta.clone(),
@@ -674,7 +674,7 @@ fn a_layout_that_cannot_be_refreshed(world: &FakeWorld) {
     assert_eq!(layout.rendered_at, Some(1_767_225_600));
     assert_eq!(layout.policy, Some(Under::Own { revision }));
     assert!(
-        matches!(&layout.because, Not::Unreadable(u) if u.said.as_deref() == Some("connection refused")),
+        matches!(&layout.because, SeamError::Unreadable(u) if u.said.as_deref() == Some("connection refused")),
         "the answer carries other words than the store's: {:?}",
         layout.because
     );
@@ -987,7 +987,7 @@ fn a_pinned_versions_dependencies_two_levels_down(world: &FakeWorld) {
 
 /// The world's file layout asked by a served layout's client for `site`
 /// at `version`, on `revision`, at `when`, on a host trusting none.
-fn missed(world: &FakeWorld, revision: &Revision, version: &str, when: u64) -> Answer<HeldPin> {
+fn missed(world: &FakeWorld, revision: &Revision, version: &str, when: u64) -> SeamResult<HeldPin> {
     let ask = MissAsk {
         branch: world.main.clone(),
         revision: revision.clone(),
@@ -1054,7 +1054,7 @@ fn a_refused_miss(world: &FakeWorld) {
     let rendered = renders(world).len();
 
     match missed(world, &revision, "1.2.0", 2) {
-        Err(Not::Refused(r)) => match &r.why {
+        Err(SeamError::Refused(r)) => match &r.why {
             Why::VersionWanting { wanting, .. } => assert_eq!(
                 wanting,
                 &acceptance(),

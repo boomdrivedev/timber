@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use crate::Answer;
+use crate::SeamResult;
 
 /// What a push of one ref to the shared history came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub trait SharedHistory: Send + Sync {
         remote: &str,
         pattern: &str,
         what: &str,
-    ) -> Answer<Vec<(String, String)>>;
+    ) -> SeamResult<Vec<(String, String)>>;
 
     /// `from`, a ref or an object's id of the repository, pushed to the
     /// remote as the ref `to`, never forced: held where the remote holds
@@ -48,9 +48,9 @@ pub trait SharedHistory: Send + Sync {
         from: &str,
         to: &str,
         what: &str,
-    ) -> Answer<PushedRef>;
+    ) -> SeamResult<PushedRef>;
 
     /// The objects of the ref `name` the remote holds, fetched into the
     /// repository, with no ref, tag or `FETCH_HEAD` written.
-    fn fetch(&self, repository: &Path, remote: &str, name: &str, what: &str) -> Answer<()>;
+    fn fetch(&self, repository: &Path, remote: &str, name: &str, what: &str) -> SeamResult<()>;
 }

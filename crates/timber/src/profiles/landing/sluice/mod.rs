@@ -30,8 +30,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Answer, Branch, Envelope, IsLanded, Landing, Not, Read, Revision, Seam, Source, Verdict,
-    Verdicts,
+    Branch, Envelope, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source,
+    Verdict, Verdicts,
 };
 
 use super::copy::Refs;
@@ -56,13 +56,13 @@ fn read_by_the_landing(name: &str) -> bool {
 struct Opened {
     listed: BTreeMap<String, String>,
     read: Read,
-    failed: Option<Not>,
+    failed: Option<SeamError>,
 }
 
 impl Opened {
     /// The remote's failure, where the listing was read from the copy;
     /// `None` where the remote answered.
-    fn failed(&self) -> Option<Not> {
+    fn failed(&self) -> Option<SeamError> {
         self.failed.clone()
     }
 }
@@ -119,7 +119,7 @@ impl Sluice {
 impl Sluice {
     /// git run in the repository with `args`, answering when it exits
     /// with one of `allowed`.
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> Answer<Ran> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
         let mut all = vec![OsStr::new("-C"), self.repository.as_os_str()];
         all.extend(args.iter().map(AsRef::as_ref));
         self.git
@@ -141,7 +141,7 @@ impl Sluice {
     /// and the copy remade whole from the listing; where the listing or
     /// the fetch does not answer, the listing as the copy holds it, and
     /// nothing fetched.
-    fn open(&self, branch: Option<&Branch>) -> Answer<Opened> {
+    fn open(&self, branch: Option<&Branch>) -> SeamResult<Opened> {
         let Some(remote) = &self.remote else {
             self.common()?;
             return Ok(Opened {
@@ -184,9 +184,9 @@ impl Sluice {
     /// remote's unreadable answer, at the oldest time among the copy's
     /// refs, all of one fetch; `failed` itself where it is not unreadable
     /// or the copy holds nothing.
-    fn as_fetched(&self, failed: Not) -> Answer<Opened> {
+    fn as_fetched(&self, failed: SeamError) -> SeamResult<Opened> {
         let said = match &failed {
-            Not::Unreadable(u) => u.said.clone().unwrap_or_default(),
+            SeamError::Unreadable(u) => u.said.clone().unwrap_or_default(),
             _ => return Err(failed),
         };
         let copy = self.copy();
@@ -210,7 +210,7 @@ impl Sluice {
 
     /// The commit `revision` names in the repository, `None` when it
     /// holds none.
-    fn commit(&self, revision: &Revision) -> Answer<Option<String>> {
+    fn commit(&self, revision: &Revision) -> SeamResult<Option<String>> {
         let ran = self.git(
             &[
                 "rev-parse",
@@ -225,7 +225,7 @@ impl Sluice {
 
     /// The repository's common git directory, where sluice keeps a
     /// branch's records on one host.
-    fn common(&self) -> Answer<PathBuf> {
+    fn common(&self) -> SeamResult<PathBuf> {
         let ran = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             &[0],
@@ -239,7 +239,7 @@ impl Sluice {
     /// no ref written but the copy, not the remote-tracking one a
     /// configured refspec would move nor `FETCH_HEAD`: each is read after
     /// by the object the remote's listing named.
-    fn fetch(&self, remote: &str, refs: &[&str]) -> Answer<()> {
+    fn fetch(&self, remote: &str, refs: &[&str]) -> SeamResult<()> {
         let mut args = vec![
             "fetch",
             "--quiet",
@@ -254,7 +254,7 @@ impl Sluice {
 
     /// The file at `path` in the tree of `commit`, `None` when the tree
     /// holds none.
-    fn file_at(&self, commit: &str, path: &str) -> Answer<Option<Vec<u8>>> {
+    fn file_at(&self, commit: &str, path: &str) -> SeamResult<Option<Vec<u8>>> {
         let listed = self.git(&["ls-tree", "-z", commit, "--", path], &[0])?;
         let Some(blob) = String::from_utf8_lossy(&listed.stdout)
             .split('\0')
@@ -270,7 +270,7 @@ impl Landing for Sluice {
     /// Landed only when the branch's log records a landing done whose
     /// commits, the first-parent line from the revision it moved the
     /// branch to back to the one it moved it from, include the revision.
-    fn landed(&self, branch: &Branch, revision: &Revision) -> Answer<IsLanded> {
+    fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
         let opened = self.open(Some(branch))?;
         let landed = self.landed_over(&opened, branch, revision)?;
         Ok(IsLanded {
@@ -284,7 +284,7 @@ impl Landing for Sluice {
     /// trailer names. With no remote bound, sluice signed nothing, and a
     /// revision no trailer names was landed on no verdict: both answer
     /// an empty set.
-    fn verdicts_of(&self, revision: &Revision) -> Answer<Verdicts> {
+    fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
         let opened = self.open(None)?;
         let verdicts = self.verdicts_over(&opened, revision)?;
         Ok(Verdicts {
@@ -295,10 +295,15 @@ impl Landing for Sluice {
 }
 
 impl Sluice {
-    fn landed_over(&self, opened: &Opened, branch: &Branch, revision: &Revision) -> Answer<bool> {
+    fn landed_over(
+        &self,
+        opened: &Opened,
+        branch: &Branch,
+        revision: &Revision,
+    ) -> SeamResult<bool> {
         let log = self.log(opened, branch)?;
         let done = log::landings(&log.bytes)
-            .map_err(|why| Not::unreadable(self.source(), &log.at, Some(why)))?;
+            .map_err(|why| SeamError::unreadable(self.source(), &log.at, Some(why)))?;
         if done.is_empty() {
             return Ok(false);
         }
@@ -318,12 +323,15 @@ impl Sluice {
         Ok(false)
     }
 
-    fn verdicts_over(&self, opened: &Opened, revision: &Revision) -> Answer<Vec<Verdict>> {
+    fn verdicts_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<Vec<Verdict>> {
         let Some(remote) = &self.remote else {
             return Ok(vec![]);
         };
         let Some(commit) = self.commit(revision)? else {
-            return Err(Not::absent(self.source(), format!("revision {revision}")));
+            return Err(SeamError::absent(
+                self.source(),
+                format!("revision {revision}"),
+            ));
         };
         let ran = self.git(
             &[

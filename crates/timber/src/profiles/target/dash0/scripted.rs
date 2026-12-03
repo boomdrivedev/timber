@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde::Deserialize;
-use timber_seams::{Answer, Not, Source};
+use timber_seams::{SeamError, SeamResult, Source};
 
 use super::cli::{At, Backend, Document};
 use super::marker::{Held, Marker, Record};
@@ -139,19 +139,25 @@ impl Scripted {
 
     /// `asked` recorded, then the words it fails with, where it fails: at
     /// an unreachable dataset, or as the test set it to.
-    fn ask(&self, asked: Asked, at: Option<&At<'_>>) -> Answer<()> {
+    fn ask(&self, asked: Asked, at: Option<&At<'_>>) -> SeamResult<()> {
         let name = asked.name();
         let mut state = self.state.borrow_mut();
         state.asked.push(asked);
         let what = format!("dash0 {name}");
         if let Some(words) = at.and_then(|at| state.unreachable.get(at.dataset)) {
-            return Err(Not::unreadable(&self.source, what, Some(words.clone())));
+            return Err(SeamError::unreadable(
+                &self.source,
+                what,
+                Some(words.clone()),
+            ));
         }
         let count = state.asked.iter().filter(|a| a.name() == name).count();
         match state.fails.get(name) {
-            Some((nth, words)) if *nth == 0 || *nth == count => {
-                Err(Not::unreadable(&self.source, what, Some(words.clone())))
-            }
+            Some((nth, words)) if *nth == 0 || *nth == count => Err(SeamError::unreadable(
+                &self.source,
+                what,
+                Some(words.clone()),
+            )),
             _ => Ok(()),
         }
     }
@@ -168,7 +174,7 @@ fn documents(file: &[u8]) -> Vec<StandIn> {
 }
 
 impl Backend for Scripted {
-    fn validate(&self, files: &[Vec<u8>]) -> Answer<Vec<Document>> {
+    fn validate(&self, files: &[Vec<u8>]) -> SeamResult<Vec<Document>> {
         self.ask(Asked::Validate(files.len()), None)?;
         let mut read = Vec::new();
         for (file, bytes) in files.iter().enumerate() {
@@ -184,12 +190,12 @@ impl Backend for Scripted {
         Ok(read)
     }
 
-    fn marker(&self, at: &At<'_>, id: &str) -> Answer<Option<Held>> {
+    fn marker(&self, at: &At<'_>, id: &str) -> SeamResult<Option<Held>> {
         self.ask(Asked::Marker(id.into()), Some(at))?;
         Ok(self.held(id))
     }
 
-    fn put_marker(&self, at: &At<'_>, marker: &Marker, record: &Record) -> Answer<()> {
+    fn put_marker(&self, at: &At<'_>, marker: &Marker, record: &Record) -> SeamResult<()> {
         self.ask(Asked::PutMarker(record.clone()), Some(at))?;
         let held = Held {
             description: Some(serde_json::to_string(record).unwrap()),
@@ -200,7 +206,7 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn apply(&self, at: &At<'_>, files: &[Vec<u8>]) -> Answer<()> {
+    fn apply(&self, at: &At<'_>, files: &[Vec<u8>]) -> SeamResult<()> {
         let ids: Vec<String> = files
             .iter()
             .flat_map(|file| documents(file))
@@ -211,7 +217,7 @@ impl Backend for Scripted {
         Ok(())
     }
 
-    fn delete(&self, at: &At<'_>, id: &str) -> Answer<()> {
+    fn delete(&self, at: &At<'_>, id: &str) -> SeamResult<()> {
         self.ask(Asked::Delete(id.into()), Some(at))?;
         self.state.borrow_mut().dashboards.remove(id);
         Ok(())

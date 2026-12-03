@@ -14,9 +14,9 @@ use tempfile::TempDir;
 use timber_conformance::seams::store::{self, StoreRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, ComponentName, Digest, Ecosystem, EcosystemName, Envelope,
-    Held, IndexMeta, Manifest, Name, Not, Put, Seam, Signature, SignerId, Store, Version, Why,
-    IN_TOTO,
+    Artifact, ArtifactMeta, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held,
+    IndexMeta, Manifest, Name, Put, Seam, SeamError, SeamResult, Signature, SignerId, Store,
+    Version, Why, IN_TOTO,
 };
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
@@ -99,16 +99,16 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-fn unreadable<T: std::fmt::Debug>(answer: Answer<T>) -> timber_seams::Unreadable {
+fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> timber_seams::Unreadable {
     match answer {
-        Err(Not::Unreadable(u)) => u,
+        Err(SeamError::Unreadable(u)) => u,
         other => panic!("answered {other:?}, not unreadable"),
     }
 }
 
-fn refused(answer: Answer<impl std::fmt::Debug>) -> Why {
+fn refused(answer: SeamResult<impl std::fmt::Debug>) -> Why {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source.seam, Seam::Store);
             r.why
         }
@@ -428,7 +428,7 @@ fn an_artifact_naming_bytes_not_held() {
     for manifest in manifests {
         assert_eq!(
             layout.put_artifact(&manifest),
-            Err(Not::absent(layout.source(), missing.to_string()))
+            Err(SeamError::absent(layout.source(), missing.to_string()))
         );
         assert_eq!(files(layout.root()), before);
     }
@@ -457,7 +457,7 @@ fn an_attestation_and_claims_of_for_a_digest_not_held() {
     let (_dir, layout) = fresh();
     let missing = Digest::of(b"never put");
     let before = files(layout.root());
-    let absent = Not::absent(layout.source(), missing.to_string());
+    let absent = SeamError::absent(layout.source(), missing.to_string());
     assert_eq!(
         layout.attach(&missing, &envelope("nothing")),
         Err(absent.clone())
@@ -516,7 +516,7 @@ fn two_writers_move_one_name() {
         let name = Name::new(format!("site-v{round}"));
         layout.name(&name, &at, None).unwrap();
         let start = Barrier::new(2);
-        let answers: Vec<(Digest, Answer<()>)> = std::thread::scope(|s| {
+        let answers: Vec<(Digest, SeamResult<()>)> = std::thread::scope(|s| {
             let moves: Vec<_> = [&a, &b]
                 .map(|to| {
                     let (name, at, start) = (&name, &at, &start);
@@ -556,7 +556,7 @@ fn a_name_moved_to_a_digest_not_held() {
     let missing = Digest::of(b"never put");
     assert_eq!(
         layout.name(&name, &missing, Some(&at)),
-        Err(Not::absent(layout.source(), missing.to_string()))
+        Err(SeamError::absent(layout.source(), missing.to_string()))
     );
     assert_eq!(layout.resolve(&name), Ok(at));
 }

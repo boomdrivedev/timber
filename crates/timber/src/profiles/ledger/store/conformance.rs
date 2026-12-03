@@ -14,8 +14,8 @@ use timber_conformance::{run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     channel_name, Chain, ChannelId, ChannelName, ComponentName, Digest, Envelope, IndexMeta,
-    Keeper, Manifest, Moved, Not, Promotion, Read, Revision, Satisfied, Signer, SignerId, Store,
-    Version, Why,
+    Keeper, Manifest, Moved, Promotion, Read, Revision, Satisfied, SeamError, Signer, SignerId,
+    Store, Version, Why,
 };
 
 const GATE: &str = "gate";
@@ -153,7 +153,7 @@ impl KeeperRig for StoreRig {
         let root = self.layout.root().to_path_buf();
         fs::remove_dir_all(&root).unwrap();
         match self.layout.resolve(&channel_name(&stable())) {
-            Err(Not::Unreadable(u)) => u.said.expect("the operating system's words"),
+            Err(SeamError::Unreadable(u)) => u.said.expect("the operating system's words"),
             other => panic!("a layout removed answered {other:?}"),
         }
     }
@@ -207,7 +207,7 @@ fn a_channel_whose_name_names_nothing_is_absent() {
     let rig = StoreRig::new();
     assert!(matches!(
         rig.keeper.chain(&stable()),
-        Err(Not::Absent(a)) if a.what == "chain of stable"
+        Err(SeamError::Absent(a)) if a.what == "chain of stable"
     ));
 }
 
@@ -221,7 +221,7 @@ fn a_claim_the_store_no_longer_holds_is_unreadable_naming_it_and_its_index() {
         .name(&channel_name(&stable()), &to, None)
         .unwrap();
     match rig.keeper.chain(&stable()) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert!(u.what.contains(first.digest().as_str()), "{u:?}");
             assert!(u.what.contains(from.as_str()), "{u:?}");
         }
@@ -264,7 +264,7 @@ fn two_components_beta_walk_apart_from_their_own_names() {
     assert!(matches!(
         rig.keeper
             .chain(&ChannelId::new(None, ChannelName::new("beta"))),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -275,7 +275,7 @@ fn two_claims_after_one_head_are_refused_as_a_fork_naming_both() {
     let rig = StoreRig::new();
     let [a, b] = rig.fork(&stable());
     match rig.keeper.chain(&stable()) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::Fork {
                 predecessor: Some(rig.nth(&stable(), 1).digest()),
@@ -307,7 +307,7 @@ fn two_claims_met_on_one_index_naming_one_predecessor_are_a_fork() {
         )
         .unwrap();
     match rig.keeper.chain(&stable()) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::Fork {
                 predecessor: Some(first.digest()),
@@ -331,7 +331,7 @@ fn an_append_after_a_stale_head_is_refused_and_nothing_is_attached_or_moved() {
     let stale = rig.moved(&stable(), 3, Some(1), Some(first.digest()), 7);
     let held = rig.layout.claims_of(&rig.index(3).index).unwrap();
     match rig.keeper.append(&stable(), &stale, Some(&first.digest())) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NotHead {
                 head: Some(second.digest())
@@ -354,7 +354,7 @@ fn a_claim_naming_another_predecessor_than_the_one_given_is_refused() {
     let orphan = rig.moved(&stable(), 2, Some(1), None, 5);
     assert!(matches!(
         rig.keeper.append(&stable(), &orphan, Some(&first.digest())),
-        Err(Not::Refused(r)) if r.why == Why::NotHead { head: Some(first.digest()) }
+        Err(SeamError::Refused(r)) if r.why == Why::NotHead { head: Some(first.digest()) }
     ));
 }
 
@@ -402,14 +402,14 @@ fn the_store_gone_after_a_read_answers_the_chain_as_kept_with_its_time_and_words
         other => panic!("the store gone answered {other:?}"),
     }
     match rig.keeper.append(&stable(), &next, Some(&first.digest())) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
         other => panic!("an append with the store gone answered {other:?}"),
     }
     match rig
         .keeper
         .chain(&ChannelId::new(None, ChannelName::new("beta")))
     {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
         other => panic!("a chain never read answered {other:?}"),
     }
 }
@@ -422,7 +422,7 @@ fn an_empty_channel_read_then_the_store_gone_answers_no_claims_as_last_read() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    assert!(matches!(rig.keeper.chain(&beta), Err(Not::Absent(_))));
+    assert!(matches!(rig.keeper.chain(&beta), Err(SeamError::Absent(_))));
     let next = rig.nth(&beta, 1);
     let words = rig.unreachable();
     match rig.keeper.chain(&beta) {
@@ -437,7 +437,7 @@ fn an_empty_channel_read_then_the_store_gone_answers_no_claims_as_last_read() {
         other => panic!("an empty channel with the store gone answered {other:?}"),
     }
     match rig.keeper.append(&beta, &next, None) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
         other => panic!("an append with the store gone answered {other:?}"),
     }
 }

@@ -16,7 +16,7 @@ use git_cliff_core::config::Config;
 use git_cliff_core::embed::EmbeddedConfig;
 use git_cliff_core::release::Release;
 use git_cliff_core::CONFIG_FILES;
-use timber_seams::{Answer, ComponentName, Not, Revision, Seams, Source, Version};
+use timber_seams::{ComponentName, Revision, SeamError, SeamResult, Seams, Source, Version};
 use toml::{Table, Value};
 
 // `derive` by its module's path: imported through the root's globs,
@@ -56,15 +56,15 @@ pub fn render(
     tag: &str,
     at: &Revision,
     noted: &Noted,
-) -> Answer<Rendered> {
+) -> SeamResult<Rendered> {
     let what = format!("the notes of {component} {version}");
-    let failed = |said: String| Not::unreadable(&Source::history(LOCAL), &what, Some(said));
+    let failed = |said: String| SeamError::unreadable(&Source::history(LOCAL), &what, Some(said));
     let config = template(history, at)?;
 
     let mut commits = Vec::new();
     for revision in &noted.commits {
         commits.push(history.cliff_commit(revision).map_err(|not| match not {
-            Not::Absent(_) => Not::unreadable(
+            SeamError::Absent(_) => SeamError::unreadable(
                 &Source::history(LOCAL),
                 format!("{what}, rendered from {revision}"),
                 Some(format!("the history holds no commit {revision}")),
@@ -118,21 +118,21 @@ pub(crate) fn noted(
     at: &Landed,
     component: &ComponentName,
     tag: &Tag,
-) -> Answer<Noted> {
+) -> SeamResult<Noted> {
     let declared = declared(seams, at)?;
     let found = declared
         .components
         .iter()
         .find(|c| c.name == *component)
         .ok_or_else(|| {
-            Not::absent(
+            SeamError::absent(
                 &Source::history(LOCAL),
                 format!("component {component} in the policy at {}", tag.revision),
             )
         })?;
     match derive(history, at, &declared.rule, found)? {
         Derived::Versioned(versioned) => Ok(Noted::of(&versioned)),
-        Derived::Unchanged { .. } => Err(Not::unreadable(
+        Derived::Unchanged { .. } => Err(SeamError::unreadable(
             &Source::history(LOCAL),
             format!("the commits the notes of {} were rendered from", tag.name),
             Some(format!(
@@ -152,9 +152,9 @@ pub(crate) fn noted(
 /// working tree's, the host's own configuration or its environment
 /// (the-policy-is-read-from-a-landed-revision). A file that is not well
 /// formed is unreadable naming it at `at`, with the parser's words.
-fn template(history: &History, at: &Revision) -> Answer<Config> {
+fn template(history: &History, at: &Revision) -> SeamResult<Config> {
     let unreadable =
-        |what: &str, said: String| Not::unreadable(&Source::history(LOCAL), what, Some(said));
+        |what: &str, said: String| SeamError::unreadable(&Source::history(LOCAL), what, Some(said));
     let mut what = "git-cliff's default configuration".to_string();
     let mut config = EmbeddedConfig::get_config()
         .map_err(|e| e.to_string())
@@ -171,7 +171,7 @@ fn template(history: &History, at: &Revision) -> Answer<Config> {
                 lay(&mut config, own);
                 break;
             }
-            Err(Not::Absent(_)) => {}
+            Err(SeamError::Absent(_)) => {}
             Err(not) => return Err(not),
         }
     }

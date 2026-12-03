@@ -24,8 +24,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    channel_name, Answer, Chain, ChannelId, Claim, Digest, Envelope, Keeper, Not, Promotion, Read,
-    Seam, Source, Store, Unreadable, Why,
+    channel_name, Chain, ChannelId, Claim, Digest, Envelope, Keeper, Promotion, Read, Seam,
+    SeamError, SeamResult, Source, Store, Unreadable, Why,
 };
 
 /// The ledger seam held in a store, its chains kept in a directory of
@@ -69,13 +69,13 @@ fn now() -> u64 {
 /// The fork of two walks neither of which holds the other: the claim both
 /// follow, where they share one, and the first claim of each after it
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-fn fork(a: &[Link], b: &[Link]) -> Not {
+fn fork(a: &[Link], b: &[Link]) -> SeamError {
     let shared = a
         .iter()
         .zip(b)
         .take_while(|(x, y)| x.digest() == y.digest())
         .count();
-    Not::refused(
+    SeamError::refused(
         &source(),
         Why::Fork {
             predecessor: shared.checked_sub(1).map(|i| a[i].digest()),
@@ -97,7 +97,7 @@ impl InStore {
     /// The promotion claims of `channel` attached to `index`, each naming
     /// its name and its component
     /// (a-channel-is-its-component-and-its-name), in the order attached.
-    fn on(&self, channel: &ChannelId, index: &Digest) -> Answer<Vec<Link>> {
+    fn on(&self, channel: &ChannelId, index: &Digest) -> SeamResult<Vec<Link>> {
         Ok(self
             .store
             .claims_of(index)?
@@ -122,7 +122,7 @@ impl InStore {
     /// index is unreadable naming both digests; two claims met on one
     /// index naming one predecessor are a fork
     /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-    fn walk_back(&self, channel: &ChannelId, head: Link) -> Answer<Vec<Link>> {
+    fn walk_back(&self, channel: &ChannelId, head: Link) -> SeamResult<Vec<Link>> {
         let mut walk = vec![head];
         loop {
             let at = &walk[walk.len() - 1].promotion;
@@ -130,7 +130,7 @@ impl InStore {
                 break;
             };
             let missing = |index: &str| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &source(),
                     format!("the claim {predecessor} on {index}"),
                     Some(format!(
@@ -143,7 +143,7 @@ impl InStore {
             };
             let on = match self.on(channel, &from.index) {
                 Ok(on) => on,
-                Err(Not::Absent(_)) => return Err(missing(from.index.as_str())),
+                Err(SeamError::Absent(_)) => return Err(missing(from.index.as_str())),
                 Err(not) => return Err(not),
             };
             let Some(found) = on.iter().find(|l| l.digest() == predecessor).cloned() else {
@@ -152,7 +152,7 @@ impl InStore {
             if let Some(other) = on.iter().find(|l| {
                 l.digest() != predecessor && l.promotion.predecessor == found.promotion.predecessor
             }) {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &source(),
                     Why::Fork {
                         predecessor: found.promotion.predecessor.clone(),
@@ -173,16 +173,16 @@ impl InStore {
     /// one whose walk holds every other; two neither of which holds the
     /// other are a fork
     /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-    fn walk(&self, channel: &ChannelId) -> Answer<Option<Vec<Link>>> {
+    fn walk(&self, channel: &ChannelId) -> SeamResult<Option<Vec<Link>>> {
         let name = channel_name(channel);
         let index = match self.store.resolve(&name) {
             Ok(index) => index,
-            Err(Not::Absent(_)) => return Ok(None),
+            Err(SeamError::Absent(_)) => return Ok(None),
             Err(not) => return Err(not),
         };
         let candidates = self.on(channel, &index)?;
         if candidates.is_empty() {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &source(),
                 format!("the chain of {channel} on {index}"),
                 Some(format!(
@@ -220,8 +220,8 @@ impl InStore {
         self.kept.join(format!("{}.json", channel.spelled()))
     }
 
-    fn cannot(path: &Path, e: io::Error) -> Not {
-        Not::unreadable(
+    fn cannot(path: &Path, e: io::Error) -> SeamError {
+        SeamError::unreadable(
             &Source::host(path),
             path.display().to_string(),
             Some(e.to_string()),
@@ -231,7 +231,7 @@ impl InStore {
     /// `claims` kept as the chain of `channel` last read, now, written
     /// beside the last and renamed over it, so a reader never sees half a
     /// chain.
-    fn keep(&self, channel: &ChannelId, claims: &[Envelope]) -> Answer<()> {
+    fn keep(&self, channel: &ChannelId, claims: &[Envelope]) -> SeamResult<()> {
         let path = self.path(channel);
         let dir = path.parent().unwrap_or(&self.kept);
         fs::create_dir_all(dir).map_err(|e| Self::cannot(dir, e))?;
@@ -253,12 +253,12 @@ impl InStore {
     /// of `channel` as kept, saying when; unreadable with the store's
     /// words where nothing is kept
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-    fn kept(&self, channel: &ChannelId, failed: Unreadable) -> Answer<Chain> {
+    fn kept(&self, channel: &ChannelId, failed: Unreadable) -> SeamResult<Chain> {
         let path = self.path(channel);
         let text = match fs::read(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     &source(),
                     format!("the chain of {channel}"),
                     failed.said,
@@ -267,7 +267,7 @@ impl InStore {
             Err(e) => return Err(Self::cannot(&path, e)),
         };
         let kept: Kept = serde_json::from_slice(&text).map_err(|e| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &Source::host(&path),
                 path.display().to_string(),
                 Some(e.to_string()),
@@ -285,7 +285,7 @@ impl InStore {
     /// The chain of `channel` from the store, kept as read, an empty one
     /// as any other; from what is kept where the store does not answer.
     /// Empty where the channel's name names nothing.
-    fn read(&self, channel: &ChannelId) -> Answer<Chain> {
+    fn read(&self, channel: &ChannelId) -> SeamResult<Chain> {
         match self.walk(channel) {
             Ok(walked) => {
                 let claims: Vec<Envelope> =
@@ -296,7 +296,7 @@ impl InStore {
                     read: Read::Source,
                 })
             }
-            Err(Not::Unreadable(u)) if u.source.seam == Seam::Store => self.kept(channel, u),
+            Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store => self.kept(channel, u),
             Err(not) => Err(not),
         }
     }
@@ -316,10 +316,10 @@ impl Keeper for InStore {
         channel: &ChannelId,
         promotion: &Envelope,
         predecessor: Option<&Digest>,
-    ) -> Answer<Digest> {
+    ) -> SeamResult<Digest> {
         let chain = self.read(channel)?;
         if let Read::Kept { said, .. } = chain.read {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &source(),
                 format!("the chain of {channel}"),
                 Some(said),
@@ -335,7 +335,7 @@ impl Keeper for InStore {
             .as_ref()
             .and_then(Promotion::of)
         else {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &source(),
                 format!("the promotion {}", promotion.digest()),
                 Some(format!(
@@ -346,7 +346,7 @@ impl Keeper for InStore {
         };
         let from = body.from.as_ref().map(|f| f.index.clone());
         if head.as_ref() != predecessor || body.predecessor != head || from != head_index {
-            return Err(Not::refused(&source(), Why::NotHead { head }, None));
+            return Err(SeamError::refused(&source(), Why::NotHead { head }, None));
         }
         self.store.attach(&body.to.index, promotion)?;
         match self
@@ -354,9 +354,9 @@ impl Keeper for InStore {
             .name(&channel_name(channel), &body.to.index, head_index.as_ref())
         {
             Ok(()) => Ok(promotion.digest()),
-            Err(Not::Refused(r)) if matches!(r.why, Why::NameAt { .. }) => {
+            Err(SeamError::Refused(r)) if matches!(r.why, Why::NameAt { .. }) => {
                 let head = self.read(channel)?.claims.last().map(Envelope::digest);
-                Err(Not::refused(&source(), Why::NotHead { head }, r.said))
+                Err(SeamError::refused(&source(), Why::NotHead { head }, r.said))
             }
             Err(not) => Err(not),
         }
@@ -368,10 +368,10 @@ impl Keeper for InStore {
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
     /// absent where the store answers that the channel's name names
     /// nothing.
-    fn chain(&self, channel: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
         let chain = self.read(channel)?;
         if chain.claims.is_empty() && chain.read == Read::Source {
-            return Err(Not::absent(&source(), format!("chain of {channel}")));
+            return Err(SeamError::absent(&source(), format!("chain of {channel}")));
         }
         Ok(chain)
     }

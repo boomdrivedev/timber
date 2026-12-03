@@ -44,9 +44,9 @@ fn left(dir: &TempDir, name: &str, path_in_vcs: Option<&str>) -> String {
     file
 }
 
-fn refused<T: std::fmt::Debug>(answer: Answer<T>) -> String {
+fn refused<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, CargoProjection::source());
             assert_eq!(r.why, Why::Said);
             r.said.unwrap()
@@ -131,7 +131,7 @@ fn a_crate_packed_outside_git_is_refused_naming_it() {
 fn a_crate_file_that_is_no_crate_is_unreadable_in_the_readers_words() {
     let (dir, projection) = checkout(&[("fam-a.crate", "not gzip")]);
     match projection.crate_of(&output("fam-a", &["fam-a.crate"])) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, dir.path().join("fam-a.crate").display().to_string());
             assert!(u.said.is_some_and(|s| !s.is_empty()));
         }
@@ -223,7 +223,7 @@ fn holds(path: &str) -> bool {
 }
 
 /// The plan of packing `fam-a` at 1.4.0 as a component of `crates`.
-fn plan_of(dir: &TempDir, projection: &CargoProjection, crates: &[&str]) -> Answer<Plan> {
+fn plan_of(dir: &TempDir, projection: &CargoProjection, crates: &[&str]) -> SeamResult<Plan> {
     let (component, outputs) = fam(dir, crates);
     let version = Version::new("1.4.0");
     let at = PackAt {
@@ -446,7 +446,7 @@ fn a_listing_the_store_cannot_read_is_the_answer_as_the_store_gave_it() {
 
 /// `original`, the bytes of the manifest at `path`, with the value
 /// `held` names set to `version`.
-fn with_version(path: &Path, original: &[u8], held: Held, version: &Version) -> Answer<String> {
+fn with_version(path: &Path, original: &[u8], held: Held, version: &Version) -> SeamResult<String> {
     let mut doc: DocumentMut = std::str::from_utf8(original).unwrap().parse().unwrap();
     set_version(doc.as_table_mut(), path, held, version)?;
     Ok(doc.to_string())
@@ -524,7 +524,7 @@ fn a_workspace_naming_no_version_is_unreadable_naming_the_value() {
         Held::Workspace,
         &Version::new("1.4.0"),
     ) {
-        Err(Not::Unreadable(u)) => assert_eq!(
+        Err(SeamError::Unreadable(u)) => assert_eq!(
             u.said.as_deref(),
             Some("the manifest names no workspace.package.version")
         ),
@@ -545,7 +545,7 @@ fn a_crate_naming_another_version_is_refused_naming_both() {
         Ok(())
     );
     match names_package(&bytes, manifest, "fam", &Version::new("1.4.0")) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, CargoProjection::source());
             assert_eq!(
                 r.said.as_deref(),
@@ -558,7 +558,7 @@ fn a_crate_naming_another_version_is_refused_naming_both() {
         other => panic!("answered {other:?}"),
     }
     match names_package(b"no crate", manifest, "fam", &Version::new("1.4.0")) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, "the crate cargo packed of /checkout/fam/Cargo.toml")
         }
         other => panic!("answered {other:?}"),

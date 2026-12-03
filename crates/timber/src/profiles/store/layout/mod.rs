@@ -31,8 +31,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use timber_seams::{
-    cache_name, canonical, utc, utc_seconds, Answer, BuildId, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, Manifest, Name, Not, Pushed, Put, Seam, Source, Store, Version, Why, CACHE,
+    cache_name, canonical, utc, utc_seconds, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
+    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Version, Why,
+    CACHE,
 };
 
 mod blobs;
@@ -104,7 +105,7 @@ impl Layout {
     /// `blobs/sha256/`, `index.json` naming no manifest, and `oci-layout`
     /// last, so a layout half made is never read as one. A directory that
     /// already holds anything is refused, naming it.
-    pub fn create(path: impl AsRef<Path>) -> Answer<Layout> {
+    pub fn create(path: impl AsRef<Path>) -> SeamResult<Layout> {
         let layout = Layout::at(path.as_ref());
         let root = &layout.root;
         fs::create_dir_all(root).map_err(|e| layout.unreadable(root, &e))?;
@@ -112,7 +113,7 @@ impl Layout {
             .and_then(|mut entries| entries.next().transpose())
             .map_err(|e| layout.unreadable(root, &e))?;
         if let Some(entry) = first {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &layout.source,
                 Why::Said,
                 Some(format!(
@@ -141,7 +142,7 @@ impl Layout {
 
     /// The layout at `path`, once its `oci-layout` names the version this
     /// store reads.
-    pub fn open(path: impl AsRef<Path>) -> Answer<Layout> {
+    pub fn open(path: impl AsRef<Path>) -> SeamResult<Layout> {
         let layout = Layout::at(path.as_ref());
         layout.opened()?;
         Ok(layout)
@@ -160,16 +161,17 @@ impl Layout {
     /// What every operation begins with: `oci-layout` opened and read,
     /// naming the version this store reads; the open file is what a
     /// change to `index.json` locks.
-    fn opened(&self) -> Answer<File> {
+    fn opened(&self) -> SeamResult<File> {
         let marker = self.marker_path();
         let mut file = File::open(&marker).map_err(|e| self.unreadable(&marker, &e))?;
         let mut text = String::new();
         file.read_to_string(&mut text)
             .map_err(|e| self.unreadable(&marker, &e))?;
-        let read: OciLayout = serde_json::from_str(&text)
-            .map_err(|e| Not::unreadable(&self.source, path_text(&marker), Some(e.to_string())))?;
+        let read: OciLayout = serde_json::from_str(&text).map_err(|e| {
+            SeamError::unreadable(&self.source, path_text(&marker), Some(e.to_string()))
+        })?;
         if read.version != LAYOUT_VERSION {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &self.source,
                 path_text(&marker),
                 Some(format!(
@@ -191,13 +193,13 @@ impl Layout {
 
     /// `path` could not be read or written, in the operating system's
     /// words.
-    fn unreadable(&self, path: &Path, error: &io::Error) -> Not {
-        Not::unreadable(&self.source, path_text(path), Some(error.to_string()))
+    fn unreadable(&self, path: &Path, error: &io::Error) -> SeamError {
+        SeamError::unreadable(&self.source, path_text(path), Some(error.to_string()))
     }
 }
 
 impl Store for Layout {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.opened()?;
         self.write_blob(bytes)
     }
@@ -205,7 +207,7 @@ impl Store for Layout {
     /// The manifest's blobs first, its config and then itself, and its
     /// entry in `index.json` last; held already when that entry is
     /// there.
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let marker = self.opened()?;
         let written = oci::write(manifest, &self.source, &|d| self.blob_size(d))?;
         if let Some(config) = &written.config {
@@ -237,7 +239,7 @@ impl Store for Layout {
     /// when `subject` is not held, since an attestation is never kept
     /// where its digest is not
     /// (an-attestation-is-kept-only-beside-its-digest).
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         let marker = self.opened()?;
         self.blob_size(subject)?;
         let bytes = canonical(attestation);
@@ -263,7 +265,7 @@ impl Store for Layout {
 
     /// Every envelope whose entry names `digest` as its subject, in the
     /// order of `index.json`, which is the order attached.
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.opened()?;
         self.blob_size(digest)?;
         let index = self.read_index()?;
@@ -272,7 +274,7 @@ impl Store for Layout {
             .map(|entry| {
                 let bytes = self.read_blob(&entry.digest)?;
                 serde_json::from_slice(&bytes).map_err(|e| {
-                    Not::unreadable(
+                    SeamError::unreadable(
                         &self.source,
                         path_text(&self.blob_path(&entry.digest)),
                         Some(e.to_string()),
@@ -291,13 +293,13 @@ impl Store for Layout {
     /// its bytes, stamped with the moment it was written by the layout's
     /// clock
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         let marker = self.opened()?;
         let size = self.blob_size(to)?;
         self.change_index(&marker, |index| {
             let at = index.named(name.as_str()).map(|d| d.digest.clone());
             if at.as_ref() != expected {
-                return Err(Not::refused(&self.source, Why::NameAt { at }, None));
+                return Err(SeamError::refused(&self.source, Why::NameAt { at }, None));
             }
             let mut entry = index.manifest(to).cloned().unwrap_or_else(|| Descriptor {
                 media_type: OCTETS.into(),
@@ -313,18 +315,18 @@ impl Store for Layout {
     }
 
     /// The digest `name`'s entry names.
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.opened()?;
         self.read_index()?
             .named(name.as_str())
             .map(|d| d.digest.clone())
-            .ok_or_else(|| Not::absent(&self.source, format!("name {name}")))
+            .ok_or_else(|| SeamError::absent(&self.source, format!("name {name}")))
     }
 
     /// The manifest put-artifact held under `digest`, read by its entry's
     /// media type, its metadata from its config and never from its
     /// artifact type; any other blob's bytes.
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.opened()?;
         let bytes = self.read_blob(digest)?;
         let index = self.read_index()?;
@@ -332,7 +334,7 @@ impl Store for Layout {
             return Ok(Held::Bytes(bytes));
         };
         let none = |digest: &Digest, words: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 path_text(&self.blob_path(digest)),
                 Some(words),
@@ -352,7 +354,7 @@ impl Store for Layout {
     /// an artifact's of `ecosystem` and `name`, in the order of
     /// `index.json`; nothing is written
     /// (an-artifacts-name-points-at-its-versions-index).
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.opened()?;
         Ok(self
             .read_index()?
@@ -368,7 +370,7 @@ impl Store for Layout {
     /// stamped with, none where it carries none; unreadable naming the
     /// name where the moment is not written as `utc` writes one
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.opened()?;
         Ok(self
             .read_index()?
@@ -378,7 +380,7 @@ impl Store for Layout {
                 let at = match entry.annotations.get(CREATED) {
                     None => Ok(None),
                     Some(written) => utc_seconds(written).map(Some).ok_or_else(|| {
-                        Not::unreadable(
+                        SeamError::unreadable(
                             &self.source,
                             format!("the name {name}"),
                             Some(format!(
@@ -403,13 +405,16 @@ impl Store for Layout {
     /// none, with nothing written
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// The blob stays on disk.
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
+    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
         let marker = self.opened()?;
         let name = cache_name(build);
         self.change_index(&marker, |index| {
             match index.named(name.as_str()).map(|d| d.digest.clone()) {
-                None => Err(Not::absent(&self.source, format!("cache entry {build}"))),
-                Some(held) if &held != at => Err(Not::refused(
+                None => Err(SeamError::absent(
+                    &self.source,
+                    format!("cache entry {build}"),
+                )),
+                Some(held) if &held != at => Err(SeamError::refused(
                     &self.source,
                     Why::NameAt { at: Some(held) },
                     None,
@@ -443,9 +448,9 @@ pub(super) mod tests {
         (dir, layout)
     }
 
-    fn unreadable(answer: Answer<Layout>) -> timber_seams::Unreadable {
+    fn unreadable(answer: SeamResult<Layout>) -> timber_seams::Unreadable {
         match answer {
-            Err(Not::Unreadable(u)) => u,
+            Err(SeamError::Unreadable(u)) => u,
             other => panic!("answered {other:?}, not unreadable"),
         }
     }
@@ -485,7 +490,7 @@ pub(super) mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(dir.path().join("notes.txt"), b"mine").unwrap();
         match Layout::create(dir.path()) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.why, Why::Said);
                 let said = r.said.unwrap();
                 assert!(said.contains("notes.txt"), "{said}");
@@ -685,7 +690,7 @@ pub(super) mod tests {
         for manifest in [artifact, index] {
             assert_eq!(
                 layout.put_artifact(&manifest),
-                Err(Not::absent(layout.source(), missing.to_string()))
+                Err(SeamError::absent(layout.source(), missing.to_string()))
             );
             assert_eq!(held(&layout), before);
         }
@@ -756,7 +761,7 @@ pub(super) mod tests {
         let (_dir, layout) = fresh();
         let missing = Digest::of(b"never put");
         let before = held(&layout);
-        let absent = Not::absent(layout.source(), missing.to_string());
+        let absent = SeamError::absent(layout.source(), missing.to_string());
         assert_eq!(
             layout.attach(&missing, &envelope("nothing")),
             Err(absent.clone())
@@ -777,9 +782,9 @@ pub(super) mod tests {
             .collect()
     }
 
-    fn refused_at(answer: Answer<()>) -> Option<Digest> {
+    fn refused_at(answer: SeamResult<()>) -> Option<Digest> {
         match answer {
-            Err(Not::Refused(r)) => match r.why {
+            Err(SeamError::Refused(r)) => match r.why {
                 Why::NameAt { at } => at,
                 why => panic!("refused for {why:?}"),
             },
@@ -848,7 +853,7 @@ pub(super) mod tests {
         let missing = Digest::of(b"never put");
         assert_eq!(
             layout.name(&name, &missing, Some(&at)),
-            Err(Not::absent(layout.source(), missing.to_string()))
+            Err(SeamError::absent(layout.source(), missing.to_string()))
         );
         assert_eq!(layout.resolve(&name), Ok(at));
     }
@@ -890,7 +895,7 @@ pub(super) mod tests {
         let (_dir, layout) = fresh();
         assert_eq!(
             layout.resolve(&Name::new("never-made")),
-            Err(Not::absent(layout.source(), "name never-made"))
+            Err(SeamError::absent(layout.source(), "name never-made"))
         );
     }
 
@@ -1037,7 +1042,7 @@ pub(super) mod tests {
         let before = held(&layout);
         assert_eq!(
             layout.remove_cache_entry(&BuildId::new("b7e1"), &Digest::of(b"other bytes")),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 layout.source(),
                 Why::NameAt { at: Some(bytes) },
                 None
@@ -1054,7 +1059,7 @@ pub(super) mod tests {
         let before = held(&layout);
         assert_eq!(
             layout.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
-            Err(Not::absent(layout.source(), "cache entry b7e1"))
+            Err(SeamError::absent(layout.source(), "cache entry b7e1"))
         );
         assert_eq!(held(&layout), before, "a name outside cache/ is no entry");
     }

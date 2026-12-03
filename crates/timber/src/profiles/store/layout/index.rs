@@ -7,7 +7,7 @@ use std::fs::{self, File};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use timber_seams::{Answer, Digest, Not};
+use timber_seams::{Digest, SeamError, SeamResult};
 
 use super::oci::{self, Descriptor, ENVELOPE, IMAGE_INDEX, IMAGE_MANIFEST, REF_NAME, SUBJECT};
 use super::{path_text, Layout};
@@ -182,11 +182,11 @@ impl Layout {
     /// new file over it, so a reader sees it before or after a change and
     /// never part of one. Unreadable naming it, with the parser's words,
     /// when it holds no image index.
-    pub(super) fn read_index(&self) -> Answer<Index> {
+    pub(super) fn read_index(&self) -> SeamResult<Index> {
         let path = self.index_path();
         let bytes = fs::read(&path).map_err(|e| self.unreadable(&path, &e))?;
         Index::parse(&bytes)
-            .map_err(|words| Not::unreadable(&self.source, path_text(&path), Some(words)))
+            .map_err(|words| SeamError::unreadable(&self.source, path_text(&path), Some(words)))
     }
 
     /// `change` made to `index.json` under an exclusive lock on
@@ -197,8 +197,8 @@ impl Layout {
     pub(super) fn change_index<T>(
         &self,
         marker: &File,
-        change: impl FnOnce(&mut Index) -> Answer<T>,
-    ) -> Answer<T> {
+        change: impl FnOnce(&mut Index) -> SeamResult<T>,
+    ) -> SeamResult<T> {
         marker
             .lock()
             .map_err(|e| self.unreadable(&self.marker_path(), &e))?;
@@ -209,7 +209,7 @@ impl Layout {
         answer
     }
 
-    fn change_locked<T>(&self, change: impl FnOnce(&mut Index) -> Answer<T>) -> Answer<T> {
+    fn change_locked<T>(&self, change: impl FnOnce(&mut Index) -> SeamResult<T>) -> SeamResult<T> {
         let mut index = self.read_index()?;
         let answer = change(&mut index)?;
         if index.changed {
@@ -298,7 +298,8 @@ mod tests {
             .err()
             .unwrap()
             .to_string();
-        let expected = Not::unreadable(layout.source(), path.display().to_string(), Some(words));
+        let expected =
+            SeamError::unreadable(layout.source(), path.display().to_string(), Some(words));
         assert_eq!(layout.read_index().err(), Some(expected.clone()));
         let marker = layout.opened().unwrap();
         let changed = layout.change_index(&marker, |index| {
@@ -316,9 +317,9 @@ mod tests {
     fn a_change_that_answers_otherwise_writes_nothing() {
         let (_dir, layout) = fresh();
         let marker = layout.opened().unwrap();
-        let refused: Answer<()> = layout.change_index(&marker, |index| {
+        let refused: SeamResult<()> = layout.change_index(&marker, |index| {
             index.add(descriptor(b"ours"));
-            Err(Not::absent(layout.source(), "it"))
+            Err(SeamError::absent(layout.source(), "it"))
         });
         assert!(refused.is_err());
         assert_eq!(manifests(&layout), Vec::<Value>::new());

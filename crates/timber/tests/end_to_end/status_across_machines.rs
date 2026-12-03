@@ -30,15 +30,15 @@ use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
 use timber_core::{History, Kept, Reported, ReportsCopy, RepositoryName};
 use timber_seams::{
-    Answer, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName,
-    IndexMeta, Manifest, Name, Revision, SignerId, Version,
+    ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName, IndexMeta,
+    Manifest, Name, Revision, SeamResult, SignerId, Version,
 };
 
 const GATE: &str = "gate";
 
 /// `args` asked through `timber::run` in the repository at `at` over
 /// `binding`: the exit and what it printed.
-fn ask(binding: &Answer<Binding>, at: &Path, args: &[&str]) -> (i32, String) {
+fn ask(binding: &SeamResult<Binding>, at: &Path, args: &[&str]) -> (i32, String) {
     let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
         .expect("the arguments parse");
     let mut out = Vec::new();
@@ -47,7 +47,7 @@ fn ask(binding: &Answer<Binding>, at: &Path, args: &[&str]) -> (i32, String) {
 }
 
 /// `timber status --json` in the repository at `at` over `binding`.
-fn status(binding: &Answer<Binding>, at: &Path) -> Value {
+fn status(binding: &SeamResult<Binding>, at: &Path) -> Value {
     let (code, printed) = ask(binding, at, &["status", "--json"]);
     assert_eq!(code, 0, "{printed}");
     serde_json::from_str(&printed).unwrap()
@@ -206,7 +206,7 @@ impl Two {
         two
     }
 
-    fn bind_a(&self, command: For) -> Answer<Binding> {
+    fn bind_a(&self, command: For) -> SeamResult<Binding> {
         bindings::bind(
             &self.a_binding,
             Some(&self.a_home),
@@ -218,7 +218,7 @@ impl Two {
 
     /// Machine B's binding: a bindings file's path that is not there,
     /// and the empty home.
-    fn bind_b(&self) -> Answer<Binding> {
+    fn bind_b(&self) -> SeamResult<Binding> {
         assert!(!self.nowhere.exists());
         bindings::bind(
             &self.nowhere,

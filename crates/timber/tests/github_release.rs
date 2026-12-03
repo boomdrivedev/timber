@@ -48,10 +48,10 @@ use timber_conformance::Rig;
 use timber_core::{publish, Ask, History, Kept, Published};
 use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
-    version_name, Answer, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest,
-    Ecosystem, EcosystemName, Envelope, Environment, EnvironmentName, Held, Manifest, Name,
-    Outcome, OutputName, Projection, Put, Report, RepositoryName, Revision, Seam, SignerId, Source,
-    Store, Target, Verified, Version,
+    version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest, Ecosystem,
+    EcosystemName, Envelope, Environment, EnvironmentName, Held, Manifest, Name, Outcome,
+    OutputName, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult, SignerId,
+    Source, Store, Target, Verified, Version,
 };
 
 /// The setting a host names its throwaway repository by.
@@ -149,39 +149,41 @@ struct Aliased {
 }
 
 impl Store for Aliased {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.store.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.store.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.store.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.store.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.store.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.store.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         let to = self.aliases.borrow().get(digest).cloned();
         self.store.read(to.as_ref().unwrap_or(digest))
     }
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.store.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.store.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.store.remove_cache_entry(build, at)
     }
 }

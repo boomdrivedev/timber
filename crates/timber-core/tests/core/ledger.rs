@@ -15,10 +15,10 @@ use timber_core::{
 };
 use timber_fakes::{FakeKeeper, FakeSigner, FakeStore, Fault, KeeperOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Answer, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Keeper, Moved, NamedSigner, Not,
-    Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam, Seams,
-    Signature, Signer, SignerId, Store, Version, Why,
+    channel_name, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim, ClaimKind,
+    ComponentName, Digest, Envelope, EnvironmentName, Keeper, Moved, NamedSigner, Outcome,
+    OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam, SeamError,
+    SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -190,11 +190,11 @@ fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
-fn promoted(world: &World, ask: &PromoteAsk) -> Answer<Promoted> {
+fn promoted(world: &World, ask: &PromoteAsk) -> SeamResult<Promoted> {
     promote(&world.fakes.seams(), &world.history(), ask)
 }
 
-fn promoted_over(world: &World, seams: &Seams, ask: &PromoteAsk) -> Answer<Promoted> {
+fn promoted_over(world: &World, seams: &Seams, ask: &PromoteAsk) -> SeamResult<Promoted> {
     promote(seams, &world.history(), ask)
 }
 
@@ -232,7 +232,7 @@ fn counts(world: &World) -> (usize, usize, usize) {
     )
 }
 
-fn moved(answer: Answer<Promoted>) -> (Digest, Answer<Mirrored>) {
+fn moved(answer: SeamResult<Promoted>) -> (Digest, SeamResult<Mirrored>) {
     match answer {
         Ok(Promoted::Moved { claim, store, .. }) => (claim, store),
         other => panic!("the promotion answered {other:?}"),
@@ -240,13 +240,13 @@ fn moved(answer: Answer<Promoted>) -> (Digest, Answer<Mirrored>) {
 }
 
 /// The claim's digest of a promotion that moved its channel.
-fn claim_of(answer: Answer<Promoted>) -> Digest {
+fn claim_of(answer: SeamResult<Promoted>) -> Digest {
     moved(answer).0
 }
 
-fn refused(answer: Answer<impl std::fmt::Debug>) -> Why {
+fn refused(answer: SeamResult<impl std::fmt::Debug>) -> Why {
     match answer {
-        Err(Not::Refused(r)) => r.why,
+        Err(SeamError::Refused(r)) => r.why,
         other => panic!("answered {other:?}, not a refusal"),
     }
 }
@@ -359,11 +359,11 @@ fn the_ledgers_append_comes_before_every_store_write() {
     let at = Rc::new(Cell::new(None));
     struct Seen(FakeKeeper, FakeStore, Rc<Cell<Option<usize>>>);
     impl Keeper for Seen {
-        fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> Answer<Digest> {
+        fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
             self.2.set(Some(self.1.calls().len()));
             self.0.append(c, p, d)
         }
-        fn chain(&self, c: &ChannelId) -> Answer<Chain> {
+        fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
             self.0.chain(c)
         }
     }
@@ -532,7 +532,7 @@ fn a_version_never_published_is_absent_and_nothing_is_written() {
     let Two { world, .. } = two();
     let before = counts(&world);
     match promoted(&world, &ask(to("0.9.0"))) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert_eq!(a.source.seam, Seam::Store);
             assert!(a.what.contains("lib-v0.9.0"), "{a:?}");
         }
@@ -636,7 +636,7 @@ fn a_lines_promotion_signer_is_refused_and_nothing_is_appended() {
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
     assert!(matches!(
         world.fakes.keeper.chain(&stable()),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -688,7 +688,7 @@ fn an_asker_the_approvers_do_not_name_is_refused_naming_both_and_nothing_is_sign
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
     assert!(matches!(
         world.fakes.keeper.chain(&stable()),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -737,7 +737,7 @@ fn a_channel_of_another_component_is_absent_naming_both_and_nothing_is_read_of_t
             ..ask(to("0.2.0"))
         },
     );
-    let Err(Not::Absent(a)) = answer else {
+    let Err(SeamError::Absent(a)) = answer else {
         panic!("a channel of another component answered {answer:?}")
     };
     assert_eq!(a.source.seam, Seam::Policy);
@@ -815,11 +815,11 @@ struct Raced {
 }
 
 impl Keeper for Raced {
-    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> Answer<Digest> {
+    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         self.appends.set(self.appends.get() + 1);
         self.inner.append(c, p, d)
     }
-    fn chain(&self, c: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
         let answer = self.inner.chain(c);
         if !self.read.replace(true) {
             let head = answer.as_ref().ok().and_then(|ch| ch.claims.last());
@@ -969,8 +969,8 @@ fn s8_back_moves_to_the_version_the_head_moved_from_and_the_version_left_stays_r
 fn back_from_an_empty_chain_or_a_first_move_is_absent_and_nothing_is_written() {
     let Two { world, .. } = two();
     let before = counts(&world);
-    let absent = |answer: Answer<Promoted>| match answer {
-        Err(Not::Absent(a)) => assert_eq!(a.what, "a version lib/stable moved from"),
+    let absent = |answer: SeamResult<Promoted>| match answer {
+        Err(SeamError::Absent(a)) => assert_eq!(a.what, "a version lib/stable moved from"),
         other => panic!("back answered {other:?}"),
     };
     absent(promoted(&world, &ask(To::Back)));
@@ -1026,7 +1026,7 @@ fn a_version_the_bound_channel_never_held_is_refused_naming_it() {
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
     assert!(matches!(
         world.fakes.keeper.chain(&stable()),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -1034,10 +1034,10 @@ fn a_version_the_bound_channel_never_held_is_refused_naming_it() {
 struct BetaKept(FakeKeeper);
 
 impl Keeper for BetaKept {
-    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> Answer<Digest> {
+    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
         self.0.append(c, p, d)
     }
-    fn chain(&self, c: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
         let chain = self.0.chain(c)?;
         Ok(if *c == beta() {
             Chain {
@@ -1076,7 +1076,7 @@ fn the_channels_own_chain_read_as_last_read_is_unreadable_with_its_words() {
     world.fakes.keeper.unreachable("ref unreadable");
     let before = counts(&world);
     match promoted(&world, &ask(to("0.2.0"))) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.what, "the chain of lib/stable");
             assert_eq!(u.said.as_deref(), Some("ref unreadable"));
         }
@@ -1095,7 +1095,7 @@ fn a_store_that_cannot_be_written_after_the_append_is_answered_beside_the_promot
     );
     let (claim, store) = moved(promoted(&world, &ask(to("0.2.0"))));
     match &store {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.said.as_deref(), Some("503 Service Unavailable"))
         }
         other => panic!("the store's answer was {other:?}"),
@@ -1270,7 +1270,9 @@ fn a_chain_whose_claim_is_no_promotion_is_unreadable_naming_it() {
     let theirs = sealed(b"not a promotion");
     keeper.append(&stable(), &theirs, None).unwrap();
     match channel(&keeper, &stable()) {
-        Err(Not::Unreadable(u)) => assert!(u.what.contains(theirs.digest().as_str()), "{u:?}"),
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.what.contains(theirs.digest().as_str()), "{u:?}")
+        }
         other => panic!("answered {other:?}"),
     }
 }

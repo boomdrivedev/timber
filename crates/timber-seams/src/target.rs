@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, ChannelId, Digest, Version};
+use crate::{ChannelId, Digest, SeamResult, Version};
 
 text! {
     /// An environment, by name.
@@ -31,7 +31,7 @@ pub struct Environment {
 /// (a-channels-head-is-read-from-its-chain). A target that is pushed to
 /// answers it; one that pulls answers what its own reading of the
 /// channel gives.
-pub type Head<'a> = &'a dyn Fn() -> Answer<Digest>;
+pub type Head<'a> = &'a dyn Fn() -> SeamResult<Digest>;
 
 /// An index, its version, and the version's tag, which the core made
 /// once it verified the claims it was told to require
@@ -91,22 +91,22 @@ pub struct Running {
 pub trait Target {
     /// The digest `environment`'s channel names, given `head`, the head
     /// the core read from its chain; absent when the channel is empty.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest>;
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest>;
 
     /// The digest `environment` runs; unreadable with the reason when its
     /// state cannot be read, or where the target holds no marker of what
     /// it applied, never a guess.
-    fn current(&self, environment: &Environment) -> Answer<Digest>;
+    fn current(&self, environment: &Environment) -> SeamResult<Digest>;
 
     /// `environment` converged on `version`, which the reconciler has
     /// verified (a-reconciler-verifies-before-every-apply), or what
     /// stopped it.
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()>;
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()>;
 
     /// What `environment` runs and when it last converged, recorded
     /// where every asker reads it; unreadable with the reason where the
     /// target holds no marker of what it applied.
-    fn report(&self, environment: &Environment) -> Answer<Running>;
+    fn report(&self, environment: &Environment) -> SeamResult<Running>;
 }
 
 #[cfg(test)]

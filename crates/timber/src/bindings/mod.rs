@@ -154,9 +154,9 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Answer, Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    IsLanded, Keeper, Landing, Manifest, Name, NamedSigner, Not, Pushed, Put, Revision, RootLeft,
-    Roots, Seam, Seams, SignerId, Source, Store, Verdicts, Version,
+    Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held, IsLanded,
+    Keeper, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, Store, Verdicts, Version,
 };
 
 use crate::profiles::signer::Signing;
@@ -252,7 +252,7 @@ impl Teller {
     /// unreadable naming the two the table reads; the host's publish
     /// where the file holds no `[gate]`
     /// (the-host-binds-its-seams-in-one-file).
-    pub fn of(gate: Option<&Table>) -> Answer<Teller> {
+    pub fn of(gate: Option<&Table>) -> SeamResult<Teller> {
         let Some(table) = gate else {
             return Ok(Teller::Publish);
         };
@@ -292,18 +292,23 @@ pub fn source(file: &Path) -> Source {
 
 /// `at` of the file, `[landing]` or `[signing] key`, could not be read,
 /// for `said`.
-pub(crate) fn unreadable(file: &Path, at: Option<&str>, said: impl Into<String>) -> Not {
+pub(crate) fn unreadable(file: &Path, at: Option<&str>, said: impl Into<String>) -> SeamError {
     let what = match at {
         Some(at) => format!("{}, {at}", file.display()),
         None => file.display().to_string(),
     };
-    Not::unreadable(&source(file), what, Some(said.into()))
+    SeamError::unreadable(&source(file), what, Some(said.into()))
 }
 
 /// `text` as a path: absolute, or beginning `~/` and expanded against
 /// `home`; unreadable naming `at` otherwise, since a relative path would
 /// mean another file in each working directory.
-pub(crate) fn path_of(file: &Path, home: Option<&Path>, at: &str, text: &str) -> Answer<PathBuf> {
+pub(crate) fn path_of(
+    file: &Path,
+    home: Option<&Path>,
+    at: &str,
+    text: &str,
+) -> SeamResult<PathBuf> {
     if Path::new(text).is_absolute() {
         return Ok(PathBuf::from(text));
     }
@@ -359,7 +364,7 @@ impl Table {
     /// The value as a path, absolute or `~/` expanded against the home
     /// directory; unreadable naming the file, the table and the key
     /// otherwise.
-    pub fn path(&self) -> Answer<PathBuf> {
+    pub fn path(&self) -> SeamResult<PathBuf> {
         let text = self.value.as_str().ok_or_else(|| {
             unreadable(
                 &self.file,
@@ -373,7 +378,7 @@ impl Table {
     /// The value read as `T`, its profile's options; unreadable naming
     /// the file, the table and the key, with the parser's words, where
     /// it is not.
-    pub fn options<T: DeserializeOwned>(&self) -> Answer<T> {
+    pub fn options<T: DeserializeOwned>(&self) -> SeamResult<T> {
         self.value
             .clone()
             .try_into()
@@ -382,14 +387,14 @@ impl Table {
 
     /// The value could not be read as its profile reads it, for `said`:
     /// unreadable naming the file, the table and the key.
-    pub fn unreadable(&self, said: impl Into<String>) -> Not {
+    pub fn unreadable(&self, said: impl Into<String>) -> SeamError {
         unreadable(&self.file, Some(&self.at()), said)
     }
 
     /// `what` is not there for this table's profile: absent naming the
     /// file and the table.
-    pub fn absent(&self, what: impl std::fmt::Display) -> Not {
-        Not::absent(
+    pub fn absent(&self, what: impl std::fmt::Display) -> SeamError {
+        SeamError::absent(
             &source(&self.file),
             format!("{what}, as {} binds", self.at()),
         )
@@ -397,7 +402,7 @@ impl Table {
 
     /// What a seam's profile family answers for a key that names none of
     /// its profiles, `known` the keys it reads.
-    pub fn unknown(&self, known: &[&str]) -> Not {
+    pub fn unknown(&self, known: &[&str]) -> SeamError {
         unreadable(
             &self.file,
             Some(&format!("[{}]", self.name)),
@@ -417,7 +422,7 @@ impl Table {
 /// (the-host-binds-its-seams-in-one-file), and unreadable where it
 /// cannot be read, is not well formed, or names a table this file does
 /// not bind or a seam's table naming no profile or several.
-pub fn read(file: &Path, home: Option<&Path>) -> Answer<Bindings> {
+pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
     let text = match fs::read(file) {
         Ok(bytes) => String::from_utf8(bytes).map_err(|e| unreadable(file, None, e.to_string()))?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
@@ -499,7 +504,7 @@ fn seam(
     home: Option<&Path>,
     name: &'static str,
     table: &toml::Table,
-) -> Answer<Table> {
+) -> SeamResult<Table> {
     let at = format!("[{name}]");
     let mut keys: Vec<&String> = table.keys().collect();
     keys.sort_unstable();
@@ -536,7 +541,7 @@ fn seam(
 /// of its own to make, since a reader allows it the one claim it reads
 /// through it; unreadable naming the table where it names no key, two, or
 /// a key that is not a string (the-host-binds-its-seams-in-one-file).
-fn trusted(file: &Path, id: &str, value: &toml::Value) -> Answer<NamedSigner> {
+fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner> {
     let at = format!("[trust.{id}]");
     let cannot = |said: String| unreadable(file, Some(&at), said);
     let table = value.as_table().ok_or_else(|| {
@@ -579,7 +584,7 @@ fn credential(
     home: Option<&Path>,
     name: &str,
     value: &toml::Value,
-) -> Answer<PathBuf> {
+) -> SeamResult<PathBuf> {
     let at = format!("[credentials] {name}");
     let text = value.as_str().ok_or_else(|| {
         unreadable(
@@ -647,61 +652,61 @@ pub enum For {
 /// environment is answered from the host's copy
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 struct Unopened {
-    not: Not,
+    not: SeamError,
 }
 
 impl Unopened {
     /// Every operation absent naming `what`, the binding not opened.
     fn absent(what: String) -> Box<dyn Store> {
         Box::new(Unopened {
-            not: Not::absent(&Source::new(Seam::Store, "unbound"), what),
+            not: SeamError::absent(&Source::new(Seam::Store, "unbound"), what),
         })
     }
 
     /// Every operation answering `not`, what opening the store answered.
-    fn answering(not: Not) -> Box<dyn Store> {
+    fn answering(not: SeamError) -> Box<dyn Store> {
         Box::new(Unopened { not })
     }
 }
 
 impl Store for Unopened {
-    fn put_bytes(&self, _: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, _: &[u8]) -> SeamResult<Put> {
         Err(self.not.clone())
     }
 
-    fn put_artifact(&self, _: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, _: &Manifest) -> SeamResult<Put> {
         Err(self.not.clone())
     }
 
-    fn attach(&self, _: &Digest, _: &Envelope) -> Answer<Put> {
+    fn attach(&self, _: &Digest, _: &Envelope) -> SeamResult<Put> {
         Err(self.not.clone())
     }
 
-    fn claims_of(&self, _: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, _: &Digest) -> SeamResult<Vec<Envelope>> {
         Err(self.not.clone())
     }
 
-    fn name(&self, _: &Name, _: &Digest, _: Option<&Digest>) -> Answer<()> {
+    fn name(&self, _: &Name, _: &Digest, _: Option<&Digest>) -> SeamResult<()> {
         Err(self.not.clone())
     }
 
-    fn resolve(&self, _: &Name) -> Answer<Digest> {
+    fn resolve(&self, _: &Name) -> SeamResult<Digest> {
         Err(self.not.clone())
     }
 
-    fn read(&self, _: &Digest) -> Answer<Held> {
+    fn read(&self, _: &Digest) -> SeamResult<Held> {
         Err(self.not.clone())
     }
 
-    fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
         Err(self.not.clone())
     }
 
-    fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         Err(self.not.clone())
     }
 
-    fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> Answer<()> {
+    fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> SeamResult<()> {
         Err(self.not.clone())
     }
 }
@@ -713,8 +718,8 @@ impl Store for Unopened {
 struct NoLanding;
 
 impl NoLanding {
-    fn absent() -> Not {
-        Not::absent(
+    fn absent() -> SeamError {
+        SeamError::absent(
             &Source::new(Seam::Landing, "unbound"),
             "binding of the landing",
         )
@@ -722,11 +727,11 @@ impl NoLanding {
 }
 
 impl Landing for NoLanding {
-    fn landed(&self, _: &Branch, _: &Revision) -> Answer<IsLanded> {
+    fn landed(&self, _: &Branch, _: &Revision) -> SeamResult<IsLanded> {
         Err(NoLanding::absent())
     }
 
-    fn verdicts_of(&self, _: &Revision) -> Answer<Verdicts> {
+    fn verdicts_of(&self, _: &Revision) -> SeamResult<Verdicts> {
         Err(NoLanding::absent())
     }
 }
@@ -737,8 +742,8 @@ impl Landing for NoLanding {
 struct NoKeeper;
 
 impl NoKeeper {
-    fn absent() -> Not {
-        Not::absent(
+    fn absent() -> SeamError {
+        SeamError::absent(
             &Source::new(Seam::Keeper, "unbound"),
             "binding of the ledger, which timber prune binds none",
         )
@@ -746,11 +751,11 @@ impl NoKeeper {
 }
 
 impl Keeper for NoKeeper {
-    fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> Answer<Digest> {
+    fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
         Err(NoKeeper::absent())
     }
 
-    fn chain(&self, _: &ChannelId) -> Answer<Chain> {
+    fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
         Err(NoKeeper::absent())
     }
 }
@@ -799,7 +804,7 @@ pub fn bind(
     xdg_data_home: Option<&OsStr>,
     repository: &Path,
     command: For,
-) -> Answer<Binding> {
+) -> SeamResult<Binding> {
     let bindings = read(file, home)?;
     let gate = Teller::of(bindings.gate.as_ref())?;
     let given_signing;
@@ -808,7 +813,7 @@ pub fn bind(
         (Some(signing), _) => Some(signing),
         (None, For::Publish | For::Promote | For::Apply) => {
             let data = data(xdg_data_home, home).ok_or_else(|| {
-                Not::absent(
+                SeamError::absent(
                     &source(file),
                     format!(
                         "binding of the signer: neither XDG_DATA_HOME nor HOME is set to place \
@@ -862,7 +867,7 @@ pub fn bind(
     // operation, through whichever binding of it is asked first.
     let make = matches!(command, For::Publish | For::Push | For::Left);
     let opened = || profiles::store::bind(store, make, named_repository.clone());
-    let ledger = |open: &dyn Fn() -> Answer<Box<dyn Store>>| match &bindings.ledger {
+    let ledger = |open: &dyn Fn() -> SeamResult<Box<dyn Store>>| match &bindings.ledger {
         Some(ledger) => profiles::ledger::bind(ledger, repository, open),
         None => Ok(profiles::ledger::given(repository, remote.clone())),
     };
@@ -872,7 +877,7 @@ pub fn bind(
         // operation, so every other ledger's chains are read and each
         // environment is answered from the host's copy
         // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-        let open = || -> Answer<Box<dyn Store>> {
+        let open = || -> SeamResult<Box<dyn Store>> {
             Ok(
                 profiles::store::bind(store, false, named_repository.clone())
                     .unwrap_or_else(Unopened::answering),
@@ -967,7 +972,7 @@ pub fn bind(
 /// the store's source.
 struct HostRoots {
     store: Table,
-    repository: Answer<RepositoryName>,
+    repository: SeamResult<RepositoryName>,
     ledger: Option<Table>,
     checkout: PathBuf,
     remote: Option<String>,
@@ -975,14 +980,14 @@ struct HostRoots {
 }
 
 impl Roots for HostRoots {
-    fn bound(&self) -> Answer<Option<RepositoryName>> {
+    fn bound(&self) -> SeamResult<Option<RepositoryName>> {
         match self.store.key() {
             "registry" => self.repository.clone().map(Some),
             _ => Ok(None),
         }
     }
 
-    fn left(&self, from: &RepositoryName) -> Answer<RootLeft> {
+    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
         let to = self.repository.clone()?;
         let open = || profiles::store::left(&self.store, from, &to);
         let store = open()?;
@@ -1011,7 +1016,7 @@ pub fn landing_remote(
     file: &Path,
     home: Option<&Path>,
     repository: &Path,
-) -> Answer<Option<String>> {
+) -> SeamResult<Option<String>> {
     match &read(file, home)?.landing {
         Some(landing) => profiles::landing::remote(landing),
         None => profiles::landing::given_remote(file, repository),
@@ -1024,22 +1029,22 @@ pub fn landing_remote(
 /// remote or the remote no address, and unreadable naming the remote and
 /// its address where it ends in no owner and name. It reads the
 /// checkout's history and writes nothing.
-pub fn repository_named(checkout: &Path, remote: Option<&str>) -> Answer<RepositoryName> {
+pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<RepositoryName> {
     let remote = remote.ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::history(checkout.display()),
             "remote of the landing, which neither [landing] nor the repository names",
         )
     })?;
     let history = History::open(checkout)?;
     let url = history.remote_url(remote)?.ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::history(remote),
             format!("address of the remote {remote}"),
         )
     })?;
     RepositoryName::from_remote(&url).ok_or_else(|| {
-        Not::unreadable(
+        SeamError::unreadable(
             &Source::history(remote),
             format!("an owner and a name in the address of the remote {remote}, {url}"),
             None,
@@ -1051,13 +1056,13 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> Answer<Reposit
 /// bindings file this process's `XDG_CONFIG_HOME` or `HOME` places, the
 /// given layout under its `XDG_DATA_HOME` or `HOME`; absent naming both
 /// variables where neither is set.
-pub fn load(repository: &Path, command: For) -> Answer<Binding> {
+pub fn load(repository: &Path, command: For) -> SeamResult<Binding> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
     let xdg = std::env::var_os("XDG_CONFIG_HOME");
     let file = path(xdg.as_deref(), home.as_deref()).ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::new(Seam::Host, "bindings"),
             format!("bindings file: neither XDG_CONFIG_HOME nor HOME is set to place {FILE}"),
         )

@@ -8,7 +8,7 @@ pub mod sluice;
 use std::path::Path;
 
 use serde::Deserialize;
-use timber_seams::{Answer, Landing, Not, Seam, Source};
+use timber_seams::{Landing, Seam, SeamError, SeamResult, Source};
 
 use crate::bindings::Table;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -30,7 +30,7 @@ struct Options {
 /// over the repository at `repository`: `sluice` or `branch`, each with
 /// its optional remote; unreadable naming any other key, or an option
 /// neither reads.
-pub fn bind(table: &Table, repository: &Path) -> Answer<Box<dyn Landing>> {
+pub fn bind(table: &Table, repository: &Path) -> SeamResult<Box<dyn Landing>> {
     match table.key() {
         "sluice" => {
             let options: Options = table.options()?;
@@ -59,7 +59,7 @@ pub const ORIGIN: &str = "origin";
 /// words where git cannot open the repository
 /// (absent-refused-and-unreadable-are-three-answers), and as
 /// [`given_remote`] answers.
-pub fn given(file: &Path, repository: &Path) -> Answer<(Box<dyn Landing>, Option<String>)> {
+pub fn given(file: &Path, repository: &Path) -> SeamResult<(Box<dyn Landing>, Option<String>)> {
     let sluice = set_up_for_sluice(repository)?;
     let remote = remote_of(file, repository, &source(sluice))?;
     let landing: Box<dyn Landing> = if sluice {
@@ -79,13 +79,13 @@ pub fn given(file: &Path, repository: &Path) -> Answer<(Box<dyn Landing>, Option
 /// the file where it has several and none is [`ORIGIN`]
 /// (absent-refused-and-unreadable-are-three-answers), and with git's
 /// words where git cannot list them.
-pub fn given_remote(file: &Path, repository: &Path) -> Answer<Option<String>> {
+pub fn given_remote(file: &Path, repository: &Path) -> SeamResult<Option<String>> {
     remote_of(file, repository, &source(set_up_for_sluice(repository)?))
 }
 
 /// Whether the repository at `repository` is set up for sluice: its
 /// `HEAD` commit holds [`SLUICE_FILE`].
-fn set_up_for_sluice(repository: &Path) -> Answer<bool> {
+fn set_up_for_sluice(repository: &Path) -> SeamResult<bool> {
     let git = Tool::new("git", source(true));
     let object = format!("HEAD:{SLUICE_FILE}");
     let held = git.output(
@@ -112,7 +112,7 @@ fn source(sluice: bool) -> Source {
 }
 
 /// [`given_remote`]'s answer, as the landing of `source` answers it.
-fn remote_of(file: &Path, repository: &Path, source: &Source) -> Answer<Option<String>> {
+fn remote_of(file: &Path, repository: &Path, source: &Source) -> SeamResult<Option<String>> {
     let git = Tool::new("git", source.clone());
     let listed = git.output(
         None,
@@ -133,7 +133,7 @@ fn remote_of(file: &Path, repository: &Path, source: &Source) -> Answer<Option<S
     match remotes.as_slice() {
         [] => Ok(None),
         [one] => Ok(Some(one.clone())),
-        several => Err(Not::unreadable(
+        several => Err(SeamError::unreadable(
             source,
             format!(
                 "the landing remote of the checkout at {}",
@@ -151,7 +151,7 @@ fn remote_of(file: &Path, repository: &Path, source: &Source) -> Answer<Option<S
 
 /// The remote `[landing]`'s profile is given, none where it names none;
 /// unreadable as [`bind`] answers it.
-pub fn remote(table: &Table) -> Answer<Option<String>> {
+pub fn remote(table: &Table) -> SeamResult<Option<String>> {
     match table.key() {
         "sluice" | "branch" => Ok(table.options::<Options>()?.remote),
         _ => Err(table.unknown(&["sluice", "branch"])),

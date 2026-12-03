@@ -16,10 +16,11 @@ use timber_fakes::{
     FakeStore, FakeTarget, Fault, KeeperOp, SignerOp, StoreOp, TargetOp, Times, NO_MARKER,
 };
 use timber_seams::{
-    channel_name, Answer, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
+    channel_name, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredEnvironment, Digest, Envelope, Environment, EnvironmentName, Head,
-    Keeper, NamedSigner, Not, Outcome, OutputName, Report, Required, RequiredClaim, Running, Seam,
-    Seams, Signer, SignerId, Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
+    Keeper, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Running, Seam,
+    SeamError, SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile, TargetTable,
+    Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -265,11 +266,11 @@ fn ask() -> ApplyAsk {
     }
 }
 
-fn applied(world: &World) -> Answer<Applied> {
+fn applied(world: &World) -> SeamResult<Applied> {
     apply(&world.fakes.seams(), &world.history(), &ask())
 }
 
-fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> Answer<Applied> {
+fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> SeamResult<Applied> {
     apply(seams, &world.history(), ask)
 }
 
@@ -303,24 +304,24 @@ fn ops(target: &FakeTarget) -> Vec<TargetOp> {
     target.calls().into_iter().map(|c| c.op).collect()
 }
 
-fn absent(answer: Answer<Applied>) -> timber_seams::Absent {
+fn absent(answer: SeamResult<Applied>) -> timber_seams::Absent {
     match answer {
-        Err(Not::Absent(a)) => a,
+        Err(SeamError::Absent(a)) => a,
         other => panic!("answered {other:?}, not absent"),
     }
 }
 
-fn refused(answer: Answer<Applied>) -> Why {
+fn refused(answer: SeamResult<Applied>) -> Why {
     match answer {
-        Err(Not::Refused(r)) => r.why,
+        Err(SeamError::Refused(r)) => r.why,
         other => panic!("answered {other:?}, not a refusal"),
     }
 }
 
 /// The unread answer the fake target gives of `cache` once it holds no
 /// marker.
-fn unmarked() -> Not {
-    Not::unreadable(
+fn unmarked() -> SeamError {
+    SeamError::unreadable(
         &timber_seams::Source::new(Seam::Target, "fake"),
         "what cache runs",
         Some(NO_MARKER.into()),
@@ -335,19 +336,19 @@ struct ReadsItself {
 }
 
 impl Target for ReadsItself {
-    fn desired(&self, _environment: &Environment, _head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, _environment: &Environment, _head: Head<'_>) -> SeamResult<Digest> {
         Ok(self.reads.clone())
     }
 
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         self.inner.current(environment)
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         self.inner.apply(environment, version)
     }
 
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         self.inner.report(environment)
     }
 }
@@ -360,19 +361,19 @@ struct ReportsOther {
 }
 
 impl Target for ReportsOther {
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         self.inner.desired(environment, head)
     }
 
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         self.inner.current(environment)
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         self.inner.apply(environment, version)
     }
 
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         let mut running = self.inner.report(environment)?;
         running.digest = self.reports.clone();
         Ok(running)
@@ -388,20 +389,20 @@ struct Watched {
 }
 
 impl Target for Watched {
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         self.inner.desired(environment, head)
     }
 
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         self.inner.current(environment)
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         self.at.set(Some(self.store.calls().len()));
         self.inner.apply(environment, version)
     }
 
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         self.inner.report(environment)
     }
 }
@@ -515,7 +516,7 @@ fn a_chain_the_ledger_answers_as_last_read_is_unreadable_and_the_target_is_asked
     let Applying { world, target, .. } = applying();
     world.fakes.keeper.unreachable(WORDS);
     let answer = applied(&world);
-    let Err(Not::Unreadable(u)) = answer else {
+    let Err(SeamError::Unreadable(u)) = answer else {
         panic!("answered {answer:?}, not unreadable")
     };
     assert_eq!(u.source.seam, Seam::Keeper);
@@ -543,7 +544,7 @@ fn a_target_that_answers_another_digest_than_the_head_is_refused_naming_both() {
         }),
     );
     let answer = applied_over(&world, &seams, &ask());
-    let Err(Not::Refused(r)) = &answer else {
+    let Err(SeamError::Refused(r)) = &answer else {
         panic!("answered {answer:?}, not a refusal")
     };
     assert_eq!(r.source.seam, Seam::Target);
@@ -779,7 +780,7 @@ fn a_target_that_cannot_apply_is_the_answer_in_its_own_words() {
         Times::Once,
     );
     let answer = applied(&world);
-    let Err(Not::Unreadable(u)) = answer else {
+    let Err(SeamError::Unreadable(u)) = answer else {
         panic!("answered {answer:?}, not unreadable")
     };
     assert_eq!(u.source.seam, Seam::Target);
@@ -960,7 +961,7 @@ fn a_report_that_names_another_digest_signs_nothing_and_is_unread_naming_both() 
     );
     let answer = applied_over(&world, &seams, &ask()).unwrap();
     assert!(answer.applied, "{answer:?}");
-    let Err(Not::Unreadable(u)) = &answer.report else {
+    let Err(SeamError::Unreadable(u)) = &answer.report else {
         panic!("the report answered {:?}, not unreadable", answer.report)
     };
     assert_eq!(u.source.seam, Seam::Target);
@@ -988,7 +989,7 @@ fn an_unread_report_signs_nothing_and_carries_the_targets_answer_in_its_place() 
     );
     let answer = applied(&world).unwrap();
     assert!(answer.applied, "{answer:?}");
-    let Err(Not::Unreadable(u)) = &answer.report else {
+    let Err(SeamError::Unreadable(u)) = &answer.report else {
         panic!("the report answered {:?}, not unreadable", answer.report)
     };
     assert_eq!(u.source.seam, Seam::Target);
@@ -1108,7 +1109,7 @@ fn a_refused_attach_is_the_reports_answer_in_the_stores_words_with_the_convergen
             converged_at: CONVERGED.into(),
         })
     );
-    let Err(Not::Refused(r)) = &answer.report else {
+    let Err(SeamError::Refused(r)) = &answer.report else {
         panic!("the report answered {:?}, not refused", answer.report)
     };
     assert_eq!(r.source.seam, Seam::Store);

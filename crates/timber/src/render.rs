@@ -9,7 +9,7 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 use timber_core::{answer_json, Told};
-use timber_seams::{Answer, Not};
+use timber_seams::{SeamError, SeamResult};
 
 /// An answer.
 pub const OK: i32 = 0;
@@ -23,16 +23,16 @@ pub const UNREADABLE: i32 = 3;
 pub const ABSENT: i32 = 4;
 
 /// The exit code of `not`.
-pub fn code(not: &Not) -> i32 {
+pub fn code(not: &SeamError) -> i32 {
     match not {
-        Not::Absent(_) => ABSENT,
-        Not::Refused(_) => REFUSED,
-        Not::Unreadable(_) => UNREADABLE,
+        SeamError::Absent(_) => ABSENT,
+        SeamError::Refused(_) => REFUSED,
+        SeamError::Unreadable(_) => UNREADABLE,
     }
 }
 
 /// The exit code of `answer`.
-pub fn exit<T>(answer: &Answer<T>) -> i32 {
+pub fn exit<T>(answer: &SeamResult<T>) -> i32 {
     answer.as_ref().err().map_or(OK, code)
 }
 
@@ -49,7 +49,7 @@ pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
 }
 
 /// `answer` as one JSON document, in the core's one form.
-pub fn json<T: Serialize>(out: &mut dyn Write, answer: &Answer<T>) -> io::Result<()> {
+pub fn json<T: Serialize>(out: &mut dyn Write, answer: &SeamResult<T>) -> io::Result<()> {
     serde_json::to_writer_pretty(&mut *out, &answer_json(answer))?;
     writeln!(out)
 }
@@ -57,12 +57,12 @@ pub fn json<T: Serialize>(out: &mut dyn Write, answer: &Answer<T>) -> io::Result
 /// `not` as a person reads it: timber's reason, then the source's own
 /// words on a line of their own, unchanged
 /// (absent-refused-and-unreadable-are-three-answers).
-pub fn not(out: &mut dyn Write, indent: &str, not: &Not) -> io::Result<()> {
+pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()> {
     let mut reason = not.clone();
     let said = match &mut reason {
-        Not::Absent(_) => None,
-        Not::Refused(r) => r.said.take(),
-        Not::Unreadable(u) => u.said.take(),
+        SeamError::Absent(_) => None,
+        SeamError::Refused(r) => r.said.take(),
+        SeamError::Unreadable(u) => u.said.take(),
     };
     writeln!(out, "{indent}{reason}")?;
     if let Some(said) = said {
@@ -153,7 +153,7 @@ mod tests {
         );
     }
 
-    fn printed(n: &Not) -> String {
+    fn printed(n: &SeamError) -> String {
         let mut out = Vec::new();
         not(&mut out, "  ", n).unwrap();
         String::from_utf8(out).unwrap()
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn an_output_whose_entry_the_store_lacks_is_one_line_naming_both() {
-        let refused = Not::refused(
+        let refused = SeamError::refused(
             &Source::new(Seam::Store, "bound"),
             Why::NotInStore {
                 output: OutputName::new("site"),
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn the_sources_words_follow_on_lines_of_their_own() {
-        let refused = Not::refused(
+        let refused = SeamError::refused(
             &Source::new(Seam::Store, "bound"),
             Why::Said,
             Some("denied".into()),

@@ -28,7 +28,9 @@ use std::io;
 use std::path::Path;
 
 use serde_json::json;
-use timber_seams::{Answer, EcosystemName, Layout, Miss, Not, Pinned, Request, Response, Version};
+use timber_seams::{
+    EcosystemName, Layout, Miss, Pinned, Request, Response, SeamError, SeamResult, Version,
+};
 
 use super::render::{crate_file_name, index_path, is_crate_name, unreadable, INDEX};
 use super::CargoProjection;
@@ -53,11 +55,11 @@ fn words(status: u16, words: impl Into<String>) -> Response {
 /// The response Cargo reads for `not`, an answer that is not the bytes
 /// it asked for: `404` absent, `403` refused, `502` unreadable, the words
 /// the answer's own.
-fn not_answered(not: &Not) -> Response {
+fn not_answered(not: &SeamError) -> Response {
     let status = match not {
-        Not::Absent(_) => 404,
-        Not::Refused(_) => 403,
-        Not::Unreadable(_) => 502,
+        SeamError::Absent(_) => 404,
+        SeamError::Refused(_) => 403,
+        SeamError::Unreadable(_) => 502,
     };
     words(status, not.to_string())
 }
@@ -104,7 +106,7 @@ fn asked(path: &str) -> Asked {
 
 /// The bytes at `path`, none where there is no such file; unreadable
 /// naming it with the system's words where it cannot be read.
-fn read(path: &Path) -> Answer<Option<Vec<u8>>> {
+fn read(path: &Path) -> SeamResult<Option<Vec<u8>>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -127,7 +129,7 @@ fn config(base: &str) -> Response {
 
 /// The index file at `path` under the layout's index at `root`; `404`
 /// where the layout holds no version of its name.
-fn index(root: &Path, path: &str) -> Answer<Response> {
+fn index(root: &Path, path: &str) -> SeamResult<Response> {
     let name = path.rsplit('/').next().unwrap_or_default();
     Ok(match read(&root.join(INDEX).join(path))? {
         Some(bytes) => Response {
@@ -148,7 +150,7 @@ fn index(root: &Path, path: &str) -> Answer<Response> {
 /// The crate `pin` names from the layout at `root`; one the layout lacks
 /// asked of the core once through `miss`, and answered from the layout
 /// once the core holds it.
-fn download(root: &Path, pin: &Pinned, miss: Miss<'_>) -> Answer<Response> {
+fn download(root: &Path, pin: &Pinned, miss: Miss<'_>) -> SeamResult<Response> {
     let path = root.join(crate_file_name(pin.name.as_str(), pin.version.as_str()));
     let bytes = match read(&path)? {
         Some(bytes) => bytes,
@@ -187,7 +189,7 @@ impl CargoProjection {
         layout: &Layout,
         request: &Request,
         miss: Miss<'_>,
-    ) -> Answer<Response> {
+    ) -> SeamResult<Response> {
         if request.method != "GET" && request.method != "HEAD" {
             return Ok(words(
                 405,
@@ -301,12 +303,12 @@ mod tests {
 
     /// The versions each miss asked the core for, the core answering each
     /// with `answer`.
-    struct Asked<F: Fn(&Pinned) -> Answer<()>> {
+    struct Asked<F: Fn(&Pinned) -> SeamResult<()>> {
         pins: RefCell<Vec<Pinned>>,
         answer: F,
     }
 
-    impl<F: Fn(&Pinned) -> Answer<()>> Asked<F> {
+    impl<F: Fn(&Pinned) -> SeamResult<()>> Asked<F> {
         fn new(answer: F) -> Self {
             Asked {
                 pins: RefCell::new(Vec::new()),
@@ -314,7 +316,7 @@ mod tests {
             }
         }
 
-        fn miss(&self, pin: &Pinned) -> Answer<()> {
+        fn miss(&self, pin: &Pinned) -> SeamResult<()> {
             self.pins.borrow_mut().push(pin.clone());
             (self.answer)(pin)
         }
@@ -332,7 +334,7 @@ mod tests {
         rig: &Rig,
         layout: &Layout,
         request: &Request,
-        asked: &Asked<impl Fn(&Pinned) -> Answer<()>>,
+        asked: &Asked<impl Fn(&Pinned) -> SeamResult<()>>,
     ) -> Response {
         rig.projection()
             .serve(layout, request, &|pin| asked.miss(pin))
@@ -469,7 +471,7 @@ mod tests {
         let layout = rig.render(&[one]);
         let words = "acceptance wanting";
         let asked = Asked::new(|_| {
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &Source::new(Seam::Policy, "consumer"),
                 Why::Said,
                 Some(words.into()),
@@ -487,9 +489,12 @@ mod tests {
         let layout = rig.render(&[]);
         let source = Source::new(Seam::Store, "registry");
         for (not, status) in [
-            (Not::absent(&source, "artifact/cargo/fam-a@9.9.9"), 404),
             (
-                Not::unreadable(
+                SeamError::absent(&source, "artifact/cargo/fam-a@9.9.9"),
+                404,
+            ),
+            (
+                SeamError::unreadable(
                     &source,
                     "artifact/cargo/fam-a@9.9.9",
                     Some("connection refused".into()),

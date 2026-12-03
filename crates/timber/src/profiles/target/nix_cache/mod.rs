@@ -84,7 +84,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Answer, Digest, Environment, Head, Not, Running, Seam, Source, Store, Target, Verified, Why,
+    Digest, Environment, Head, Running, Seam, SeamError, SeamResult, Source, Store, Target,
+    Verified, Why,
 };
 
 use super::nix_closure::{self, StorePath};
@@ -148,8 +149,8 @@ impl NixCache {
 
     /// What the environment runs, unread, since the cache keeps no
     /// marker of what was pushed to it.
-    fn no_marker(&self, environment: &Environment, table: &Table) -> Not {
-        Not::unreadable(
+    fn no_marker(&self, environment: &Environment, table: &Table) -> SeamError {
+        SeamError::unreadable(
             &self.source,
             format!("what {} runs", Named(environment)),
             Some(format!(
@@ -161,15 +162,15 @@ impl NixCache {
     }
 
     /// Refused, by this target, for `said`.
-    fn refused(&self, said: String) -> Not {
-        Not::refused(&self.source, Why::Said, Some(said))
+    fn refused(&self, said: String) -> SeamError {
+        SeamError::refused(&self.source, Why::Said, Some(said))
     }
 
     /// Every root of `roots` valid in this host's Nix store, or refused
     /// naming the first it does not hold and the host; nothing is built,
     /// substituted or fetched
     /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
-    fn held(&self, roots: &[StorePath]) -> Answer<()> {
+    fn held(&self, roots: &[StorePath]) -> SeamResult<()> {
         let mut args = vec!["--check-validity", "--print-invalid"];
         args.extend(roots.iter().map(StorePath::as_str));
         let ran = self.nix_store.output(None, &args, &[], &[], &[0])?;
@@ -190,7 +191,7 @@ impl NixCache {
     /// with its closure; timber passes it no token and sets none of its
     /// variables (timber-keeps-no-credential). attic's words on a
     /// failure are the answer, unreadable.
-    fn push_attic(&self, attic: &str, roots: &[StorePath]) -> Answer<()> {
+    fn push_attic(&self, attic: &str, roots: &[StorePath]) -> SeamResult<()> {
         let mut args = vec!["push", attic];
         args.extend(roots.iter().map(StorePath::as_str));
         self.attic.output(None, &args, &[], &[], &[0]).map(|_| ())
@@ -204,12 +205,12 @@ impl NixCache {
     /// argument (timber-keeps-no-credential). cachix pushes each root with
     /// its closure, skipping what the cache holds; its words on a failure
     /// are the answer, unreadable.
-    fn push_cachix(&self, name: &str, token: &Token, roots: &[StorePath]) -> Answer<()> {
+    fn push_cachix(&self, name: &str, token: &Token, roots: &[StorePath]) -> SeamResult<()> {
         let folder = tempfile::Builder::new()
             .prefix("timber-cachix-")
             .tempdir()
             .map_err(|e| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &self.source,
                     format!(
                         "a folder for a run of cachix under {}",
@@ -239,7 +240,7 @@ impl NixCache {
     /// the path of the file holding its token, looked up in the host's
     /// credentials by the name the table gives it, the file never opened
     /// (the-host-binds-its-seams-in-one-file).
-    fn push_of<'a>(&'a self, environment: &Environment, cache: &'a Cache) -> Answer<Push<'a>> {
+    fn push_of<'a>(&'a self, environment: &Environment, cache: &'a Cache) -> SeamResult<Push<'a>> {
         match cache {
             Cache::Attic(attic) => Ok(Push::Attic(attic)),
             Cache::Cachix { name, credential } => {
@@ -302,12 +303,12 @@ fn host() -> String {
 impl Target for NixCache {
     /// The head the core handed, as a target that is pushed to answers
     /// it, once the table is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(environment, &self.source)?;
         head()
     }
 
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         let table = Table::read(environment, &self.source)?;
         Err(self.no_marker(environment, &table))
     }
@@ -318,7 +319,7 @@ impl Target for NixCache {
     /// up before the store is asked and its token read once every root is
     /// held; nothing runs before every closure is read, and neither attic
     /// nor cachix runs before every root is held.
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         let table = Table::read(environment, &self.source)?;
         let push = self.push_of(environment, &table.cache)?;
         let index = nix_closure::index(self.store.as_ref(), version, &self.source)?;
@@ -349,7 +350,7 @@ impl Target for NixCache {
         }
     }
 
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         let table = Table::read(environment, &self.source)?;
         Err(self.no_marker(environment, &table))
     }

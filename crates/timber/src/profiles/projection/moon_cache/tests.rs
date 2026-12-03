@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use timber_fakes::{Alone, FakeStore, StoreOp};
 use timber_seams::{
     Artifact, ArtifactMeta, BuildId, CacheEntry, Contents, Digest, Ecosystem, EcosystemName, Holds,
-    Manifest, Not, Output, OutputName, Pinned, Seam, Store, Version, Why,
+    Manifest, Output, OutputName, Pinned, Seam, SeamError, Store, Version, Why,
 };
 
 use super::*;
@@ -60,7 +60,7 @@ impl Rig {
         }
     }
 
-    fn render(&self, entries: &[CacheEntry]) -> Answer<Rendered> {
+    fn render(&self, entries: &[CacheEntry]) -> SeamResult<Rendered> {
         self.projection().render(
             Contents::CacheEntries(entries),
             self.checkout.to_str().unwrap(),
@@ -96,10 +96,10 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-fn absent_naming_artifacts<T: std::fmt::Debug>(answer: Answer<T>) {
+fn absent_naming_artifacts<T: std::fmt::Debug>(answer: SeamResult<T>) {
     assert_eq!(
         answer.map(|_| ()),
-        Err(Not::absent(&MoonCache::source(), "artifacts"))
+        Err(SeamError::absent(&MoonCache::source(), "artifacts"))
     );
 }
 
@@ -129,7 +129,7 @@ fn a_hash_with_no_archive_is_absent_naming_its_path() {
     let path = rig.outputs().join("b7e1.tar.gz");
     assert_eq!(
         rig.projection().pack(&site(), &BuildId::new(B7E1), None),
-        Err(Not::absent(
+        Err(SeamError::absent(
             &MoonCache::source(),
             path.display().to_string()
         ))
@@ -145,7 +145,7 @@ fn an_outputs_directory_that_is_a_file_is_unreadable_in_the_operating_systems_wo
     let path = rig.outputs().join("b7e1.tar.gz");
     let words = fs::read(&path).unwrap_err().to_string();
     match rig.projection().pack(&site(), &BuildId::new(B7E1), None) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Projection);
             assert_eq!(u.source.profile, ECOSYSTEM);
             assert_eq!(u.what, path.display().to_string());
@@ -160,7 +160,7 @@ fn a_pack_at_a_build_identity_that_is_no_task_hash_is_refused_naming_it() {
     let rig = Rig::new();
     for bad in ["../escape", "", "B7E1", "b7e1/x"] {
         match rig.projection().pack(&site(), &BuildId::new(bad), None) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.why, Why::Said);
                 let said = r.said.unwrap();
                 assert!(
@@ -283,7 +283,7 @@ fn bytes_the_store_answers_under_another_digest_are_refused_and_nothing_is_writt
         Contents::CacheEntries(&entries),
         rig.checkout.to_str().unwrap(),
     ) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, MoonCache::source());
             assert_eq!(
                 r.why,
@@ -321,7 +321,7 @@ fn an_entry_naming_a_manifest_is_refused() {
         digest: manifest,
     }];
     match rig.render(&entries) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.why, Why::Said);
             assert!(r.said.unwrap().contains("holds a manifest"));
         }
@@ -338,7 +338,7 @@ fn an_entry_the_store_does_not_hold_is_the_stores_answer() {
         digest: Digest::of(b"never put"),
     }];
     match rig.render(&entries) {
-        Err(Not::Absent(a)) => assert_eq!(&a.source, rig.layout.source()),
+        Err(SeamError::Absent(a)) => assert_eq!(&a.source, rig.layout.source()),
         other => panic!("answered {other:?}"),
     }
     assert!(!rig.outputs().join("b7e1.tar.gz").exists());
@@ -366,7 +366,7 @@ fn a_build_identity_with_a_path_in_it_refuses_the_render_and_nothing_is_written(
         Contents::CacheEntries(&entries),
         rig.checkout.to_str().unwrap(),
     ) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, MoonCache::source());
             assert!(r.said.unwrap().contains("../escape"));
         }
@@ -398,7 +398,7 @@ fn serve_is_absent_naming_serving_and_asks_the_core_nothing() {
         assert_eq!(
             rig.projection()
                 .serve(&Layout { at: "at".into() }, &request, &miss),
-            Err(Not::absent(&MoonCache::source(), "serving")),
+            Err(SeamError::absent(&MoonCache::source(), "serving")),
             "{path}"
         );
     }
@@ -408,7 +408,7 @@ fn serve_is_absent_naming_serving_and_asks_the_core_nothing() {
 #[test]
 fn the_pins_of_a_checkout_are_absent_naming_the_lockfile() {
     let rig = Rig::new();
-    let absent = Not::absent(&MoonCache::source(), "lockfile");
+    let absent = SeamError::absent(&MoonCache::source(), "lockfile");
     for checkout in [rig.checkout.clone(), rig.checkout.join("no checkout")] {
         assert_eq!(
             rig.projection().pinned(checkout.to_str().unwrap()),

@@ -8,7 +8,7 @@
 //! resolved for a consumer of it, and a dependency of crates.io or
 //! another registry is Cargo's to resolve there.
 
-use timber_seams::{Answer, Artifact, EcosystemName, Not, Range, Requirement};
+use timber_seams::{Artifact, EcosystemName, Range, Requirement, SeamError, SeamResult};
 
 use super::render::names_artifact;
 use super::{crate_file, index, CargoProjection};
@@ -22,10 +22,10 @@ impl CargoProjection {
     /// through the store and checked as render checks it; unreadable
     /// naming its digest where its manifest cannot be read
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    pub(super) fn required(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    pub(super) fn required(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         let (_, bytes) = self.crate_bytes(held)?;
         let unreadable = |said: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &CargoProjection::source(),
                 held.digest.to_string(),
                 Some(said),
@@ -186,7 +186,7 @@ mod tests {
         let artifact = held(&store, "");
         let projection = CargoProjection::new("/checkout", Box::new(store));
         match projection.requires(&artifact) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, CargoProjection::source());
                 assert_eq!(u.what, artifact.digest.to_string());
                 assert_eq!(
@@ -210,7 +210,7 @@ mod tests {
         store.corrupt(&layers[0], b"other bytes");
         let projection = CargoProjection::new("/checkout", Box::new(store));
         match projection.requires(&artifact) {
-            Err(Not::Refused(r)) => assert_eq!(
+            Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::OtherBytes {
                     expected: layers[0].clone(),

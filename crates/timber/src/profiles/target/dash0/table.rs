@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Answer, Environment, Not, OutputName, Source};
+use timber_seams::{Environment, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -66,17 +66,17 @@ impl Table {
     /// the environment, the first key found wanting and the four the table
     /// reads: one the target does not read, or a required one missing or
     /// of another form.
-    pub fn read(environment: &Environment, source: &Source) -> Answer<Table> {
+    pub fn read(environment: &Environment, source: &Source) -> SeamResult<Table> {
         let named = Named(environment);
         let wanting = |key: &str, said: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 source,
                 format!("setting {key} of {named}"),
                 Some(format!("{said}; {}", reads())),
             )
         };
         let Some(settings) = environment.settings.as_object() else {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 source,
                 format!("the {PROFILE} table of {named}"),
                 Some(format!("the settings are no table, and {}", reads())),
@@ -256,7 +256,7 @@ mod tests {
     /// name the four keys the table reads.
     fn wanting(settings: Value) -> (String, String) {
         match Table::read(&deneb(settings.clone()), &source()) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());
                 let said = u.said.expect("the target's words");
                 assert!(

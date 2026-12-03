@@ -22,10 +22,10 @@ use std::slice;
 
 use serde_json::json;
 use timber_seams::{
-    canonical, no_cache_entries, no_lockfile, no_serving, Answer, Artifact, ArtifactMeta, BuildId,
-    Component, ComponentName, Contents, Digest, Ecosystem, EcosystemName, Holds, Layout, Miss, Not,
+    canonical, no_cache_entries, no_lockfile, no_serving, Artifact, ArtifactMeta, BuildId,
+    Component, ComponentName, Contents, Digest, Ecosystem, EcosystemName, Holds, Layout, Miss,
     Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request,
-    Requirement, Response, Seam, Version, Why,
+    Requirement, Response, Seam, SeamError, SeamResult, Version, Why,
 };
 
 use crate::Fake;
@@ -273,7 +273,12 @@ fn every(_: &str) -> bool {
 }
 
 impl Projection for FakeProjection {
-    fn pack(&self, output: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         let probes = self.state().probes.clone();
         let given = json!({
             "output": output,
@@ -299,7 +304,7 @@ impl Projection for FakeProjection {
                         return Err(no_cache_entries(source));
                     }
                     if s.no_archive.contains(at) {
-                        return Err(Not::absent(source, format!("the archive of {at}")));
+                        return Err(SeamError::absent(source, format!("the archive of {at}")));
                     }
                     s.packs += 1;
                     let pack = s.unsteady.then_some(s.packs);
@@ -321,7 +326,7 @@ impl Projection for FakeProjection {
                     .cloned()
                     .unwrap_or_else(|| EcosystemName::new(output.name.as_str()));
                 let meta = ArtifactMeta::new(s.ecosystem.clone(), name, version.clone())
-                    .map_err(|bad| Not::refused(source, Why::Said, Some(bad.to_string())))?;
+                    .map_err(|bad| SeamError::refused(source, Why::Said, Some(bad.to_string())))?;
                 s.packs += 1;
                 let pack = s.unsteady.then_some(s.packs);
                 let bytes = canonical(&json!({
@@ -341,7 +346,7 @@ impl Projection for FakeProjection {
         )
     }
 
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         let given = json!({ "contents": contents, "at": at });
         self.ask(
             ProjectionOp::Render,
@@ -366,7 +371,7 @@ impl Projection for FakeProjection {
         )
     }
 
-    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
         let given = json!({ "layout": layout, "request": request });
         let asked = named_in(&request.path);
         // The core is asked with the fake let go, since the core renders
@@ -394,15 +399,20 @@ impl Projection for FakeProjection {
                     return Ok(words(404, format!("{} names no version", request.path)));
                 };
                 match missed {
-                    Some(Err(not @ Not::Absent(_))) => return Ok(words(404, not.to_string())),
-                    Some(Err(not @ Not::Refused(_))) => return Ok(words(403, not.to_string())),
+                    Some(Err(not @ SeamError::Absent(_))) => {
+                        return Ok(words(404, not.to_string()))
+                    }
+                    Some(Err(not @ SeamError::Refused(_))) => {
+                        return Ok(words(403, not.to_string()))
+                    }
                     Some(Err(not)) => return Ok(words(502, not.to_string())),
                     Some(Ok(())) | None => {}
                 }
                 let meta = match s.held(&layout.at, &pin) {
                     Some(meta) => meta,
-                    None => ArtifactMeta::new(s.ecosystem.clone(), pin.name, pin.version)
-                        .map_err(|bad| Not::refused(source, Why::Said, Some(bad.to_string())))?,
+                    None => ArtifactMeta::new(s.ecosystem.clone(), pin.name, pin.version).map_err(
+                        |bad| SeamError::refused(source, Why::Said, Some(bad.to_string())),
+                    )?,
                 };
                 Ok(Response {
                     status: 200,
@@ -413,7 +423,7 @@ impl Projection for FakeProjection {
         )
     }
 
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         let given = json!({ "checkout": checkout });
         self.ask(
             ProjectionOp::Pinned,
@@ -432,7 +442,7 @@ impl Projection for FakeProjection {
         )
     }
 
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         let given = json!({ "held": held });
         let manifest = format!(
             "the manifest of {}@{}",
@@ -447,12 +457,12 @@ impl Projection for FakeProjection {
                 s.manifests
                     .get(&held.digest)
                     .cloned()
-                    .ok_or_else(|| Not::absent(source, manifest))
+                    .ok_or_else(|| SeamError::absent(source, manifest))
             },
         )
     }
 
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         let given = json!({ "range": range, "versions": versions });
         self.ask(
             ProjectionOp::Satisfying,
@@ -467,7 +477,7 @@ impl Projection for FakeProjection {
                         .collect());
                 }
                 let req = semver::VersionReq::parse(range.as_str())
-                    .map_err(|e| Not::refused(source, Why::Said, Some(e.to_string())))?;
+                    .map_err(|e| SeamError::refused(source, Why::Said, Some(e.to_string())))?;
                 let mut kept: Vec<(semver::Version, &Version)> = versions
                     .iter()
                     .filter_map(|v| semver::Version::parse(v.as_str()).ok().map(|p| (p, v)))
@@ -508,9 +518,9 @@ mod tests {
             .unwrap()
     }
 
-    fn absent_naming_cache_entries<T: std::fmt::Debug>(answer: Answer<T>) {
+    fn absent_naming_cache_entries<T: std::fmt::Debug>(answer: SeamResult<T>) {
         match answer {
-            Err(Not::Absent(a)) => assert_eq!(a.what, "cache entries"),
+            Err(SeamError::Absent(a)) => assert_eq!(a.what, "cache entries"),
             other => panic!("answered {other:?}"),
         }
     }
@@ -568,7 +578,7 @@ mod tests {
         let projection = FakeProjection::new(Ecosystem::new("eco"));
         assert!(matches!(
             projection.pack(&output(), &b7e1(), Some(&Alone::new(&output(), "").at())),
-            Err(Not::Refused(r)) if r.said.as_deref() == Some("the metadata names no version")
+            Err(SeamError::Refused(r)) if r.said.as_deref() == Some("the metadata names no version")
         ));
     }
 
@@ -641,7 +651,7 @@ mod tests {
         let projection = FakeProjection::new(Ecosystem::new("eco"));
         projection.no_archive(&b7e1());
         match projection.pack(&output(), &b7e1(), None) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Projection);
                 assert_eq!(a.what, "the archive of b7e1");
             }
@@ -688,7 +698,7 @@ mod tests {
             .unwrap()
             .layout;
         let asked = std::cell::RefCell::new(Vec::new());
-        let refusal = Not::refused(
+        let refusal = SeamError::refused(
             &timber_seams::Source::new(Seam::Policy, "core"),
             Why::Said,
             Some("acceptance wanting".into()),
@@ -729,11 +739,14 @@ mod tests {
         for (status, answer) in [
             (
                 404,
-                Err(Not::absent(&source, "name artifact/eco/@scope/pkg@2.0.0")),
+                Err(SeamError::absent(
+                    &source,
+                    "name artifact/eco/@scope/pkg@2.0.0",
+                )),
             ),
             (
                 502,
-                Err(Not::unreadable(
+                Err(SeamError::unreadable(
                     &source,
                     "the store",
                     Some("connection refused".into()),
@@ -774,7 +787,7 @@ mod tests {
         };
         for path in ["", "site/1.0.0"] {
             match projection.serve(&layout, &request(path), &|_| panic!("asked the core")) {
-                Err(Not::Absent(a)) => {
+                Err(SeamError::Absent(a)) => {
                     assert_eq!(a.source.seam, Seam::Projection);
                     assert_eq!(a.what, "serving");
                 }
@@ -802,7 +815,7 @@ mod tests {
             pins.iter().cloned().map(Pin::Version).collect::<Vec<_>>()
         );
         match projection.pinned("/work/another") {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Projection);
                 assert_eq!(a.what, "lockfile");
             }
@@ -866,7 +879,7 @@ mod tests {
         projection.manifest(&held("1.0.0").digest, &requirements);
         assert_eq!(projection.requires(&held("1.0.0")).unwrap(), requirements);
         match projection.requires(&held("1.1.0")) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Projection);
                 assert_eq!(a.what, "the manifest of site@1.1.0");
             }
@@ -927,7 +940,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         match projection.satisfying(&Range::new("not a range"), &versions(&["1.0.0"])) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source.seam, Seam::Projection);
                 assert_eq!(r.why, Why::Said);
                 assert_eq!(r.said, Some(words));

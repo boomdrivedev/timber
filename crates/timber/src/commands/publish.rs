@@ -37,7 +37,7 @@ use timber_core::{
     accept, answer_json, publish, AcceptAsk, Ask, Judged, Kept, Moved, Publish, Published, ToldBy,
     WhyWanting, LOCAL,
 };
-use timber_seams::{Answer, Branch, ComponentName, Not, RequiredClaim, Source};
+use timber_seams::{Branch, ComponentName, RequiredClaim, SeamError, SeamResult, Source};
 
 use crate::bindings::Teller;
 use crate::{render, unsigned, Binding};
@@ -69,7 +69,7 @@ struct Offered {
 #[derive(Clone, Debug, PartialEq)]
 enum Gate {
     /// This host's publish told its own gate, and this is its answer.
-    Told(Answer<Judged>),
+    Told(SeamResult<Judged>),
     /// A job outside timber tells the gate, in the file's words; the
     /// gate was not asked.
     Job(String),
@@ -106,7 +106,12 @@ impl Gate {
     }
 }
 
-pub fn run(args: &PublishArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(
+    args: &PublishArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+) -> i32 {
     let answer = ask(args, binding, at);
     let _ = if args.json {
         json(out, &answer)
@@ -126,12 +131,12 @@ pub fn run(args: &PublishArgs, binding: &Answer<Binding>, at: &Path, out: &mut d
     }
 }
 
-fn ask(args: &PublishArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Offered> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Offered> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let signer = binding.signer.clone().ok_or_else(unsigned)?;
     let history = binding.history(at)?;
     let tree = history.workdir().ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::history(LOCAL),
             format!(
                 "working tree at {}, which the landing's cache entries are rendered into",
@@ -184,7 +189,7 @@ fn ask(args: &PublishArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Offer
 
 /// The answer as one JSON document: the publish's, in the core's one
 /// form, each offered version's entry with its `gate` member.
-fn json(out: &mut dyn Write, answer: &Answer<Offered>) -> io::Result<()> {
+fn json(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
     let value = match answer {
         Ok(offered) => {
             let mut value = answer_json::<&Publish>(&Ok(&offered.publish));
@@ -331,7 +336,7 @@ fn root(out: &mut dyn Write, rooted: &Rooted) -> io::Result<()> {
     Ok(())
 }
 
-fn text(out: &mut dyn Write, answer: &Answer<Offered>) -> io::Result<()> {
+fn text(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
     let offered = match answer {
         Ok(offered) => offered,
         Err(not) => return render::not(out, "", not),

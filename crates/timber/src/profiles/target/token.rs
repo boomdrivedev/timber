@@ -19,7 +19,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use timber_seams::{Answer, Not, Source};
+use timber_seams::{SeamError, SeamResult, Source};
 
 use crate::bindings::Credentials;
 
@@ -72,9 +72,9 @@ pub fn path<'c>(
     credentials: &'c Credentials,
     credential: &Credential<'_>,
     source: &Source,
-) -> Answer<&'c Path> {
+) -> SeamResult<&'c Path> {
     credentials.path(credential.name).ok_or_else(|| {
-        Not::unreadable(
+        SeamError::unreadable(
             source,
             credential.what(),
             Some(format!(
@@ -93,9 +93,9 @@ pub fn path<'c>(
 /// naming the credential and the path with the operating system's words
 /// where the file cannot be read, and the credential where it holds
 /// nothing but whitespace, so nothing runs.
-pub fn read(path: &Path, credential: &Credential<'_>, source: &Source) -> Answer<Token> {
+pub fn read(path: &Path, credential: &Credential<'_>, source: &Source) -> SeamResult<Token> {
     let text = fs::read_to_string(path).map_err(|e| {
-        Not::unreadable(
+        SeamError::unreadable(
             source,
             format!("credential {} at {}", credential.name, path.display()),
             Some(e.to_string()),
@@ -103,7 +103,7 @@ pub fn read(path: &Path, credential: &Credential<'_>, source: &Source) -> Answer
     })?;
     let token = text.trim_end();
     if token.is_empty() {
-        return Err(Not::unreadable(
+        return Err(SeamError::unreadable(
             source,
             credential.what(),
             Some(format!(
@@ -151,9 +151,9 @@ mod tests {
     }
 
     /// What an unreadable answer named and its words.
-    fn unreadable<T: fmt::Debug>(answer: Answer<T>) -> (String, String) {
+    fn unreadable<T: fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());
                 (u.what, u.said.expect("the module's words"))
             }
@@ -240,7 +240,7 @@ mod tests {
         fs::write(&file, format!("{TOKEN}\n")).unwrap();
         let token = read(&file, &credential(), &source()).unwrap();
         assert_eq!(format!("{token:?}"), "Token(…)");
-        assert!(!format!("{:?}", Ok::<_, Not>(token)).contains(TOKEN));
+        assert!(!format!("{:?}", Ok::<_, SeamError>(token)).contains(TOKEN));
 
         let mut not_text = TOKEN.as_bytes().to_vec();
         not_text.extend([0xff, 0xfe, b'\n']);

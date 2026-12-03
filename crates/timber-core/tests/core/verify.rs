@@ -11,10 +11,10 @@ use serde_json::json;
 use timber_core::{verify, Published, Told, Verified, VerifiedNotes, VerifyAsk, NOTES};
 use timber_fakes::{Fault, LandingOp, PolicyOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    Answer, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, Envelope, Held, IndexMeta, Manifest, Name, NamedSigner, Not,
-    Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam, SignerId, Store,
-    Version, Why,
+    AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, Envelope, Held, IndexMeta, Manifest, Name, NamedSigner, Outcome,
+    Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
+    SignerId, Store, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -76,7 +76,7 @@ fn ask(version: &str) -> VerifyAsk {
     }
 }
 
-fn verified(world: &World, ask: &VerifyAsk) -> Answer<Verified> {
+fn verified(world: &World, ask: &VerifyAsk) -> SeamResult<Verified> {
     verify(&world.fakes.seams(), &world.history(), ask)
 }
 
@@ -167,7 +167,7 @@ fn a_published_version_names_its_index_and_every_artifact() {
 #[test]
 fn a_version_never_published_is_absent_naming_its_name() {
     let (world, _) = published();
-    let Err(Not::Absent(a)) = verified(&world, &ask("9.9.9")) else {
+    let Err(SeamError::Absent(a)) = verified(&world, &ask("9.9.9")) else {
         panic!("a version never published was verified")
     };
     assert!(a.what.contains("lib-v9.9.9"), "{}", a.what);
@@ -177,7 +177,7 @@ fn a_version_never_published_is_absent_naming_its_name() {
 #[test]
 fn several_components_and_none_named_is_refused_naming_them() {
     let (world, _) = published();
-    let Err(Not::Refused(r)) = verified(
+    let Err(SeamError::Refused(r)) = verified(
         &world,
         &VerifyAsk {
             component: None,
@@ -205,7 +205,7 @@ struct Watched {
 }
 
 impl Policy for Watched {
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required> {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         let yeses = self
             .landing
             .calls()
@@ -222,19 +222,19 @@ impl Policy for Watched {
         self.inner.policy_for(revision, audience)
     }
 
-    fn channels(&self, revision: &Revision) -> Answer<PolicyChannels> {
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
         self.inner.channels(revision)
     }
 
-    fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
+    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
         self.inner.environments(revision)
     }
 
-    fn cache_kept(&self, revision: &Revision) -> Answer<timber_seams::Keeping> {
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<timber_seams::Keeping> {
         self.inner.cache_kept(revision)
     }
 
-    fn declarations(&self, revision: &Revision) -> Answer<timber_seams::Declarations> {
+    fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
 }
@@ -277,7 +277,7 @@ fn the_policy_is_read_once_for_acceptance_at_the_tags_revision_after_the_landing
 #[test]
 fn no_policy_for_the_audience_is_absent_naming_it_and_the_revision() {
     let (world, _) = published();
-    let Err(Not::Absent(a)) = verified(
+    let Err(SeamError::Absent(a)) = verified(
         &world,
         &VerifyAsk {
             audience: Audience::Channel(ChannelId::new(None, ChannelName::new("beta"))),
@@ -518,7 +518,7 @@ fn a_listing_no_bound_signer_profile_reads_is_unreadable() {
     let before = verifies(&world.fakes.signer.calls());
 
     let answer = verified(&world, &ask("0.2.0"));
-    let Err(Not::Unreadable(u)) = &answer else {
+    let Err(SeamError::Unreadable(u)) = &answer else {
         panic!("{answer:?}")
     };
     assert_eq!(u.source.seam, Seam::Signer);
@@ -666,7 +666,7 @@ fn notes_whose_bytes_are_not_text_are_unreadable_naming_the_digest() {
 
     let verified = verified(&world, &ask("0.2.0")).unwrap();
     assert_eq!(verified.index, other);
-    let Some(Err(Not::Unreadable(u))) = &verified.notes else {
+    let Some(Err(SeamError::Unreadable(u))) = &verified.notes else {
         panic!("bytes that are not text were shown: {:?}", verified.notes)
     };
     assert!(u.what.contains(notes.as_str()), "{u:?}");
@@ -685,7 +685,7 @@ fn claims_that_cannot_be_read_are_unreadable_with_the_stores_words() {
         Fault::Unreadable("connection refused".into()),
         Times::UntilHealed,
     );
-    let Err(Not::Unreadable(u)) = verified(&world, &ask("0.2.0")) else {
+    let Err(SeamError::Unreadable(u)) = verified(&world, &ask("0.2.0")) else {
         panic!("claims that cannot be read were answered")
     };
     assert_eq!(u.said.as_deref(), Some("connection refused"));

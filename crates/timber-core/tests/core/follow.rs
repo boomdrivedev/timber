@@ -10,9 +10,9 @@ use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{promote, Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{FakeSigner, KeeperOp, SignerOp, StoreOp};
 use timber_seams::{
-    Answer, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, EnvironmentName, Keeper, NamedSigner, Not, Promotion, Required,
-    RequiredClaim, Signer, SignerId, Store, Version, Why,
+    AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, EnvironmentName, Keeper, NamedSigner, Promotion, Required,
+    RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -230,7 +230,7 @@ fn report(
 }
 
 /// The gate's move on `environment`'s reports, asked at `at`.
-fn followed(world: &World, environment: &str, at: u64) -> Answer<Follows> {
+fn followed(world: &World, environment: &str, at: u64) -> SeamResult<Follows> {
     follow(
         &world.fakes.seams(),
         &world.history(),
@@ -245,7 +245,7 @@ fn followed(world: &World, environment: &str, at: u64) -> Answer<Follows> {
 }
 
 /// The one channel's answer of `follows`, which must name `channel`.
-fn only(follows: Answer<Follows>, channel: &str) -> Answer<After> {
+fn only(follows: SeamResult<Follows>, channel: &str) -> SeamResult<After> {
     let follows = follows.expect("follow answered");
     assert_eq!(follows.channels.len(), 1, "{follows:?}");
     let (id, answer) = follows.channels.into_iter().next().unwrap();
@@ -254,7 +254,7 @@ fn only(follows: Answer<Follows>, channel: &str) -> Answer<After> {
 }
 
 /// The version and index a move answered `Moved` went to.
-fn moved_to(answer: &Answer<After>) -> (Version, Digest) {
+fn moved_to(answer: &SeamResult<After>) -> (Version, Digest) {
     match answer {
         Ok(After::Promoted(Promoted::Moved { to, .. })) => (to.version.clone(), to.index.clone()),
         other => panic!("answered {other:?}, not moved"),
@@ -268,14 +268,14 @@ fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
             .iter()
             .map(|e| Promotion::of(&Claim::from_envelope(e).unwrap()).unwrap())
             .collect(),
-        Err(Not::Absent(_)) => vec![],
+        Err(SeamError::Absent(_)) => vec![],
         Err(not) => panic!("the chain of {channel} answered {not:?}"),
     }
 }
 
-fn refused(answer: Answer<After>) -> Why {
+fn refused(answer: SeamResult<After>) -> Why {
     match answer {
-        Err(Not::Refused(r)) => r.why,
+        Err(SeamError::Refused(r)) => r.why,
         other => panic!("answered {other:?}, not refused"),
     }
 }
@@ -430,7 +430,7 @@ fn an_older_report_of_a_newer_version_never_carries_the_channel_ahead() {
 }
 
 /// `channel` asked to move `to` by `asker`, the host signing as it.
-fn asked(world: &World, channel: &str, to: To, asker: &str) -> Answer<Promoted> {
+fn asked(world: &World, channel: &str, to: To, asker: &str) -> SeamResult<Promoted> {
     promote(
         &world.fakes.seams(),
         &world.history(),
@@ -466,7 +466,7 @@ fn an_asked_move_of_second_ahead_of_srvs_newest_report_is_refused_and_nothing_is
     for ask in [to("0.2.0"), to("0.1.0"), To::Back] {
         let before = counts(&world);
         let answer = asked(&world, "second", ask.clone(), GATE);
-        let Err(Not::Refused(refusal)) = answer else {
+        let Err(SeamError::Refused(refusal)) = answer else {
             panic!("asking second {ask:?} answered {answer:?}, not refused")
         };
         assert_eq!(
@@ -537,7 +537,7 @@ fn an_environment_with_no_report_holds_the_channel_naming_its_absent_answer() {
     assert_eq!(reports[0], (env("us"), Ok(us)));
     assert_eq!(reports[1].0, env("asia"));
     assert!(
-        matches!(&reports[1].1, Err(Not::Absent(a)) if a.what.contains("environment asia of lib")),
+        matches!(&reports[1].1, Err(SeamError::Absent(a)) if a.what.contains("environment asia of lib")),
         "{:?}",
         reports[1].1
     );
@@ -556,7 +556,7 @@ fn a_report_by_a_signer_that_may_not_report_counts_for_nothing_and_holds_the_cha
     let Ok(After::Held { reports }) = answer else {
         panic!("answered {answer:?}, not held")
     };
-    assert!(matches!(&reports[..], [(e, Err(Not::Absent(_)))] if *e == env("srv")));
+    assert!(matches!(&reports[..], [(e, Err(SeamError::Absent(_)))] if *e == env("srv")));
     assert!(chain_of(&world, &of("second")).is_empty());
 }
 
@@ -669,7 +669,7 @@ fn two_channels_after_srv_one_moves_and_the_other_is_refused_naming_the_review()
     assert!(
         matches!(
             &follows.channels[1].1,
-            Err(Not::Refused(r)) if matches!(r.why, Why::Wanting { kind: ClaimKind::Review, .. })
+            Err(SeamError::Refused(r)) if matches!(r.why, Why::Wanting { kind: ClaimKind::Review, .. })
         ),
         "{:?}",
         follows.channels[1].1
@@ -715,7 +715,7 @@ fn a_report_whose_version_resolves_to_another_index_is_unreadable_naming_both() 
     report(&world, DEPLOYER, "srv", ("0.1.0", &second), AT + 2 * HOUR);
     let before = counts(&world);
     match only(followed(&world, "srv", AT + 2 * HOUR), "second") {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             let said = u.said.expect("the store's resolve named");
             assert!(said.contains(first.as_str()), "{said}");
             assert!(said.contains(second.as_str()), "{said}");

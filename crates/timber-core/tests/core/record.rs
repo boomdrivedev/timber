@@ -11,7 +11,7 @@ use timber_core::{
     answer_json, rebuild, Ask, Entry, Filter, Noted, Published, RebuildAsk, Rebuilt, Written, BOUND,
 };
 use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
-use timber_seams::{Branch, Digest, Name, Not, Outcome, Report, Revision, Store, Why};
+use timber_seams::{Branch, Digest, Name, Outcome, Report, Revision, SeamError, Store, Why};
 
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
     let mut found = Vec::new();
@@ -141,7 +141,7 @@ fn a_published_versions_entry_deleted_and_rebuilt_is_the_file_publish_wrote() {
         ]
     );
 
-    let json = answer_json(&Ok::<_, Not>(answer));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
     assert_eq!(json["answer"], "ok");
     assert_eq!(json["value"]["record"], kept.dir().display().to_string());
     let entries = &json["value"]["entries"];
@@ -249,7 +249,7 @@ fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_asked_nothing() {
         &ask(&world, &world.start),
     );
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(
                 r.why,
                 Why::NotLanded {
@@ -357,7 +357,7 @@ fn an_entry_naming_another_index_is_refused_left_unchanged_and_the_others_writte
 
     let answer = rebuilt(&world);
     match &answer.entries[0] {
-        (entry, Err(Not::Refused(r))) => {
+        (entry, Err(SeamError::Refused(r))) => {
             assert_eq!(entry.tag, "lib-v0.2.0");
             assert_eq!(
                 r.why,
@@ -395,7 +395,7 @@ fn a_store_that_cannot_be_reached_is_unreadable_with_its_words_and_writes_no_fil
         &kept,
         &ask(&world, &world.head),
     ) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
         other => panic!("answered {other:?}"),
     }
     assert!(!kept.dir().exists(), "a file of the record was written");
@@ -420,7 +420,7 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_writes_no_fil
         &kept,
         &ask(&world, &world.head),
     ) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert!(u.what.contains("web-v0.1.0"), "{}", u.what);
             assert!(u.what.contains(bytes.as_str()), "{}", u.what);
             assert_eq!(u.source, store());

@@ -11,8 +11,8 @@ use timber_conformance::seams::keeper::{self, KeeperRig};
 use timber_conformance::{run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Chain, ChannelId, ChannelName, ComponentName, Digest, Envelope, Keeper, Moved, Not, Promotion,
-    Read, Revision, Satisfied, Signer, SignerId, Version, Why,
+    Chain, ChannelId, ChannelName, ComponentName, Digest, Envelope, Keeper, Moved, Promotion, Read,
+    Revision, Satisfied, SeamError, Signer, SignerId, Version, Why,
 };
 
 const GATE: &str = "gate";
@@ -195,7 +195,7 @@ fn a_components_chain_is_held_at_its_ref_alone() {
         ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("beta")),
     ] {
         assert!(
-            matches!(rig.keeper.chain(&other), Err(Not::Absent(_))),
+            matches!(rig.keeper.chain(&other), Err(SeamError::Absent(_))),
             "{other} holds lib's claim"
         );
     }
@@ -207,9 +207,11 @@ fn bound_at(repo: &Repo, commit: &str) -> GitRef {
     GitRef::new(&repo.path, None)
 }
 
-fn unreadable_naming(answer: timber_seams::Answer<Chain>, commit: &str) {
+fn unreadable_naming(answer: timber_seams::SeamResult<Chain>, commit: &str) {
     match answer {
-        Err(Not::Unreadable(u)) => assert!(u.what.contains(commit), "{u:?} names no {commit}"),
+        Err(SeamError::Unreadable(u)) => {
+            assert!(u.what.contains(commit), "{u:?} names no {commit}")
+        }
         other => panic!("a ref holding no chain answered {other:?}"),
     }
 }
@@ -277,7 +279,7 @@ fn two_hosts_appending_after_one_head_hold_the_first_and_refuse_the_second() {
     let (first, second) = (promotion(&stable(), 2), promotion(&stable(), 3));
     a.append(&stable(), &first, Some(&root.digest())).unwrap();
     match b.append(&stable(), &second, Some(&root.digest())) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NotHead {
                 head: Some(first.digest())
@@ -303,7 +305,7 @@ fn a_remote_refusing_for_its_own_reasons_is_refused_with_gits_words_verbatim() {
     .unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     match keeper.append(&stable(), &promotion(&stable(), 2), Some(&root.digest())) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.why, Why::Said);
             let said = r.said.expect("git's words");
             assert!(
@@ -331,7 +333,7 @@ fn with_no_remote_the_repositorys_own_ref_moves_only_from_where_it_was_read() {
         .unwrap();
     let at = repo.git(&["rev-parse", &ledger(&stable())]);
     match keeper.append(&stable(), &promotion(&stable(), 3), Some(&root.digest())) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NotHead {
                 head: Some(theirs.digest())
@@ -355,7 +357,7 @@ fn a_remote_rewritten_under_a_reader_is_a_fork_and_the_readers_copy_keeps_what_i
     let [ours, theirs] = rig.fork(&stable());
     let read = rig.scratch.repo.git(&["rev-parse", &ledger(&stable())]);
     match rig.keeper.chain(&stable()) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::Fork {
                 predecessor: Some(promotion(&stable(), 1).digest()),
@@ -395,7 +397,7 @@ fn a_remote_rolled_back_to_an_ancestor_is_unreadable_naming_the_claims_it_lost()
             .map(|_| ()),
     ] {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 for lost in [&second, &third] {
                     assert!(u.what.contains(lost.digest().as_str()), "{u:?}");
                 }
@@ -407,7 +409,7 @@ fn a_remote_rolled_back_to_an_ancestor_is_unreadable_naming_the_claims_it_lost()
     git(&rig.scratch.remote, &["update-ref", "-d", &name]);
     assert!(matches!(
         rig.keeper.chain(&stable()),
-        Err(Not::Unreadable(u)) if u.what.contains(first.digest().as_str())
+        Err(SeamError::Unreadable(u)) if u.what.contains(first.digest().as_str())
     ));
 }
 
@@ -443,7 +445,7 @@ fn the_remote_gone_after_a_read_answers_the_chain_as_last_fetched_with_gits_word
         .keeper
         .append(&stable(), &promotion(&stable(), 2), Some(&first.digest()))
     {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
         other => panic!("an append with the remote gone answered {other:?}"),
     }
     assert_eq!(
@@ -455,7 +457,7 @@ fn the_remote_gone_after_a_read_answers_the_chain_as_last_fetched_with_gits_word
     );
     let never = ChannelId::new(None, ChannelName::new("beta"));
     match rig.keeper.chain(&never) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
         other => panic!("a chain never fetched answered {other:?}"),
     }
 }
@@ -468,7 +470,7 @@ fn an_empty_channel_read_then_the_remote_gone_answers_no_claims_as_last_fetched(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    assert!(matches!(rig.keeper.chain(&beta), Err(Not::Absent(_))));
+    assert!(matches!(rig.keeper.chain(&beta), Err(SeamError::Absent(_))));
     let words = rig.unreachable();
     match rig.keeper.chain(&beta) {
         Ok(Chain {
@@ -482,7 +484,7 @@ fn an_empty_channel_read_then_the_remote_gone_answers_no_claims_as_last_fetched(
         other => panic!("an empty channel with the remote gone answered {other:?}"),
     }
     match rig.keeper.append(&beta, &promotion(&beta, 1), None) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words.as_str())),
         other => panic!("an append with the remote gone answered {other:?}"),
     }
 }
