@@ -4,6 +4,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+#[cfg(not(test))]
 use std::process::{Command, Stdio};
 
 use timber_seams::{SeamError, SeamResult, Source};
@@ -78,15 +79,10 @@ fn environment(env_drop: &[&str], env_set: EnvSet<'_>) -> Vec<(OsString, OsStrin
     env
 }
 
-/// `call` run: as a child process outside a unit test.
-#[cfg(not(test))]
-fn started(call: &Call) -> std::io::Result<Ran> {
-    spawned(call)
-}
-
 /// `call` run as a child process, what it printed and how it exited; the
 /// operating system's error where it cannot start.
-fn spawned(call: &Call) -> std::io::Result<Ran> {
+#[cfg(not(test))]
+fn started(call: &Call) -> std::io::Result<Ran> {
     let mut command = Command::new(&call.program);
     command
         .args(&call.args)
@@ -121,10 +117,17 @@ fn spawned(call: &Call) -> std::io::Result<Ran> {
 }
 
 /// `call` answered by the stand-in this thread holds for its program, in
-/// a unit test (logic-is-tested-as-units-and-few-tests-run-the-binary).
+/// a unit test, which starts no program; one with no stand-in panics,
+/// naming it (logic-is-tested-as-units-and-few-tests-run-the-binary,
+/// timbers-unit-tests-answer-each-program-with-a-stand-in).
 #[cfg(test)]
 fn started(call: &Call) -> std::io::Result<Ran> {
-    stand_in::answer(call).unwrap_or_else(|| spawned(call))
+    stand_in::answer(call).unwrap_or_else(|| {
+        panic!(
+            "a unit test starts no program, and {} has no stand-in on this thread",
+            call.program.display()
+        )
+    })
 }
 
 impl Tool {
@@ -567,5 +570,11 @@ mod tests {
             .filter(|(name, _)| name == "GH_TOKEN")
             .count();
         assert_eq!(tokens, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "a unit test starts no program, and git has no stand-in")]
+    fn a_program_with_no_stand_in_is_never_started() {
+        let _ = tool(Path::new("git")).output(None, &["--version"], &[], &[], &[0]);
     }
 }
