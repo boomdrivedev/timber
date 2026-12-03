@@ -114,10 +114,10 @@ fn promote(host: &Host, at: &Path, policy: &Revision, channel: &str, versions: &
 fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &[Moved]) {
     let channel = ChannelId::new(None, ChannelName::new(channel));
     let binding = host.bind(at).expect("the host binds");
-    let keeper = &binding.seams.keeper;
+    let ledger = &binding.seams.ledger;
     let gate = FakeSigner::new();
     gate.hold(&SignerId::new("gate"));
-    let mut head = timber_core::channel(keeper.as_ref(), &channel).unwrap();
+    let mut head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
     for (n, to) in moves.iter().enumerate() {
         let (from, predecessor) = match &head {
             timber_core::Channel::At { head, chain, .. } => {
@@ -143,10 +143,10 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
         let envelope = gate
             .sign(&promotion.claim(policy.clone()), &SignerId::new("gate"))
             .unwrap();
-        keeper
+        ledger
             .append(&channel, &envelope, predecessor.as_ref())
             .unwrap();
-        head = timber_core::channel(keeper.as_ref(), &channel).unwrap();
+        head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
     }
 }
 

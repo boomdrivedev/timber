@@ -7,7 +7,7 @@ pub mod store;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use timber_seams::{Keeper, RepositoryName, Seam, SeamResult, Source, Store};
+use timber_seams::{Ledger, RepositoryName, Seam, SeamResult, Source, Store};
 
 use crate::bindings::Table;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -41,7 +41,7 @@ pub fn bind(
     table: &Table,
     repository: &Path,
     open: &dyn Fn() -> SeamResult<Box<dyn Store>>,
-) -> SeamResult<Box<dyn Keeper>> {
+) -> SeamResult<Box<dyn Ledger>> {
     match table.key() {
         "git_ref" => {
             let options: GitRefOptions = table.options()?;
@@ -70,7 +70,7 @@ pub fn left(
     remote: Option<String>,
     open: &dyn Fn() -> SeamResult<Box<dyn Store>>,
     from: &RepositoryName,
-) -> SeamResult<Box<dyn Keeper>> {
+) -> SeamResult<Box<dyn Ledger>> {
     let Some(table) = table else {
         return Ok(given(repository, remote));
     };
@@ -96,7 +96,7 @@ pub fn left(
 /// the branch is, so every checkout of the repository reads one chain;
 /// and in the repository's own refs, where it keeps its branch, with
 /// nothing pushed, where the landing has none.
-pub fn given(repository: &Path, remote: Option<String>) -> Box<dyn Keeper> {
+pub fn given(repository: &Path, remote: Option<String>) -> Box<dyn Ledger> {
     Box::new(GitRef::new(repository, remote))
 }
 
@@ -104,7 +104,7 @@ pub fn given(repository: &Path, remote: Option<String>) -> Box<dyn Keeper> {
 /// every worktree of it on the host shares and no push carries
 /// (every-record-is-readable-with-no-timber-process-running).
 fn common_dir(repository: &Path) -> SeamResult<PathBuf> {
-    let git = Tool::new("git", Source::new(Seam::Keeper, "store"));
+    let git = Tool::new("git", Source::new(Seam::Ledger, "store"));
     let ran = git.output(
         None,
         &[

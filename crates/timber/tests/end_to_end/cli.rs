@@ -722,7 +722,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
         .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
     let origin = timber::profiles::ledger::git_ref::GitRef::new(&host.repo, Some("origin".into()));
-    timber_seams::Keeper::append(&origin, &stable(), &envelope, None).unwrap();
+    timber_seams::Ledger::append(&origin, &stable(), &envelope, None).unwrap();
     git(
         &host.repo,
         &["update-ref", "-d", "refs/timber/ledger/stable"],

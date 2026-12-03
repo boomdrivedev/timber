@@ -279,7 +279,7 @@ fn the_policy_in_force_asks_the_landing_and_the_policy_alone_and_writes_nothing(
             world.fakes.store.calls().len(),
             world.fakes.build.calls().len(),
             world.fakes.signer.calls().len(),
-            world.fakes.keeper.calls().len(),
+            world.fakes.ledger.calls().len(),
             production.calls().len(),
             world
                 .fakes

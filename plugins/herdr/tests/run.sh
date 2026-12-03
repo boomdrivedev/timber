@@ -275,7 +275,7 @@ documents kinds
 status --once --repo agentplot/alpha >"$t/out"
 grep -qxF 'beta (app) 1.2.0 sha256:aaaaaaaaaaaa, prereleases too' "$t/out" || fail "beta: $(cat "$t/out")"
 grep -qxF '  ← 1.2.0 from 1.1.0, asked by gate at 2026-10-26T07:33:21Z, claim sha256:666666666666' "$t/out" || fail "the chain, newest first: $(cat "$t/out")"
-grep -qF 'stable (app) refused — the keeper (git ref, origin) refused: fork: predecessor sha256:' "$t/out" || fail "stable: $(cat "$t/out")"
+grep -qF 'stable (app) refused — the ledger (git ref, origin) refused: fork: predecessor sha256:' "$t/out" || fail "stable: $(cat "$t/out")"
 grep -qxF '   see the ledger'"'"'s [31mlog[0m' "$t/out" || fail "the ledger's words: $(cat "$t/out")"
 grep -q '^stable.*\(empty\|absent\)' "$t/out" && fail "stable read as empty or absent"
 pass
@@ -307,7 +307,7 @@ answering
 documents kinds
 status --once --repo agentplot/alpha >"$t/out"
 grep -qxF 'prod cannot be read · follows app stable' "$t/out" || fail "prod: $(cat "$t/out")"
-grep -qF '  runs and should run: refused — the keeper (git ref, origin) refused: fork: predecessor sha256:' "$t/out" ||
+grep -qF '  runs and should run: refused — the ledger (git ref, origin) refused: fork: predecessor sha256:' "$t/out" ||
   fail "prod's reason: $(cat "$t/out")"
 [ "$(grep -c 'error: two claims name one predecessor' "$t/out")" = 2 ] || fail "prod's reason said twice: $(cat "$t/out")"
 grep -qxF 'web cannot be read · follows app beta' "$t/out" || fail "web: $(cat "$t/out")"

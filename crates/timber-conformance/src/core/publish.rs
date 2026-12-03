@@ -547,7 +547,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
 
     // Nothing else moved
     // (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
-    assert_eq!(world.keeper_calls(), [], "the keeper was asked");
+    assert_eq!(world.ledger_calls(), [], "the ledger was asked");
     assert_eq!(world.target_calls(), [], "a target was asked");
 }
 
@@ -1007,7 +1007,7 @@ fn channels_declared_or_not(world: &FakeWorld) {
         "declaring a channel changed what a publish answers"
     );
     for (w, case) in [(world, "no channel"), (&declared, "a channel declared")] {
-        assert_eq!(w.keeper_calls(), [], "{case}: the keeper was asked");
+        assert_eq!(w.ledger_calls(), [], "{case}: the ledger was asked");
         assert_eq!(w.target_calls(), [], "{case}: a target was asked");
     }
 }

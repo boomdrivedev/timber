@@ -802,7 +802,7 @@ impl Judging<'_> {
         // channel moves from, and the promotion the next one follows
         // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
         // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-        let chain = held(self.seams.keeper.as_ref(), channel)?;
+        let chain = held(self.seams.ledger.as_ref(), channel)?;
         let head = match chain.last() {
             Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
             None => None,
@@ -843,13 +843,13 @@ impl Judging<'_> {
 
         // 4 to 6: the ledger first, then the index, then the name.
         self.seams
-            .keeper
+            .ledger
             .append(channel, &envelope, promotion.predecessor.as_ref())?;
         self.seams.store.attach(self.index, &envelope)?;
         let from = promotion.from.map(|from| from.index);
         let name = follow(
             self.seams.store.as_ref(),
-            self.seams.keeper.as_ref(),
+            self.seams.ledger.as_ref(),
             channel,
             &channel_name(channel),
             from.as_ref(),

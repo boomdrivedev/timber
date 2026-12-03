@@ -35,7 +35,7 @@ use serde_json::{json, Value};
 use timber::profiles::ledger::git_ref::GitRef;
 use timber::profiles::store::layout::Layout;
 use timber_core::{History, Kept, Provenance};
-use timber_seams::{ChannelId, ChannelName, Claim, Digest, Keeper, Promotion, Store};
+use timber_seams::{ChannelId, ChannelName, Claim, Digest, Ledger, Promotion, Store};
 
 /// The identity the laptop signs as.
 const LAPTOP: &str = "laptop";

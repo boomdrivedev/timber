@@ -155,7 +155,7 @@ use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
     Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held, IsLanded,
-    Keeper, Landing, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam,
+    Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam,
     SeamError, SeamResult, Seams, SignerId, Source, Store, Verdicts, Version,
 };
 
@@ -620,7 +620,7 @@ fn credential(
 /// (timber-signs-only-what-its-own-party-observed); or prune, which asks
 /// the landing, the policy and the store's cache alone: the store bound
 /// for the build profile's cache repository as a push's is, a layout
-/// opened and never made, and no keeper, projection, target or signer
+/// opened and never made, and no ledger, projection, target or signer
 /// reached
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks).
@@ -739,24 +739,24 @@ impl Landing for NoLanding {
 /// The ledger of prune, which asks none: every operation absent naming
 /// the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-struct NoKeeper;
+struct NoLedger;
 
-impl NoKeeper {
+impl NoLedger {
     fn absent() -> SeamError {
         SeamError::absent(
-            &Source::new(Seam::Keeper, "unbound"),
+            &Source::new(Seam::Ledger, "unbound"),
             "binding of the ledger, which timber prune binds none",
         )
     }
 }
 
-impl Keeper for NoKeeper {
+impl Ledger for NoLedger {
     fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
-        Err(NoKeeper::absent())
+        Err(NoLedger::absent())
     }
 
     fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
-        Err(NoKeeper::absent())
+        Err(NoLedger::absent())
     }
 }
 
@@ -779,8 +779,8 @@ impl Keeper for NoKeeper {
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); prune binds
 /// its signers as status does, the store as a push's is, bound for the build
 /// profile's cache repository, opened and never made, one that cannot be opened
-/// answering every operation with the opening's words, and no keeper,
-/// projection or target, the keeper absent naming the binding
+/// answering every operation with the opening's words, and no ledger,
+/// projection or target, the ledger absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); every
 /// other command binds both signers verify-only. A sync trusts the host's own
 /// signer, the one `[signing]` names, before the signers `[trust]` names, what
@@ -871,7 +871,7 @@ pub fn bind(
         Some(ledger) => profiles::ledger::bind(ledger, repository, open),
         None => Ok(profiles::ledger::given(repository, remote.clone())),
     };
-    let (bound, keeper, projections, targets) = if command == For::Status {
+    let (bound, ledger, projections, targets) = if command == For::Status {
         // Status reads the environments' reports and a ledger held in the
         // store; a store that cannot be opened answers why at each
         // operation, so every other ledger's chains are read and each
@@ -883,8 +883,8 @@ pub fn bind(
                     .unwrap_or_else(Unopened::answering),
             )
         };
-        let keeper = ledger(&open)?;
-        (open()?, keeper, BTreeMap::new(), BTreeMap::new())
+        let ledger = ledger(&open)?;
+        (open()?, ledger, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Prune {
         // Prune lists and removes cache entries alone: its store reaches
         // the build profile's cache repository as a push's does, and a
@@ -894,12 +894,12 @@ pub fn bind(
         let build = Some(profiles::build::name());
         let bound = profiles::store::bind_for(store, false, build, true, named_repository.clone())
             .unwrap_or_else(Unopened::answering);
-        let keeper: Box<dyn Keeper> = Box::new(NoKeeper);
-        (bound, keeper, BTreeMap::new(), BTreeMap::new())
+        let ledger: Box<dyn Ledger> = Box::new(NoLedger);
+        (bound, ledger, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Policy {
-        let keeper = ledger(&opened)?;
+        let ledger = ledger(&opened)?;
         let bound = Unopened::absent("binding of the store, which timber policy binds none".into());
-        (bound, keeper, BTreeMap::new(), BTreeMap::new())
+        (bound, ledger, BTreeMap::new(), BTreeMap::new())
     } else if command == For::Apply {
         // Apply judges the claims attached to the head's index, and each
         // target reads through a store of its own; neither is made
@@ -911,8 +911,8 @@ pub fn bind(
             named_repository.clone(),
             &bindings.credentials,
         )?;
-        let keeper = ledger(&opened)?;
-        (bound, keeper, BTreeMap::new(), targets)
+        let ledger = ledger(&opened)?;
+        (bound, ledger, BTreeMap::new(), targets)
     } else {
         // A push's store, after a landing or of what a checkout left,
         // writes cache entries alone, into the bound build profile's cache
@@ -925,10 +925,10 @@ pub fn bind(
         let cache = bind()?;
         let crates = bind()?;
         let packages = bind()?;
-        let keeper = ledger(&opened)?;
+        let ledger = ledger(&opened)?;
         (
             bound,
-            keeper,
+            ledger,
             profiles::projection::bound(cache, crates, packages, repository),
             BTreeMap::new(),
         )
@@ -939,7 +939,7 @@ pub fn bind(
             build: profiles::build::bind(repository),
             landing,
             policy: profiles::policy::bind(repository),
-            keeper,
+            ledger,
             signers: match command {
                 For::Status | For::Prune => profiles::signer::unreaching(),
                 _ => profiles::signer::bind(signing),
@@ -991,7 +991,7 @@ impl Roots for HostRoots {
         let to = self.repository.clone()?;
         let open = || profiles::store::left(&self.store, from, &to);
         let store = open()?;
-        let keeper = profiles::ledger::left(
+        let ledger = profiles::ledger::left(
             self.ledger.as_ref(),
             &self.checkout,
             self.remote.clone(),
@@ -1000,7 +1000,7 @@ impl Roots for HostRoots {
         )?;
         Ok(RootLeft {
             store,
-            keeper,
+            ledger,
             source: self.named.clone(),
         })
     }

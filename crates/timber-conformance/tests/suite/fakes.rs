@@ -3,21 +3,21 @@
 //! (every-profile-passes-the-one-conformance-suite).
 
 use timber_conformance::core::{
-    after, apply, cache, copy, gate, layouts, ledger, naming, publish, record, status, verify,
+    after, apply, cache, copy, gate, layouts, naming, promotion, publish, record, status, verify,
     version,
 };
 use timber_conformance::fakes::{
-    FakeBindingRig, FakeBuildRig, FakeKeeperRig, FakeLandingRig, FakePolicyRig, FakeProjectionRig,
+    FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig, FakePolicyRig, FakeProjectionRig,
     FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
 };
-use timber_conformance::seams::keeper::KeeperRig;
+use timber_conformance::seams::ledger::LedgerRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    binding, build, keeper, landing, policy, projection, signer, target,
+    binding, build, landing, ledger, policy, projection, signer, target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
-use timber_seams::{ChannelId, Digest, Envelope, Keeper, SeamError};
+use timber_seams::{ChannelId, Digest, Envelope, Ledger, SeamError};
 
 #[test]
 fn the_fake_store_keeps_the_stores_contract() {
@@ -220,20 +220,20 @@ fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
     );
 }
 
-/// The fake keeper, made unreachable as a ledger whose source is gone
+/// The fake ledger, made unreachable as one whose source is gone
 /// is: a chain it answered before answered as last read, and every other
 /// operation unreadable with the words.
-struct KeptKeeperRig(FakeKeeperRig);
+struct KeptLedgerRig(FakeLedgerRig);
 
-impl Rig for KeptKeeperRig {
+impl Rig for KeptLedgerRig {
     fn profile(&self) -> String {
         self.0.profile()
     }
 }
 
-impl KeeperRig for KeptKeeperRig {
-    fn keeper(&self) -> &dyn Keeper {
-        self.0.keeper()
+impl LedgerRig for KeptLedgerRig {
+    fn ledger(&self) -> &dyn Ledger {
+        self.0.ledger()
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -245,15 +245,15 @@ impl KeeperRig for KeptKeeperRig {
     }
 
     fn unreachable(&self) -> String {
-        self.0.keeper.unreachable(WORDS);
+        self.0.ledger.unreachable(WORDS);
         WORDS.into()
     }
 }
 
 #[test]
-fn the_fake_keeper_keeps_the_keepers_contract() {
-    let report = run(keeper::GROUP, &keeper::scenarios(), &|| {
-        Box::new(KeptKeeperRig(FakeKeeperRig::new()))
+fn the_fake_ledger_keeps_the_ledgers_contract() {
+    let report = run(ledger::GROUP, &ledger::scenarios(), &|| {
+        Box::new(KeptLedgerRig(FakeLedgerRig::new()))
     });
     assert!(report.not_applicable.is_empty(), "{report:?}");
     report.assert();
@@ -309,7 +309,7 @@ fn the_core_judges_at_the_gate_over_the_fakes() {
 
 #[test]
 fn the_core_follows_the_ledger_over_the_fakes() {
-    run(ledger::GROUP, &ledger::scenarios(), &|| {
+    run(promotion::GROUP, &promotion::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
     .assert();

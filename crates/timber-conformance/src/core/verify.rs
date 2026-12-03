@@ -226,7 +226,7 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
         3,
         "a name but the artifacts' and the version's moved: {names:?}"
     );
-    assert_eq!(world.keeper_calls(), [], "the keeper was asked");
+    assert_eq!(world.ledger_calls(), [], "the ledger was asked");
     assert_eq!(world.target_calls(), [], "a target was asked");
 
     // The version reads back by digest as it was offered.

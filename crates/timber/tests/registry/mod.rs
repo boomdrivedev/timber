@@ -758,7 +758,7 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
     use timber_core::carry::{self, ChannelCarried, Root, VersionCarried};
     use timber_seams::{
         artifact_name, channel_name, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim,
-        ClaimKind, ComponentName, Ecosystem, EcosystemName, IndexMeta, Keeper, Moved, Promotion,
+        ClaimKind, ComponentName, Ecosystem, EcosystemName, IndexMeta, Ledger, Moved, Promotion,
         Revision, Satisfied, Seam, Signature, SignerId, Source, Version, IN_TOTO,
     };
 
@@ -861,8 +861,8 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
         .unwrap();
 
     let (left_store, bound_store) = (left(), at(&to));
-    let left_keeper = InStore::new(Box::new(left()), kept.path().join("left"));
-    let bound_keeper = InStore::new(Box::new(at(&to)), kept.path().join("bound"));
+    let left_ledger = InStore::new(Box::new(left()), kept.path().join("left"));
+    let bound_ledger = InStore::new(Box::new(at(&to)), kept.path().join("bound"));
     let (left_source, bound_source) = (
         Source::new(Seam::Store, format!("registry {root}, {from}")),
         Source::new(Seam::Store, format!("registry {root}, {to}")),
@@ -872,13 +872,13 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
             repository: &from,
             store: &left_store,
             source: &left_source,
-            keeper: &left_keeper,
+            ledger: &left_ledger,
         },
         Root {
             repository: &to,
             store: &bound_store,
             source: &bound_source,
-            keeper: &bound_keeper,
+            ledger: &bound_ledger,
         },
         std::slice::from_ref(&version),
         std::slice::from_ref(&beta),

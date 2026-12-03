@@ -100,7 +100,7 @@ fn what_an_environment_should_run(rig: &dyn TargetRig) {
     );
     let none = || {
         Err(SeamError::absent(
-            &Source::new(Seam::Keeper, "the suite"),
+            &Source::new(Seam::Ledger, "the suite"),
             format!("the head of channel {}", empty.channel),
         ))
     };

@@ -10,10 +10,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use timber_core::{follow, Followed};
-use timber_fakes::FakeKeeper;
+use timber_fakes::FakeLedger;
 use timber_seams::{
     cache_name, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Digest, Ecosystem,
-    EcosystemName, Envelope, Held, Keeper, Manifest, Name, Pushed, Revision, Seam, SeamError,
+    EcosystemName, Envelope, Held, Ledger, Manifest, Name, Pushed, Revision, Seam, SeamError,
     SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
@@ -527,9 +527,9 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
         left,
         "the name was not made"
     );
-    let keeper = FakeKeeper::new();
+    let ledger = FakeLedger::new();
     ok(
-        keeper.append(&channel, &promotion(&head), None),
+        ledger.append(&channel, &promotion(&head), None),
         "the promotion's append",
     );
     ok(
@@ -565,7 +565,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     );
 
     let followed = ok(
-        follow(store, &keeper, &channel, &name, Some(&head)),
+        follow(store, &ledger, &channel, &name, Some(&head)),
         "the repair from the ledger",
     );
     let to = match &followed {

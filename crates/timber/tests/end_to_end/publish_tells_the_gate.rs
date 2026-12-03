@@ -16,10 +16,10 @@ use timber_conformance::world::{
     build_of, FakeWorld, Write, HOST, LANDING, POLICY, TWO_COMPONENTS,
 };
 use timber_core::{accept, answer_json, publish, AcceptAsk, Kept, Published, ToldBy};
-use timber_fakes::KeeperOp;
+use timber_fakes::LedgerOp;
 use timber_seams::{
     AskedOf, Audience, Chain, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, Keeper, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision,
+    Digest, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision,
     Seam, SeamError, Source, Store, Version,
 };
 
@@ -260,7 +260,7 @@ fn of_kind(world: &FakeWorld, digest: &Digest, kind: ClaimKind) -> Vec<Claim> {
 fn beta_chain(world: &FakeWorld) -> Vec<Envelope> {
     world
         .fakes
-        .keeper
+        .ledger
         .chain(&beta())
         .map(|c| c.claims)
         .unwrap_or_default()
@@ -271,9 +271,9 @@ fn the_gate_untold(world: &FakeWorld, index: &Digest) {
     assert!(of_kind(world, index, ClaimKind::Acceptance).is_empty());
     assert!(of_kind(world, index, ClaimKind::Promotion).is_empty());
     assert!(
-        world.keeper_calls().is_empty(),
+        world.ledger_calls().is_empty(),
         "the ledger was asked {:?}",
-        world.keeper_calls()
+        world.ledger_calls()
     );
 }
 
@@ -345,7 +345,7 @@ fn the_gate_refusing_what_the_host_offered_leaves_it_offered() {
 
     assert!(of_kind(&world, &index, ClaimKind::Acceptance).is_empty());
     assert!(beta_chain(&world).is_empty());
-    assert!(!world.keeper_calls().contains(&KeeperOp::Append));
+    assert!(!world.ledger_calls().contains(&LedgerOp::Append));
 }
 
 #[test]
@@ -379,13 +379,13 @@ struct Unbound;
 impl Unbound {
     fn absent() -> SeamError {
         SeamError::absent(
-            &Source::new(Seam::Keeper, "unbound"),
+            &Source::new(Seam::Ledger, "unbound"),
             "binding of the ledger, [ledger] in /home/a/.config/timber/config.toml",
         )
     }
 }
 
-impl Keeper for Unbound {
+impl Ledger for Unbound {
     fn append(
         &self,
         _: &ChannelId,
@@ -405,7 +405,7 @@ fn accepted_with_no_ledger_bound_beta_is_absent_naming_the_ledger() {
     let world = FakeWorld::new();
     let revision = following(&world, one_host());
     let mut bound = binding(&world, Teller::Publish);
-    bound.seams.keeper = Box::new(Unbound);
+    bound.seams.ledger = Box::new(Unbound);
     let (code, printed) = publish_through(&world, bound, &revision, &["--json"]);
     assert_eq!(code, ABSENT, "{printed}");
     let index = index_of(&world, "v0.2.0");
@@ -452,7 +452,7 @@ fn a_component_left_unchanged_tells_the_gate_nothing() {
     assert_eq!(app["component"], "app");
     assert_eq!(app["value"]["published"], "unchanged");
     assert!(app.get("gate").is_none(), "{app}");
-    assert!(world.keeper_calls().is_empty(), "the ledger was asked");
+    assert!(world.ledger_calls().is_empty(), "the ledger was asked");
     let accepted = world
         .writes()
         .into_iter()

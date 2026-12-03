@@ -154,11 +154,11 @@ fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
     published(world);
     world.delete_record();
     let (writes, store) = (world.writes(), world.store_calls().len());
-    let (signer, build, policy, keeper, targets) = (
+    let (signer, build, policy, ledger, targets) = (
         world.fakes.signer.calls().len(),
         world.build_calls().len(),
         world.fakes.policy.calls().len(),
-        world.keeper_calls().len(),
+        world.ledger_calls().len(),
         world.target_calls().len(),
     );
     let projections: Vec<usize> = world
@@ -193,7 +193,7 @@ fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
         asked.iter().all(|op| *op == PolicyOp::Declarations),
         "the policy was asked {asked:?}"
     );
-    assert_eq!(world.keeper_calls().len(), keeper, "the keeper was asked");
+    assert_eq!(world.ledger_calls().len(), ledger, "the ledger was asked");
     assert_eq!(world.target_calls().len(), targets, "a target was asked");
     let after: Vec<usize> = world
         .fakes

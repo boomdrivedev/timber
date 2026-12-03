@@ -299,7 +299,7 @@ mod tests {
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
     use timber_seams::{
         Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind,
-        DeclaredEnvironment, Digest, Ecosystem, EcosystemName, IndexMeta, Keeper, Manifest, Moved,
+        DeclaredEnvironment, Digest, Ecosystem, EcosystemName, IndexMeta, Ledger, Manifest, Moved,
         NamedSigner, Promotion, Required, RequiredClaim, Revision, Running, Satisfied, Seam,
         Signer, SignerId, Source, Store, TargetProfile, TargetTable, Version,
     };
@@ -545,7 +545,7 @@ mod tests {
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new(HOST))
                 .unwrap();
             self.fakes
-                .keeper
+                .ledger
                 .append(&of(channel), &envelope, None)
                 .unwrap();
             self.fakes.policy.require(

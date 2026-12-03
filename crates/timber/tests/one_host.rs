@@ -258,7 +258,7 @@ fn beta_follows_two_landings(gate: &str) {
         For::Verify,
     )
     .unwrap_or_else(|_| panic!("the host binds"));
-    let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.keeper.as_ref(), &beta())
+    let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.ledger.as_ref(), &beta())
     else {
         panic!("beta's chain does not read")
     };

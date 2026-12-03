@@ -279,7 +279,7 @@ mod reads {
         );
         let empty = || -> SeamResult<Digest> {
             Err(SeamError::absent(
-                &Source::new(Seam::Keeper, "fake"),
+                &Source::new(Seam::Ledger, "fake"),
                 "the head of the chain of dashboards/stable",
             ))
         };

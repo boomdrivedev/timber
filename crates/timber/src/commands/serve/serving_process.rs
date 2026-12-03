@@ -17,11 +17,11 @@ use timber_core::{
     answer_json, artifact_name, place, sync_checkout, CheckoutAsk, Entry, History, Kept, Layouts,
     Noted, OverviewAsk, Reported, RepositoryName,
 };
-use timber_fakes::{FakeKeeper, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
+use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, EnvironmentName,
-    IndexMeta, Keeper as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request, Required,
+    IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request, Required,
     RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source, Store as _,
     Version,
 };
@@ -234,7 +234,7 @@ impl World {
         answer_json(&Ok::<_, SeamError>(timber_core::row(repository, &overview)))
     }
 
-    /// `channel` promoted in the fake keeper to each version in turn, from
+    /// `channel` promoted in the fake ledger to each version in turn, from
     /// the head it is at, sealed as the fake signer seals; every claim's
     /// digest.
     fn promote(&self, channel: &str, versions: &[&str]) -> Vec<Digest> {
@@ -246,10 +246,10 @@ impl World {
     /// [`World::promote`] promotes it.
     fn promote_to(&self, channel: &str, moves: &[Moved]) -> Vec<Digest> {
         let channel = ChannelId::new(None, ChannelName::new(channel));
-        let keeper = &self.fakes.keeper;
+        let ledger = &self.fakes.ledger;
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new("gate"));
-        let mut head = timber_core::channel(keeper, &channel).unwrap();
+        let mut head = timber_core::channel(ledger, &channel).unwrap();
         let mut claims = Vec::new();
         for to in moves {
             let (from, predecessor) = match &head {
@@ -274,11 +274,11 @@ impl World {
             let envelope = gate
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new("gate"))
                 .unwrap();
-            let claim = keeper
+            let claim = ledger
                 .append(&channel, &envelope, predecessor.as_ref())
                 .unwrap();
             claims.push(claim);
-            head = timber_core::channel(keeper, &channel).unwrap();
+            head = timber_core::channel(ledger, &channel).unwrap();
         }
         claims
     }
@@ -453,9 +453,9 @@ fn the_page_names_every_channel_version_and_promotion_and_escapes_the_words() {
 
     // A ledger whose words hold markup: each channel's chain is
     // unreadable with them, which the page escapes.
-    let keeper = FakeKeeper::new();
-    keeper.unreachable("<script>alert(1)</script>");
-    world.fakes.keeper = keeper;
+    let ledger = FakeLedger::new();
+    ledger.unreachable("<script>alert(1)</script>");
+    world.fakes.ledger = ledger;
     let (status, page) = world.get("/o/r/status");
     assert_eq!(status, 200, "{page}");
     assert!(

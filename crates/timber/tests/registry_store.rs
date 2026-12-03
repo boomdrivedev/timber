@@ -23,10 +23,10 @@ use timber::profiles::store::registry::Registry;
 use timber_conformance::run;
 use timber_conformance::seams::store::{self, BYTES};
 use timber_core::{copy, follow, End, Followed};
-use timber_fakes::FakeKeeper;
+use timber_fakes::FakeLedger;
 use timber_seams::{
     canonical, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Keeper, Manifest, Name, Revision,
+    Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Ledger, Manifest, Name, Revision,
     SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
@@ -1311,7 +1311,7 @@ fn a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger(kind: Kind) {
             .digest
     });
     let stable = ChannelId::new(None, ChannelName::new("stable"));
-    let keeper = FakeKeeper::new();
+    let ledger = FakeLedger::new();
     let promotion = Envelope::signed(
         IN_TOTO,
         Claim {
@@ -1328,7 +1328,7 @@ fn a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger(kind: Kind) {
             sig: vec![9],
         },
     );
-    keeper.append(&stable, &promotion, None).unwrap();
+    ledger.append(&stable, &promotion, None).unwrap();
 
     let mut store = site(&repository);
     let writer = site(&repository);
@@ -1343,7 +1343,7 @@ fn a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger(kind: Kind) {
     });
     let name = Name::new("stable");
     assert_eq!(
-        follow(&store, &keeper, &stable, &name, None),
+        follow(&store, &ledger, &stable, &name, None),
         Ok(Followed::LostRace {
             found: Some(second),
             to: first.clone()

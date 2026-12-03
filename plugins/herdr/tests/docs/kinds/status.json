@@ -32,7 +32,7 @@
                   "answer": "refused",
                   "refused": {
                     "source": {
-                      "seam": "keeper",
+                      "seam": "ledger",
                       "profile": "git ref, origin"
                     },
                     "why": {
@@ -65,7 +65,7 @@
                   "answer": "absent",
                   "absent": {
                     "source": {
-                      "seam": "keeper",
+                      "seam": "ledger",
                       "profile": "git ref, origin"
                     },
                     "what": "chain of app/nightly"
@@ -79,7 +79,7 @@
                   "answer": "unreadable",
                   "unreadable": {
                     "source": {
-                      "seam": "keeper",
+                      "seam": "ledger",
                       "profile": "git ref, origin"
                     },
                     "what": "chain of app/canary",

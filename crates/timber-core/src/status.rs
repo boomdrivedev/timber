@@ -292,7 +292,7 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Head
                 .is_none_or(|named| c.channel.component_name() == *named)
         })
         .map(|declared| {
-            let at = channel(seams.keeper.as_ref(), &declared.channel);
+            let at = channel(seams.ledger.as_ref(), &declared.channel);
             (declared, at)
         })
         .collect();

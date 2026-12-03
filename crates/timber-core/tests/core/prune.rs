@@ -1,7 +1,7 @@
 //! Spec cache-keeping: prune over the fakes, reading the keeping time at
 //! a landed revision and removing each cache entry pushed longer ago,
 //! each entry answered on its own, nothing but cache entries removed and
-//! nothing asked of the keeper, the signers, the projections or the
+//! nothing asked of the ledger, the signers, the projections or the
 //! targets
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
@@ -12,7 +12,7 @@ use timber_core::{
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
-    Digest, Ecosystem, EcosystemName, Envelope, Held, Keeper, Keeping, Manifest, Name, NamedSigner,
+    Digest, Ecosystem, EcosystemName, Envelope, Held, Keeping, Ledger, Manifest, Name, NamedSigner,
     Outcome, Pushed, Put, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams,
     SignerId, Source, Store, TargetProfile, Version, Why,
 };
@@ -422,7 +422,7 @@ fn an_entry_gone_before_its_removal_is_gone_already() {
 // Requirement: Prune removes cache entries and nothing else
 
 #[test]
-fn prune_asks_nothing_of_the_keeper_the_signers_the_projections_or_the_targets() {
+fn prune_asks_nothing_of_the_ledger_the_signers_the_projections_or_the_targets() {
     let (mut fakes, ask) = landed();
     let projection = fakes.projection(&Ecosystem::new("eco-a"));
     let target = fakes.target(&TargetProfile::new("pushed"));
@@ -430,7 +430,7 @@ fn prune_asks_nothing_of_the_keeper_the_signers_the_projections_or_the_targets()
     entry(&fakes.store, "c9d2", Some(NOW));
     let since = fakes.store.calls().len();
     pruned(&fakes.seams(), &ask);
-    assert!(fakes.keeper.calls().is_empty(), "the keeper was asked");
+    assert!(fakes.ledger.calls().is_empty(), "the ledger was asked");
     assert!(fakes.signer.calls().is_empty(), "a signer was asked");
     assert!(projection.calls().is_empty(), "a projection was asked");
     assert!(target.calls().is_empty(), "a target was asked");
@@ -566,14 +566,14 @@ fn a_released_version_reads_back_whole_after_its_entries_are_removed() {
         .keys()
         .map(|digest| (digest.clone(), store.claims_of(digest).unwrap()))
         .collect();
-    let chain = world.fakes.keeper.chain(&beta()).unwrap().claims;
+    let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
     for build in ["lib-pack", "lib-docs"] {
         store.pushed(&build_of(build, &world.head), Some(NOW - 31 * DAY));
     }
     let entries_before = listed(store);
     assert_eq!(entries_before.len(), 2, "{entries_before:?}");
     let counts = (
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
         world.fakes.store.calls().len(),
     );
@@ -585,9 +585,9 @@ fn a_released_version_reads_back_whole_after_its_entries_are_removed() {
     };
     let pruned = pruned(&world.fakes.seams(), &ask);
     assert_eq!(
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         counts.0,
-        "the keeper was asked"
+        "the ledger was asked"
     );
     assert_eq!(
         world.fakes.signer.calls().len(),
@@ -617,5 +617,5 @@ fn a_released_version_reads_back_whole_after_its_entries_are_removed() {
     for (digest, envelopes) in &claims {
         assert_eq!(store.claims_of(digest).as_ref(), Ok(envelopes), "{digest}");
     }
-    assert_eq!(world.fakes.keeper.chain(&beta()).unwrap().claims, chain);
+    assert_eq!(world.fakes.ledger.chain(&beta()).unwrap().claims, chain);
 }

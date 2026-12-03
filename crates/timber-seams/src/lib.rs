@@ -10,7 +10,7 @@
 //! | the policy | [`Policy`] | a-version-belongs-to-a-declared-component, a-channel-is-its-component-and-its-name |
 //! | a projection | [`Projection`] | sync-renders-each-ecosystems-own-layout-under-the-policy, the-core-closes-a-layout-through-the-projection-and-the-store |
 //! | a target | [`Target`] | |
-//! | the ledger | [`Keeper`] | |
+//! | the ledger | [`Ledger`] | |
 //!
 //! The core is handed them as one [`Seams`]
 //! (the-host-binds-its-seams-in-one-file). A profile implements one of
@@ -60,8 +60,8 @@ pub mod claim;
 pub mod declarations;
 pub mod digest;
 pub mod error;
-pub mod keeper;
 pub mod landing;
+pub mod ledger;
 pub mod policy;
 pub mod projection;
 pub mod root;
@@ -77,8 +77,8 @@ pub use claim::*;
 pub use declarations::*;
 pub use digest::*;
 pub use error::*;
-pub use keeper::*;
 pub use landing::*;
+pub use ledger::*;
 pub use policy::*;
 pub use projection::*;
 pub use root::*;
@@ -232,12 +232,12 @@ mod tests {
         }
     }
 
-    impl Keeper for Nowhere {
+    impl Ledger for Nowhere {
         fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
-            nothing(Seam::Keeper, "append")
+            nothing(Seam::Ledger, "append")
         }
         fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
-            nothing(Seam::Keeper, "chain")
+            nothing(Seam::Ledger, "chain")
         }
     }
 
@@ -303,7 +303,7 @@ mod tests {
         let policy: Box<dyn Policy> = Box::new(Nowhere);
         let projection: Box<dyn Projection> = Box::new(Nowhere);
         let target: Box<dyn Target> = Box::new(Nowhere);
-        let keeper: Box<dyn Keeper> = Box::new(Nowhere);
+        let ledger: Box<dyn Ledger> = Box::new(Nowhere);
 
         let operations = [
             asked(store.put_bytes(b"x")),
@@ -368,8 +368,8 @@ mod tests {
                 &Verified::new(d.clone(), Version::new("1.0.0"), "v1.0.0"),
             )),
             asked(target.report(&environment)),
-            asked(keeper.append(&stable, &envelope, None)),
-            asked(keeper.chain(&stable)),
+            asked(ledger.append(&stable, &envelope, None)),
+            asked(ledger.chain(&stable)),
         ];
         let named = |seam| {
             operations
@@ -426,7 +426,7 @@ mod tests {
             named(Seam::Target),
             ["desired", "current", "apply", "report"]
         );
-        assert_eq!(named(Seam::Keeper), ["append", "chain"]);
+        assert_eq!(named(Seam::Ledger), ["append", "chain"]);
     }
 
     /// A target answering every operation absent in its profile's name,
@@ -462,7 +462,7 @@ mod tests {
             build: Box::new(Nowhere),
             landing: Box::new(Nowhere),
             policy: Box::new(Nowhere),
-            keeper: Box::new(Nowhere),
+            ledger: Box::new(Nowhere),
             signers: vec![],
             projections: std::collections::BTreeMap::new(),
             targets: [

@@ -13,9 +13,9 @@ use timber_core::{
     HeadAt, History, Kept, Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, Shown,
     StatusAsk, Written, LOCAL, NOTES,
 };
-use timber_fakes::{FakeSigner, Fault, KeeperOp, LandingOp, StoreOp, Times};
+use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times};
 use timber_seams::{
-    Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held, Keeper,
+    Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held, Ledger,
     Manifest, Moved, Moves, Outcome, Promotion, Read, Required, Revision, Satisfied, Seam,
     SeamError, Signer, SignerId, Source, Store, TargetProfile, Version, Why,
 };
@@ -555,14 +555,14 @@ fn sealed_to(
     (promotion, envelope)
 }
 
-/// `channel` promoted in the fake keeper to each version in turn, each
+/// `channel` promoted in the fake ledger to each version in turn, each
 /// from the one before: every promotion with its envelope's digest.
 fn promoted(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, Promotion)> {
     let moves: Vec<Moved> = versions.iter().map(|v| moved(v)).collect();
     promoted_to(world, channel, &moves)
 }
 
-/// `channel` promoted in the fake keeper to each version and index in
+/// `channel` promoted in the fake ledger to each version and index in
 /// turn, each from the one before: every promotion with its envelope's
 /// digest.
 fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Digest, Promotion)> {
@@ -580,7 +580,7 @@ fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Dige
         );
         let digest = world
             .fakes
-            .keeper
+            .ledger
             .append(channel, &envelope, predecessor.as_ref())
             .unwrap();
         chain.push((digest, promotion));
@@ -728,9 +728,9 @@ fn one_chain_unreadable_and_one_forked_are_each_that_channels_own_answer() {
     let chain = promoted(&world, &stable(), &["0.1.0"]);
     let (_, a) = sealed(&world, &edge, "0.1.0", None, None, AT);
     let (_, b) = sealed(&world, &edge, "0.2.0", None, None, AT + 1);
-    world.fakes.keeper.fork(&edge, &a, &b);
-    world.fakes.keeper.fault(
-        KeeperOp::Chain,
+    world.fakes.ledger.fork(&edge, &a, &b);
+    world.fakes.ledger.fault(
+        LedgerOp::Chain,
         Fault::Unreadable("fatal: unable to access".into()),
         Times::Once,
     );
@@ -740,7 +740,7 @@ fn one_chain_unreadable_and_one_forked_are_each_that_channels_own_answer() {
     let Err(SeamError::Unreadable(u)) = &channels[0].at else {
         panic!("beta answered {:?}", channels[0].at)
     };
-    assert_eq!(u.source.seam, Seam::Keeper);
+    assert_eq!(u.source.seam, Seam::Ledger);
     assert_eq!(u.said.as_deref(), Some("fatal: unable to access"));
     let Err(SeamError::Refused(r)) = &channels[1].at else {
         panic!("edge answered {:?}", channels[1].at)
@@ -771,7 +771,7 @@ fn a_chain_answered_as_last_read_is_shown_with_its_time_and_words() {
         .unwrap()
         .as_secs();
     let first = asked(&world, &ask(&world));
-    world.fakes.keeper.unreachable("fatal: unable to access");
+    world.fakes.ledger.unreachable("fatal: unable to access");
     let again = asked(&world, &ask(&world));
     let Ok(Channel::At {
         head,
@@ -806,7 +806,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         Fault::Unreadable("fatal: unable to access 'https://example.com/o/r.git/'".into()),
         Times::Once,
     );
-    let asked_of_keeper = world.fakes.keeper.calls().len();
+    let asked_of_ledger = world.fakes.ledger.calls().len();
 
     let answer = asked(&world, &ask(&world));
     let Err(SeamError::Unreadable(u)) = &answer.channels else {
@@ -826,9 +826,9 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
     );
     assert!(before.environments.is_ok(), "{:?}", before.environments);
     assert_eq!(
-        world.fakes.keeper.calls().len(),
-        asked_of_keeper,
-        "the keeper was asked with the landing unread"
+        world.fakes.ledger.calls().len(),
+        asked_of_ledger,
+        "the ledger was asked with the landing unread"
     );
     let json = serde_json::to_value(&answer).unwrap();
     assert_eq!(json["channels"]["answer"], "unreadable", "{json}");
@@ -949,10 +949,10 @@ fn status_declaring_no_environment_asks_no_store_signer_target_or_projection_and
     let appends = || {
         world
             .fakes
-            .keeper
+            .ledger
             .calls()
             .iter()
-            .filter(|c| c.op == KeeperOp::Append)
+            .filter(|c| c.op == LedgerOp::Append)
             .count()
     };
     let (before, appended) = (calls(), appends());
@@ -1090,7 +1090,7 @@ fn an_empty_channel_and_one_whose_chain_is_not_answered_answer_no_notes() {
     published(&world);
     let (_, a) = sealed(&world, &edge, "0.1.0", None, None, AT);
     let (_, b) = sealed(&world, &edge, "0.2.0", None, None, AT + 1);
-    world.fakes.keeper.fork(&edge, &a, &b);
+    world.fakes.ledger.fork(&edge, &a, &b);
 
     let answer = asked(&world, &ask(&world));
     let channels = channels_of(&answer);
@@ -1521,7 +1521,7 @@ fn a_waiting_environment_whose_own_channel_is_behind_the_one_it_is_bound_to_is_w
     );
     world
         .fakes
-        .keeper
+        .ledger
         .append(&desk, &envelope, Some(&own[0].0))
         .unwrap();
     let answer = asked(&world, &ask(&world));
@@ -1725,7 +1725,7 @@ fn a_chain_answered_as_last_read_has_its_environments_reports_read_across_it_fro
     declares(&world, "srv", &stable(), false, &[]);
     let chain = held_chain(&world, &stable(), &["0.1.0", "0.2.0"]);
     asked(&world, &ask(&world));
-    world.fakes.keeper.unreachable("fatal: unable to access");
+    world.fakes.ledger.unreachable("fatal: unable to access");
     reported_by(
         &world,
         DEPLOYER,
@@ -1762,8 +1762,8 @@ fn a_chain_that_cannot_be_read_is_what_the_environment_should_run_and_it_is_unre
     declare(&world, &stable(), None);
     declares(&world, "srv", &stable(), false, &[]);
     held_chain(&world, &stable(), &["0.1.0"]);
-    world.fakes.keeper.fault(
-        KeeperOp::Chain,
+    world.fakes.ledger.fault(
+        LedgerOp::Chain,
         Fault::Unreadable("fatal: unable to access".into()),
         Times::Once,
     );
@@ -2125,7 +2125,7 @@ fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the
     let (untouched, stores, appends, signs) = (
         outside(),
         world.fakes.store.calls().len(),
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
     );
     let answer = asked(&world, &ask(&world));
@@ -2136,9 +2136,9 @@ fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the
         .collect();
     assert_eq!(asked_of_store, [StoreOp::ClaimsOf, StoreOp::ClaimsOf]);
     assert!(
-        world.fakes.keeper.calls()[appends..]
+        world.fakes.ledger.calls()[appends..]
             .iter()
-            .all(|c| c.op != KeeperOp::Append),
+            .all(|c| c.op != LedgerOp::Append),
         "status appended to the ledger"
     );
     assert!(production.calls().is_empty(), "status asked the target");
@@ -2276,8 +2276,8 @@ fn one_channels_unreadable_chain_is_that_heads_own_answer() {
     declare(&world, &stable(), None);
     promoted(&world, &beta(), &["0.1.0"]);
     promoted(&world, &stable(), &["0.1.0"]);
-    world.fakes.keeper.fault(
-        KeeperOp::Chain,
+    world.fakes.ledger.fault(
+        LedgerOp::Chain,
         Fault::Unreadable("fatal: unable to access".into()),
         Times::Once,
     );

@@ -27,7 +27,7 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, version_name, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Keeper, Moved, Moves,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved, Moves,
     NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError, SeamResult, Seams,
     SignerId, Source, Store, Version, Why,
 };
@@ -136,8 +136,8 @@ fn one_answer<S: Serializer>(
     answer_json(answer).serialize(serializer)
 }
 
-fn keeper() -> Source {
-    Source::new(Seam::Keeper, BOUND)
+fn ledger_source() -> Source {
+    Source::new(Seam::Ledger, BOUND)
 }
 
 /// The channel named `name` of `component` as the policy lists it at
@@ -168,13 +168,13 @@ pub(crate) fn listed(
 /// ledger answered it as last read, whose head may be behind the one
 /// held (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-name-moves-only-from-the-digest-it-is-expected-at).
-pub(crate) fn held(ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
+pub(crate) fn held(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Vec<Envelope>> {
     match ledger.chain(channel) {
         Ok(Chain {
             read: Read::Kept { said, .. },
             ..
         }) => Err(SeamError::unreadable(
-            &keeper(),
+            &ledger_source(),
             format!("the chain of {channel}"),
             Some(said),
         )),
@@ -193,7 +193,7 @@ pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> SeamResu
         .ok_or_else(|| {
             let digest = envelope.digest();
             SeamError::unreadable(
-                &keeper(),
+                &ledger_source(),
                 format!("the claim {digest} of the chain of {channel}"),
                 Some(format!(
                     "{digest} holds no promotion claim of timber's form"
@@ -334,7 +334,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
 
     // 3: the chain, read from the ledger itself, and its head
     // (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-    let chain = held(seams.keeper.as_ref(), channel)?;
+    let chain = held(seams.ledger.as_ref(), channel)?;
     let last = match chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
@@ -356,7 +356,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
             .and_then(|(_, p)| p.from.as_ref())
             .map(|from| from.version.clone())
             .ok_or_else(|| {
-                SeamError::absent(&keeper(), format!("a version {channel} moved from"))
+                SeamError::absent(&ledger_source(), format!("a version {channel} moved from"))
             })?,
         Asked::Gate { to, .. } => to.version.clone(),
     };
@@ -396,7 +396,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     {
         if at.as_ref().map(|a| &a.version) != Some(*from) {
             return Err(SeamError::refused(
-                &keeper(),
+                &ledger_source(),
                 Why::ChannelAt {
                     channel: channel.clone(),
                     at,
@@ -413,16 +413,16 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
             channel: channel.name.clone(),
             component: component.name.clone(),
             at: to,
-            store: mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel),
+            store: mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel),
         });
     }
 
     // 7: a bound channel takes only what its bound channel, of its own
     // component, held (a-channel-is-its-component-and-its-name).
     if let Some(bound_to) = m.listed.bound_to() {
-        if !held_by(seams.keeper.as_ref(), &bound_to, &to.index)? {
+        if !held_by(seams.ledger.as_ref(), &bound_to, &to.index)? {
             return Err(SeamError::refused(
-                &keeper(),
+                &ledger_source(),
                 Why::NeverHeld {
                     channel: channel.clone(),
                     bound_to,
@@ -475,12 +475,12 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     // a-name-moves-only-from-the-digest-it-is-expected-at,
     // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     let claim = seams
-        .keeper
+        .ledger
         .append(channel, &envelope, promotion.predecessor.as_ref())?;
 
     // 11: the store brought to the ledger, its answer beside
     // (a-store-profile-declares-whether-its-names-take-a-condition).
-    let store = mirror(seams.store.as_ref(), seams.keeper.as_ref(), channel);
+    let store = mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel);
     Ok(Promoted::Moved {
         channel: promotion.channel,
         component: promotion.component,
@@ -497,7 +497,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
 /// whether or not the channel is still at it
 /// (a-channel-is-its-component-and-its-name). A chain the ledger answers
 /// as last read serves, since a chain only grows.
-fn held_by(ledger: &dyn Keeper, bound_to: &ChannelId, index: &Digest) -> SeamResult<bool> {
+fn held_by(ledger: &dyn Ledger, bound_to: &ChannelId, index: &Digest) -> SeamResult<bool> {
     let claims = match ledger.chain(bound_to) {
         Ok(chain) => chain.claims,
         Err(SeamError::Absent(_)) => Vec::new(),
@@ -655,7 +655,7 @@ pub(crate) fn may_promote(required: &Required, signer: &SignerId) -> SeamResult<
 /// ledger is written nothing, and a chain it answers as last read
 /// writes nothing to the store
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-pub fn mirror(store: &dyn Store, ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Mirrored> {
+pub fn mirror(store: &dyn Store, ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Mirrored> {
     let mut attached = Vec::new();
     let mut head = None;
     for envelope in held(ledger, channel)? {
@@ -669,7 +669,10 @@ pub fn mirror(store: &dyn Store, ledger: &dyn Keeper, channel: &ChannelId) -> Se
         head = Some(promotion);
     }
     let Some(head) = head else {
-        return Err(SeamError::absent(&keeper(), format!("chain of {channel}")));
+        return Err(SeamError::absent(
+            &ledger_source(),
+            format!("chain of {channel}"),
+        ));
     };
     let expected = head.from.as_ref().map(|from| &from.index);
     let name = follow(store, ledger, channel, &channel_name(channel), expected)?;
@@ -684,7 +687,7 @@ pub fn mirror(store: &dyn Store, ledger: &dyn Keeper, channel: &ChannelId) -> Se
 /// answers absent is empty as the source holds it; a claim of it
 /// holding no promotion of timber's form is unreadable naming its
 /// digest.
-pub fn channel(ledger: &dyn Keeper, channel: &ChannelId) -> SeamResult<Channel> {
+pub fn channel(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Channel> {
     let chain = match ledger.chain(channel) {
         Ok(chain) => chain,
         Err(SeamError::Absent(_)) => return Ok(Channel::Empty { read: Read::Source }),

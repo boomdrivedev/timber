@@ -15,7 +15,7 @@
 //! own retention did.
 //!
 //! Prune asks the landing, the policy and the store's two cache
-//! operations alone: no keeper, signer, projection or target, and no
+//! operations alone: no ledger, signer, projection or target, and no
 //! other operation of the store. It removes cache entries and nothing
 //! else, the store seam having no removal that names another name, so
 //! anything accepted or released stays, and it reads and writes no git
