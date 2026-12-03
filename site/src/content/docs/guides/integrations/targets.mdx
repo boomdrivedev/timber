@@ -19,9 +19,9 @@ environment picks one by that key; an environment naming a profile no
 binding holds is answered absent, naming the profile.
 
 ```toml
-[environments.swancloud-srv.cache]
+[environments.example-srv.cache]
 channel = "beta"
-target.nix_cache = { attic = "fleet:swancloud", closures = ["swancloud-srv"] }
+target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }
 ```
 
 ## The contract
@@ -84,11 +84,11 @@ provenance and the landing's verdicts name it as they name any output:
 
 ```toml
 [[component]]
-name = "swancloud-srv"
-outputs = ["swancloud-srv"]
+name = "example-srv"
+outputs = ["example-srv"]
 paths = ["machines/srv/**"]
-prefix = "swancloud-srv-v"
-projections = { swancloud-srv = "file" }
+prefix = "example-srv-v"
+projections = { example-srv = "file" }
 ```
 
 The store holds that file and no store path of the closure. The paths,
@@ -210,25 +210,25 @@ fetches nothing (15). attic's or cachix's words on a failure are the
 answer, unread, as the tool wrote them.
 
 ```sh
-timber apply cache --component swancloud-srv
+timber apply cache --component example-srv
 ```
 
 ```text
-cache of swancloud-srv follows beta: 0.4.0 (sha256:…) applied
+cache of example-srv follows beta: 0.4.0 (sha256:…) applied
   before:
-    the target (nix_cache) could not read what environment cache of swancloud-srv runs
-the Nix binary cache fleet:swancloud holds store paths by their hash and keeps no marker of what was pushed to it
+    the target (nix_cache) could not read what environment cache of example-srv runs
+the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
   runs:
-    the target (nix_cache) could not read what environment cache of swancloud-srv runs
-the Nix binary cache fleet:swancloud holds store paths by their hash and keeps no marker of what was pushed to it
+    the target (nix_cache) could not read what environment cache of example-srv runs
+the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
   report:
-    the target (nix_cache) could not read what environment cache of swancloud-srv runs
-the Nix binary cache fleet:swancloud holds store paths by their hash and keeps no marker of what was pushed to it
+    the target (nix_cache) could not read what environment cache of example-srv runs
+the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
 ```
 
 A Nix binary cache holds store paths by their hash and keeps no name a
 marker could be held under, so current and report are always unread,
-saying so and naming the cache, `fleet:swancloud` or `boomdrive on
+saying so and naming the cache, `fleet:example` or `boomdrive on
 Cachix`, never the digest last pushed and never converged (119, 89).
 Apply therefore runs whenever it is asked, and an apply of a version
 already pushed uploads nothing. With no report, no report claim is
@@ -256,9 +256,9 @@ it as an output packed by the file projection. The environment's
 | `closure` | the component's output whose artifact names the machine's closure, of exactly one root |
 
 ```toml
-[environments.swancloud-srv.srv]
+[environments.example-srv.srv]
 channel = "stable"
-target.clan = { machine = "swancloud-srv", closure = "swancloud-srv" }
+target.clan = { machine = "example-srv", closure = "example-srv" }
 ```
 
 Any other key is unreadable naming it and the two the table reads, and
@@ -318,7 +318,7 @@ ${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/<owner>/<name>/<component>/
 ```
 
 ```json
-{"index":"sha256:…","version":"0.4.0","closure":"/nix/store/…-nixos-system-swancloud-srv-…","at":"2026-11-06T18:04:11Z"}
+{"index":"sha256:…","version":"0.4.0","closure":"/nix/store/…-nixos-system-example-srv-…","at":"2026-11-06T18:04:11Z"}
 ```
 
 `<owner>/<name>` is the repository the checkout is of, as its landing's
@@ -464,9 +464,9 @@ others:
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
 
 ```toml
-[environments.dashboards.deneb]
+[environments.dashboards.production]
 channel = "stable"
-target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "dash0-dashboards", dashboards = ["dashboards"] }
+target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "dash0-dashboards", dashboards = ["dashboards"] }
 ```
 
 Any other key, a key missing, or one of another form is unreadable at
@@ -553,7 +553,7 @@ one. It sits in Dash0's folder `/timber`, named `timber: <owner>/<name>
 
 ```json
 { "marker": "timber/dash0/v1",
-  "repository": "madswan-dev/dashboards", "component": "dashboards", "environment": "deneb",
+  "repository": "example/dashboards", "component": "dashboards", "environment": "production",
   "index": "sha256:…", "version": "1.3.0",
   "dashboards": ["overview", "sluice"],
   "applying": { "index": "sha256:…", "version": "1.4.0" } }
