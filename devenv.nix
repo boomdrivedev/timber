@@ -185,28 +185,29 @@ let
     };
 
   # Claude Code, run by the plugin's project (plugin-claude-code:validate) and
-  # by root:marketplace, both through plugins/claude.sh: the release sluice's
-  # plugins are checked with, so every host checks the plugin against one
-  # engine, and never the user's own `claude`, which may be a wrapper adding
-  # options of its own. Bump the version and the four checksums from the
-  # release's manifest.zst.json, as sluice's devenv.nix does.
-  claudeVersion = "2.1.296";
+  # by root:marketplace, both through plugins/claude.sh: the release the
+  # hosts run, deneb's, so the plugin is checked against the engine its
+  # users run, every host against one engine, and never the user's own
+  # `claude`, which may be a wrapper adding options of its own. Bump the
+  # version and the four checksums from the release's manifest.zst.json, as
+  # sluice's devenv.nix does.
+  claudeVersion = "2.1.327";
   claudeAssets = {
     aarch64-darwin = {
       platform = "darwin-arm64";
-      sha256 = "26426aa3dcf41b0f554951766c3c583cf243345ca3d32fa590caf84685be5f97";
+      sha256 = "bba95782cd2be6baa993d93fe35719eb7a168ce8cfb12b9967e84f2f31341abb";
     };
     x86_64-darwin = {
       platform = "darwin-x64";
-      sha256 = "6f1d6f926a303c423eb4815a01764165ed4375054bfa8ef6203e55fc806f50ac";
+      sha256 = "61e0618f147caa94eebfc4b3a5011c95f8ed355fc387fc7597ca58958d942567";
     };
     aarch64-linux = {
       platform = "linux-arm64";
-      sha256 = "23aa91437a06eff80a65bfc32b0e4b5a6dda3e821019c543696c154274e56913";
+      sha256 = "2f2201df61973fc0637e5e50c0c81c75884bec3ca7eed856e3242ab4cfb22e17";
     };
     x86_64-linux = {
       platform = "linux-x64";
-      sha256 = "fac1d78be9446052ac084878c04c2648abb6b22d53279a685fa19ee517d74410";
+      sha256 = "a7ba3640f5c656d697b743c20bcfa4470e8b4e88aa352be82dafe3041d5f8961";
     };
   };
   claudeAsset = claudeAssets.${pkgs.stdenv.hostPlatform.system};
