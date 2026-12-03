@@ -18,9 +18,8 @@ use std::path::Path;
 
 use git2::Repository;
 
+use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
-
-pub(crate) use crate::profiles::run::stand_in::StandIn;
 
 /// A stand-in for `git`, answering each run for the checkout its `-C`
 /// names, on this thread until it is dropped.

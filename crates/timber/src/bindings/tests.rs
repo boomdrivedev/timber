@@ -14,7 +14,8 @@ use tempfile::TempDir;
 use timber_seams::{Chain, ChannelId, ChannelName, SignerId};
 
 use super::*;
-use crate::profiles::landing::checkout::{self, StandIn};
+use crate::profiles::landing::checkout;
+use crate::profiles::run::stand_in::StandIn;
 
 /// A configuration directory and a home in a temporary directory, and
 /// git answered for every checkout made there.
