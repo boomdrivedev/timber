@@ -54,7 +54,7 @@ resolves (core.33, section 12).
 The coverage check SHALL print each registered clause as pending, with
 its unit and reason, on every run whether it passes or fails, and
 SHALL never count a pending clause as covered. Its output SHALL be
-shown in the gate's log on a pass as on a failure.
+shown in the run's log on a pass as on a failure.
 
 #### Scenario: Pending on a pass
 
@@ -87,17 +87,6 @@ and every register entry naming a number that is no clause.
 
 - **WHEN** a scenario carries no clause
 - **THEN** the check fails naming the scenario
-
-### Requirement: Coverage is a check of the gate
-
-The coverage check SHALL be a check-fast task of the conformance
-crate's own moon project, separate from its tests, and SHALL exit
-non-zero on any finding (core.25).
-
-#### Scenario: The gate runs coverage
-
-- **WHEN** the check-fast tasks run
-- **THEN** the conformance project's coverage task runs, and a finding fails the gate
 
 ### Requirement: The register names the part of a cited clause that waits
 
@@ -158,3 +147,15 @@ the register (rule core.33).
 
 - **WHEN** the coverage check runs after the commit that adopts boomdrivedev/blueprints fecf4d9
 - **THEN** 145 is cited by the store group's cache scenarios and by prune's, it is not in the register, and the check passes
+
+### Requirement: Coverage is a check of the fast layer
+
+The coverage check SHALL be a check-fast task of the conformance
+crate's own moon project, separate from its tests, and SHALL exit
+non-zero on any finding (core.25). It is no static check, so no gate
+SHALL require it.
+
+#### Scenario: The fast layer runs coverage
+
+- **WHEN** the check-fast tasks run
+- **THEN** the conformance project's coverage task runs, and a finding fails the run

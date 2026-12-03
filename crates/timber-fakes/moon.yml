@@ -10,12 +10,12 @@ tasks:
   typecheck:
     command: 'cargo check -p timber-fakes --all-targets --all-features'
     inputs: ['/crates/timber-fakes/**/*', '/crates/timber-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p timber-fakes --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber-fakes/**/*', '/crates/timber-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   test:
     command: 'cargo test -p timber-fakes'

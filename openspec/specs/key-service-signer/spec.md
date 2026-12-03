@@ -215,7 +215,7 @@ identity, saying no identity is at hand, reaching nothing (79, 80).
 ### Requirement: The signer group passes against a stand-in and against a real key
 
 The profile SHALL pass the conformance suite's signer group, every
-scenario played, in its own tests twice: on every landing against an
+scenario played, in its own tests twice: in `check-fast` against an
 in-process stand-in for KMS's API reached through the SDK, and by hand
 against a real KMS key in a test account, outside the gate (93,
 core.38).
