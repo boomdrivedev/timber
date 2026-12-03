@@ -7,19 +7,20 @@ the real thing is proven on every landing.
 
 ## Requirements
 
-### Requirement: The gate runs the tools layer
+### Requirement: The tools layer runs by hand
 
 The repository SHALL have a `check-tools` layer: the tests of the
 profiles that need moon, sluice, OpenSSH, npm or a registry the test
 starts itself, each run by a moon task of its project tagged
-`check-tools`, one task per check (core.25). The gate SHALL require the
-layer on `main` and on every bolt, beside `check-fast`. A test that
-needs only git SHALL stay in `check-fast`.
+`check-tools`, one task per check (core.25). Agents and people SHALL run
+the layer by hand, with `moon run ':#check-tools'`, and no branch's gate
+SHALL require it. A test that needs only git SHALL stay in
+`check-fast`.
 
 #### Scenario: A landing to a bolt
 
 - **WHEN** a unit is submitted to a bolt
-- **THEN** the gate runs every task tagged `check-fast` and every task tagged `check-tools`, and no task tagged `check-ecr` or `check-kms`
+- **THEN** the gate runs only the tasks tagged `check-static` that the unit affects, and no task tagged `check-tools`, `check-ecr` or `check-kms`
 
 #### Scenario: The fast layer alone
 

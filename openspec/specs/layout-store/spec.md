@@ -199,7 +199,7 @@ store seam and the layout's profile with its path.
 
 The layout store SHALL pass every scenario of the conformance suite's
 store group, each on a fresh layout in a temporary directory, in the
-profile's own tests that the gate runs (93, core.33).
+profile's own tests, in `check-fast` (93, core.33).
 
 #### Scenario: The store group over a layout
 

@@ -208,13 +208,13 @@ name none in the bindings file (64, core.21).
 ### Requirement: The store's conformance scenarios pass against real registries
 
 The suite's store group SHALL pass against zot and against the
-reference distribution in the tools layer, which the gate requires,
-and against a real ECR repository in a check of its own outside the
-gate, tagged `check-ecr` and run by hand with a live session as the
-bolt's acceptance, since it needs a credential a person signs in for
-(93, core.38). The ECR
-check SHALL refuse to run, naming the setting it lacks, on a host that
-names no ECR repository, rather than pass without running.
+reference distribution in the tools layer, run by hand, and against a
+real ECR repository in a check of its own outside the gate, tagged
+`check-ecr` and run by hand with a live session as the bolt's
+acceptance, since it needs a credential a person signs in for (93,
+core.38). The ECR check SHALL refuse to run, naming the setting it
+lacks, on a host that names no ECR repository, rather than pass without
+running.
 
 #### Scenario: zot
 
