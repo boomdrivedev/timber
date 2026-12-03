@@ -1,5 +1,13 @@
-//! What one case of an input's table of wrong cases answers, as its
-//! snapshot holds it (wrong-input-is-one-table-of-cases-for-each-input):
+//! Each input timber reads has one table of wrong cases
+//! (wrong-input-is-one-table-of-cases-for-each-input): one test beside the
+//! input's reader that reads every file of the `wrong/` folder beside it
+//! with insta's `glob!`, each file a whole input, and compares what the
+//! reader answers for it with the case's snapshot under `snapshots/`. The
+//! table holds one case for each kind of refusal, a kind being the words
+//! a refusal says: a second key or value refused in the same words is no
+//! case of its own.
+//!
+//! This module renders what one case answers, as its snapshot holds it:
 //! each question asked of the input with its answer, in the words the
 //! command line prints for a person, and `answered` where it answers.
 //! The questions that answer alike share one line, in the order they were
