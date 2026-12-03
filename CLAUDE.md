@@ -61,8 +61,13 @@ as a file.
 Run a repository tool through the shell per command,
 `devenv shell -- <command>`.
 
+sluice's gate on every branch requires `check-static` alone, for the
+projects a candidate affects, and runs no test. The other layers are run
+by hand.
+
 | layer | what | about |
 |---|---|---|
+| `check-static` | each project's format, lint and typecheck, the flake's evaluation against no store among them: `moon run ':#check-static'` | the gate |
 | `check-fast` | format, lint, the toolchain pins, each crate's tests, the site's build: `moon run ':#check-fast'` | under a minute |
 | `check-tools` | the profiles' tests against moon, sluice and OpenSSH in scratch repositories: `moon run ':#check-tools'` | under a minute |
 
