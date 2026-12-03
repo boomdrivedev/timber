@@ -2,7 +2,7 @@
 //! printed or unreadable with the tool's own words
 //! (absent-refused-and-unreadable-are-three-answers).
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -43,6 +43,88 @@ pub(crate) struct Ran {
     pub status: String,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+/// One run of a program as the runner starts it: the program, its
+/// arguments, the folder it runs in where one is given, the whole
+/// environment it starts with, and what it is fed on its stdin, `/dev/null`
+/// where nothing is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Call {
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    pub dir: Option<PathBuf>,
+    pub env: Vec<(OsString, OsString)>,
+    pub input: Option<Vec<u8>>,
+}
+
+/// The environment a run starts with: timber's own, less each variable
+/// `env_drop` names, a name ending `*` naming every variable it begins,
+/// and then each of `env_set`, so one set under a dropped prefix is seen.
+fn environment(env_drop: &[&str], env_set: EnvSet<'_>) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(name, _)| {
+            let name = name.to_string_lossy();
+            !env_drop.iter().any(|drop| match drop.strip_suffix('*') {
+                Some(prefix) => name.starts_with(prefix),
+                None => name == *drop,
+            })
+        })
+        .collect();
+    for (name, value) in env_set {
+        env.retain(|(held, _)| held != OsStr::new(name));
+        env.push((OsString::from(name), value.to_os_string()));
+    }
+    env
+}
+
+/// `call` run: as a child process outside a unit test.
+#[cfg(not(test))]
+fn started(call: &Call) -> std::io::Result<Ran> {
+    spawned(call)
+}
+
+/// `call` run as a child process, what it printed and how it exited; the
+/// operating system's error where it cannot start.
+fn spawned(call: &Call) -> std::io::Result<Ran> {
+    let mut command = Command::new(&call.program);
+    command
+        .args(&call.args)
+        .env_clear()
+        .envs(call.env.iter().map(|(name, value)| (name, value)))
+        .stdin(if call.input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(dir) = &call.dir {
+        command.current_dir(dir);
+    }
+    let mut child = command.spawn()?;
+    let stdin = child.stdin.take();
+    let out = std::thread::scope(|scope| {
+        if let (Some(mut stdin), Some(input)) = (stdin, &call.input) {
+            // A tool that exits before reading it all says why on
+            // its stderr, which is the answer.
+            scope.spawn(move || std::io::Write::write_all(&mut stdin, input));
+        }
+        child.wait_with_output()
+    })?;
+    Ok(Ran {
+        code: out.status.code(),
+        status: out.status.to_string(),
+        stdout: out.stdout,
+        stderr: out.stderr,
+    })
+}
+
+/// `call` answered by the stand-in this thread holds for its program, in
+/// a unit test (logic-is-tested-as-units-and-few-tests-run-the-binary).
+#[cfg(test)]
+fn started(call: &Call) -> std::io::Result<Ran> {
+    stand_in::answer(call).unwrap_or_else(|| spawned(call))
 }
 
 impl Tool {
@@ -115,51 +197,14 @@ impl Tool {
         env_set: EnvSet<'_>,
         input: Option<&[u8]>,
     ) -> SeamResult<Ran> {
-        let mut command = Command::new(&self.program);
-        command
-            .args(args)
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if let Some(dir) = dir {
-            command.current_dir(dir);
-        }
-        for (name, _) in std::env::vars_os() {
-            let name_text = name.to_string_lossy();
-            let dropped = env_drop.iter().any(|drop| match drop.strip_suffix('*') {
-                Some(prefix) => name_text.starts_with(prefix),
-                None => name_text == *drop,
-            });
-            if dropped {
-                command.env_remove(&name);
-            }
-        }
-        for (name, value) in env_set {
-            command.env(name, value);
-        }
-        let mut child = command
-            .spawn()
-            .map_err(|e| self.unreadable(args, e.to_string()))?;
-        let stdin = child.stdin.take();
-        let out = std::thread::scope(|scope| {
-            if let (Some(mut stdin), Some(input)) = (stdin, input) {
-                // A tool that exits before reading it all says why on
-                // its stderr, which is the answer.
-                scope.spawn(move || std::io::Write::write_all(&mut stdin, input));
-            }
-            child.wait_with_output()
-        })
-        .map_err(|e| self.unreadable(args, e.to_string()))?;
-        Ok(Ran {
-            code: out.status.code(),
-            status: out.status.to_string(),
-            stdout: out.stdout,
-            stderr: out.stderr,
-        })
+        let call = Call {
+            program: self.program.clone(),
+            args: args.iter().map(|a| a.as_ref().to_os_string()).collect(),
+            dir: dir.map(Path::to_path_buf),
+            env: environment(env_drop, env_set),
+            input: input.map(<[u8]>::to_vec),
+        };
+        started(&call).map_err(|e| self.unreadable(args, e.to_string()))
     }
 
     /// Unreadable naming the command `ran` came from, carrying its
@@ -211,13 +256,161 @@ pub(crate) fn under_env<T>(set: &[(&str, &str)], f: impl FnOnce() -> T) -> T {
     answer
 }
 
+/// Stand-ins for the programs the profiles run, for their unit tests: a
+/// unit test starts no program, so each run of a program is answered in
+/// the test's own process by the stand-in the test made for it, which
+/// keeps every call it was handed
+/// (logic-is-tested-as-units-and-few-tests-run-the-binary). A stand-in
+/// answers runs on the thread that made it, until it is dropped; the
+/// newest one made for a program answers it.
+#[cfg(test)]
+pub(crate) mod stand_in {
+    use std::cell::RefCell;
+    use std::ffi::OsStr;
+    use std::os::unix::process::ExitStatusExt;
+    use std::path::{Path, PathBuf};
+    use std::process::ExitStatus;
+    use std::rc::Rc;
+
+    use super::{Call, Ran};
+
+    type Answer = Rc<dyn Fn(&Call) -> std::io::Result<Ran>>;
+
+    struct Standing {
+        id: u64,
+        program: PathBuf,
+        answer: Answer,
+        calls: Rc<RefCell<Vec<Call>>>,
+    }
+
+    thread_local! {
+        static STANDING: RefCell<Vec<Standing>> = const { RefCell::new(Vec::new()) };
+        static MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A stand-in for one program, answering each run of it on this
+    /// thread until it is dropped.
+    pub(crate) struct StandIn {
+        id: u64,
+        program: PathBuf,
+        calls: Rc<RefCell<Vec<Call>>>,
+    }
+
+    impl StandIn {
+        /// A stand-in for `program`, a path or a name as a profile is
+        /// handed it, answering each run with what `answer` answers for
+        /// it: an error where the program cannot start.
+        pub(crate) fn new(
+            program: impl Into<PathBuf>,
+            answer: impl Fn(&Call) -> std::io::Result<Ran> + 'static,
+        ) -> StandIn {
+            let id = MADE.with(|made| {
+                made.set(made.get() + 1);
+                made.get()
+            });
+            let program = program.into();
+            let calls = Rc::new(RefCell::new(Vec::new()));
+            STANDING.with(|standing| {
+                standing.borrow_mut().push(Standing {
+                    id,
+                    program: program.clone(),
+                    answer: Rc::new(answer),
+                    calls: calls.clone(),
+                });
+            });
+            StandIn { id, program, calls }
+        }
+
+        /// A stand-in for `program` that exits 0 and prints nothing.
+        pub(crate) fn quiet(program: impl Into<PathBuf>) -> StandIn {
+            StandIn::new(program, |_| Ok(Ran::exited(0, "", "")))
+        }
+
+        /// A stand-in for `program` that cannot start, as a program that
+        /// is not there, with the operating system's words for it.
+        pub(crate) fn missing(program: impl Into<PathBuf>) -> StandIn {
+            StandIn::new(program, |_| Err(std::io::Error::from_raw_os_error(2)))
+        }
+
+        /// The program this stands in for, as a profile is handed it.
+        pub(crate) fn program(&self) -> &Path {
+            &self.program
+        }
+
+        /// Every call this stand-in answered, in order.
+        pub(crate) fn calls(&self) -> Vec<Call> {
+            self.calls.borrow().clone()
+        }
+    }
+
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            let _ = STANDING.try_with(|standing| {
+                standing.borrow_mut().retain(|s| s.id != self.id);
+            });
+        }
+    }
+
+    /// What the newest stand-in on this thread for `call`'s program
+    /// answers, the call kept; none where there is none.
+    pub(super) fn answer(call: &Call) -> Option<std::io::Result<Ran>> {
+        let found = STANDING.with(|standing| {
+            standing
+                .borrow()
+                .iter()
+                .rev()
+                .find(|s| s.program == call.program)
+                .map(|s| (s.answer.clone(), s.calls.clone()))
+        });
+        let (answer, calls) = found?;
+        calls.borrow_mut().push(call.clone());
+        Some(answer(call))
+    }
+
+    impl Ran {
+        /// A run that exited with `code`, having printed `stdout` and
+        /// said `stderr`, its exit worded as the operating system words it.
+        pub(crate) fn exited(
+            code: i32,
+            stdout: impl Into<Vec<u8>>,
+            stderr: impl Into<Vec<u8>>,
+        ) -> Ran {
+            Ran {
+                code: Some(code),
+                status: ExitStatus::from_raw(code << 8).to_string(),
+                stdout: stdout.into(),
+                stderr: stderr.into(),
+            }
+        }
+    }
+
+    impl Call {
+        /// The arguments, each as text.
+        pub(crate) fn args_text(&self) -> Vec<String> {
+            self.args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        }
+
+        /// The value of the variable `name` in the run's environment.
+        pub(crate) fn var(&self, name: &str) -> Option<&OsStr> {
+            self.env
+                .iter()
+                .find(|(held, _)| held == name)
+                .map(|(_, value)| value.as_os_str())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use timber_seams::Seam;
 
+    use super::stand_in::StandIn;
     use super::*;
 
-    fn tool(program: &str) -> Tool {
+    fn tool(program: &Path) -> Tool {
         Tool::new(program, Source::new(Seam::Build, "a tool"))
     }
 
@@ -232,102 +425,131 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_does_not_exist_carries_the_operating_systems_words() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let gone = dir.path().join("moon");
-        let words = said(tool(gone.to_str().unwrap()).output(None, &["--version"], &[], &[], &[0]));
+    fn a_program_that_cannot_start_carries_the_operating_systems_words() {
+        let moon = StandIn::missing("moon");
+        let words = said(tool(moon.program()).output(None, &["--version"], &[], &[], &[0]));
         assert_eq!(words, "No such file or directory (os error 2)");
     }
 
     #[test]
     fn a_command_that_fails_carries_its_own_words_trimmed_and_unchanged() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let missing = dir.path().join("repository");
-        let args = [
-            OsStr::new("-C"),
-            missing.as_os_str(),
-            OsStr::new("rev-parse"),
-            OsStr::new("--git-common-dir"),
-        ];
-        let theirs = Command::new("git").args(args).output().unwrap();
-        assert!(!theirs.status.success());
-        let words = said(tool("git").output(None, &args, &[], &[], &[0]));
-        assert_eq!(words, String::from_utf8_lossy(&theirs.stderr).trim());
-        assert!(words.starts_with("fatal: cannot change to"), "{words}");
+        let git = StandIn::new("git", |_| {
+            Ok(Ran::exited(
+                128,
+                "",
+                "fatal: cannot change to '/gone': No such file or directory\n",
+            ))
+        });
+        let args = ["-C", "/gone", "rev-parse", "--git-common-dir"];
+        let unreadable = tool(git.program()).output(None, &args, &[], &[], &[0]);
+        let Err(SeamError::Unreadable(u)) = &unreadable else {
+            panic!("answered {unreadable:?}, not unreadable");
+        };
+        assert_eq!(u.what, "git -C /gone rev-parse --git-common-dir");
+        assert_eq!(
+            said(unreadable),
+            "fatal: cannot change to '/gone': No such file or directory"
+        );
     }
 
     #[test]
     fn an_exit_the_caller_allows_answers_its_output() {
-        let script = "echo printed; echo warned >&2; exit 3";
-        let ran = tool("sh")
-            .output(None, &["-c", script], &[], &[], &[0, 3])
+        let sh = StandIn::new("sh", |call| {
+            let code = if call.args_text() == ["quiet"] { 4 } else { 3 };
+            Ok(Ran::exited(
+                code,
+                "printed\n",
+                if code == 3 { "warned\n" } else { "" },
+            ))
+        });
+        let ran = tool(sh.program())
+            .output(None, &["loud"], &[], &[], &[0, 3])
             .unwrap();
-        assert_eq!(ran.code, Some(3));
-        assert_eq!(ran.stdout, b"printed\n");
-        assert_eq!(ran.stderr, b"warned\n");
+        assert_eq!(ran, Ran::exited(3, "printed\n", "warned\n"));
         assert_eq!(
-            said(tool("sh").output(None, &["-c", script], &[], &[], &[0])),
+            said(tool(sh.program()).output(None, &["loud"], &[], &[], &[0])),
             "warned"
         );
         assert_eq!(
-            said(tool("sh").output(None, &["-c", "exit 4"], &[], &[], &[0])),
+            said(tool(sh.program()).output(None, &["quiet"], &[], &[], &[0])),
             "exit status: 4"
         );
     }
 
     #[test]
-    fn what_it_is_fed_is_its_stdin() {
-        let ran = tool("sh")
-            .fed(None, &["-c", "tr a-z A-Z"], &[], &[], b"fed\n")
+    fn what_it_is_fed_is_its_stdin_and_otherwise_nothing() {
+        let sh = StandIn::quiet("sh");
+        tool(sh.program())
+            .fed(None, &["-c", "cat"], &[], &[], b"fed\n")
             .unwrap();
-        assert_eq!(ran.stdout, b"FED\n");
-        let empty = tool("sh").ran(None, &["-c", "cat"], &[], &[]).unwrap();
-        assert_eq!(empty.stdout, b"");
+        tool(sh.program())
+            .ran(None, &["-c", "cat"], &[], &[])
+            .unwrap();
+        let inputs: Vec<Option<Vec<u8>>> = sh.calls().into_iter().map(|c| c.input).collect();
+        assert_eq!(inputs, [Some(b"fed\n".to_vec()), None]);
     }
 
     #[test]
-    fn the_variables_dropped_are_not_in_its_environment() {
-        let ran = tool("sh")
-            .output(
-                Some(Path::new("/")),
-                &["-c", "pwd; env"],
-                &["LOGNAME", "HOM*"],
-                &[],
-                &[0],
-            )
-            .unwrap();
-        let printed = String::from_utf8(ran.stdout).unwrap();
-        assert!(printed.starts_with("/\n"), "{printed}");
-        for dropped in ["HOME=", "LOGNAME="] {
-            assert!(
-                !printed.lines().any(|l| l.starts_with(dropped)),
-                "{printed}"
-            );
+    fn it_runs_in_the_folder_it_is_given_with_the_variables_dropped_gone() {
+        let sh = StandIn::quiet("sh");
+        under_env(
+            &[
+                ("TIMBER_RUN_LOGNAME", "a"),
+                ("TIMBER_RUN_HOME", "b"),
+                ("TIMBER_RUN_HOMER", "c"),
+            ],
+            || {
+                tool(sh.program())
+                    .output(
+                        Some(Path::new("/")),
+                        &["-c", "env"],
+                        &["TIMBER_RUN_LOGNAME", "TIMBER_RUN_HOM*"],
+                        &[],
+                        &[0],
+                    )
+                    .unwrap()
+            },
+        );
+        let call = sh.calls().remove(0);
+        assert_eq!(call.dir.as_deref(), Some(Path::new("/")));
+        for dropped in ["TIMBER_RUN_LOGNAME", "TIMBER_RUN_HOME", "TIMBER_RUN_HOMER"] {
+            assert_eq!(call.var(dropped), None, "{dropped}");
         }
+        assert!(
+            call.var("PATH").is_some(),
+            "the rest of timber's own is kept"
+        );
     }
 
     #[test]
     fn a_run_is_handed_variables_of_its_own() {
-        let print = ["-c", "printf %s \"${TIMBER_RUN_OWN-unset}\""];
+        let sh = StandIn::quiet("sh");
         let own = [("TIMBER_RUN_OWN", OsStr::new("its own"))];
-        let ran = tool("sh").output(None, &print, &[], &own, &[0]).unwrap();
-        assert_eq!(ran.stdout, b"its own");
-        let ran = tool("sh").ran(None, &print, &[], &own).unwrap();
-        assert_eq!(ran.stdout, b"its own");
-        let ran = tool("sh").fed(None, &print, &[], &own, b"").unwrap();
-        assert_eq!(ran.stdout, b"its own");
-        let none = tool("sh").output(None, &print, &[], &[], &[0]).unwrap();
-        assert_eq!(none.stdout, b"unset");
+        tool(sh.program())
+            .output(None, &["x"], &[], &own, &[0])
+            .unwrap();
+        tool(sh.program()).ran(None, &["x"], &[], &own).unwrap();
+        tool(sh.program())
+            .fed(None, &["x"], &[], &own, b"")
+            .unwrap();
+        tool(sh.program())
+            .output(None, &["x"], &[], &[], &[0])
+            .unwrap();
+        let calls = sh.calls();
+        let seen: Vec<Option<&OsStr>> = calls.iter().map(|c| c.var("TIMBER_RUN_OWN")).collect();
+        let own = Some(OsStr::new("its own"));
+        assert_eq!(seen, [own, own, own, None]);
     }
 
     #[test]
     fn a_variable_set_outlives_a_dropped_prefix() {
+        let sh = StandIn::quiet("sh");
         let hosts = [
             ("GH_HOST", "the host's own"),
             ("GH_TOKEN", "the host's token"),
         ];
-        let ran = under_env(&hosts, || {
-            tool("sh").output(
+        under_env(&hosts, || {
+            tool(sh.program()).output(
                 None,
                 &["-c", "env"],
                 &["GH_*"],
@@ -336,15 +558,14 @@ mod tests {
             )
         })
         .unwrap();
-        let printed = String::from_utf8(ran.stdout).unwrap();
-        assert!(
-            printed.lines().any(|l| l == "GH_TOKEN=the run's own"),
-            "{printed}"
-        );
-        assert!(
-            !printed.lines().any(|l| l.starts_with("GH_HOST=")),
-            "{printed}"
-        );
-        assert!(!printed.contains("the host's token"), "{printed}");
+        let call = sh.calls().remove(0);
+        assert_eq!(call.var("GH_TOKEN"), Some(OsStr::new("the run's own")));
+        assert_eq!(call.var("GH_HOST"), None);
+        let tokens = call
+            .env
+            .iter()
+            .filter(|(name, _)| name == "GH_TOKEN")
+            .count();
+        assert_eq!(tokens, 1);
     }
 }
