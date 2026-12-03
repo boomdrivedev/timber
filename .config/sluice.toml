@@ -15,8 +15,13 @@ toolchain = ["devenv", "print-dev-env"]
 [signers.sessions]
 ssh = "deneb ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHGx/Ip3yodP/Rg3DdMAjJXoYuBmMxTLpPrka3ei69M/ sluice deneb"
 
+# A bolt's gate runs the unit and seam tiers, `check-fast`, for a fast
+# answer; main's adds the binary tier, `check-tools`, for each candidate
+# it lands. No gate runs a live test, each of which runs by hand under a
+# tag of its own
+# (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
 [branches."bolt/*"]
-required = ["#check-fast", "#check-tools"]
+required = ["#check-fast"]
 parallel = 2
 batch = false
 flaky = "fail"
