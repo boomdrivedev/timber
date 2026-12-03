@@ -354,14 +354,12 @@ fn a_key_service_alone_signs_through_it_into_the_given_layout_and_makes_no_host_
     fs::write(&file, format!("[signing]\nkms = \"{ARN}\"\n")).unwrap();
     let data = dir.path().join("data");
     let repo = dir.path().join("repo");
-    let made = std::process::Command::new("git")
-        .args(["init", "-q", "-b", "main"])
-        .arg(&repo)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .unwrap();
-    assert!(made.success());
+    git2::Repository::init_opts(
+        &repo,
+        git2::RepositoryInitOptions::new().initial_head("main"),
+    )
+    .unwrap();
+    let _git = crate::profiles::landing::checkout::git();
     let binding = bindings::bind(&file, None, Some(data.as_os_str()), &repo, For::Publish).unwrap();
     assert_eq!(binding.signer, Some(SignerId::new(ARN)));
     assert_eq!(
