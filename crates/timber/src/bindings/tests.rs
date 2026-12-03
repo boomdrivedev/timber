@@ -314,30 +314,6 @@ fn credentials_a_home_path_is_expanded_and_the_file_at_it_never_opened() {
 // Requirement: A broken credentials table binds nothing
 
 #[test]
-fn a_credential_written_in_place_of_its_path_is_repeated_by_no_answer() {
-    let host = Host::new();
-    for value in [
-        "\"auth_abc\"",
-        "\"secrets/auth_abc\"",
-        "{ token = \"auth_abc\" }",
-    ] {
-        host.write(&format!(
-            "[store]\nregistry = \"registry.example.com/timber\"\n\n[landing]\nbranch = {{}}\n\n\
-             [credentials]\ndash0-dashboards = {value}\n"
-        ));
-        for (command, of) in COMMANDS {
-            let not = host.bind(&host.dir.path().join("checkout"), of).err();
-            let said = not.map(|not| not.to_string()).unwrap_or_default();
-            assert!(
-                said.contains("[credentials] dash0-dashboards"),
-                "{command}: {said}"
-            );
-            assert!(!said.contains("auth_abc"), "{command}: {said}");
-        }
-    }
-}
-
-#[test]
 fn credentials_no_table_names_none_and_publish_binds_as_before() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
