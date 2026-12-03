@@ -79,9 +79,11 @@ mod client;
 mod tag;
 
 #[cfg(test)]
+pub(crate) mod served;
+#[cfg(test)]
 pub(crate) mod stub;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -139,8 +141,37 @@ pub struct Registry {
     carrying: Option<RepositoryName>,
     mark: RefCell<Option<SeamResult<()>>>,
     clock: Box<dyn Fn() -> u64>,
+    pace: Box<dyn Pace>,
     github: Option<String>,
     namespace: RefCell<Option<Namespace>>,
+}
+
+/// What a tag's read back is paced by: the time passed since the pace
+/// began, and a wait between two reads
+/// (the-registry-store-checks-a-tag-before-and-after-its-put).
+pub(crate) trait Pace {
+    /// The time passed since the pace began.
+    fn passed(&self) -> Duration;
+
+    /// `wait` let pass.
+    fn wait(&self, wait: Duration);
+}
+
+/// The system's pace: its monotonic clock, from the first moment the
+/// pace is read, and a sleep.
+#[derive(Default)]
+struct SystemPace {
+    began: OnceCell<Instant>,
+}
+
+impl Pace for SystemPace {
+    fn passed(&self) -> Duration {
+        self.began.get_or_init(Instant::now).elapsed()
+    }
+
+    fn wait(&self, wait: Duration) {
+        thread::sleep(wait);
+    }
 }
 
 /// Where GitHub's REST API is, which GitHub's registry removes through.
@@ -265,6 +296,7 @@ impl Registry {
             carrying: None,
             mark: RefCell::new(None),
             clock: Box::new(system_clock),
+            pace: Box::new(SystemPace::default()),
             github: (host == GHCR).then(|| GITHUB_API.to_string()),
             namespace: RefCell::new(None),
         })
@@ -329,6 +361,15 @@ impl Registry {
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub fn with_clock(mut self, clock: Box<dyn Fn() -> u64>) -> Registry {
         self.clock = clock;
+        self
+    }
+
+    /// The store's tag read back paced by `pace` in place of the system's
+    /// clock and a sleep, so a test runs it on a paused clock
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    #[cfg(test)]
+    pub(crate) fn paced_by(mut self, pace: impl Pace + 'static) -> Registry {
+        self.pace = Box::new(pace);
         self
     }
 
@@ -1505,9 +1546,11 @@ impl Registry {
 
     /// Where `tag`, put at `to` from `former`, is found once the registry
     /// shows the put: read back, and read again at growing intervals
-    /// while it answers the former place, for at most the bound. A third
-    /// digest is answered at once, and the former place once the bound
-    /// has passed; the put is never repeated
+    /// while it answers the former place, for at most the bound from the
+    /// first read that answered it, by the store's pace. A third digest is
+    /// answered at once, and the former place once the bound has passed;
+    /// the put is never repeated, and a registry that shows the put at
+    /// once is answered with no moment read
     /// (a-store-profile-declares-whether-its-names-take-a-condition,
     /// the-registry-store-checks-a-tag-before-and-after-its-put,
     /// a-name-moves-only-from-the-digest-it-is-expected-at).
@@ -1519,15 +1562,21 @@ impl Registry {
         to: &Digest,
     ) -> SeamResult<Option<Digest>> {
         self.read_back(tag);
-        let deadline = Instant::now() + self.bound;
+        let mut began = None;
         let mut wait = FIRST_WAIT;
         loop {
             let found = self.tag_at(repository, tag)?;
-            let left = deadline.saturating_duration_since(Instant::now());
-            if found.as_ref() == Some(to) || found.as_ref() != former || left.is_zero() {
+            if found.as_ref() == Some(to) || found.as_ref() != former {
                 return Ok(found);
             }
-            thread::sleep(wait.min(left));
+            let began = *began.get_or_insert_with(|| self.pace.passed());
+            let left = self
+                .bound
+                .saturating_sub(self.pace.passed().saturating_sub(began));
+            if left.is_zero() {
+                return Ok(found);
+            }
+            self.pace.wait(wait.min(left));
             wait *= 2;
         }
     }
@@ -2189,7 +2238,9 @@ mod tests {
     }
 
     /// A store under the root `acme/store` of `stub`, bound for the
-    /// repository `owner/name`.
+    /// repository `owner/name`, its clock fixed at [`AT`] and its pace
+    /// paused, so it reads no real clock and never sleeps
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
     fn store_for(stub: &Stub, owner: &str, name: &str) -> Registry {
         Registry::new(&stub.repository("acme/store"))
             .unwrap()
@@ -2197,6 +2248,75 @@ mod tests {
                 owner: owner.into(),
                 name: name.into(),
             }))
+            .with_clock(Box::new(|| AT))
+            .paced_by(Paused::default())
+    }
+
+    /// A paused clock for a store's read back: no time passes but the
+    /// waits it is asked for, each kept.
+    #[derive(Clone, Default)]
+    struct Paused {
+        waits: std::rc::Rc<RefCell<Vec<Duration>>>,
+    }
+
+    impl Pace for Paused {
+        fn passed(&self) -> Duration {
+            self.waits.borrow().iter().sum()
+        }
+
+        fn wait(&self, wait: Duration) {
+            self.waits.borrow_mut().push(wait);
+        }
+    }
+
+    #[test]
+    fn a_tag_still_at_its_former_place_is_read_again_on_the_stores_pace_until_the_bound_passes() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let paused = Paused::default();
+        let mut site = store(&stub).paced_by(paused.clone());
+        let first = published(&site, REPOSITORY_COMPONENT, &[("eco", "site")]).index;
+        let second = published(&site, REPOSITORY_COMPONENT, &[("eco", "app")]).index;
+        let name = Name::new("v1.2.0");
+        site.name(&name, &first, None).unwrap();
+        assert!(
+            paused.waits.borrow().is_empty(),
+            "a put the registry showed at once was waited on"
+        );
+        let (lagging, former) = (stub.clone(), first.clone());
+        site.between_put_and_read_back(move |tag| {
+            lagging.tag("acme/store/acme/site", tag, &former);
+        });
+        match site.name(&name, &second, Some(&first)) {
+            Err(SeamError::Refused(r)) => {
+                assert_eq!(
+                    r.why,
+                    Why::NameAt {
+                        at: Some(first.clone())
+                    }
+                );
+                assert_eq!(
+                    r.said,
+                    Some(format!(
+                        "the registry still answered v1.2.0 at {first}, where it was before \
+                         {second} was put under it, 30s after the put, and it was not put again"
+                    ))
+                );
+            }
+            other => panic!("a tag left at its former place answered {other:?}"),
+        }
+        let ms = Duration::from_millis;
+        assert_eq!(
+            *paused.waits.borrow(),
+            [
+                ms(250),
+                ms(500),
+                ms(1_000),
+                ms(2_000),
+                ms(4_000),
+                ms(8_000),
+                ms(14_250)
+            ]
+        );
     }
 
     /// A store under the root `acme/store` of `stub`, bound for the
@@ -3228,7 +3348,7 @@ mod tests {
 
     /// The store group's rig over the stub: a store under a stub of its
     /// own, bound for `acme/site` and the build profile `moon`, and one
-    /// at a port nothing listens on, which `unreachable` makes the rig's.
+    /// at a host no one serves, which `unreachable` makes the rig's.
     struct StubRig {
         _stub: Stub,
         live: Registry,
@@ -3239,11 +3359,7 @@ mod tests {
     impl StubRig {
         fn new() -> StubRig {
             let stub = Stub::start(Behaviour::default(), &[]);
-            let port = std::net::TcpListener::bind("127.0.0.1:0")
-                .unwrap()
-                .local_addr()
-                .unwrap()
-                .port();
+            let port = served::unanswered();
             StubRig {
                 live: store(&stub).bound_for("moon", false),
                 dead: Registry::new(&format!("127.0.0.1:{port}/acme/store"))
@@ -3285,6 +3401,11 @@ mod tests {
 
         fn names_conditional(&self) -> bool {
             self.live.names_conditional()
+        }
+
+        /// The live store's clock, fixed at [`AT`].
+        fn now(&self) -> u64 {
+            AT
         }
     }
 
