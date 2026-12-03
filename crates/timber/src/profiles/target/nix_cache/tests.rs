@@ -211,9 +211,9 @@ fn closure_of(roots: &[String]) -> String {
     text
 }
 
-fn refused_said(answer: Answer<()>) -> String {
+fn refused_said(answer: SeamResult<()>) -> String {
     match answer {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, NixCache::source());
             assert_eq!(r.why, Why::Said);
             r.said.expect("the target's words")
@@ -222,9 +222,9 @@ fn refused_said(answer: Answer<()>) -> String {
     }
 }
 
-fn unreadable(answer: Answer<impl std::fmt::Debug>) -> (String, String) {
+fn unreadable(answer: SeamResult<impl std::fmt::Debug>) -> (String, String) {
     match answer {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, NixCache::source());
             (u.what, u.said.expect("the words"))
         }
@@ -294,9 +294,9 @@ fn desired_answers_the_head_it_is_handed() {
     let (store, programs) = (FakeStore::new(), Programs::new());
     let target = programs.target(&store);
     assert_eq!(target.desired(&swancloud(), &|| Ok(index(3))), Ok(index(3)));
-    let empty = || -> Answer<Digest> {
-        Err(Not::absent(
-            &Source::new(Seam::Keeper, "fake"),
+    let empty = || -> SeamResult<Digest> {
+        Err(SeamError::absent(
+            &Source::new(Seam::Ledger, "fake"),
             "the head of the chain of swancloud-srv/beta",
         ))
     };
@@ -458,7 +458,7 @@ fn a_closure_file_whose_bytes_are_not_its_layers_is_refused_and_nothing_runs() {
     let layer = Digest::of(text.as_bytes());
     store.corrupt(&layer, closure_of(&[other_root()]).as_bytes());
     match programs.target(&store).apply(&swancloud(), &version) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, NixCache::source());
             assert!(
                 matches!(&r.why, Why::OtherBytes { expected, .. } if expected == &layer),

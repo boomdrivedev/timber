@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{ArgGroup, Args};
 use timber_core::{promote, Followed, Mirrored, PromoteAsk, Promoted, To};
-use timber_seams::{Answer, Branch, ChannelName, ComponentName, Moved, Not, Version};
+use timber_seams::{Branch, ChannelName, ComponentName, Moved, SeamError, SeamResult, Version};
 
 use crate::{render, unsigned, Binding};
 
@@ -47,7 +47,12 @@ pub struct PromoteArgs {
     pub json: bool,
 }
 
-pub fn run(args: &PromoteArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(
+    args: &PromoteArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+) -> i32 {
     let answer = ask(args, binding, at);
     let _ = if args.json {
         render::json(out, &answer)
@@ -57,8 +62,8 @@ pub fn run(args: &PromoteArgs, binding: &Answer<Binding>, at: &Path, out: &mut d
     render::exit(&answer)
 }
 
-fn ask(args: &PromoteArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Promoted> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Promoted> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let signer = binding.signer.clone().ok_or_else(unsigned)?;
     let history = binding.history(at)?;
     let ask = PromoteAsk {
@@ -83,7 +88,7 @@ fn moved(moved: &Moved) -> String {
 }
 
 /// How the store followed the ledger, or its own answer where it did not.
-fn store(out: &mut dyn Write, store: &Answer<Mirrored>) -> io::Result<()> {
+fn store(out: &mut dyn Write, store: &SeamResult<Mirrored>) -> io::Result<()> {
     let mirrored = match store {
         Ok(mirrored) => mirrored,
         Err(not) => {
@@ -114,7 +119,7 @@ fn store(out: &mut dyn Write, store: &Answer<Mirrored>) -> io::Result<()> {
 
 /// A promotion's answer as a person reads it, the gate's move on reports
 /// among them.
-pub(crate) fn text(out: &mut dyn Write, answer: &Answer<Promoted>) -> io::Result<()> {
+pub(crate) fn text(out: &mut dyn Write, answer: &SeamResult<Promoted>) -> io::Result<()> {
     match answer {
         Err(not) => render::not(out, "", not),
         Ok(Promoted::Moved {

@@ -14,9 +14,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeSigner, FakeTarget, SignerOp};
 use timber_seams::{
-    Answer, AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, EnvironmentName, NamedSigner, Not, Required, RequiredClaim, Seams,
-    SignerId, TargetProfile, TargetTable, Version, Why,
+    AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, EnvironmentName, NamedSigner, Required, RequiredClaim, SeamError,
+    SeamResult, Seams, SignerId, TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -181,7 +181,7 @@ fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
-fn moved(answer: Answer<Promoted>, asked: &str) {
+fn moved(answer: SeamResult<Promoted>, asked: &str) {
     assert!(
         matches!(answer, Ok(Promoted::Moved { .. })),
         "{asked} answered {answer:?}"
@@ -189,7 +189,7 @@ fn moved(answer: Answer<Promoted>, asked: &str) {
 }
 
 /// `name` applied by the host at `at`.
-fn applied(world: &FakeWorld, name: &str, at: u64) -> Answer<Applied> {
+fn applied(world: &FakeWorld, name: &str, at: u64) -> SeamResult<Applied> {
     apply(
         &world.seams(),
         &world.history(),
@@ -205,7 +205,7 @@ fn applied(world: &FakeWorld, name: &str, at: u64) -> Answer<Applied> {
 
 /// `name`'s newest report, read across the chain of `channel`, counted
 /// through the host's signer, which the policy lets claim a report.
-fn newest_of(world: &FakeWorld, name: &str, channel: &ChannelId) -> Answer<Newest> {
+fn newest_of(world: &FakeWorld, name: &str, channel: &ChannelId) -> SeamResult<Newest> {
     newest(
         &world.seams(),
         &environment(name),
@@ -217,7 +217,7 @@ fn newest_of(world: &FakeWorld, name: &str, channel: &ChannelId) -> Answer<Newes
 
 /// The index `name`'s chain has its head at, none where it is empty.
 fn head_of(world: &FakeWorld, name: &str) -> Option<Digest> {
-    match chain(&world.fakes.keeper, &channel(name)) {
+    match chain(&world.fakes.ledger, &channel(name)) {
         Ok(Channel::Empty { .. }) => None,
         Ok(Channel::At { head, .. }) => Some(head.to.index),
         Err(not) => panic!("the chain of {name} answered {not:?}"),
@@ -291,7 +291,7 @@ fn an_unread_report_signs_nothing(world: &FakeWorld) {
     let writes = world.writes().len();
     let applied = ok(applied(world, SRV, WHEN), "the apply of srv");
     assert!(
-        matches!(&applied.report, Err(Not::Unreadable(_))),
+        matches!(&applied.report, Err(SeamError::Unreadable(_))),
         "an unread report answered {:?}",
         applied.report
     );
@@ -361,7 +361,7 @@ fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
 
 /// The gate's move on `first`'s report, the host asking at `at`; the
 /// one channel's answer, which must name `second`.
-fn follows_first(world: &FakeWorld, at: u64, step: &str) -> Answer<After> {
+fn follows_first(world: &FakeWorld, at: u64, step: &str) -> SeamResult<After> {
     let follows = ok(
         follow(
             &world.seams(),
@@ -458,7 +458,7 @@ fn s16(world: &FakeWorld) {
     };
     assert_eq!(to.index, second, "step 2: second moved to another index");
     assert_eq!(head_of(world, SECOND), Some(second.clone()));
-    let promotion = chain(&world.fakes.keeper, &channel(SECOND));
+    let promotion = chain(&world.fakes.ledger, &channel(SECOND));
     let Ok(Channel::At { head, .. }) = promotion else {
         panic!("step 2: second's chain answered {promotion:?}")
     };
@@ -492,7 +492,7 @@ fn s16(world: &FakeWorld) {
         "step 3: second moved from another index"
     );
     never_ahead(world, "step 3");
-    let moves = match chain(&world.fakes.keeper, &channel(SECOND)) {
+    let moves = match chain(&world.fakes.ledger, &channel(SECOND)) {
         Ok(Channel::At { chain, .. }) => chain.len(),
         other => panic!("step 3: second's chain answered {other:?}"),
     };
@@ -512,7 +512,7 @@ fn s16(world: &FakeWorld) {
         ..world.promote_ask(SECOND, To::Version(Version::new("0.2.0")))
     };
     let answer = timber_core::promote(&world.seams(), &world.history(), &ask);
-    let Err(Not::Refused(refusal)) = &answer else {
+    let Err(SeamError::Refused(refusal)) = &answer else {
         panic!("step 4: asking second to 0.2.0 answered {answer:?}, not refused")
     };
     assert_eq!(

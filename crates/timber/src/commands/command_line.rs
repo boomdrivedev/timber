@@ -20,7 +20,7 @@ use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreO
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
     Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
-    EnvironmentName, Held, IndexMeta, Keeper, Left, Manifest, Moves, NamedSigner, Outcome, Output,
+    EnvironmentName, Held, IndexMeta, Ledger, Left, Manifest, Moves, NamedSigner, Outcome, Output,
     OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
     SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
 };
@@ -1159,7 +1159,7 @@ fn own_gate(host: &Host) -> Binding {
 
 /// The promotions `channel`'s chain holds, none where it holds none.
 fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
-    match fakes.keeper.chain(channel) {
+    match fakes.ledger.chain(channel) {
         Ok(chain) => chain
             .claims
             .iter()
@@ -1372,7 +1372,7 @@ fn declared(fakes: &Fakes, channel: &str) {
     );
 }
 
-/// `channel` promoted over `fakes`' keeper to each version in turn, each
+/// `channel` promoted over `fakes`' ledger to each version in turn, each
 /// from the one before, signed by the host as the fake signer signs,
 /// each satisfied by its version's acceptance; every claim's digest.
 fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
@@ -1402,8 +1402,8 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             .signer
             .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
             .unwrap();
-        let digest = timber_seams::Keeper::append(
-            &host.fakes.keeper,
+        let digest = timber_seams::Ledger::append(
+            &host.fakes.ledger,
             &channel,
             &envelope,
             predecessor.as_ref(),
@@ -1451,7 +1451,10 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
             at: asked_at,
         },
     );
-    assert_eq!(printed, answer_json(&Ok::<_, timber_seams::Not>(core)));
+    assert_eq!(
+        printed,
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))
+    );
     let channels = &printed["value"]["channels"]["value"]["channels"];
     assert_eq!(channels[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
     assert_eq!(printed["value"]["published"]["answer"], "ok");
@@ -1465,8 +1468,8 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     }
     let claims = chained(&host, "stable", &["0.1.0", "0.2.0"]);
     // The first chain asked, edge's, cannot be read.
-    host.fakes.keeper.fault(
-        timber_fakes::KeeperOp::Chain,
+    host.fakes.ledger.fault(
+        timber_fakes::LedgerOp::Chain,
         Fault::Unreadable("fatal: unable to access".into()),
         Times::Once,
     );
@@ -1702,7 +1705,7 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
     );
     assert_eq!(
         *part,
-        answer_json(&Ok::<_, timber_seams::Not>(core))["value"]["environments"]
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))["value"]["environments"]
     );
 
     let (code, printed) = host.run(&["status"]);
@@ -1947,7 +1950,7 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
     let before = now();
     assert_eq!(host.run(&["status"]).0, 0);
     let after = now();
-    host.fakes.keeper.unreachable("fatal: unable to access");
+    host.fakes.ledger.unreachable("fatal: unable to access");
 
     let (code, printed) = host.run(&["status"]);
     assert_eq!(code, 0, "{printed}");
@@ -2306,7 +2309,7 @@ fn promote_through_the_command_line_prints_the_cores_answer_value_for_value() {
     assert_eq!(code, 0, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
 
-    let chain = timber_seams::Keeper::chain(&host.fakes.keeper, &stable()).unwrap();
+    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
     let head = chain.claims.last().unwrap();
     let asked = Promotion::of(&Claim::from_envelope(head).unwrap()).unwrap();
     assert_eq!(printed["value"]["claim"], head.digest().as_str());

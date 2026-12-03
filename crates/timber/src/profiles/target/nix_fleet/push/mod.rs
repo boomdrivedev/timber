@@ -64,8 +64,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Answer, Digest, Environment, Head, IndexMeta, Not, RepositoryName, Revision, Running, Seam,
-    Source, Store, Target, Verified, Why,
+    Digest, Environment, Head, IndexMeta, RepositoryName, Revision, Running, Seam, SeamError,
+    SeamResult, Source, Store, Target, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -82,7 +82,7 @@ pub const PROFILE: &str = "clan";
 pub struct ClanPush {
     store: Box<dyn Store>,
     checkout: PathBuf,
-    repository: Answer<RepositoryName>,
+    repository: SeamResult<RepositoryName>,
     git: Tool,
     fleet: Box<dyn Fleet>,
     source: Source,
@@ -96,7 +96,7 @@ impl ClanPush {
     pub fn new(
         store: Box<dyn Store>,
         checkout: &Path,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
     ) -> ClanPush {
         ClanPush::with_fleet(
             store,
@@ -109,7 +109,7 @@ impl ClanPush {
     fn with_fleet(
         store: Box<dyn Store>,
         checkout: &Path,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
         fleet: Box<dyn Fleet>,
     ) -> ClanPush {
         ClanPush {
@@ -128,14 +128,14 @@ impl ClanPush {
     }
 
     /// Refused, by this target, for `said`.
-    fn refused(&self, said: String) -> Not {
-        Not::refused(&self.source, Why::Said, Some(said))
+    fn refused(&self, said: String) -> SeamError {
+        SeamError::refused(&self.source, Why::Said, Some(said))
     }
 
     /// Where `environment`'s marker is on its machine, or why there is
     /// none: the checkout's repository unread, or a part of the path
     /// that is no part of one.
-    fn marker(&self, environment: &Environment) -> Answer<(RepositoryName, MarkerPath)> {
+    fn marker(&self, environment: &Environment) -> SeamResult<(RepositoryName, MarkerPath)> {
         let repository = self.repository.clone()?;
         let path = MarkerPath::of(&repository, environment, &self.source)?;
         Ok((repository, path))
@@ -150,10 +150,10 @@ impl ClanPush {
         table: &Table,
         path: &MarkerPath,
         read: Read,
-    ) -> Answer<Marker> {
+    ) -> SeamResult<Marker> {
         let (machine, runs) = (&table.machine, &read.runs);
         let unread = |said: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("what {} runs", Named(environment)),
                 Some(said),
@@ -165,7 +165,7 @@ impl ClanPush {
             )));
         };
         let marker: Marker = serde_json::from_slice(&bytes).map_err(|e| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("the marker {path} on {machine}"),
                 Some(format!("it is no marker timber wrote: {e}")),
@@ -182,7 +182,7 @@ impl ClanPush {
     }
 
     /// What `environment` runs, read through the checkout's flake.
-    fn running(&self, environment: &Environment) -> Answer<Marker> {
+    fn running(&self, environment: &Environment) -> SeamResult<Marker> {
         let table = Table::read(environment, &self.source)?;
         let (_, path) = self.marker(environment)?;
         let read = self.fleet.read(&self.checkout, &table.machine, &path)?;
@@ -192,9 +192,9 @@ impl ClanPush {
     /// The one root the closure file of the table's output names in
     /// `index`: absent where the index names no file of the output, and
     /// refused where its file names no root or several.
-    fn root(&self, table: &Table, version: &Verified, index: &IndexMeta) -> Answer<StorePath> {
+    fn root(&self, table: &Table, version: &Verified, index: &IndexMeta) -> SeamResult<StorePath> {
         let artifact = nix_closure::file_of(index, &table.closure).ok_or_else(|| {
-            Not::absent(
+            SeamError::absent(
                 &self.source,
                 format!(
                     "the file artifact of the output {} in the index {} of version {}",
@@ -223,7 +223,7 @@ impl ClanPush {
 
     /// git run in the checkout with `args`, answering when it exits with
     /// one of `allowed`.
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> Answer<Ran> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
         let mut all = vec![OsStr::new("-C"), self.checkout.as_os_str()];
         all.extend(args.iter().map(AsRef::as_ref));
         self.git
@@ -234,7 +234,7 @@ impl ClanPush {
     /// checkout's common git directory, `<common>/timber/fleet/<commit>`,
     /// made by `git worktree add --detach` the first time and reused
     /// after; absent where the checkout holds no such revision.
-    fn worktree(&self, revision: &Revision) -> Answer<PathBuf> {
+    fn worktree(&self, revision: &Revision) -> SeamResult<PathBuf> {
         let common = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             &[0],
@@ -250,7 +250,7 @@ impl ClanPush {
             &[0, 1],
         )?;
         if commit.code != Some(0) {
-            return Err(Not::absent(
+            return Err(SeamError::absent(
                 &self.source,
                 format!(
                     "revision {revision} in the checkout at {}",
@@ -280,32 +280,32 @@ impl ClanPush {
 
 /// The words `not` carries: its source's own where it gave any, else what
 /// it names.
-fn words(not: &Not) -> String {
+fn words(not: &SeamError) -> String {
     match not {
-        Not::Unreadable(u) => u.said.clone().unwrap_or_else(|| u.what.clone()),
-        Not::Refused(r) => r.said.clone().unwrap_or_else(|| format!("{:?}", r.why)),
-        Not::Absent(a) => format!("{} is not there", a.what),
+        SeamError::Unreadable(u) => u.said.clone().unwrap_or_else(|| u.what.clone()),
+        SeamError::Refused(r) => r.said.clone().unwrap_or_else(|| format!("{:?}", r.why)),
+        SeamError::Absent(a) => format!("{} is not there", a.what),
     }
 }
 
 impl Target for ClanPush {
     /// The head the core handed, as a target that is pushed to answers
     /// it, once the table is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(environment, &self.source)?;
         head()
     }
 
     /// The marker's index, where the machine runs the closure the
     /// marker names.
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         self.running(environment).map(|marker| marker.index)
     }
 
     /// The version's one root, checked against the revision's flake and
     /// realised from substituters alone, switched to with one update of
     /// the machine, then marked and read back.
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         let table = Table::read(environment, &self.source)?;
         let (repository, path) = self.marker(environment)?;
         let index = nix_closure::index(self.store.as_ref(), version, &self.source)?;
@@ -343,7 +343,7 @@ impl Target for ClanPush {
         self.fleet
             .mark(&worktree, machine, &path, &head)
             .map_err(|not| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &self.source,
                     format!("the marker {path} on {machine}"),
                     Some(format!(
@@ -355,7 +355,7 @@ impl Target for ClanPush {
         let read = self.fleet.read(&worktree, machine, &path)?;
         let marker = self.held(environment, &table, &path, read)?;
         if marker.closure != root.as_str() || &marker.index != version.index() {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &self.source,
                 format!("what {} runs", Named(environment)),
                 Some(format!(
@@ -371,7 +371,7 @@ impl Target for ClanPush {
 
     /// The marker's index and the time it was written, where the
     /// machine runs the closure the marker names.
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         self.running(environment).map(|marker| Running {
             digest: marker.index,
             converged_at: marker.at,

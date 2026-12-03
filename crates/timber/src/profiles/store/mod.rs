@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use timber_seams::{
-    Answer, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Not, Pushed,
-    Put, RepositoryName, Seam, Source, Store, Version,
+    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Pushed, Put,
+    RepositoryName, Seam, SeamError, SeamResult, Source, Store, Version,
 };
 
 use crate::bindings::{self, Table};
@@ -33,9 +33,9 @@ pub const GIVEN_LAYOUT: &str = "timber/layout";
 /// bound, named and made exactly as a written one is. Absent naming
 /// both variables where neither is set, since no given layout can be
 /// placed; nothing is read.
-pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> Answer<Table> {
+pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> SeamResult<Table> {
     let data = bindings::data(xdg_data_home, home).ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &bindings::source(file),
             format!(
                 "binding of the store: neither XDG_DATA_HOME nor HOME is set to place \
@@ -71,8 +71,8 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
 pub fn bind(
     table: &Table,
     make: bool,
-    repository: Answer<RepositoryName>,
-) -> Answer<Box<dyn Store>> {
+    repository: SeamResult<RepositoryName>,
+) -> SeamResult<Box<dyn Store>> {
     bind_for(table, make, None, false, repository)
 }
 
@@ -92,8 +92,8 @@ pub fn bind_for(
     make: bool,
     build: Option<&str>,
     push: bool,
-    repository: Answer<RepositoryName>,
-) -> Answer<Box<dyn Store>> {
+    repository: SeamResult<RepositoryName>,
+) -> SeamResult<Box<dyn Store>> {
     match table.key() {
         "layout" => {
             let path = table.path()?;
@@ -122,7 +122,11 @@ pub fn bind_for(
 /// and is refused naming any other; absent naming the table for a layout,
 /// which places no name by repository, and unreadable naming any other
 /// key.
-pub fn left(table: &Table, from: &RepositoryName, to: &RepositoryName) -> Answer<Box<dyn Store>> {
+pub fn left(
+    table: &Table,
+    from: &RepositoryName,
+    to: &RepositoryName,
+) -> SeamResult<Box<dyn Store>> {
     match table.key() {
         "layout" => Err(table.absent(format!(
             "root left {from}: a layout places no name by repository"
@@ -140,7 +144,7 @@ pub fn left(table: &Table, from: &RepositoryName, to: &RepositoryName) -> Answer
 /// (the-host-binds-its-seams-in-one-file): its key, and the layout's
 /// path with `~/` expanded or the registry's host and root; nothing is
 /// read or made.
-pub fn named(table: &Table) -> Answer<Source> {
+pub fn named(table: &Table) -> SeamResult<Source> {
     let at = match table.key() {
         "layout" => table.path()?.display().to_string(),
         "registry" => registry(table)?.repository().to_string(),
@@ -153,7 +157,7 @@ pub fn named(table: &Table) -> Answer<Source> {
 /// no repository; unreadable naming the file, the key and the value when
 /// it names none. The file names no credential: the host's Docker
 /// configuration holds it (timber-keeps-no-credential).
-fn registry(table: &Table) -> Answer<Registry> {
+fn registry(table: &Table) -> SeamResult<Registry> {
     let text = table.value().as_str().ok_or_else(|| {
         table.unreadable(format!(
             "{} is not a registry's host and root in a string",
@@ -161,7 +165,7 @@ fn registry(table: &Table) -> Answer<Registry> {
         ))
     })?;
     Registry::new(text).map_err(|not| match not {
-        Not::Refused(r) => table.unreadable(r.said.unwrap_or_else(|| r.why.to_string())),
+        SeamError::Refused(r) => table.unreadable(r.said.unwrap_or_else(|| r.why.to_string())),
         other => other,
     })
 }
@@ -172,11 +176,11 @@ fn registry(table: &Table) -> Answer<Registry> {
 /// another binding of it made it first.
 struct Unmade {
     path: PathBuf,
-    layout: OnceLock<Answer<Layout>>,
+    layout: OnceLock<SeamResult<Layout>>,
 }
 
 impl Unmade {
-    fn layout(&self) -> Answer<&Layout> {
+    fn layout(&self) -> SeamResult<&Layout> {
         self.layout
             .get_or_init(|| {
                 if missing_or_empty(&self.path) {
@@ -191,43 +195,43 @@ impl Unmade {
 }
 
 impl Store for Unmade {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.layout()?.put_bytes(bytes)
     }
 
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.layout()?.put_artifact(manifest)
     }
 
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.layout()?.attach(subject, attestation)
     }
 
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.layout()?.claims_of(digest)
     }
 
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.layout()?.name(name, to, expected)
     }
 
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.layout()?.resolve(name)
     }
 
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.layout()?.read(digest)
     }
 
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.layout()?.versions(ecosystem, name)
     }
 
-    fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.layout()?.cache_entries()
     }
 
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
+    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
         self.layout()?.remove_cache_entry(build, at)
     }
 }
@@ -275,13 +279,18 @@ mod tests {
         let path = dir.path().join("data/timber/layout");
         let text = path.to_str().unwrap();
         let table = Table::given(&file(), "store", "layout", text.into());
-        let unnamed = || Err(Not::absent(&Source::new(Seam::Store, "test"), "repository"));
+        let unnamed = || {
+            Err(SeamError::absent(
+                &Source::new(Seam::Store, "test"),
+                "repository",
+            ))
+        };
         let store = bind(&table, true, unnamed()).unwrap();
         let cache = bind(&table, true, unnamed()).unwrap();
         assert!(!path.exists(), "binding made {}", path.display());
         assert!(matches!(
             cache.resolve(&Name::new("v0.1.0")),
-            Err(Not::Absent(_))
+            Err(SeamError::Absent(_))
         ));
         assert!(
             path.join("oci-layout").is_file(),
@@ -296,7 +305,7 @@ mod tests {
     fn with_neither_the_data_directory_nor_the_home_the_given_layout_is_absent() {
         assert_eq!(
             given(&file(), None, None),
-            Err(Not::absent(
+            Err(SeamError::absent(
                 &Source::host(file()),
                 "binding of the store: neither XDG_DATA_HOME nor HOME is set to place \
                  timber/layout"

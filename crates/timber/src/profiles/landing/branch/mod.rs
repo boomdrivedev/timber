@@ -20,7 +20,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    Answer, Branch, IsLanded, Landing, Not, Read, Revision, Seam, Source, Verdicts,
+    Branch, IsLanded, Landing, Read, Revision, Seam, SeamError, SeamResult, Source, Verdicts,
 };
 
 use super::copy::Refs;
@@ -67,7 +67,7 @@ impl PlainBranch {
 
     /// git run in the repository with `args`, answering when it exits
     /// with one of `allowed`.
-    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> Answer<Ran> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S], allowed: &[i32]) -> SeamResult<Ran> {
         let mut all = vec![OsStr::new("-C"), self.repository.as_os_str()];
         all.extend(args.iter().map(AsRef::as_ref));
         self.git
@@ -83,7 +83,7 @@ impl PlainBranch {
     }
 
     /// The remote's listing of its branches, each by the commit it names.
-    fn listed(&self, remote: &str) -> Answer<BTreeMap<String, String>> {
+    fn listed(&self, remote: &str) -> SeamResult<BTreeMap<String, String>> {
         let ran = self.git(&["ls-remote", remote, &format!("{HEADS}*")], &[0])?;
         Ok(String::from_utf8_lossy(&ran.stdout)
             .lines()
@@ -94,7 +94,7 @@ impl PlainBranch {
 
     /// The commit `name` names in the repository, `None` when it names
     /// none.
-    fn commit(&self, name: &str) -> Answer<Option<String>> {
+    fn commit(&self, name: &str) -> SeamResult<Option<String>> {
         let ran = self.git(
             &[
                 "rev-parse",
@@ -110,7 +110,7 @@ impl PlainBranch {
     /// The branch `name` fetched from `remote` with no ref written, not
     /// even the remote-tracking one a configured refspec would move, nor
     /// `FETCH_HEAD`.
-    fn fetch(&self, remote: &str, name: &str) -> Answer<()> {
+    fn fetch(&self, remote: &str, name: &str) -> SeamResult<()> {
         self.git(
             &[
                 "fetch",
@@ -129,7 +129,7 @@ impl PlainBranch {
     /// Whether `head` holds `revision`, as its head or one of its
     /// ancestors; a revision the repository does not hold is not
     /// landed.
-    fn holds(&self, head: &str, revision: &Revision) -> Answer<bool> {
+    fn holds(&self, head: &str, revision: &Revision) -> SeamResult<bool> {
         let Some(commit) = self.commit(revision.as_str())? else {
             return Ok(false);
         };
@@ -140,9 +140,9 @@ impl PlainBranch {
     /// The remote not answering, for `failed`: `failed`'s own words, and
     /// `failed` itself where it is not unreadable, which is no remote not
     /// answering.
-    fn said(failed: &Not) -> Option<String> {
+    fn said(failed: &SeamError) -> Option<String> {
         match failed {
-            Not::Unreadable(u) => Some(u.said.clone().unwrap_or_default()),
+            SeamError::Unreadable(u) => Some(u.said.clone().unwrap_or_default()),
             _ => None,
         }
     }
@@ -154,8 +154,8 @@ impl PlainBranch {
         &self,
         branch: &Branch,
         revision: &Revision,
-        failed: Not,
-    ) -> Answer<IsLanded> {
+        failed: SeamError,
+    ) -> SeamResult<IsLanded> {
         let Some(said) = Self::said(&failed) else {
             return Err(failed);
         };
@@ -173,7 +173,7 @@ impl PlainBranch {
     /// The empty set of a revision the repository holds, as the remote
     /// was last fetched, the newest of the copy's times, for `failed`;
     /// `failed` itself where the copy holds no branch.
-    fn verdicts_as_fetched(&self, revision: &Revision, failed: Not) -> Answer<Verdicts> {
+    fn verdicts_as_fetched(&self, revision: &Revision, failed: SeamError) -> SeamResult<Verdicts> {
         let Some(said) = Self::said(&failed) else {
             return Err(failed);
         };
@@ -191,13 +191,16 @@ impl PlainBranch {
     /// No landing records verdicts on a plain branch, so every revision
     /// the repository holds has an empty set, neither absent nor
     /// unreadable; one it does not hold is absent.
-    fn no_verdicts(&self, revision: &Revision, read: Read) -> Answer<Verdicts> {
+    fn no_verdicts(&self, revision: &Revision, read: Read) -> SeamResult<Verdicts> {
         match self.commit(revision.as_str())? {
             Some(_) => Ok(Verdicts {
                 verdicts: vec![],
                 read,
             }),
-            None => Err(Not::absent(self.source(), format!("revision {revision}"))),
+            None => Err(SeamError::absent(
+                self.source(),
+                format!("revision {revision}"),
+            )),
         }
     }
 }
@@ -208,7 +211,7 @@ impl Landing for PlainBranch {
     /// repository does not hold, has landed nothing. With a remote
     /// bound, the branch is the remote's, fetched into the copy, and as
     /// the copy last fetched it where the remote does not answer.
-    fn landed(&self, branch: &Branch, revision: &Revision) -> Answer<IsLanded> {
+    fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
         let Some(remote) = &self.remote else {
             self.git(&["rev-parse", "--git-common-dir"], &[0])?;
             let landed = match self.commit(&format!("{HEADS}{branch}"))? {
@@ -246,7 +249,7 @@ impl Landing for PlainBranch {
     /// An empty set for every revision the repository holds, and absent
     /// for one it does not, read once the remote's listing answers;
     /// where it does not, as the copy was last fetched.
-    fn verdicts_of(&self, revision: &Revision) -> Answer<Verdicts> {
+    fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
         match &self.remote {
             None => {
                 self.git(&["rev-parse", "--git-common-dir"], &[0])?;

@@ -17,12 +17,12 @@ use timber_core::{
     cache_name, prune, push, push_left, sync, write, Entry, Fate, Filled, LeftAsk, PruneAsk,
     Pruned, Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, ToldBy, Verified,
 };
-use timber_fakes::{KeeperOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
+use timber_fakes::{LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
-    Answer, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
-    Contents, Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Not, Outcome, Output,
-    OutputName, PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required,
-    RequiredClaim, Requirement, Response, Revision, SignerId, Store, Verdict, Version, Why,
+    Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName, Contents,
+    Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output, OutputName,
+    PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required, RequiredClaim,
+    Requirement, Response, Revision, SeamError, SeamResult, SignerId, Store, Verdict, Version, Why,
 };
 
 use crate::core::publish::{landed, one, passing, version_of};
@@ -177,7 +177,7 @@ fn synced(world: &FakeWorld, revision: &Revision) -> Synced {
     ok(sync(&world.seams(), &ask), "the sync")
 }
 
-fn filled<'a>(synced: &'a Synced, build: &BuildId) -> &'a Answer<Filled> {
+fn filled<'a>(synced: &'a Synced, build: &BuildId) -> &'a SeamResult<Filled> {
     &synced
         .entries
         .iter()
@@ -288,7 +288,7 @@ fn an_entry_held_already(world: &FakeWorld) {
 struct Carrying(Vec<u8>);
 
 impl Projection for Carrying {
-    fn pack(&self, _: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(&self, _: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> SeamResult<Packed> {
         assert!(version.is_none(), "an entry was packed at a version");
         Ok(Packed {
             bytes: self.0.clone(),
@@ -297,23 +297,23 @@ impl Projection for Carrying {
         })
     }
 
-    fn render(&self, _: Contents<'_>, _: &str) -> Answer<Rendered> {
+    fn render(&self, _: Contents<'_>, _: &str) -> SeamResult<Rendered> {
         unreachable!("a write renders nothing")
     }
 
-    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> SeamResult<Response> {
         unreachable!("a write serves nothing")
     }
 
-    fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, _: &str) -> SeamResult<Vec<Pin>> {
         unreachable!("a write reads no lockfile")
     }
 
-    fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, _: &Artifact) -> SeamResult<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
-    fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
     }
 }
@@ -435,7 +435,7 @@ fn an_entry_removed(world: &FakeWorld) {
     world.fakes.store.forget(&cache_name(&gone.build));
     let answer = synced(world, &world.start);
     assert!(
-        matches!(filled(&answer, &gone.build), Err(Not::Absent(_))),
+        matches!(filled(&answer, &gone.build), Err(SeamError::Absent(_))),
         "the removed entry answered {:?}",
         filled(&answer, &gone.build)
     );
@@ -461,12 +461,12 @@ fn a_removed_entry_builds_again(world: &FakeWorld) {
     let answer = synced(world, &world.start);
     for (build, entry) in &answer.entries {
         assert!(
-            !matches!(entry, Err(Not::Refused(_) | Not::Unreadable(_))),
+            !matches!(entry, Err(SeamError::Refused(_) | SeamError::Unreadable(_))),
             "the sync refused {build}: {entry:?}"
         );
     }
     assert!(
-        matches!(filled(&answer, &site.build), Err(Not::Absent(_))),
+        matches!(filled(&answer, &site.build), Err(SeamError::Absent(_))),
         "the removed entry was not answered absent"
     );
     ok(
@@ -600,7 +600,7 @@ fn a_push_of_a_revision_not_landed(world: &FakeWorld) {
     let asked = world.asked();
     let answer = push(&world.seams(), &push_ask(world, &world.head));
     match answer {
-        Err(Not::Refused(Refusal {
+        Err(SeamError::Refused(Refusal {
             why: Why::NotLanded { branch, revision },
             ..
         })) => {
@@ -660,12 +660,12 @@ fn an_archive_not_on_the_pushing_host(world: &FakeWorld) {
         .find(|(b, _)| *b == gone)
         .expect("the push names the build with no archive");
     assert!(
-        matches!(missing, Err(Not::Absent(_))),
+        matches!(missing, Err(SeamError::Absent(_))),
         "the build with no archive answered {missing:?}"
     );
     for (build, entry) in &answer.entries {
         assert!(
-            !matches!(entry, Err(Not::Refused(_) | Not::Unreadable(_))),
+            !matches!(entry, Err(SeamError::Refused(_) | SeamError::Unreadable(_))),
             "the push refused {build}: {entry:?}"
         );
     }
@@ -840,7 +840,7 @@ fn a_failed_build_identity_left(world: &FakeWorld) {
     );
     let (_, missing) = &answer.entries[1];
     assert!(
-        matches!(missing, Err(Not::Absent(_))),
+        matches!(missing, Err(SeamError::Absent(_))),
         "the build whose archive is gone answered {missing:?}"
     );
     let (_, written) = &answer.entries[0];
@@ -888,7 +888,7 @@ fn pruned(world: &FakeWorld, revision: &Revision) -> Pruned {
 }
 
 /// What became of the entry of `build`.
-fn fate<'a>(pruned: &'a Pruned, build: &BuildId) -> &'a Answer<Fate> {
+fn fate<'a>(pruned: &'a Pruned, build: &BuildId) -> &'a SeamResult<Fate> {
     &pruned
         .entries
         .iter()
@@ -965,7 +965,7 @@ fn an_entry_with_no_push_moment_removed(world: &FakeWorld) {
     );
     let answer = synced(world, &world.head);
     assert!(
-        matches!(filled(&answer, &site), Err(Not::Absent(_))),
+        matches!(filled(&answer, &site), Err(SeamError::Absent(_))),
         "the removed entry was not answered absent by a sync: {:?}",
         filled(&answer, &site)
     );
@@ -1089,14 +1089,14 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         })
         .collect();
     let chain = ok(
-        timber_seams::Keeper::chain(&world.fakes.keeper, &beta),
+        timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
         "beta's chain",
     )
     .claims;
     let tags = (world.repo().tags(), world.shared().tags());
     let counts = (
         world.fakes.store.calls().len(),
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
     );
 
@@ -1114,11 +1114,11 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         ],
         "prune asked the store otherwise than to list and remove cache entries"
     );
-    let keeper: Vec<KeeperOp> = world.fakes.keeper.calls()[counts.1..]
+    let ledger: Vec<LedgerOp> = world.fakes.ledger.calls()[counts.1..]
         .iter()
         .map(|c| c.op)
         .collect();
-    assert!(keeper.is_empty(), "prune asked the ledger {keeper:?}");
+    assert!(ledger.is_empty(), "prune asked the ledger {ledger:?}");
     let signer: Vec<SignerOp> = world.fakes.signer.calls()[counts.2..]
         .iter()
         .map(|c| c.op)
@@ -1149,7 +1149,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     }
     assert_eq!(
         ok(
-            timber_seams::Keeper::chain(&world.fakes.keeper, &beta),
+            timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
             "beta's chain"
         )
         .claims,

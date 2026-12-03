@@ -20,9 +20,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeSharedHistory, Fakes};
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner,
-    OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
+    Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
+    ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner, OutputName,
+    Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SeamResult,
     SharedHistory, Signer, SignerId, Source, Store, Version,
 };
 
@@ -722,7 +722,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
         .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
     let origin = timber::profiles::ledger::git_ref::GitRef::new(&host.repo, Some("origin".into()));
-    timber_seams::Keeper::append(&origin, &stable(), &envelope, None).unwrap();
+    timber_seams::Ledger::append(&origin, &stable(), &envelope, None).unwrap();
     git(
         &host.repo,
         &["update-ref", "-d", "refs/timber/ledger/stable"],
@@ -963,7 +963,7 @@ fn unanswered(k: u16) -> std::net::SocketAddr {
 fn starting(
     address: std::net::SocketAddr,
     started: &std::cell::Cell<u32>,
-) -> impl FnOnce() -> Answer<()> + '_ {
+) -> impl FnOnce() -> SeamResult<()> + '_ {
     move || {
         started.set(started.get() + 1);
         let listener = std::net::TcpListener::bind(address).unwrap();
@@ -993,7 +993,7 @@ fn synced_on(
     host: &Host,
     serving: &ServingHost,
     address: std::net::SocketAddr,
-    start: impl FnOnce() -> Answer<()>,
+    start: impl FnOnce() -> SeamResult<()>,
 ) -> (i32, Value) {
     let args = SyncArgs {
         revision: None,

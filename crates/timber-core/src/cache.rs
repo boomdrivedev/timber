@@ -14,8 +14,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_cache_entries, Answer, Branch, BuildId, CacheEntry, Contents, Digest, Ecosystem, Not,
-    Outcome, Output, Refusal, Revision, Seam, Seams, Source, Why,
+    no_cache_entries, Branch, BuildId, CacheEntry, Contents, Digest, Ecosystem, Outcome, Output,
+    Refusal, Revision, Seam, SeamError, SeamResult, Seams, Source, Why,
 };
 
 /// The cache name's one spelling, the seams'
@@ -38,7 +38,7 @@ pub struct Written {
 
 /// Whether `answer` is a projection saying it packs no cache entries,
 /// which a write or a sync passes over.
-pub(crate) fn packs_none<T>(answer: &Answer<T>) -> bool {
+pub(crate) fn packs_none<T>(answer: &SeamResult<T>) -> bool {
     matches!(answer, Err(not) if *not == no_cache_entries(not.source()))
 }
 
@@ -51,7 +51,7 @@ pub(crate) fn packs_none<T>(answer: &Answer<T>) -> bool {
 /// (a-name-moves-only-from-the-digest-it-is-expected-at). A pack that
 /// answers metadata is refused before anything is put
 /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> Answer<Written> {
+pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> SeamResult<Written> {
     let mut found = None;
     for (ecosystem, projection) in &seams.projections {
         let answer = projection.pack(output, build, None);
@@ -64,7 +64,7 @@ pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> Answer<Written>
         return Err(no_cache_entries(&Source::new(Seam::Projection, BOUND)));
     };
     if packed.meta.is_some() {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &Source::new(Seam::Projection, ecosystem.as_str()),
             Why::Said,
             Some(format!(
@@ -77,7 +77,7 @@ pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> Answer<Written>
     let digest = Digest::of(&packed.bytes);
     let put = seams.store.put_bytes(&packed.bytes)?;
     if put.digest != digest {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &Source::new(Seam::Store, BOUND),
             Why::OtherBytes {
                 expected: digest,
@@ -88,7 +88,7 @@ pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> Answer<Written>
     }
     let held_at = match seams.store.name(&cache_name(build), &digest, None) {
         Ok(()) => None,
-        Err(Not::Refused(Refusal {
+        Err(SeamError::Refused(Refusal {
             why: Why::NameAt { at: Some(at) },
             ..
         })) => Some(at),
@@ -122,7 +122,7 @@ pub struct Synced {
     /// Each build identity a passing verdict names, once, in the order
     /// the verdicts name them, with the answer for it: the digest and
     /// the projections that rendered it, or why not.
-    pub entries: Vec<(BuildId, Answer<Filled>)>,
+    pub entries: Vec<(BuildId, SeamResult<Filled>)>,
 }
 
 /// An entry rendered: its digest, and the projections that rendered it.
@@ -161,7 +161,7 @@ impl Serialize for Synced {
 /// not hold is answered by what resolve answered, and every other entry
 /// is rendered all the same. Sync asks the store only to resolve, and
 /// never the policy (only-a-publish-makes-an-artifact-of-a-cache-entry).
-pub fn sync(seams: &Seams, ask: &SyncAsk) -> Answer<Synced> {
+pub fn sync(seams: &Seams, ask: &SyncAsk) -> SeamResult<Synced> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<BuildId> = Vec::new();
     for verdict in seams.landing.verdicts_of(landed.revision())?.verdicts {
@@ -198,7 +198,7 @@ pub fn sync(seams: &Seams, ask: &SyncAsk) -> Answer<Synced> {
 /// render gave; absent naming cache entries when none rendered it. Sync
 /// and publish each fill a checkout with it
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-pub(crate) fn fill(seams: &Seams, entry: CacheEntry, at: &str) -> Answer<Filled> {
+pub(crate) fn fill(seams: &Seams, entry: CacheEntry, at: &str) -> SeamResult<Filled> {
     let mut rendered = Vec::new();
     let mut first = None;
     for (ecosystem, projection) in &seams.projections {

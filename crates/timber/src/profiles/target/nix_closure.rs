@@ -21,7 +21,9 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use timber_seams::{Answer, Artifact, IndexMeta, Not, OutputName, Source, Store, Verified, Why};
+use timber_seams::{
+    Artifact, IndexMeta, OutputName, SeamError, SeamResult, Source, Store, Verified, Why,
+};
 
 #[cfg(test)]
 use super::file_artifact::FILE;
@@ -92,7 +94,7 @@ fn store_dir_of(given: Option<String>) -> String {
 /// the family module reads it
 /// (a-reconciler-verifies-before-every-apply,
 /// every-act-resolves-a-name-to-a-digest-first).
-pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> Answer<IndexMeta> {
+pub fn index(store: &dyn Store, version: &Verified, source: &Source) -> SeamResult<IndexMeta> {
     file_artifact::index(store, version, source)
 }
 
@@ -109,7 +111,7 @@ pub fn artifact_of<'a>(
     index: &'a IndexMeta,
     output: &OutputName,
     source: &Source,
-) -> Answer<&'a Artifact> {
+) -> SeamResult<&'a Artifact> {
     file_artifact::artifact_of(index, output, WORDS, source)
 }
 
@@ -118,7 +120,7 @@ pub fn artifact_of<'a>(
 /// as the family module reads a file's
 /// (a-reconciler-verifies-before-every-apply,
 /// bytes-are-written-only-under-their-own-digest).
-pub fn bytes(store: &dyn Store, artifact: &Artifact, source: &Source) -> Answer<Vec<u8>> {
+pub fn bytes(store: &dyn Store, artifact: &Artifact, source: &Source) -> SeamResult<Vec<u8>> {
     file_artifact::bytes(store, artifact, WORDS, source)
 }
 
@@ -132,7 +134,7 @@ pub fn roots(
     bytes: &[u8],
     store_dir: &str,
     source: &Source,
-) -> Answer<Vec<StorePath>> {
+) -> SeamResult<Vec<StorePath>> {
     let file = ClosureFile(artifact);
     let text = bytes.strip_suffix(b"\n").unwrap_or(bytes);
     if bytes.is_empty() {
@@ -225,8 +227,8 @@ impl fmt::Display for ClosureFile<'_> {
     }
 }
 
-fn refused(source: &Source, said: String) -> Not {
-    Not::refused(source, Why::Said, Some(said))
+fn refused(source: &Source, said: String) -> SeamError {
+    SeamError::refused(source, Why::Said, Some(said))
 }
 
 #[cfg(test)]
@@ -258,7 +260,7 @@ mod tests {
 
     /// The roots `text` names, read as the closure file of
     /// `swancloud-srv` at 0.4.0 under the default store directory.
-    fn read(text: &str) -> Answer<Vec<StorePath>> {
+    fn read(text: &str) -> SeamResult<Vec<StorePath>> {
         let bytes = text.as_bytes();
         roots(
             &artifact(FILE, "swancloud-srv", bytes),
@@ -271,7 +273,7 @@ mod tests {
     /// The words `text` is refused in, naming the artifact.
     fn refused_with(text: &str) -> String {
         match read(text) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, source());
                 assert_eq!(r.why, Why::Said);
                 let said = r.said.unwrap();
@@ -410,7 +412,7 @@ mod tests {
             STORE_DIR,
             &source(),
         ) {
-            Err(Not::Refused(r)) => r.said.unwrap(),
+            Err(SeamError::Refused(r)) => r.said.unwrap(),
             other => panic!("{other:?}"),
         };
         assert!(said.ends_with("is no store path: it is not text"), "{said}");
@@ -431,7 +433,7 @@ mod tests {
         assert_eq!(paths(&found), [path]);
         assert!(matches!(
             roots(&file, ROOT.as_bytes(), "/srv/nix/store", &source()),
-            Err(Not::Refused(_))
+            Err(SeamError::Refused(_))
         ));
     }
 
@@ -460,7 +462,7 @@ mod tests {
             artifact(FILE, "notes", b"notes"),
         ]);
         match artifact_of(&index, &OutputName::new("swancloud-srv"), &source()) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, source());
                 assert_eq!(r.why, Why::Said);
                 assert_eq!(

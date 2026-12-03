@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use timber_seams::{Answer, Not, Source, Why};
+use timber_seams::{SeamError, SeamResult, Source, Why};
 
 use super::marker::{marked, MarkerPath, Read};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -23,24 +23,24 @@ pub(super) const CONFIGURATIONS: [&str; 2] = ["nixosConfigurations", "darwinConf
 pub(super) trait Fleet {
     /// The store path `machine`'s toplevel evaluates to in the flake at
     /// `flake`, under the first of [`CONFIGURATIONS`] naming it.
-    fn eval_toplevel(&self, flake: &Path, machine: &str) -> Answer<String>;
+    fn eval_toplevel(&self, flake: &Path, machine: &str) -> SeamResult<String>;
 
     /// `root` realised in this host's Nix store from its substituters
     /// alone, building nothing; refused in Nix's words where it cannot be
     /// (a-reconciler-verifies-before-every-apply).
-    fn realise(&self, root: &StorePath) -> Answer<()>;
+    fn realise(&self, root: &StorePath) -> SeamResult<()>;
 
     /// One `clan machines update` of `machine` from the flake at `flake`,
     /// with this host as the build host and host keys checked strictly.
-    fn update(&self, flake: &Path, machine: &str) -> Answer<()>;
+    fn update(&self, flake: &Path, machine: &str) -> SeamResult<()>;
 
     /// What `machine` runs and its marker at `marker`, read in one run on
     /// it as the fleet at `flake` reaches it.
-    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> Answer<Read>;
+    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> SeamResult<Read>;
 
     /// The marker at `marker` on `machine` written whole: `head`, the
     /// marker's JSON up to its time, and the machine's time.
-    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> Answer<()>;
+    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()>;
 }
 
 /// The fleet's own tools, run from `PATH`.
@@ -76,7 +76,7 @@ impl Clan {
     }
 
     /// `nix eval` of `attribute` in the flake at `flake`, with `rest`.
-    fn eval(&self, flake: &Path, attribute: &str, rest: &[&str]) -> Answer<Ran> {
+    fn eval(&self, flake: &Path, attribute: &str, rest: &[&str]) -> SeamResult<Ran> {
         let installable = format!("{}#{attribute}", flake.display());
         let mut args = vec![
             "--extra-experimental-features",
@@ -92,7 +92,7 @@ impl Clan {
     /// with host keys checked strictly. clan's ssh answers no exit of the
     /// command it ran, so the run answers what it printed whatever it
     /// exits with, and the script's own end line says it finished.
-    fn ssh(&self, flake: &Path, machine: &str, script: &str) -> Answer<Ran> {
+    fn ssh(&self, flake: &Path, machine: &str, script: &str) -> SeamResult<Ran> {
         let args = [
             "ssh",
             machine,
@@ -110,9 +110,9 @@ impl Clan {
 
     /// Unreadable naming `what` on `machine`, carrying what `ran` printed
     /// on its stderr, trimmed, or its exit where it printed nothing.
-    fn unfinished(&self, what: String, ran: &Ran) -> Not {
+    fn unfinished(&self, what: String, ran: &Ran) -> SeamError {
         let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
-        Not::unreadable(
+        SeamError::unreadable(
             &self.source,
             what,
             Some(if words.is_empty() {
@@ -125,7 +125,7 @@ impl Clan {
 }
 
 impl Fleet for Clan {
-    fn eval_toplevel(&self, flake: &Path, machine: &str) -> Answer<String> {
+    fn eval_toplevel(&self, flake: &Path, machine: &str) -> SeamResult<String> {
         let mut said = Vec::new();
         for configurations in CONFIGURATIONS {
             let ran = self.eval(
@@ -139,7 +139,7 @@ impl Fleet for Clan {
                 continue;
             }
             let names: Vec<String> = serde_json::from_slice(&ran.stdout).map_err(|e| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &self.source,
                     format!(
                         "the names of {configurations} in the flake at {}",
@@ -160,7 +160,7 @@ impl Fleet for Clan {
             }
             return Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string());
         }
-        Err(Not::unreadable(
+        Err(SeamError::unreadable(
             &self.source,
             format!(
                 "the toplevel of {machine} in the flake at {}",
@@ -173,7 +173,7 @@ impl Fleet for Clan {
     /// `max-jobs 0` stops a build on this host alone. A host whose Nix
     /// configuration names `builders` builds there each path that no
     /// substituter holds, so the run names no builder either.
-    fn realise(&self, root: &StorePath) -> Answer<()> {
+    fn realise(&self, root: &StorePath) -> SeamResult<()> {
         let args = [
             "--realise",
             root.as_str(),
@@ -189,7 +189,7 @@ impl Fleet for Clan {
             return Ok(());
         }
         let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
-        Err(Not::refused(
+        Err(SeamError::refused(
             &self.source,
             Why::Said,
             Some(if words.is_empty() {
@@ -200,7 +200,7 @@ impl Fleet for Clan {
         ))
     }
 
-    fn update(&self, flake: &Path, machine: &str) -> Answer<()> {
+    fn update(&self, flake: &Path, machine: &str) -> SeamResult<()> {
         let flake = flake.display().to_string();
         let args = [
             "machines",
@@ -218,7 +218,7 @@ impl Fleet for Clan {
             .map(drop)
     }
 
-    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> Answer<Read> {
+    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> SeamResult<Read> {
         let ran = self.ssh(flake, machine, &marker.read_script())?;
         Read::parse(&ran.stdout).ok_or_else(|| {
             self.unfinished(
@@ -228,7 +228,7 @@ impl Fleet for Clan {
         })
     }
 
-    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> Answer<()> {
+    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()> {
         let ran = self.ssh(flake, machine, &marker.mark_script(head))?;
         if marked(&ran.stdout) {
             return Ok(());
@@ -246,7 +246,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use tempfile::TempDir;
-    use timber_seams::{Not, Seam, Source};
+    use timber_seams::{Seam, SeamError, Source};
 
     use super::{Clan, Fleet};
     use crate::profiles::target::nix_closure::StorePath;
@@ -281,7 +281,7 @@ mod tests {
         let clan = Clan::with_programs(&none, &none, &nix_store, &source);
         let root = StorePath::unchecked("/nix/store/0000000000000000000000000000000a-root");
         match clan.realise(&root) {
-            Err(Not::Refused(refusal)) => assert_eq!(
+            Err(SeamError::Refused(refusal)) => assert_eq!(
                 refusal.said.as_deref(),
                 Some(
                     "error: unable to start any build; either increase '--max-jobs' or \

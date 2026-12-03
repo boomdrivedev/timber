@@ -13,9 +13,10 @@ use serde_json::{json, Value};
 use timber_core::{newest, promote, Newest, PromoteAsk, Published, Reported, To};
 use timber_fakes::{FakeSigner, Fault, StoreOp, Times};
 use timber_seams::{
-    Answer, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, EnvironmentName, Made, NamedSigner, Not, Outcome, OutputName, Report,
-    Required, RequiredClaim, Seam, Seams, Signer, SignerId, Source, Store, Version, Why,
+    AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
+    Envelope, EnvironmentName, Made, NamedSigner, Outcome, OutputName, Report, Required,
+    RequiredClaim, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Source, Store, Version,
+    Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -224,7 +225,7 @@ fn report(
     }
 }
 
-fn newest_of_srv(world: &World) -> Answer<Newest> {
+fn newest_of_srv(world: &World) -> SeamResult<Newest> {
     newest(
         &world.fakes.seams(),
         &srv(),
@@ -313,7 +314,9 @@ fn no_report_is_absent_naming_the_environment() {
     let Two { world, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     match newest_of_srv(&world) {
-        Err(Not::Absent(a)) => assert!(a.what.contains("environment srv of lib"), "{}", a.what),
+        Err(SeamError::Absent(a)) => {
+            assert!(a.what.contains("environment srv of lib"), "{}", a.what)
+        }
         other => panic!("answered {other:?}, not absent"),
     }
 }
@@ -322,7 +325,9 @@ fn no_report_is_absent_naming_the_environment() {
 fn an_empty_channel_holds_no_report_and_is_absent_naming_the_environment() {
     let Two { world, .. } = two();
     match newest_of_srv(&world) {
-        Err(Not::Absent(a)) => assert!(a.what.contains("environment srv of lib"), "{}", a.what),
+        Err(SeamError::Absent(a)) => {
+            assert!(a.what.contains("environment srv of lib"), "{}", a.what)
+        }
         other => panic!("answered {other:?}, not absent"),
     }
 }
@@ -333,7 +338,7 @@ fn reports_of_another_environment_or_component_are_not_its_own() {
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("eu", "lib"), ("0.1.0", &first), AT);
     report(&world, DEPLOYER, ("srv", "web"), ("0.1.0", &first), AT);
-    assert!(matches!(newest_of_srv(&world), Err(Not::Absent(_))));
+    assert!(matches!(newest_of_srv(&world), Err(SeamError::Absent(_))));
 }
 
 // Requirement: A report counts only through a signer the policy lets
@@ -366,7 +371,7 @@ fn a_report_by_a_signer_that_may_not_report_counts_for_nothing_and_stays_attache
             &stable(),
             &listed_without_report
         ),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
     let held = world.fakes.store.claims_of(&second).unwrap();
     assert!(held.iter().any(|e| e.digest() == theirs.claim));
@@ -383,7 +388,7 @@ fn claims_the_store_cannot_read_are_unreadable_naming_the_index_in_its_own_words
         Times::Once,
     );
     match newest_of_srv(&world) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Store);
             assert!(u.what.contains(first.as_str()), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
@@ -397,10 +402,10 @@ fn a_chain_the_ledger_cannot_read_is_unreadable_naming_it() {
     let Two { world, first, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
-    world.fakes.keeper.unreachable(WORDS);
+    world.fakes.ledger.unreachable(WORDS);
     match newest_of_srv(&world) {
-        Err(Not::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Keeper);
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Ledger);
             assert!(u.what.contains("lib/stable"), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
         }
@@ -414,7 +419,7 @@ fn a_policy_letting_no_signer_report_is_absent_saying_so() {
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
     match newest(&world.fakes.seams(), &srv(), &lib(), &stable(), &[]) {
-        Err(Not::Absent(a)) => {
+        Err(SeamError::Absent(a)) => {
             assert!(a.what.contains("environment srv of lib"), "{}", a.what);
             assert!(
                 a.what.contains("the policy lets no signer claim a report"),
@@ -472,24 +477,24 @@ struct KeyService {
 }
 
 impl Signer for KeyService {
-    fn sign(&self, _: &Claim, identity: &SignerId) -> Answer<Envelope> {
-        Err(Not::absent(
+    fn sign(&self, _: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        Err(SeamError::absent(
             &Source::new(Seam::Signer, "kms"),
             format!("the identity {identity}"),
         ))
     }
 
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made> {
+    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
         self.asked.set(self.asked.get() + 1);
         let source = Source::new(Seam::Signer, "kms");
         if attestation.signatures.iter().any(|s| s.keyid == KEY) {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 &source,
                 format!("the public half of {KEY}"),
                 Some("status reaches no key service".into()),
             ));
         }
-        Err(Not::refused(
+        Err(SeamError::refused(
             &source,
             Why::NoNamedSigner {
                 checked: signers.iter().map(|n| n.id.clone()).collect(),
@@ -592,7 +597,7 @@ fn a_newer_report_whose_signer_cannot_be_told_is_unreadable_naming_it_and_the_ke
     let newer = report_under_key(&world, ("0.2.0", &second), AT + HOUR);
     let (seams, asked) = with_key_service(&world);
     match newest(&seams, &srv(), &lib(), &stable(), &with_kms()) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Signer, "kms"));
             assert!(u.what.contains(newer.claim.as_str()), "{}", u.what);
             assert!(u.what.contains("environment srv of lib"), "{}", u.what);

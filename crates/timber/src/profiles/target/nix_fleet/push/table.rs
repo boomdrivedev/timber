@@ -8,7 +8,7 @@
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Answer, Environment, Not, OutputName, Source};
+use timber_seams::{Environment, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -48,13 +48,13 @@ impl Table {
     /// no string, or naming nothing. A machine's name is letters, digits,
     /// `-` and `_`, beginning with a letter or a digit, as it is a part
     /// of a Nix attribute path and an argument of clan's.
-    pub fn read(environment: &Environment, source: &Source) -> Answer<Table> {
+    pub fn read(environment: &Environment, source: &Source) -> SeamResult<Table> {
         let named = Named(environment);
         let wanting = |key: &str, said: String| {
-            Not::unreadable(source, format!("setting {key} of {named}"), Some(said))
+            SeamError::unreadable(source, format!("setting {key} of {named}"), Some(said))
         };
         let Some(settings) = environment.settings.as_object() else {
-            return Err(Not::unreadable(
+            return Err(SeamError::unreadable(
                 source,
                 format!("the {PROFILE} table of {named}"),
                 Some(format!(
@@ -138,7 +138,7 @@ mod tests {
     /// The key `settings` is unreadable for, from `what`, and its words.
     fn wanting(settings: Value) -> (String, String) {
         match Table::read(&srv(settings.clone()), &source()) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());
                 (u.what, u.said.expect("the target's words"))
             }

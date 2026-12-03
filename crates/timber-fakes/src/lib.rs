@@ -13,10 +13,10 @@
 //! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the environments each bound channel comes after, and the environments each revision declares |
 //! | a projection | [`FakeProjection`] | its ecosystem, the name each output takes, whether it packs cache entries, the build identities it holds no archive for, each checkout's pins, each render of artifacts |
 //! | a target | [`FakeTarget`] | per environment, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
-//! | the keeper | [`FakeKeeper`] | per channel and its component, a chain of promotion claims |
+//! | the ledger | [`FakeLedger`] | per channel and its component, a chain of promotion claims |
 //!
 //! Beside them, [`FakeRoots`] answers the binding's roots: the root a
-//! test binds, none by default, and a store and a keeper per root left.
+//! test binds, none by default, and a store and a ledger per root left.
 //!
 //! Each fake is a [`Fake`] over its state and the one [`Script`] every
 //! fake shares: every clone is a view of the same state, so a test keeps
@@ -35,8 +35,8 @@ use std::collections::BTreeMap;
 use timber_seams::{Ecosystem, Seams, TargetProfile};
 
 pub mod build;
-pub mod keeper;
 pub mod landing;
+pub mod ledger;
 pub mod policy;
 pub mod projection;
 pub mod roots;
@@ -47,8 +47,8 @@ pub mod store;
 pub mod target;
 
 pub use build::*;
-pub use keeper::*;
 pub use landing::*;
+pub use ledger::*;
 pub use policy::*;
 pub use projection::*;
 pub use roots::*;
@@ -66,7 +66,7 @@ pub struct Fakes {
     pub landing: FakeLanding,
     pub signer: FakeSigner,
     pub policy: FakePolicy,
-    pub keeper: FakeKeeper,
+    pub ledger: FakeLedger,
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub roots: FakeRoots,
@@ -88,7 +88,7 @@ impl Fakes {
             landing: FakeLanding::new(),
             signer: FakeSigner::new(),
             policy: FakePolicy::new(),
-            keeper: FakeKeeper::new(),
+            ledger: FakeLedger::new(),
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
             roots: FakeRoots::new(),
@@ -116,7 +116,7 @@ impl Fakes {
             build: Box::new(self.build.clone()),
             landing: Box::new(self.landing.clone()),
             policy: Box::new(self.policy.clone()),
-            keeper: Box::new(self.keeper.clone()),
+            ledger: Box::new(self.ledger.clone()),
             signers: vec![Box::new(self.signer.clone())],
             projections: self
                 .projections
@@ -138,9 +138,9 @@ mod tests {
     use serde_json::Value;
     use timber_seams::{
         Artifact, Audience, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Contents,
-        Environment, EnvironmentName, IsLanded, Layout, Manifest, Name, NamedSigner, Not, Output,
-        OutputName, Read, Request, Required, Revision, Seam, SignerId, Source, Verdicts, Verified,
-        Version,
+        Environment, EnvironmentName, IsLanded, Layout, Manifest, Name, NamedSigner, Output,
+        OutputName, Read, Request, Required, Revision, Seam, SeamError, SignerId, Source, Verdicts,
+        Verified, Version,
     };
 
     use super::*;
@@ -312,8 +312,8 @@ mod tests {
 
         let bound = seams.target(&pushed).expect("pushed is bound");
         let empty = || {
-            Err(Not::absent(
-                &Source::new(Seam::Keeper, "fake"),
+            Err(SeamError::absent(
+                &Source::new(Seam::Ledger, "fake"),
                 "the head of channel stable",
             ))
         };
@@ -329,11 +329,11 @@ mod tests {
 
         let stable = ChannelId::new(None, ChannelName::new("stable"));
         assert_eq!(
-            seams.keeper.append(&stable, &envelope, None),
+            seams.ledger.append(&stable, &envelope, None),
             Ok(envelope.digest())
         );
         assert_eq!(
-            seams.keeper.chain(&stable).map(|c| c.claims),
+            seams.ledger.chain(&stable).map(|c| c.claims),
             Ok(vec![envelope])
         );
 
@@ -392,10 +392,10 @@ mod tests {
                 TargetOp::Report
             ]
         );
-        let ops = |calls: Vec<Call<KeeperOp>>| calls.into_iter().map(|c| c.op).collect::<Vec<_>>();
+        let ops = |calls: Vec<Call<LedgerOp>>| calls.into_iter().map(|c| c.op).collect::<Vec<_>>();
         assert_eq!(
-            ops(fakes.keeper.calls()),
-            [KeeperOp::Append, KeeperOp::Chain]
+            ops(fakes.ledger.calls()),
+            [LedgerOp::Append, LedgerOp::Chain]
         );
         assert!(fakes.store.contents().held.contains_key(&index));
         assert_eq!(fakes.store.contents().names.get(&name), Some(&index));

@@ -9,9 +9,9 @@ use serde_json::json;
 use timber_core::{verify, Published, Told, Verified};
 use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Answer, AskedOf, Audience, Check, Claim, ClaimKind, DeclaredEnvironment, Envelope, Held,
-    Manifest, NamedSigner, Not, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision,
-    Seam, SignerId, Store, Verdict,
+    AskedOf, Audience, Check, Claim, ClaimKind, DeclaredEnvironment, Envelope, Held, Manifest,
+    NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, SignerId, Store, Verdict,
 };
 
 use crate::core::publish::{one, passing, version_of, TAG, VERSION};
@@ -226,7 +226,7 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
         3,
         "a name but the artifacts' and the version's moved: {names:?}"
     );
-    assert_eq!(world.keeper_calls(), [], "the keeper was asked");
+    assert_eq!(world.ledger_calls(), [], "the ledger was asked");
     assert_eq!(world.target_calls(), [], "a target was asked");
 
     // The version reads back by digest as it was offered.
@@ -308,7 +308,7 @@ struct Watched {
 }
 
 impl Policy for Watched {
-    fn policy_for(&self, revision: &Revision, audience: &Audience) -> Answer<Required> {
+    fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         let answered = self
             .landing
             .calls()
@@ -325,19 +325,19 @@ impl Policy for Watched {
         self.inner.policy_for(revision, audience)
     }
 
-    fn channels(&self, revision: &Revision) -> Answer<PolicyChannels> {
+    fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels> {
         self.inner.channels(revision)
     }
 
-    fn environments(&self, revision: &Revision) -> Answer<Vec<DeclaredEnvironment>> {
+    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
         self.inner.environments(revision)
     }
 
-    fn cache_kept(&self, revision: &Revision) -> Answer<timber_seams::Keeping> {
+    fn cache_kept(&self, revision: &Revision) -> SeamResult<timber_seams::Keeping> {
         self.inner.cache_kept(revision)
     }
 
-    fn declarations(&self, revision: &Revision) -> Answer<timber_seams::Declarations> {
+    fn declarations(&self, revision: &Revision) -> SeamResult<timber_seams::Declarations> {
         self.inner.declarations(revision)
     }
 }
@@ -503,7 +503,7 @@ fn claims_that_cannot_be_read(world: &FakeWorld) {
         Times::UntilHealed,
     );
     match world.verify(&world.verify_ask(VERSION, Audience::Acceptance)) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Store, "{u:?}");
             assert_eq!(
                 u.said.as_deref(),

@@ -14,8 +14,8 @@ use crate::{
     EnvironmentName, Moved, Outcome, OutputName, RepositoryName, RequiredClaim, Revision, SignerId,
 };
 
-/// What every seam operation answers: what was asked, or [`Not`].
-pub type Answer<T> = Result<T, Not>;
+/// What every seam operation answers: what was asked, or [`SeamError`].
+pub type SeamResult<T> = Result<T, SeamError>;
 
 /// Why an operation did not answer what was asked: absent, refused or
 /// unreadable, and never anything else
@@ -25,16 +25,16 @@ pub type Answer<T> = Result<T, Not>;
 /// error of another kind and loses which of the three it was.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Not {
+pub enum SeamError {
     Absent(Absent),
     Refused(Refusal),
     Unreadable(Unreadable),
 }
 
-impl Not {
+impl SeamError {
     /// `what` is not there.
     pub fn absent(source: &Source, what: impl Into<String>) -> Self {
-        Not::Absent(Absent {
+        SeamError::Absent(Absent {
             source: source.clone(),
             what: what.into(),
         })
@@ -42,7 +42,7 @@ impl Not {
 
     /// Refused for `why`, with the source's own words where it gave any.
     pub fn refused(source: &Source, why: Why, said: Option<String>) -> Self {
-        Not::Refused(Refusal {
+        SeamError::Refused(Refusal {
             source: source.clone(),
             why,
             said,
@@ -52,7 +52,7 @@ impl Not {
     /// `what` could not be read, with the source's own words where it
     /// gave any.
     pub fn unreadable(source: &Source, what: impl Into<String>, said: Option<String>) -> Self {
-        Not::Unreadable(Unreadable {
+        SeamError::Unreadable(Unreadable {
             source: source.clone(),
             what: what.into(),
             said,
@@ -62,9 +62,9 @@ impl Not {
     /// The seam and profile that answered.
     pub fn source(&self) -> &Source {
         match self {
-            Not::Absent(a) => &a.source,
-            Not::Refused(r) => &r.source,
-            Not::Unreadable(u) => &u.source,
+            SeamError::Absent(a) => &a.source,
+            SeamError::Refused(r) => &r.source,
+            SeamError::Unreadable(u) => &u.source,
         }
     }
 }
@@ -213,7 +213,7 @@ pub enum Seam {
     Policy,
     Projection,
     Target,
-    Keeper,
+    Ledger,
     /// No seam of Part B: the repository's history, local or shared,
     /// whose files, commits and tags the core reads at a landed revision
     /// and where it claims a version's name
@@ -424,7 +424,7 @@ impl fmt::Display for Seam {
             Seam::Policy => "policy",
             Seam::Projection => "projection",
             Seam::Target => "target",
-            Seam::Keeper => "keeper",
+            Seam::Ledger => "ledger",
             Seam::History => "history",
             Seam::Host => "host",
         })
@@ -655,15 +655,15 @@ fn said(f: &mut fmt::Formatter<'_>, said: &Option<String>) -> fmt::Result {
     }
 }
 
-impl fmt::Display for Not {
+impl fmt::Display for SeamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Not::Absent(a) => write!(f, "{} holds no {}", a.source, a.what),
-            Not::Refused(r) => {
+            SeamError::Absent(a) => write!(f, "{} holds no {}", a.source, a.what),
+            SeamError::Refused(r) => {
                 write!(f, "{} refused: {}", r.source, r.why)?;
                 said(f, &r.said)
             }
-            Not::Unreadable(u) => {
+            SeamError::Unreadable(u) => {
                 write!(f, "{} could not read {}", u.source, u.what)?;
                 said(f, &u.said)
             }
@@ -681,7 +681,7 @@ mod tests {
         Source::new(Seam::Store, "fake")
     }
 
-    fn round_trip(not: &Not) -> Not {
+    fn round_trip(not: &SeamError) -> SeamError {
         serde_json::from_str(&serde_json::to_string(not).unwrap()).unwrap()
     }
 
@@ -689,15 +689,15 @@ mod tests {
     fn each_keeps_its_source_and_words_through_json() {
         let at = Digest::of(b"elsewhere");
         let nots = [
-            Not::absent(&store(), at.to_string()),
-            Not::refused(
+            SeamError::absent(&store(), at.to_string()),
+            SeamError::refused(
                 &store(),
                 Why::NameAt {
                     at: Some(at.clone()),
                 },
                 Some(WORDS.into()),
             ),
-            Not::unreadable(
+            SeamError::unreadable(
                 &Source::new(Seam::Target, "a target"),
                 "the environment",
                 Some(WORDS.into()),
@@ -708,11 +708,11 @@ mod tests {
             assert_eq!(&back, not);
             assert_eq!(back.source(), not.source());
         }
-        let Not::Refused(r) = round_trip(&nots[1]) else {
+        let SeamError::Refused(r) = round_trip(&nots[1]) else {
             panic!("refused read back as another answer")
         };
         assert_eq!(r.said.unwrap().as_bytes(), WORDS.as_bytes());
-        let Not::Unreadable(u) = round_trip(&nots[2]) else {
+        let SeamError::Unreadable(u) = round_trip(&nots[2]) else {
             panic!("unreadable read back as another answer")
         };
         assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
@@ -721,12 +721,14 @@ mod tests {
 
     #[test]
     fn the_three_are_told_apart_in_json() {
-        let json = |not: Not| serde_json::to_value(not).unwrap();
-        assert!(json(Not::absent(&store(), "x")).get("absent").is_some());
-        assert!(json(Not::refused(&store(), Why::Said, None))
+        let json = |not: SeamError| serde_json::to_value(not).unwrap();
+        assert!(json(SeamError::absent(&store(), "x"))
+            .get("absent")
+            .is_some());
+        assert!(json(SeamError::refused(&store(), Why::Said, None))
             .get("refused")
             .is_some());
-        assert!(json(Not::unreadable(&store(), "x", None))
+        assert!(json(SeamError::unreadable(&store(), "x", None))
             .get("unreadable")
             .is_some());
     }
@@ -734,14 +736,14 @@ mod tests {
     #[test]
     fn a_refusal_carries_the_words_beside_the_reason() {
         let at = Digest::of(b"elsewhere");
-        let not = Not::refused(
+        let not = SeamError::refused(
             &store(),
             Why::NameAt {
                 at: Some(at.clone()),
             },
             Some(WORDS.into()),
         );
-        let Not::Refused(r) = &not else {
+        let SeamError::Refused(r) = &not else {
             unreachable!()
         };
         assert_eq!(
@@ -831,7 +833,7 @@ mod tests {
         for (why, names) in cases {
             let text = why.to_string();
             assert!(text.contains(&names), "{text} does not name {names}");
-            let not = Not::refused(&store(), why.clone(), None);
+            let not = SeamError::refused(&store(), why.clone(), None);
             assert_eq!(round_trip(&not), not);
         }
     }
@@ -842,7 +844,7 @@ mod tests {
                            Could not resolve host: forge.example\n\t\u{fc} ";
         let landing = Source::new(Seam::Landing, "bound");
         let (main, rev) = (Branch::new("main"), Revision::new("4f2a9c1"));
-        let remote = Not::refused(
+        let remote = SeamError::refused(
             &landing,
             Why::NotLanded {
                 branch: main.clone(),
@@ -850,7 +852,7 @@ mod tests {
             },
             None,
         );
-        let copy = Not::refused(
+        let copy = SeamError::refused(
             &landing,
             Why::NotLandedAsFetched {
                 branch: main.clone(),
@@ -863,7 +865,7 @@ mod tests {
         assert_eq!(round_trip(&copy), copy);
         assert_ne!(remote, copy);
 
-        let Not::Refused(r) = round_trip(&copy) else {
+        let SeamError::Refused(r) = round_trip(&copy) else {
             panic!("refused read back as another answer")
         };
         assert_eq!(r.said.unwrap().as_bytes(), GIT.as_bytes());
@@ -941,7 +943,7 @@ mod tests {
 
     #[test]
     fn an_output_whose_entry_the_store_lacks_names_the_output_and_build_through_json() {
-        let not = Not::refused(
+        let not = SeamError::refused(
             &Source::new(Seam::Store, "bound"),
             Why::NotInStore {
                 output: OutputName::new("site"),
@@ -966,7 +968,7 @@ mod tests {
         assert_eq!(origin.to_string(), "the history (git, origin)");
         assert_eq!(Source::history("local").profile, "git, local");
         let nots = [
-            Not::refused(
+            SeamError::refused(
                 &Source::new(Seam::Landing, "fake"),
                 Why::NotLanded {
                     branch: Branch::new("main"),
@@ -974,7 +976,7 @@ mod tests {
                 },
                 None,
             ),
-            Not::refused(
+            SeamError::refused(
                 &Source::history("local"),
                 Why::DeclaredTwice {
                     first: ComponentName::new("lib"),
@@ -983,7 +985,7 @@ mod tests {
                 },
                 None,
             ),
-            Not::refused(
+            SeamError::refused(
                 &origin,
                 Why::NameHeld {
                     name: "lib-v1.3.0".into(),
@@ -992,19 +994,19 @@ mod tests {
                 },
                 Some(GIT.into()),
             ),
-            Not::unreadable(&origin, "the tags of origin", Some(GIT.into())),
+            SeamError::unreadable(&origin, "the tags of origin", Some(GIT.into())),
         ];
         for not in &nots {
             let back = round_trip(not);
             assert_eq!(&back, not);
             assert_eq!(back.source(), not.source());
         }
-        let Not::Refused(r) = round_trip(&nots[2]) else {
+        let SeamError::Refused(r) = round_trip(&nots[2]) else {
             panic!("refused read back as another answer")
         };
         assert_eq!(r.source, Source::history("origin"));
         assert_eq!(r.said.unwrap().as_bytes(), GIT.as_bytes());
-        let Not::Unreadable(u) = round_trip(&nots[3]) else {
+        let SeamError::Unreadable(u) = round_trip(&nots[3]) else {
             panic!("unreadable read back as another answer")
         };
         assert_eq!(u.said.unwrap().as_bytes(), GIT.as_bytes());
@@ -1061,7 +1063,7 @@ mod tests {
                  made by none of the signers checked: landing, gate"
             )
         );
-        let not = Not::refused(&Source::new(Seam::Policy, "bound"), why.clone(), None);
+        let not = SeamError::refused(&Source::new(Seam::Policy, "bound"), why.clone(), None);
         assert_eq!(round_trip(&not), not);
         let json = serde_json::to_value(&not).unwrap();
         let wanting = &json["refused"]["why"]["version_wanting"];
@@ -1183,11 +1185,11 @@ mod tests {
         for (source, why, names) in cases {
             let text = why.to_string();
             assert!(text.contains(&names), "{text} does not name {names}");
-            let not = Not::refused(&source, why, Some(WORDS.into()));
+            let not = SeamError::refused(&source, why, Some(WORDS.into()));
             let back = round_trip(&not);
             assert_eq!(back, not);
             assert_eq!(back.source(), &source);
-            let Not::Refused(r) = back else {
+            let SeamError::Refused(r) = back else {
                 panic!("refused read back as another answer")
             };
             assert_eq!(r.said.unwrap().as_bytes(), WORDS.as_bytes());
@@ -1285,10 +1287,11 @@ mod tests {
         for (why, names) in cases {
             let text = why.to_string();
             assert!(text.contains(&names), "{text} does not name {names}");
-            let not = Not::refused(&Source::new(Seam::Keeper, "fake"), why, Some(WORDS.into()));
+            let not =
+                SeamError::refused(&Source::new(Seam::Ledger, "fake"), why, Some(WORDS.into()));
             let back = round_trip(&not);
             assert_eq!(back, not);
-            let Not::Refused(r) = back else {
+            let SeamError::Refused(r) = back else {
                 panic!("refused read back as another answer")
             };
             assert_eq!(r.said.unwrap().as_bytes(), WORDS.as_bytes());
@@ -1328,7 +1331,7 @@ mod tests {
         let names =
             format!("the target answers {desired} for lib/beta, whose chain's head is at {head}");
         assert_eq!(text, names);
-        let not = Not::refused(&Source::new(Seam::Target, "fake"), why, None);
+        let not = SeamError::refused(&Source::new(Seam::Target, "fake"), why, None);
         assert_eq!(round_trip(&not), not);
     }
 
@@ -1348,7 +1351,7 @@ mod tests {
     #[test]
     fn a_root_moved_reads_where_the_history_went() {
         assert_eq!(moved().to_string(), "acme/app's history moved to acme/site");
-        let not = Not::refused(&store(), moved(), None);
+        let not = SeamError::refused(&store(), moved(), None);
         assert_eq!(
             not.to_string(),
             "the store (fake) refused: acme/app's history moved to acme/site"
@@ -1357,7 +1360,7 @@ mod tests {
 
     #[test]
     fn a_root_moved_round_trips_through_json() {
-        let not = Not::refused(&store(), moved(), Some(WORDS.into()));
+        let not = SeamError::refused(&store(), moved(), Some(WORDS.into()));
         assert_eq!(round_trip(&not), not);
         let json = serde_json::to_value(&not).unwrap();
         let why = &json["refused"]["why"]["root_moved"];

@@ -18,7 +18,9 @@ use scratch::{git_fails, home, moon_hash, moon_workspace, Scratch, Task, HOME_EN
 use timber::profiles::landing::sluice::{as_written, Sluice};
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{Branch, IsLanded, Landing, Not, Outcome, Read, Revision, Verdict, Verdicts};
+use timber_seams::{
+    Branch, IsLanded, Landing, Outcome, Read, Revision, SeamError, Verdict, Verdicts,
+};
 
 const SYSTEM: &str = "linux-x64";
 
@@ -429,7 +431,7 @@ fn a_malformed_record() {
         .verdicts_of(&Revision::new(&landed.commits[0]))
         .map(|v| v.verdicts)
     {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, *rig.landing.source());
             assert_eq!(u.what, format!("origin refs/sluice/runs/box:{path}"));
             assert!(u
@@ -477,7 +479,7 @@ fn the_remote_is_gone() {
         rig.landing.verdicts_of(&revision).map(|_| ()),
     ] {
         match answer {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, *rig.landing.source());
                 assert_eq!(u.said.as_deref(), Some(words.as_str()));
             }
@@ -576,7 +578,7 @@ fn landed_and_verdicts_as_last_fetched() {
         );
     }
     match rig.landing.landed(&Branch::new("next"), &revision) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said, Some(words)),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said, Some(words)),
         other => panic!("a branch whose log the copy does not hold answered {other:?}"),
     }
 }

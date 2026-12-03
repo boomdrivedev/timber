@@ -1,7 +1,7 @@
 //! Spec cache-keeping: prune over the fakes, reading the keeping time at
 //! a landed revision and removing each cache entry pushed longer ago,
 //! each entry answered on its own, nothing but cache entries removed and
-//! nothing asked of the keeper, the signers, the projections or the
+//! nothing asked of the ledger, the signers, the projections or the
 //! targets
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
@@ -11,9 +11,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Answer, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held, Keeper, Keeping, Manifest,
-    Name, NamedSigner, Not, Outcome, Pushed, Put, Required, RequiredClaim, Revision, Seam, Seams,
+    AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
+    Digest, Ecosystem, EcosystemName, Envelope, Held, Keeping, Ledger, Manifest, Name, NamedSigner,
+    Outcome, Pushed, Put, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams,
     SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
@@ -55,7 +55,7 @@ fn pruned(seams: &Seams, ask: &PruneAsk) -> Pruned {
 }
 
 /// Each entry's fate, by its build identity.
-fn fates(pruned: &Pruned) -> Vec<(&str, Answer<Fate>)> {
+fn fates(pruned: &Pruned) -> Vec<(&str, SeamResult<Fate>)> {
     pruned
         .entries
         .iter()
@@ -88,7 +88,7 @@ fn a_revision_not_landed_is_refused_before_anything_is_asked() {
         revision: Revision::new("77b0e3d"),
         ..ask
     };
-    let Err(Not::Refused(r)) = prune(&fakes.seams(), &unlanded) else {
+    let Err(SeamError::Refused(r)) = prune(&fakes.seams(), &unlanded) else {
         panic!("a revision not landed was pruned")
     };
     assert_eq!(
@@ -118,7 +118,7 @@ fn a_keeping_time_not_read_asks_the_store_nothing() {
     );
     let answered = prune(&fakes.seams(), &ask);
     assert!(
-        matches!(&answered, Err(Not::Unreadable(u))
+        matches!(&answered, Err(SeamError::Unreadable(u))
             if u.said.as_deref() == Some("[cache] names keep, and [cache] holds keep_days alone")),
         "{answered:?}"
     );
@@ -268,36 +268,36 @@ struct Listing {
 }
 
 impl Store for Listing {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.inner.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.inner.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.inner.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.inner.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>> {
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.inner.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>> {
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         let mut listed = self.inner.cache_entries()?;
         if let Some((build, said)) = self.unread {
             listed.push((
                 BuildId::new(build),
-                Err(Not::unreadable(
+                Err(SeamError::unreadable(
                     &Source::new(Seam::Store, "fake"),
                     format!("the cache entry {build}"),
                     Some(said.into()),
@@ -309,7 +309,7 @@ impl Store for Listing {
         }
         Ok(listed)
     }
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()> {
+    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
         self.inner.remove_cache_entry(build, at)
     }
 }
@@ -356,7 +356,7 @@ fn an_entry_listed_unreadable_is_carried_and_not_removed() {
     );
     assert_eq!(answers[2].0, "x1");
     assert!(
-        matches!(&answers[2].1, Err(Not::Unreadable(u)) if u.said.as_deref() == Some(WORDS)),
+        matches!(&answers[2].1, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some(WORDS)),
         "{answers:?}"
     );
     assert_eq!(removals(&fakes.store), ["b7e1", "c9d2"]);
@@ -378,7 +378,7 @@ fn a_removal_refused_stops_no_other() {
         [
             (
                 "b7e1",
-                Err(Not::refused(
+                Err(SeamError::refused(
                     &Source::new(Seam::Store, "fake"),
                     Why::Said,
                     Some("denied: delete is not allowed".into())
@@ -422,7 +422,7 @@ fn an_entry_gone_before_its_removal_is_gone_already() {
 // Requirement: Prune removes cache entries and nothing else
 
 #[test]
-fn prune_asks_nothing_of_the_keeper_the_signers_the_projections_or_the_targets() {
+fn prune_asks_nothing_of_the_ledger_the_signers_the_projections_or_the_targets() {
     let (mut fakes, ask) = landed();
     let projection = fakes.projection(&Ecosystem::new("eco-a"));
     let target = fakes.target(&TargetProfile::new("pushed"));
@@ -430,7 +430,7 @@ fn prune_asks_nothing_of_the_keeper_the_signers_the_projections_or_the_targets()
     entry(&fakes.store, "c9d2", Some(NOW));
     let since = fakes.store.calls().len();
     pruned(&fakes.seams(), &ask);
-    assert!(fakes.keeper.calls().is_empty(), "the keeper was asked");
+    assert!(fakes.ledger.calls().is_empty(), "the ledger was asked");
     assert!(fakes.signer.calls().is_empty(), "a signer was asked");
     assert!(projection.calls().is_empty(), "a projection was asked");
     assert!(target.calls().is_empty(), "a target was asked");
@@ -566,14 +566,14 @@ fn a_released_version_reads_back_whole_after_its_entries_are_removed() {
         .keys()
         .map(|digest| (digest.clone(), store.claims_of(digest).unwrap()))
         .collect();
-    let chain = world.fakes.keeper.chain(&beta()).unwrap().claims;
+    let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
     for build in ["lib-pack", "lib-docs"] {
         store.pushed(&build_of(build, &world.head), Some(NOW - 31 * DAY));
     }
     let entries_before = listed(store);
     assert_eq!(entries_before.len(), 2, "{entries_before:?}");
     let counts = (
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
         world.fakes.store.calls().len(),
     );
@@ -585,9 +585,9 @@ fn a_released_version_reads_back_whole_after_its_entries_are_removed() {
     };
     let pruned = pruned(&world.fakes.seams(), &ask);
     assert_eq!(
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         counts.0,
-        "the keeper was asked"
+        "the ledger was asked"
     );
     assert_eq!(
         world.fakes.signer.calls().len(),
@@ -617,5 +617,5 @@ fn a_released_version_reads_back_whole_after_its_entries_are_removed() {
     for (digest, envelopes) in &claims {
         assert_eq!(store.claims_of(digest).as_ref(), Ok(envelopes), "{digest}");
     }
-    assert_eq!(world.fakes.keeper.chain(&beta()).unwrap().claims, chain);
+    assert_eq!(world.fakes.ledger.chain(&beta()).unwrap().claims, chain);
 }

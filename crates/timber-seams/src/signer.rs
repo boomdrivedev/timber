@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, Claim, Envelope, NamedSigner, SignerId};
+use crate::{Claim, Envelope, NamedSigner, SeamResult, SignerId};
 
 /// Which of the signers given made an attestation, and whether its
 /// identity has expired since
@@ -22,7 +22,7 @@ pub trait Signer {
     /// `claim` signed as `identity`, the identity of the party running
     /// timber (timber-signs-only-what-its-own-party-observed); absent when
     /// that identity is not at hand.
-    fn sign(&self, claim: &Claim, identity: &SignerId) -> Answer<Envelope>;
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope>;
 
     /// Which of `signers` made `attestation`: a named signer one of
     /// whose signatures the envelope holds and verifies, whichever of an
@@ -32,7 +32,7 @@ pub trait Signer {
     /// (a-lapsed-signers-signature-is-made-and-expired); refused
     /// [`Why::NoNamedSigner`](crate::Why::NoNamedSigner) naming the
     /// signers checked when none did.
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> Answer<Made>;
+    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made>;
 
     /// Whether `listing`'s verifier is of this profile's own form, a
     /// listing of that form that does not parse included, so that `verify`

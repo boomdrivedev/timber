@@ -13,8 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use timber_core::{answer_json, overview, status, OverviewAsk, StatusAsk, NOTES};
 use timber_seams::{
-    AskedOf, Audience, Branch, Check, ClaimKind, Digest, Held, Manifest, NamedSigner, Not,
-    Required, RequiredClaim, Revision, SignerId, Store, Version,
+    AskedOf, Audience, Branch, Check, ClaimKind, Digest, Held, Manifest, NamedSigner, Required,
+    RequiredClaim, Revision, SeamError, SignerId, Store, Version,
 };
 
 use crate::core::publish::{one, passing, VERSION};
@@ -222,7 +222,7 @@ fn the_command_line_and_the_page_answer_the_channels(surface: &dyn Surface) {
     );
     assert_eq!(
         through,
-        answer_json(&Ok::<_, Not>(core)),
+        answer_json(&Ok::<_, SeamError>(core)),
         "the channels asked through {} answered otherwise than the core",
         surface.name()
     );
@@ -289,7 +289,7 @@ fn the_command_line_and_the_page_answer_each_promotions_notes(surface: &dyn Surf
     );
     assert_eq!(
         through,
-        answer_json(&Ok::<_, Not>(core.clone())),
+        answer_json(&Ok::<_, SeamError>(core.clone())),
         "the channels asked through {} answered otherwise than the core",
         surface.name()
     );
@@ -336,7 +336,7 @@ fn alike_at_the_moment_asked(surface: &dyn Surface) -> Value {
     );
     assert_eq!(
         through,
-        answer_json(&Ok::<_, Not>(core)),
+        answer_json(&Ok::<_, SeamError>(core)),
         "status asked through {} answered otherwise than the core",
         surface.name()
     );

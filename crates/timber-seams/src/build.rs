@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, BuildId, Outcome, OutputTask, Revision};
+use crate::{BuildId, Outcome, OutputTask, Revision, SeamResult};
 
 /// Where an output came from: the build identity, the build's outcome,
 /// and where the output's files are.
@@ -39,21 +39,21 @@ pub trait Build {
     /// could not make, one handed no task among them, which refuses the
     /// version whole
     /// (every-outputs-outcome-is-read-before-anything-is-offered).
-    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> Answer<()>;
+    fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> SeamResult<()>;
 
     /// The build identity `output` came from at `revision`, by the
     /// build task it is handed with
     /// (`the-policy-seam-answers-the-repositorys-declarations`), the
     /// build's outcome, and where its files are; absent when the build
     /// left no such output or it is handed no task.
-    fn report(&self, revision: &Revision, output: &OutputTask) -> Answer<Report>;
+    fn report(&self, revision: &Revision, output: &OutputTask) -> SeamResult<Report>;
 
     /// The build identities whose outputs the checkout at `at` holds,
     /// each with its tasks, its outcome and where its files are, read
     /// from the build's own records and nothing of timber's; an empty
     /// list where the checkout ran nothing
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-    fn left(&self, at: &str) -> Answer<Vec<Left>>;
+    fn left(&self, at: &str) -> SeamResult<Vec<Left>>;
 }
 
 #[cfg(test)]

@@ -41,9 +41,9 @@ mod serve;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    no_cache_entries, Answer, Artifact, ArtifactMeta, BuildId, Contents, Ecosystem, EcosystemName,
-    Layout, Miss, Not, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request,
-    Requirement, Response, Seam, Source, Store, Version, Why,
+    no_cache_entries, Artifact, ArtifactMeta, BuildId, Contents, Ecosystem, EcosystemName, Layout,
+    Miss, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response,
+    Seam, SeamError, SeamResult, Source, Store, Version, Why,
 };
 
 use crate::profiles::run::Tool;
@@ -98,7 +98,12 @@ impl Projection for CargoProjection {
     /// and another component's crates at the requirements the manifests
     /// write, named by the package's name and the version, packing the
     /// same again.
-    fn pack(&self, output: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        _: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         let source = CargoProjection::source();
         let Some(at) = version else {
             return Err(no_cache_entries(&source));
@@ -110,7 +115,7 @@ impl Projection for CargoProjection {
             EcosystemName::new(found.name),
             at.version.clone(),
         )
-        .map_err(|bad| Not::refused(&source, Why::Said, Some(bad.to_string())))?;
+        .map_err(|bad| SeamError::refused(&source, Why::Said, Some(bad.to_string())))?;
         Ok(Packed {
             bytes,
             meta: Some(meta),
@@ -121,7 +126,7 @@ impl Projection for CargoProjection {
     /// A sparse registry at `at` holding exactly `contents`' crates, each
     /// read through the store and checked before anything is written, and
     /// naming no address.
-    fn render(&self, contents: Contents<'_>, at: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
         let Contents::Artifacts(artifacts) = contents else {
             return Err(no_cache_entries(&CargoProjection::source()));
         };
@@ -135,7 +140,7 @@ impl Projection for CargoProjection {
     /// core once through `miss`
     /// (sync-renders-each-ecosystems-own-layout-under-the-policy,
     /// a-layout-holds-only-versions-its-policy-satisfies).
-    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
         self.serve_request(layout, request, miss)
     }
 
@@ -144,21 +149,21 @@ impl Projection for CargoProjection {
     /// in `timber` for names it pins no version of, with or without a
     /// lockfile
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn pinned(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         self.pins_and_ranges(checkout)
     }
 
     /// Each family crate `held`'s own manifest requires, with the
     /// requirement it writes
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn requires(&self, held: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
         self.required(held)
     }
 
     /// Those of `versions` within `range`, newest first, by Cargo's own
     /// rules
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
         satisfying::satisfying(range, versions)
     }
 }
@@ -180,7 +185,7 @@ mod tests {
         let gone = dir.path().join("cargo");
         let projection =
             CargoProjection::new(dir.path(), Box::new(store.clone())).cargo_program(&gone);
-        let absent = Not::absent(&CargoProjection::source(), "cache entries");
+        let absent = SeamError::absent(&CargoProjection::source(), "cache entries");
         let output = Output {
             name: OutputName::new("fam"),
             files: vec!["fam/Cargo.toml".into()],

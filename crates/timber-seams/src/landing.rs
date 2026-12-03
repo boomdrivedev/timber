@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, Branch, BuildId, Check, Envelope, Outcome, Read, Revision, SignerId};
+use crate::{Branch, BuildId, Check, Envelope, Outcome, Read, Revision, SeamResult, SignerId};
 
 /// A verdict as the landing recorded it: its check, the build identity
 /// it was reached on, its outcome and its signer, with the signed
@@ -51,12 +51,12 @@ pub struct Verdicts {
 /// the remote's words, never not landed and never an empty set.
 pub trait Landing {
     /// Whether `branch` has landed `revision`.
-    fn landed(&self, branch: &Branch, revision: &Revision) -> Answer<IsLanded>;
+    fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded>;
 
     /// Every verdict the landing recorded for `revision`, as it
     /// recorded them; empty when it recorded none, which is neither
     /// absent nor unreadable.
-    fn verdicts_of(&self, revision: &Revision) -> Answer<Verdicts>;
+    fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts>;
 }
 
 #[cfg(test)]

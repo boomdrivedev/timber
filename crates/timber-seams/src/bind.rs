@@ -6,12 +6,12 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Answer, Build, Ecosystem, Keeper, Landing, Not, Policy, Projection, RepositoryName, Seam,
-    Signer, Source, Store, Target, TargetProfile,
+    Build, Ecosystem, Landing, Ledger, Policy, Projection, RepositoryName, Seam, SeamError,
+    SeamResult, Signer, Source, Store, Target, TargetProfile,
 };
 
 /// Exactly one store written, one build asked, one landing read, one
-/// policy and one keeper appended to; the signers bound for the host; and
+/// policy and one ledger appended to; the signers bound for the host; and
 /// any number of projections, by ecosystem, and targets, by the profile
 /// each implements, which an environment's target names
 /// (the-host-binds-its-seams-in-one-file). How the host's bindings file
@@ -21,13 +21,13 @@ pub struct Seams {
     pub build: Box<dyn Build>,
     pub landing: Box<dyn Landing>,
     pub policy: Box<dyn Policy>,
-    pub keeper: Box<dyn Keeper>,
+    pub ledger: Box<dyn Ledger>,
     pub signers: Vec<Box<dyn Signer>>,
     pub projections: BTreeMap<Ecosystem, Box<dyn Projection>>,
     pub targets: BTreeMap<TargetProfile, Box<dyn Target>>,
     /// The root the one store written is bound for, and the store and
-    /// keeper of a root the repository left, which are that store's and
-    /// that keeper's over another repository of it
+    /// ledger of a root the repository left, which are that store's and
+    /// that ledger's over another repository of it
     /// (the-host-binds-its-seams-in-one-file).
     pub roots: Box<dyn Roots>,
 }
@@ -46,25 +46,25 @@ impl Seams {
 
 /// The roots of the binding's one store: the repository it is bound for,
 /// whose root holds the repository's own spaces, and, asked for a root
-/// the repository left, the store and keeper bound there.
+/// the repository left, the store and ledger bound there.
 pub trait Roots {
     /// The repository the store is bound for, whose root holds its
     /// spaces; none where the store places no name by repository.
-    fn bound(&self) -> Answer<Option<RepositoryName>>;
+    fn bound(&self) -> SeamResult<Option<RepositoryName>>;
     /// The store and the ledger bound for `from`, a root the repository
     /// left for the bound one, reading past the mark naming the bound
     /// one.
-    fn left(&self, from: &RepositoryName) -> Answer<RootLeft>;
+    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft>;
 }
 
 /// A root the repository left, bound: its store, which reads past the mark
-/// naming the root bound, the keeper over it, and the store's source as a
+/// naming the root bound, the ledger over it, and the store's source as a
 /// copy's answers name it, as `copy::End` takes it. It is no build's
 /// `Left`, which names what a checkout's run left
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 pub struct RootLeft {
     pub store: Box<dyn Store>,
-    pub keeper: Box<dyn Keeper>,
+    pub ledger: Box<dyn Ledger>,
     pub source: Source,
 }
 
@@ -74,12 +74,12 @@ pub struct RootLeft {
 pub struct NoRoots;
 
 impl Roots for NoRoots {
-    fn bound(&self) -> Answer<Option<RepositoryName>> {
+    fn bound(&self) -> SeamResult<Option<RepositoryName>> {
         Ok(None)
     }
 
-    fn left(&self, from: &RepositoryName) -> Answer<RootLeft> {
-        Err(Not::absent(
+    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+        Err(SeamError::absent(
             &Source::new(Seam::Host, "no roots"),
             format!("root left {from}"),
         ))
@@ -99,7 +99,7 @@ mod tests {
             name: "app".into(),
         };
         match roots.left(&app) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source.seam, Seam::Host);
                 assert_eq!(a.what, "root left acme/app");
             }

@@ -13,7 +13,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use timber_seams::{Answer, EcosystemName, Not, Pin, Pinned, Range, Requirement, Version, Why};
+use timber_seams::{
+    EcosystemName, Pin, Pinned, Range, Requirement, SeamError, SeamResult, Version, Why,
+};
 use toml_edit::{DocumentMut, Item, Table};
 
 use super::CargoProjection;
@@ -45,7 +47,7 @@ impl CargoProjection {
     /// absent naming the lockfile where the checkout holds none and
     /// declares nothing in `timber`, or holds neither file
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    pub(super) fn pins_and_ranges(&self, checkout: &str) -> Answer<Vec<Pin>> {
+    pub(super) fn pins_and_ranges(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
         let root = self.under_root(checkout);
         let lockfile = root.join(LOCKFILE);
         let pinned = match read(&lockfile)? {
@@ -63,7 +65,7 @@ impl CargoProjection {
             .filter(|r| !held.contains(&r.name))
             .collect();
         if pinned.is_none() && ranges.is_empty() {
-            return Err(Not::absent(
+            return Err(SeamError::absent(
                 &CargoProjection::source(),
                 format!("lockfile {}", lockfile.display()),
             ));
@@ -75,11 +77,11 @@ impl CargoProjection {
 
 /// The text of the file at `path`, none where there is no file there;
 /// unreadable naming it with the operating system's words otherwise.
-fn read(path: &Path) -> Answer<Option<String>> {
+fn read(path: &Path) -> SeamResult<Option<String>> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Not::unreadable(
+        Err(e) => Err(SeamError::unreadable(
             &CargoProjection::source(),
             path.display().to_string(),
             Some(e.to_string()),
@@ -94,7 +96,7 @@ fn read(path: &Path) -> Answer<Option<String>> {
 /// then `workspace.members` expanded as Cargo expands them, less
 /// `workspace.exclude`. A dependency with a `path` or a `git` is left
 /// out, since Cargo builds it from there.
-fn declared(root: &Path, path: &Path, text: &str) -> Answer<Vec<Requirement>> {
+fn declared(root: &Path, path: &Path, text: &str) -> SeamResult<Vec<Requirement>> {
     let manifest = parsed(path, text)?;
     let workspace = manifest.get("workspace").and_then(toml::Value::as_table);
     let inherited = workspace
@@ -113,7 +115,7 @@ fn declared(root: &Path, path: &Path, text: &str) -> Answer<Vec<Requirement>> {
             }
             let at = dir.join(MANIFEST);
             let text = read(&at)?.ok_or_else(|| {
-                Not::unreadable(
+                SeamError::unreadable(
                     &CargoProjection::source(),
                     at.display().to_string(),
                     Some(format!(
@@ -199,9 +201,9 @@ fn member_dirs(root: &Path, patterns: &[String]) -> Vec<PathBuf> {
 
 /// The manifest `text`, at `path`, read as TOML; refused naming it with
 /// the parser's words where it is not.
-fn parsed(path: &Path, text: &str) -> Answer<toml::Table> {
+fn parsed(path: &Path, text: &str) -> SeamResult<toml::Table> {
     toml::from_str(text).map_err(|e| {
-        Not::refused(
+        SeamError::refused(
             &CargoProjection::source(),
             Why::Said,
             Some(format!(
@@ -215,7 +217,7 @@ fn parsed(path: &Path, text: &str) -> Answer<toml::Table> {
 /// The list of strings `table` writes at `key`, none where it writes
 /// none; refused naming the manifest at `path` where it is another
 /// value.
-fn strings(path: &Path, table: &toml::Table, key: &str) -> Answer<Vec<String>> {
+fn strings(path: &Path, table: &toml::Table, key: &str) -> SeamResult<Vec<String>> {
     let Some(value) = table.get(key) else {
         return Ok(Vec::new());
     };
@@ -228,7 +230,7 @@ fn strings(path: &Path, table: &toml::Table, key: &str) -> Answer<Vec<String>> {
                 .collect()
         })
         .ok_or_else(|| {
-            Not::refused(
+            SeamError::refused(
                 &CargoProjection::source(),
                 Why::Said,
                 Some(format!(
@@ -245,7 +247,7 @@ fn strings(path: &Path, table: &toml::Table, key: &str) -> Answer<Vec<String>> {
 /// git, left out. Refused naming the file with the parser's words where
 /// it is not TOML, and naming the file and the package where one names
 /// no name or version.
-fn pins(path: &Path, text: &str) -> Answer<Vec<Pinned>> {
+fn pins(path: &Path, text: &str) -> SeamResult<Vec<Pinned>> {
     let doc: DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| refused(path, e.to_string()))?;
@@ -283,8 +285,8 @@ fn text_of<'a>(table: &'a Table, key: &str) -> Option<&'a str> {
 }
 
 /// `path` refused as no lockfile Cargo reads, for `said`.
-fn refused(path: &Path, said: String) -> Not {
-    Not::refused(
+fn refused(path: &Path, said: String) -> SeamError {
+    SeamError::refused(
         &CargoProjection::source(),
         Why::Said,
         Some(format!(
@@ -311,7 +313,7 @@ mod tests {
         })
     }
 
-    fn pinned_at(projection: &CargoProjection, dir: &TempDir) -> Answer<Vec<Pin>> {
+    fn pinned_at(projection: &CargoProjection, dir: &TempDir) -> SeamResult<Vec<Pin>> {
         projection.pinned(&dir.path().display().to_string())
     }
 
@@ -421,7 +423,7 @@ mod tests {
     fn a_checkout_with_no_lockfile_is_absent_naming_its_lockfile() {
         let (dir, projection) = checkout(&[]);
         match projection.pinned(&dir.path().display().to_string()) {
-            Err(Not::Absent(a)) => {
+            Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source, CargoProjection::source());
                 assert_eq!(
                     a.what,
@@ -441,7 +443,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         match projection.pinned(&dir.path().display().to_string()) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, CargoProjection::source());
                 assert_eq!(
                     r.said,
@@ -462,7 +464,7 @@ mod tests {
             &format!("version = 4\n\n[[package]]\nname = \"fam-b\"\nsource = \"{SERVED}\"\n"),
         )]);
         match projection.pinned(&dir.path().display().to_string()) {
-            Err(Not::Refused(r)) => assert_eq!(
+            Err(SeamError::Refused(r)) => assert_eq!(
                 r.said,
                 Some(format!(
                     "{} is no lockfile Cargo reads: its package 1 names no version as a string",
@@ -571,7 +573,7 @@ mod tests {
         )]);
         let before = tree(dir.path());
         match pinned_at(&projection, &dir) {
-            Err(Not::Absent(a)) => assert_eq!(
+            Err(SeamError::Absent(a)) => assert_eq!(
                 a.what,
                 format!("lockfile {}", dir.path().join(LOCKFILE).display())
             ),
@@ -602,7 +604,7 @@ mod tests {
             ("a/Cargo.toml", "[package\n"),
         ]);
         match pinned_at(&projection, &dir) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, CargoProjection::source());
                 assert_eq!(
                     r.said,
@@ -620,7 +622,7 @@ mod tests {
     fn a_member_with_no_manifest_is_unreadable_naming_it() {
         let (dir, projection) = checkout(&[("Cargo.toml", "[workspace]\nmembers = [\"gone\"]\n")]);
         match pinned_at(&projection, &dir) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(
                     u.what,
                     dir.path().join("gone").join(MANIFEST).display().to_string()

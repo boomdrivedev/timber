@@ -9,13 +9,13 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::{
-    BuildOp, FakeKeeper, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes, Fault,
-    KeeperOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    BuildOp, FakeLedger, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes, Fault,
+    LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
     Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName,
     Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
-    EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Keeper, Landing, Left,
+    EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Landing, Ledger, Left,
     Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Range, Report,
     Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
     TargetProfile, Verdict, Verified, Version, IN_TOTO,
@@ -23,8 +23,8 @@ use timber_seams::{
 
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
-use crate::seams::keeper::KeeperRig;
 use crate::seams::landing::{LandingRig, Recorded};
+use crate::seams::ledger::LedgerRig;
 use crate::seams::policy::{Declares, PolicyRig};
 use crate::seams::projection::ProjectionRig;
 use crate::seams::signer::SignerRig;
@@ -766,41 +766,41 @@ impl TargetRig for FakeTargetRig {
     }
 }
 
-/// The fake keeper, its promotions signed by a fake signer as the gate.
-pub struct FakeKeeperRig {
-    pub keeper: FakeKeeper,
+/// The fake ledger, its promotions signed by a fake signer as the gate.
+pub struct FakeLedgerRig {
+    pub ledger: FakeLedger,
     gate: FakeSigner,
 }
 
-impl FakeKeeperRig {
+impl FakeLedgerRig {
     /// The identity the rig's promotions are signed in.
     pub const GATE: &'static str = "gate";
 
     pub fn new() -> Self {
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(Self::GATE));
-        FakeKeeperRig {
-            keeper: FakeKeeper::new(),
+        FakeLedgerRig {
+            ledger: FakeLedger::new(),
             gate,
         }
     }
 }
 
-impl Default for FakeKeeperRig {
+impl Default for FakeLedgerRig {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Rig for FakeKeeperRig {
+impl Rig for FakeLedgerRig {
     fn profile(&self) -> String {
         PROFILE.into()
     }
 }
 
-impl KeeperRig for FakeKeeperRig {
-    fn keeper(&self) -> &dyn Keeper {
-        &self.keeper
+impl LedgerRig for FakeLedgerRig {
+    fn ledger(&self) -> &dyn Ledger {
+        &self.ledger
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -818,15 +818,15 @@ impl KeeperRig for FakeKeeperRig {
 
     fn fork(&self, channel: &ChannelId) -> [Envelope; 2] {
         let (a, b) = (self.promotion(channel, 1), self.promotion(channel, 2));
-        self.keeper.fork(channel, &a, &b);
+        self.ledger.fork(channel, &a, &b);
         [a, b]
     }
 
     fn unreachable(&self) -> String {
-        let keeper = &self.keeper;
+        let ledger = &self.ledger;
         unreachable(
-            |op, f, t| keeper.fault(op, f, t),
-            &[KeeperOp::Append, KeeperOp::Chain],
+            |op, f, t| ledger.fault(op, f, t),
+            &[LedgerOp::Append, LedgerOp::Chain],
         )
     }
 }

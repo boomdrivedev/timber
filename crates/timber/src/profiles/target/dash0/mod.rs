@@ -64,8 +64,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Answer, Digest, Environment, Head, Not, RepositoryName, Running, Seam, Source, Store, Target,
-    Verified, Why,
+    Digest, Environment, Head, RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store,
+    Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -90,7 +90,7 @@ const KINDS: [&str; 2] = ["Dashboard", "PersesDashboard"];
 /// and never made, and running Dash0's CLI.
 pub struct Dash0 {
     store: Box<dyn Store>,
-    repository: Answer<RepositoryName>,
+    repository: SeamResult<RepositoryName>,
     credentials: Credentials,
     backend: Box<dyn Backend>,
     source: Source,
@@ -103,7 +103,7 @@ impl Dash0 {
     /// `PATH`.
     pub fn new(
         store: Box<dyn Store>,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
     ) -> Dash0 {
         Dash0::with_program(store, repository, credentials, "dash0")
@@ -113,7 +113,7 @@ impl Dash0 {
     /// `program`.
     pub fn with_program(
         store: Box<dyn Store>,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         program: impl Into<PathBuf>,
     ) -> Dash0 {
@@ -127,7 +127,7 @@ impl Dash0 {
 
     fn with_backend(
         store: Box<dyn Store>,
-        repository: Answer<RepositoryName>,
+        repository: SeamResult<RepositoryName>,
         credentials: &Credentials,
         backend: Box<dyn Backend>,
     ) -> Dash0 {
@@ -146,18 +146,18 @@ impl Dash0 {
     }
 
     /// Refused, by this target, for `said`.
-    fn refused(&self, said: String) -> Not {
-        Not::refused(&self.source, Why::Said, Some(said))
+    fn refused(&self, said: String) -> SeamError {
+        SeamError::refused(&self.source, Why::Said, Some(said))
     }
 
     /// The path of the file holding the table's credential, as the host's
     /// `[credentials]` names it; unreadable naming the credential and the
     /// bindings file where it names none, so nothing runs
     /// (the-host-binds-its-seams-in-one-file). The file is never opened.
-    fn token<'a>(&'a self, environment: &Environment, table: &Table) -> Answer<&'a Path> {
+    fn token<'a>(&'a self, environment: &Environment, table: &Table) -> SeamResult<&'a Path> {
         let name = &table.credential;
         self.credentials.path(name).ok_or_else(|| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("credential {name} of {}", Named(environment)),
                 Some(format!(
@@ -171,7 +171,7 @@ impl Dash0 {
 
     /// The marker of `environment`, named for the checkout's repository,
     /// or why the repository is unread.
-    fn marker(&self, environment: &Environment) -> Answer<(RepositoryName, Marker)> {
+    fn marker(&self, environment: &Environment) -> SeamResult<(RepositoryName, Marker)> {
         let repository = self.repository.clone()?;
         let marker = Marker::of(&repository, environment);
         Ok((repository, marker))
@@ -180,7 +180,7 @@ impl Dash0 {
     /// What `environment` runs, as its marker says: the index the marker
     /// names as applied in full, and the marker as Dash0 holds it; unread
     /// naming why where the marker does not say.
-    fn running(&self, environment: &Environment) -> Answer<(Digest, Held)> {
+    fn running(&self, environment: &Environment) -> SeamResult<(Digest, Held)> {
         let table = Table::read(environment, &self.source)?;
         let token = self.token(environment, &table)?;
         let (_, marker) = self.marker(environment)?;
@@ -192,7 +192,7 @@ impl Dash0 {
         let id = marker.id();
         let dataset = &table.dataset;
         let unread = |said: String| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("what {} runs", Named(environment)),
                 Some(said),
@@ -246,7 +246,7 @@ impl Dash0 {
         table: &Table,
         repository: &RepositoryName,
         version: &Verified,
-    ) -> Answer<Vec<Vec<u8>>> {
+    ) -> SeamResult<Vec<Vec<u8>>> {
         let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
         let (digest, number) = (version.index(), version.version());
         match index.repository() {
@@ -292,13 +292,13 @@ impl Dash0 {
         marker: &str,
         version: &Verified,
         documents: &[Document],
-    ) -> Answer<Vec<String>> {
+    ) -> SeamResult<Vec<String>> {
         let mut first: BTreeMap<&str, usize> = BTreeMap::new();
         let mut holds = vec![false; table.dashboards.len()];
         let mut identifiers = Vec::new();
         for document in documents {
             let Some(output) = table.dashboards.get(document.file) else {
-                return Err(Not::unreadable(
+                return Err(SeamError::unreadable(
                     &self.source,
                     "what the dry run of Dash0's CLI read",
                     Some(format!(
@@ -356,13 +356,13 @@ impl Dash0 {
     /// The marker's record before this apply, where Dash0 holds one, deleted
     /// or not; unreadable where it is not timber's record of the
     /// environment, since what timber applied there is then not known.
-    fn before(&self, at: &At<'_>, marker: &Marker) -> Answer<Option<Record>> {
+    fn before(&self, at: &At<'_>, marker: &Marker) -> SeamResult<Option<Record>> {
         let id = marker.id();
         let Some(held) = self.backend.marker(at, &id)? else {
             return Ok(None);
         };
         marker.read(&held).map(Some).map_err(|holds| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("the marker {id} in the dataset {}", at.dataset),
                 Some(format!(
@@ -376,20 +376,20 @@ impl Dash0 {
 impl Target for Dash0 {
     /// The head the core handed, as a target that is pushed to answers it,
     /// once the table is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         Table::read(environment, &self.source)?;
         head()
     }
 
     /// The index the marker names as applied in full.
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         self.running(environment).map(|(index, _)| index)
     }
 
     /// The version's dashboards applied by their identifiers, every one
     /// named in the marker before any is applied, and each the marker
     /// named that the version does not hold removed after.
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         let table = Table::read(environment, &self.source)?;
         let token = self.token(environment, &table)?;
         let (repository, marker) = self.marker(environment)?;
@@ -425,10 +425,10 @@ impl Target for Dash0 {
 
     /// The index the marker names as applied in full, and when Dash0
     /// says the marker was last written.
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         let (digest, held) = self.running(environment)?;
         let converged_at = held.updated_at.ok_or_else(|| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source,
                 format!("when {} converged", Named(environment)),
                 Some(

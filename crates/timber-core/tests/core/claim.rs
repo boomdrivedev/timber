@@ -6,7 +6,7 @@ use std::fs;
 
 use crate::common::{landed, Fixture, Repo};
 use timber_core::{claim, derive, Claimed, Derived, Versioned};
-use timber_seams::{Component, ComponentName, Not, Revision, Seam, Why};
+use timber_seams::{Component, ComponentName, Revision, Seam, SeamError, Why};
 
 fn lib() -> Component {
     Component {
@@ -31,7 +31,7 @@ fn derived(repo: &Repo, rev: &Revision) -> Versioned {
     }
 }
 
-fn claimed(repo: &Repo, rev: &Revision) -> Result<Claimed, Not> {
+fn claimed(repo: &Repo, rev: &Revision) -> Result<Claimed, SeamError> {
     claim(&repo.history(), &landed(rev), &derived(repo, rev))
 }
 
@@ -102,7 +102,7 @@ fn a_name_another_publisher_claimed_at_another_revision_is_refused() {
     claimed(&second, &theirs).unwrap();
     assert_eq!(ours_derived.name, "lib-v1.2.4");
 
-    let Err(Not::Refused(r)) = claim(&first.history(), &landed(&ours), &ours_derived) else {
+    let Err(SeamError::Refused(r)) = claim(&first.history(), &landed(&ours), &ours_derived) else {
         panic!("a name another revision holds was claimed")
     };
     assert_eq!(
@@ -137,7 +137,7 @@ fn a_name_the_local_history_holds_at_another_revision_is_refused_before_any_push
     first.tag(&v.name, &other);
     let before = refs(&shared);
 
-    let Err(Not::Refused(r)) = claim(&first.history(), &landed(&rev), &v) else {
+    let Err(SeamError::Refused(r)) = claim(&first.history(), &landed(&rev), &v) else {
         panic!("a name the local history holds elsewhere was claimed")
     };
     assert_eq!(
@@ -161,7 +161,7 @@ fn a_shared_history_that_is_gone_is_unreadable_never_refused() {
     let v = derived(&first, &rev);
     fs::remove_dir_all(&shared.path).unwrap();
 
-    let Err(Not::Unreadable(u)) = claim(&first.history(), &landed(&rev), &v) else {
+    let Err(SeamError::Unreadable(u)) = claim(&first.history(), &landed(&rev), &v) else {
         panic!("a claim with the shared history gone was not unreadable")
     };
     assert_eq!(u.source.profile, "git, origin");

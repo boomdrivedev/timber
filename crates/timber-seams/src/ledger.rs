@@ -1,5 +1,5 @@
-//! The keeper: where the ledger is held, a chain of promotion claims per
-//! channel, and what crosses it: the body every promotion claim holds
+//! The ledger: where each channel's chain of promotion claims is held,
+//! and what crosses it: the body every promotion claim holds
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head), the
 //! name a channel takes in the store, and how a chain was read, from the
@@ -10,8 +10,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope,
-    Name, Read, Revision, SignerId, Version,
+    BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, Name, Read,
+    Revision, SeamResult, SignerId, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -137,11 +137,11 @@ pub struct Chain {
     pub read: Read,
 }
 
-/// A keeper never removes or reorders a claim, and answers the same
+/// A ledger never removes or reorders a claim, and answers the same
 /// chain to every reader for as long as it holds it. A chain is a
 /// channel's with its component, so two components' channels of one name
 /// are two chains (a-channel-is-its-component-and-its-name).
-pub trait Keeper {
+pub trait Ledger {
     /// `promotion` held at the head of `channel`'s chain, answering its
     /// envelope's digest, when `predecessor` is the digest of the claim
     /// at the head, or `None` and the chain is empty; refused
@@ -154,7 +154,7 @@ pub trait Keeper {
         channel: &ChannelId,
         promotion: &Envelope,
         predecessor: Option<&Digest>,
-    ) -> Answer<Digest>;
+    ) -> SeamResult<Digest>;
 
     /// Every promotion claim of `channel` in order from the first; absent
     /// only where the source itself answers that it holds none, and
@@ -166,7 +166,7 @@ pub trait Keeper {
     /// channel last read holding none answered as a chain of no claims so
     /// read, never absent
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
-    fn chain(&self, channel: &ChannelId) -> Answer<Chain>;
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
 }
 
 #[cfg(test)]

@@ -21,8 +21,8 @@ use timber_fakes::{FakeProjection, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Check, Claim, ClaimKind,
     ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest, Name,
-    NamedSigner, Not, Outcome, OutputName, Pin, Pinned, Range, Required, RequiredClaim,
-    Requirement, Revision, Seam, Signer, SignerId, Store, Verdict, Version, Why,
+    NamedSigner, Outcome, OutputName, Pin, Pinned, Range, Required, RequiredClaim, Requirement,
+    Revision, Seam, SeamError, Signer, SignerId, Store, Verdict, Version, Why,
 };
 
 const ECO: &str = "eco";
@@ -128,7 +128,7 @@ fn a_name_the_store_does_not_hold_is_absent_naming_it() {
     let fakes = Fakes::new();
     published(&fakes.store, "pkg", "1.1.0");
     match locate(&fakes.store, &eco(), &pin("left-pad", "1.3.0")) {
-        Ok(Err(Not::Absent(a))) => {
+        Ok(Err(SeamError::Absent(a))) => {
             assert_eq!(a.source.seam, Seam::Store);
             assert_eq!(a.what, "name artifact/eco/left-pad@1.3.0");
         }
@@ -141,7 +141,7 @@ fn a_name_at_no_such_index_is_unreadable_naming_the_name_and_the_digest() {
     let fakes = Fakes::new();
     let store = &fakes.store;
     let unreadable = |pin: &Pinned, at: &Digest, says: &str| match locate(store, &eco(), pin) {
-        Ok(Err(Not::Unreadable(u))) => {
+        Ok(Err(SeamError::Unreadable(u))) => {
             let name = artifact_name(&eco(), &pin.name, &pin.version);
             assert_eq!(u.what, format!("{name} at {at}"));
             let said = u.said.unwrap();
@@ -188,7 +188,7 @@ fn a_store_that_cannot_be_read_is_the_outer_answer() {
         Times::Once,
     );
     match locate(&fakes.store, &eco(), &pin("pkg", "1.1.0")) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
         other => panic!("an unreachable store answered {other:?}"),
     }
     fakes
@@ -196,7 +196,7 @@ fn a_store_that_cannot_be_read_is_the_outer_answer() {
         .fault(StoreOp::Read, Fault::Refused("denied".into()), Times::Once);
     assert!(matches!(
         locate(&fakes.store, &eco(), &pin("pkg", "1.1.0")),
-        Err(Not::Refused(r)) if r.said.as_deref() == Some("denied")
+        Err(SeamError::Refused(r)) if r.said.as_deref() == Some("denied")
     ));
 }
 
@@ -338,7 +338,7 @@ fn a_consumer_with_no_policy_file_has_none_and_one_unread_answers_its_words() {
     );
     assert!(matches!(
         own_policy(&fakes.policy, &at),
-        Err(Not::Unreadable(u)) if u.said.as_deref() == Some("the policy file does not parse")
+        Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the policy file does not parse")
     ));
 }
 
@@ -614,7 +614,7 @@ fn a_host_trusting_none_refuses_naming_acceptance_with_no_signer_checked() {
         .unwrap();
     assert_eq!((policy, claims.clone()), given_by_trusted(&[]));
     match judge(&seams, &claims, &located, &on_index, &[]) {
-        Ok(Err(Not::Refused(r))) => assert_eq!(
+        Ok(Err(SeamError::Refused(r))) => assert_eq!(
             r.why,
             Why::VersionWanting {
                 version: located.artifact.meta.clone(),
@@ -856,7 +856,7 @@ fn two_publishers_policies_of_different_content_are_unreadable_naming_both() {
         &index,
         &[first.clone(), second.clone()],
     ) {
-        Ok(Err(Not::Unreadable(u))) => {
+        Ok(Err(SeamError::Unreadable(u))) => {
             assert!(u.what.contains(&first.digest().to_string()), "{}", u.what);
             assert!(u.what.contains(&second.digest().to_string()), "{}", u.what);
             assert!(u.what.contains(&index.to_string()), "{}", u.what);
@@ -882,7 +882,7 @@ fn a_signer_that_cannot_tell_the_publishers_policy_is_the_outer_answer() {
             &index,
             &[publishers(&index, &[acceptance()], GATE)],
         ),
-        Err(Not::Unreadable(u)) if u.said.as_deref() == Some("key service down")
+        Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("key service down")
     ));
 }
 
@@ -951,9 +951,9 @@ fn accepted() -> (Fakes, Located, Envelope) {
     (fakes, located, acceptance)
 }
 
-fn wanting(answer: Result<Vec<SignerId>, Not>) -> (RequiredClaim, Vec<SignerId>) {
+fn wanting(answer: Result<Vec<SignerId>, SeamError>) -> (RequiredClaim, Vec<SignerId>) {
     match answer {
-        Err(Not::Refused(r)) => match r.why {
+        Err(SeamError::Refused(r)) => match r.why {
             Why::VersionWanting {
                 wanting, checked, ..
             } => (wanting, checked),
@@ -1058,7 +1058,7 @@ fn of_two_claims_wanting_the_first_in_the_policys_order_is_named() {
         &[],
     );
     match answer {
-        Ok(Err(Not::Refused(r))) => {
+        Ok(Err(SeamError::Refused(r))) => {
             assert_eq!(r.source.seam, Seam::Policy);
             assert_eq!(
                 r.why,
@@ -1093,7 +1093,7 @@ fn a_signer_that_cannot_say_is_the_outer_answer() {
     );
     assert!(matches!(
         judge(&fakes.seams(), &[acceptance()], &located, &[gates], &[]),
-        Err(Not::Unreadable(u)) if u.said.as_deref() == Some("key service down")
+        Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("key service down")
     ));
 }
 
@@ -1232,7 +1232,7 @@ fn a_third_party_pin_is_absent_and_the_rest_is_rendered() {
     )
     .unwrap();
     match &refreshed.pins[0].answer {
-        Err(Not::Absent(a)) => assert_eq!(a.what, "name artifact/eco/left-pad@1.3.0"),
+        Err(SeamError::Absent(a)) => assert_eq!(a.what, "name artifact/eco/left-pad@1.3.0"),
         other => panic!("the third-party pin answered {other:?}"),
     }
     assert_eq!(refreshed.pins[0].policy, None);
@@ -1270,7 +1270,7 @@ fn a_version_refused_now_leaves_the_layout() {
     )
     .unwrap();
     match &again.pins[0].answer {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::VersionWanting {
                 version: checkout.pkg.artifact.meta.clone(),
@@ -1342,7 +1342,7 @@ fn a_store_that_cannot_be_reached_leaves_the_layout_as_it_was() {
         })
     );
     assert!(
-        matches!(&because, Not::Unreadable(u) if u.said.as_deref() == Some("connection refused")),
+        matches!(&because, SeamError::Unreadable(u) if u.said.as_deref() == Some("connection refused")),
         "{because:?}"
     );
     assert_eq!(checkout.renders().len(), 1, "the projection rendered again");
@@ -1374,7 +1374,7 @@ fn a_layout_never_rendered_and_unreachable_holds_nothing() {
         (kept.holds, kept.rendered_at, kept.policy),
         (vec![], None, None)
     );
-    assert!(matches!(kept.because, Not::Unreadable(_)));
+    assert!(matches!(kept.because, SeamError::Unreadable(_)));
     assert!(
         checkout
             .projection
@@ -1408,7 +1408,9 @@ fn a_render_that_fails_leaves_the_record_as_it_was() {
         panic!("a failed render refreshed the layout: {answer:?}")
     };
     assert_eq!(kept.rendered_at, Some(1));
-    assert!(matches!(&kept.because, Not::Unreadable(u) if u.said.as_deref() == Some("disk full")));
+    assert!(
+        matches!(&kept.because, SeamError::Unreadable(u) if u.said.as_deref() == Some("disk full"))
+    );
 }
 
 /// `pkg 1.1.0`, which the gate accepted, `lib 2.0.0`, which it did not,
@@ -1501,7 +1503,7 @@ fn a_record_that_is_no_record_is_unreadable_naming_the_file_with_the_parsers_wor
         .unwrap_err()
         .to_string();
     match checkout.layouts.read(&eco()) {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Host);
             assert_eq!(u.what, path.display().to_string());
             assert_eq!(u.said, Some(words));
@@ -1509,7 +1511,7 @@ fn a_record_that_is_no_record_is_unreadable_naming_the_file_with_the_parsers_wor
         other => panic!("a broken record answered {other:?}"),
     }
     match Layouts::open(checkout.layouts.dir().join("none")).read(&eco()) {
-        Err(Not::Absent(a)) => assert!(a.what.ends_with("eco.json"), "{a:?}"),
+        Err(SeamError::Absent(a)) => assert!(a.what.ends_with("eco.json"), "{a:?}"),
         other => panic!("no record answered {other:?}"),
     }
 }
@@ -1621,7 +1623,10 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
         }
     );
     assert!(refreshed.pins[0].answer.is_ok(), "{refreshed:?}");
-    assert!(matches!(refreshed.pins[1].answer, Err(Not::Absent(_))));
+    assert!(matches!(
+        refreshed.pins[1].answer,
+        Err(SeamError::Absent(_))
+    ));
 
     let [asked] = <[_; 1]>::try_from(checkout.fakes.policy.calls()).unwrap();
     assert_eq!(asked.given["revision"], LANDED);
@@ -1724,7 +1729,7 @@ fn a_policy_that_cannot_be_read_leaves_every_layout_as_it_was() {
     assert_eq!(kept.rendered_at, Some(1));
     assert_eq!(kept.holds.len(), 1);
     assert!(
-        matches!(&kept.because, Not::Unreadable(u) if u.said.as_deref() == Some("the policy file does not parse")),
+        matches!(&kept.because, SeamError::Unreadable(u) if u.said.as_deref() == Some("the policy file does not parse")),
         "{kept:?}"
     );
     assert_eq!(checkout.renders().len(), 1, "the layout was rendered again");
@@ -1741,7 +1746,7 @@ fn a_revision_not_landed_is_refused_before_a_lockfile_is_read() {
         &checkout.layouts,
         &checkout.checkout_ask(1, vec![]),
     );
-    assert!(matches!(answer, Err(Not::Refused(_))), "{answer:?}");
+    assert!(matches!(answer, Err(SeamError::Refused(_))), "{answer:?}");
     assert!(
         checkout
             .projection
@@ -1770,7 +1775,7 @@ impl Checkout {
     }
 
     /// The layout of `pins` rendered under acceptance by the gate.
-    fn render(&self, pins: &[Pin]) -> Result<timber_core::Refreshed, Not> {
+    fn render(&self, pins: &[Pin]) -> Result<timber_core::Refreshed, SeamError> {
         render(
             &self.fakes.seams(),
             &self.layouts,
@@ -1802,8 +1807,8 @@ fn range(name: &str, range: &str) -> Requirement {
 }
 
 /// Whether `answer` is refused naming acceptance as the claim wanting.
-fn wanting_acceptance(answer: &Result<HeldPin, Not>) -> bool {
-    matches!(answer, Err(Not::Refused(r))
+fn wanting_acceptance(answer: &Result<HeldPin, SeamError>) -> bool {
+    matches!(answer, Err(SeamError::Refused(r))
         if matches!(&r.why, Why::VersionWanting { wanting, .. } if *wanting == acceptance()))
 }
 
@@ -2023,7 +2028,10 @@ fn a_range_the_projection_refuses_to_read_is_its_own_answer_and_the_rest_is_rend
     let [answer] = refreshed.ranges.as_slice() else {
         panic!("the ranges answered {:?}", refreshed.ranges)
     };
-    assert!(matches!(answer.answer, Err(Not::Refused(_))), "{answer:?}");
+    assert!(
+        matches!(answer.answer, Err(SeamError::Refused(_))),
+        "{answer:?}"
+    );
 }
 
 #[test]
@@ -2036,7 +2044,7 @@ fn a_held_version_whose_requires_cannot_be_read_writes_nothing() {
     );
     let answer = checkout.render(&[Pin::Version(pin("pkg", "1.1.0"))]);
     assert!(
-        matches!(&answer, Err(Not::Unreadable(u)) if u.said.as_deref() == Some("the manifest is gone")),
+        matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the manifest is gone")),
         "{answer:?}"
     );
     assert_eq!(checkout.renders(), Vec::<Vec<String>>::new());
@@ -2056,7 +2064,7 @@ fn a_listing_the_store_cannot_read_writes_nothing() {
     );
     let answer = checkout.render(&[Pin::Range(range("site", "1"))]);
     assert!(
-        matches!(&answer, Err(Not::Unreadable(u)) if u.said.as_deref() == Some("connection refused")),
+        matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("connection refused")),
         "{answer:?}"
     );
     assert_eq!(checkout.renders(), Vec::<Vec<String>>::new());
@@ -2234,7 +2242,7 @@ fn a_miss_the_policy_refuses_names_the_claim_and_changes_nothing() {
         &checkout.layouts,
         &checkout.miss_ask(pin("pkg", "1.3.0"), 2, vec![]),
     ) {
-        Err(Not::Refused(r)) => match r.why {
+        Err(SeamError::Refused(r)) => match r.why {
             Why::VersionWanting {
                 version, wanting, ..
             } => {
@@ -2257,7 +2265,7 @@ fn a_miss_the_store_does_not_name_is_absent_naming_it_and_changes_nothing() {
         &checkout.layouts,
         &checkout.miss_ask(pin("pkg", "9.9.9"), 2, vec![]),
     ) {
-        Err(Not::Absent(a)) => assert_eq!(a.what, "name artifact/eco/pkg@9.9.9"),
+        Err(SeamError::Absent(a)) => assert_eq!(a.what, "name artifact/eco/pkg@9.9.9"),
         other => panic!("a version the store does not name answered {other:?}"),
     }
     checkout.unchanged(&record);
@@ -2277,7 +2285,7 @@ fn a_miss_while_the_store_is_unreachable_is_unreadable_in_its_words() {
         &checkout.layouts,
         &checkout.miss_ask(pin("pkg", "1.1.0"), 2, vec![]),
     ) {
-        Err(Not::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
+        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
         other => panic!("an unreachable store answered {other:?}"),
     }
     checkout.unchanged(&record);
@@ -2308,7 +2316,7 @@ fn a_miss_is_judged_under_the_publishers_policy_through_a_trusted_signer() {
     let ask = checkout.miss_ask(pin("pkg", "1.3.0"), 1, trusted.clone());
 
     match miss(&checkout.fakes.seams(), &checkout.layouts, &ask) {
-        Err(Not::Refused(r)) => match r.why {
+        Err(SeamError::Refused(r)) => match r.why {
             Why::VersionWanting { wanting, .. } => {
                 assert_eq!(wanting, as_trusted(provenance(), &[HOST]));
             }
@@ -2591,7 +2599,7 @@ fn a_served_layout_names_its_address_asking_its_projection_once() {
 fn a_served_layout_of_a_repository_its_remote_names_none_for_answers_why() {
     let checkout = Checkout::new();
     checkout.landed(vec![acceptance()], Some(&[pin("pkg", "1.1.0")]));
-    let unnamed = Not::unreadable(
+    let unnamed = SeamError::unreadable(
         &timber_seams::Source::history("origin"),
         "an owner and a name in the address of the remote origin, /srv/consumer.git",
         None,

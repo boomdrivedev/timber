@@ -19,7 +19,7 @@ pub const GROUP: &str = "binding";
 
 /// What binds the seams, made new for each scenario.
 pub trait BindingRig: Rig {
-    /// One store, build, landing, policy and keeper, a signer for each of
+    /// One store, build, landing, policy and ledger, a signer for each of
     /// `signers`, a projection for each of `ecosystems` and a target for
     /// each of `targets`, by its profile, bound as one binding.
     fn bind(

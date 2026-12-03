@@ -7,13 +7,13 @@ use crate::world::World;
 use serde_json::json;
 use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarried};
 use timber_core::{Landed, ROOT_REF};
-use timber_fakes::{FakeKeeper, FakeStore, KeeperOp, RootsOp, StoreOp};
+use timber_fakes::{FakeLedger, FakeStore, LedgerOp, RootsOp, StoreOp};
 use timber_seams::{
-    channel_name, moved_name, Answer, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
-    Envelope, EnvironmentName, Held, IndexMeta, Keeper, Manifest, Moved, MovedTo, Name, Not,
-    Promotion, RepositoryName, Required, Revision, Satisfied, Seam, Signature, SignerId, Source,
-    Store, Version, Why, IN_TOTO,
+    channel_name, moved_name, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, Envelope,
+    EnvironmentName, Held, IndexMeta, Ledger, Manifest, Moved, MovedTo, Name, Promotion,
+    RepositoryName, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
+    SignerId, Source, Store, Version, Why, IN_TOTO,
 };
 
 fn root(owner: &str, name: &str) -> RepositoryName {
@@ -110,17 +110,17 @@ fn name(version: &str) -> Name {
     Name::new(format!("v{version}"))
 }
 
-/// `channel` promoted to `version` at `index` in `keeper` after its head,
+/// `channel` promoted to `version` at `index` in `ledger` after its head,
 /// the promotion attached beside the index in `store` and the channel's
 /// name moved there; the promotion's envelope.
 fn promoted(
     store: &FakeStore,
-    keeper: &FakeKeeper,
+    ledger: &FakeLedger,
     channel: &ChannelId,
     version: &str,
     index: &Digest,
 ) -> Envelope {
-    let before = keeper.chain(channel).ok().map(|c| c.claims);
+    let before = ledger.chain(channel).ok().map(|c| c.claims);
     let predecessor = before.as_ref().and_then(|c| c.last()).map(Envelope::digest);
     let from = before
         .as_ref()
@@ -145,7 +145,7 @@ fn promoted(
         at: 1_793_000_000,
     };
     let envelope = sealed(&promotion.claim(Revision::new("4f2a9c1")));
-    keeper
+    ledger
         .append(channel, &envelope, predecessor.as_ref())
         .unwrap();
     store.attach(index, &envelope).unwrap();
@@ -161,12 +161,12 @@ fn promoted(
 
 /// Two roots: `acme/app`, left, holding `v1.1.0` and `v1.2.0`, `beta` at
 /// `v1.2.0` and `stable` at `v1.1.0`, and `acme/site`, bound, holding
-/// nothing; one keeper over both, as the git ref ledger's refs move with
+/// nothing; one ledger over both, as the git ref ledger's refs move with
 /// the repository.
 struct Moving {
     left: FakeStore,
     bound: FakeStore,
-    keeper: FakeKeeper,
+    ledger: FakeLedger,
     indexes: (Digest, Digest),
     heads: (Envelope, Envelope),
     sources: (Source, Source),
@@ -174,15 +174,15 @@ struct Moving {
 
 impl Moving {
     fn new() -> Self {
-        let (left, keeper) = (FakeStore::new(), FakeKeeper::new());
+        let (left, ledger) = (FakeStore::new(), FakeLedger::new());
         let one = published(&left, "1.1.0");
         let two = published(&left, "1.2.0");
-        let beta_head = promoted(&left, &keeper, &beta(), "1.2.0", &two);
-        let stable_head = promoted(&left, &keeper, &stable(), "1.1.0", &one);
+        let beta_head = promoted(&left, &ledger, &beta(), "1.2.0", &two);
+        let stable_head = promoted(&left, &ledger, &stable(), "1.1.0", &one);
         Moving {
             left,
             bound: FakeStore::new(),
-            keeper,
+            ledger,
             indexes: (one, two),
             heads: (beta_head, stable_head),
             sources: (
@@ -192,7 +192,11 @@ impl Moving {
         }
     }
 
-    fn carry_with(&self, bound_keeper: &dyn Keeper, versions: &[&str]) -> Answer<carry::Carried> {
+    fn carry_with(
+        &self,
+        bound_ledger: &dyn Ledger,
+        versions: &[&str],
+    ) -> SeamResult<carry::Carried> {
         let (app, site) = (app(), site());
         let names: Vec<Name> = versions.iter().map(|v| name(v)).collect();
         carry::history(
@@ -200,21 +204,21 @@ impl Moving {
                 repository: &app,
                 store: &self.left,
                 source: &self.sources.0,
-                keeper: &self.keeper,
+                ledger: &self.ledger,
             },
             Root {
                 repository: &site,
                 store: &self.bound,
                 source: &self.sources.1,
-                keeper: bound_keeper,
+                ledger: bound_ledger,
             },
             &names,
             &[beta(), stable()],
         )
     }
 
-    fn carry(&self) -> Answer<carry::Carried> {
-        self.carry_with(&self.keeper, &["1.1.0", "1.2.0"])
+    fn carry(&self) -> SeamResult<carry::Carried> {
+        self.carry_with(&self.ledger, &["1.1.0", "1.2.0"])
     }
 }
 
@@ -279,7 +283,7 @@ fn a_carry_copies_each_version_with_every_claim_on_it() {
 fn a_carry_passes_over_a_version_the_root_left_does_not_hold() {
     let moving = Moving::new();
     let carried = moving
-        .carry_with(&moving.keeper, &["1.0.0", "1.1.0", "1.2.0"])
+        .carry_with(&moving.ledger, &["1.0.0", "1.1.0", "1.2.0"])
         .unwrap();
     assert_eq!(carried.versions[0].name, name("1.0.0"));
     assert_eq!(carried.versions[0].carried, VersionCarried::NotHeld);
@@ -317,13 +321,13 @@ fn a_carry_passes_over_a_channel_with_no_chain() {
             repository: &app,
             store: &moving.left,
             source: &moving.sources.0,
-            keeper: &moving.keeper,
+            ledger: &moving.ledger,
         },
         Root {
             repository: &site,
             store: &moving.bound,
             source: &moving.sources.1,
-            keeper: &moving.keeper,
+            ledger: &moving.ledger,
         },
         &[name("1.2.0")],
         &[nightly.clone(), beta()],
@@ -347,11 +351,11 @@ fn a_carry_passes_over_a_channel_with_no_chain() {
 #[test]
 fn a_carry_of_a_chain_as_last_read_is_unreadable() {
     let moving = Moving::new();
-    moving.keeper.chain(&beta()).unwrap();
-    moving.keeper.unreachable("ref unreadable");
+    moving.ledger.chain(&beta()).unwrap();
+    moving.ledger.unreachable("ref unreadable");
     match moving.carry() {
-        Err(Not::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Keeper);
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Ledger);
             assert_eq!(u.what, "the chain of beta");
             assert_eq!(u.said.as_deref(), Some("ref unreadable"));
         }
@@ -388,13 +392,13 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
     let moving = Moving::new();
     moving.carry().unwrap();
     let three = published(&moving.bound, "1.3.0");
-    let on = promoted(&moving.bound, &moving.keeper, &beta(), "1.3.0", &three);
+    let on = promoted(&moving.bound, &moving.ledger, &beta(), "1.3.0", &three);
 
-    // The root left's chain, read through a keeper of its own, still has
+    // The root left's chain, read through a ledger of its own, still has
     // its head where the carry found it.
-    let left_keeper = FakeKeeper::new();
+    let left_ledger = FakeLedger::new();
     for (channel, head) in [(beta(), &moving.heads.0), (stable(), &moving.heads.1)] {
-        left_keeper.append(&channel, head, None).unwrap();
+        left_ledger.append(&channel, head, None).unwrap();
     }
     let (app, site) = (app(), site());
     let again = carry::history(
@@ -402,13 +406,13 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
             repository: &app,
             store: &moving.left,
             source: &moving.sources.0,
-            keeper: &left_keeper,
+            ledger: &left_ledger,
         },
         Root {
             repository: &site,
             store: &moving.bound,
             source: &moving.sources.1,
-            keeper: &moving.keeper,
+            ledger: &moving.ledger,
         },
         &[name("1.1.0"), name("1.2.0")],
         &[beta(), stable()],
@@ -421,7 +425,7 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
         Some(&three)
     );
     assert_eq!(
-        moving.keeper.chain(&beta()).unwrap().claims.last(),
+        moving.ledger.chain(&beta()).unwrap().claims.last(),
         Some(&on)
     );
 }
@@ -429,10 +433,10 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
 #[test]
 fn a_carry_finding_two_heads_is_refused_as_a_fork() {
     let moving = Moving::new();
-    let (bound_keeper, elsewhere) = (FakeKeeper::new(), published(&moving.bound, "1.3.0"));
-    let theirs = promoted(&moving.bound, &bound_keeper, &beta(), "1.3.0", &elsewhere);
-    match moving.carry_with(&bound_keeper, &["1.1.0", "1.2.0"]) {
-        Err(Not::Refused(r)) => {
+    let (bound_ledger, elsewhere) = (FakeLedger::new(), published(&moving.bound, "1.3.0"));
+    let theirs = promoted(&moving.bound, &bound_ledger, &beta(), "1.3.0", &elsewhere);
+    match moving.carry_with(&bound_ledger, &["1.1.0", "1.2.0"]) {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, moving.sources.1);
             assert_eq!(
                 r.why,
@@ -456,11 +460,11 @@ fn a_bound_chain_that_does_not_go_on_from_the_head_left_is_a_fork_where_the_name
     // name of the channel, as a ledger whose chain moves apart from the
     // store leaves it.
     let moving = Moving::new();
-    let (bound_keeper, apart) = (FakeKeeper::new(), FakeStore::new());
+    let (bound_ledger, apart) = (FakeLedger::new(), FakeStore::new());
     let elsewhere = published(&apart, "1.3.0");
-    let theirs = promoted(&apart, &bound_keeper, &beta(), "1.3.0", &elsewhere);
-    match moving.carry_with(&bound_keeper, &["1.1.0", "1.2.0"]) {
-        Err(Not::Refused(r)) => {
+    let theirs = promoted(&apart, &bound_ledger, &beta(), "1.3.0", &elsewhere);
+    match moving.carry_with(&bound_ledger, &["1.1.0", "1.2.0"]) {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, moving.sources.1);
             assert_eq!(
                 r.why,
@@ -490,7 +494,7 @@ fn a_carry_finding_a_mark_naming_another_root_is_refused_naming_it() {
     moving.left.name(&moved_name(), &web, None).unwrap();
     assert_eq!(
         moving.carry().map(|_| ()),
-        Err(Not::refused(
+        Err(SeamError::refused(
             &moving.sources.0,
             Why::RootMoved {
                 from: app(),
@@ -533,7 +537,7 @@ fn landed(world: &World) -> (Landed, timber_seams::Declarations) {
     (landed, world.declared.clone())
 }
 
-fn rooted(world: &World) -> Answer<Option<Rooted>> {
+fn rooted(world: &World) -> SeamResult<Option<Rooted>> {
     let (landed, declared) = landed(world);
     carry::root(&world.fakes.seams(), &world.history(), &landed, &declared)
 }
@@ -569,24 +573,24 @@ fn in_force(world: &World, channel: &ChannelId) {
 /// The world moved from `acme/app` to `acme/site`: the record naming
 /// `acme/app`, the roots bound to `acme/site`, and `acme/app` bound with
 /// a store holding the world's two tagged versions, `lib/beta` promoted
-/// to `lib`'s, and a keeper of its own; the root left's store and keeper.
-/// The bound keeper answers `lib/beta`'s chain as the root left's does,
+/// to `lib`'s, and a ledger of its own; the root left's store and ledger.
+/// The bound ledger answers `lib/beta`'s chain as the root left's does,
 /// as the git ref ledger's refs, which move with the repository, would.
-fn moved(world: &World) -> (FakeStore, FakeKeeper) {
+fn moved(world: &World) -> (FakeStore, FakeLedger) {
     recorded(world, &app());
     world.fakes.roots.bind(&site());
-    let (left, keeper) = (FakeStore::new(), FakeKeeper::new());
+    let (left, ledger) = (FakeStore::new(), FakeLedger::new());
     let lib_index = published_as(&left, &Name::new("lib:lib-v0.1.0"), "0.1.0");
     published_as(&left, &Name::new("web:web-v0.1.0"), "0.1.0");
-    let head = promoted(&left, &keeper, &lib("beta"), "0.1.0", &lib_index);
+    let head = promoted(&left, &ledger, &lib("beta"), "0.1.0", &lib_index);
     world
         .fakes
-        .keeper
+        .ledger
         .append(&lib("beta"), &head, None)
         .unwrap();
-    world.fakes.roots.leave(&app(), &left, &keeper);
+    world.fakes.roots.leave(&app(), &left, &ledger);
     in_force(world, &lib("beta"));
-    (left, keeper)
+    (left, ledger)
 }
 
 fn roots_ops(world: &World) -> Vec<RootsOp> {
@@ -599,7 +603,7 @@ fn no_root_bound_reads_nothing_and_writes_nothing() {
     assert_eq!(rooted(&world), Ok(None));
     assert!(world.fakes.store.calls().is_empty(), "the store was asked");
     assert!(
-        world.fakes.keeper.calls().is_empty(),
+        world.fakes.ledger.calls().is_empty(),
         "the ledger was asked"
     );
     assert_eq!(roots_ops(&world), [RootsOp::Bound]);
@@ -697,7 +701,7 @@ fn a_carry_refused_leaves_the_record_at_the_root_left() {
         .digest;
     left.name(&moved_name(), &web_mark, None).unwrap();
     match rooted(&world) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::RootMoved {
                 from: app(),
@@ -727,7 +731,7 @@ fn a_bound_root_holding_a_mark_is_refused_naming_where_it_went() {
     store.name(&moved_name(), &web_mark, None).unwrap();
     assert_eq!(
         rooted(&world),
-        Err(Not::refused(
+        Err(SeamError::refused(
             &Source::new(Seam::Store, "bound"),
             Why::RootMoved {
                 from: site(),
@@ -745,7 +749,7 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
     let world = World::new();
     world.repo.tag("lib-v0.9.0", &world.start);
     world.repo.tag("lib-v0.10.0", &world.head);
-    let (_, keeper) = moved(&world);
+    let (_, ledger) = moved(&world);
     for channel in [lib("stable"), web("beta")] {
         in_force(&world, &channel);
     }
@@ -761,7 +765,7 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
             },
         );
     }
-    let asked = keeper.calls().len();
+    let asked = ledger.calls().len();
     let answer = rooted(&world);
     let Ok(Some(Rooted::Carried(carried))) = answer else {
         panic!("the move was not carried: {answer:?}")
@@ -779,9 +783,9 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
             "web:web-v0.1.0"
         ]
     );
-    let asked_of: Vec<String> = keeper.calls()[asked..]
+    let asked_of: Vec<String> = ledger.calls()[asked..]
         .iter()
-        .filter(|c| c.op == KeeperOp::Chain)
+        .filter(|c| c.op == LedgerOp::Chain)
         .map(|c| c.given["channel"].to_string())
         .collect();
     let mut once = asked_of.clone();

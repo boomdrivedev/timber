@@ -18,7 +18,7 @@
 //! | the policy | [`seams::policy`] | a [`PolicyRig`](seams::policy::PolicyRig) |
 //! | a projection | [`seams::projection`] | a [`ProjectionRig`](seams::projection::ProjectionRig) |
 //! | a target | [`seams::target`] | a [`TargetRig`](seams::target::TargetRig) |
-//! | the keeper | [`seams::keeper`] | a [`KeeperRig`](seams::keeper::KeeperRig) |
+//! | the ledger | [`seams::ledger`] | a [`LedgerRig`](seams::ledger::LedgerRig) |
 //! | the binding | [`seams::binding`] | a [`BindingRig`](seams::binding::BindingRig) |
 //! | the host | [`seams::host`] | a [`HostRig`](seams::host::HostRig) |
 //! | version | [`core::version`] | the [`FakeWorld`](world::FakeWorld) |
@@ -27,7 +27,7 @@
 //! | status | [`core::status`] | the `FakeWorld` |
 //! | the surfaces | [`core::surfaces`] | a [`Surface`](core::surfaces::Surface) |
 //! | the gate | [`core::gate`] | the `FakeWorld` |
-//! | the ledger | [`core::ledger`] | the `FakeWorld`; bolt 4's keeper and promotion adds the rest |
+//! | promotion | [`core::promotion`] | the `FakeWorld`; bolt 4's ledger and promotion adds the rest |
 //! | the cache | [`core::cache`] | the `FakeWorld` |
 //! | the record | [`core::record`] | the `FakeWorld` |
 //! | the layouts | [`core::layouts`] | the `FakeWorld` |
@@ -90,7 +90,7 @@ pub mod world;
 pub use scenario::*;
 
 /// What `asked` answered, or a panic naming what it answered instead.
-pub(crate) fn ok<T>(answer: timber_seams::Answer<T>, asked: &str) -> T {
+pub(crate) fn ok<T>(answer: timber_seams::SeamResult<T>, asked: &str) -> T {
     match answer {
         Ok(value) => value,
         Err(not) => panic!("{asked} answered {not:?}"),
@@ -132,11 +132,11 @@ fn group<R: ?Sized>(name: &'static str, scenarios: Vec<Scenario<R>>) -> Group {
 /// Every group of the suite, in order.
 pub fn groups() -> Vec<Group> {
     use crate::core::{
-        after, apply, cache, copy, gate, layouts, ledger, naming, publish, record, status,
+        after, apply, cache, copy, gate, layouts, naming, promotion, publish, record, status,
         surfaces, verify, version,
     };
     use crate::seams::{
-        binding, build, host, keeper, landing, policy, projection, signer, store, target,
+        binding, build, host, landing, ledger, policy, projection, signer, store, target,
     };
     vec![
         group(store::GROUP, store::scenarios()),
@@ -146,7 +146,7 @@ pub fn groups() -> Vec<Group> {
         group(policy::GROUP, policy::scenarios()),
         group(projection::GROUP, projection::scenarios()),
         group(target::GROUP, target::scenarios()),
-        group(keeper::GROUP, keeper::scenarios()),
+        group(ledger::GROUP, ledger::scenarios()),
         group(binding::GROUP, binding::scenarios()),
         group(host::GROUP, host::scenarios()),
         group(version::GROUP, version::scenarios()),
@@ -155,7 +155,7 @@ pub fn groups() -> Vec<Group> {
         group(status::GROUP, status::scenarios()),
         group(surfaces::GROUP, surfaces::scenarios()),
         group(gate::GROUP, gate::scenarios()),
-        group(ledger::GROUP, ledger::scenarios()),
+        group(promotion::GROUP, promotion::scenarios()),
         group(cache::GROUP, cache::scenarios()),
         group(record::GROUP, record::scenarios()),
         group(layouts::GROUP, layouts::scenarios()),
@@ -185,7 +185,7 @@ mod tests {
         "policy",
         "projection",
         "target",
-        "keeper",
+        "ledger",
         "binding",
         "host",
         "version",
@@ -194,7 +194,7 @@ mod tests {
         "status",
         "surfaces",
         "gate",
-        "ledger",
+        "promotion",
         "cache",
         "record",
         "layouts",
@@ -230,7 +230,7 @@ mod tests {
             "policy",
             "projection",
             "target",
-            "keeper",
+            "ledger",
         ] {
             assert!(
                 citations().iter().any(|c| c.group == seam),

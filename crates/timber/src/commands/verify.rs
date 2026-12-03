@@ -10,7 +10,9 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{verify, Verified, VerifyAsk};
-use timber_seams::{Answer, Audience, Branch, ChannelId, ChannelName, ComponentName, Not, Version};
+use timber_seams::{
+    Audience, Branch, ChannelId, ChannelName, ComponentName, SeamError, SeamResult, Version,
+};
 
 use crate::{render, Binding};
 
@@ -51,7 +53,12 @@ fn audience(text: &str) -> Result<Audience, String> {
     }
 }
 
-pub fn run(args: &VerifyArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(
+    args: &VerifyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+) -> i32 {
     let answer = ask(args, binding, at);
     let _ = if args.json {
         render::json(out, &answer)
@@ -61,8 +68,8 @@ pub fn run(args: &VerifyArgs, binding: &Answer<Binding>, at: &Path, out: &mut dy
     render::exit(&answer)
 }
 
-fn ask(args: &VerifyArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Verified> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &VerifyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Verified> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let ask = VerifyAsk {
         branch: Branch::new(&args.branch),
@@ -73,7 +80,7 @@ fn ask(args: &VerifyArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Verifi
     verify(&binding.seams, &history, &ask)
 }
 
-fn text(out: &mut dyn Write, answer: &Answer<Verified>) -> io::Result<()> {
+fn text(out: &mut dyn Write, answer: &SeamResult<Verified>) -> io::Result<()> {
     let verified = match answer {
         Ok(verified) => verified,
         Err(not) => return render::not(out, "", not),

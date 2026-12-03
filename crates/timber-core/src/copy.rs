@@ -11,7 +11,7 @@
 //! store's.
 
 use serde::Serialize;
-use timber_seams::{Answer, Digest, Held, Manifest, Name, Not, Source, Store, Why};
+use timber_seams::{Digest, Held, Manifest, Name, SeamError, SeamResult, Source, Store, Why};
 
 /// One end of a copy: a store, and the source the copy's own answers
 /// name it by, as the host's bindings name it
@@ -58,9 +58,9 @@ pub enum CopiedKind {
 /// That the target named what it was handed by `answered`, the source's
 /// `expected`; refused naming both otherwise
 /// (bytes-are-written-only-under-their-own-digest).
-fn same(to: End, expected: &Digest, answered: Digest) -> Answer<Digest> {
+fn same(to: End, expected: &Digest, answered: Digest) -> SeamResult<Digest> {
     if &answered != expected {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             to.source,
             Why::OtherBytes {
                 expected: expected.clone(),
@@ -78,10 +78,10 @@ fn same(to: End, expected: &Digest, answered: Digest) -> Answer<Digest> {
 /// already is answered held already, and at another digest is refused
 /// naming it, after everything else is held, with nothing retried
 /// (a-name-moves-only-from-the-digest-it-is-expected-at).
-pub fn copy(from: End, to: End, name: &Name) -> Answer<Copied> {
+pub fn copy(from: End, to: End, name: &Name) -> SeamResult<Copied> {
     let index = from.store.resolve(name)?;
     let not_a = |what: &str, digest: &Digest| {
-        Not::unreadable(
+        SeamError::unreadable(
             from.source,
             format!("{digest} as {what}"),
             Some(format!("{digest} holds no {what}")),
@@ -132,7 +132,7 @@ pub fn copy(from: End, to: End, name: &Name) -> Answer<Copied> {
 
     let name_held_already = match to.store.name(name, &index, None) {
         Ok(()) => false,
-        Err(Not::Refused(r))
+        Err(SeamError::Refused(r))
             if r.why
                 == (Why::NameAt {
                     at: Some(index.clone()),
@@ -152,7 +152,7 @@ pub fn copy(from: End, to: End, name: &Name) -> Answer<Copied> {
 
 /// Every attestation `from` holds on `digest` attached beside it in `to`,
 /// as made (an-attestation-is-kept-only-beside-its-digest).
-fn attach(from: End, to: End, digest: &Digest, written: &mut Vec<CopiedDigest>) -> Answer<()> {
+fn attach(from: End, to: End, digest: &Digest, written: &mut Vec<CopiedDigest>) -> SeamResult<()> {
     for envelope in from.store.claims_of(digest)? {
         let put = to.store.attach(digest, &envelope)?;
         written.push(CopiedDigest {
@@ -256,7 +256,7 @@ mod tests {
         }
     }
 
-    fn copied(from: &dyn Store, to: &dyn Store) -> Answer<Copied> {
+    fn copied(from: &dyn Store, to: &dyn Store) -> SeamResult<Copied> {
         let (a, b) = (source("the layout"), source("the registry"));
         copy(
             End {
@@ -343,48 +343,48 @@ mod tests {
     struct Skewed(FakeStore);
 
     impl Store for Skewed {
-        fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+        fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
             self.0.put_bytes(bytes)
         }
-        fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+        fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
             let put = self.0.put_artifact(manifest)?;
             Ok(Put {
                 digest: Digest::of(b"skewed"),
                 ..put
             })
         }
-        fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+        fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
             self.0.attach(subject, attestation)
         }
-        fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+        fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
             self.0.claims_of(digest)
         }
-        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
             self.0.name(name, to, expected)
         }
-        fn resolve(&self, name: &Name) -> Answer<Digest> {
+        fn resolve(&self, name: &Name) -> SeamResult<Digest> {
             self.0.resolve(name)
         }
-        fn read(&self, digest: &Digest) -> Answer<Held> {
+        fn read(&self, digest: &Digest) -> SeamResult<Held> {
             self.0.read(digest)
         }
         fn versions(
             &self,
             ecosystem: &timber_seams::Ecosystem,
             name: &timber_seams::EcosystemName,
-        ) -> Answer<Vec<timber_seams::Version>> {
+        ) -> SeamResult<Vec<timber_seams::Version>> {
             self.0.versions(ecosystem, name)
         }
         fn cache_entries(
             &self,
-        ) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+        ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
             self.0.cache_entries()
         }
         fn remove_cache_entry(
             &self,
             build: &timber_seams::BuildId,
             at: &timber_seams::Digest,
-        ) -> Answer<()> {
+        ) -> SeamResult<()> {
             self.0.remove_cache_entry(build, at)
         }
     }
@@ -400,7 +400,7 @@ mod tests {
         let to = Skewed(FakeStore::new());
         assert_eq!(
             copied(&from, &to),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source("the registry"),
                 Why::OtherBytes {
                     expected: first,
@@ -435,7 +435,7 @@ mod tests {
         let to = FakeStore::new();
         assert_eq!(
             copied(&from, &to),
-            Err(Not::absent(&source("fake"), missing.to_string()))
+            Err(SeamError::absent(&source("fake"), missing.to_string()))
         );
         assert_eq!(indexes(&to), 0);
         assert!(to.contents().names.is_empty());
@@ -449,7 +449,7 @@ mod tests {
         to.name(&version(), &elsewhere, None).unwrap();
         assert_eq!(
             copied(&from, &to),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &source("fake"),
                 Why::NameAt {
                     at: Some(elsewhere.clone())

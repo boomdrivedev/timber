@@ -16,11 +16,11 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{accept, Judged, Moved, Published, ToldBy, WhyWanting};
-use timber_fakes::{FakeKeeper, FakeLanding, FakeSigner, FakeStore, KeeperOp, StoreOp};
+use timber_fakes::{FakeLanding, FakeLedger, FakeSigner, FakeStore, LedgerOp, StoreOp};
 use timber_seams::{
-    channel_name, Answer, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind,
-    ComponentName, Digest, Envelope, Held, Keeper, Manifest, Name, NamedSigner, Not, Outcome, Put,
-    Required, RequiredClaim, Revision, Seam, Signer, SignerId, Store, Why,
+    channel_name, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind,
+    ComponentName, Digest, Envelope, Held, Ledger, Manifest, Name, NamedSigner, Outcome, Put,
+    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Why,
 };
 
 use crate::core::publish::{one, version_of, TAG, VERSION};
@@ -360,9 +360,9 @@ fn digests(published: &Published) -> Vec<Digest> {
 /// What a judgment that accepted answered: the acceptance's envelope,
 /// whether it was there already, whether one host offered and accepted,
 /// and each channel's answer.
-type Accepted = (Digest, bool, bool, Vec<(ChannelId, Answer<Moved>)>);
+type Accepted = (Digest, bool, bool, Vec<(ChannelId, SeamResult<Moved>)>);
 
-fn accepted(answer: Answer<Judged>) -> Accepted {
+fn accepted(answer: SeamResult<Judged>) -> Accepted {
     match answer {
         Ok(Judged::Accepted {
             acceptance,
@@ -375,7 +375,7 @@ fn accepted(answer: Answer<Judged>) -> Accepted {
     }
 }
 
-fn refused(answer: Answer<Judged>) -> (Digest, RequiredClaim, WhyWanting) {
+fn refused(answer: SeamResult<Judged>) -> (Digest, RequiredClaim, WhyWanting) {
     match answer {
         Ok(Judged::Refused {
             artifact,
@@ -414,7 +414,7 @@ fn beta_unmoved(world: &FakeWorld) {
         "beta names a version"
     );
     assert!(
-        !world.keeper_calls().contains(&KeeperOp::Append),
+        !world.ledger_calls().contains(&LedgerOp::Append),
         "beta's chain was appended to"
     );
 }
@@ -439,53 +439,55 @@ fn stricter(world: &FakeWorld) -> Revision {
 /// of `beta`, keeps the claim at the head of `beta`'s chain.
 struct LedgerWatched {
     inner: FakeStore,
-    keeper: FakeKeeper,
+    ledger: FakeLedger,
     heads: Rc<RefCell<Vec<Option<Digest>>>>,
 }
 
 impl Store for LedgerWatched {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.inner.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.inner.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         if *name == channel_name(&beta()) {
-            let head = self.keeper.chain(&beta()).ok();
+            let head = self.ledger.chain(&beta()).ok();
             self.heads
                 .borrow_mut()
                 .push(head.and_then(|c| c.claims.last().map(Envelope::digest)));
         }
         self.inner.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.inner.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
         name: &timber_seams::EcosystemName,
-    ) -> Answer<Vec<timber_seams::Version>> {
+    ) -> SeamResult<Vec<timber_seams::Version>> {
         self.inner.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.inner.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.inner.remove_cache_entry(build, at)
     }
 }
@@ -501,7 +503,7 @@ fn a_version_accepted_and_beta_moved(world: &FakeWorld) {
     let mut seams = world.seams_holding(&[GATE]);
     seams.store = Box::new(LedgerWatched {
         inner: world.fakes.store.clone(),
-        keeper: world.fakes.keeper.clone(),
+        ledger: world.fakes.ledger.clone(),
         heads: heads.clone(),
     });
 
@@ -694,7 +696,7 @@ fn a_host_with_no_gate_key(world: &FakeWorld) {
     let (_, index) = version_of(&published);
     let written = world.writes().len();
     let answer = world.judge(&world.gate_ask(VERSION, told(&published), GATE), &[]);
-    let Err(Not::Absent(a)) = &answer else {
+    let Err(SeamError::Absent(a)) = &answer else {
         panic!("a host with no gate key answered {answer:?}")
     };
     assert_eq!(a.source.seam, Seam::Signer);
@@ -713,8 +715,8 @@ fn a_publish_alone(world: &FakeWorld) {
     let (_, index) = version_of(&published);
     beta_unmoved(world);
     assert!(
-        world.keeper_calls().is_empty(),
-        "a publish asked the keeper"
+        world.ledger_calls().is_empty(),
+        "a publish asked the ledger"
     );
     assert_eq!(of_kind(world, index, ClaimKind::Acceptance), 0);
     assert_eq!(of_kind(world, index, ClaimKind::Promotion), 0);
@@ -808,7 +810,7 @@ fn judged_by_the_claims_the_landing_and_the_policy_alone(world: &FakeWorld) {
         &world.history(),
         &world.gate_ask(VERSION, told(&published), GATE),
     );
-    let Err(Not::Refused(r)) = &answer else {
+    let Err(SeamError::Refused(r)) = &answer else {
         panic!("a version whose revision did not land answered {answer:?}")
     };
     assert_eq!(
@@ -1002,8 +1004,8 @@ fn the_core_starts_nothing_after_an_offer(world: &FakeWorld) {
     // The publish answered, and nothing is accepted, promoted or asked of
     // the ledger.
     assert!(
-        world.keeper_calls().is_empty(),
-        "a publish asked the keeper"
+        world.ledger_calls().is_empty(),
+        "a publish asked the ledger"
     );
     for digest in digests(&published) {
         for kind in [ClaimKind::Acceptance, ClaimKind::Promotion] {
@@ -1032,7 +1034,7 @@ fn the_core_starts_nothing_after_an_offer(world: &FakeWorld) {
     };
     assert_eq!(channel, &beta());
     assert_eq!(to, index);
-    let chain = ok(world.fakes.keeper.chain(&beta()), "beta's chain").claims;
+    let chain = ok(world.fakes.ledger.chain(&beta()), "beta's chain").claims;
     assert_eq!(
         chain.iter().map(Envelope::digest).collect::<Vec<_>>(),
         std::slice::from_ref(promotion),
@@ -1051,7 +1053,7 @@ fn a_told_index_the_name_does_not_resolve_to(world: &FakeWorld) {
         index: other.clone(),
     };
     let answer = world.judge(&world.gate_ask(VERSION, told, GATE), &[GATE]);
-    let Err(Not::Unreadable(u)) = &answer else {
+    let Err(SeamError::Unreadable(u)) = &answer else {
         panic!("a told index the name does not resolve to answered {answer:?}")
     };
     let said = u.said.clone().unwrap_or_default();
@@ -1061,8 +1063,8 @@ fn a_told_index_the_name_does_not_resolve_to(world: &FakeWorld) {
     );
     assert_eq!(world.writes().len(), written, "the store was written");
     assert!(
-        world.fakes.keeper.calls().is_empty(),
-        "the keeper was asked"
+        world.fakes.ledger.calls().is_empty(),
+        "the ledger was asked"
     );
     assert_eq!(
         world.fakes.signer.calls().len(),
@@ -1157,13 +1159,16 @@ fn beta_of_one_component(_: &FakeWorld) {
         "app's beta names a version"
     );
     assert_eq!(
-        ok(world.fakes.keeper.chain(&beta("lib")), "lib's beta's chain")
+        ok(world.fakes.ledger.chain(&beta("lib")), "lib's beta's chain")
             .claims
             .len(),
         1
     );
     assert!(
-        matches!(world.fakes.keeper.chain(&beta("app")), Err(Not::Absent(_))),
+        matches!(
+            world.fakes.ledger.chain(&beta("app")),
+            Err(SeamError::Absent(_))
+        ),
         "app's beta has a chain"
     );
 }
@@ -1246,9 +1251,9 @@ fn a_prerelease_and_the_channels_that_follow(world: &FakeWorld) {
         matches!(
             other
                 .fakes
-                .keeper
+                .ledger
                 .chain(&ChannelId::new(None, ChannelName::new(BETA))),
-            Err(Not::Absent(_))
+            Err(SeamError::Absent(_))
         ),
         "beta's chain was appended to by a prerelease"
     );
@@ -1302,45 +1307,47 @@ struct Hiding {
 }
 
 impl Store for Hiding {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.inner.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.inner.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.inner.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         if *digest == self.hidden {
             return Ok(vec![]);
         }
         self.inner.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.inner.name(name, to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.inner.resolve(name)
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
         name: &timber_seams::EcosystemName,
-    ) -> Answer<Vec<timber_seams::Version>> {
+    ) -> SeamResult<Vec<timber_seams::Version>> {
         self.inner.versions(ecosystem, name)
     }
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         self.inner.cache_entries()
     }
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
         at: &timber_seams::Digest,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         self.inner.remove_cache_entry(build, at)
     }
 }

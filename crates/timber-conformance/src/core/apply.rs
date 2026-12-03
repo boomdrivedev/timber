@@ -13,9 +13,9 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    Answer, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, Environment, EnvironmentName, Head, NamedSigner, Not, Required,
-    RequiredClaim, Running, Seam, SignerId, Target, TargetProfile, TargetTable, Verified, Version,
+    AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredEnvironment,
+    Digest, Environment, EnvironmentName, Head, NamedSigner, Required, RequiredClaim, Running,
+    Seam, SeamError, SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version,
     Why,
 };
 
@@ -160,7 +160,7 @@ fn ask(world: &FakeWorld) -> ApplyAsk {
     }
 }
 
-fn applied(world: &FakeWorld) -> Answer<Applied> {
+fn applied(world: &FakeWorld) -> SeamResult<Applied> {
     apply(&world.seams(), &world.history(), &ask(world))
 }
 
@@ -169,9 +169,9 @@ fn ops(target: &FakeTarget) -> Vec<TargetOp> {
     target.calls().into_iter().map(|c| c.op).collect()
 }
 
-fn absent(answer: Answer<Applied>, asked: &str) -> timber_seams::Absent {
+fn absent(answer: SeamResult<Applied>, asked: &str) -> timber_seams::Absent {
     match answer {
-        Err(Not::Absent(a)) => a,
+        Err(SeamError::Absent(a)) => a,
         other => panic!("{asked} answered {other:?}, not absent"),
     }
 }
@@ -185,20 +185,20 @@ struct Watched {
 }
 
 impl Target for Watched {
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> Answer<Digest> {
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
         self.inner.desired(environment, head)
     }
 
-    fn current(&self, environment: &Environment) -> Answer<Digest> {
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
         self.inner.current(environment)
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> Answer<()> {
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
         self.at.set(Some(self.store.calls().len()));
         self.inner.apply(environment, version)
     }
 
-    fn report(&self, environment: &Environment) -> Answer<Running> {
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
         self.inner.report(environment)
     }
 }
@@ -313,7 +313,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
     );
     let target = target(world);
     match applied(world) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::Wanting {
                 kind: ClaimKind::Rebuild,
@@ -339,7 +339,7 @@ fn an_empty_channel(world: &FakeWorld) {
         .policy
         .declares_at(&world.head, cache_on(channel("beta"), TARGET));
     let a = absent(applied(world), "an apply of an environment following beta");
-    assert_eq!(a.source.seam, Seam::Keeper, "{a:?}");
+    assert_eq!(a.source.seam, Seam::Ledger, "{a:?}");
     assert!(
         a.what.contains("beta"),
         "the answer did not name beta: {a:?}"

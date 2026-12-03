@@ -21,7 +21,9 @@ use std::io;
 use std::path::Path;
 
 use serde_json::{json, Value};
-use timber_seams::{Answer, EcosystemName, Layout, Miss, Not, Pinned, Request, Response, Version};
+use timber_seams::{
+    EcosystemName, Layout, Miss, Pinned, Request, Response, SeamError, SeamResult, Version,
+};
 
 use super::layout::{base, is_name, tarball_path, PACKUMENT, TARBALLS};
 
@@ -41,11 +43,11 @@ fn error(status: u16, words: impl Into<String>) -> Response {
 /// The response npm reads for `not`, an answer that is not the bytes it
 /// asked for: `404` absent, `403` refused, `502` unreadable, the words
 /// the answer's own.
-fn not_answered(not: &Not) -> Response {
+fn not_answered(not: &SeamError) -> Response {
     let status = match not {
-        Not::Absent(_) => 404,
-        Not::Refused(_) => 403,
-        Not::Unreadable(_) => 502,
+        SeamError::Absent(_) => 404,
+        SeamError::Refused(_) => 403,
+        SeamError::Unreadable(_) => 502,
     };
     error(status, not.to_string())
 }
@@ -188,7 +190,7 @@ fn tarball(root: &Path, pin: &Pinned, miss: Miss<'_>) -> Response {
 /// `request` of the layout at `layout`, answered in npm's registry
 /// protocol (sync-renders-each-ecosystems-own-layout-under-the-policy,
 /// a-layout-holds-only-versions-its-policy-satisfies).
-pub(super) fn serve(layout: &Layout, request: &Request, miss: Miss<'_>) -> Answer<Response> {
+pub(super) fn serve(layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
     if request.method != "GET" && request.method != "HEAD" {
         return Ok(error(
             405,

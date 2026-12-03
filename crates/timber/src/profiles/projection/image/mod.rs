@@ -23,9 +23,9 @@
 //! an empty list, and read nothing.
 
 use timber_seams::{
-    no_cache_entries, no_lockfile, no_serving, Answer, Artifact, BuildId, Contents, Layout, Miss,
-    Not, Output, PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response,
-    Seam, Source, Version, Why,
+    no_cache_entries, no_lockfile, no_serving, Artifact, BuildId, Contents, Layout, Miss, Output,
+    PackAt, Packed, Pin, Projection, Range, Rendered, Request, Requirement, Response, Seam,
+    SeamError, SeamResult, Source, Version, Why,
 };
 
 use super::{meta, not_built, one_file, read};
@@ -189,7 +189,12 @@ impl Projection for ImageProjection {
     /// version, packing the same again at every build identity; refused
     /// naming the output and what the file holds instead; absent for a
     /// cache entry, which it packs none of.
-    fn pack(&self, output: &Output, _: &BuildId, version: Option<&PackAt<'_>>) -> Answer<Packed> {
+    fn pack(
+        &self,
+        output: &Output,
+        _: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
         let source = ImageProjection::source();
         let Some(&PackAt { version, .. }) = version else {
             return Err(no_cache_entries(&source));
@@ -197,7 +202,7 @@ impl Projection for ImageProjection {
         let file = one_file(output, &source, ECOSYSTEM)?;
         let bytes = read(file, &source)?;
         let refused = |why: String| {
-            Not::refused(
+            SeamError::refused(
                 &source,
                 Why::Said,
                 Some(format!("the output {}'s file {file} {why}", output.name)),
@@ -225,7 +230,7 @@ impl Projection for ImageProjection {
         })
     }
 
-    fn render(&self, contents: Contents<'_>, _: &str) -> Answer<Rendered> {
+    fn render(&self, contents: Contents<'_>, _: &str) -> SeamResult<Rendered> {
         let source = ImageProjection::source();
         match contents {
             Contents::Artifacts(_) => Err(not_built("render", ECOSYSTEM, &source)),
@@ -236,28 +241,28 @@ impl Projection for ImageProjection {
     /// Absent naming serving for every request, since the ecosystem's
     /// clients read files; the core is asked nothing
     /// (sync-renders-each-ecosystems-own-layout-under-the-policy).
-    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> Answer<Response> {
+    fn serve(&self, _: &Layout, _: &Request, _: Miss<'_>) -> SeamResult<Response> {
         Err(no_serving(&ImageProjection::source()))
     }
 
     /// Absent naming the lockfile for every checkout, since an image has
     /// no lockfile
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn pinned(&self, _: &str) -> Answer<Vec<Pin>> {
+    fn pinned(&self, _: &str) -> SeamResult<Vec<Pin>> {
         Err(no_lockfile(&ImageProjection::source()))
     }
 
     /// None for every artifact, since an image has no manifest; it
     /// reads nothing
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn requires(&self, _: &Artifact) -> Answer<Vec<Requirement>> {
+    fn requires(&self, _: &Artifact) -> SeamResult<Vec<Requirement>> {
         Ok(Vec::new())
     }
 
     /// None for any range and any versions, since an image has no
     /// manifest to require a range
     /// (the-core-closes-a-layout-through-the-projection-and-the-store).
-    fn satisfying(&self, _: &Range, _: &[Version]) -> Answer<Vec<Version>> {
+    fn satisfying(&self, _: &Range, _: &[Version]) -> SeamResult<Vec<Version>> {
         Ok(Vec::new())
     }
 }
@@ -290,14 +295,14 @@ mod tests {
     }
 
     /// `output` packed at `b7e1` with `version`.
-    fn pack(output: &Output, version: &str) -> Answer<Packed> {
+    fn pack(output: &Output, version: &str) -> SeamResult<Packed> {
         ImageProjection.pack(output, &b7e1(), Some(&Alone::new(output, version).at()))
     }
 
     /// The words of a refusal of `output`, once it names this profile.
     fn refused(output: &Output) -> String {
         match pack(output, "0.3.0") {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, ImageProjection::source());
                 assert_eq!(r.why, Why::Said);
                 r.said.expect("the refusal's words")
@@ -406,7 +411,7 @@ mod tests {
         fs::remove_file(&output.files[0]).unwrap();
         let words = fs::read(&output.files[0]).unwrap_err().to_string();
         match pack(&output, "0.3.0") {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, ImageProjection::source());
                 assert_eq!(u.what, output.files[0]);
                 assert_eq!(u.said, Some(words));
@@ -419,7 +424,7 @@ mod tests {
     fn the_pins_of_a_checkout_are_absent_naming_the_lockfile() {
         let dir = TempDir::new().unwrap();
         let output = api(dir.path(), &fixture::archive());
-        let absent = Not::absent(&ImageProjection::source(), "lockfile");
+        let absent = SeamError::absent(&ImageProjection::source(), "lockfile");
         for checkout in [dir.path().to_path_buf(), dir.path().join("no checkout")] {
             assert_eq!(
                 ImageProjection.pinned(checkout.to_str().unwrap()),
@@ -475,14 +480,14 @@ mod tests {
             };
             assert_eq!(
                 ImageProjection.serve(&layout, &request, &miss),
-                Err(Not::absent(&ImageProjection::source(), "serving")),
+                Err(SeamError::absent(&ImageProjection::source(), "serving")),
                 "{path}"
             );
         }
         assert_eq!(asked.get(), 0, "the core was asked for a version");
         assert_eq!(
             ImageProjection.render(Contents::Artifacts(&[]), "layouts/image"),
-            Err(Not::absent(
+            Err(SeamError::absent(
                 &ImageProjection::source(),
                 "render of the image projection"
             ))
@@ -494,7 +499,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let output = api(dir.path(), &fixture::archive());
         fs::remove_file(&output.files[0]).unwrap();
-        let absent = Not::absent(&ImageProjection::source(), "cache entries");
+        let absent = SeamError::absent(&ImageProjection::source(), "cache entries");
         assert_eq!(
             ImageProjection.pack(&output, &b7e1(), None),
             Err(absent.clone())

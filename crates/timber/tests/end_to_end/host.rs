@@ -18,7 +18,7 @@ use timber::profiles::store::layout::Layout;
 use timber_conformance::seams::host::{self, HostRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Answer, Branch, ClaimKind, Digest, Held, NamedSigner, Revision, Seams, SignerId, Store,
+    Branch, ClaimKind, Digest, Held, NamedSigner, Revision, SeamResult, Seams, SignerId, Store,
 };
 
 /// A host: its configuration directory and home, a repository sluice
@@ -100,7 +100,7 @@ impl HostRig for BindingsRig {
         file
     }
 
-    fn bind(&self) -> Answer<(Seams, Option<SignerId>)> {
+    fn bind(&self) -> SeamResult<(Seams, Option<SignerId>)> {
         let file = bindings::path(Some(self.config().as_os_str()), None).unwrap();
         let binding = bindings::bind(
             &file,

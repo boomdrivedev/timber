@@ -34,11 +34,11 @@ use std::collections::BTreeSet;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    artifact_name, version_name, Answer, Artifact, ArtifactMeta, Audience, Branch, BuildId,
-    CacheEntry, Claim, ClaimKind, Component, ComponentName, Declarations, Digest, Ecosystem,
-    EcosystemName, Held, IndexMeta, Manifest, Name, Not, Outcome, Output, OutputName, OutputTask,
-    PackAt, Projection, Report, RepositoryName, Required, Revision, Seam, Seams, SignerId, Source,
-    Verdict, Version, Why,
+    artifact_name, version_name, Artifact, ArtifactMeta, Audience, Branch, BuildId, CacheEntry,
+    Claim, ClaimKind, Component, ComponentName, Declarations, Digest, Ecosystem, EcosystemName,
+    Held, IndexMeta, Manifest, Name, Outcome, Output, OutputName, OutputTask, PackAt, Projection,
+    Report, RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Verdict, Version, Why,
 };
 
 use crate::cache::{cache_name, fill};
@@ -76,7 +76,7 @@ pub struct Ask {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publish {
     pub rooted: Option<Rooted>,
-    pub components: Vec<(ComponentName, Answer<Published>)>,
+    pub components: Vec<(ComponentName, SeamResult<Published>)>,
 }
 
 /// What a component's publish answers.
@@ -153,12 +153,12 @@ pub struct Attached {
 /// An answer as a program reads it: `answer` names which of the four it
 /// is, with the value or the reason beside it. Every surface renders
 /// this one form.
-pub fn answer_json<T: Serialize>(answer: &Answer<T>) -> Value {
+pub fn answer_json<T: Serialize>(answer: &SeamResult<T>) -> Value {
     match answer {
         Ok(value) => json!({ "answer": "ok", "value": value }),
-        Err(Not::Absent(a)) => json!({ "answer": "absent", "absent": a }),
-        Err(Not::Refused(r)) => json!({ "answer": "refused", "refused": r }),
-        Err(Not::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
+        Err(SeamError::Absent(a)) => json!({ "answer": "absent", "absent": a }),
+        Err(SeamError::Refused(r)) => json!({ "answer": "refused", "refused": r }),
+        Err(SeamError::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
     }
 }
 
@@ -197,7 +197,7 @@ fn bound(seam: Seam) -> Source {
 /// component is derived, built, claimed or offered, its refusal the
 /// publish's; then each component the ask names, or the landing touched,
 /// is published in the order the policy declares them.
-pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Answer<Publish> {
+pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> SeamResult<Publish> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
     let rooted = carry::root(seams, history, &landed, &declared)?;
@@ -208,7 +208,7 @@ pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Answ
                 .iter()
                 .find(|c| c.name == *name)
                 .ok_or_else(|| {
-                    Not::absent(
+                    SeamError::absent(
                         &Source::history(LOCAL),
                         format!("component {name} in the policy at {}", ask.revision),
                     )
@@ -268,10 +268,10 @@ struct Run<'a> {
     ask: &'a Ask,
     landed: &'a Landed,
     declared: &'a Declarations,
-    verdicts: Option<Answer<Vec<Verdict>>>,
-    filled: Option<Answer<BTreeSet<BuildId>>>,
-    layout: Option<Answer<Required>>,
-    repository: Option<Answer<Option<RepositoryName>>>,
+    verdicts: Option<SeamResult<Vec<Verdict>>>,
+    filled: Option<SeamResult<BTreeSet<BuildId>>>,
+    layout: Option<SeamResult<Required>>,
+    repository: Option<SeamResult<Option<RepositoryName>>>,
 }
 
 /// An output with what the build reported of it, the ecosystem and
@@ -293,7 +293,7 @@ struct PackedArtifact {
 }
 
 impl<'a> Run<'a> {
-    fn verdicts(&mut self) -> Answer<Vec<Verdict>> {
+    fn verdicts(&mut self) -> SeamResult<Vec<Verdict>> {
         let seams = self.seams;
         let revision = self.landed.revision();
         self.verdicts
@@ -309,7 +309,7 @@ impl<'a> Run<'a> {
     /// out; any other answer of the store or a render is the publish's
     /// whole answer. The store is asked only to resolve and read
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-    fn filled(&mut self, verdicts: &[Verdict]) -> Answer<BTreeSet<BuildId>> {
+    fn filled(&mut self, verdicts: &[Verdict]) -> SeamResult<BTreeSet<BuildId>> {
         let (seams, tree) = (self.seams, &self.ask.tree);
         self.filled
             .get_or_insert_with(|| {
@@ -321,7 +321,7 @@ impl<'a> Run<'a> {
                     }
                     let digest = match seams.store.resolve(&cache_name(&verdict.build)) {
                         Ok(digest) => digest,
-                        Err(Not::Absent(_)) => continue,
+                        Err(SeamError::Absent(_)) => continue,
                         Err(not) => return Err(not),
                     };
                     let entry = CacheEntry {
@@ -332,7 +332,7 @@ impl<'a> Run<'a> {
                         Ok(_) => {
                             filled.insert(verdict.build.clone());
                         }
-                        Err(Not::Absent(_)) => {}
+                        Err(SeamError::Absent(_)) => {}
                         Err(not) => return Err(not),
                     }
                 }
@@ -352,7 +352,7 @@ impl<'a> Run<'a> {
     /// every-claim-names-its-revision-and-its-build,
     /// an-artifacts-name-points-at-its-versions-index). A configuration
     /// that cannot be read is the answer.
-    fn repository(&mut self) -> Answer<Option<RepositoryName>> {
+    fn repository(&mut self) -> SeamResult<Option<RepositoryName>> {
         let (history, branch) = (self.history, self.landed.branch());
         self.repository
             .get_or_insert_with(|| {
@@ -379,14 +379,14 @@ impl<'a> Run<'a> {
     /// policy that cannot be read stops the publish before the name
     /// moves. An index already carrying a layout-policy claim of the same
     /// body has nothing signed.
-    fn layout_policy(&mut self, index: &Digest) -> Answer<()> {
+    fn layout_policy(&mut self, index: &Digest) -> SeamResult<()> {
         let (seams, landed) = (self.seams, self.landed);
         let required = self
             .layout
             .get_or_insert_with(|| policy_at(seams.policy.as_ref(), landed, &Audience::Layout))
             .clone();
         let required = match required {
-            Ok(Required::Layout { given: true, .. }) | Err(Not::Absent(_)) => return Ok(()),
+            Ok(Required::Layout { given: true, .. }) | Err(SeamError::Absent(_)) => return Ok(()),
             Ok(required) => required,
             Err(not) => return Err(not),
         };
@@ -403,7 +403,7 @@ impl<'a> Run<'a> {
         let signer = seams
             .signers
             .first()
-            .ok_or_else(|| Not::absent(&bound(Seam::Signer), "signer bound"))?;
+            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
         let claim = Claim {
             subject: index.clone(),
             kind: ClaimKind::LayoutPolicy,
@@ -416,7 +416,7 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    fn component(&mut self, versioned: &Versioned) -> Answer<Published> {
+    fn component(&mut self, versioned: &Versioned) -> SeamResult<Published> {
         let component = self
             .declared
             .components
@@ -433,7 +433,7 @@ impl<'a> Run<'a> {
                 .declared
                 .projection_of(&component.name, output)
                 .ok_or_else(|| {
-                    Not::refused(
+                    SeamError::refused(
                         &Source::history(LOCAL),
                         Why::NoProjection {
                             component: component.name.clone(),
@@ -443,7 +443,7 @@ impl<'a> Run<'a> {
                     )
                 })?;
             let projection = seams.projection(ecosystem).ok_or_else(|| {
-                Not::absent(&bound(Seam::Host), format!("projection for {ecosystem}"))
+                SeamError::absent(&bound(Seam::Host), format!("projection for {ecosystem}"))
             })?;
             projections.push((ecosystem.clone(), projection));
         }
@@ -498,7 +498,7 @@ impl<'a> Run<'a> {
         // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
         if let Some(filled) = &filled {
             if let Some(output) = outputs.iter().find(|o| !filled.contains(&o.report.build)) {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &bound(Seam::Store),
                     Why::NotInStore {
                         output: output.name.clone(),
@@ -536,15 +536,15 @@ impl<'a> Run<'a> {
         // the new way at the same index.
         let (held, unnamed) = match self.seams.store.resolve(&name) {
             Ok(index) => (Some(self.held(&index)?), false),
-            Err(Not::Absent(_)) if component.name.as_str() != REPOSITORY => {
+            Err(SeamError::Absent(_)) if component.name.as_str() != REPOSITORY => {
                 let bare = version_name(&ComponentName::new(REPOSITORY), &versioned.name);
                 match self.seams.store.resolve(&bare) {
                     Ok(index) => (Some(self.held(&index)?), true),
-                    Err(Not::Absent(_)) => (None, false),
+                    Err(SeamError::Absent(_)) => (None, false),
                     Err(not) => return Err(not),
                 }
             }
-            Err(Not::Absent(_)) => (None, false),
+            Err(SeamError::Absent(_)) => (None, false),
             Err(not) => return Err(not),
         };
 
@@ -574,7 +574,7 @@ impl<'a> Run<'a> {
                 .projection
                 .pack(files, &output.report.build, Some(&at))?;
             let Some(meta) = answer.meta else {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &Source::new(Seam::Projection, output.ecosystem.as_str()),
                     Why::Said,
                     Some(format!(
@@ -625,7 +625,9 @@ impl<'a> Run<'a> {
                 .chain(std::iter::once(notes))
                 .collect(),
         )
-        .map_err(|bad| Not::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string())))?
+        .map_err(|bad| {
+            SeamError::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string()))
+        })?
         .published_from(claimed.revision.clone(), repository);
         let index = self
             .seams
@@ -656,7 +658,7 @@ impl<'a> Run<'a> {
     /// (a-store-profile-declares-whether-its-names-take-a-condition,
     /// every-act-resolves-a-name-to-a-digest-first,
     /// a-name-moves-only-from-the-digest-it-is-expected-at).
-    fn name_artifacts(&self, index: &Digest, packed: &[PackedArtifact]) -> Answer<()> {
+    fn name_artifacts(&self, index: &Digest, packed: &[PackedArtifact]) -> SeamResult<()> {
         let store = &self.seams.store;
         let mut absent = Vec::new();
         for packed in packed {
@@ -665,7 +667,7 @@ impl<'a> Run<'a> {
             match store.resolve(&name) {
                 Ok(at) if at == *index => {}
                 Ok(other) => {
-                    return Err(Not::refused(
+                    return Err(SeamError::refused(
                         &self.ask.store,
                         Why::NameAt {
                             at: Some(other.clone()),
@@ -675,7 +677,7 @@ impl<'a> Run<'a> {
                         )),
                     ))
                 }
-                Err(Not::Absent(_)) => absent.push(name),
+                Err(SeamError::Absent(_)) => absent.push(name),
                 Err(not) => return Err(not),
             }
         }
@@ -687,9 +689,9 @@ impl<'a> Run<'a> {
 
     /// The index a held name names and each artifact it names, with the
     /// digests of its bytes, as the store holds them.
-    fn held(&self, index: &Digest) -> Answer<(Digest, Vec<(Artifact, Vec<Digest>)>)> {
+    fn held(&self, index: &Digest) -> SeamResult<(Digest, Vec<(Artifact, Vec<Digest>)>)> {
         let not_a = |what: &str, digest: &Digest| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.ask.store,
                 format!("{digest} as {what}"),
                 Some(format!("{digest} holds no {what}")),
@@ -723,7 +725,7 @@ impl<'a> Run<'a> {
         packed: &[PackedArtifact],
         rendered: &Rendered,
         held: &[(Artifact, Vec<Digest>)],
-    ) -> Answer<(Vec<PublishedArtifact>, Option<PublishedNotes>)> {
+    ) -> SeamResult<(Vec<PublishedArtifact>, Option<PublishedNotes>)> {
         let mut same = Vec::new();
         for (output, packed) in outputs.iter().zip(packed) {
             let now = Digest::of(&packed.bytes);
@@ -731,7 +733,7 @@ impl<'a> Run<'a> {
                 a.meta.ecosystem() == packed.meta.ecosystem() && a.meta.name() == packed.meta.name()
             });
             let differed = |first: Option<Digest>| {
-                Not::refused(
+                SeamError::refused(
                     &bound(Seam::Projection),
                     Why::Differed {
                         artifact: packed.meta.clone(),
@@ -761,7 +763,7 @@ impl<'a> Run<'a> {
                 Some(artifact.digest.clone())
             }
             Some((_, layers)) => {
-                return Err(Not::refused(
+                return Err(SeamError::refused(
                     &Source::history(LOCAL),
                     Why::Differed {
                         artifact: meta,
@@ -792,7 +794,7 @@ impl<'a> Run<'a> {
 
     /// The provenance claims this host attached to `digest`, as the store
     /// holds them.
-    fn ours(&self, digest: &Digest) -> Answer<Vec<Attached>> {
+    fn ours(&self, digest: &Digest) -> SeamResult<Vec<Attached>> {
         let mut claims = Vec::new();
         for envelope in self.seams.store.claims_of(digest)? {
             let ours = envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
@@ -814,12 +816,12 @@ impl<'a> Run<'a> {
     /// of `meta` naming them as its one layer
     /// (bytes-are-written-only-under-their-own-digest); the artifact's
     /// digest and the bytes'.
-    fn put(&self, bytes: &[u8], meta: &ArtifactMeta) -> Answer<(Digest, Digest)> {
+    fn put(&self, bytes: &[u8], meta: &ArtifactMeta) -> SeamResult<(Digest, Digest)> {
         let store = &self.seams.store;
         let expected = Digest::of(bytes);
         let answered = store.put_bytes(bytes)?.digest;
         if answered != expected {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &self.ask.store,
                 Why::OtherBytes { expected, answered },
                 None,
@@ -850,7 +852,7 @@ impl<'a> Run<'a> {
         packed: &[PackedArtifact],
         rendered: &Rendered,
         revision: &Revision,
-    ) -> Answer<Offered> {
+    ) -> SeamResult<Offered> {
         let store = &self.seams.store;
         let mut put = Vec::new();
         for packed in packed {
@@ -863,7 +865,7 @@ impl<'a> Run<'a> {
             .seams
             .signers
             .first()
-            .ok_or_else(|| Not::absent(&bound(Seam::Signer), "signer bound"))?;
+            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
         let mut artifacts = Vec::new();
         for ((output, packed), (digest, bytes)) in outputs.iter().zip(packed).zip(put) {
             let provenance = Provenance {
@@ -952,7 +954,7 @@ impl<'a> Run<'a> {
         index: Digest,
         artifacts: Vec<PublishedArtifact>,
         notes: Option<PublishedNotes>,
-    ) -> Answer<Published> {
+    ) -> SeamResult<Published> {
         let store = self.ask.store.clone();
         self.kept.write(&Entry {
             component: component.name.clone(),
@@ -987,13 +989,13 @@ type Offered = (
 
 /// The notes' metadata: the ecosystem reserved for them, named by the
 /// component, at the version.
-fn notes_meta(versioned: &Versioned) -> Answer<ArtifactMeta> {
+fn notes_meta(versioned: &Versioned) -> SeamResult<ArtifactMeta> {
     ArtifactMeta::new(
         Ecosystem::new(NOTES),
         EcosystemName::new(versioned.component.as_str()),
         versioned.version.clone(),
     )
-    .map_err(|bad| Not::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string())))
+    .map_err(|bad| SeamError::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string())))
 }
 
 /// The body of the notes' claim: the component, the version, the last
@@ -1037,9 +1039,9 @@ fn answered(
 /// every-outputs-outcome-is-read-before-anything-is-offered). Answers
 /// every verdict naming that build, pass or not, to be carried in its
 /// provenance (timber-signs-only-what-its-own-party-observed).
-fn judge(output: &OutputName, report: &Report, verdicts: &[Verdict]) -> Answer<Vec<Verdict>> {
+fn judge(output: &OutputName, report: &Report, verdicts: &[Verdict]) -> SeamResult<Vec<Verdict>> {
     if report.outcome != Outcome::Pass {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &bound(Seam::Build),
             Why::NotPassed {
                 output: output.clone(),
@@ -1064,7 +1066,7 @@ fn judge(output: &OutputName, report: &Report, verdicts: &[Verdict]) -> Answer<V
                 carried.push(verdict.build.clone());
             }
         }
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &bound(Seam::Landing),
             Why::Unnamed {
                 output: output.clone(),
@@ -1075,7 +1077,7 @@ fn judge(output: &OutputName, report: &Report, verdicts: &[Verdict]) -> Answer<V
         ));
     }
     if !naming.iter().any(|v| v.outcome == Outcome::Pass) {
-        return Err(Not::refused(
+        return Err(SeamError::refused(
             &bound(Seam::Landing),
             Why::NotPassed {
                 output: output.clone(),

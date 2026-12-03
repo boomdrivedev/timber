@@ -87,10 +87,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_serving, Answer, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Check, Claim,
+    no_serving, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Check, Claim,
     ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest,
-    NamedSigner, Not, Pin, Pinned, Policy, Projection, Request, Required, RequiredClaim,
-    Requirement, Revision, Seam, Seams, SignerId, Source, Store, Version, Why,
+    NamedSigner, Pin, Pinned, Policy, Projection, Request, Required, RequiredClaim, Requirement,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
 };
 
 use crate::verify::{tell, Told};
@@ -109,7 +109,7 @@ pub use timber_seams::{artifact_name, ARTIFACT};
 /// unreadable for what the core found in what the store held are the
 /// pin's own, inner answer, and every other pin is judged and rendered
 /// all the same.
-pub type Pinning<T> = Answer<Answer<T>>;
+pub type Pinning<T> = SeamResult<SeamResult<T>>;
 
 /// A pin found: the index its name resolved to, and the one artifact of
 /// the pin's ecosystem, name and version the index names
@@ -131,11 +131,13 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
     let name = artifact_name(ecosystem, &pin.name, &pin.version);
     let index = match store.resolve(&name) {
         Ok(index) => index,
-        Err(Not::Absent(a)) => return Ok(Err(Not::absent(&a.source, format!("name {name}")))),
+        Err(SeamError::Absent(a)) => {
+            return Ok(Err(SeamError::absent(&a.source, format!("name {name}"))))
+        }
         Err(not) => return Err(not),
     };
     let not_found = |said: String| {
-        Not::unreadable(
+        SeamError::unreadable(
             &Source::new(Seam::Store, BOUND),
             format!("{name} at {index}"),
             Some(said),
@@ -144,7 +146,7 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
     let meta = match store.read(&index) {
         Ok(Held::Manifest(Manifest::Index(meta))) => meta,
         Ok(_) => return Ok(Err(not_found(format!("{index} holds no index")))),
-        Err(Not::Absent(_)) => return Ok(Err(not_found(format!("{index} is not held")))),
+        Err(SeamError::Absent(_)) => return Ok(Err(not_found(format!("{index} is not held")))),
         Err(not) => return Err(not),
     };
     let named: Vec<&Artifact> = meta
@@ -205,7 +207,7 @@ pub enum PolicyOf {
 /// the policy answers absent, a repository with no policy file; the
 /// policy's own answer where it cannot say
 /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
-pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> Answer<Option<Own>> {
+pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> SeamResult<Option<Own>> {
     match policy_at(policy, landed, &Audience::Layout) {
         Ok(Required::Layout {
             claims,
@@ -223,7 +225,7 @@ pub fn own_policy(policy: &dyn Policy, landed: &Landed) -> Answer<Option<Own>> {
             given: false,
             signers: Vec::new(),
         })),
-        Err(Not::Absent(_)) => Ok(None),
+        Err(SeamError::Absent(_)) => Ok(None),
         Err(not) => Err(not),
     }
 }
@@ -429,7 +431,7 @@ pub fn policy_for(
             let body: LayoutPolicyBody = match serde_json::from_value(claim.body.clone()) {
                 Ok(body) => body,
                 Err(e) => {
-                    return Ok(Err(Not::unreadable(
+                    return Ok(Err(SeamError::unreadable(
                         &store,
                         format!("the layout policy {envelope} on {index}"),
                         Some(e.to_string()),
@@ -443,7 +445,7 @@ pub fn policy_for(
         }
         several => {
             let claims: Vec<String> = several.iter().map(|(d, _)| d.to_string()).collect();
-            Ok(Err(Not::unreadable(
+            Ok(Err(SeamError::unreadable(
                 &store,
                 format!("the layout policies {} on {index}", claims.join(" and ")),
                 Some(format!(
@@ -540,7 +542,7 @@ pub fn judge(
                 }
             }
             None => {
-                return Ok(Err(Not::refused(
+                return Ok(Err(SeamError::refused(
                     &Source::new(Seam::Policy, BOUND),
                     Why::VersionWanting {
                         version: located.artifact.meta.clone(),
@@ -632,7 +634,7 @@ pub struct HeldPin {
 pub struct PinAnswer {
     pub pin: Pinned,
     pub policy: Option<PolicyOf>,
-    pub answer: Answer<HeldPin>,
+    pub answer: SeamResult<HeldPin>,
 }
 
 impl Serialize for PinAnswer {
@@ -655,7 +657,7 @@ impl Serialize for PinAnswer {
 pub struct RangeAnswer {
     pub range: Requirement,
     pub by: Option<Pinned>,
-    pub answer: Answer<Option<Version>>,
+    pub answer: SeamResult<Option<Version>>,
 }
 
 impl Serialize for RangeAnswer {
@@ -694,7 +696,7 @@ pub struct Kept {
     pub holds: Vec<HeldEntry>,
     pub rendered_at: Option<u64>,
     pub policy: Option<Under>,
-    pub because: Not,
+    pub because: SeamError,
 }
 
 /// One layout's answer: refreshed, or kept as it was
@@ -790,8 +792,8 @@ impl Layouts {
         Source::host(&self.dir)
     }
 
-    fn cannot(&self, path: &Path, e: io::Error) -> Not {
-        Not::unreadable(
+    fn cannot(&self, path: &Path, e: io::Error) -> SeamError {
+        SeamError::unreadable(
             &self.source(),
             path.display().to_string(),
             Some(e.to_string()),
@@ -800,7 +802,7 @@ impl Layouts {
 
     /// `record` kept as its layout's file, written beside it first and
     /// renamed over what was there, so a reader never sees half a record.
-    pub fn write(&self, record: &LayoutRecord) -> Answer<()> {
+    pub fn write(&self, record: &LayoutRecord) -> SeamResult<()> {
         let path = self.path(&record.ecosystem);
         fs::create_dir_all(&self.dir).map_err(|e| self.cannot(&self.dir, e))?;
         let mut text = serde_json::to_string_pretty(record).expect("a record is plain data");
@@ -823,7 +825,7 @@ impl Layouts {
     /// (every-record-is-readable-with-no-timber-process-running). A sync
     /// and a render on a miss each hold it from their first read to the
     /// record's write.
-    pub fn lock(&self, ecosystem: &Ecosystem) -> Answer<LayoutLock> {
+    pub fn lock(&self, ecosystem: &Ecosystem) -> SeamResult<LayoutLock> {
         fs::create_dir_all(&self.dir).map_err(|e| self.cannot(&self.dir, e))?;
         let path = self.dir.join(format!("{ecosystem}.lock"));
         let file = OpenOptions::new()
@@ -840,17 +842,20 @@ impl Layouts {
     /// where none is kept; unreadable naming the file, with the parser's
     /// words where it is no record
     /// (absent-refused-and-unreadable-are-three-answers).
-    pub fn read(&self, ecosystem: &Ecosystem) -> Answer<LayoutRecord> {
+    pub fn read(&self, ecosystem: &Ecosystem) -> SeamResult<LayoutRecord> {
         let path = self.path(ecosystem);
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Err(Not::absent(&self.source(), path.display().to_string()));
+                return Err(SeamError::absent(
+                    &self.source(),
+                    path.display().to_string(),
+                ));
             }
             Err(e) => return Err(self.cannot(&path, e)),
         };
         serde_json::from_str(&text).map_err(|e| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &self.source(),
                 path.display().to_string(),
                 Some(e.to_string()),
@@ -864,7 +869,7 @@ impl Layouts {
 fn claims_of(store: &dyn Store, digest: &Digest) -> Pinning<Vec<Envelope>> {
     match store.claims_of(digest) {
         Ok(envelopes) => Ok(Ok(envelopes)),
-        Err(Not::Absent(_)) => Ok(Err(Not::unreadable(
+        Err(SeamError::Absent(_)) => Ok(Err(SeamError::unreadable(
             &Source::new(Seam::Store, BOUND),
             format!("the claims of {digest}"),
             Some(format!("{digest} is not held")),
@@ -875,8 +880,12 @@ fn claims_of(store: &dyn Store, digest: &Digest) -> Pinning<Vec<Envelope>> {
 
 /// `pin` read and judged, writing nothing: its answer, and the artifact
 /// the layout takes where it is held.
-fn judged(seams: &Seams, ask: &RenderAsk, pin: &Pinned) -> Answer<(PinAnswer, Option<Artifact>)> {
-    let answered = |policy: Option<PolicyOf>, not: Not| {
+fn judged(
+    seams: &Seams,
+    ask: &RenderAsk,
+    pin: &Pinned,
+) -> SeamResult<(PinAnswer, Option<Artifact>)> {
+    let answered = |policy: Option<PolicyOf>, not: SeamError| {
         let answer = PinAnswer {
             pin: pin.clone(),
             policy,
@@ -921,8 +930,8 @@ fn judged(seams: &Seams, ask: &RenderAsk, pin: &Pinned) -> Answer<(PinAnswer, Op
     }
 }
 
-fn written(path: &Path, e: io::Error) -> Not {
-    Not::unreadable(
+fn written(path: &Path, e: io::Error) -> SeamError {
+    SeamError::unreadable(
         &Source::host(path),
         path.display().to_string(),
         Some(e.to_string()),
@@ -932,7 +941,7 @@ fn written(path: &Path, e: io::Error) -> Not {
 /// `.timber/` under `tree`, with `.gitignore` holding `*` written where
 /// it holds none, so the layouts ignore themselves to git and the
 /// consumer's repository needs no line of its own.
-fn ignored(tree: &Path) -> Answer<()> {
+fn ignored(tree: &Path) -> SeamResult<()> {
     let dir = tree.join(TIMBER_DIR);
     let ignore = dir.join(".gitignore");
     if ignore.is_file() {
@@ -960,9 +969,9 @@ fn ignored(tree: &Path) -> Answer<()> {
 /// exactly the held versions' artifacts at [`place`], so a version
 /// refused now leaves the layout, and the layout's record is written; a
 /// render or a record that fails is the answer.
-pub fn render(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> Answer<Refreshed> {
+pub fn render(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> SeamResult<Refreshed> {
     let projection = seams.projection(&ask.ecosystem).ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::new(Seam::Host, BOUND),
             format!("projection for {}", ask.ecosystem),
         )
@@ -1058,7 +1067,7 @@ impl Closing<'_> {
         &mut self,
         mut level: Vec<(Requirement, Option<Pinned>)>,
         mut newly: Vec<usize>,
-    ) -> Answer<()> {
+    ) -> SeamResult<()> {
         loop {
             for (range, by) in level {
                 newly.extend(self.meet(range, by)?);
@@ -1068,7 +1077,7 @@ impl Closing<'_> {
                 let (pinned, artifact) = &self.held[at];
                 let required = match self.projection.requires(artifact) {
                     Ok(required) => required,
-                    Err(Not::Absent(_)) => Vec::new(),
+                    Err(SeamError::Absent(_)) => Vec::new(),
                     Err(not) => return Err(not),
                 };
                 level.extend(required.into_iter().map(|r| (r, Some(pinned.clone()))));
@@ -1086,7 +1095,7 @@ impl Closing<'_> {
     /// judged as a pin, which is held, its place among the held answered;
     /// held at none where none is. The projection's refusal to read the
     /// range is the range's answer.
-    fn meet(&mut self, range: Requirement, by: Option<Pinned>) -> Answer<Option<usize>> {
+    fn meet(&mut self, range: Requirement, by: Option<Pinned>) -> SeamResult<Option<usize>> {
         if self.ranges.iter().any(|r| r.range == range) {
             return Ok(None);
         }
@@ -1138,7 +1147,7 @@ impl Closing<'_> {
     fn within(&self, range: &Requirement, versions: &[Version]) -> Pinning<Vec<Version>> {
         match self.projection.satisfying(&range.range, versions) {
             Ok(within) => Ok(Ok(within)),
-            Err(Not::Unreadable(u)) => Err(Not::Unreadable(u)),
+            Err(SeamError::Unreadable(u)) => Err(SeamError::Unreadable(u)),
             Err(not) => Ok(Err(not)),
         }
     }
@@ -1149,7 +1158,7 @@ impl Closing<'_> {
         &mut self,
         range: Requirement,
         by: Option<Pinned>,
-        answer: Answer<Option<Version>>,
+        answer: SeamResult<Option<Version>>,
         taken: Option<(Pinned, Artifact)>,
     ) -> Option<usize> {
         self.ranges.push(RangeAnswer { range, by, answer });
@@ -1171,7 +1180,7 @@ fn held_entry(pin: &PinAnswer) -> Option<HeldEntry> {
 }
 
 fn refused_entry(pin: &PinAnswer) -> Option<RefusedEntry> {
-    let Err(Not::Refused(refusal)) = &pin.answer else {
+    let Err(SeamError::Refused(refusal)) = &pin.answer else {
         return None;
     };
     let Why::VersionWanting { index, wanting, .. } = &refusal.why else {
@@ -1191,10 +1200,15 @@ fn refused_entry(pin: &PinAnswer) -> Option<RefusedEntry> {
 /// under which policy, from the host's record; holding nothing and
 /// never rendered where no record is kept. Where the record cannot be
 /// read either, `because` is the answer.
-pub fn kept(layouts: &Layouts, ecosystem: &Ecosystem, at: String, because: Not) -> Answer<Refresh> {
+pub fn kept(
+    layouts: &Layouts,
+    ecosystem: &Ecosystem,
+    at: String,
+    because: SeamError,
+) -> SeamResult<Refresh> {
     let (holds, rendered_at, policy) = match layouts.read(ecosystem) {
         Ok(record) => (record.held, Some(record.rendered_at), Some(record.policy)),
-        Err(Not::Absent(_)) => (Vec::new(), None, None),
+        Err(SeamError::Absent(_)) => (Vec::new(), None, None),
         Err(_) => return Err(because),
     };
     Ok(Refresh::Kept(Kept {
@@ -1209,7 +1223,7 @@ pub fn kept(layouts: &Layouts, ecosystem: &Ecosystem, at: String, because: Not) 
 /// The layout `ask` names rendered, or, where a read, the render or the
 /// record could not be made, left as it was and answered from the host's
 /// record (a-layout-holds-only-versions-its-policy-satisfies).
-pub fn refresh(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> Answer<Refresh> {
+pub fn refresh(seams: &Seams, layouts: &Layouts, ask: &RenderAsk) -> SeamResult<Refresh> {
     match render(seams, layouts, ask) {
         Ok(refreshed) => Ok(Refresh::Refreshed(refreshed)),
         Err(because) => {
@@ -1238,10 +1252,10 @@ pub struct MissAsk {
 
 /// The artifact a record's entry names, rebuilt from its name, version
 /// and digest; unreadable naming the record where they make no metadata.
-fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> Answer<Artifact> {
+fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> SeamResult<Artifact> {
     let meta = ArtifactMeta::new(ecosystem.clone(), entry.name.clone(), entry.version.clone())
         .map_err(|bad| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &layouts.source(),
                 layouts.path(ecosystem).display().to_string(),
                 Some(bad.to_string()),
@@ -1273,9 +1287,9 @@ fn rebuilt(layouts: &Layouts, ecosystem: &Ecosystem, entry: &HeldEntry) -> Answe
 /// Absent, refused naming the claim found wanting, or unreadable with the
 /// source's own words, nothing is written. Only the one version, and the
 /// names it requires that the layout lacks, are read from the store.
-pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> Answer<HeldPin> {
+pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldPin> {
     let projection = seams.projection(&ask.ecosystem).ok_or_else(|| {
-        Not::absent(
+        SeamError::absent(
             &Source::new(Seam::Host, BOUND),
             format!("projection for {}", ask.ecosystem),
         )
@@ -1283,7 +1297,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> Answer<HeldPin> 
     let _held = layouts.lock(&ask.ecosystem)?;
     let record = match layouts.read(&ask.ecosystem) {
         Ok(record) => Some(record),
-        Err(Not::Absent(_)) => None,
+        Err(SeamError::Absent(_)) => None,
         Err(not) => return Err(not),
     };
     let entries = record.as_ref().map_or(&[][..], |r| r.held.as_slice());
@@ -1325,7 +1339,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> Answer<HeldPin> 
             };
             Ok((pin, rebuilt(layouts, &ask.ecosystem, e)?))
         })
-        .collect::<Answer<Vec<(Pinned, Artifact)>>>()?;
+        .collect::<SeamResult<Vec<(Pinned, Artifact)>>>()?;
     let mut closing = Closing {
         seams,
         projection,
@@ -1386,7 +1400,7 @@ pub struct CheckoutAsk {
     pub tree: PathBuf,
     pub when: u64,
     pub trusted: Vec<NamedSigner>,
-    pub repository: Answer<RepositoryName>,
+    pub repository: SeamResult<RepositoryName>,
 }
 
 /// What sync answers of a checkout: the cache's entries as the cache
@@ -1399,16 +1413,16 @@ pub struct CheckoutAsk {
 pub struct CheckoutSynced {
     pub branch: Branch,
     pub revision: Revision,
-    pub entries: Vec<(BuildId, Answer<Filled>)>,
-    pub layouts: Vec<(Ecosystem, Answer<Refresh>)>,
-    pub served: BTreeMap<Ecosystem, Answer<String>>,
+    pub entries: Vec<(BuildId, SeamResult<Filled>)>,
+    pub layouts: Vec<(Ecosystem, SeamResult<Refresh>)>,
+    pub served: BTreeMap<Ecosystem, SeamResult<String>>,
 }
 
 impl CheckoutSynced {
     /// The address the layout of `ecosystem` is served at, or why there
     /// is none; `None` where its projection serves none
     /// (one-serving-process-answers-a-host).
-    pub fn served(&self, ecosystem: &Ecosystem) -> Option<&Answer<String>> {
+    pub fn served(&self, ecosystem: &Ecosystem) -> Option<&SeamResult<String>> {
         self.served.get(ecosystem)
     }
 }
@@ -1462,12 +1476,12 @@ pub fn layouts(
     record: &Layouts,
     landed: &Landed,
     ask: &CheckoutAsk,
-) -> Vec<(Ecosystem, Answer<Refresh>)> {
+) -> Vec<(Ecosystem, SeamResult<Refresh>)> {
     let tree = ask.tree.display().to_string();
-    let mut pinned: Vec<(Ecosystem, Answer<Vec<Pin>>)> = Vec::new();
+    let mut pinned: Vec<(Ecosystem, SeamResult<Vec<Pin>>)> = Vec::new();
     for (ecosystem, projection) in &seams.projections {
         match projection.pinned(&tree) {
-            Err(Not::Absent(_)) => continue,
+            Err(SeamError::Absent(_)) => continue,
             answer => pinned.push((ecosystem.clone(), answer)),
         }
     }
@@ -1518,13 +1532,13 @@ fn served_at(
     seams: &Seams,
     ecosystem: &Ecosystem,
     at: &str,
-    repository: &Answer<RepositoryName>,
-) -> Option<Answer<String>> {
+    repository: &SeamResult<RepositoryName>,
+) -> Option<SeamResult<String>> {
     let projection = seams.projection(ecosystem)?;
     let address = repository
         .as_ref()
         .map(|repository| layout_address(repository, ecosystem))
-        .map_err(Not::clone);
+        .map_err(SeamError::clone);
     let base = match &address {
         Ok(address) => address.trim_end_matches('/').to_string(),
         Err(_) => format!("{}{ecosystem}", origin()),
@@ -1545,7 +1559,7 @@ pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
         base: base.to_string(),
     };
     let none = |pin: &Pinned| {
-        Err(Not::absent(
+        Err(SeamError::absent(
             &Source::new(Seam::Host, BOUND),
             format!(
                 "a render of {} {}, which a probe of serving asks for none",
@@ -1571,7 +1585,11 @@ pub fn serves(projection: &dyn Projection, at: &str, base: &str) -> bool {
 /// one-serving-process-answers-a-host). A revision its branch has not
 /// landed is the answer, before anything is read
 /// (publish-refuses-a-revision-that-has-not-landed).
-pub fn sync_checkout(seams: &Seams, record: &Layouts, ask: &CheckoutAsk) -> Answer<CheckoutSynced> {
+pub fn sync_checkout(
+    seams: &Seams,
+    record: &Layouts,
+    ask: &CheckoutAsk,
+) -> SeamResult<CheckoutSynced> {
     let synced = sync(
         seams,
         &SyncAsk {

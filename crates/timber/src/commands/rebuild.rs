@@ -11,7 +11,7 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{rebuild, Kept, RebuildAsk, Rebuilt, Written};
-use timber_seams::{Answer, Branch, Not};
+use timber_seams::{Branch, SeamError, SeamResult};
 
 use crate::{render, Binding};
 
@@ -28,7 +28,12 @@ pub struct RebuildArgs {
     pub json: bool,
 }
 
-pub fn run(args: &RebuildArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(
+    args: &RebuildArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+) -> i32 {
     let answer = ask(args, binding, at);
     let _ = if args.json {
         render::json(out, &answer)
@@ -41,8 +46,8 @@ pub fn run(args: &RebuildArgs, binding: &Answer<Binding>, at: &Path, out: &mut d
     }
 }
 
-fn ask(args: &RebuildArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Rebuilt> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &RebuildArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Rebuilt> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
     let revision = match &args.revision {
@@ -57,7 +62,7 @@ fn ask(args: &RebuildArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Rebui
     rebuild(&binding.seams, &history, &Kept::at(&history), &ask)
 }
 
-fn text(out: &mut dyn Write, answer: &Answer<Rebuilt>) -> io::Result<()> {
+fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
     let rebuilt = match answer {
         Ok(rebuilt) => rebuilt,
         Err(not) => return render::not(out, "", not),

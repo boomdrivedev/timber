@@ -13,7 +13,7 @@ use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
     Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredChannel, HeldChannel,
-    Moves, NamedSigner, Not, Policy, Required, Revision, Seam, Source,
+    Moves, NamedSigner, Policy, Required, Revision, Seam, SeamError, Source,
 };
 
 /// The given channels as timber ships them, beside the profile.
@@ -466,14 +466,14 @@ fn the_file_is_read_with_git_at_the_revision_alone() {
     assert!(
         matches!(
             policy.policy_for(&none, &Audience::Acceptance),
-            Err(Not::Absent(_))
+            Err(SeamError::Absent(_))
         ),
         "a revision with no file answers no acceptance"
     );
     assert_eq!(policy.environments(&none), Ok(vec![]));
 
     let missing = Revision::new("0000000000000000000000000000000000000001");
-    let absent = Not::absent(
+    let absent = SeamError::absent(
         &Source::new(Seam::Policy, "policy file"),
         format!("revision {missing}"),
     );

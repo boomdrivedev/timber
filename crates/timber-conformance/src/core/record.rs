@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use timber_core::{rebuild, status, RebuildAsk, Rebuilt, Status, StatusAsk};
 use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
-use timber_seams::{Answer, Name, Not, Outcome, Revision};
+use timber_seams::{Name, Outcome, Revision, SeamError, SeamResult};
 
 use crate::world::FakeWorld;
 use crate::{ok, Scenario};
@@ -69,7 +69,7 @@ fn published(world: &FakeWorld) {
     }
 }
 
-fn rebuilt(world: &FakeWorld) -> Answer<Rebuilt> {
+fn rebuilt(world: &FakeWorld) -> SeamResult<Rebuilt> {
     let history = world.history();
     let ask = RebuildAsk {
         branch: world.main.clone(),
@@ -154,11 +154,11 @@ fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
     published(world);
     world.delete_record();
     let (writes, store) = (world.writes(), world.store_calls().len());
-    let (signer, build, policy, keeper, targets) = (
+    let (signer, build, policy, ledger, targets) = (
         world.fakes.signer.calls().len(),
         world.build_calls().len(),
         world.fakes.policy.calls().len(),
-        world.keeper_calls().len(),
+        world.ledger_calls().len(),
         world.target_calls().len(),
     );
     let projections: Vec<usize> = world
@@ -193,7 +193,7 @@ fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
         asked.iter().all(|op| *op == PolicyOp::Declarations),
         "the policy was asked {asked:?}"
     );
-    assert_eq!(world.keeper_calls().len(), keeper, "the keeper was asked");
+    assert_eq!(world.ledger_calls().len(), ledger, "the ledger was asked");
     assert_eq!(world.target_calls().len(), targets, "a target was asked");
     let after: Vec<usize> = world
         .fakes
@@ -214,7 +214,7 @@ fn a_rebuild_that_cannot_read_the_store(world: &FakeWorld) {
         Times::UntilHealed,
     );
     match rebuilt(world) {
-        Err(Not::Unreadable(u)) => assert_eq!(
+        Err(SeamError::Unreadable(u)) => assert_eq!(
             u.said.as_deref(),
             Some("connection refused"),
             "the store's words were not carried verbatim"

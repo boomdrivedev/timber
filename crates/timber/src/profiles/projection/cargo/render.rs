@@ -14,7 +14,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Answer, Artifact, ArtifactMeta, Digest, Held, Holds, Layout, Manifest, Not, Rendered, Why,
+    Artifact, ArtifactMeta, Digest, Held, Holds, Layout, Manifest, Rendered, SeamError, SeamResult,
+    Why,
 };
 
 use super::crate_file::{self, CrateManifest};
@@ -39,7 +40,7 @@ struct Checked {
 impl CargoProjection {
     /// The registry of `artifacts` at `at`, and the versions it holds, in
     /// the order given.
-    pub(super) fn render_crates(&self, artifacts: &[Artifact], at: &str) -> Answer<Rendered> {
+    pub(super) fn render_crates(&self, artifacts: &[Artifact], at: &str) -> SeamResult<Rendered> {
         let mut checked: Vec<Checked> = Vec::new();
         for artifact in artifacts {
             if checked.iter().any(|c| c.digest == artifact.digest) {
@@ -69,7 +70,7 @@ impl CargoProjection {
 
     /// `artifact` read through the store and checked, or refused naming
     /// it; the store's own answer where it cannot be read.
-    fn check(&self, artifact: &Artifact) -> Answer<Checked> {
+    fn check(&self, artifact: &Artifact) -> SeamResult<Checked> {
         let digest = &artifact.digest;
         let (layer, bytes) = self.crate_bytes(artifact)?;
         let manifest = crate_file::manifest(&bytes)
@@ -105,7 +106,7 @@ impl CargoProjection {
     /// digest: of the ecosystem `cargo`, its manifest naming one layer,
     /// the layer's bytes of that digest, or refused naming the artifact;
     /// the store's own answer where it cannot be read.
-    pub(super) fn crate_bytes(&self, artifact: &Artifact) -> Answer<(Digest, Vec<u8>)> {
+    pub(super) fn crate_bytes(&self, artifact: &Artifact) -> SeamResult<(Digest, Vec<u8>)> {
         let (digest, meta) = (&artifact.digest, &artifact.meta);
         if meta.ecosystem().as_str() != ECOSYSTEM {
             return Err(refused(format!(
@@ -152,7 +153,7 @@ impl CargoProjection {
         };
         let answered = Digest::of(&bytes);
         if &answered != layer {
-            return Err(Not::refused(
+            return Err(SeamError::refused(
                 &CargoProjection::source(),
                 Why::OtherBytes {
                     expected: layer.clone(),
@@ -167,7 +168,7 @@ impl CargoProjection {
 
 /// Refused naming both where the crate's own `manifest` names another
 /// name or version than `artifact`'s metadata.
-pub(super) fn names_artifact(manifest: &CrateManifest, artifact: &Artifact) -> Answer<()> {
+pub(super) fn names_artifact(manifest: &CrateManifest, artifact: &Artifact) -> SeamResult<()> {
     let meta = &artifact.meta;
     if manifest.name == meta.name().as_str() && manifest.version == meta.version().as_str() {
         return Ok(());
@@ -183,8 +184,8 @@ pub(super) fn names_artifact(manifest: &CrateManifest, artifact: &Artifact) -> A
 }
 
 /// Refused, by this projection, for `said`.
-fn refused(said: String) -> Not {
-    Not::refused(&CargoProjection::source(), Why::Said, Some(said))
+fn refused(said: String) -> SeamError {
+    SeamError::refused(&CargoProjection::source(), Why::Said, Some(said))
 }
 
 /// Whether `name` is a name Cargo gives a crate, so it names no path.
@@ -239,7 +240,7 @@ fn files(checked: &[Checked]) -> BTreeMap<PathBuf, Vec<u8>> {
 /// `files` written under `dir`, each beside its place and renamed onto
 /// it, and every crate at `dir` and file under its index that `files`
 /// does not name removed, with the directories that leaves empty.
-fn write(dir: &Path, files: &BTreeMap<PathBuf, Vec<u8>>) -> Answer<()> {
+fn write(dir: &Path, files: &BTreeMap<PathBuf, Vec<u8>>) -> SeamResult<()> {
     let index = dir.join(INDEX);
     fs::create_dir_all(&index).map_err(|e| unreadable(&index, &e))?;
     for (path, bytes) in files {
@@ -272,7 +273,7 @@ fn write(dir: &Path, files: &BTreeMap<PathBuf, Vec<u8>>) -> Answer<()> {
 /// Every file under `at`, in the index of the registry at `dir`, that
 /// `files` does not name removed, and every directory left empty but the
 /// index itself.
-fn prune(dir: &Path, at: &Path, files: &BTreeMap<PathBuf, Vec<u8>>) -> Answer<()> {
+fn prune(dir: &Path, at: &Path, files: &BTreeMap<PathBuf, Vec<u8>>) -> SeamResult<()> {
     for entry in fs::read_dir(at).map_err(|e| unreadable(at, &e))? {
         let path = entry.map_err(|e| unreadable(at, &e))?.path();
         if path.is_dir() {
@@ -296,8 +297,8 @@ fn prune(dir: &Path, at: &Path, files: &BTreeMap<PathBuf, Vec<u8>>) -> Answer<()
     Ok(())
 }
 
-pub(super) fn unreadable(path: &Path, e: &io::Error) -> Not {
-    Not::unreadable(
+pub(super) fn unreadable(path: &Path, e: &io::Error) -> SeamError {
+    SeamError::unreadable(
         &CargoProjection::source(),
         path.display().to_string(),
         Some(e.to_string()),
@@ -341,7 +342,7 @@ mod tests {
             CargoProjection::new(&self.checkout, Box::new(self.store.clone()))
         }
 
-        fn render(&self, artifacts: &[Artifact]) -> Answer<Rendered> {
+        fn render(&self, artifacts: &[Artifact]) -> SeamResult<Rendered> {
             self.projection().render(Contents::Artifacts(artifacts), AT)
         }
 
@@ -420,9 +421,9 @@ mod tests {
             .collect()
     }
 
-    fn refused_said(answer: Answer<Rendered>) -> String {
+    fn refused_said(answer: SeamResult<Rendered>) -> String {
         match answer {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, CargoProjection::source());
                 r.said.expect("the refusal's words")
             }
@@ -537,7 +538,7 @@ mod tests {
         store.corrupt(&layers[0], b"other bytes");
         let projection = CargoProjection::new(&rig.checkout, Box::new(store));
         match projection.render(Contents::Artifacts(&[good, bad]), AT) {
-            Err(Not::Refused(r)) => {
+            Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, CargoProjection::source());
                 assert_eq!(
                     r.why,

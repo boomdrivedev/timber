@@ -18,7 +18,7 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Answer, Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Required, Revision, Seams,
+    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, Required, Revision, SeamResult, Seams,
 };
 
 use crate::{answer_json, policy_at, policy_channels_at, History, Landed};
@@ -37,16 +37,16 @@ pub struct InForce {
     pub branch: Branch,
     pub revision: Revision,
     #[serde(serialize_with = "one_answer")]
-    pub acceptance: Answer<Required>,
+    pub acceptance: SeamResult<Required>,
     #[serde(serialize_with = "one_answer")]
-    pub layout: Answer<Required>,
+    pub layout: SeamResult<Required>,
     /// How long the repository keeps its cache entries from their push,
     /// and whether that is the givens' time
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     #[serde(serialize_with = "one_answer")]
-    pub cache: Answer<Keeping>,
+    pub cache: SeamResult<Keeping>,
     #[serde(serialize_with = "one_answer")]
-    pub channels: Answer<ChannelsInForce>,
+    pub channels: SeamResult<ChannelsInForce>,
 }
 
 /// The one channels answer, each channel in force given its policy, and
@@ -69,12 +69,12 @@ pub struct ChannelInForce {
     #[serde(flatten)]
     pub channel: DeclaredChannel,
     #[serde(serialize_with = "one_answer")]
-    pub policy: Answer<Required>,
+    pub policy: SeamResult<Required>,
 }
 
 /// An inner answer in the one form every surface renders.
 fn one_answer<T: Serialize, S: Serializer>(
-    answer: &Answer<T>,
+    answer: &SeamResult<T>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     answer_json(answer).serialize(serializer)
@@ -90,7 +90,7 @@ fn one_answer<T: Serialize, S: Serializer>(
 /// keeping time of cache entries, the channels with the givens held off,
 /// and each channel's policy are each asked of the policy seam at the
 /// landed revision and answered as it answers them.
-pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> Answer<InForce> {
+pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResult<InForce> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let policy = seams.policy.as_ref();

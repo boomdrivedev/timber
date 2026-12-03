@@ -55,9 +55,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
-    Answer, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, EnvironmentName, Moves, NamedSigner, Not, Promotion, Read,
-    Revision, Seam, Seams, SignerId, Source, Version,
+    Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel, DeclaredEnvironment,
+    Digest, EnvironmentName, Moves, NamedSigner, Promotion, Read, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Version,
 };
 
 use crate::{
@@ -95,7 +95,7 @@ pub struct Versions {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub entry: Entry,
-    pub notes: Option<Answer<String>>,
+    pub notes: Option<SeamResult<String>>,
 }
 
 /// The entry's fields, with `notes` the notes in the one answer form
@@ -117,7 +117,7 @@ impl Serialize for Shown {
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-read-of-what-timber-holds-reaches-no-signer-and-no-target). One
 /// version's notes that cannot be read leave every version answered.
-pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> Answer<Status> {
+pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> SeamResult<Status> {
     let entries = kept.read(&Filter {
         component: ask.component.clone(),
         revision: ask.revision.clone(),
@@ -150,7 +150,7 @@ pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> Answer<Status>
 /// holds (a-versions-notes-are-rendered-by-the-version-rules-tool);
 /// unreadable naming a commit the history no longer holds
 /// (absent-refused-and-unreadable-are-three-answers).
-fn notes_of(history: &History, entry: &Entry, noted: &Noted) -> Answer<String> {
+fn notes_of(history: &History, entry: &Entry, noted: &Noted) -> SeamResult<String> {
     let rendered = notes::render(
         history,
         &entry.component,
@@ -183,11 +183,11 @@ pub struct Overview {
     pub branch: Branch,
     pub asked_at: u64,
     #[serde(serialize_with = "one_answer")]
-    pub channels: Answer<Channels>,
+    pub channels: SeamResult<Channels>,
     #[serde(serialize_with = "one_answer")]
-    pub environments: Answer<Environments>,
+    pub environments: SeamResult<Environments>,
     #[serde(serialize_with = "one_answer")]
-    pub published: Answer<Status>,
+    pub published: SeamResult<Status>,
 }
 
 /// The channels the policy declares at `revision`, the branch's landed
@@ -214,7 +214,7 @@ pub struct ChannelStatus {
     #[serde(flatten)]
     pub declared: DeclaredChannel,
     #[serde(serialize_with = "one_answer")]
-    pub at: Answer<Channel>,
+    pub at: SeamResult<Channel>,
     pub notes: Vec<Logged>,
 }
 
@@ -228,7 +228,7 @@ pub struct Logged {
     pub version: Version,
     pub index: Digest,
     #[serde(serialize_with = "one_answer")]
-    pub notes: Answer<String>,
+    pub notes: SeamResult<String>,
 }
 
 impl ChannelStatus {
@@ -239,7 +239,7 @@ impl ChannelStatus {
 
 /// An inner answer in the one form every surface renders.
 fn one_answer<T: Serialize, S: Serializer>(
-    answer: &Answer<T>,
+    answer: &SeamResult<T>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     answer_json(answer).serialize(serializer)
@@ -259,13 +259,13 @@ fn record_ask(ask: &OverviewAsk) -> StatusAsk {
 struct Heads {
     head: Revision,
     landed: Landed,
-    listed: Vec<(DeclaredChannel, Answer<Channel>)>,
+    listed: Vec<(DeclaredChannel, SeamResult<Channel>)>,
 }
 
 impl Heads {
     /// The chain of `channel` as this ask read it, `None` where the
     /// policy lists no such channel.
-    fn of(&self, channel: &ChannelId) -> Option<&(DeclaredChannel, Answer<Channel>)> {
+    fn of(&self, channel: &ChannelId) -> Option<&(DeclaredChannel, SeamResult<Channel>)> {
         self.listed.iter().find(|(d, _)| d.channel == *channel)
     }
 }
@@ -281,7 +281,7 @@ impl Heads {
 /// answer, never the whole one's
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> Answer<Heads> {
+fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Heads> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let listed = channels_at(seams.policy.as_ref(), &landed)?
@@ -292,7 +292,7 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> Answer<Heads> {
                 .is_none_or(|named| c.channel.component_name() == *named)
         })
         .map(|declared| {
-            let at = channel(seams.keeper.as_ref(), &declared.channel);
+            let at = channel(seams.ledger.as_ref(), &declared.channel);
             (declared, at)
         })
         .collect();
@@ -359,9 +359,9 @@ struct Changelog<'a> {
     seams: &'a Seams,
     history: &'a History,
     head: &'a Landed,
-    components: Answer<Vec<Component>>,
-    tags: BTreeMap<ComponentName, Answer<Vec<Tag>>>,
-    rendered: BTreeMap<(ComponentName, Version), Answer<String>>,
+    components: SeamResult<Vec<Component>>,
+    tags: BTreeMap<ComponentName, SeamResult<Vec<Tag>>>,
+    rendered: BTreeMap<(ComponentName, Version), SeamResult<String>>,
 }
 
 impl<'a> Changelog<'a> {
@@ -383,7 +383,7 @@ impl<'a> Changelog<'a> {
     /// where the policy at the landed head declares no such component,
     /// one renamed since, and the policy's own answer where it cannot be
     /// read.
-    fn notes(&mut self, component: &ComponentName, version: &Version) -> Answer<String> {
+    fn notes(&mut self, component: &ComponentName, version: &Version) -> SeamResult<String> {
         let key = (component.clone(), version.clone());
         if let Some(rendered) = self.rendered.get(&key) {
             return rendered.clone();
@@ -410,7 +410,7 @@ impl<'a> Changelog<'a> {
     /// `component` as the policy at the landed head declares it;
     /// unreadable naming `what` where it declares none of that name, and
     /// the policy's own answer where it cannot be read.
-    fn declared(&self, component: &ComponentName, what: &str) -> Answer<Component> {
+    fn declared(&self, component: &ComponentName, what: &str) -> SeamResult<Component> {
         match &self.components {
             Err(not) => Err(not.clone()),
             Ok(components) => components
@@ -418,7 +418,7 @@ impl<'a> Changelog<'a> {
                 .find(|c| c.name == *component)
                 .cloned()
                 .ok_or_else(|| {
-                    Not::unreadable(
+                    SeamError::unreadable(
                         &Source::history(LOCAL),
                         what,
                         Some(format!(
@@ -432,7 +432,7 @@ impl<'a> Changelog<'a> {
 
     /// The tags of `component` the landed head reaches, read on the
     /// first ask and the same answer on every ask after.
-    fn tags_of(&mut self, component: &Component) -> Answer<Vec<Tag>> {
+    fn tags_of(&mut self, component: &Component) -> SeamResult<Vec<Tag>> {
         self.tags
             .entry(component.name.clone())
             .or_insert_with(|| self.history.tags(self.head, &component.prefix))
@@ -456,18 +456,18 @@ fn tagged(
     seams: &Seams,
     history: &History,
     head: &Landed,
-    tags: &Answer<Vec<Tag>>,
+    tags: &SeamResult<Vec<Tag>>,
     component: &Component,
     version: &Version,
-) -> Answer<String> {
+) -> SeamResult<String> {
     let name = format!("{}{version}", component.prefix);
     let tag = tags
         .as_ref()
-        .map_err(Not::clone)?
+        .map_err(SeamError::clone)?
         .iter()
         .find(|t| t.name == name)
         .ok_or_else(|| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &Source::history(LOCAL),
                 format!("the notes of {} {version}", component.name),
                 Some(format!(
@@ -494,11 +494,11 @@ fn tagged(
 /// them; an absent answer on the way is unreadable naming the notes,
 /// with what was absent
 /// (absent-refused-and-unreadable-are-three-answers).
-fn never_absent(what: &str, not: Not) -> Not {
+fn never_absent(what: &str, not: SeamError) -> SeamError {
     match not {
-        Not::Absent(a) => {
+        SeamError::Absent(a) => {
             let source = a.source.clone();
-            Not::unreadable(&source, what, Some(Not::Absent(a).to_string()))
+            SeamError::unreadable(&source, what, Some(SeamError::Absent(a).to_string()))
         }
         not => not,
     }
@@ -535,7 +535,12 @@ pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk
 /// The whole of status where no binding could be made, for `not`: the
 /// channels' and the environments' parts that answer, and the record's
 /// part answered as ever.
-pub fn overview_unbound(not: Not, history: &History, kept: &Kept, ask: &OverviewAsk) -> Overview {
+pub fn overview_unbound(
+    not: SeamError,
+    history: &History,
+    kept: &Kept,
+    ask: &OverviewAsk,
+) -> Overview {
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
@@ -585,16 +590,16 @@ pub struct EnvironmentStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moves_on: Option<MovesOn>,
     #[serde(serialize_with = "one_answer")]
-    pub should: Answer<HeadAt>,
+    pub should: SeamResult<HeadAt>,
     #[serde(serialize_with = "one_answer")]
-    pub runs: Answer<Runs>,
+    pub runs: SeamResult<Runs>,
     #[serde(serialize_with = "one_answer")]
-    pub state: Answer<State>,
+    pub state: SeamResult<State>,
     #[serde(
         skip_serializing_if = "Option::is_none",
         serialize_with = "some_answer"
     )]
-    pub between: Option<Answer<Between>>,
+    pub between: Option<SeamResult<Between>>,
 }
 
 /// What an environment's channel moves on, where it does not move on
@@ -610,7 +615,7 @@ pub enum MovesOn {
     Asking {
         bound_to: ChannelName,
         #[serde(serialize_with = "one_answer")]
-        at: Answer<HeadAt>,
+        at: SeamResult<HeadAt>,
     },
     /// It comes after `after`: its channel moves on their reports
     /// (a-channel-is-its-component-and-its-name).
@@ -682,12 +687,12 @@ pub struct VersionBetween {
     pub version: Version,
     pub revision: Revision,
     #[serde(serialize_with = "one_answer")]
-    pub notes: Answer<String>,
+    pub notes: SeamResult<String>,
 }
 
 /// An answer given only where there is one, in the one form.
 fn some_answer<T: Serialize, S: Serializer>(
-    answer: &Option<Answer<T>>,
+    answer: &Option<SeamResult<T>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     match answer {
@@ -727,7 +732,7 @@ fn environments(
     heads: &Heads,
     copy: &ReportsCopy,
     changelog: &mut Changelog<'_>,
-) -> Answer<Environments> {
+) -> SeamResult<Environments> {
     let declared: Vec<DeclaredEnvironment> = seams
         .policy
         .environments(heads.landed.revision())?
@@ -775,7 +780,7 @@ fn environments(
 fn environment(
     seams: &Seams,
     heads: &Heads,
-    reporters: &Answer<Vec<NamedSigner>>,
+    reporters: &SeamResult<Vec<NamedSigner>>,
     fetch: &mut Fetch<'_>,
     changelog: &mut Changelog<'_>,
     declared: &DeclaredEnvironment,
@@ -784,7 +789,7 @@ fn environment(
     let listed = heads.of(channel);
     let should = match listed {
         None => Err(unlisted(heads, channel)),
-        Some((_, at)) => at.as_ref().map(head_at).map_err(Not::clone),
+        Some((_, at)) => at.as_ref().map(head_at).map_err(SeamError::clone),
     };
     let runs = match listed {
         None => Err(unlisted(heads, channel)),
@@ -834,11 +839,11 @@ fn between(
     component: &ComponentName,
     should: &Version,
     runs: &Version,
-) -> Answer<Between> {
+) -> SeamResult<Between> {
     let what = format!("the versions of {component} between {runs} and {should}");
     let parse = |version: &Version| {
         semver::Version::parse(version.as_str()).map_err(|e| {
-            Not::unreadable(
+            SeamError::unreadable(
                 &Source::history(LOCAL),
                 &what,
                 Some(format!("{version} is no semantic version: {e}")),
@@ -888,8 +893,8 @@ fn between(
 /// A channel an environment follows that the policy does not list,
 /// absent naming it at the landed head
 /// (a-channel-is-its-component-and-its-name).
-fn unlisted(heads: &Heads, channel: &ChannelId) -> Not {
-    Not::absent(
+fn unlisted(heads: &Heads, channel: &ChannelId) -> SeamError {
+    SeamError::absent(
         &Source::new(Seam::Policy, BOUND),
         format!(
             "channel {} of {} at {}",
@@ -903,8 +908,8 @@ fn unlisted(heads: &Heads, channel: &ChannelId) -> Not {
 /// What an environment whose channel is empty runs: no counted report
 /// names it, and its channel is empty, so nothing ever came to it
 /// (status-reads-what-an-environment-runs-from-its-reports).
-fn empty(declared: &DeclaredEnvironment) -> Not {
-    Not::absent(
+fn empty(declared: &DeclaredEnvironment) -> SeamError {
+    SeamError::absent(
         &store(),
         format!(
             "a counted report of environment {} of {}: its channel {} is empty",
@@ -921,12 +926,12 @@ fn empty(declared: &DeclaredEnvironment) -> Not {
 /// status-reads-what-an-environment-runs-from-its-reports).
 fn runs(
     seams: &Seams,
-    reporters: &Answer<Vec<NamedSigner>>,
+    reporters: &SeamResult<Vec<NamedSigner>>,
     fetch: &mut Fetch<'_>,
     declared: &DeclaredEnvironment,
     chain: &[(Digest, Promotion)],
-) -> Answer<Runs> {
-    let reporters = reporters.as_ref().map_err(Not::clone)?;
+) -> SeamResult<Runs> {
+    let reporters = reporters.as_ref().map_err(SeamError::clone)?;
     let indexes: Vec<Digest> = chain.iter().map(|(_, p)| p.to.index.clone()).collect();
     let fetched = fetch.reports(&declared.name, &declared.channel, &indexes)?;
     let counted = newest_of(seams, reporters, &fetched.reports)?;
@@ -960,7 +965,7 @@ fn moves_on(
             let bound = ChannelId::new(declared.channel.component.clone(), to.clone());
             let at = match heads.of(&bound) {
                 None => Err(unlisted(heads, &bound)),
-                Some((_, at)) => at.as_ref().map(head_at).map_err(Not::clone),
+                Some((_, at)) => at.as_ref().map(head_at).map_err(SeamError::clone),
             };
             Some(MovesOn::Asking {
                 bound_to: to.clone(),
@@ -983,12 +988,12 @@ fn moves_on(
 /// others moves on reports and never waits on a person.
 fn state(
     declared: &DeclaredEnvironment,
-    should: &Answer<HeadAt>,
-    runs: &Answer<Runs>,
+    should: &SeamResult<HeadAt>,
+    runs: &SeamResult<Runs>,
     moves_on: Option<&MovesOn>,
-) -> Answer<State> {
-    let should = should.as_ref().map_err(Not::clone)?;
-    let runs = runs.as_ref().map_err(Not::clone)?;
+) -> SeamResult<State> {
+    let should = should.as_ref().map_err(SeamError::clone)?;
+    let runs = runs.as_ref().map_err(SeamError::clone)?;
     let HeadAt::At { index, .. } = should else {
         return Err(empty(declared));
     };
@@ -1012,9 +1017,9 @@ fn state(
 pub struct Row {
     pub repository: RepositoryName,
     #[serde(serialize_with = "one_answer")]
-    pub heads: Answer<Vec<Head>>,
+    pub heads: SeamResult<Vec<Head>>,
     #[serde(serialize_with = "one_answer")]
-    pub environments: Answer<EnvironmentCounts>,
+    pub environments: SeamResult<EnvironmentCounts>,
 }
 
 /// One channel's head in a row: its component, its name, and the version
@@ -1025,7 +1030,7 @@ pub struct Head {
     pub component: ComponentName,
     pub channel: ChannelName,
     #[serde(serialize_with = "one_answer")]
-    pub at: Answer<HeadAt>,
+    pub at: SeamResult<HeadAt>,
 }
 
 /// Where a channel's head puts it: empty, or at a version and its
@@ -1043,11 +1048,14 @@ pub enum HeadAt {
 pub struct Repositories {
     pub asked_at: u64,
     #[serde(serialize_with = "every_answer")]
-    pub repositories: Vec<Answer<Row>>,
+    pub repositories: Vec<SeamResult<Row>>,
 }
 
 /// A list of answers, each in the one form every surface renders.
-fn every_answer<S: Serializer>(answers: &[Answer<Row>], serializer: S) -> Result<S::Ok, S::Error> {
+fn every_answer<S: Serializer>(
+    answers: &[SeamResult<Row>],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     serializer.collect_seq(answers.iter().map(answer_json))
 }
 
@@ -1059,20 +1067,24 @@ fn every_answer<S: Serializer>(answers: &[Answer<Row>], serializer: S) -> Result
 pub fn row(repository: &RepositoryName, overview: &Overview) -> Row {
     Row {
         repository: repository.clone(),
-        heads: overview.channels.as_ref().map_err(Not::clone).map(|c| {
-            c.channels
-                .iter()
-                .map(|channel| Head {
-                    component: channel.declared.channel.component_name(),
-                    channel: channel.declared.channel.name.clone(),
-                    at: channel.at.as_ref().map_err(Not::clone).map(head_at),
-                })
-                .collect()
-        }),
+        heads: overview
+            .channels
+            .as_ref()
+            .map_err(SeamError::clone)
+            .map(|c| {
+                c.channels
+                    .iter()
+                    .map(|channel| Head {
+                        component: channel.declared.channel.component_name(),
+                        channel: channel.declared.channel.name.clone(),
+                        at: channel.at.as_ref().map_err(SeamError::clone).map(head_at),
+                    })
+                    .collect()
+            }),
         environments: overview
             .environments
             .as_ref()
             .map(|e| e.counts.clone())
-            .map_err(Not::clone),
+            .map_err(SeamError::clone),
     }
 }

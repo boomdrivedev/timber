@@ -4,7 +4,8 @@
 use timber_core::{policy_at, Landed};
 use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, Times};
 use timber_seams::{
-    AskedOf, Audience, Branch, Check, ClaimKind, Not, Required, RequiredClaim, Revision, Seam, Why,
+    AskedOf, Audience, Branch, Check, ClaimKind, Required, RequiredClaim, Revision, Seam,
+    SeamError, Why,
 };
 
 fn main_at(rev: &str) -> (Branch, Revision) {
@@ -33,7 +34,7 @@ fn a_revision_the_branch_has_not_landed_is_refused_and_nothing_is_read() {
     let answer = Landed::check(&landing, &main, &rev)
         .and_then(|landed| policy_at(&policy, &landed, &Audience::Acceptance));
 
-    let Err(Not::Refused(refusal)) = answer else {
+    let Err(SeamError::Refused(refusal)) = answer else {
         panic!("not refused: {answer:?}")
     };
     assert_eq!(
@@ -44,7 +45,7 @@ fn a_revision_the_branch_has_not_landed_is_refused_and_nothing_is_read() {
         }
     );
     assert_eq!(refusal.source.seam, Seam::Landing);
-    assert!(Not::Refused(refusal)
+    assert!(SeamError::Refused(refusal)
         .to_string()
         .contains("main has not landed 4f2a9c1"));
     assert!(policy.calls().is_empty(), "the policy was asked");
@@ -59,7 +60,7 @@ fn a_landing_that_cannot_be_read_answers_its_own_words() {
         Times::Once,
     );
     let (main, rev) = main_at("4f2a9c1");
-    let Err(Not::Unreadable(unreadable)) = Landed::check(&landing, &main, &rev) else {
+    let Err(SeamError::Unreadable(unreadable)) = Landed::check(&landing, &main, &rev) else {
         panic!("not unreadable")
     };
     assert_eq!(unreadable.said.as_deref(), Some("connection refused"));
@@ -101,6 +102,6 @@ fn an_absent_policy_is_answered_absent() {
     let landed = Landed::check(&landing, &main, &rev).unwrap();
     assert!(matches!(
         policy_at(&policy, &landed, &Audience::Layout),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }

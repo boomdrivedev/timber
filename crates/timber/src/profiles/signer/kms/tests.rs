@@ -86,7 +86,7 @@ fn bound_to_reach_no_service_a_p256_signature_against_a_listed_key_is_unreadable
         Kms::new(KeyArn::parse(ARN).unwrap()).reaching(Reach::None),
     ] {
         match profile.verify(&envelope, &signers) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, Kms::source());
                 assert_eq!(
                     u.what,
@@ -124,7 +124,7 @@ fn bound_to_reach_no_service_a_host_keys_envelope_is_refused_unreached() {
         .reaching(Reach::None)
         .verify(&envelope, &signers)
     {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.source, Kms::source());
             assert_eq!(
                 r.why,
@@ -149,7 +149,7 @@ fn bound_to_reach_no_service_every_sign_is_absent_in_the_decisions_words() {
     ] {
         for identity in [SignerId::new(ARN), SignerId::new("laptop")] {
             match profile.sign(&report(), &identity) {
-                Err(Not::Absent(a)) => {
+                Err(SeamError::Absent(a)) => {
                     assert_eq!(a.source, Kms::source());
                     assert_eq!(
                         a.what,
@@ -232,7 +232,7 @@ fn a_broken_key_arn_is_read_and_verify_names_it() {
         .reaching(reach.clone())
         .verify(&p256_signed(&report()), &[broken])
     {
-        Err(Not::Unreadable(u)) => {
+        Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Kms::source());
             assert_eq!(u.what, "the key the policy lists for the signer fleet");
         }

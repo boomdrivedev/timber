@@ -15,7 +15,7 @@
 //! own retention did.
 //!
 //! Prune asks the landing, the policy and the store's two cache
-//! operations alone: no keeper, signer, projection or target, and no
+//! operations alone: no ledger, signer, projection or target, and no
 //! other operation of the store. It removes cache entries and nothing
 //! else, the store seam having no removal that names another name, so
 //! anything accepted or released stays, and it reads and writes no git
@@ -29,7 +29,7 @@
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
-use timber_seams::{Answer, Branch, BuildId, Keeping, Not, Revision, Seams};
+use timber_seams::{Branch, BuildId, Keeping, Revision, SeamError, SeamResult, Seams};
 
 use crate::{answer_json, Landed};
 
@@ -70,12 +70,12 @@ pub struct Pruned {
     pub branch: Branch,
     pub revision: Revision,
     pub keeping: Keeping,
-    pub entries: Vec<(BuildId, Answer<Fate>)>,
+    pub entries: Vec<(BuildId, SeamResult<Fate>)>,
 }
 
 /// Each entry's answer as a program reads it, the build identity beside
 /// it.
-fn entries_json(entries: &[(BuildId, Answer<Fate>)]) -> Vec<Value> {
+fn entries_json(entries: &[(BuildId, SeamResult<Fate>)]) -> Vec<Value> {
     entries
         .iter()
         .map(|(build, answer)| {
@@ -105,7 +105,7 @@ impl Serialize for Pruned {
 /// store's own answer where the keeping time or the listing cannot be
 /// had, nothing removed
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-pub fn prune(seams: &Seams, ask: &PruneAsk) -> Answer<Pruned> {
+pub fn prune(seams: &Seams, ask: &PruneAsk) -> SeamResult<Pruned> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let keeping = seams.policy.cache_kept(landed.revision())?;
     let kept_for = u64::from(keeping.days) * DAY;
@@ -123,7 +123,7 @@ pub fn prune(seams: &Seams, ask: &PruneAsk) -> Answer<Pruned> {
                 }
                 match store.remove_cache_entry(&build, &pushed.digest) {
                     Ok(()) => Ok(Fate::Removed { pushed: pushed.at }),
-                    Err(Not::Absent(_)) => Ok(Fate::GoneAlready { pushed: pushed.at }),
+                    Err(SeamError::Absent(_)) => Ok(Fate::GoneAlready { pushed: pushed.at }),
                     Err(not) => Err(not),
                 }
             });

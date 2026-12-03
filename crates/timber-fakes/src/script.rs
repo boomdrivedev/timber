@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use serde::Serialize;
 use serde_json::Value;
-use timber_seams::{Answer, Not, Seam, Source, Why};
+use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 
 /// The profile name every fake answers as.
 pub const PROFILE: &str = "fake";
@@ -37,7 +37,7 @@ pub enum Times {
 pub struct Call<Op> {
     pub op: Op,
     pub given: Value,
-    pub answer: Answer<Value>,
+    pub answer: SeamResult<Value>,
 }
 
 /// A fake's faults and its record.
@@ -87,11 +87,15 @@ impl<Op: Copy + PartialEq> Script<Op> {
         op: Op,
         given: Value,
         what: impl Into<String>,
-        act: impl FnOnce(&mut S, &Source) -> Answer<T>,
-    ) -> Answer<T> {
+        act: impl FnOnce(&mut S, &Source) -> SeamResult<T>,
+    ) -> SeamResult<T> {
         let answer = match self.take(op) {
-            Some(Fault::Refused(words)) => Err(Not::refused(&self.source, Why::Said, Some(words))),
-            Some(Fault::Unreadable(words)) => Err(Not::unreadable(&self.source, what, Some(words))),
+            Some(Fault::Refused(words)) => {
+                Err(SeamError::refused(&self.source, Why::Said, Some(words)))
+            }
+            Some(Fault::Unreadable(words)) => {
+                Err(SeamError::unreadable(&self.source, what, Some(words)))
+            }
             None => act(state, &self.source),
         };
         self.calls.push(Call {
@@ -150,8 +154,8 @@ impl<S, Op: Copy + PartialEq> Fake<S, Op> {
         op: Op,
         given: Value,
         what: impl Into<String>,
-        act: impl FnOnce(&mut S, &Source) -> Answer<T>,
-    ) -> Answer<T> {
+        act: impl FnOnce(&mut S, &Source) -> SeamResult<T>,
+    ) -> SeamResult<T> {
         let (state, script) = &mut *self.0.borrow_mut();
         script.ask(state, op, given, what, act)
     }
@@ -180,14 +184,14 @@ mod tests {
         Fake::with(Seam::Store, 0)
     }
 
-    fn put(c: &Counter) -> Answer<u32> {
+    fn put(c: &Counter) -> SeamResult<u32> {
         c.ask(Op::Put, json!({}), "the count", |n, _| {
             *n += 1;
             Ok(*n)
         })
     }
 
-    fn read(c: &Counter) -> Answer<u32> {
+    fn read(c: &Counter) -> SeamResult<u32> {
         c.ask(Op::Read, json!({}), "the count", |n, _| Ok(*n))
     }
 
@@ -197,7 +201,7 @@ mod tests {
         c.fault(Op::Put, Fault::Refused("no room".into()), Times::Once);
         assert_eq!(
             put(&c),
-            Err(Not::refused(
+            Err(SeamError::refused(
                 &Source::new(Seam::Store, "fake"),
                 Why::Said,
                 Some("no room".into())
@@ -219,7 +223,7 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(
                 read(&c),
-                Err(Not::unreadable(
+                Err(SeamError::unreadable(
                     &Source::new(Seam::Store, "fake"),
                     "the count",
                     Some("connection refused".into())
@@ -236,8 +240,12 @@ mod tests {
         let c = counter();
         c.fault(Op::Put, Fault::Refused("first".into()), Times::Once);
         c.fault(Op::Put, Fault::Unreadable("second".into()), Times::Once);
-        assert!(matches!(put(&c), Err(Not::Refused(r)) if r.said.as_deref() == Some("first")));
-        assert!(matches!(put(&c), Err(Not::Unreadable(u)) if u.said.as_deref() == Some("second")));
+        assert!(
+            matches!(put(&c), Err(SeamError::Refused(r)) if r.said.as_deref() == Some("first"))
+        );
+        assert!(
+            matches!(put(&c), Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("second"))
+        );
         assert_eq!(put(&c), Ok(1));
     }
 
@@ -255,7 +263,7 @@ mod tests {
             [Op::Put, Op::Read, Op::Read]
         );
         assert_eq!(calls[0].answer, Ok(json!(1)));
-        assert!(matches!(&calls[1].answer, Err(Not::Refused(_))));
+        assert!(matches!(&calls[1].answer, Err(SeamError::Refused(_))));
         assert_eq!(calls[2].answer, Ok(json!(1)));
         assert_eq!(*kept.state(), 1);
     }

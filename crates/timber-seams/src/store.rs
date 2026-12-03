@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, Version,
+    BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, Name, SeamResult, Version,
 };
 
 /// What a put answers: the digest the store holds what it was given
@@ -35,35 +35,35 @@ pub trait Store {
     /// `bytes` held under their digest. The same bytes put twice are
     /// held once, and the second put answers that they were held
     /// already.
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put>;
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put>;
 
     /// An artifact's manifest, or an index's, held under the digest the
     /// store names it by thereafter.
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put>;
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put>;
 
     /// `attestation` held beside `subject`, readable by
     /// [`Store::claims_of`], answering the attestation's own digest;
     /// absent when the subject is not held, since an attestation is
     /// never kept where its digest is not
     /// (an-attestation-is-kept-only-beside-its-digest).
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put>;
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put>;
 
     /// Every attestation attached to `digest`, as attached; absent when
     /// the digest is not held.
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>>;
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>>;
 
     /// `name` moved to `to` from `expected`, the digest it is expected
     /// to be at, or from nothing, which makes it; refused
     /// [`Why::NameAt`](crate::Why::NameAt) naming where it is otherwise,
     /// and the name does not move.
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()>;
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()>;
 
     /// The digest `name` names; absent when it names nothing.
-    fn resolve(&self, name: &Name) -> Answer<Digest>;
+    fn resolve(&self, name: &Name) -> SeamResult<Digest>;
 
     /// What `digest` holds, its bytes or its manifest; absent when the
     /// digest is not held.
-    fn read(&self, digest: &Digest) -> Answer<Held>;
+    fn read(&self, digest: &Digest) -> SeamResult<Held>;
 
     /// The versions the store names `name` of `ecosystem` at, every
     /// [`artifact_name`](crate::artifact_name) of the two it holds, in no
@@ -72,7 +72,7 @@ pub trait Store {
     /// list for a read that failed
     /// (absent-refused-and-unreadable-are-three-answers,
     /// an-artifacts-name-points-at-its-versions-index).
-    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> Answer<Vec<Version>>;
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>>;
 
     /// Every cache entry the store holds for the repository and the build
     /// profile it is bound for, each by its build identity, in no order
@@ -81,7 +81,7 @@ pub trait Store {
     /// the listing cannot be read
     /// (absent-refused-and-unreadable-are-three-answers,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn cache_entries(&self) -> Answer<Vec<(BuildId, Answer<Pushed>)>>;
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>>;
 
     /// The cache entry of `build` removed, only where its name is at `at`;
     /// refused [`Why::NameAt`](crate::Why::NameAt) naming where it is
@@ -89,7 +89,7 @@ pub trait Store {
     /// entry for it
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// No other name, and no bytes another name reaches, are removed.
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> Answer<()>;
+    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()>;
 }
 
 #[cfg(test)]

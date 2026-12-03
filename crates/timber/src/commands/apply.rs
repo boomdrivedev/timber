@@ -32,7 +32,7 @@ use clap::Args;
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{answer_json, apply, Applied, ApplyAsk};
-use timber_seams::{Answer, Branch, ComponentName, EnvironmentName, Not};
+use timber_seams::{Branch, ComponentName, EnvironmentName, SeamError, SeamResult};
 
 use crate::bindings::Teller;
 use crate::commands::promote;
@@ -68,7 +68,7 @@ struct Converged {
 enum Gate {
     /// This host's apply told its own gate, and this is its answer for
     /// each channel that comes after the environment.
-    Told(Answer<Follows>),
+    Told(SeamResult<Follows>),
     /// A job outside timber tells the gate, in the file's words; the
     /// gate was not asked, and no channel moved.
     Job(String),
@@ -104,7 +104,7 @@ impl Gate {
     }
 }
 
-pub fn run(args: &ApplyArgs, binding: &Answer<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let answer = ask(args, binding, at);
     let _ = if args.json {
         json(out, &answer)
@@ -127,8 +127,8 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn ask(args: &ApplyArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Converged> {
-    let binding = binding.as_ref().map_err(Not::clone)?;
+fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Converged> {
+    let binding = binding.as_ref().map_err(SeamError::clone)?;
     let signer = binding.signer.clone().ok_or_else(unsigned)?;
     let history = binding.history(at)?;
     let ask = ApplyAsk {
@@ -161,7 +161,7 @@ fn ask(args: &ApplyArgs, binding: &Answer<Binding>, at: &Path) -> Answer<Converg
 
 /// The answer as one JSON document: the apply's, in the core's one form,
 /// with its `after` member where the gate was told.
-fn json(out: &mut dyn Write, answer: &Answer<Converged>) -> io::Result<()> {
+fn json(out: &mut dyn Write, answer: &SeamResult<Converged>) -> io::Result<()> {
     let value = match answer {
         Ok(converged) => {
             let mut value = answer_json::<&Applied>(&Ok(&converged.applied));
@@ -182,7 +182,7 @@ fn json(out: &mut dyn Write, answer: &Answer<Converged>) -> io::Result<()> {
 fn part<T>(
     out: &mut dyn Write,
     label: &str,
-    answer: &Answer<T>,
+    answer: &SeamResult<T>,
     shown: impl Fn(&T) -> String,
 ) -> io::Result<()> {
     match answer {
@@ -201,7 +201,7 @@ fn part<T>(
 /// digest, or the answer given in its place; and where the gate was
 /// told, what it answered for each channel that comes after the
 /// environment, or the job that tells it.
-fn text(out: &mut dyn Write, answer: &Answer<Converged>) -> io::Result<()> {
+fn text(out: &mut dyn Write, answer: &SeamResult<Converged>) -> io::Result<()> {
     let (applied, after) = match answer {
         Ok(converged) => (&converged.applied, &converged.after),
         Err(not) => return render::not(out, "", not),
@@ -299,7 +299,7 @@ mod tests {
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
     use timber_seams::{
         Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind,
-        DeclaredEnvironment, Digest, Ecosystem, EcosystemName, IndexMeta, Keeper, Manifest, Moved,
+        DeclaredEnvironment, Digest, Ecosystem, EcosystemName, IndexMeta, Ledger, Manifest, Moved,
         NamedSigner, Promotion, Required, RequiredClaim, Revision, Running, Satisfied, Seam,
         Signer, SignerId, Source, Store, TargetProfile, TargetTable, Version,
     };
@@ -545,7 +545,7 @@ mod tests {
                 .sign(&promotion.claim(self.head.clone()), &SignerId::new(HOST))
                 .unwrap();
             self.fakes
-                .keeper
+                .ledger
                 .append(&of(channel), &envelope, None)
                 .unwrap();
             self.fakes.policy.require(
@@ -585,7 +585,7 @@ mod tests {
 
         /// `args` asked through `run` over `binding`: the exit code and
         /// what it printed.
-        fn run_over(&self, binding: &Answer<Binding>, args: &[&str]) -> (i32, String) {
+        fn run_over(&self, binding: &SeamResult<Binding>, args: &[&str]) -> (i32, String) {
             let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
                 .expect("the arguments parse");
             let mut out = Vec::new();
@@ -672,7 +672,7 @@ mod tests {
             .remove("after")
             .expect("the apply names what tells the gate");
         assert_eq!(after, json!({ "told_by": "job", "job": "the gate's job" }));
-        let core: Answer<Applied> = Ok(Applied {
+        let core: SeamResult<Applied> = Ok(Applied {
             environment: EnvironmentName::new("cache"),
             component: ComponentName::new(COMPONENT),
             channel: ChannelName::new("beta"),

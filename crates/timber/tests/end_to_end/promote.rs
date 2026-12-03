@@ -24,8 +24,8 @@ use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
 use timber_core::{channel, Channel};
 use timber_seams::{
-    channel_name, Answer, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
-    IndexMeta, Manifest, Name, Not, Promotion, Read, Revision, SignerId, Store, Version,
+    channel_name, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, IndexMeta,
+    Manifest, Name, Promotion, Read, Revision, SeamError, SeamResult, SignerId, Store, Version,
 };
 
 const GATE: &str = "gate";
@@ -90,7 +90,7 @@ impl Machine {
         bindings::path(Some(self.dir.join("config").as_os_str()), None).unwrap()
     }
 
-    fn bind(&self, command: For) -> Answer<Binding> {
+    fn bind(&self, command: For) -> SeamResult<Binding> {
         bindings::bind(
             &self.bindings_file(),
             Some(&self.home()),
@@ -102,7 +102,7 @@ impl Machine {
 
     /// `args` asked through `timber::run` over `binding`: the exit and
     /// what it printed.
-    fn run(&self, binding: &Answer<Binding>, args: &[&str]) -> (i32, String) {
+    fn run(&self, binding: &SeamResult<Binding>, args: &[&str]) -> (i32, String) {
         let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
             .expect("the arguments parse");
         let mut out = Vec::new();
@@ -207,7 +207,7 @@ fn two_with(kinds: &str, channels: &str) -> Two {
     }
 }
 
-fn at_of(channel: Answer<Channel>) -> (timber_seams::Promotion, Vec<Digest>, Read) {
+fn at_of(channel: SeamResult<Channel>) -> (timber_seams::Promotion, Vec<Digest>, Read) {
     match channel {
         Ok(Channel::At { head, chain, read }) => {
             (head, chain.into_iter().map(|(d, _)| d).collect(), read)
@@ -247,7 +247,7 @@ fn a_promotion_on_one_machine_is_read_on_another_from_the_ledger_alone() {
     assert_eq!((on(&first), on(&second)), (2, 1));
 
     let ours = at_of(channel(
-        binding.as_ref().unwrap().seams.keeper.as_ref(),
+        binding.as_ref().unwrap().seams.ledger.as_ref(),
         &rc(),
     ));
     assert_eq!(ours.0.to.index, first);
@@ -260,7 +260,7 @@ fn a_promotion_on_one_machine_is_read_on_another_from_the_ledger_alone() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let read = at_of(channel(theirs.seams.keeper.as_ref(), &rc()));
+    let read = at_of(channel(theirs.seams.ledger.as_ref(), &rc()));
     assert_eq!(read.0, ours.0, "machine B read another head");
     assert_eq!(read.1, ours.1, "machine B read another chain");
     assert_eq!(read.2, Read::Source);
@@ -271,7 +271,7 @@ fn a_promotion_on_one_machine_is_read_on_another_from_the_ledger_alone() {
     );
 
     fs::remove_dir_all(&scratch.remote).unwrap();
-    let kept = at_of(channel(theirs.seams.keeper.as_ref(), &rc()));
+    let kept = at_of(channel(theirs.seams.ledger.as_ref(), &rc()));
     assert_eq!((kept.0, kept.1), (ours.0, ours.1));
     match kept.2 {
         Read::Kept { at, said } => {
@@ -311,7 +311,7 @@ fn a_promotion_found_wanting_on_real_profiles_writes_nothing() {
     let layout = Layout::open(a.layout()).unwrap();
     assert!(matches!(
         layout.resolve(&channel_name(&rc())),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -336,7 +336,7 @@ fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
         assert_eq!(code, 0, "{args:?}: {printed}");
     }
     let (head, chain, _) = at_of(channel(
-        binding.as_ref().unwrap().seams.keeper.as_ref(),
+        binding.as_ref().unwrap().seams.ledger.as_ref(),
         &stable(),
     ));
     assert_eq!(head.to.index, first);
@@ -346,7 +346,7 @@ fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
         .as_ref()
         .unwrap()
         .seams
-        .keeper
+        .ledger
         .chain(&stable())
         .unwrap()
         .claims[0]
@@ -456,7 +456,7 @@ fn a_promote_naming_no_signing_landing_or_ledger_signs_as_the_host_and_pushes_to
         .as_ref()
         .unwrap()
         .seams
-        .keeper
+        .ledger
         .chain(&beta())
         .unwrap();
     assert_eq!(chain.claims.len(), 1);
@@ -502,7 +502,7 @@ fn an_asker_the_approvers_do_not_name_is_refused_naming_both_and_nothing_is_appe
     let layout = Layout::open(a.layout()).unwrap();
     assert!(matches!(
         layout.resolve(&channel_name(&rc())),
-        Err(Not::Absent(_))
+        Err(SeamError::Absent(_))
     ));
 }
 
@@ -521,7 +521,7 @@ fn an_approvers_asking_moves_the_channel() {
     let (code, printed) = a.run(&binding, &["promote", "0.1.0", "--to", "rc"]);
     assert_eq!(code, 0, "{printed}");
     let (head, _, _) = at_of(channel(
-        binding.as_ref().unwrap().seams.keeper.as_ref(),
+        binding.as_ref().unwrap().seams.ledger.as_ref(),
         &rc(),
     ));
     assert_eq!(head.to.index, first);

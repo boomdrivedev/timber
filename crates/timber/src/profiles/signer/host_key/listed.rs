@@ -4,7 +4,7 @@
 //! option read is `valid-before="<time>Z"`.
 
 use ssh_key::PublicKey;
-use timber_seams::{Answer, NamedSigner, Not};
+use timber_seams::{NamedSigner, SeamError, SeamResult};
 
 use super::HostKey;
 
@@ -23,13 +23,13 @@ pub(super) struct Listed {
 /// signer when one does and the listing cannot be read, so a broken
 /// listing is never passed over
 /// (absent-refused-and-unreadable-are-three-answers).
-pub(super) fn read(named: &NamedSigner) -> Answer<Option<Listed>> {
+pub(super) fn read(named: &NamedSigner) -> SeamResult<Option<Listed>> {
     let words: Vec<&str> = named.verified_by.split_whitespace().collect();
     let Some(at) = key_type_at(&words) else {
         return Ok(None);
     };
     let broken = |said: String| {
-        Not::unreadable(
+        SeamError::unreadable(
             &HostKey::source(),
             format!("the key the policy lists for the signer {}", named.id),
             Some(said),
@@ -174,7 +174,7 @@ mod tests {
     /// The words an unreadable listing carries, once it names the signer.
     fn broken(verified_by: &str) -> String {
         match read(&named(verified_by)) {
-            Err(Not::Unreadable(u)) => {
+            Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source.seam, Seam::Signer);
                 assert_eq!(u.what, "the key the policy lists for the signer host");
                 u.said.expect("the words it was read with")

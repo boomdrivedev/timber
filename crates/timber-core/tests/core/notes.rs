@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::common::{landed, Fixture, Repo, CLIFF_TOML};
 use timber_core::{derive, notes, Derived, Kind, Noted, Versioned};
-use timber_seams::{Component, ComponentName, Not, Revision, Version};
+use timber_seams::{Component, ComponentName, Revision, SeamError, Version};
 
 fn lib() -> Component {
     Component {
@@ -39,7 +39,7 @@ fn notes_of(repo: &Repo, v: &Versioned) -> String {
     rendered(repo, v).unwrap()
 }
 
-fn rendered(repo: &Repo, v: &Versioned) -> Result<String, Not> {
+fn rendered(repo: &Repo, v: &Versioned) -> Result<String, SeamError> {
     notes::render(
         &repo.history(),
         &v.component,
@@ -311,7 +311,7 @@ fn a_template_that_does_not_parse_is_unreadable_naming_it_at_the_revision() {
     );
     repo.touch("feat: lib", &["crates/lib"]);
     let v = versioned(&repo);
-    let Err(Not::Unreadable(u)) = rendered(&repo, &v) else {
+    let Err(SeamError::Unreadable(u)) = rendered(&repo, &v) else {
         panic!("a template that does not parse rendered notes")
     };
     assert_eq!(u.what, format!("cliff.toml at {}", repo.head()));
@@ -328,7 +328,7 @@ fn a_template_git_cliff_cannot_render_is_unreadable_naming_the_notes() {
     );
     repo.touch("feat: lib", &["crates/lib"]);
     let v = versioned(&repo);
-    let Err(Not::Unreadable(u)) = rendered(&repo, &v) else {
+    let Err(SeamError::Unreadable(u)) = rendered(&repo, &v) else {
         panic!("a template git-cliff cannot render rendered notes")
     };
     assert_eq!(u.what, "the notes of lib 0.1.0");

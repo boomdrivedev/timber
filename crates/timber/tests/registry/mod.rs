@@ -34,7 +34,7 @@ use timber::profiles::store::registry::Registry;
 use timber_conformance::seams::store::{self, settled, StoreRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Answer, Digest, Envelope, Held, Manifest, Name, Not, Put, RepositoryName, Store, Why,
+    Digest, Envelope, Held, Manifest, Name, Put, RepositoryName, SeamError, SeamResult, Store, Why,
 };
 
 /// The one user the registries that ask for a credential take, and the
@@ -383,37 +383,39 @@ impl Prefixed {
 }
 
 impl Store for Prefixed {
-    fn put_bytes(&self, bytes: &[u8]) -> Answer<Put> {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.registry.put_bytes(bytes)
     }
-    fn put_artifact(&self, manifest: &Manifest) -> Answer<Put> {
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         self.registry.put_artifact(manifest)
     }
-    fn attach(&self, subject: &Digest, attestation: &Envelope) -> Answer<Put> {
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
         self.registry.attach(subject, attestation)
     }
-    fn claims_of(&self, digest: &Digest) -> Answer<Vec<Envelope>> {
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         self.registry.claims_of(digest)
     }
-    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
         self.registry.name(&self.named(name), to, expected)
     }
-    fn resolve(&self, name: &Name) -> Answer<Digest> {
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.registry.resolve(&self.named(name))
     }
-    fn read(&self, digest: &Digest) -> Answer<Held> {
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.registry.read(digest)
     }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
         name: &timber_seams::EcosystemName,
-    ) -> Answer<Vec<timber_seams::Version>> {
+    ) -> SeamResult<Vec<timber_seams::Version>> {
         self.registry.versions(ecosystem, &self.artifact(name))
     }
     /// The entries whose build identity carries the run's prefix, listed
     /// without it, so a scenario sees its own entries alone.
-    fn cache_entries(&self) -> Answer<Vec<(timber_seams::BuildId, Answer<timber_seams::Pushed>)>> {
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
         Ok(self
             .registry
             .cache_entries()?
@@ -424,7 +426,7 @@ impl Store for Prefixed {
             })
             .collect())
     }
-    fn remove_cache_entry(&self, build: &timber_seams::BuildId, at: &Digest) -> Answer<()> {
+    fn remove_cache_entry(&self, build: &timber_seams::BuildId, at: &Digest) -> SeamResult<()> {
         self.registry.remove_cache_entry(
             &timber_seams::BuildId::new(format!("{}{build}", self.prefix)),
             at,
@@ -722,7 +724,7 @@ pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
     assert_eq!(store.read(&own), Ok(Held::Bytes(manifest)));
     assert_eq!(store.claims_of(&bytes), Ok(vec![]));
     match store.name(&one, &own, Some(&bytes)) {
-        Err(Not::Refused(r)) => {
+        Err(SeamError::Refused(r)) => {
             assert_eq!(r.why, Why::Said);
             assert!(r.said.unwrap().contains(bytes.as_str()));
         }
@@ -733,10 +735,10 @@ pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
     let missing = Digest::of(b"bytes no name names");
     let three = Name::new("cache/three");
     match store.name(&three, &missing, None) {
-        Err(Not::Absent(a)) => assert_eq!(a.what, missing.to_string()),
+        Err(SeamError::Absent(a)) => assert_eq!(a.what, missing.to_string()),
         answer => panic!("a name at a digest not held answered {answer:?}"),
     }
-    assert!(matches!(store.resolve(&three), Err(Not::Absent(_))));
+    assert!(matches!(store.resolve(&three), Err(SeamError::Absent(_))));
 }
 
 /// A moved repository's history carried by `carry::history` from `from` to
@@ -756,7 +758,7 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
     use timber_core::carry::{self, ChannelCarried, Root, VersionCarried};
     use timber_seams::{
         artifact_name, channel_name, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim,
-        ClaimKind, ComponentName, Ecosystem, EcosystemName, IndexMeta, Keeper, Moved, Promotion,
+        ClaimKind, ComponentName, Ecosystem, EcosystemName, IndexMeta, Ledger, Moved, Promotion,
         Revision, Satisfied, Seam, Signature, SignerId, Source, Version, IN_TOTO,
     };
 
@@ -859,8 +861,8 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
         .unwrap();
 
     let (left_store, bound_store) = (left(), at(&to));
-    let left_keeper = InStore::new(Box::new(left()), kept.path().join("left"));
-    let bound_keeper = InStore::new(Box::new(at(&to)), kept.path().join("bound"));
+    let left_ledger = InStore::new(Box::new(left()), kept.path().join("left"));
+    let bound_ledger = InStore::new(Box::new(at(&to)), kept.path().join("bound"));
     let (left_source, bound_source) = (
         Source::new(Seam::Store, format!("registry {root}, {from}")),
         Source::new(Seam::Store, format!("registry {root}, {to}")),
@@ -870,13 +872,13 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
             repository: &from,
             store: &left_store,
             source: &left_source,
-            keeper: &left_keeper,
+            ledger: &left_ledger,
         },
         Root {
             repository: &to,
             store: &bound_store,
             source: &bound_source,
-            keeper: &bound_keeper,
+            ledger: &bound_ledger,
         },
         std::slice::from_ref(&version),
         std::slice::from_ref(&beta),
@@ -905,7 +907,7 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
     assert_eq!(walked.claims, vec![promotion]);
 
     match at(&from).resolve(&channel_name(&beta)) {
-        Err(Not::Refused(r)) => assert_eq!(
+        Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::RootMoved {
                 from: from.lowercased(),
