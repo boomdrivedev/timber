@@ -155,19 +155,6 @@ fn signers() -> String {
     )
 }
 
-/// The words of an unreadable answer, once it names the file and the
-/// revision.
-fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>, revision: &Revision) -> String {
-    match answer {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, source());
-            assert_eq!(u.what, format!("{POLICY_FILE} at {revision}"));
-            u.said.expect("the words it was read with")
-        }
-        other => panic!("answered {other:?}, not unreadable"),
-    }
-}
-
 /// That `answer` is absent from this profile, naming `audience`.
 fn absent(answer: SeamResult<Required>, audience: &str) {
     match answer {
@@ -205,20 +192,6 @@ fn a_host_key_listed_is_a_signer_with_its_verifier_and_reach() {
 }
 
 #[test]
-fn a_signer_with_two_verifiers_is_unreadable_naming_its_table() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[signers.laptop]\nssh = \"ssh-ed25519 AAAA\"\nkms = \"a key's name\"\nkinds = [\"provenance\"]\n\n\
-         [acceptance]\nrequire = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n",
-    );
-    let said = unreadable(repo.policy().policy_for(&at, &Audience::Acceptance), &at);
-    assert_eq!(
-        said,
-        "[signers.laptop] names kms, ssh, and a signer is verified by one key"
-    );
-}
-
-#[test]
 fn acceptance_requires_its_claims_in_the_order_written() {
     let repo = Repo::new();
     let at = repo.at(&format!(
@@ -249,31 +222,6 @@ fn acceptance_requires_its_claims_in_the_order_written() {
             kinds: vec![ClaimKind::Verdict],
             checks: vec![Check::new("cli:test"), Check::new("core:test")],
         }]
-    );
-}
-
-#[test]
-fn acceptance_naming_a_channel_is_unreadable_naming_its_table() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[acceptance]\nbound_to = \"beta\"\nrequire = []\n",
-        signers()
-    ));
-    let said = unreadable(repo.policy().policy_for(&at, &Audience::Acceptance), &at);
-    assert!(said.starts_with("[acceptance] names bound_to"), "{said}");
-}
-
-#[test]
-fn a_signer_the_signers_table_lacks_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[layout]\nrequire = [{{ kind = \"acceptance\", signers = [\"gate\"] }}]\n",
-        signers()
-    ));
-    let said = unreadable(repo.policy().policy_for(&at, &Audience::Layout), &at);
-    assert_eq!(
-        said,
-        "[layout] requires a claim of the signer gate, which [signers] does not name"
     );
 }
 
@@ -439,21 +387,6 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
     );
 }
 
-#[test]
-fn a_malformed_file_is_unreadable_with_the_parsers_words() {
-    let repo = Repo::new();
-    let text = "[signers.laptop\nssh = \"x\"\n";
-    let at = repo.at(text);
-    let said = unreadable(repo.policy().policy_for(&at, &Audience::Acceptance), &at);
-    let words = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
-    assert_eq!(said, words);
-
-    let at = repo.at("[signers.laptop]\nssh = \"x\"\nkinds = [\"blessing\"]\n");
-    let said = unreadable(repo.policy().policy_for(&at, &Audience::Acceptance), &at);
-    assert!(said.starts_with("[signers.laptop] kinds: "), "{said}");
-    assert!(said.contains("blessing"), "{said}");
-}
-
 // The channels: helpers
 
 /// A `[[component]]` table with every key the core requires.
@@ -551,19 +484,6 @@ fn by_the_gate(signers: Vec<NamedSigner>) -> RequiredClaim {
     }
 }
 
-/// The words of the channels' answer and of `channel`'s policy, which
-/// are one.
-fn both_unreadable(repo: &Repo, at: &Revision, channel: &ChannelId) -> String {
-    both_unreadable_in(&repo.policy(), at, channel)
-}
-
-/// [`both_unreadable`] for the profile `policy`.
-fn both_unreadable_in(policy: &Judged, at: &Revision, channel: &ChannelId) -> String {
-    let said = unreadable(policy.channels(at), at);
-    assert_eq!(unreadable(channel_policy_in(policy, at, channel), at), said);
-    said
-}
-
 // Requirement: An audience with no table is absent
 
 #[test]
@@ -641,85 +561,13 @@ fn the_one_declared_component_holds_its_channels_in_the_per_component_form() {
 }
 
 #[test]
-fn the_flat_form_among_components_is_unreadable_naming_the_form() {
+fn a_channel_named_like_a_tag_with_no_version_in_it_is_read() {
     let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.edge]\nrequire = []\n",
-        component("lib"),
-        component("web")
-    ));
-    let said = both_unreadable(&repo, &at, &id(Some("lib"), "beta"));
-    assert_eq!(
-        said,
-        format!(
-            "[channels.edge] names no component, and {POLICY_FILE} declares lib, web: a channel is declared as [channels.<component>.<name>]"
-        )
-    );
-}
-
-#[test]
-fn a_channel_under_a_component_not_declared_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.app.edge]\nrequire = []\n",
-        component("lib")
-    ));
-    let said = both_unreadable(&repo, &at, &id(Some("lib"), "beta"));
-    assert_eq!(
-        said,
-        format!(
-            "[channels.app.edge] names the component app, which {POLICY_FILE} does not declare; it declares lib"
-        )
-    );
-}
-
-#[test]
-fn a_channel_named_as_a_tag_of_its_components_versions_is_unreadable_naming_the_tag() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.lib.\"lib-v1.2.0\"]\nrequire = []\n",
-        component("lib")
-    ));
-    let said = both_unreadable(&repo, &at, &id(Some("lib"), "beta"));
-    assert_eq!(
-        said,
-        "[channels.lib.lib-v1.2.0] names a channel lib-v1.2.0 of lib, which reads as the tag \
-         lib-v1.2.0 of version 1.2.0 of lib, whose tags carry the prefix lib-v: a registry \
-         holds a component's channel and its versions as tags of one repository, so a channel \
-         never shares a version's tag (C.1)"
-    );
     let at = repo.at(&format!(
         "{}[channels.lib.lib-v1]\nrequire = []\n",
         component("lib")
     ));
     assert!(repo.policy().channels(&at).is_ok());
-}
-
-#[test]
-fn the_component_key_of_before_is_unreadable_naming_the_form_to_use() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.edge]\ncomponent = \"lib\"\nrequire = []\n",
-        component("lib")
-    ));
-    let said = both_unreadable(&repo, &at, &id(Some("lib"), "beta"));
-    assert_eq!(
-        said,
-        "[channels.edge] names its component with component = \"lib\", and a channel of a component is declared as [channels.lib.edge]"
-    );
-}
-
-#[test]
-fn a_per_component_table_where_no_component_is_declared_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.lib.edge]\nrequire = []\n");
-    let said = both_unreadable(&repo, &at, &id(None, "beta"));
-    assert_eq!(
-        said,
-        format!(
-            "[channels.lib.edge] names the component lib, and {POLICY_FILE} declares no component: a channel is declared as [channels.<name>]"
-        )
-    );
 }
 
 // Requirement: A channel is bound within its component
@@ -746,32 +594,6 @@ fn a_bound_channel_names_the_channel_it_is_bound_to() {
             promoted_by: vec![],
             approvers: vec![],
         })
-    );
-}
-
-#[test]
-fn a_binding_across_components_is_unreadable_naming_the_channel_bound_to() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.lib.next]\nbound_to = \"edge\"\n\n[channels.web.edge]\nrequire = []\n",
-        component("lib"),
-        component("web")
-    ));
-    let said = both_unreadable(&repo, &at, &id(Some("lib"), "next"));
-    assert_eq!(
-        said,
-        "[channels.lib.next] is bound to edge, which is no channel of lib, and a channel is bound only within its component (125)"
-    );
-}
-
-#[test]
-fn a_binding_to_a_channel_not_declared_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.next]\nbound_to = \"edge\"\n");
-    let said = both_unreadable(&repo, &at, &id(None, "next"));
-    assert_eq!(
-        said,
-        "[channels.next] is bound to edge, which the file neither declares, gives nor makes"
     );
 }
 
@@ -842,18 +664,6 @@ fn every_component_is_given_beta_and_stable() {
     );
 }
 
-#[test]
-fn the_channels_of_a_file_not_read_answer_as_policy_for() {
-    let repo = Repo::new();
-    let text = "[channels.beta\nrequire = []\n";
-    let at = repo.at(text);
-    let said = unreadable(repo.policy().listed(&at), &at);
-    assert_eq!(
-        said,
-        toml::from_str::<toml::Table>(text).unwrap_err().to_string()
-    );
-}
-
 // Requirement: How a declared channel moves is read from its table
 
 #[test]
@@ -883,17 +693,6 @@ fn a_hand_declared_channel_takes_prereleases_where_its_table_says_so() {
         Moves::EachPublish { prereleases: true },
     ));
     assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-}
-
-#[test]
-fn a_following_channel_that_is_bound_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.edge]\non_each_publish = true\nbound_to = \"beta\"\n");
-    let said = both_unreadable(&repo, &at, &id(None, "edge"));
-    assert_eq!(
-        said,
-        "[channels.edge] follows each publish and is bound to beta, and a bound channel takes no version from a publish (37)"
-    );
 }
 
 // Requirement: The same line overrides a given
@@ -1034,64 +833,6 @@ fn beta_takes_prereleases_by_the_same_line_and_stable_stays_bound_to_it() {
     );
 }
 
-#[test]
-fn a_key_that_would_switch_a_given_on_or_off_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    for (text, table, key) in [
-        ("[channels.beta]\non = false\n", "[channels.beta]", "on"),
-        (
-            "[channels.stable]\nheld = true\n",
-            "[channels.stable]",
-            "held",
-        ),
-        ("[channels.alpha]\non = true\n", "[channels.alpha]", "on"),
-    ] {
-        let at = repo.at(text);
-        let said = both_unreadable(&repo, &at, &id(None, "stable"));
-        assert_eq!(
-            said,
-            format!(
-                "{table} names {key}, and writing a channel's table is the one switch that turns it on: no key turns a channel on or off, and nothing turns beta or stable off (C.10)"
-            )
-        );
-    }
-}
-
-#[test]
-fn prereleases_on_a_channel_that_does_not_follow_each_publish_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    for (text, table) in [
-        (
-            "[channels.stable]\nprereleases = true\n",
-            "[channels.stable]",
-        ),
-        (
-            "[channels.edge]\nrequire = []\nprereleases = false\n",
-            "[channels.edge]",
-        ),
-    ] {
-        let at = repo.at(text);
-        let said = both_unreadable(&repo, &at, &id(None, "beta"));
-        assert_eq!(
-            said,
-            format!(
-                "{table} names prereleases, and only a channel that moves on each publish takes prereleases: this one takes no version from a publish (37, C.10)"
-            )
-        );
-    }
-}
-
-#[test]
-fn a_cycle_of_bindings_is_unreadable_naming_a_table_of_it() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.beta]\nbound_to = \"stable\"\n");
-    let said = both_unreadable(&repo, &at, &id(None, "beta"));
-    assert_eq!(
-        said,
-        "[channels.beta] is bound in a cycle, beta to stable to beta, and no version could ever reach it (37)"
-    );
-}
-
 // Requirement: The given channels' policy names the gate
 
 #[test]
@@ -1229,46 +970,6 @@ fn approvers_under_a_hand_declared_channel_are_read() {
 }
 
 #[test]
-fn an_approver_the_signers_table_lacks_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.stable]\napprovers = [\"nobody\"]\n",
-        askers_table()
-    ));
-    let said = both_unreadable(&repo, &at, &id(None, "stable"));
-    assert_eq!(
-        said,
-        "[channels.stable] names the approver nobody, which [signers] does not name"
-    );
-}
-
-#[test]
-fn an_empty_approvers_list_is_unreadable_naming_its_table() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.stable]\napprovers = []\n");
-    let said = both_unreadable(&repo, &at, &id(None, "stable"));
-    assert_eq!(
-        said,
-        "[channels.stable] names no approver, and an empty approvers would read as naming no one; leave it out for any asker the gate verifies (C.10)"
-    );
-}
-
-#[test]
-fn approvers_under_a_channel_an_environment_makes_are_unreadable_naming_its_table() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-         [channels.prod]\napprovers = [\"ci\"]\n",
-        askers_table()
-    ));
-    let said = both_unreadable(&repo, &at, &id(None, "prod"));
-    assert_eq!(
-        said,
-        "[channels.prod] names approvers, and who may ask for prod, a channel its environment makes, is written on [environments.prod] and never on the channel it makes (C.10)"
-    );
-}
-
-#[test]
 fn a_manual_environments_approvers_are_who_may_ask_for_the_channel_it_makes() {
     let repo = Repo::new();
     let at = repo.at(&format!(
@@ -1287,37 +988,7 @@ fn a_manual_environments_approvers_are_who_may_ask_for_the_channel_it_makes() {
     );
 }
 
-#[test]
-fn a_manual_environments_approver_the_signers_table_lacks_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"nobody\"]\n",
-        askers_table()
-    ));
-    assert_eq!(
-        both_unreadable(&repo, &at, &id(None, "prod")),
-        "[environments.prod] names the approver nobody, which [signers] does not name"
-    );
-    let at =
-        repo.at("[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = []\n");
-    assert_eq!(
-        both_unreadable(&repo, &at, &id(None, "prod")),
-        "[environments.prod] names no approver, and an empty approvers would read as naming no one; leave it out for any asker the gate verifies (C.10)"
-    );
-}
-
 // Requirement: The environments' words are read
-
-/// The words of the channels' answer and of the environments', which
-/// are one.
-fn environments_unreadable(repo: &Repo, at: &Revision) -> String {
-    let said = unreadable(repo.policy().channels(at), at);
-    assert_eq!(unreadable(repo.policy().environments(at), at), said);
-    said
-}
-
-/// The words a `target` not of its form ends with.
-const TARGET_FORM_WORDS: &str = "an environment's target is a table of one key, its target's profile, whose value is that target's own table (C.10)";
 
 #[test]
 fn an_environment_naming_its_target_is_read_and_makes_no_channel() {
@@ -1326,95 +997,6 @@ fn an_environment_naming_its_target_is_read_and_makes_no_channel() {
         "[environments.site]\nchannel = \"stable\"\ntarget.nix_cache = { attic = \"fleet:site\" }\n",
     );
     assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
-}
-
-#[test]
-fn a_target_naming_two_profiles_is_unreadable_naming_the_table_and_target() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[environments.site]\nchannel = \"stable\"\n\n\
-         [environments.site.target]\nnix_cache = { attic = \"fleet:site\" }\nbucket = { name = \"example-site\" }\n",
-    );
-    assert_eq!(
-        environments_unreadable(&repo, &at),
-        format!(
-            "[environments.site] names target.bucket and target.nix_cache, and {TARGET_FORM_WORDS}"
-        )
-    );
-}
-
-#[test]
-fn a_target_whose_profile_names_no_table_is_unreadable_naming_the_table_and_target() {
-    let repo = Repo::new();
-    let at = repo
-        .at("[environments.site]\nchannel = \"stable\"\ntarget = { nix_cache = \"fleet:site\" }\n");
-    assert_eq!(
-        environments_unreadable(&repo, &at),
-        format!("[environments.site] names target.nix_cache, which is no table, and {TARGET_FORM_WORDS}")
-    );
-}
-
-#[test]
-fn a_target_that_is_no_table_or_names_no_profile_is_unreadable_naming_target() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.site]\nchannel = \"stable\"\ntarget = \"site\"\n");
-    assert_eq!(
-        environments_unreadable(&repo, &at),
-        format!("[environments.site] names target, which is no table, and {TARGET_FORM_WORDS}")
-    );
-    let at = repo.at("[environments.site]\nchannel = \"stable\"\ntarget = {}\n");
-    assert_eq!(
-        environments_unreadable(&repo, &at),
-        format!("[environments.site] names target with no profile in it, and {TARGET_FORM_WORDS}")
-    );
-}
-
-#[test]
-fn an_environment_with_a_targets_own_key_is_unreadable_naming_the_table_and_the_key() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.site]\nchannel = \"stable\"\nbucket = \"example-site\"\n");
-    assert_eq!(
-        both_unreadable(&repo, &at, &id(None, "stable")),
-        "[environments.site] names bucket, and an environment's table holds channel, policy, after, target and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
-    );
-}
-
-#[test]
-fn approvers_on_an_environment_that_moves_on_its_own_are_unreadable_naming_the_key() {
-    let repo = Repo::new();
-    let refusal = "[environments.site] names approvers, and only a manual environment waits on a yes: no one says yes to an environment whose policy is auto (C.10)";
-    let at = repo.at(&format!(
-        "{}[environments.site]\nchannel = \"stable\"\napprovers = [\"ci\"]\n",
-        askers_table()
-    ));
-    assert_eq!(both_unreadable(&repo, &at, &id(None, "stable")), refusal);
-    let at = repo.at(&format!(
-        "{}[environments.site]\nchannel = \"stable\"\npolicy = \"auto\"\napprovers = [\"ci\"]\n",
-        askers_table()
-    ));
-    assert_eq!(both_unreadable(&repo, &at, &id(None, "stable")), refusal);
-}
-
-#[test]
-fn an_unknown_policy_word_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.prod]\nchannel = \"stable\"\npolicy = \"sometimes\"\n");
-    let said = both_unreadable(&repo, &at, &id(None, "beta"));
-    assert_eq!(
-        said,
-        "[environments.prod] names the policy sometimes, and an environment's policy is auto or manual"
-    );
-}
-
-#[test]
-fn an_environment_following_a_channel_not_known_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.prod]\nchannel = \"edge\"\n");
-    let said = unreadable(repo.policy().listed(&at), &at);
-    assert_eq!(
-        said,
-        "[environments.prod] follows edge, which the file neither declares, gives nor makes"
-    );
 }
 
 #[test]
@@ -1428,19 +1010,6 @@ fn environments_among_components_are_declared_per_component() {
     let mut all = [givens(Some("lib")), givens(Some("web"))].concat();
     all.push(declared(id(Some("web"), "prod"), bound("stable")));
     assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-
-    let at = repo.at(&format!(
-        "{}{}[environments.prod]\nchannel = \"stable\"\n",
-        component("lib"),
-        component("web")
-    ));
-    let said = unreadable(repo.policy().listed(&at), &at);
-    assert_eq!(
-        said,
-        format!(
-            "[environments.prod] names no component, and {POLICY_FILE} declares lib, web: an environment is declared as [environments.<component>.<name>]"
-        )
-    );
 }
 
 // Requirement: The profile answers the environments the file declares
@@ -1585,12 +1154,6 @@ fn a_targets_settings_are_carried_as_written() {
             Some(("pushed", settings))
         )])
     );
-    let at =
-        repo.at("[environments.site]\nchannel = \"stable\"\ntarget.pushed = { share = nan }\n");
-    assert_eq!(
-        environments_unreadable(&repo, &at),
-        "[environments.site] names target.pushed holding NaN, a number a target's settings cannot carry"
-    );
 }
 
 // Requirement: The environments are unreadable as the channels are
@@ -1602,24 +1165,6 @@ fn no_environment_declared_and_no_file_answer_an_empty_list() {
     assert_eq!(repo.policy().environments(&none), Ok(vec![]));
     let at = repo.at(&format!("{}[channels.edge]\n", gate_table(false)));
     assert_eq!(repo.policy().environments(&at), Ok(vec![]));
-}
-
-#[test]
-fn a_broken_environment_table_makes_the_environments_unreadable_as_the_channels() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.prod]\nchannel = \"stable\"\npolicy = \"sometimes\"\n");
-    assert_eq!(
-        environments_unreadable(&repo, &at),
-        "[environments.prod] names the policy sometimes, and an environment's policy is auto or manual"
-    );
-}
-
-#[test]
-fn the_environments_of_a_file_not_read_answer_as_policy_for() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.prod\nchannel = \"stable\"\n");
-    let said = unreadable(repo.policy().environments(&at), &at);
-    assert_eq!(unreadable(repo.policy().channels(&at), &at), said);
 }
 
 // Requirement: A manual environment has a channel of its own
@@ -1837,88 +1382,7 @@ fn the_one_host_108_admits_may_accept_and_promote_and_never_report() {
     assert!(!laptop_the_given_gate().kinds.contains(&ClaimKind::Report));
 }
 
-#[test]
-fn a_report_a_require_names_is_unreadable_naming_its_table() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n{EU_AFTER_US}\n\
-         [channels.us]\nrequire = [{{ kind = \"report\", signers = [\"deployer\"] }}]\n",
-        gate_table(false)
-    ));
-    assert_eq!(
-        unreadable(channel_policy(&repo, &at, &id(None, "us")), &at),
-        "[channels.us] requires a report, and a report names its environment: it is required of the environments an after names, by the channel it makes (C.10)"
-    );
-    let at = repo.at(&format!(
-        "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
-         [acceptance]\nrequire = [{{ kind = \"report\", signers = [\"deployer\"] }}]\n",
-        gate_table(false)
-    ));
-    assert_eq!(
-        unreadable(repo.policy().policy_for(&at, &Audience::Acceptance), &at),
-        "[acceptance] requires a report, and a report names its environment: it is required of the environments an after names, by the channel it makes (C.10)"
-    );
-}
-
-#[test]
-fn after_two_environments_that_follow_two_channels_is_unreadable_naming_them() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[environments.us]\nchannel = \"stable\"\n\n[environments.asia]\nchannel = \"beta\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\", \"asia\"]\n",
-    );
-    let said = unreadable(repo.policy().listed(&at), &at);
-    assert_eq!(
-        said,
-        "[environments.eu] is after us and asia, which follow stable and beta, and the environments one comes after follow one channel"
-    );
-}
-
-#[test]
-fn a_cycle_through_after_is_unreadable_naming_the_table() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[environments.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\n\
-         [environments.us]\nchannel = \"stable\"\nafter = [\"eu\"]\n",
-    );
-    let said = unreadable(repo.policy().listed(&at), &at);
-    assert_eq!(said, "[environments.eu] comes after itself through after");
-}
-
-#[test]
-fn after_an_environment_not_declared_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.eu]\nchannel = \"stable\"\nafter = [\"mars\"]\n");
-    let said = unreadable(repo.policy().listed(&at), &at);
-    assert_eq!(
-        said,
-        "[environments.eu] is after mars, which [environments] does not declare"
-    );
-}
-
 // Requirement: An environment's channel is named for it
-
-#[test]
-fn a_manual_environment_named_beta_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.beta]\nchannel = \"stable\"\npolicy = \"manual\"\n");
-    let said = unreadable(repo.policy().listed(&at), &at);
-    assert_eq!(
-        said,
-        "[environments.beta] makes a channel named beta, which the givens hold, held off or not (C.10)"
-    );
-}
-
-#[test]
-fn a_manual_environment_named_for_a_held_given_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.extended]\nchannel = \"stable\"\npolicy = \"manual\"\n");
-    let said = both_unreadable_in(&repo.holding(), &at, &id(None, "extended"));
-    assert_eq!(
-        said,
-        "[environments.extended] makes a channel named extended, which the givens hold, held off or not (C.10)"
-    );
-}
 
 #[test]
 fn a_line_that_restates_prods_binding_adds_its_claims() {
@@ -1947,20 +1411,6 @@ fn a_line_that_restates_prods_binding_adds_its_claims() {
     );
 }
 
-#[test]
-fn a_line_under_prod_that_rebinds_it_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-         [channels.prod]\nbound_to = \"beta\"\n",
-    );
-    let said = both_unreadable(&repo, &at, &id(None, "prod"));
-    assert_eq!(
-        said,
-        "[channels.prod] would change how prod moves, and prod is bound to stable by its environment's words: a line under a channel an environment makes never changes how it moves (C.10)"
-    );
-}
-
 // Requirement: The table in force lays the fragment beneath the file
 
 #[test]
@@ -1985,39 +1435,6 @@ fn the_shipped_fragment_declares_beta_and_stable_and_holds_nothing_off() {
             ("stable", false, bound("beta")),
         ]
     );
-}
-
-#[test]
-fn a_fragment_that_cannot_be_read_makes_every_answer_unreadable_naming_the_givens() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signers()
-    ));
-    let broken = "[channels.beta\non_each_publish = true\n";
-    let words = toml::from_str::<toml::Table>(broken)
-        .unwrap_err()
-        .to_string();
-    for (text, said) in [
-        (broken, words),
-        (
-            "[acceptance]\nrequire = []\n",
-            "the givens hold acceptance, and they hold only channels' tables, [channels.<name>], and [cache]"
-                .to_string(),
-        ),
-    ] {
-        let policy = repo.with_givens(text);
-        let not = SeamError::unreadable(&source(), GIVENS_NAME, Some(said));
-        assert_eq!(policy.listed(&at), Err(not.clone()));
-        assert_eq!(policy.environments(&at), Err(not.clone()));
-        for audience in [
-            Audience::Acceptance,
-            Audience::Layout,
-            Audience::Channel(id(None, "beta")),
-        ] {
-            assert_eq!(policy.policy_for(&at, &audience), Err(not.clone()));
-        }
-    }
 }
 
 #[test]
@@ -2128,12 +1545,6 @@ fn a_held_given_is_switched_on_for_one_component_alone() {
 fn a_channel_held_off_is_no_channel() {
     let repo = Repo::new();
     let policy = repo.holding();
-    let at = repo.at("[environments.prod]\nchannel = \"canary\"\n");
-    let said = both_unreadable_in(&policy, &at, &id(None, "canary"));
-    assert_eq!(
-        said,
-        "[environments.prod] follows canary, which the givens hold off until [channels.canary] is written, and a channel held off is no channel (C.10)"
-    );
     let at = repo.at(&signers());
     assert_eq!(policy.listed(&at), Ok(givens(None)));
     absent(
@@ -2244,46 +1655,6 @@ fn two_publishers() -> String {
         "[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n\n\
          [signers.desk]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"provenance\"]\n\n"
     )
-}
-
-/// That `answer` is the refusal of a policy with several publishers and
-/// no gate, wanting an acceptance no signer may make, in its own words.
-fn refused_for_no_gate(answer: SeamResult<Required>, what: &str) {
-    assert_eq!(
-        answer,
-        Err(SeamError::refused(
-            &source(),
-            Why::Wanting {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![],
-            },
-            Some("several publishers and no gate, name an accepting signer".into()),
-        )),
-        "{what}"
-    );
-}
-
-#[test]
-fn two_publishers_and_no_gate_refuse_acceptance_and_the_given_channels_in_words() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        two_publishers()
-    ));
-    refused_for_no_gate(
-        repo.policy().policy_for(&at, &Audience::Acceptance),
-        "acceptance",
-    );
-    for channel in ["beta", "stable"] {
-        refused_for_no_gate(channel_policy(&repo, &at, &id(None, channel)), channel);
-    }
-    let bare = repo.at(&two_publishers());
-    refused_for_no_gate(
-        repo.policy().policy_for(&bare, &Audience::Acceptance),
-        "acceptance with no [acceptance] table",
-    );
 }
 
 #[test]
@@ -2549,22 +1920,6 @@ fn a_layouts_verdict_is_asked_of_every_artifact() {
 }
 
 #[test]
-fn a_key_naming_the_artifacts_a_claim_is_asked_of_is_unreadable() {
-    let repo = Repo::new();
-    let text = format!(
-        "{}[acceptance]\nrequire = [\n  \
-         {{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"], asked_of = \"built\" }},\n]\n",
-        signers()
-    );
-    let at = repo.at(&text);
-    let said = unreadable(repo.policy().policy_for(&at, &Audience::Acceptance), &at);
-    assert_eq!(
-        said,
-        "[acceptance]: unknown field `asked_of`, expected one of `kind`, `check`, `signers`"
-    );
-}
-
-#[test]
 fn the_keeping_time_written_is_answered_written() {
     let repo = Repo::new();
     let at = repo.at(&format!("{}[cache]\nkeep_days = 14\n", signers()));
@@ -2610,16 +1965,6 @@ fn a_revision_with_no_file_answers_the_givens_thirty_days() {
             given: true
         })
     );
-    let policy = repo.with_givens("[channels.edge]\non_each_publish = true\n");
-    assert_eq!(
-        policy.cache_kept(&none),
-        Err(SeamError::unreadable(
-            &source(),
-            GIVENS_NAME,
-            Some("the givens give no [cache] keep_days".into())
-        )),
-        "a fragment that gives no time is named"
-    );
 }
 
 #[test]
@@ -2633,51 +1978,6 @@ fn keep_days_of_zero_is_answered() {
             given: false
         })
     );
-}
-
-#[test]
-fn another_key_under_cache_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}[cache]\nkeep = 14\n", signers()));
-    let policy = repo.policy();
-    assert_eq!(
-        unreadable(policy.cache_kept(&at), &at),
-        "[cache] names keep, and [cache] holds keep_days alone"
-    );
-    assert!(
-        policy.listed(&at).is_ok(),
-        "[cache] is read when the keeping time is asked"
-    );
-}
-
-#[test]
-fn keep_days_of_another_form_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    for (written, said) in [
-        (
-            "\"14d\"",
-            "[cache] keep_days is \"14d\", and it is a whole number of days from 0 to 4294967295",
-        ),
-        (
-            "-1",
-            "[cache] keep_days is -1, and it is a whole number of days from 0 to 4294967295",
-        ),
-        (
-            "4294967296",
-            "[cache] keep_days is 4294967296, and it is a whole number of days from 0 to 4294967295",
-        ),
-        (
-            "14.5",
-            "[cache] keep_days is 14.5, and it is a whole number of days from 0 to 4294967295",
-        ),
-    ] {
-        let at = repo.at(&format!("[cache]\nkeep_days = {written}\n"));
-        assert_eq!(
-            unreadable(repo.policy().cache_kept(&at), &at),
-            said,
-            "{written}"
-        );
-    }
 }
 
 // Requirement: The profile answers the repository's declarations
@@ -2779,33 +2079,6 @@ fn no_file_at_the_revision_is_the_one_component_under_the_given_rule() {
 }
 
 #[test]
-fn a_task_that_is_no_text_is_unreadable_with_the_parsers_words() {
-    let repo = Repo::new();
-    let text = "outputs = [\"site\"]\n\n[build.outputs.site]\ntask = 3\n";
-    let at = repo.at(text);
-    let said = unreadable(repo.policy().declarations(&at), &at);
-    let words = toml::from_str::<File>(text).err().unwrap().to_string();
-    assert_eq!(said, words);
-    assert!(said.contains("task"), "{said}");
-}
-
-#[test]
-fn two_components_with_one_prefix_are_refused_naming_both() {
-    let Err(SeamError::Refused(r)) = declarations_of(&TWO.replace("web-v", "lib-v")) else {
-        panic!("one prefix twice was read")
-    };
-    assert_eq!(
-        r.why,
-        Why::DeclaredTwice {
-            first: ComponentName::new("lib"),
-            second: ComponentName::new("web"),
-            what: "prefix \"lib-v\"".into(),
-        }
-    );
-    assert_eq!(r.source, source());
-}
-
-#[test]
 fn a_file_committed_after_the_revision_is_not_read() {
     let repo = Repo::new();
     let earlier = repo.at(TWO);
@@ -2844,21 +2117,6 @@ fn two_components_are_read_each_with_its_own_outputs_paths_and_prefix() {
                 "web-v"
             ),
         ]
-    );
-}
-
-#[test]
-fn two_components_with_one_name_are_refused_naming_both() {
-    let Err(SeamError::Refused(r)) = declarations_of(&TWO.replace("\"web\"", "\"lib\"")) else {
-        panic!("one name twice was read")
-    };
-    assert_eq!(
-        r.why,
-        Why::DeclaredTwice {
-            first: ComponentName::new("lib"),
-            second: ComponentName::new("lib"),
-            what: "name \"lib\"".into(),
-        }
     );
 }
 
@@ -2902,25 +2160,6 @@ ecosystem = "a later reader's"
 }
 
 #[test]
-fn a_malformed_file_is_unreadable_naming_the_file_and_revision_with_the_parsers_words() {
-    let repo = Repo::new();
-    let at = repo.at("[[component]\nname = 1\n");
-    let said = unreadable(repo.policy().declarations(&at), &at);
-    let parser = toml::from_str::<toml::Table>("[[component]\nname = 1\n")
-        .unwrap_err()
-        .to_string();
-    assert_eq!(said, parser);
-}
-
-#[test]
-fn a_component_missing_a_key_is_unreadable_with_the_parsers_words() {
-    let repo = Repo::new();
-    let at = repo.at("[[component]]\nname = \"lib\"\noutputs = []\npaths = [\"a/**\"]\n");
-    let said = unreadable(repo.policy().declarations(&at), &at);
-    assert!(said.contains("missing field `prefix`"), "{said}");
-}
-
-#[test]
 fn a_components_outputs_are_read_with_their_ecosystems() {
     let policy = TWO
         .replace(
@@ -2959,100 +2198,8 @@ fn the_one_components_projections_are_read_from_the_top_level() {
     assert_eq!(declared.projection_of(&one, &OutputName::new("cli")), None);
 }
 
-#[test]
-fn a_projection_naming_an_undeclared_output_is_unreadable_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(&TWO.replace(
-        "prefix = \"lib-v\"\n",
-        "prefix = \"lib-v\"\nprojections = { site = \"file\" }\n",
-    ));
-    let said = unreadable(repo.policy().declarations(&at), &at);
-    assert!(
-        said.contains("component lib: projections names site"),
-        "{said}"
-    );
-
-    let at = repo.at("outputs = [\"site\"]\n[projections]\ncli = \"file\"\n");
-    let said = unreadable(repo.policy().declarations(&at), &at);
-    assert!(said.contains("projections names cli"), "{said}");
-}
-
-#[test]
-fn an_output_packed_as_notes_is_refused_naming_the_component_and_the_output() {
-    let Err(SeamError::Refused(r)) = declarations_of(
-        "outputs = [\"site\", \"changelog\"]\n[projections]\nsite = \"file\"\nchangelog = \"notes\"\n",
-    ) else {
-        panic!("an output packed as notes was read")
-    };
-    assert_eq!(r.why, Why::Said);
-    assert_eq!(r.source, source());
-    let said = r.said.unwrap();
-    assert!(
-        said.contains("component repository: projections packs changelog as notes"),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_components_output_packed_as_notes_is_refused_naming_both() {
-    let policy = TWO.replace(
-        "prefix = \"web-v\"\n",
-        "prefix = \"web-v\"\nprojections = { site = \"file\", cli = { ecosystem = \"notes\" } }\n",
-    );
-    let Err(SeamError::Refused(r)) = declarations_of(&policy) else {
-        panic!("a component's output packed as notes was read")
-    };
-    assert_eq!(r.why, Why::Said);
-    let said = r.said.unwrap();
-    assert!(
-        said.contains("component web: projections packs cli as notes"),
-        "{said}"
-    );
-}
-
 // Requirement (component-versions): No component's tag enters a reserved
 // space
-
-fn reserved(component: &str, what: &str, space: &str) -> Why {
-    Why::Reserved {
-        component: ComponentName::new(component),
-        what: what.into(),
-        space: space.into(),
-    }
-}
-
-fn refused_reading(policy: &str) -> timber_seams::Refusal {
-    match declarations_of(policy) {
-        Err(SeamError::Refused(r)) => r,
-        other => panic!("{policy} was read: {other:?}"),
-    }
-}
-
-#[test]
-fn a_prefix_in_the_artifact_space_is_refused_naming_the_component_the_prefix_and_the_space() {
-    let r = refused_reading(&TWO.replace("web-v", "artifact/web-v"));
-    assert_eq!(
-        r.why,
-        reserved("web", "prefix \"artifact/web-v\"", "artifact/")
-    );
-    assert_eq!(r.source, source());
-    let channel = refused_reading(&TWO.replace("lib-v", "channel/lib-v"));
-    assert_eq!(
-        channel.why,
-        reserved("lib", "prefix \"channel/lib-v\"", "channel/")
-    );
-}
-
-#[test]
-fn the_rules_prefix_in_the_cache_space_is_refused_naming_it() {
-    let r = refused_reading("[version]\nprefix = \"cache/\"\n");
-    assert_eq!(r.why, reserved("repository", "prefix \"cache/\"", "cache/"));
-    let text = r.why.to_string();
-    assert!(
-        text.contains("prefix \"cache/\"") && text.contains("enters cache/"),
-        "{text}"
-    );
-}
 
 #[test]
 fn a_prefix_that_only_begins_like_a_space_is_read() {
@@ -3060,70 +2207,76 @@ fn a_prefix_that_only_begins_like_a_space_is_read() {
     assert_eq!(declared.components[1].prefix, "artifact-v");
 }
 
-// Requirement (component-versions): A component's name names one
-// repository
+// Requirement: A file that breaks the policy's form is unreadable,
+// naming the table; one that breaks a rule is refused in words
 
-#[test]
-fn a_component_named_for_a_reserved_space_is_refused_naming_it_and_the_space() {
-    let r = refused_reading(&TWO.replace("\"web\"", "\"cache\""));
-    assert_eq!(r.why, reserved("cache", "name \"cache\"", "cache/"));
-    let r = refused_reading(&TWO.replace("\"lib\"", "\"artifact\""));
-    assert_eq!(
-        r.why,
-        reserved("artifact", "name \"artifact\"", "artifact/")
-    );
-}
+/// The revision every wrong policy file is judged at.
+const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 
-#[test]
-fn a_component_named_as_the_undeclared_one_is_refused_naming_it() {
-    let r = refused_reading(&TWO.replace("\"web\"", "\"repository\""));
-    let Why::Reserved { component, .. } = &r.why else {
-        panic!("refused for {:?}", r.why)
+/// Every question the seam is asked of the policy file `text` at
+/// [`JUDGED_AT`], with the fragment `givens` beneath it, and its answer:
+/// acceptance, a layout, the channels and the policy of each channel in
+/// force, or of the given beta where the channels cannot be read, the
+/// environments, the keeping time and the declarations.
+fn asked(text: &[u8], givens: &str) -> String {
+    let profile = PolicyFile::with_givens("/nowhere", givens);
+    let revision = Revision::new(JUDGED_AT);
+    let at = || -> SeamResult<AtRevision> {
+        AtRevision::new(
+            profile.source().clone(),
+            revision.clone(),
+            profile.givens()?.clone(),
+            Some(text.to_vec()),
+        )
     };
-    assert_eq!(component.as_str(), "repository");
-    assert!(r.why.to_string().contains("component repository"));
-}
-
-#[test]
-fn a_reserved_name_in_another_case_is_refused_naming_it_and_the_space() {
-    let r = refused_reading(&TWO.replace("\"web\"", "\"Cache\""));
-    assert_eq!(r.why, reserved("Cache", "name \"Cache\"", "cache/"));
-    let r = refused_reading(&TWO.replace("\"lib\"", "\"ARTIFACT\""));
-    assert_eq!(
-        r.why,
-        reserved("ARTIFACT", "name \"ARTIFACT\"", "artifact/")
-    );
-    let r = refused_reading(&TWO.replace("\"web\"", "\"Repository\""));
-    let Why::Reserved { component, .. } = &r.why else {
-        panic!("refused for {:?}", r.why)
-    };
-    assert_eq!(component.as_str(), "Repository");
-}
-
-#[test]
-fn a_component_whose_name_holds_a_slash_or_a_colon_is_refused_naming_it() {
-    for name in ["web/app", "web:app"] {
-        let r = refused_reading(&TWO.replace("\"web\"", &format!("\"{name}\"")));
-        let Why::Reserved {
-            component, what, ..
-        } = &r.why
-        else {
-            panic!("{name} refused for {:?}", r.why)
-        };
-        assert_eq!(component.as_str(), name);
-        assert_eq!(what, &format!("name \"{name}\""));
+    let mut asked: Vec<(String, SeamResult<()>)> = Vec::new();
+    for audience in [Audience::Acceptance, Audience::Layout] {
+        let answer = at().and_then(|at| at.policy_for(&audience)).map(drop);
+        asked.push((audience_name(&audience), answer));
     }
+    let channels = at().and_then(|at| at.channels());
+    let in_force = match &channels {
+        Ok(channels) => channels
+            .in_force
+            .iter()
+            .map(|c| c.channel.clone())
+            .collect(),
+        Err(_) => vec![id(None, "beta")],
+    };
+    asked.push(("channels".into(), channels.map(drop)));
+    for channel in in_force {
+        let audience = Audience::Channel(channel);
+        let answer = at().and_then(|at| at.policy_for(&audience)).map(drop);
+        asked.push((audience_name(&audience), answer));
+    }
+    asked.push((
+        "environments".into(),
+        at().and_then(|at| at.environments()).map(drop),
+    ));
+    asked.push((
+        "cache".into(),
+        at().and_then(|at| at.cache_kept()).map(drop),
+    ));
+    asked.push((
+        "declarations".into(),
+        at().and_then(|at| at.declarations()).map(drop),
+    ));
+    crate::wrong::answers(asked)
 }
 
+/// Each case of `wrong/`, a policy file with one kind of refusal, every
+/// question asked of it and the answers compared with its snapshot
+/// (wrong-input-is-one-table-of-cases-for-each-input): beneath it the
+/// shipped fragment and [`HELD`]'s two givens held off, or in their
+/// place the fragment `<case>.givens` beside it.
 #[test]
-fn two_components_whose_names_differ_only_by_case_are_refused_naming_both() {
-    let r = refused_reading(&TWO.replace("\"web\"", "\"Lib\""));
-    assert_eq!(
-        r.why,
-        Why::DeclaredTwice {
-            first: ComponentName::new("lib"),
-            second: ComponentName::new("Lib"),
-            what: "name once lowercased, \"lib\" and \"Lib\"".into(),
-        }
-    );
+fn each_wrong_policy_file_answers_as_its_snapshot() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::glob!("wrong/*.toml", |case| {
+            let text = std::fs::read(case).unwrap();
+            let givens = std::fs::read_to_string(case.with_extension("givens"))
+                .unwrap_or_else(|_| format!("{GIVENS}{HELD}"));
+            insta::assert_snapshot!(asked(&text, &givens));
+        });
+    });
 }

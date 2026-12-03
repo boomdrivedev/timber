@@ -1,0 +1,3 @@
+# A channel bound to a channel nothing declares, gives or makes.
+[channels.next]
+bound_to = "edge"

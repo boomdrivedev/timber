@@ -1,0 +1,9 @@
+# Targets, which the repository binds in its policy file.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[targets]
+nix_cache = {}

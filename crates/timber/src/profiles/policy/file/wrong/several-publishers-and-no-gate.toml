@@ -1,0 +1,8 @@
+# Two signers that may claim provenance, and none acceptance.
+[signers.laptop]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop"
+kinds = ["provenance"]
+
+[signers.desk]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["provenance"]

@@ -1,0 +1,5 @@
+# An API address naming no host.
+api = "https:///api"
+dataset = "deneb"
+credential = "dash0-dashboards"
+dashboards = ["dashboards"]

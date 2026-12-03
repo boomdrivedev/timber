@@ -1,0 +1,2 @@
+# Closures and no cache to push them to.
+closures = ["swancloud-srv"]

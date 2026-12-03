@@ -1,0 +1,6 @@
+# A registry named by a number.
+[store]
+registry = 5000
+
+[landing]
+branch = {}

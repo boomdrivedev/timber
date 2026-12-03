@@ -43,6 +43,12 @@
     # cases; taplo would rewrite them
     # (timbers-flake-gives-a-module-for-the-bindings-file).
     "nix/tests/files/**"
+    # Each input's table of wrong cases, read as written, a malformed file
+    # among them, and the snapshots insta writes of their answers,
+    # compared byte for byte
+    # (wrong-input-is-one-table-of-cases-for-each-input).
+    "crates/*/src/**/wrong/**"
+    "crates/*/src/**/snapshots/*.snap"
   ];
 
   programs.rustfmt.enable = true;

@@ -1,0 +1,3 @@
+# An attic cache named by a number.
+attic = 3
+closures = ["swancloud-srv"]

@@ -1,0 +1,3 @@
+# A machine named by a number.
+machine = 3
+closure = "swancloud-srv"

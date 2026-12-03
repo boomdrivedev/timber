@@ -1,0 +1,12 @@
+# A component named as the undeclared component, in another case.
+[[component]]
+name = "lib"
+outputs = ["lib-pack"]
+paths = ["crates/lib/**"]
+prefix = "lib-v"
+
+[[component]]
+name = "Repository"
+outputs = ["site", "cli"]
+paths = ["site/**", "crates/web/**"]
+prefix = "web-v"

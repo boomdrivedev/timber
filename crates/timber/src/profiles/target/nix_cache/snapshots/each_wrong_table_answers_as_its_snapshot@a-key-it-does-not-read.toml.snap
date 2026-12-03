@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/nix_cache/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/nix_cache/wrong/a-key-it-does-not-read.toml
+---
+read: the target (nix_cache) could not read setting token of environment cache of swancloud-srv; it said: the nix_cache target reads attic, or cachix with credential, and closures, and no setting token; attic reads the cache's token from its own configuration on the host that pushes, and a Cachix cache's token is in the host's credential credential names

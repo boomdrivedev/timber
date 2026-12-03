@@ -1,0 +1,2 @@
+# A version given to publish, which takes the one its tree gives.
+publish HEAD --version 1.0.0

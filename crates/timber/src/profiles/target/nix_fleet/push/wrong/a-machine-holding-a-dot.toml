@@ -1,0 +1,3 @@
+# A machine whose name holds a dot.
+machine = "srv.local"
+closure = "swancloud-srv"

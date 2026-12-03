@@ -1,0 +1,10 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens)"
+input_file: crates/timber/src/profiles/policy/file/wrong/malformed.toml
+---
+acceptance, layout, channels, the channel beta, environments, cache, declarations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: TOML parse error at line 2, column 16
+  |
+2 | [signers.laptop
+  |                ^
+unclosed table, expected `]`

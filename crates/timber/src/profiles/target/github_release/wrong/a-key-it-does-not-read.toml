@@ -1,0 +1,4 @@
+# A token, which the github_release target does not read.
+credential = "flume-releases"
+assets = ["flume-x86_64-linux.tar.gz"]
+token = "ghp_SECRET"

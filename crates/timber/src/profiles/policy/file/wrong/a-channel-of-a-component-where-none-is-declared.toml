@@ -1,0 +1,3 @@
+# A channel of a component where the file declares none.
+[channels.lib.edge]
+require = []

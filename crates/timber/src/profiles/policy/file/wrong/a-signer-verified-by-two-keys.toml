@@ -1,0 +1,8 @@
+# A signer named with two keys that would verify it.
+[signers.laptop]
+ssh = "ssh-ed25519 AAAA"
+kms = "a key's name"
+kinds = ["provenance"]
+
+[acceptance]
+require = [{ kind = "provenance", signers = ["laptop"] }]

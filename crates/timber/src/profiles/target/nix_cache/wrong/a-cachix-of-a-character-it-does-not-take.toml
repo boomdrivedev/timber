@@ -1,0 +1,4 @@
+# A Cachix cache named by its address.
+cachix = "https://boomdrive.cachix.org"
+credential = "cachix-boomdrive"
+closures = ["boomdrive"]

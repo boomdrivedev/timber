@@ -1,0 +1,9 @@
+# A signer trusted by a string in place of its table.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[trust]
+gate = "ssh-ed25519 AAAA"

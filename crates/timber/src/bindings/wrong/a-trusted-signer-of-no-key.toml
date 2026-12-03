@@ -1,0 +1,8 @@
+# A signer trusted by no key.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[trust.gate]

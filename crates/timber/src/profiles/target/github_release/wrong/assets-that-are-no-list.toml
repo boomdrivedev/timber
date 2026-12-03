@@ -1,0 +1,3 @@
+# Assets named by one string in place of a list.
+credential = "flume-releases"
+assets = "flume.tar.gz"

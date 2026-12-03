@@ -1,0 +1,9 @@
+# A channel of a component the file does not declare.
+[[component]]
+name = "lib"
+outputs = []
+paths = ["lib/**"]
+prefix = "lib-v"
+
+[channels.app.edge]
+require = []

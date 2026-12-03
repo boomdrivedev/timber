@@ -1,0 +1,5 @@
+# Dashboards named by one string in place of a list.
+api = "https://api.us-east-1.aws.dash0.com"
+dataset = "deneb"
+credential = "dash0-dashboards"
+dashboards = "overview"

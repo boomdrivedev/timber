@@ -1,0 +1,5 @@
+# An empty dataset.
+api = "https://api.us-east-1.aws.dash0.com"
+dataset = ""
+credential = "dash0-dashboards"
+dashboards = ["dashboards"]

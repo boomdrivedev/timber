@@ -1,0 +1,10 @@
+# A key file named by a path relative to no directory the file names.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+signer = "laptop"
+key = "keys/laptop"

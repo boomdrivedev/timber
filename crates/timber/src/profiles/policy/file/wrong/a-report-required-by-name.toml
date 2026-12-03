@@ -1,0 +1,11 @@
+# A report required by a table, which names no environment for it.
+[signers.gate]
+ssh = "ssh-ed25519 GGGG"
+kinds = ["acceptance"]
+
+[signers.deployer]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["report"]
+
+[acceptance]
+require = [{ kind = "report", signers = ["deployer"] }]

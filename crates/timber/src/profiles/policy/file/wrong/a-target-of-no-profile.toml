@@ -1,0 +1,4 @@
+# A target naming no profile.
+[environments.site]
+channel = "stable"
+target = {}

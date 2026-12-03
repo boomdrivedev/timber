@@ -1,0 +1,4 @@
+# A target that is no table.
+[environments.site]
+channel = "stable"
+target = "site"

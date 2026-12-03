@@ -64,24 +64,6 @@ impl Host {
             command,
         )
     }
-
-    /// The words of an unreadable answer, once it names the file and
-    /// `at`.
-    fn unreadable(&self, at: Option<&str>) -> String {
-        let file = self.file();
-        match self.read() {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, Source::host(&file));
-                let what = match at {
-                    Some(at) => format!("{}, {at}", file.display()),
-                    None => file.display().to_string(),
-                };
-                assert_eq!(u.what, what);
-                u.said.expect("the words it was read with")
-            }
-            other => panic!("answered {other:?}, not unreadable"),
-        }
-    }
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -263,49 +245,6 @@ fn no_file_reads_as_an_empty_file() {
 }
 
 #[test]
-fn a_malformed_file_is_unreadable_in_the_parsers_words() {
-    let host = Host::new();
-    let text = "[store\nlayout = \"/layout\"\n";
-    host.write(text);
-    let words = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
-    assert_eq!(host.unreadable(None), words);
-}
-
-#[test]
-fn a_seams_table_naming_no_profile_or_two_is_unreadable_naming_it() {
-    let host = Host::new();
-    host.write("[store]\n");
-    assert_eq!(host.unreadable(Some("[store]")), "[store] names no profile");
-    host.write("[landing]\nqueue = {}\nbranch = {}\n");
-    assert_eq!(
-        host.unreadable(Some("[landing]")),
-        "[landing] names branch and queue, and a seam is bound to one profile"
-    );
-}
-
-#[test]
-fn a_relative_path_is_unreadable_naming_its_key() {
-    let host = Host::new();
-    host.write("[signing]\nsigner = \"laptop\"\nkey = \"keys/laptop\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] key")),
-        "keys/laptop is a relative path; a path here is absolute or begins ~/"
-    );
-    host.write("[store]\nlayout = \"layout\"\n");
-    let store = host.read().unwrap().store.unwrap();
-    match store.path() {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.what, format!("{}, [store] layout", host.file().display()));
-            assert_eq!(
-                u.said.as_deref(),
-                Some("layout is a relative path; a path here is absolute or begins ~/")
-            );
-        }
-        other => panic!("a relative layout answered {other:?}"),
-    }
-}
-
-#[test]
 fn a_given_tables_answers_name_the_file_and_the_table_as_given() {
     let host = Host::new();
     let file = host.file();
@@ -334,55 +273,6 @@ fn a_given_tables_answers_name_the_file_and_the_table_as_given() {
             Some("said".into())
         )
     );
-}
-
-#[test]
-fn what_the_repository_binds_and_no_table_of_the_file_are_unreadable_naming_the_table() {
-    let host = Host::new();
-    for (table, said) in [
-        (
-            "build",
-            "[build] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "projections",
-            "[projections] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "targets",
-            "[targets] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "environments",
-            "[environments] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "deploy",
-            "[deploy] is no table of the bindings file, which binds [store], [landing], [ledger], [signing], [gate], [trust] and [credentials]",
-        ),
-    ] {
-        host.write(&format!("[store]\nlayout = \"/layout\"\n\n[{table}]\nx = 1\n"));
-        assert_eq!(host.unreadable(Some(&format!("[{table}]"))), said);
-    }
-}
-
-#[test]
-fn targets_named_in_the_hosts_file_are_unreadable_for_every_command_and_make_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n[targets]\nnix_cache = {{}}\n",
-        layout.display()
-    ));
-    for command in [For::Apply, For::Publish, For::Verify, For::Status] {
-        let (at, said) = unreadable_at(&host, host.bind(host.dir.path(), command));
-        assert_eq!(at, "[targets]");
-        assert_eq!(
-            said,
-            "[targets] is the repository's to bind, in its policy file, and not the host's"
-        );
-    }
-    assert!(!layout.exists(), "a refused file made {}", layout.display());
 }
 
 // Requirement: The file names the credentials a target's tool reads
@@ -424,50 +314,6 @@ fn credentials_a_home_path_is_expanded_and_the_file_at_it_never_opened() {
 // Requirement: A broken credentials table binds nothing
 
 #[test]
-fn credentials_a_token_in_place_of_a_path_is_unreadable_naming_the_key_and_binds_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [credentials]\ndash0-dashboards = \"auth_abc\"\n",
-        layout.display()
-    ));
-    let said = host.unreadable(Some("[credentials] dash0-dashboards"));
-    assert_eq!(
-        said,
-        "[credentials] dash0-dashboards is no path absolute or beginning ~/; [credentials] \
-         names the path of the file holding each credential, never the credential"
-    );
-    for command in [For::Apply, For::Publish, For::Verify, For::Status] {
-        let (at, said) = unreadable_at(&host, host.bind(host.dir.path(), command));
-        assert_eq!(at, "[credentials] dash0-dashboards");
-        assert!(!said.contains("auth_abc"), "{said}");
-    }
-    assert!(!layout.exists(), "a refused file made {}", layout.display());
-}
-
-#[test]
-fn credentials_a_relative_path_or_a_value_that_is_no_string_is_unreadable_naming_the_key() {
-    let host = Host::new();
-    host.write("[credentials]\ndash0-dashboards = \"secrets/dash0-dashboards\"\n");
-    let said = host.unreadable(Some("[credentials] dash0-dashboards"));
-    assert!(
-        said.contains("is no path absolute or beginning ~/"),
-        "{said}"
-    );
-    assert!(!said.contains("secrets/"), "{said}");
-    host.write("[credentials]\ndash0-dashboards = { path = \"/run/secrets/dash0\" }\n");
-    assert_eq!(
-        host.unreadable(Some("[credentials] dash0-dashboards")),
-        "[credentials] dash0-dashboards is not a path in a string; [credentials] names the path \
-         of the file holding each credential, never the credential"
-    );
-    host.write("credentials = \"/run/secrets\"\n");
-    let said = host.unreadable(Some("credentials"));
-    assert!(said.ends_with("[trust] and [credentials]"), "{said}");
-}
-
-#[test]
 fn credentials_no_table_names_none_and_publish_binds_as_before() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
@@ -476,43 +322,6 @@ fn credentials_no_table_names_none_and_publish_binds_as_before() {
     let credentials = host.read().unwrap().credentials;
     assert_eq!(credentials.file, host.file());
     assert!(credentials.paths.is_empty(), "{credentials:?}");
-}
-
-#[test]
-fn signing_reads_its_signer_and_key_and_nothing_else() {
-    let host = Host::new();
-    host.write("[signing]\nkey = \"/keys/laptop\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] signer")),
-        "[signing] names no signer"
-    );
-    host.write("[signing]\nsigner = \"laptop\"\nkey = \"/k\"\npassphrase = \"x\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] passphrase")),
-        "[signing] names passphrase, and reads signer and key alone"
-    );
-    host.write("[signing]\nsigner = 7\nkey = \"/k\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] signer")),
-        "[signing] signer is not a string"
-    );
-}
-
-#[test]
-fn a_profile_no_family_knows_is_unreadable_naming_the_table() {
-    let host = Host::new();
-    host.write("[store]\nbucket = \"/b\"\n");
-    let store = host.read().unwrap().store.unwrap();
-    match store.unknown(&["layout"]) {
-        SeamError::Unreadable(u) => {
-            assert_eq!(u.what, format!("{}, [store]", host.file().display()));
-            assert_eq!(
-                u.said.as_deref(),
-                Some("[store] names bucket, which no store profile is bound by; it reads layout")
-            );
-        }
-        other => panic!("answered {other:?}"),
-    }
 }
 
 #[test]
@@ -649,44 +458,6 @@ fn a_store_whose_landing_names_no_remote_resolves_an_artifacts_name_and_refuses_
         other => panic!("a put with no remote answered {other:?}"),
     }
     assert_eq!(stub.asked().len(), before, "the stub was asked");
-}
-
-#[test]
-fn a_registry_named_by_what_is_no_repository_is_unreadable_naming_the_key_and_the_value() {
-    let host = Host::new();
-    for (value, names) in [("\"timber\"", "\"timber\""), ("5000", "5000")] {
-        host.write(&format!(
-            "[store]\nregistry = {value}\n\n[landing]\nbranch = {{}}\n"
-        ));
-        match host.bind(host.dir.path(), For::Verify) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, Source::host(host.file()));
-                assert_eq!(
-                    u.what,
-                    format!("{}, [store] registry", host.file().display())
-                );
-                let said = u.said.unwrap();
-                assert!(said.contains(names), "{said}");
-            }
-            other => panic!("registry = {value} answered {:?}", other.err()),
-        }
-    }
-}
-
-#[test]
-fn a_store_key_no_profile_reads_is_unreadable_listing_both_keys() {
-    let host = Host::new();
-    host.write("[store]\nbucket = \"/b\"\n\n[landing]\nbranch = {}\n");
-    match host.bind(host.dir.path(), For::Verify) {
-        Err(SeamError::Unreadable(u)) => assert_eq!(
-            u.said.as_deref(),
-            Some(
-                "[store] names bucket, which no store profile is bound by; \
-                 it reads layout or registry"
-            )
-        ),
-        other => panic!("answered {:?}", other.err()),
-    }
 }
 
 /// A file binding the layout at `layout`, a branch with no remote and,
@@ -1094,51 +865,6 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
 }
 
 #[test]
-fn a_ledger_table_naming_two_profiles_none_or_an_option_its_profile_does_not_read_is_unreadable() {
-    let host = Host::new();
-    host.write("[ledger]\ngit_ref = {}\nstore = {}\n");
-    assert_eq!(
-        host.unreadable(Some("[ledger]")),
-        "[ledger] names git_ref and store, and a seam is bound to one profile"
-    );
-    host.write("[ledger]\n");
-    assert_eq!(
-        host.unreadable(Some("[ledger]")),
-        "[ledger] names no profile"
-    );
-
-    let repo = repository(&host);
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    for (ledger, at, words) in [
-        (
-            "git_ref = { remote = \"origin\", branch = \"main\" }",
-            "[ledger] git_ref",
-            "branch",
-        ),
-        (
-            "store = { remote = \"origin\" }",
-            "[ledger] store",
-            "remote",
-        ),
-        ("table = {}", "[ledger]", "it reads git_ref or store"),
-    ] {
-        for command in [For::Verify, For::Promote] {
-            match bound_with(&host, &repo, &layout, ledger, true, command) {
-                Err(SeamError::Unreadable(u)) => {
-                    assert_eq!(u.what, format!("{}, {at}", host.file().display()));
-                    assert!(
-                        u.said.as_deref().is_some_and(|s| s.contains(words)),
-                        "{u:?}"
-                    );
-                }
-                other => panic!("[ledger] {ledger} answered {:?}", other.err()),
-            }
-        }
-    }
-}
-
-#[test]
 fn the_store_ledgers_binding_never_makes_the_layout() {
     let host = Host::new();
     let repo = repository(&host);
@@ -1242,28 +968,6 @@ fn rebuild_is_bound_as_verify_is_and_never_makes_the_layout() {
     assert_eq!(binding.signer, None);
 }
 
-#[test]
-fn a_profile_no_family_reads_is_unreadable_and_makes_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nqueue = {{}}\n\n\
-         [signing]\nsigner = \"laptop\"\nkey = \"/k\"\n",
-        layout.display()
-    ));
-    match host.bind(host.dir.path(), For::Publish) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.what, format!("{}, [landing]", host.file().display()));
-            assert!(
-                u.said.as_deref().is_some_and(|s| s.contains("queue")),
-                "{u:?}"
-            );
-        }
-        other => panic!("answered {:?}", other.err()),
-    }
-    assert!(!layout.exists(), "a file that cannot bind made the layout");
-}
-
 /// The host's key for the gate, as `[trust.gate]` names it.
 const GATE_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGt gate@box";
 
@@ -1359,49 +1063,6 @@ fn sync_with_no_public_half_beside_the_signing_key_is_unreadable_and_makes_nothi
     profiles::store::layout::Layout::create(&layout).unwrap();
     let binding = bound(&host, &layout, true, For::Sync).unwrap();
     assert_eq!(binding.trust.len(), 1);
-}
-
-#[test]
-fn a_trust_table_naming_no_key_two_or_no_string_is_unreadable_naming_it() {
-    let host = Host::new();
-    host.write("[trust.gate]\nssh = \"ssh-ed25519 AAAA\"\nkms = \"a key's name\"\n");
-    assert_eq!(
-        host.unreadable(Some("[trust.gate]")),
-        "[trust.gate] names kms, ssh, and a signer is verified by one key"
-    );
-    host.write("[trust.gate]\n");
-    assert_eq!(
-        host.unreadable(Some("[trust.gate]")),
-        "[trust.gate] names no key that verifies it"
-    );
-    host.write("[trust.gate]\nssh = 7\n");
-    assert_eq!(
-        host.unreadable(Some("[trust.gate]")),
-        "[trust.gate] ssh is not a string"
-    );
-    host.write("[trust]\ngate = \"ssh-ed25519 AAAA\"\n");
-    assert!(host
-        .unreadable(Some("[trust.gate]"))
-        .starts_with("[trust.gate] is not a table"));
-}
-
-#[test]
-fn sync_on_a_broken_trust_table_is_unreadable_and_makes_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [trust.gate]\nssh = \"ssh-ed25519 AAAA\"\nkms = \"a key's name\"\n",
-        layout.display()
-    ));
-    match host.bind(host.dir.path(), For::Sync) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(host.file()));
-            assert_eq!(u.what, format!("{}, [trust.gate]", host.file().display()));
-        }
-        other => panic!("answered {:?}", other.err()),
-    }
-    assert!(!layout.exists(), "sync made {}", layout.display());
 }
 
 #[test]
@@ -1515,23 +1176,6 @@ fn bound_telling(host: &Host, layout: &Path, gate: &str, command: For) -> SeamRe
     host.bind(host.dir.path(), command)
 }
 
-/// Where in the file an unreadable binding names, and its words.
-fn unreadable_at(host: &Host, answer: SeamResult<Binding>) -> (String, String) {
-    match answer {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(host.file()));
-            let at = u
-                .what
-                .strip_prefix(&format!("{}, ", host.file().display()))
-                .unwrap_or_else(|| panic!("{} names no place in the file", u.what))
-                .to_string();
-            (at, u.said.expect("the words it was read with"))
-        }
-        Err(other) => panic!("answered {other:?}, not unreadable"),
-        Ok(_) => panic!("bound, not unreadable"),
-    }
-}
-
 #[test]
 fn the_hosts_publish_tells_its_own_gate() {
     let host = Host::new();
@@ -1550,77 +1194,6 @@ fn a_job_tells_a_separated_gate_in_its_words_as_written() {
         let binding =
             bound_telling(&host, &layout, &format!("job = \"{words}\""), command).unwrap();
         assert_eq!(binding.gate, Teller::Job(words.to_string()));
-    }
-}
-
-#[test]
-fn two_tellers_are_unreadable_naming_both_and_make_no_layout() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    for command in [For::Publish, For::Verify] {
-        let answer = bound_telling(&host, &layout, "publish = {}\njob = \"a job\"", command);
-        let (at, said) = unreadable_at(&host, answer);
-        assert_eq!(at, "[gate]");
-        assert_eq!(
-            said,
-            "[gate] names job and publish, and a seam is bound to one profile"
-        );
-        assert!(!layout.exists(), "{command:?} made {}", layout.display());
-    }
-}
-
-#[test]
-fn a_teller_the_file_does_not_know_is_unreadable_naming_the_keys_it_reads() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    let answer = bound_telling(&host, &layout, "webhook = \"a hook\"", For::Publish);
-    let (at, said) = unreadable_at(&host, answer);
-    assert_eq!(at, "[gate]");
-    assert_eq!(
-        said,
-        "[gate] names webhook, which no gate profile is bound by; it reads publish or job"
-    );
-    assert!(!layout.exists());
-}
-
-#[test]
-fn a_publish_teller_with_options_or_a_job_with_no_words_is_unreadable_naming_its_key() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    for (gate, at, said) in [
-        (
-            "publish = { now = true }",
-            "[gate] publish",
-            "[gate] publish takes no options: publish = {}",
-        ),
-        (
-            "publish = true",
-            "[gate] publish",
-            "[gate] publish takes no options: publish = {}",
-        ),
-        (
-            "job = \"\"",
-            "[gate] job",
-            "[gate] job holds no words naming the job",
-        ),
-        (
-            "job = \"  \"",
-            "[gate] job",
-            "[gate] job holds no words naming the job",
-        ),
-        (
-            "job = 7",
-            "[gate] job",
-            "[gate] job is not the job's words in a string",
-        ),
-    ] {
-        let answer = bound_telling(&host, &layout, gate, For::Publish);
-        assert_eq!(
-            unreadable_at(&host, answer),
-            (at.to_string(), said.to_string()),
-            "{gate}"
-        );
-        assert!(!layout.exists(), "{gate} made {}", layout.display());
     }
 }
 
@@ -2496,33 +2069,6 @@ fn a_store_ledger_over_the_given_layout_holds_the_chain_there_and_never_makes_it
 }
 
 #[test]
-fn a_malformed_file_is_unreadable_and_binds_nothing_given() {
-    let host = Host::new();
-    let (repo, _) = committed(&host, None);
-    let text = "[store\nlayout = \"/layout\"\n";
-    host.write(text);
-    let words = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
-    for command in [For::Publish, For::Verify, For::Status] {
-        match host.bind(&repo, command) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, Source::host(host.file()));
-                assert_eq!(u.what, host.file().display().to_string());
-                assert_eq!(u.said.as_deref(), Some(words.as_str()));
-            }
-            other => panic!(
-                "{command:?} over a malformed file answered {:?}",
-                other.err()
-            ),
-        }
-    }
-    assert!(
-        !host.data().exists(),
-        "a malformed file made the given layout"
-    );
-    assert!(!host.data().join(profiles::signer::HOST_KEY).exists());
-}
-
-#[test]
 fn several_remotes_none_origin_are_unreadable_for_every_command_and_make_no_layout() {
     let host = Host::new();
     let (repo, _) = with_remotes(&host, &["github", "gitlab"]);
@@ -2789,4 +2335,52 @@ fn prune_binds_no_ledger_and_reaches_no_signer() {
         !host.data().exists(),
         "binding prune made the data directory"
     );
+}
+
+// Requirement: A file or a table that is there and cannot be read is
+// unreadable, naming it, and binds nothing given in its place
+
+/// Every command a binding is made for, as the command line names it.
+const COMMANDS: [(&str, For); 11] = [
+    ("publish", For::Publish),
+    ("verify", For::Verify),
+    ("sync", For::Sync),
+    ("push", For::Push),
+    ("push --left", For::Left),
+    ("rebuild", For::Rebuild),
+    ("promote", For::Promote),
+    ("status", For::Status),
+    ("policy", For::Policy),
+    ("apply", For::Apply),
+    ("prune", For::Prune),
+];
+
+/// The binding the bindings file `text` makes for each command, in a
+/// checkout that is not there, the scratch directory named `<scratch>`.
+/// A file the reader reads names `[landing]`, so no binding asks git
+/// which landing a checkout is set up for.
+fn bound_for_each_command(text: &str) -> String {
+    let host = Host::new();
+    host.write(text);
+    assert!(
+        host.read().map_or(true, |read| read.landing.is_some()),
+        "a case the reader reads names [landing], so its binding starts no git"
+    );
+    let checkout = host.dir.path().join("checkout");
+    let asked =
+        COMMANDS.map(|(command, of)| (command.to_string(), host.bind(&checkout, of).map(drop)));
+    crate::wrong::answers(asked).replace(&host.dir.path().display().to_string(), "<scratch>")
+}
+
+/// Each case of `wrong/`, a bindings file with one kind of refusal,
+/// bound for every command and the answers compared with its snapshot
+/// (wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn each_wrong_bindings_file_answers_as_its_snapshot() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::glob!("wrong/*.toml", |case| {
+            let text = fs::read_to_string(case).unwrap();
+            insta::assert_snapshot!(bound_for_each_command(&text));
+        });
+    });
 }

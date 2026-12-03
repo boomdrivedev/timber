@@ -1,0 +1,6 @@
+# An output packed in the ecosystem of a version's notes.
+outputs = ["site", "changelog"]
+
+[projections]
+site = "file"
+changelog = "notes"
