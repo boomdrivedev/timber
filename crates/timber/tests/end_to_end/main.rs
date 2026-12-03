@@ -53,6 +53,7 @@ mod publish_tells_the_gate;
 mod push_after_landing;
 mod registry_store;
 mod serve;
+mod shared_history;
 mod status_across_machines;
 mod surfaces;
 
