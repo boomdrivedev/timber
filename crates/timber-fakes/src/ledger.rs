@@ -1,4 +1,4 @@
-//! The fake keeper: per channel and its component
+//! The fake ledger: per channel and its component
 //! (a-channel-is-its-component-and-its-name), a chain of promotion
 //! claims, each held with the predecessor it named, and the chain as it
 //! last answered it, which it answers as last read once made
@@ -8,13 +8,13 @@ use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
-use timber_seams::{Answer, Chain, ChannelId, Digest, Envelope, Keeper, Not, Read, Seam, Why};
+use timber_seams::{Answer, Chain, ChannelId, Digest, Envelope, Ledger, Not, Read, Seam, Why};
 
 use crate::Fake;
 
-/// The fake keeper's operations.
+/// The fake ledger's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeeperOp {
+pub enum LedgerOp {
     Append,
     Chain,
 }
@@ -30,7 +30,7 @@ struct Link {
 /// last answered and when, in seconds since the Unix epoch; and the words
 /// it answers with once unreachable.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct KeeperState {
+pub struct LedgerState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
     unreachable: Option<String>,
@@ -42,10 +42,10 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// A keeper in memory.
-pub type FakeKeeper = Fake<KeeperState, KeeperOp>;
+/// A ledger in memory.
+pub type FakeLedger = Fake<LedgerState, LedgerOp>;
 
-impl Default for FakeKeeper {
+impl Default for FakeLedger {
     fn default() -> Self {
         Self::new()
     }
@@ -67,9 +67,9 @@ fn fork(chain: &[Link]) -> Option<Why> {
     })
 }
 
-impl FakeKeeper {
+impl FakeLedger {
     pub fn new() -> Self {
-        Fake::with(Seam::Keeper, KeeperState::default())
+        Fake::with(Seam::Ledger, LedgerState::default())
     }
 
     /// `a` and `b` both held in `channel`'s chain naming its head as
@@ -87,16 +87,16 @@ impl FakeKeeper {
         }
     }
 
-    /// A keeper of its own holding every chain this one holds now, with
+    /// A ledger of its own holding every chain this one holds now, with
     /// its own record and nothing answered yet, as the ledger over a root
     /// a repository moved to reads the chains it moved with.
-    pub fn chains_copied(&self) -> FakeKeeper {
+    pub fn chains_copied(&self) -> FakeLedger {
         let chains = self.state().chains.clone();
         Fake::with(
-            Seam::Keeper,
-            KeeperState {
+            Seam::Ledger,
+            LedgerState {
                 chains,
-                ..KeeperState::default()
+                ..LedgerState::default()
             },
         )
     }
@@ -112,7 +112,7 @@ impl FakeKeeper {
     }
 }
 
-impl Keeper for FakeKeeper {
+impl Ledger for FakeLedger {
     fn append(
         &self,
         channel: &ChannelId,
@@ -122,7 +122,7 @@ impl Keeper for FakeKeeper {
         let given =
             json!({ "channel": channel, "promotion": promotion, "predecessor": predecessor });
         self.ask(
-            KeeperOp::Append,
+            LedgerOp::Append,
             given,
             format!("the chain of {channel}"),
             |s, source| {
@@ -150,7 +150,7 @@ impl Keeper for FakeKeeper {
     fn chain(&self, channel: &ChannelId) -> Answer<Chain> {
         let given = json!({ "channel": channel });
         self.ask(
-            KeeperOp::Chain,
+            LedgerOp::Chain,
             given,
             format!("the chain of {channel}"),
             |s, source| {
@@ -211,7 +211,7 @@ mod tests {
     }
 
     fn source() -> Source {
-        Source::new(Seam::Keeper, "fake")
+        Source::new(Seam::Ledger, "fake")
     }
 
     /// A channel of `component`, or of none where it names none.
@@ -221,33 +221,33 @@ mod tests {
 
     #[test]
     fn a_chain_is_held_in_order_from_the_first() {
-        let keeper = FakeKeeper::new();
+        let ledger = FakeLedger::new();
         let stable = id(None, "stable");
         assert_eq!(
-            keeper.chain(&stable),
+            ledger.chain(&stable),
             Err(Not::absent(&source(), "chain of stable"))
         );
         let (one, two) = (promotion("1.0.0"), promotion("1.1.0"));
-        assert_eq!(keeper.append(&stable, &one, None), Ok(one.digest()));
+        assert_eq!(ledger.append(&stable, &one, None), Ok(one.digest()));
         assert_eq!(
-            keeper.append(&stable, &two, Some(&one.digest())),
+            ledger.append(&stable, &two, Some(&one.digest())),
             Ok(two.digest())
         );
-        assert_eq!(keeper.chain(&stable).map(|c| c.claims), Ok(vec![one, two]));
+        assert_eq!(ledger.chain(&stable).map(|c| c.claims), Ok(vec![one, two]));
     }
 
     #[test]
     fn a_stale_predecessor_is_refused_naming_the_head() {
-        let keeper = FakeKeeper::new();
+        let ledger = FakeLedger::new();
         let stable = id(None, "stable");
         let (root, a, b) = (promotion("1.0.0"), promotion("1.1.0"), promotion("1.2.0"));
-        keeper.append(&stable, &root, None).unwrap();
+        ledger.append(&stable, &root, None).unwrap();
         assert_eq!(
-            keeper.append(&stable, &a, Some(&root.digest())),
+            ledger.append(&stable, &a, Some(&root.digest())),
             Ok(a.digest())
         );
         assert_eq!(
-            keeper.append(&stable, &b, Some(&root.digest())),
+            ledger.append(&stable, &b, Some(&root.digest())),
             Err(Not::refused(
                 &source(),
                 Why::NotHead {
@@ -257,12 +257,12 @@ mod tests {
             ))
         );
         assert_eq!(
-            keeper.chain(&stable).map(|c| c.claims),
+            ledger.chain(&stable).map(|c| c.claims),
             Ok(vec![root.clone(), a.clone()]),
             "the chain is unchanged"
         );
         assert_eq!(
-            keeper.append(&stable, &b, None),
+            ledger.append(&stable, &b, None),
             Err(Not::refused(
                 &source(),
                 Why::NotHead {
@@ -272,18 +272,18 @@ mod tests {
             ))
         );
         assert_eq!(
-            keeper.append(&id(None, "beta"), &b, Some(&root.digest())),
+            ledger.append(&id(None, "beta"), &b, Some(&root.digest())),
             Err(Not::refused(&source(), Why::NotHead { head: None }, None))
         );
     }
 
     #[test]
     fn a_fork_is_refused_naming_both() {
-        let keeper = FakeKeeper::new();
+        let ledger = FakeLedger::new();
         let stable = id(None, "stable");
         let (root, a, b) = (promotion("1.0.0"), promotion("1.1.0"), promotion("1.2.0"));
-        keeper.append(&stable, &root, None).unwrap();
-        keeper.fork(&stable, &a, &b);
+        ledger.append(&stable, &root, None).unwrap();
+        ledger.fork(&stable, &a, &b);
         let forked = Err(Not::refused(
             &source(),
             Why::Fork {
@@ -292,51 +292,51 @@ mod tests {
             },
             None,
         ));
-        assert_eq!(keeper.chain(&stable), forked);
+        assert_eq!(ledger.chain(&stable), forked);
         assert_eq!(
-            keeper.append(&stable, &promotion("1.3.0"), Some(&b.digest())),
+            ledger.append(&stable, &promotion("1.3.0"), Some(&b.digest())),
             forked.map(|_: Chain| unreachable!())
         );
     }
 
     #[test]
     fn every_operation_can_be_faulted_and_is_recorded() {
-        let keeper = FakeKeeper::new();
+        let ledger = FakeLedger::new();
         let stable = id(None, "stable");
-        keeper.fault(
-            KeeperOp::Append,
+        ledger.fault(
+            LedgerOp::Append,
             Fault::Refused("ref locked".into()),
             Times::Once,
         );
-        keeper.fault(
-            KeeperOp::Chain,
+        ledger.fault(
+            LedgerOp::Chain,
             Fault::Unreadable("ref unreadable".into()),
             Times::Once,
         );
         assert!(matches!(
-            keeper.append(&stable, &promotion("1.0.0"), None),
+            ledger.append(&stable, &promotion("1.0.0"), None),
             Err(Not::Refused(r)) if r.said.as_deref() == Some("ref locked")
         ));
-        assert!(matches!(keeper.chain(&stable), Err(Not::Unreadable(_))));
+        assert!(matches!(ledger.chain(&stable), Err(Not::Unreadable(_))));
         assert_eq!(
-            keeper.chain(&stable),
+            ledger.chain(&stable),
             Err(Not::absent(&source(), "chain of stable"))
         );
         assert_eq!(
-            keeper.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
-            [KeeperOp::Append, KeeperOp::Chain, KeeperOp::Chain]
+            ledger.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
+            [LedgerOp::Append, LedgerOp::Chain, LedgerOp::Chain]
         );
     }
 
     #[test]
     fn unreachable_after_a_read_answers_the_chain_as_last_read() {
-        let keeper = FakeKeeper::new();
+        let ledger = FakeLedger::new();
         let (stable, beta) = (id(None, "stable"), id(None, "beta"));
         let (one, two) = (promotion("1.0.0"), promotion("1.1.0"));
-        keeper.append(&stable, &one, None).unwrap();
-        keeper.append(&beta, &two, None).unwrap();
+        ledger.append(&stable, &one, None).unwrap();
+        ledger.append(&beta, &two, None).unwrap();
         let before = now();
-        let read = keeper.chain(&stable).unwrap();
+        let read = ledger.chain(&stable).unwrap();
         let after = now();
         assert_eq!(
             read,
@@ -346,13 +346,13 @@ mod tests {
             }
         );
 
-        keeper.unreachable("ref unreadable");
+        ledger.unreachable("ref unreadable");
         let Ok(Chain {
             claims,
             read: Read::Kept { at, said },
-        }) = keeper.chain(&stable)
+        }) = ledger.chain(&stable)
         else {
-            panic!("an unreachable keeper answered no kept chain")
+            panic!("an unreachable ledger answered no kept chain")
         };
         assert_eq!(claims, std::slice::from_ref(&one));
         assert!(
@@ -363,41 +363,41 @@ mod tests {
 
         let unreadable =
             |what: &str| Not::unreadable(&source(), what, Some("ref unreadable".into()));
-        assert_eq!(keeper.chain(&beta), Err(unreadable("the chain of beta")));
+        assert_eq!(ledger.chain(&beta), Err(unreadable("the chain of beta")));
         assert_eq!(
-            keeper.append(&stable, &two, Some(&one.digest())),
+            ledger.append(&stable, &two, Some(&one.digest())),
             Err(unreadable("the chain of stable"))
         );
         assert_eq!(
-            keeper.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
+            ledger.calls().iter().map(|c| c.op).collect::<Vec<_>>(),
             [
-                KeeperOp::Append,
-                KeeperOp::Append,
-                KeeperOp::Chain,
-                KeeperOp::Chain,
-                KeeperOp::Chain,
-                KeeperOp::Append
+                LedgerOp::Append,
+                LedgerOp::Append,
+                LedgerOp::Chain,
+                LedgerOp::Chain,
+                LedgerOp::Chain,
+                LedgerOp::Append
             ]
         );
     }
 
     #[test]
     fn an_empty_chain_read_then_unreachable_is_a_chain_of_no_claims_as_last_read() {
-        let keeper = FakeKeeper::new();
+        let ledger = FakeLedger::new();
         let beta = id(None, "beta");
         let before = now();
         assert_eq!(
-            keeper.chain(&beta),
+            ledger.chain(&beta),
             Err(Not::absent(&source(), "chain of beta"))
         );
         let after = now();
-        keeper.unreachable("ref unreadable");
+        ledger.unreachable("ref unreadable");
         let Ok(Chain {
             claims,
             read: Read::Kept { at, said },
-        }) = keeper.chain(&beta)
+        }) = ledger.chain(&beta)
         else {
-            panic!("an unreachable keeper answered no kept empty chain")
+            panic!("an unreachable ledger answered no kept empty chain")
         };
         assert_eq!(claims, []);
         assert!(
@@ -409,17 +409,17 @@ mod tests {
 
     #[test]
     fn two_components_channels_of_one_name_are_two_chains() {
-        let keeper = FakeKeeper::new();
+        let ledger = FakeLedger::new();
         let libs = id(Some("lib"), "beta");
         let one = promotion("lib 1.0.0");
-        assert_eq!(keeper.append(&libs, &one, None), Ok(one.digest()));
-        assert_eq!(keeper.chain(&libs).map(|c| c.claims), Ok(vec![one]));
+        assert_eq!(ledger.append(&libs, &one, None), Ok(one.digest()));
+        assert_eq!(ledger.chain(&libs).map(|c| c.claims), Ok(vec![one]));
         assert_eq!(
-            keeper.chain(&id(Some("web"), "beta")),
+            ledger.chain(&id(Some("web"), "beta")),
             Err(Not::absent(&source(), "chain of web/beta"))
         );
         assert_eq!(
-            keeper.chain(&id(None, "beta")),
+            ledger.chain(&id(None, "beta")),
             Err(Not::absent(&source(), "chain of beta"))
         );
     }

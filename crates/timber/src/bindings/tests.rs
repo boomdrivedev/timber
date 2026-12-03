@@ -784,9 +784,9 @@ fn a_file_naming_no_ledger_binds_the_git_ref_in_the_repository() {
     let repo = repository(&host);
     let layout = host.dir.path().join("layout");
     let binding = bound_with(&host, &repo, &layout, "", true, For::Publish).unwrap();
-    match binding.seams.keeper.chain(&stable()) {
+    match binding.seams.ledger.chain(&stable()) {
         Err(Not::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
+            assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
         other => panic!("the given ledger answered {other:?}"),
@@ -1024,7 +1024,7 @@ fn chain_of(binding: Answer<Binding>) -> Answer<Chain> {
     binding
         .unwrap_or_else(|not| panic!("the file bound nothing: {not}"))
         .seams
-        .keeper
+        .ledger
         .chain(&ChannelId::new(None, ChannelName::new("stable")))
 }
 
@@ -1044,7 +1044,7 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
         For::Promote,
     )) {
         Err(Not::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
+            assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
         other => panic!("a git ref ledger with no remote answered {other:?}"),
@@ -1059,7 +1059,7 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
         For::Promote,
     )) {
         Err(Not::Unreadable(u)) => {
-            assert_eq!(u.source, Source::new(Seam::Keeper, "git_ref"));
+            assert_eq!(u.source, Source::new(Seam::Ledger, "git_ref"));
             assert!(
                 u.said.as_deref().is_some_and(|s| s.contains("'nowhere'")),
                 "{u:?}"
@@ -1076,7 +1076,7 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
         For::Promote,
     )) {
         Err(Not::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Keeper, "store"));
+            assert_eq!(a.source, Source::new(Seam::Ledger, "store"));
             assert_eq!(a.what, "chain of stable");
         }
         other => panic!("a store ledger answered {other:?}"),
@@ -1155,7 +1155,7 @@ fn the_store_ledgers_binding_never_makes_the_layout() {
         matches!(
             publish
                 .seams
-                .keeper
+                .ledger
                 .chain(&ChannelId::new(None, ChannelName::new("stable"))),
             Err(Not::Absent(_))
         ),
@@ -1711,9 +1711,9 @@ fn a_file_naming_a_store_ledger_binds_status_opening_the_layout_and_never_making
     answers_every_operation(binding.seams.store.as_ref(), &not);
     // The ledger held in the store reads it through a store of its own,
     // which answers the same, with nothing kept to answer from.
-    match binding.seams.keeper.chain(&stable()) {
+    match binding.seams.ledger.chain(&stable()) {
         Err(Not::Unreadable(u)) => {
-            assert_eq!(u.source, Source::new(Seam::Keeper, "store"));
+            assert_eq!(u.source, Source::new(Seam::Ledger, "store"));
             assert_eq!(u.said, said(&not));
         }
         other => panic!("a store ledger over no layout answered {other:?}"),
@@ -1721,7 +1721,7 @@ fn a_file_naming_a_store_ledger_binds_status_opening_the_layout_and_never_making
     assert!(!layout.exists(), "status made {}", layout.display());
     profiles::store::layout::Layout::create(&layout).unwrap();
     match chain_of(host.bind(&repo, For::Status)) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
+        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Ledger, "store")),
         other => panic!("a store ledger answered {other:?}"),
     }
 }
@@ -1744,8 +1744,8 @@ fn a_git_ref_ledger_binds_status_with_a_store_that_cannot_be_opened_answering_it
         Source::new(Seam::Store, format!("layout {}", layout.display())),
         "the store is named as the file names it"
     );
-    match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref")),
+    match binding.seams.ledger.chain(&stable()) {
+        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref")),
         other => panic!("a git ref ledger answered {other:?}"),
     }
     let not = opening(&layout);
@@ -2191,7 +2191,7 @@ fn promoted(host: &Host, repo: &Path) -> Envelope {
     let promotion = promotion();
     binding
         .seams
-        .keeper
+        .ledger
         .append(&stable(), &promotion, None)
         .unwrap();
     promotion
@@ -2223,7 +2223,7 @@ fn no_ledger_table_keeps_the_chain_on_origin_and_a_second_clone_with_no_file_rea
         .bind(&clone, For::Status)
         .unwrap_or_else(|not| panic!("status bound nothing: {not}"))
         .seams
-        .keeper
+        .ledger
         .chain(&stable())
         .unwrap_or_else(|not| panic!("the second clone read no chain: {not}"));
     assert_eq!(chain.claims, vec![promotion]);
@@ -2282,7 +2282,7 @@ fn a_fresh_repositorys_given_ledger_answers_that_no_chain_is_held() {
     let repo = repository(&host);
     match chain_of(host.bind(&repo, For::Status)) {
         Err(Not::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
+            assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
         other => panic!("a fresh repository's given ledger answered {other:?}"),
@@ -2321,9 +2321,9 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
         landing_source(binding.seams.landing.as_ref(), repo),
         branch()
     );
-    match binding.seams.keeper.chain(&stable()) {
+    match binding.seams.ledger.chain(&stable()) {
         Err(Not::Absent(a)) => {
-            assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref"));
+            assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref"));
             assert_eq!(a.what, "chain of stable");
         }
         other => panic!("the given ledger answered {other:?}"),
@@ -2373,9 +2373,9 @@ fn status_with_no_file_binds_the_given_landing_and_the_git_ref_on_its_remote_and
         Some("origin")
     );
     let origin = host.dir.path().join("origin.git");
-    match binding.seams.keeper.chain(&stable()) {
+    match binding.seams.ledger.chain(&stable()) {
         Err(Not::Unreadable(u)) => {
-            assert_eq!(u.source, Source::new(Seam::Keeper, "git_ref"));
+            assert_eq!(u.source, Source::new(Seam::Ledger, "git_ref"));
             let said = u.said.unwrap_or_default();
             assert!(said.contains(&origin.display().to_string()), "{said}");
         }
@@ -2410,8 +2410,8 @@ fn a_registry_alone_binds_it_and_the_given_rest() {
         landing_source(binding.seams.landing.as_ref(), &repo),
         branch()
     );
-    match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "git_ref")),
+    match binding.seams.ledger.chain(&stable()) {
+        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref")),
         other => panic!("the given ledger answered {other:?}"),
     }
     assert_eq!(binding.signer, Some(given_signer(&host)));
@@ -2472,7 +2472,7 @@ fn a_store_ledger_over_the_given_layout_holds_the_chain_there_and_never_makes_it
     // Status is bound, and its store ledger answers the opening's words.
     match chain_of(host.bind(&repo, For::Status)) {
         Err(Not::Unreadable(u)) => {
-            assert_eq!(u.source, Source::new(Seam::Keeper, "store"));
+            assert_eq!(u.source, Source::new(Seam::Ledger, "store"));
             assert_eq!(u.said, said(&opening(&host.given_layout())));
         }
         other => panic!("status's store ledger over no layout answered {other:?}"),
@@ -2480,12 +2480,12 @@ fn a_store_ledger_over_the_given_layout_holds_the_chain_there_and_never_makes_it
     assert!(!host.given_layout().exists(), "binding made the layout");
     let binding = host.bind(&repo, For::Publish).unwrap();
     assert_eq!(binding.store, given_store(&host));
-    match binding.seams.keeper.chain(&stable()) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
+    match binding.seams.ledger.chain(&stable()) {
+        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Ledger, "store")),
         other => panic!("the store ledger answered {other:?}"),
     }
     match chain_of(host.bind(&repo, For::Status)) {
-        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Keeper, "store")),
+        Err(Not::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Ledger, "store")),
         other => panic!("status's store ledger answered {other:?}"),
     }
 }
@@ -2748,7 +2748,7 @@ fn prune_makes_no_layout() {
 }
 
 #[test]
-fn prune_binds_no_keeper_and_reaches_no_signer() {
+fn prune_binds_no_ledger_and_reaches_no_signer() {
     let host = Host::new();
     let repo = repository(&host);
     let layout = host.dir.path().join("layout");
@@ -2768,12 +2768,12 @@ fn prune_binds_no_keeper_and_reaches_no_signer() {
         }
     }
     let stable = ChannelId::new(None, ChannelName::new("stable"));
-    match binding.seams.keeper.chain(&stable) {
+    match binding.seams.ledger.chain(&stable) {
         Err(Not::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Keeper);
+            assert_eq!(a.source.seam, Seam::Ledger);
             assert!(a.what.contains("binding of the ledger"), "{a:?}");
         }
-        other => panic!("prune's keeper answered {other:?}"),
+        other => panic!("prune's ledger answered {other:?}"),
     }
     assert!(binding.seams.projections.is_empty());
     assert!(binding.seams.targets.is_empty());

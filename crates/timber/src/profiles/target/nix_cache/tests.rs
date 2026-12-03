@@ -296,7 +296,7 @@ fn desired_answers_the_head_it_is_handed() {
     assert_eq!(target.desired(&swancloud(), &|| Ok(index(3))), Ok(index(3)));
     let empty = || -> Answer<Digest> {
         Err(Not::absent(
-            &Source::new(Seam::Keeper, "fake"),
+            &Source::new(Seam::Ledger, "fake"),
             "the head of the chain of swancloud-srv/beta",
         ))
     };

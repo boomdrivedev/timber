@@ -16,10 +16,10 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{accept, Judged, Moved, Published, ToldBy, WhyWanting};
-use timber_fakes::{FakeKeeper, FakeLanding, FakeSigner, FakeStore, KeeperOp, StoreOp};
+use timber_fakes::{FakeLanding, FakeLedger, FakeSigner, FakeStore, LedgerOp, StoreOp};
 use timber_seams::{
     channel_name, Answer, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind,
-    ComponentName, Digest, Envelope, Held, Keeper, Manifest, Name, NamedSigner, Not, Outcome, Put,
+    ComponentName, Digest, Envelope, Held, Ledger, Manifest, Name, NamedSigner, Not, Outcome, Put,
     Required, RequiredClaim, Revision, Seam, Signer, SignerId, Store, Why,
 };
 
@@ -414,7 +414,7 @@ fn beta_unmoved(world: &FakeWorld) {
         "beta names a version"
     );
     assert!(
-        !world.keeper_calls().contains(&KeeperOp::Append),
+        !world.ledger_calls().contains(&LedgerOp::Append),
         "beta's chain was appended to"
     );
 }
@@ -439,7 +439,7 @@ fn stricter(world: &FakeWorld) -> Revision {
 /// of `beta`, keeps the claim at the head of `beta`'s chain.
 struct LedgerWatched {
     inner: FakeStore,
-    keeper: FakeKeeper,
+    ledger: FakeLedger,
     heads: Rc<RefCell<Vec<Option<Digest>>>>,
 }
 
@@ -458,7 +458,7 @@ impl Store for LedgerWatched {
     }
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> Answer<()> {
         if *name == channel_name(&beta()) {
-            let head = self.keeper.chain(&beta()).ok();
+            let head = self.ledger.chain(&beta()).ok();
             self.heads
                 .borrow_mut()
                 .push(head.and_then(|c| c.claims.last().map(Envelope::digest)));
@@ -501,7 +501,7 @@ fn a_version_accepted_and_beta_moved(world: &FakeWorld) {
     let mut seams = world.seams_holding(&[GATE]);
     seams.store = Box::new(LedgerWatched {
         inner: world.fakes.store.clone(),
-        keeper: world.fakes.keeper.clone(),
+        ledger: world.fakes.ledger.clone(),
         heads: heads.clone(),
     });
 
@@ -713,8 +713,8 @@ fn a_publish_alone(world: &FakeWorld) {
     let (_, index) = version_of(&published);
     beta_unmoved(world);
     assert!(
-        world.keeper_calls().is_empty(),
-        "a publish asked the keeper"
+        world.ledger_calls().is_empty(),
+        "a publish asked the ledger"
     );
     assert_eq!(of_kind(world, index, ClaimKind::Acceptance), 0);
     assert_eq!(of_kind(world, index, ClaimKind::Promotion), 0);
@@ -1002,8 +1002,8 @@ fn the_core_starts_nothing_after_an_offer(world: &FakeWorld) {
     // The publish answered, and nothing is accepted, promoted or asked of
     // the ledger.
     assert!(
-        world.keeper_calls().is_empty(),
-        "a publish asked the keeper"
+        world.ledger_calls().is_empty(),
+        "a publish asked the ledger"
     );
     for digest in digests(&published) {
         for kind in [ClaimKind::Acceptance, ClaimKind::Promotion] {
@@ -1032,7 +1032,7 @@ fn the_core_starts_nothing_after_an_offer(world: &FakeWorld) {
     };
     assert_eq!(channel, &beta());
     assert_eq!(to, index);
-    let chain = ok(world.fakes.keeper.chain(&beta()), "beta's chain").claims;
+    let chain = ok(world.fakes.ledger.chain(&beta()), "beta's chain").claims;
     assert_eq!(
         chain.iter().map(Envelope::digest).collect::<Vec<_>>(),
         std::slice::from_ref(promotion),
@@ -1061,8 +1061,8 @@ fn a_told_index_the_name_does_not_resolve_to(world: &FakeWorld) {
     );
     assert_eq!(world.writes().len(), written, "the store was written");
     assert!(
-        world.fakes.keeper.calls().is_empty(),
-        "the keeper was asked"
+        world.fakes.ledger.calls().is_empty(),
+        "the ledger was asked"
     );
     assert_eq!(
         world.fakes.signer.calls().len(),
@@ -1157,13 +1157,13 @@ fn beta_of_one_component(_: &FakeWorld) {
         "app's beta names a version"
     );
     assert_eq!(
-        ok(world.fakes.keeper.chain(&beta("lib")), "lib's beta's chain")
+        ok(world.fakes.ledger.chain(&beta("lib")), "lib's beta's chain")
             .claims
             .len(),
         1
     );
     assert!(
-        matches!(world.fakes.keeper.chain(&beta("app")), Err(Not::Absent(_))),
+        matches!(world.fakes.ledger.chain(&beta("app")), Err(Not::Absent(_))),
         "app's beta has a chain"
     );
 }
@@ -1246,7 +1246,7 @@ fn a_prerelease_and_the_channels_that_follow(world: &FakeWorld) {
         matches!(
             other
                 .fakes
-                .keeper
+                .ledger
                 .chain(&ChannelId::new(None, ChannelName::new(BETA))),
             Err(Not::Absent(_))
         ),

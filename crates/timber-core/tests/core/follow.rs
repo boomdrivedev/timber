@@ -8,10 +8,10 @@ use crate::world::{version_of, World};
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{promote, Newest, PromoteAsk, Promoted, Published, Reported, To};
-use timber_fakes::{FakeSigner, KeeperOp, SignerOp, StoreOp};
+use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     Answer, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, EnvironmentName, Keeper, NamedSigner, Not, Promotion, Required,
+    DeclaredEnvironment, Digest, EnvironmentName, Ledger, NamedSigner, Not, Promotion, Required,
     RequiredClaim, Signer, SignerId, Store, Version, Why,
 };
 
@@ -262,7 +262,7 @@ fn moved_to(answer: &Answer<After>) -> (Version, Digest) {
 }
 
 fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
-    match world.fakes.keeper.chain(channel) {
+    match world.fakes.ledger.chain(channel) {
         Ok(chain) => chain
             .claims
             .iter()
@@ -284,9 +284,9 @@ fn refused(answer: Answer<After>) -> Why {
 /// fake's calls.
 fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
     (
-        world.fakes.keeper.calls()[before.0..]
+        world.fakes.ledger.calls()[before.0..]
             .iter()
-            .filter(|c| c.op == KeeperOp::Append)
+            .filter(|c| c.op == LedgerOp::Append)
             .count(),
         world.fakes.signer.calls()[before.1..]
             .iter()
@@ -297,7 +297,7 @@ fn written_since(world: &World, before: (usize, usize)) -> (usize, usize) {
 
 fn counts(world: &World) -> (usize, usize) {
     (
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
     )
 }
@@ -399,7 +399,7 @@ fn second_follows_srv_back_with_a_promotion_naming_its_predecessor() {
     };
     assert_eq!(to.index, first);
     assert_eq!(from.as_ref().map(|f| &f.index), Some(&second));
-    let chain = world.fakes.keeper.chain(&of("second")).unwrap().claims;
+    let chain = world.fakes.ledger.chain(&of("second")).unwrap().claims;
     assert_eq!(chain.len(), 2, "second's chain holds other than both moves");
     assert_eq!(predecessor.as_ref(), Some(&chain[0].digest()));
 }
@@ -483,9 +483,9 @@ fn an_asked_move_of_second_ahead_of_srvs_newest_report_is_refused_and_nothing_is
         );
         assert_eq!(written_since(&world, before), (0, 0));
         assert!(
-            world.fakes.keeper.calls()[before.0..]
+            world.fakes.ledger.calls()[before.0..]
                 .iter()
-                .all(|c| c.op != KeeperOp::Chain),
+                .all(|c| c.op != LedgerOp::Chain),
             "a chain was read for an asking refused"
         );
     }

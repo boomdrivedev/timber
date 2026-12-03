@@ -234,7 +234,7 @@ pub fn newest(
     reporters: &[NamedSigner],
 ) -> Answer<Newest> {
     let mut indexes: Vec<Digest> = Vec::new();
-    for envelope in held(seams.keeper.as_ref(), channel)? {
+    for envelope in held(seams.ledger.as_ref(), channel)? {
         indexes.push(promotion_of(channel, &envelope)?.to.index);
     }
     let reports = reports(

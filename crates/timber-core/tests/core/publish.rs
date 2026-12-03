@@ -172,7 +172,7 @@ fn a_revision_not_landed_as_last_fetched_is_refused_saying_when_and_nothing_else
     assert_eq!(world.fakes.signer.calls(), []);
     assert_eq!(world.fakes.store.calls(), []);
     assert_eq!(world.fakes.policy.calls(), []);
-    assert_eq!(world.fakes.keeper.calls(), []);
+    assert_eq!(world.fakes.ledger.calls(), []);
     no_pack(&world);
 }
 
@@ -1928,7 +1928,7 @@ fn a_publish_moves_no_channel_and_reaches_no_target() {
     let mut world = World::new();
     let target = world.fakes.target(&TargetProfile::new("fake"));
     world.publish_one(&world.ask_for("lib")).unwrap();
-    assert_eq!(world.fakes.keeper.calls(), []);
+    assert_eq!(world.fakes.ledger.calls(), []);
     assert_eq!(target.calls(), []);
     let named: Vec<_> = world
         .fakes
@@ -2515,7 +2515,7 @@ fn moved(world: &World) -> FakeStore {
     world.fakes.roots.leave(
         &repository("acme", "app"),
         &left,
-        &timber_fakes::FakeKeeper::new(),
+        &timber_fakes::FakeLedger::new(),
     );
     left
 }

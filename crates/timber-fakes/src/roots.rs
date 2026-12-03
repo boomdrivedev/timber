@@ -1,6 +1,6 @@
 //! The fake roots: the root the binding's store is bound for, none until
 //! a test binds one, and per root the repository left a fake store and a
-//! fake keeper the test binds, handed out as clones so the test's
+//! fake ledger the test binds, handed out as clones so the test's
 //! handles see every asking.
 
 use std::collections::BTreeMap;
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{Answer, Not, RepositoryName, RootLeft, Roots, Seam, Source};
 
-use crate::{Fake, FakeKeeper, FakeStore, PROFILE};
+use crate::{Fake, FakeLedger, FakeStore, PROFILE};
 
 /// The fake roots' operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,12 +17,12 @@ pub enum RootsOp {
     Left,
 }
 
-/// The root bound, and each root left's store and keeper by the root
+/// The root bound, and each root left's store and ledger by the root
 /// lowercased, as two roots differing only in case are one.
 #[derive(Clone, Default)]
 pub struct RootsState {
     bound: Option<RepositoryName>,
-    left: BTreeMap<RepositoryName, (FakeStore, FakeKeeper)>,
+    left: BTreeMap<RepositoryName, (FakeStore, FakeLedger)>,
 }
 
 /// Roots in memory, answering as the host's bindings
@@ -47,11 +47,11 @@ impl FakeRoots {
     }
 
     /// `from`, a root the repository left, bound with `store` and
-    /// `keeper`, whose clones the core is handed.
-    pub fn leave(&self, from: &RepositoryName, store: &FakeStore, keeper: &FakeKeeper) {
+    /// `ledger`, whose clones the core is handed.
+    pub fn leave(&self, from: &RepositoryName, store: &FakeStore, ledger: &FakeLedger) {
         self.state()
             .left
-            .insert(from.lowercased(), (store.clone(), keeper.clone()));
+            .insert(from.lowercased(), (store.clone(), ledger.clone()));
     }
 
     /// The source a root left's store is named by, as a copy's answers
@@ -82,10 +82,10 @@ impl Roots for FakeRoots {
                 None => Err(Not::absent(source, format!("root left {from}"))),
             },
         )?;
-        let (store, keeper) = found.expect("a root left answered is one bound");
+        let (store, ledger) = found.expect("a root left answered is one bound");
         Ok(RootLeft {
             store: Box::new(store),
-            keeper: Box::new(keeper),
+            ledger: Box::new(ledger),
             source: FakeRoots::source_of(from),
         })
     }
@@ -119,10 +119,10 @@ mod tests {
     fn a_root_left_is_read_through_the_store_the_test_holds() {
         let roots = FakeRoots::new();
         roots.bind(&root("acme", "site"));
-        let (store, keeper) = (FakeStore::new(), FakeKeeper::new());
+        let (store, ledger) = (FakeStore::new(), FakeLedger::new());
         let index = store.put_bytes(b"v1.2.0's index").unwrap().digest;
         store.name(&Name::new("v1.2.0"), &index, None).unwrap();
-        roots.leave(&root("acme", "app"), &store, &keeper);
+        roots.leave(&root("acme", "app"), &store, &ledger);
 
         let bound: Box<dyn Roots> = Box::new(roots.clone());
         let left = bound.left(&root("Acme", "App")).unwrap();
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn a_root_left_never_bound_is_absent() {
         let roots = FakeRoots::new();
-        roots.leave(&root("acme", "app"), &FakeStore::new(), &FakeKeeper::new());
+        roots.leave(&root("acme", "app"), &FakeStore::new(), &FakeLedger::new());
         match roots.left(&root("acme", "web")) {
             Err(Not::Absent(a)) => {
                 assert_eq!(a.source, Source::new(Seam::Host, PROFILE));

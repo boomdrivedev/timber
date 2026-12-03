@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    channel_name, Answer, Chain, ChannelId, Claim, Digest, Envelope, Keeper, Not, Promotion, Read,
+    channel_name, Answer, Chain, ChannelId, Claim, Digest, Envelope, Ledger, Not, Promotion, Read,
     Seam, Source, Store, Unreadable, Why,
 };
 
@@ -36,7 +36,7 @@ pub struct InStore {
 }
 
 fn source() -> Source {
-    Source::new(Seam::Keeper, "store")
+    Source::new(Seam::Ledger, "store")
 }
 
 /// A promotion claim of the chain, with its body.
@@ -302,7 +302,7 @@ impl InStore {
     }
 }
 
-impl Keeper for InStore {
+impl Ledger for InStore {
     /// Held when `predecessor` is the head of the chain as walked now and
     /// the claim's own, and the claim moves from the head's index: the
     /// claim attached to the index it is about, then the channel's name

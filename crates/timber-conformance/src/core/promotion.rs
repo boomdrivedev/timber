@@ -1,6 +1,6 @@
-//! The ledger's group: a race lost on a channel's name repaired from the
+//! Promotion's group: a race lost on a channel's name repaired from the
 //! ledger (a-store-profile-declares-whether-its-names-take-a-condition),
-//! and below the marker bolt 4's unit of the keeper and promotion adds
+//! and below the marker bolt 4's unit of the ledger and promotion adds
 //! promotion, the ledger and bound channels, and a version published
 //! before a move promoted after it
 //! (a-channel-moves-only-from-the-version-it-is-at,
@@ -13,10 +13,10 @@ use serde_json::json;
 use timber_core::{
     channel, follow, mirror, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
 };
-use timber_fakes::{FakeKeeper, FakeStore, Fault, KeeperOp, SignerOp, StoreOp, Times};
+use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Answer, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
-    Envelope, IndexMeta, Keeper, Manifest, Moved, Name, Not, Promotion, Read, Signature, Signer,
+    Envelope, IndexMeta, Ledger, Manifest, Moved, Name, Not, Promotion, Read, Signature, Signer,
     SignerId, Store, Version, Why, IN_TOTO,
 };
 
@@ -24,7 +24,7 @@ use crate::core::publish::{one, passing};
 use crate::world::{FakeWorld, Write, GATE, REBUILDER, STABLE, WHEN};
 use crate::{ok, Scenario};
 
-pub const GROUP: &str = "ledger";
+pub const GROUP: &str = "promotion";
 
 pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
     vec![
@@ -138,7 +138,7 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     };
     let promotion = ok(world.fakes.signer.sign(&promotion, &world.host), "a sign");
     ok(
-        world.fakes.keeper.append(&channel, &promotion, None),
+        world.fakes.ledger.append(&channel, &promotion, None),
         "the promotion's append",
     );
 
@@ -146,10 +146,10 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     let store: &dyn Store = &world.fakes.store;
     ok(store.name(&name, &other, None), "another writer's move");
     let written = world.writes().len();
-    let appended = world.fakes.keeper.calls().len();
+    let appended = world.fakes.ledger.calls().len();
 
     let answer = ok(
-        follow(store, &world.fakes.keeper, &channel, &name, None),
+        follow(store, &world.fakes.ledger, &channel, &name, None),
         "the move from the ledger",
     );
     assert_eq!(
@@ -183,7 +183,7 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
         "the store was not asked the caller's move and one repair"
     );
     assert_eq!(
-        world.fakes.keeper.calls().len() - appended,
+        world.fakes.ledger.calls().len() - appended,
         1,
         "the ledger was asked more than its chain"
     );
@@ -245,15 +245,15 @@ fn refused<T: std::fmt::Debug>(answer: Answer<T>, asked: &str) -> Why {
     }
 }
 
-/// How many writes the store, appends the keeper and signatures every
+/// How many writes the store, appends the ledger and signatures every
 /// signer of the world's own were asked.
 fn written(world: &FakeWorld) -> (usize, usize, usize) {
     (
         world.writes().len(),
         world
-            .keeper_calls()
+            .ledger_calls()
             .iter()
-            .filter(|op| **op == KeeperOp::Append)
+            .filter(|op| **op == LedgerOp::Append)
             .count(),
         world
             .fakes
@@ -267,7 +267,7 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
 
 /// The promotions of `channel`'s chain, in order.
 fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
-    ok(world.fakes.keeper.chain(channel), "the chain")
+    ok(world.fakes.ledger.chain(channel), "the chain")
         .claims
         .iter()
         .map(|e| {
@@ -279,15 +279,15 @@ fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
         .collect()
 }
 
-/// A keeper that records, when it is asked to append, how many writes the
+/// A ledger that records, when it is asked to append, how many writes the
 /// store had been asked by then, the world's own among them.
 struct Watching {
-    inner: FakeKeeper,
+    inner: FakeLedger,
     store: FakeStore,
     at: Rc<Cell<Option<usize>>>,
 }
 
-impl Keeper for Watching {
+impl Ledger for Watching {
     fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> Answer<Digest> {
         let writes = self
             .store
@@ -313,8 +313,8 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     let before = world.writes().len();
     let at = Rc::new(Cell::new(None));
     let mut seams = world.seams_as_gate();
-    seams.keeper = Box::new(Watching {
-        inner: world.fakes.keeper.clone(),
+    seams.ledger = Box::new(Watching {
+        inner: world.fakes.ledger.clone(),
         store: world.fakes.store.clone(),
         at: at.clone(),
     });
@@ -577,7 +577,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         world.promote(&world.promote_ask(STABLE, to("0.1.0"))),
         "the first promotion",
     );
-    let root = ok(world.fakes.keeper.chain(&stable()), "the chain").claims[0].digest();
+    let root = ok(world.fakes.ledger.chain(&stable()), "the chain").claims[0].digest();
     let sealed = |words: &[u8]| {
         Envelope::signed(
             IN_TOTO,
@@ -590,7 +590,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
         )
     };
     let (a, b) = (sealed(b"one side"), sealed(b"the other side"));
-    world.fakes.keeper.fork(&stable(), &a, &b);
+    world.fakes.ledger.fork(&stable(), &a, &b);
     let before = written(world);
     assert_eq!(
         refused(
@@ -675,7 +675,7 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
     let appends = written(world).1;
     assert_eq!(
         ok(
-            mirror(&world.fakes.store, &world.fakes.keeper, &stable()),
+            mirror(&world.fakes.store, &world.fakes.ledger, &stable()),
             "the mirror"
         ),
         Mirrored {
@@ -699,7 +699,7 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
 
 fn a_channel_read_from_the_ledger_alone(world: &FakeWorld) {
     assert_eq!(
-        ok(channel(&world.fakes.keeper, &stable()), "an empty channel"),
+        ok(channel(&world.fakes.ledger, &stable()), "an empty channel"),
         Channel::Empty { read: Read::Source }
     );
     let (first, second) = two_versions(world);
@@ -712,7 +712,7 @@ fn a_channel_read_from_the_ledger_alone(world: &FakeWorld) {
         "the second",
     );
     let asked = world.store_calls().len();
-    let read = ok(channel(&world.fakes.keeper, &stable()), "stable");
+    let read = ok(channel(&world.fakes.ledger, &stable()), "stable");
     let Channel::At { head, chain, read } = read else {
         panic!("stable read as {read:?}")
     };
@@ -804,7 +804,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
         "a refused promotion wrote or signed"
     );
     assert!(
-        matches!(other.fakes.keeper.chain(&stable()), Err(Not::Absent(_))),
+        matches!(other.fakes.ledger.chain(&stable()), Err(Not::Absent(_))),
         "stable's chain was appended to"
     );
 }
@@ -856,7 +856,7 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     );
     assert_eq!(written(world), before, "a refused asking wrote or signed");
     assert!(
-        matches!(world.fakes.keeper.chain(&stable()), Err(Not::Absent(_))),
+        matches!(world.fakes.ledger.chain(&stable()), Err(Not::Absent(_))),
         "stable's chain was appended to"
     );
 
@@ -873,7 +873,7 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
 fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
     let carried = crate::core::publish::carried(world);
     let (moved, indexes) = (&carried.moved, &carried.indexes);
-    let left_chain = ok(moved.left_keeper.chain(&stable()), "the chain at acme/app").claims;
+    let left_chain = ok(moved.left_ledger.chain(&stable()), "the chain at acme/app").claims;
 
     let answer = world.promote(&world.promote_ask(STABLE, to("0.2.0")));
     let Ok(Promoted::Moved {
@@ -895,7 +895,7 @@ fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
         Some(Version::new("0.1.0")),
         "stable did not move from where it was under acme/app"
     );
-    let chain = ok(moved.keeper.chain(&stable()), "the chain at acme/site").claims;
+    let chain = ok(moved.ledger.chain(&stable()), "the chain at acme/site").claims;
     assert_eq!(
         chain.iter().map(Envelope::digest).collect::<Vec<_>>(),
         [carried.head_left.clone(), claim],
@@ -917,7 +917,7 @@ fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
         "stable moved at the root left"
     );
     assert_eq!(
-        ok(moved.left_keeper.chain(&stable()), "the chain at acme/app").claims,
+        ok(moved.left_ledger.chain(&stable()), "the chain at acme/app").claims,
         left_chain,
         "the chain at the root left was appended to"
     );

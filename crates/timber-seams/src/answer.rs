@@ -213,7 +213,7 @@ pub enum Seam {
     Policy,
     Projection,
     Target,
-    Keeper,
+    Ledger,
     /// No seam of Part B: the repository's history, local or shared,
     /// whose files, commits and tags the core reads at a landed revision
     /// and where it claims a version's name
@@ -424,7 +424,7 @@ impl fmt::Display for Seam {
             Seam::Policy => "policy",
             Seam::Projection => "projection",
             Seam::Target => "target",
-            Seam::Keeper => "keeper",
+            Seam::Ledger => "ledger",
             Seam::History => "history",
             Seam::Host => "host",
         })
@@ -1285,7 +1285,7 @@ mod tests {
         for (why, names) in cases {
             let text = why.to_string();
             assert!(text.contains(&names), "{text} does not name {names}");
-            let not = Not::refused(&Source::new(Seam::Keeper, "fake"), why, Some(WORDS.into()));
+            let not = Not::refused(&Source::new(Seam::Ledger, "fake"), why, Some(WORDS.into()));
             let back = round_trip(&not);
             assert_eq!(back, not);
             let Not::Refused(r) = back else {

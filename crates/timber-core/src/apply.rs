@@ -146,8 +146,8 @@ fn policy() -> Source {
     Source::new(Seam::Policy, BOUND)
 }
 
-fn keeper() -> Source {
-    Source::new(Seam::Keeper, BOUND)
+fn ledger() -> Source {
+    Source::new(Seam::Ledger, BOUND)
 }
 
 /// The version and index the head promotion of `channel` moved it to,
@@ -157,19 +157,19 @@ fn keeper() -> Source {
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
 fn head_of(seams: &Seams, channel_id: &ChannelId) -> Answer<(Version, Digest)> {
-    let (read, head) = match channel(seams.keeper.as_ref(), channel_id)? {
+    let (read, head) = match channel(seams.ledger.as_ref(), channel_id)? {
         Channel::Empty { read } => (read, None),
         Channel::At { head, read, .. } => (read, Some(head)),
     };
     if let Read::Kept { said, .. } = read {
         return Err(Not::unreadable(
-            &keeper(),
+            &ledger(),
             format!("the chain of {channel_id}"),
             Some(said),
         ));
     }
     head.map(|promotion| (promotion.to.version, promotion.to.index))
-        .ok_or_else(|| Not::absent(&keeper(), format!("head of the chain of {channel_id}")))
+        .ok_or_else(|| Not::absent(&ledger(), format!("head of the chain of {channel_id}")))
 }
 
 /// The environment `ask` names converged on its channel's head, in this

@@ -17,7 +17,7 @@ use timber_core::{
     cache_name, prune, push, push_left, sync, write, Entry, Fate, Filled, LeftAsk, PruneAsk,
     Pruned, Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, ToldBy, Verified,
 };
-use timber_fakes::{KeeperOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
+use timber_fakes::{LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
     Answer, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
     Contents, Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Not, Outcome, Output,
@@ -1089,14 +1089,14 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         })
         .collect();
     let chain = ok(
-        timber_seams::Keeper::chain(&world.fakes.keeper, &beta),
+        timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
         "beta's chain",
     )
     .claims;
     let tags = (world.repo().tags(), world.shared().tags());
     let counts = (
         world.fakes.store.calls().len(),
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
     );
 
@@ -1114,11 +1114,11 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         ],
         "prune asked the store otherwise than to list and remove cache entries"
     );
-    let keeper: Vec<KeeperOp> = world.fakes.keeper.calls()[counts.1..]
+    let ledger: Vec<LedgerOp> = world.fakes.ledger.calls()[counts.1..]
         .iter()
         .map(|c| c.op)
         .collect();
-    assert!(keeper.is_empty(), "prune asked the ledger {keeper:?}");
+    assert!(ledger.is_empty(), "prune asked the ledger {ledger:?}");
     let signer: Vec<SignerOp> = world.fakes.signer.calls()[counts.2..]
         .iter()
         .map(|c| c.op)
@@ -1149,7 +1149,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     }
     assert_eq!(
         ok(
-            timber_seams::Keeper::chain(&world.fakes.keeper, &beta),
+            timber_seams::Ledger::chain(&world.fakes.ledger, &beta),
             "beta's chain"
         )
         .claims,

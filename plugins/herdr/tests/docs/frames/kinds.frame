@@ -1,11 +1,11 @@
 timber · 6 repositories · as of 2026-10-26T07:35:00Z
 
   [1] agentplot/alpha  app beta 1.2.0 · app stable refused · app edge empty · app nightly absent · app canary unreadable
-      app stable: refused — the keeper (git ref, origin) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+      app stable: refused — the ledger (git ref, origin) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
         error: two claims name one predecessor
          see the ledger's [31mlog[0m
-      app nightly: absent — the keeper (git ref, origin) holds no chain of app/nightly
-      app canary: unreadable — the keeper (git ref, origin) could not read chain of app/canary
+      app nightly: absent — the ledger (git ref, origin) holds no chain of app/nightly
+      app canary: unreadable — the ledger (git ref, origin) could not read chain of app/canary
         fatal: unable to access 'origin': Could not resolve host
       environments: 3 running what they should · 1 behind · 1 waiting on a person · 0 cannot be read
   [2] agentplot/beta   refused — the landing (branch, origin) refused: not landed as fetched: branch main, revision eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, fetched 2026-10-26T07:34:10Z

@@ -16,8 +16,8 @@ use timber_core::{
     History, Kept, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
 use timber_fakes::{
-    BuildOp, Call, FakeKeeper, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
-    KeeperOp, StoreOp, TargetOp,
+    BuildOp, Call, FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
+    LedgerOp, StoreOp, TargetOp,
 };
 use timber_seams::{
     Answer, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
@@ -169,23 +169,23 @@ pub struct FakeWorld {
     /// The store's calls the world asked itself to hold what a check
     /// job pushed, by their place in its record.
     seeded: RefCell<Vec<usize>>,
-    /// The store and keeper bound once the repository moved, in place of
+    /// The store and ledger bound once the repository moved, in place of
     /// the fakes' own.
-    moved: RefCell<Option<(FakeStore, FakeKeeper)>>,
+    moved: RefCell<Option<(FakeStore, FakeLedger)>>,
 }
 
 /// A move of the world's repository: the root it left, bound with the
-/// store and keeper the world bound until then, and the root it moved
-/// to, bound with a fresh store and a keeper holding the chains the
+/// store and ledger the world bound until then, and the root it moved
+/// to, bound with a fresh store and a ledger holding the chains the
 /// left one held, as the ledger's refs move with the repository. Each
 /// handle sees every asking of what it is.
 pub struct Move {
     pub from: RepositoryName,
     pub to: RepositoryName,
     pub left: FakeStore,
-    pub left_keeper: FakeKeeper,
+    pub left_ledger: FakeLedger,
     pub store: FakeStore,
-    pub keeper: FakeKeeper,
+    pub ledger: FakeLedger,
 }
 
 impl Rig for FakeWorld {
@@ -337,26 +337,26 @@ impl FakeWorld {
     }
 
     /// The world's repository moved from `from` to `to`: `from` bound as
-    /// a root left with the store and keeper bound until now, and `to`
-    /// bound with a fresh store and a keeper holding the chains the left
+    /// a root left with the store and ledger bound until now, and `to`
+    /// bound with a fresh store and a ledger holding the chains the left
     /// one held; handles to both.
     pub fn move_to(&self, from: &RepositoryName, to: &RepositoryName) -> Move {
-        let (left, left_keeper) = self
+        let (left, left_ledger) = self
             .moved
             .borrow()
             .clone()
-            .unwrap_or_else(|| (self.fakes.store.clone(), self.fakes.keeper.clone()));
-        self.fakes.roots.leave(from, &left, &left_keeper);
+            .unwrap_or_else(|| (self.fakes.store.clone(), self.fakes.ledger.clone()));
+        self.fakes.roots.leave(from, &left, &left_ledger);
         self.fakes.roots.bind(to);
-        let (store, keeper) = (FakeStore::new(), left_keeper.chains_copied());
-        *self.moved.borrow_mut() = Some((store.clone(), keeper.clone()));
+        let (store, ledger) = (FakeStore::new(), left_ledger.chains_copied());
+        *self.moved.borrow_mut() = Some((store.clone(), ledger.clone()));
         Move {
             from: from.clone(),
             to: to.clone(),
             left,
-            left_keeper,
+            left_ledger,
             store,
-            keeper,
+            ledger,
         }
     }
 
@@ -520,13 +520,13 @@ impl FakeWorld {
 
     /// The fakes as the one binding, each projection watched so the world
     /// sees what the shared history held at each pack; once the repository
-    /// moved, the store and keeper of the root it moved to in place of the
+    /// moved, the store and ledger of the root it moved to in place of the
     /// fakes' own.
     pub fn seams(&self) -> Seams {
         let mut seams = self.fakes.seams();
-        if let Some((store, keeper)) = &*self.moved.borrow() {
+        if let Some((store, ledger)) = &*self.moved.borrow() {
             seams.store = Box::new(store.clone());
-            seams.keeper = Box::new(keeper.clone());
+            seams.ledger = Box::new(ledger.clone());
         }
         for (ecosystem, projection) in &self.fakes.projections {
             seams.projections.insert(
@@ -605,8 +605,8 @@ impl FakeWorld {
         changes(self.core_store_calls())
     }
 
-    pub fn keeper_calls(&self) -> Vec<KeeperOp> {
-        changes(self.fakes.keeper.calls())
+    pub fn ledger_calls(&self) -> Vec<LedgerOp> {
+        changes(self.fakes.ledger.calls())
     }
 
     /// Every operation asked of every target bound.
@@ -671,7 +671,7 @@ impl FakeWorld {
             + fakes.landing.calls().len()
             + fakes.signer.calls().len()
             + fakes.policy.calls().len()
-            + fakes.keeper.calls().len()
+            + fakes.ledger.calls().len()
             + fakes
                 .projections
                 .values()
@@ -1047,7 +1047,7 @@ impl FakeWorld {
     }
 
     /// A promotion of `channel` to `version`, a version the fake store
-    /// names `v<version>`, appended to the fake keeper after the chain's
+    /// names `v<version>`, appended to the fake ledger after the chain's
     /// head, from the version the head moved to, asked by the gate and
     /// sealed by a fake signer holding its identity; its claim's digest
     /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
@@ -1058,7 +1058,7 @@ impl FakeWorld {
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
                 .expect("the version is named in the store");
-        let read = timber_core::channel(&self.fakes.keeper, &channel).expect("the chain is read");
+        let read = timber_core::channel(&self.fakes.ledger, &channel).expect("the chain is read");
         let (from, predecessor, made) = match read {
             timber_core::Channel::Empty { .. } => (None, None, 0),
             timber_core::Channel::At { head, chain, .. } => (
@@ -1088,13 +1088,13 @@ impl FakeWorld {
         let envelope = gate
             .sign(&promotion.claim(self.head.clone()), &SignerId::new(GATE))
             .expect("the gate's signer holds its identity");
-        timber_seams::Keeper::append(
-            &self.fakes.keeper,
+        timber_seams::Ledger::append(
+            &self.fakes.ledger,
             &channel,
             &envelope,
             predecessor.as_ref(),
         )
-        .expect("the keeper holds the promotion")
+        .expect("the ledger holds the promotion")
     }
 }
 

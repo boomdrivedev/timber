@@ -597,7 +597,7 @@ fn sync_asks_the_store_only_to_resolve_and_never_the_policy() {
     assert_eq!(fakes.policy.calls(), [], "the policy was asked");
     assert_eq!(fakes.build.calls(), [], "the build was asked");
     assert_eq!(fakes.signer.calls(), [], "a signer was asked");
-    assert_eq!(fakes.keeper.calls(), [], "the keeper was asked");
+    assert_eq!(fakes.ledger.calls(), [], "the ledger was asked");
     for projection in fakes.projections.values() {
         assert!(
             projection

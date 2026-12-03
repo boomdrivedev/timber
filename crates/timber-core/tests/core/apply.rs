@@ -13,12 +13,12 @@ use timber_core::{
     answer_json, apply, promote, Applied, ApplyAsk, PromoteAsk, Published, Reported, To,
 };
 use timber_fakes::{
-    FakeStore, FakeTarget, Fault, KeeperOp, SignerOp, StoreOp, TargetOp, Times, NO_MARKER,
+    FakeStore, FakeTarget, Fault, LedgerOp, SignerOp, StoreOp, TargetOp, Times, NO_MARKER,
 };
 use timber_seams::{
     channel_name, Answer, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredEnvironment, Digest, Envelope, Environment, EnvironmentName, Head,
-    Keeper, NamedSigner, Not, Outcome, OutputName, Report, Required, RequiredClaim, Running, Seam,
+    Ledger, NamedSigner, Not, Outcome, OutputName, Report, Required, RequiredClaim, Running, Seam,
     Seams, Signer, SignerId, Store, Target, TargetProfile, TargetTable, Verified, Version, Why,
 };
 
@@ -477,7 +477,7 @@ fn an_empty_channel_is_absent_naming_it_and_the_target_is_asked_nothing() {
         .policy
         .declares_at(&world.head, cache_on(of("lib", "beta"), Some("fake")));
     let a = absent(applied(&world));
-    assert_eq!(a.source.seam, Seam::Keeper);
+    assert_eq!(a.source.seam, Seam::Ledger);
     assert!(a.what.contains("lib/beta"), "{}", a.what);
     assert!(target.calls().is_empty(), "the target was asked");
 }
@@ -513,12 +513,12 @@ fn desired_is_handed_the_chains_head_never_the_channels_name_in_the_store() {
 #[test]
 fn a_chain_the_ledger_answers_as_last_read_is_unreadable_and_the_target_is_asked_nothing() {
     let Applying { world, target, .. } = applying();
-    world.fakes.keeper.unreachable(WORDS);
+    world.fakes.ledger.unreachable(WORDS);
     let answer = applied(&world);
     let Err(Not::Unreadable(u)) = answer else {
         panic!("answered {answer:?}, not unreadable")
     };
-    assert_eq!(u.source.seam, Seam::Keeper);
+    assert_eq!(u.source.seam, Seam::Ledger);
     assert!(u.what.contains("lib/stable"), "{}", u.what);
     assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
     assert!(target.calls().is_empty(), "the target was asked");
@@ -851,10 +851,10 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
 fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_index() {
     let Applying { world, second, .. } = applying();
     let held = world.fakes.store.contents();
-    let chain = world.fakes.keeper.chain(&stable()).unwrap();
-    let (store, keeper, signer) = (
+    let chain = world.fakes.ledger.chain(&stable()).unwrap();
+    let (store, ledger, signer) = (
         world.fakes.store.calls().len(),
-        world.fakes.keeper.calls().len(),
+        world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
     );
     assert!(applied(&world).unwrap().applied);
@@ -876,9 +876,9 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         "bytes or a name were written"
     );
     assert!(
-        !world.fakes.keeper.calls()[keeper..]
+        !world.fakes.ledger.calls()[ledger..]
             .iter()
-            .any(|c| c.op == KeeperOp::Append),
+            .any(|c| c.op == LedgerOp::Append),
         "the ledger was appended"
     );
     let signs = world.fakes.signer.calls()[signer..]
@@ -886,7 +886,7 @@ fn an_apply_moves_no_name_appends_nothing_and_writes_only_its_report_beside_the_
         .filter(|c| c.op == SignerOp::Sign)
         .count();
     assert_eq!(signs, 1, "signed other than the one report");
-    assert_eq!(world.fakes.keeper.chain(&stable()).unwrap(), chain);
+    assert_eq!(world.fakes.ledger.chain(&stable()).unwrap(), chain);
 }
 
 // Requirement: A converged apply signs one report

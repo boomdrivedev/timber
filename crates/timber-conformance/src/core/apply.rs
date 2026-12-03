@@ -339,7 +339,7 @@ fn an_empty_channel(world: &FakeWorld) {
         .policy
         .declares_at(&world.head, cache_on(channel("beta"), TARGET));
     let a = absent(applied(world), "an apply of an environment following beta");
-    assert_eq!(a.source.seam, Seam::Keeper, "{a:?}");
+    assert_eq!(a.source.seam, Seam::Ledger, "{a:?}");
     assert!(
         a.what.contains("beta"),
         "the answer did not name beta: {a:?}"

@@ -36,7 +36,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use timber_seams::{
-    canonical, Answer, Chain, ChannelId, Claim, Digest, Envelope, Keeper, Not, Promotion, Read,
+    canonical, Answer, Chain, ChannelId, Claim, Digest, Envelope, Ledger, Not, Promotion, Read,
     Seam, Source, Why,
 };
 
@@ -58,7 +58,7 @@ pub struct GitRef {
 }
 
 fn source() -> Source {
-    Source::new(Seam::Keeper, "git_ref")
+    Source::new(Seam::Ledger, "git_ref")
 }
 
 /// The ref holding `channel`'s chain, the channel as it is spelled: a
@@ -488,7 +488,7 @@ impl GitRef {
     }
 }
 
-impl Keeper for GitRef {
+impl Ledger for GitRef {
     /// The claim's commit on the head's, held when `predecessor` is the
     /// head as the remote holds it; pushed so the remote takes only a
     /// fast-forward. A push refused is read again: refused naming the

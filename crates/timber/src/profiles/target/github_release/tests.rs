@@ -419,7 +419,7 @@ mod reads {
         );
         let empty = || {
             Err(Not::absent(
-                &Source::new(Seam::Keeper, "the test"),
+                &Source::new(Seam::Ledger, "the test"),
                 "the head of channel stable of flume",
             ))
         };

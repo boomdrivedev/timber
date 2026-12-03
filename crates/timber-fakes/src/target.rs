@@ -201,7 +201,7 @@ mod tests {
     /// it.
     fn empty() -> Answer<Digest> {
         Err(Not::absent(
-            &Source::new(Seam::Keeper, "fake"),
+            &Source::new(Seam::Ledger, "fake"),
             "the head of channel web/stable",
         ))
     }

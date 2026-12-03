@@ -397,10 +397,10 @@ fn a_chain_the_ledger_cannot_read_is_unreadable_naming_it() {
     let Two { world, first, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
-    world.fakes.keeper.unreachable(WORDS);
+    world.fakes.ledger.unreachable(WORDS);
     match newest_of_srv(&world) {
         Err(Not::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Keeper);
+            assert_eq!(u.source.seam, Seam::Ledger);
             assert!(u.what.contains("lib/stable"), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
         }

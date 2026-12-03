@@ -247,7 +247,7 @@ fn a_promotion_on_one_machine_is_read_on_another_from_the_ledger_alone() {
     assert_eq!((on(&first), on(&second)), (2, 1));
 
     let ours = at_of(channel(
-        binding.as_ref().unwrap().seams.keeper.as_ref(),
+        binding.as_ref().unwrap().seams.ledger.as_ref(),
         &rc(),
     ));
     assert_eq!(ours.0.to.index, first);
@@ -260,7 +260,7 @@ fn a_promotion_on_one_machine_is_read_on_another_from_the_ledger_alone() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let read = at_of(channel(theirs.seams.keeper.as_ref(), &rc()));
+    let read = at_of(channel(theirs.seams.ledger.as_ref(), &rc()));
     assert_eq!(read.0, ours.0, "machine B read another head");
     assert_eq!(read.1, ours.1, "machine B read another chain");
     assert_eq!(read.2, Read::Source);
@@ -271,7 +271,7 @@ fn a_promotion_on_one_machine_is_read_on_another_from_the_ledger_alone() {
     );
 
     fs::remove_dir_all(&scratch.remote).unwrap();
-    let kept = at_of(channel(theirs.seams.keeper.as_ref(), &rc()));
+    let kept = at_of(channel(theirs.seams.ledger.as_ref(), &rc()));
     assert_eq!((kept.0, kept.1), (ours.0, ours.1));
     match kept.2 {
         Read::Kept { at, said } => {
@@ -336,7 +336,7 @@ fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
         assert_eq!(code, 0, "{args:?}: {printed}");
     }
     let (head, chain, _) = at_of(channel(
-        binding.as_ref().unwrap().seams.keeper.as_ref(),
+        binding.as_ref().unwrap().seams.ledger.as_ref(),
         &stable(),
     ));
     assert_eq!(head.to.index, first);
@@ -346,7 +346,7 @@ fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
         .as_ref()
         .unwrap()
         .seams
-        .keeper
+        .ledger
         .chain(&stable())
         .unwrap()
         .claims[0]
@@ -456,7 +456,7 @@ fn a_promote_naming_no_signing_landing_or_ledger_signs_as_the_host_and_pushes_to
         .as_ref()
         .unwrap()
         .seams
-        .keeper
+        .ledger
         .chain(&beta())
         .unwrap();
     assert_eq!(chain.claims.len(), 1);
@@ -521,7 +521,7 @@ fn an_approvers_asking_moves_the_channel() {
     let (code, printed) = a.run(&binding, &["promote", "0.1.0", "--to", "rc"]);
     assert_eq!(code, 0, "{printed}");
     let (head, _, _) = at_of(channel(
-        binding.as_ref().unwrap().seams.keeper.as_ref(),
+        binding.as_ref().unwrap().seams.ledger.as_ref(),
         &rc(),
     ));
     assert_eq!(head.to.index, first);

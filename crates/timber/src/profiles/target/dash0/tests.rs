@@ -277,7 +277,7 @@ mod reads {
         );
         let empty = || -> Answer<Digest> {
             Err(Not::absent(
-                &Source::new(Seam::Keeper, "fake"),
+                &Source::new(Seam::Ledger, "fake"),
                 "the head of the chain of dashboards/stable",
             ))
         };

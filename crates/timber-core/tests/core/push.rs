@@ -428,7 +428,7 @@ fn the_push_asks_the_store_only_to_put_bytes_and_name_and_keeps_nothing() {
         .map(|c| c.op)
         .collect();
     assert_eq!(asked, [BuildOp::Left], "the build was asked to build");
-    assert_eq!(world.fakes.keeper.calls(), [], "the keeper was asked");
+    assert_eq!(world.fakes.ledger.calls(), [], "the ledger was asked");
     assert_eq!(
         files(world.kept().dir()),
         record,
@@ -741,7 +741,7 @@ fn the_push_before_the_landing_offers_nothing_and_keeps_nothing() {
         landing,
         "the landing was asked"
     );
-    assert_eq!(world.fakes.keeper.calls(), [], "the keeper was asked");
+    assert_eq!(world.fakes.ledger.calls(), [], "the ledger was asked");
     assert_eq!(
         files(world.kept().dir()),
         record,
