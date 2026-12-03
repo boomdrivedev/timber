@@ -172,11 +172,12 @@ tasks:
   # Each task that builds a binary of the workspace builds it in a target
   # folder of its own, its CARGO_TARGET_DIR (check-targets.sh): cargo
   # writes `<folder>/debug/<binary>` again at each build, and a gate runs
-  # its tasks at once in one checkout. It fails naming the tasks that
-  # share a folder. jq is devenv's.
+  # its tasks at once in one checkout. It reads each project's tasks, and
+  # those its language's projects inherit (.moon/tasks), and fails naming
+  # the tasks that share a folder. jq is devenv's.
   targets:
     command: 'sh check-targets.sh'
-    inputs: ['/.moon/workspace.yml', '/**/moon.yml', '/**/Cargo.toml', '/*.sh', '/crates/**/*.sh', '/plugins/**/*.sh', '/nix/**/*.sh', '/check-targets.sh', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/.moon/workspace.yml', '/.moon/tasks/**/*', '/**/moon.yml', '/**/Cargo.toml', '/*.sh', '/crates/**/*.sh', '/plugins/**/*.sh', '/nix/**/*.sh', '/check-targets.sh', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # check-targets.sh's cases, each a scratch workspace of its own whose

@@ -17,11 +17,6 @@ tasks:
     inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  test:
-    command: 'cargo test -p timber-conformance'
-    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']
-    tags: [cargo-test, check-fast]
-    options: {runFromWorkspaceRoot: true}
   # Every clause of Parts A and B cited by a scenario or named in the
   # register, each registered clause printed as pending on every run, pass
   # or fail (every-profile-passes-the-one-conformance-suite,

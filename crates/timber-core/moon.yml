@@ -17,8 +17,3 @@ tasks:
     inputs: ['/crates/timber-core/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  test:
-    command: 'cargo test -p timber-core'
-    inputs: ['/crates/timber-core/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']
-    tags: [cargo-test, check-fast]
-    options: {runFromWorkspaceRoot: true}

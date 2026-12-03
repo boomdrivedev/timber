@@ -17,6 +17,8 @@ failed=0
 
 # A scratch workspace whose root project's tasks are `$1` and whose
 # project `part`, at part/, runs from its own folder with the tasks `$2`;
+# where `$3` is given, `.moon/tasks/rust.yml` gives the tasks `$3` to
+# the Rust project `app`, at app/, whose own tasks are `$4`;
 # check-targets.sh's exit and its words over it.
 try() {
   cases=$((cases + 1))
@@ -40,6 +42,12 @@ EOF
   printf 'projects:\n  root: "."\n  part: "part"\n' >"$dir/.moon/workspace.yml"
   printf 'tasks:\n%s\n' "$1" >"$dir/moon.yml"
   printf 'tasks:\n%s\n' "$2" >"$dir/part/moon.yml"
+  if [ -n "${3:-}" ]; then
+    printf '  app: "app"\n' >>"$dir/.moon/workspace.yml"
+    mkdir "$dir/.moon/tasks"
+    printf "inheritedBy:\n  languages: ['rust']\n\ntasks:\n%s\n" "$3" >"$dir/.moon/tasks/rust.yml"
+    printf "language: 'rust'\n\ntasks:\n%s\n" "${4:-}" >"$dir/app/moon.yml"
+  fi
   status=0
   out=$(sh "$here/check-targets.sh" "$dir" 2>&1 </dev/null) || status=$?
 }
@@ -126,6 +134,37 @@ try "  test:
   lint:
     command: 'cargo clippy -p app --all-targets -- -D warnings'" ""
 expect "$named" "check-targets.sh exits $status: $out" [ "$status" -eq 0 ]
+
+named="A task each Rust project inherits builds the binary of its own"
+try "  tools:
+    command: 'cargo test -p app --features tools'" "" "  test:
+    command: 'cargo test'"
+expect "$named" "check-targets.sh exits $status: $out" [ "$status" -eq 1 ]
+expect "$named" "it names neither task: $out" says "$out" "build app in one target folder, target: root:tools app:test"
+
+named="An inherited task that names no package, beside one in a folder of its own"
+try "  tools:
+    command: 'cargo test -p app --features tools'
+    env: {CARGO_TARGET_DIR: '\$workspaceRoot/target/tools'}" "" "  test:
+    command: 'cargo test'"
+expect "$named" "check-targets.sh exits $status: $out" [ "$status" -eq 0 ]
+expect "$named" "it counts no 2 tasks: $out" says "$out" "2 tasks build a binary"
+
+named="A project's task of an inherited name sets its folder over the inherited one"
+try "  tools:
+    command: 'cargo test -p app --features tools'" "" "  test:
+    command: 'cargo test'" "  test:
+    env: {CARGO_TARGET_DIR: 'target/own'}"
+expect "$named" "check-targets.sh exits $status: $out" [ "$status" -eq 0 ]
+expect "$named" "it counts no 2 tasks: $out" says "$out" "2 tasks build a binary"
+
+named="A build that names no package, from a folder of none with a binary"
+try "  test:
+    command: 'cargo test -p app'" "  lib:
+    command: 'cargo test'" "  lint:
+    command: 'cargo clippy -- -D warnings'"
+expect "$named" "check-targets.sh exits $status: $out" [ "$status" -eq 0 ]
+expect "$named" "it counts more than 1 task: $out" says "$out" "1 tasks build a binary"
 
 [ "$failed" -eq 0 ] || exit 1
 echo "check-targets-cases: $cases cases hold"
