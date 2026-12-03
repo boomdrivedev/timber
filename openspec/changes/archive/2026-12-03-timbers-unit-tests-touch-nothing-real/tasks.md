@@ -22,6 +22,6 @@
 
 ## 4. The specs and the gate
 
-- [ ] 4.1 Modify `seam-fakes` as the delta spec says. Check: `openspec validate timbers-unit-tests-touch-nothing-real --strict` and `moon run root:changes`.
-- [ ] 4.2 Every unit and seam test passes with `PATH` empty. Check: each test program of `seams:test`, `fakes:test`, `core:test`, `conformance:test` and `cli:test`, run from its crate with `PATH=/nonexistent`.
-- [ ] 4.3 The gate's tasks for the touched projects pass. Check: `moon run seams:test fakes:test core:test conformance:test cli:test cli:lint cli:typecheck conformance:lint core:lint fakes:lint`, and `cli:tools`.
+- [x] 4.1 Modify `seam-fakes` as the delta spec says. Check: `openspec validate timbers-unit-tests-touch-nothing-real --strict` and `moon run root:changes`.
+- [x] 4.2 Every unit and seam test passes with `PATH` empty. Check: each test program of `seams:test`, `fakes:test`, `core:test`, `conformance:test` and `cli:test`, run from its crate with `PATH=/nonexistent`.
+- [x] 4.3 The gate's tasks for the touched projects pass. Check: `moon run seams:test fakes:test core:test conformance:test cli:test cli:lint cli:typecheck conformance:lint core:lint fakes:lint`, and `cli:tools`.
