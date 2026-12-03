@@ -258,7 +258,7 @@ fn a_name_another_revision_holds(world: &FakeWorld) {
     let second = world.fixture.clone_again();
     let other = second.commit(&[("lib/other.txt", "another lib")], "feat: another lib");
     second.tag("lib-v0.2.0", &other);
-    second.git(&["push", "-q", "origin", "refs/tags/lib-v0.2.0"]);
+    second.push_ref("refs/tags/lib-v0.2.0");
 
     let answered = components(world.publish(&world.ask(&world.head)));
     assert_eq!(answered.len(), 1);

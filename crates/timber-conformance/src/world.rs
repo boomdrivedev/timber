@@ -1162,14 +1162,14 @@ mod tests {
         assert_eq!(repo.head(), world.head);
         assert_eq!(repo.tags(), ["v0.1.0"]);
         assert_eq!(world.shared().tag_at("v0.1.0"), Some(world.start.clone()));
-        let remote = repo.git(&["config", "remote.origin.url"]);
+        let remote = repo.origin();
         assert_eq!(
             Path::new(&remote).canonicalize().unwrap(),
             world.shared().path.canonicalize().unwrap()
         );
         let next = repo.commit(&[("site/index.html", "<p>again</p>")], "fix: again");
         repo.push();
-        assert_eq!(world.shared().git(&["rev-parse", MAIN]), next.as_str());
+        assert_eq!(world.shared().at(MAIN), Some(next));
         assert_ne!(
             FakeWorld::new().repo().path,
             repo.path,
