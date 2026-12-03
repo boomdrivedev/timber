@@ -32,6 +32,7 @@ mod build_moon;
 mod build_stamp;
 mod cargo_projection;
 mod cargo_served;
+mod clan_push;
 mod cli;
 mod herdr_documents;
 mod host;

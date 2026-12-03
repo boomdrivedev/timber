@@ -7,7 +7,7 @@
 //! (absent-refused-and-unreadable-are-three-answers). A test's scripted
 //! fleet answers in their place.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use timber_seams::{SeamError, SeamResult, Source, Why};
 
@@ -43,7 +43,7 @@ pub(super) trait Fleet {
     fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()>;
 }
 
-/// The fleet's own tools, run from `PATH`.
+/// The fleet's own tools, as the target names them.
 pub(super) struct Clan {
     clan: Tool,
     nix: Tool,
@@ -52,21 +52,14 @@ pub(super) struct Clan {
 }
 
 impl Clan {
-    /// `clan`, `nix` and `nix-store` as found on `PATH`, answering as
-    /// `source`.
-    pub fn new(source: &Source) -> Clan {
-        Clan {
-            clan: Tool::new("clan", source.clone()),
-            nix: Tool::new("nix", source.clone()),
-            nix_store: Tool::new("nix-store", source.clone()),
-            source: source.clone(),
-        }
-    }
-
-    /// `clan`, `nix` and `nix-store` at the paths given, answering as
-    /// `source`, for a test's stand-ins.
-    #[cfg(test)]
-    fn with_programs(clan: &Path, nix: &Path, nix_store: &Path, source: &Source) -> Clan {
+    /// clan as `clan`, nix as `nix` and nix-store as `nix_store`, each a
+    /// path or a name found on `PATH`, answering as `source`.
+    pub fn with_programs(
+        clan: impl Into<PathBuf>,
+        nix: impl Into<PathBuf>,
+        nix_store: impl Into<PathBuf>,
+        source: &Source,
+    ) -> Clan {
         Clan {
             clan: Tool::new(clan, source.clone()),
             nix: Tool::new(nix, source.clone()),

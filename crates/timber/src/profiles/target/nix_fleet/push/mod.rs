@@ -98,12 +98,21 @@ impl ClanPush {
         checkout: &Path,
         repository: SeamResult<RepositoryName>,
     ) -> ClanPush {
-        ClanPush::with_fleet(
-            store,
-            checkout,
-            repository,
-            Box::new(Clan::new(&ClanPush::source())),
-        )
+        ClanPush::with_programs(store, checkout, repository, "clan", "nix", "nix-store")
+    }
+
+    /// The target as [`ClanPush::new`] makes it, running clan as `clan`,
+    /// nix as `nix` and nix-store as `nix_store`.
+    pub fn with_programs(
+        store: Box<dyn Store>,
+        checkout: &Path,
+        repository: SeamResult<RepositoryName>,
+        clan: impl Into<PathBuf>,
+        nix: impl Into<PathBuf>,
+        nix_store: impl Into<PathBuf>,
+    ) -> ClanPush {
+        let fleet = Clan::with_programs(clan, nix, nix_store, &ClanPush::source());
+        ClanPush::with_fleet(store, checkout, repository, Box::new(fleet))
     }
 
     fn with_fleet(

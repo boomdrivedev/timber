@@ -218,10 +218,7 @@ pub(super) fn marked(printed: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
-
     use serde_json::json;
-    use tempfile::TempDir;
     use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
 
     use super::*;
@@ -255,16 +252,6 @@ mod tests {
         MarkerPath::of(&repository(), &environment("srv"), &source()).unwrap()
     }
 
-    /// `script` run by this host's sh with `XDG_STATE_HOME` at `state`.
-    fn sh(script: &str, state: &std::path::Path) -> std::process::Output {
-        Command::new("sh")
-            .arg("-c")
-            .arg(script)
-            .env("XDG_STATE_HOME", state)
-            .output()
-            .unwrap()
-    }
-
     #[test]
     fn the_path_names_the_repository_the_component_and_the_environment() {
         assert_eq!(
@@ -285,49 +272,6 @@ mod tests {
                 other => panic!("{name:?} answered {other:?}"),
             }
         }
-    }
-
-    #[test]
-    fn the_mark_script_writes_the_markers_fields_and_the_machines_time() {
-        let state = TempDir::new().unwrap();
-        let index = Digest::of(b"index");
-        let head = Marker::head(&index, &Version::new("0.4.0-rc.1+it's"), ROOT);
-        let ran = sh(&path().mark_script(&head), state.path());
-        assert!(
-            ran.status.success(),
-            "{}",
-            String::from_utf8_lossy(&ran.stderr)
-        );
-        assert!(marked(&ran.stdout));
-        let dir = state
-            .path()
-            .join("timber/markers/afterthought/swancloud/swancloud-srv");
-        let files: Vec<String> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(files, ["srv.json"], "a temporary file was left");
-        let marker: Marker =
-            serde_json::from_slice(&std::fs::read(dir.join("srv.json")).unwrap()).unwrap();
-        assert_eq!(marker.index, index);
-        assert_eq!(marker.version, Version::new("0.4.0-rc.1+it's"));
-        assert_eq!(marker.closure, ROOT);
-        assert_eq!(
-            marker.at.len(),
-            "2026-11-06T10:00:00Z".len(),
-            "{}",
-            marker.at
-        );
-        assert!(marker.at.ends_with('Z'), "{}", marker.at);
-    }
-
-    #[test]
-    fn a_mark_the_machine_refuses_prints_no_end_line_and_says_why() {
-        let state = TempDir::new().unwrap();
-        std::fs::write(state.path().join("timber"), "a file, not a directory").unwrap();
-        let ran = sh(&path().mark_script("{"), state.path());
-        assert!(!marked(&ran.stdout));
-        assert!(!ran.stderr.is_empty());
     }
 
     #[test]
@@ -356,27 +300,11 @@ mod tests {
     }
 
     #[test]
-    fn the_read_script_answers_what_the_mark_script_wrote() {
-        let state = TempDir::new().unwrap();
-        let head = Marker::head(&Digest::of(b"index"), &Version::new("0.4.0"), ROOT);
-        sh(&path().mark_script(&head), state.path());
-        // A host with no /run/current-system answers in its own words.
-        let script = path()
-            .read_script()
-            .replace(CURRENT, &state.path().join("current").display().to_string());
-        std::os::unix::fs::symlink(ROOT, state.path().join("current")).unwrap();
-        let ran = sh(&script, state.path());
-        let read = Read::parse(&ran.stdout).unwrap();
-        assert_eq!(read.runs, ROOT);
-        let marker: Marker = serde_json::from_slice(&read.marker.unwrap()).unwrap();
-        assert_eq!(marker.closure, ROOT);
-        std::fs::remove_file(state.path().join("current")).unwrap();
-        let ran = sh(&script, state.path());
-        assert_eq!(Read::parse(&ran.stdout), None);
-        assert!(
-            String::from_utf8_lossy(&ran.stderr).contains("current"),
-            "{}",
-            String::from_utf8_lossy(&ran.stderr)
-        );
+    fn a_mark_is_finished_only_where_its_end_line_is_printed() {
+        assert!(marked(format!("a banner\r\n{MARKED}\r\n").as_bytes()));
+        assert!(marked(format!("{MARKED}\n").as_bytes()));
+        assert!(!marked(format!("{MARKED}-not\n").as_bytes()));
+        assert!(!marked(b"mkdir: cannot create directory\n"));
+        assert!(!marked(b""));
     }
 }
