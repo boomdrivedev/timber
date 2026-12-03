@@ -27,8 +27,6 @@
 //! the setting, on a host that names no repository, rather than pass
 //! without running.
 
-#![cfg(feature = "tools")]
-
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;

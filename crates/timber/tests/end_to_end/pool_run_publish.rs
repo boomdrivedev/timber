@@ -15,9 +15,7 @@
 //! may be running these tests. Needs moon, sluice and ssh-keygen, so it
 //! is in the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

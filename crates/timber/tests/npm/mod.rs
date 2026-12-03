@@ -1,15 +1,14 @@
-//! Spec npm-projection, the projection's contract: the conformance
-//! suite's projection group over the npm projection, its tarballs made
-//! by the test and held in a fake store.
-//!
-//! Without the `tools` feature every scenario but the pack ones runs,
-//! the projection's `PATH` holding no npm, so the unreachable one finds
-//! none; with it the pack ones run with the npm the tree pins, under the
-//! scratch home, over a package whose `prepack` and `prepare` scripts
-//! would each leave a mark. The group renders at a place relative to the
-//! working directory, so the fast test runs from a directory of its own.
+//! The npm projection's rig for the conformance suite's projection
+//! group, which both of the crate's test programs run: a checkout whose
+//! `.npmrc` sends the family's scope to the host's serving process, the
+//! package's tarballs made by the test and held in a fake store, and a
+//! package whose `prepack` and `prepare` scripts would each leave a mark.
+//! The seam program runs every scenario but the pack ones with no npm on
+//! the projection's `PATH`, so the unreachable one finds none; the binary
+//! tier runs the pack ones with the npm the tree pins, under the scratch
+//! home.
 
-mod scratch;
+#![allow(dead_code)]
 
 use std::cell::Cell;
 use std::fs;
@@ -21,8 +20,8 @@ use flate2::Compression;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber::profiles::projection::npm::{NpmProjection, ECOSYSTEM};
-use timber_conformance::seams::projection::{self, ProjectionRig};
-use timber_conformance::{run, Rig, Scenario};
+use timber_conformance::seams::projection::ProjectionRig;
+use timber_conformance::Rig;
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, Ecosystem, EcosystemName, Manifest, Output, OutputName, Pinned,
@@ -31,14 +30,14 @@ use timber_seams::{
 
 /// The host's serving process, which the checkout's `.npmrc` sends the
 /// family's scope to.
-const ORIGIN: &str = "http://127.0.0.1:7420/";
+pub const ORIGIN: &str = "http://127.0.0.1:7420/";
 
 /// The scenarios that run npm's own packager.
-const PACK: [&str; 1] = ["packed the same again"];
+pub const PACK: [&str; 1] = ["packed the same again"];
 
 /// A gzipped tar laid out as `npm pack` lays one out, holding
 /// `manifest` as its `package/package.json` and an `index.js`.
-fn tarball(manifest: &Value) -> Vec<u8> {
+pub fn tarball(manifest: &Value) -> Vec<u8> {
     let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
     for (path, bytes) in [
         (
@@ -61,7 +60,7 @@ fn tarball(manifest: &Value) -> Vec<u8> {
 
 /// `manifest`'s package packed and put in `store`: its tarball and the
 /// artifact's manifest naming it.
-fn held(store: &dyn Store, manifest: &Value) -> Artifact {
+pub fn held(store: &dyn Store, manifest: &Value) -> Artifact {
     let meta = ArtifactMeta::new(
         Ecosystem::new(ECOSYSTEM),
         EcosystemName::new(manifest["name"].as_str().unwrap()),
@@ -82,8 +81,9 @@ fn held(store: &dyn Store, manifest: &Value) -> Artifact {
 /// A checkout whose `.npmrc` sends `@family` to the host's serving
 /// process, holding the output of a package `@family/widget` whose
 /// scripts would leave their marks under `marks`; a fake store; and the
-/// npm projection bound in the checkout, until it is made unreachable.
-struct NpmRig {
+/// npm projection bound in the checkout, reaching the host's npm where
+/// `npm`, and none otherwise, until it is made unreachable.
+pub struct NpmRig {
     dir: TempDir,
     store: FakeStore,
     projection: NpmProjection,
@@ -93,7 +93,7 @@ struct NpmRig {
 }
 
 impl NpmRig {
-    fn new(marks: &Path) -> NpmRig {
+    pub fn new(marks: &Path, npm: bool) -> NpmRig {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join(".npmrc"),
@@ -119,7 +119,7 @@ impl NpmRig {
         fs::create_dir_all(&empty).unwrap();
         let store = FakeStore::new();
         let bound = || NpmProjection::new(dir.path(), Box::new(store.clone()), ORIGIN);
-        let projection = if cfg!(feature = "tools") {
+        let projection = if npm {
             bound()
         } else {
             bound().with_path(&empty)
@@ -289,80 +289,15 @@ impl ProjectionRig for NpmRig {
 }
 
 /// The marks the package's scripts would leave.
-fn left(at: &Path) -> Vec<String> {
+pub fn left(at: &Path) -> Vec<String> {
     fs::read_dir(at)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect()
 }
 
-#[cfg(not(feature = "tools"))]
-#[test]
-fn the_projection_group_over_npm_but_its_pack() {
-    let place = TempDir::new().unwrap();
-    std::env::set_current_dir(place.path()).unwrap();
-    let marks = TempDir::new().unwrap();
-    let scenarios: Vec<Scenario<dyn ProjectionRig>> = projection::scenarios()
-        .into_iter()
-        .filter(|s| !PACK.contains(&s.name))
-        .collect();
-    let ran = scenarios.len();
-    let report = run(projection::GROUP, &scenarios, &|| {
-        Box::new(NpmRig::new(marks.path()))
-    });
-    assert_eq!((report.profile.as_str(), report.ran), (ECOSYSTEM, ran));
-    report.assert();
-    let inapplicable: Vec<(&str, &str)> = report
-        .not_applicable
-        .iter()
-        .map(|n| (n.scenario, n.why.as_str()))
-        .collect();
-    assert_eq!(
-        inapplicable,
-        [
-            (
-                "a cache entry packed with no version",
-                "the projection packs no cache entries"
-            ),
-            (
-                "a layout of the build identities given",
-                "the projection packs no cache entries"
-            ),
-            ("no manifest, none", "the ecosystem has a manifest"),
-        ],
-        "{report}"
-    );
-    assert_eq!(left(marks.path()), Vec::<String>::new());
-}
-
-#[cfg(feature = "tools")]
-#[test]
-fn the_projection_groups_pack_over_npm() {
-    scratch::home();
-    let marks = TempDir::new().unwrap();
-    let scenarios: Vec<Scenario<dyn ProjectionRig>> = projection::scenarios()
-        .into_iter()
-        .filter(|s| PACK.contains(&s.name))
-        .collect();
-    let report = run(projection::GROUP, &scenarios, &|| {
-        Box::new(NpmRig::new(marks.path()))
-    });
-    assert_eq!(
-        (report.profile.as_str(), report.ran),
-        (ECOSYSTEM, PACK.len())
-    );
-    report.assert();
-    assert!(report.not_applicable.is_empty(), "{report}");
-    assert_eq!(
-        left(marks.path()),
-        Vec::<String>::new(),
-        "a script of the package ran"
-    );
-}
-
 /// Every path in the tarball `bytes`, and its `package/package.json`.
-#[cfg(feature = "tools")]
-fn unpacked(bytes: &[u8]) -> (Vec<String>, Value) {
+pub fn unpacked(bytes: &[u8]) -> (Vec<String>, Value) {
     use std::io::Read as _;
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
     let (mut paths, mut manifest) = (Vec::new(), Value::Null);
@@ -378,48 +313,4 @@ fn unpacked(bytes: &[u8]) -> (Vec<String>, Value) {
     }
     paths.sort();
     (paths, manifest)
-}
-
-#[cfg(feature = "tools")]
-#[test]
-fn a_package_is_packed_at_its_version_by_npm_running_no_script_and_editing_nothing() {
-    use timber_fakes::Alone;
-    use timber_seams::BuildId;
-    scratch::home();
-    let marks = TempDir::new().unwrap();
-    let rig = NpmRig::new(marks.path());
-    let output = rig.output();
-    let before = fs::read(&output.files[0]).unwrap();
-    let packed = rig
-        .projection()
-        .pack(
-            &output,
-            &BuildId::new("b7e1"),
-            Some(&Alone::new(&output, "1.4.0").at()),
-        )
-        .unwrap();
-    let meta = packed.meta.expect("a pack at a version names its metadata");
-    assert_eq!(
-        (
-            meta.ecosystem().as_str(),
-            meta.name().as_str(),
-            meta.version().as_str()
-        ),
-        ("npm", "@family/widget", "1.4.0")
-    );
-    assert!(!packed.same_again, "npm promises no same bytes");
-    let (paths, manifest) = unpacked(&packed.bytes);
-    assert_eq!(paths, ["package/index.js", "package/package.json"]);
-    assert_eq!(manifest["name"], "@family/widget");
-    assert_eq!(manifest["version"], "1.4.0");
-    assert_eq!(
-        fs::read(&output.files[0]).unwrap(),
-        before,
-        "the build's package.json was edited"
-    );
-    assert_eq!(
-        left(marks.path()),
-        Vec::<String>::new(),
-        "a script of the package ran"
-    );
 }

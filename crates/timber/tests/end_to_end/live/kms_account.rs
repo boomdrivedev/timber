@@ -8,9 +8,7 @@
 //! or not. It refuses to run, naming both settings, on a host that
 //! names neither, rather than pass without running.
 
-#![cfg(feature = "tools")]
-
-mod kms;
+use crate::kms;
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};

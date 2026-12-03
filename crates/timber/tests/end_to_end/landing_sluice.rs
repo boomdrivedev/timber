@@ -4,9 +4,7 @@
 //! sign; the suite's landing group over it; and a real landing by sluice
 //! itself. Needs ssh-keygen, moon and sluice, so it is in the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

@@ -4,7 +4,7 @@
 //! it. Nothing here opens a connection but to a loopback port nothing
 //! listens on.
 
-mod kms;
+use crate::kms;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

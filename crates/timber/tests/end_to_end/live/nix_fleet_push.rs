@@ -16,8 +16,6 @@
 //! the setting, on a host that names no machine, rather than pass without
 //! running.
 
-#![cfg(feature = "tools")]
-
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;

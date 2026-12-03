@@ -15,9 +15,7 @@
 //! under a `CARGO_HOME` and `HOME` of the test's own. Needs cargo, so it
 //! is in the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use std::fs;
 use std::io::{Read, Write};

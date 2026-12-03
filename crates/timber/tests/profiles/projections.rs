@@ -15,7 +15,7 @@
 //! unit that builds their render (bolt 5's render under a policy, phase
 //! 2's layouts).
 
-mod fixtures;
+use crate::fixtures;
 
 use std::fs;
 use std::path::PathBuf;

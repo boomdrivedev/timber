@@ -6,9 +6,7 @@
 //! scenarios asking for a version's crate as Cargo downloads one. Needs
 //! cargo, so it is in the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use std::fs;
 use std::io::Read;

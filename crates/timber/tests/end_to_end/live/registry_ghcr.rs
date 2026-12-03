@@ -23,9 +23,7 @@
 //! (every-profile-passes-the-one-conformance-suite,
 //! no-gate-check-needs-a-persons-sign-in).
 
-#![cfg(feature = "tools")]
-
-mod registry;
+use crate::registry;
 
 use registry::{
     cache_entries, live, run_prefix, store_group_against, store_under, Prefixed, LIVE, PUT_AT,

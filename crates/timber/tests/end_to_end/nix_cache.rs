@@ -19,8 +19,6 @@
 //! attic, atticd and atticadm, which the devenv shell pins, and the host's
 //! Nix, so it is in the tools layer.
 
-#![cfg(feature = "tools")]
-
 use std::cell::Cell;
 use std::fs;
 use std::net::TcpListener;
@@ -110,7 +108,7 @@ fn succeeds(program: &mut Command) -> String {
 
 /// A port for atticd: below the ephemeral ranges every host hands a
 /// listener on port 0 from (32768 on Linux, 49152 on macOS), and below
-/// the registries' (tests/registry), so no listener of a test takes it
+/// the registries' (tests/end_to_end/registry), so no listener of a test takes it
 /// before atticd binds it.
 fn server_port() -> u16 {
     static NEXT: AtomicU64 = AtomicU64::new(0);

@@ -1,7 +1,11 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: 'rust'
-dependsOn: [seams, core, fakes, conformance]
+# The crates it builds on, and the flake for its tests alone: the
+# bindings reader's tests read the files the flake's module renders,
+# which nix's `sources` names
+# (timbers-flake-gives-a-module-for-the-bindings-file).
+dependsOn: [seams, core, fakes, conformance, {id: 'nix', scope: 'development'}]
 
 # Each task that builds the binary builds it in a target folder of its
 # own: cargo writes `target/debug/timber` again at each build, one with
@@ -25,26 +29,26 @@ tasks:
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # The crate's tests over the fakes and git alone, herdr_documents among
-  # them, which compares the herdr plugin's documents with the binary's,
-  # and the bindings reader's test of the files the flake's module renders
-  # (timbers-flake-gives-a-module-for-the-bindings-file).
-  test:
-    command: 'cargo test -p timber'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/plugins/herdr/tests/docs/**/*', '/nix/tests/files/**/*']
-    tags: [cargo-test, check-fast]
-    options: {runFromWorkspaceRoot: true}
-  # The profiles' tests that run moon, sluice and ssh-keygen against
-  # scratch repositories, the registry store's against a zot and a
-  # reference distribution each started for the test, the Cargo
+  # The crate's unit and seam tiers are `test`, the task every Rust
+  # project inherits (.moon/tasks/rust.yml): the library's tests and the
+  # profiles' program, `tests/profiles`.
+  #
+  # The binary tier, the program `tests/end_to_end` behind the `tools`
+  # feature, its `live` runs left out: the tests that run the binary, git
+  # or the served page against scratch repositories, herdr_documents
+  # among them, which compares the herdr plugin's documents with the
+  # binary's; the profiles' tests that run moon, sluice and ssh-keygen
+  # against scratch repositories, the registry store's against a zot and
+  # a reference distribution each started for the test, the Cargo
   # projection's and its served registry's proof with the shell's cargo,
   # the npm projection's pack and npm installing from a served layout
   # with the npm devenv.lock pins, and the Nix cache target's proof against
-  # an atticd started for the test with the host's Nix, behind the `tools`
-  # feature: the tools layer.
+  # an atticd started for the test with the host's Nix. Main's gate alone
+  # runs it
+  # (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
   tools:
-    command: 'cargo test -p timber --features tools --test build_moon --test landing_sluice --test landings_end_to_end --test laptop --test moon_cache --test registry_store --test push_after_landing --test one_host --test pool_run_publish --test cargo_projection --test cargo_served --test npm_projection --test npm_served --test nix_cache'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools']
+    command: 'cargo test -p timber --features tools --test end_to_end -- --skip live::'
+    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/plugins/herdr/tests/docs/**/*']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools'}
     tags: [check-tools]
     options: {runFromWorkspaceRoot: true}
@@ -57,7 +61,7 @@ tasks:
   # by a job that holds an identity of its own
   # (no-gate-check-needs-a-persons-sign-in).
   tools-ecr:
-    command: 'cargo test -p timber --features tools --test registry_ecr'
+    command: 'cargo test -p timber --features tools --test end_to_end live::registry_ecr::'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_ECR']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools-ecr'}
     tags: [check-ecr]
@@ -73,7 +77,7 @@ tasks:
   # hand with `moon run ':#check-ghcr'`
   # (no-gate-check-needs-a-persons-sign-in).
   tools-ghcr:
-    command: 'cargo test -p timber --features tools --test registry_ghcr'
+    command: 'cargo test -p timber --features tools --test end_to_end live::registry_ghcr::'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_GHCR']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools-ghcr'}
     tags: [check-ghcr]
@@ -87,7 +91,7 @@ tasks:
   # live session, or by a job that holds an identity of its own
   # (no-gate-check-needs-a-persons-sign-in).
   kms:
-    command: 'cargo test -p timber --features tools --test kms_account'
+    command: 'cargo test -p timber --features tools --test end_to_end live::kms_account::'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_KMS_KEY', '$TIMBER_TOOLS_KMS_STRANGER']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/kms'}
     tags: [check-kms]
@@ -102,7 +106,7 @@ tasks:
   # hand with `moon run ':#check-fleet'`
   # (no-gate-check-needs-a-persons-sign-in).
   fleet:
-    command: 'cargo test -p timber --features tools --test nix_fleet_push'
+    command: 'cargo test -p timber --features tools --test end_to_end live::nix_fleet_push::'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_FLEET']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/fleet'}
     tags: [check-fleet]
@@ -117,7 +121,7 @@ tasks:
   # outside the gate under a tag of its own, by hand with `moon run
   # ':#check-dash0'` (no-gate-check-needs-a-persons-sign-in).
   dash0:
-    command: 'cargo test -p timber --features tools --test dash0'
+    command: 'cargo test -p timber --features tools --test end_to_end live::dash0::'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_DASH0']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/dash0'}
     tags: [check-dash0]
@@ -132,7 +136,7 @@ tasks:
   # outside the gate under a tag of its own, by hand with `moon run
   # ':#check-github-release'` (no-gate-check-needs-a-persons-sign-in).
   github-release:
-    command: 'cargo test -p timber --features tools --test github_release'
+    command: 'cargo test -p timber --features tools --test end_to_end live::github_release::'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_GITHUB_RELEASE']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/github-release'}
     tags: [check-github-release]
@@ -148,7 +152,7 @@ tasks:
   # under a tag of its own, by hand with `moon run ':#check-cachix'`
   # (no-gate-check-needs-a-persons-sign-in).
   cachix:
-    command: 'cargo test -p timber --features tools --test cachix'
+    command: 'cargo test -p timber --features tools --test end_to_end live::cachix::'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '$TIMBER_TOOLS_CACHIX']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/cachix'}
     tags: [check-cachix]

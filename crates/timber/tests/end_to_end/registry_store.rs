@@ -4,9 +4,7 @@
 //! spec the group does not play. Needs the registries the devenv shell
 //! pins, so it is in the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod registry;
+use crate::registry;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

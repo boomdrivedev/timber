@@ -38,9 +38,10 @@ ureq.workspace = true
 toml_edit.workspace = true
 semver.workspace = true
 
-# The tests that run moon, sluice or ssh-keygen against a scratch
-# repository: the tools layer (`check-tools`), which `cargo test` without
-# the feature compiles to nothing.
+# The binary tier, the test program `end_to_end`: the tests that run the
+# binary or a real tool, `check-tools`, and the live runs, each under a
+# tag of its own, which `cargo test` without the feature compiles to
+# nothing.
 [features]
 tools = []
 

@@ -29,8 +29,6 @@
 //! running. The paths it pushed stay in the cache until Cachix's own
 //! retention collects them.
 
-#![cfg(feature = "tools")]
-
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};

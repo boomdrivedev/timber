@@ -23,9 +23,7 @@
 //! the core's (one-serving-process-answers-a-host). Needs npm, so it is in
 //! the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use std::fs;
 use std::net::SocketAddr;

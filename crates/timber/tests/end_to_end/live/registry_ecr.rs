@@ -9,9 +9,7 @@
 //! `registry/mod.rs`. It refuses to run, naming the setting, on a host
 //! that names no root, rather than pass without running.
 
-#![cfg(feature = "tools")]
-
-mod registry;
+use crate::registry;
 
 use registry::{cache_entries, live, run_prefix, store_group_against, Prefixed, PUT_AT};
 use timber_seams::{Manifest, Store};

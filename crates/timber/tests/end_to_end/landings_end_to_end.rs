@@ -10,9 +10,7 @@
 //! over a plain branch and moon, as far as verify's answer. Needs moon and
 //! sluice, so it is in the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use scratch::gate::{Gate, SIGNER};
 use scratch::recorder::Recorder;

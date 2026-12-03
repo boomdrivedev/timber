@@ -15,10 +15,8 @@
 //! variables of a gate that may be running these tests. Needs moon,
 //! sluice and ssh-keygen, so it is in the tools layer.
 
-#![cfg(feature = "tools")]
-
-mod fixtures;
-mod scratch;
+use crate::fixtures;
+use crate::scratch;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

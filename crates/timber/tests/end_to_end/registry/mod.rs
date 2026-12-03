@@ -15,8 +15,7 @@
 
 #![allow(dead_code)]
 
-#[path = "../ports/mod.rs"]
-mod ports;
+use crate::ports;
 
 use std::cell::Cell;
 use std::fs;

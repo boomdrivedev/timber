@@ -5,9 +5,7 @@
 //! whose verdict names its task hash. Needs moon, so it is in the tools
 //! layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -19,9 +19,7 @@
 //! running these tests. Needs moon and sluice, so it is in the tools
 //! layer.
 
-#![cfg(feature = "tools")]
-
-mod scratch;
+use crate::scratch;
 
 use std::collections::BTreeSet;
 use std::fs;
