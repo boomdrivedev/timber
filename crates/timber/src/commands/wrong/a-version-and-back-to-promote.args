@@ -1,0 +1,2 @@
+# A version and --back together, which promote takes one at a time.
+promote 0.2.0 --back --to stable

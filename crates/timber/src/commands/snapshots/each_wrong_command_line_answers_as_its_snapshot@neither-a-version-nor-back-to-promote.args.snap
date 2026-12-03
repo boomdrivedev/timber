@@ -1,0 +1,12 @@
+---
+source: crates/timber/src/commands/command_line.rs
+expression: parsed(&case)
+input_file: crates/timber/src/commands/wrong/neither-a-version-nor-back-to-promote.args
+---
+timber promote --to stable: exit 2
+error: the following required arguments were not provided:
+  <VERSION|--back>
+
+Usage: timber promote --to <TO> <VERSION|--back>
+
+For more information, try '--help'.

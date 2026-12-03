@@ -170,14 +170,6 @@ impl Host {
         let seconds = u64::try_from(commit.committer().when().seconds()).unwrap();
         timber_seams::utc(seconds)[..10].to_string()
     }
-
-    fn calls(&self) -> usize {
-        self.fakes.store.calls().len()
-            + self.fakes.build.calls().len()
-            + self.fakes.landing.calls().len()
-            + self.fakes.signer.calls().len()
-            + self.fakes.policy.calls().len()
-    }
 }
 
 /// The fakes bound to publish `head`: landed on `main`, its one output
@@ -811,23 +803,6 @@ fn a_check_job_whose_run_left_nothing_pushes_nothing_and_exits_0() {
     assert_eq!(host.fakes.store.calls(), [], "the store was asked");
 }
 
-#[test]
-fn a_revision_or_a_branch_beside_left_is_an_argument_it_cannot_read() {
-    let host = Host::new();
-    for (args, named) in [
-        (&["timber", "push", "--left", "HEAD"][..], "REVISION"),
-        (
-            &["timber", "push", "--left", "--branch", "main"][..],
-            "--branch",
-        ),
-    ] {
-        let err = Cli::try_parse_from(args).expect_err("push took both");
-        assert_eq!(err.exit_code(), 2);
-        assert!(err.to_string().contains(named), "{err}");
-    }
-    assert_eq!(host.calls(), 0, "the core was asked");
-}
-
 // Requirement: Rebuild takes a landed revision
 
 #[test]
@@ -911,18 +886,6 @@ fn three_answers_exit_three_ways_and_the_sources_words_are_printed() {
         printed.lines().any(|l| l == "connection refused"),
         "{printed}"
     );
-}
-
-// Requirement: Publish and verify take what the statement gives them
-
-#[test]
-fn a_version_given_to_publish_is_an_argument_it_cannot_read() {
-    let host = Host::new();
-    let err = Cli::try_parse_from(["timber", "publish", "HEAD", "--version", "1.0.0"])
-        .expect_err("publish took a version");
-    assert_eq!(err.exit_code(), 2);
-    assert!(err.to_string().contains("--version"), "{err}");
-    assert_eq!(host.calls(), 0, "the core was asked");
 }
 
 // Requirement: Status needs no seam
@@ -2194,16 +2157,6 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
 
 // Requirement: Status names the page
 
-// Requirement: Serve is a command
-
-#[test]
-fn serve_takes_no_argument_that_would_move_it() {
-    let err =
-        Cli::try_parse_from(["timber", "serve", "--port", "8080"]).expect_err("serve took a port");
-    assert_eq!(err.exit_code(), 2);
-    assert!(err.to_string().contains("--port"), "{err}");
-}
-
 #[test]
 fn a_moment_is_rendered_in_utc() {
     assert_eq!(crate::render::utc(0), "1970-01-01T00:00:00Z");
@@ -2355,19 +2308,6 @@ fn promote_from_a_version_the_channel_has_left_exits_1_naming_where_it_is() {
     assert!(printed.contains("a version stable moved from"), "{printed}");
 }
 
-#[test]
-fn a_version_and_back_together_are_arguments_promote_cannot_take() {
-    let host = Host::new();
-    let err = Cli::try_parse_from(["timber", "promote", "0.2.0", "--back", "--to", "stable"])
-        .expect_err("promote took a version and --back");
-    assert_eq!(err.exit_code(), 2);
-    assert!(err.to_string().contains("--back"), "{err}");
-    let err = Cli::try_parse_from(["timber", "promote", "--to", "stable"])
-        .expect_err("promote took neither a version nor --back");
-    assert_eq!(err.exit_code(), 2);
-    assert_eq!(host.calls(), 0, "the core was asked");
-}
-
 // Requirement: A prerelease moves only the channels that take prereleases
 
 // Requirement: Who may ask for a channel
@@ -2487,3 +2427,34 @@ fn policy_at_a_head_not_landed_exits_1_naming_the_branch_and_the_revision() {
 }
 
 // Requirement: The binary names its revision and its build
+
+// Requirement: An argument a command does not take is refused before the
+// core is asked
+
+/// What the command line answers for `case`'s arguments, the words after
+/// `timber` on its lines that are no comment: the exit and clap's words
+/// where it refuses them.
+fn parsed(case: &str) -> String {
+    let args: Vec<&str> = case
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(str::split_whitespace)
+        .collect();
+    let answer = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
+        .map_err(|not| format!("exit {}\n{not}", not.exit_code()));
+    crate::wrong::answers([(format!("timber {}", args.join(" ")), answer)])
+}
+
+/// Each case of `wrong/`, a command line with one kind of refusal,
+/// parsed and the answer compared with its snapshot
+/// (wrong-input-is-one-table-of-cases-for-each-input). Parsing asks the
+/// core nothing.
+#[test]
+fn each_wrong_command_line_answers_as_its_snapshot() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::glob!("wrong/*.args", |case| {
+            let case = fs::read_to_string(case).unwrap();
+            insta::assert_snapshot!(parsed(&case));
+        });
+    });
+}
