@@ -96,6 +96,10 @@ impl StoreRig for NeverHeldAlreadyRig {
     fn names_conditional(&self) -> bool {
         true
     }
+
+    fn now(&self) -> u64 {
+        timber_fakes::NOW
+    }
 }
 
 fn failed(report: &Report, profile: &str, scenarios: &[&str]) -> String {

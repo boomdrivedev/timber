@@ -15,7 +15,7 @@ use timber_core::{
 };
 use timber_fakes::{
     BuildOp, FakeProjection, FakeStore, Fault, LandingOp, PolicyOp, ProjectionOp, SignerOp,
-    StoreOp, Times,
+    StoreOp, Times, NOW,
 };
 use timber_seams::{
     Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName, Contents,
@@ -123,22 +123,13 @@ fn a_landing_that_cannot_be_read_answers_its_own_words() {
     nothing_offered(&world);
 }
 
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
-
 #[test]
 fn a_revision_not_landed_as_last_fetched_is_refused_saying_when_and_nothing_else_is_asked() {
     const WORDS: &str = "fatal: unable to access 'https://forge.example/repo.git/': \
                          Could not resolve host: forge.example\n";
     let world = World::new();
     let later = world.repo.touch("feat: lib again", &["crates/lib"]);
-    let before = now();
     world.fakes.landing.landed(&world.main, &later).unwrap();
-    let after = now();
     world.fakes.landing.land(&world.main, &later);
     world.fakes.landing.unreachable(WORDS);
 
@@ -158,7 +149,7 @@ fn a_revision_not_landed_as_last_fetched_is_refused_saying_when_and_nothing_else
         panic!("{} is not a refusal as last fetched", r.why)
     };
     assert_eq!((branch, revision), (&world.main, &later));
-    assert!((before..=after).contains(fetched), "{fetched}");
+    assert_eq!(*fetched, NOW, "{fetched}");
     assert_eq!(r.said.as_deref(), Some(WORDS));
     assert_eq!(r.source, Source::new(Seam::Landing, BOUND));
     let text = SeamError::Refused(r.clone()).to_string();

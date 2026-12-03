@@ -5,14 +5,13 @@
 //! unreachable.
 
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use timber_seams::{
     Chain, ChannelId, Digest, Envelope, Ledger, Read, Seam, SeamError, SeamResult, Why,
 };
 
-use crate::Fake;
+use crate::{Fake, NOW};
 
 /// The fake ledger's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,19 +28,13 @@ struct Link {
 }
 
 /// Each channel's chain, in the order held; per channel, the claims it
-/// last answered and when, in seconds since the Unix epoch; and the words
+/// last answered and when, by the fakes' clock, [`NOW`]; and the words
 /// it answers with once unreachable.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LedgerState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
     unreachable: Option<String>,
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 /// A ledger in memory.
@@ -175,7 +168,7 @@ impl Ledger for FakeLedger {
                 let chain = match s.chains.get(channel) {
                     Some(chain) if !chain.is_empty() => chain,
                     _ => {
-                        s.answered.insert(channel.clone(), (Vec::new(), now()));
+                        s.answered.insert(channel.clone(), (Vec::new(), NOW));
                         return Err(SeamError::absent(source, format!("chain of {channel}")));
                     }
                 };
@@ -183,7 +176,7 @@ impl Ledger for FakeLedger {
                     return Err(SeamError::refused(source, why, None));
                 }
                 let claims: Vec<Envelope> = chain.iter().map(|l| l.promotion.clone()).collect();
-                s.answered.insert(channel.clone(), (claims.clone(), now()));
+                s.answered.insert(channel.clone(), (claims.clone(), NOW));
                 Ok(Chain {
                     claims,
                     read: Read::Source,

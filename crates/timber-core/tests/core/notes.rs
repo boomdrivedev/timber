@@ -4,8 +4,6 @@
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool).
 
 use std::fs;
-use std::thread;
-use std::time::Duration;
 
 use crate::common::{landed, Fixture, Repo, CLIFF_TOML};
 use timber_core::{derive, notes, Derived, Kind, Noted, Versioned};
@@ -338,7 +336,7 @@ fn a_template_git_cliff_cannot_render_is_unreadable_naming_the_notes() {
 // Requirement: The same commits render the same notes
 
 #[test]
-fn two_clones_at_different_paths_and_times_render_the_same_bytes() {
+fn two_clones_at_different_paths_render_the_same_bytes_dated_by_their_history_alone() {
     let fixture = Fixture::new();
     let shared = fixture.bare("shared.git");
     let first = fixture.clone_of(&shared, "first");
@@ -348,10 +346,11 @@ fn two_clones_at_different_paths_and_times_render_the_same_bytes() {
     first.touch("fix!: a bug that breaks", &["crates/lib"]);
     first.push(&["refs/heads/main", "refs/tags/v1.2.3"]);
 
-    // git-cliff's default prints the release's day, the tagged revision's.
+    // git-cliff's default prints the release's day, the tagged revision's,
+    // and never the day it renders: every commit is of 2026-01-01.
     let here = notes_of(&first, &versioned(&first));
-    thread::sleep(Duration::from_millis(1100));
     let second = fixture.clone_of(&shared, "elsewhere/second");
     let there = notes_of(&second, &versioned(&second));
     assert_eq!(here.as_bytes(), there.as_bytes());
+    assert!(here.contains(&first.day(&rev)), "{here}");
 }

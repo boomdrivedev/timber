@@ -13,7 +13,7 @@ use timber_core::{
     HeadAt, History, Kept, Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, Shown,
     StatusAsk, Written, LOCAL, NOTES,
 };
-use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times};
+use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times, NOW};
 use timber_seams::{
     Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held, Ledger,
     Manifest, Moved, Moves, Outcome, Promotion, Read, Required, Revision, Satisfied, Seam,
@@ -178,8 +178,8 @@ fn an_entry_is_read_as_plain_json_with_a_file_reader() {
 fn a_second_publish_leaves_the_entry_untouched() {
     let world = World::new();
     published(&world);
+    crate::common::aged(world.kept().dir());
     let before = files(world.kept().dir());
-    std::thread::sleep(std::time::Duration::from_millis(20));
     published(&world);
     assert_eq!(files(world.kept().dir()), before);
 }
@@ -207,8 +207,8 @@ fn an_entry_written_before_notes_reads_back_naming_none_and_is_answered_held() {
     let entry: Entry = serde_json::from_str(&text).unwrap();
     assert_eq!(entry.notes, None);
 
+    crate::common::aged(world.kept().dir());
     let before = files(world.kept().dir());
-    std::thread::sleep(std::time::Duration::from_millis(20));
     assert_eq!(world.kept().write(&entry), Ok(Written::Held));
     let again = world.publish_one(&world.ask_for("lib")).unwrap();
     assert!(
@@ -766,10 +766,6 @@ fn a_chain_answered_as_last_read_is_shown_with_its_time_and_words() {
     let world = World::new();
     declare(&world, &stable(), None);
     let chain = promoted(&world, &stable(), &["0.1.0", "0.2.0"]);
-    let before = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
     let first = asked(&world, &ask(&world));
     world.fakes.ledger.unreachable("fatal: unable to access");
     let again = asked(&world, &ask(&world));
@@ -781,7 +777,10 @@ fn a_chain_answered_as_last_read_is_shown_with_its_time_and_words() {
     else {
         panic!("stable answered {:?}", channels_of(&again)[0].at)
     };
-    assert!(*at >= before, "kept at {at}, first read after {before}");
+    assert_eq!(
+        *at, NOW,
+        "kept at {at}, not when it was first read by the fakes' clock"
+    );
     assert_eq!(said, "fatal: unable to access");
     assert_eq!((head, read), (&chain[1].1, &chain));
     assert!(matches!(
@@ -839,13 +838,6 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
 const UNREACHABLE: &str = "fatal: unable to access 'https://example.com/o/r.git/': \
                            Could not resolve host: example.com\n";
 
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
-
 #[test]
 fn a_landing_read_as_last_fetched_shows_every_channel_and_says_when() {
     let world = World::new();
@@ -855,9 +847,7 @@ fn a_landing_read_as_last_fetched_shows_every_channel_and_says_when() {
     // 0.1.0's tag is at the start: landed, its notes are rendered from
     // the landing's copy as from the landing.
     world.fakes.landing.land(&world.main, &world.start);
-    let before = now();
     let first = asked(&world, &ask(&world));
-    let after = now();
     assert_eq!(
         first.channels.as_ref().map(|c| &c.landing),
         Ok(&Read::Source)
@@ -869,7 +859,7 @@ fn a_landing_read_as_last_fetched_shows_every_channel_and_says_when() {
     let Read::Kept { at, said } = &channels.landing else {
         panic!("the landing was read {:?}", channels.landing)
     };
-    assert!((before..=after).contains(at), "fetched at {at}");
+    assert_eq!(*at, NOW, "fetched at {at}, not by the fakes' clock");
     assert_eq!(said, UNREACHABLE);
     assert_eq!(channels.revision, world.head);
     assert_eq!(channels_of(&again), channels_of(&first));
@@ -893,9 +883,7 @@ fn a_landing_read_as_last_fetched_shows_every_channel_and_says_when() {
 fn a_head_not_landed_as_last_fetched_refuses_the_channels_and_the_record_still_answers() {
     let world = World::new();
     declare(&world, &beta(), None);
-    let before = now();
     let (version, _) = published(&world);
-    let after = now();
     let later = world.repo.touch("feat: lib grows again", &["crates/lib"]);
     world.fakes.landing.land(&world.main, &later);
     world.fakes.landing.unreachable(UNREACHABLE);
@@ -913,7 +901,10 @@ fn a_head_not_landed_as_last_fetched_refuses_the_channels_and_the_record_still_a
         panic!("{} is not a refusal as last fetched", r.why)
     };
     assert_eq!((branch, revision), (&world.main, &later));
-    assert!((before..=after).contains(fetched), "fetched at {fetched}");
+    assert_eq!(
+        *fetched, NOW,
+        "fetched at {fetched}, not by the fakes' clock"
+    );
     assert_eq!(r.said.as_deref(), Some(UNREACHABLE));
     assert!(r.why.to_string().contains("ask again"), "{}", r.why);
     let published = answer.published.as_ref().expect("the record answered");

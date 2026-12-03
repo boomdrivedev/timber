@@ -26,6 +26,10 @@
 //! [`Fake::calls`]. [`Fakes`] keeps a handle on each and binds clones of
 //! them as one [`Seams`] (the-host-binds-its-seams-in-one-file).
 //!
+//! A fake that stamps a moment reads a clock of its own, [`NOW`] until a
+//! test sets another, and never the host's
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
+//!
 //! The fakes are no profile of Part C: they bind no host, and count as
 //! no seam's second profile
 //! (a-seam-with-one-profile-says-why-one-is-enough).
@@ -57,6 +61,10 @@ pub use shared::*;
 pub use signer::*;
 pub use store::*;
 pub use target::*;
+
+/// The moment, in seconds since the Unix epoch, that every fake's clock
+/// reads until a test sets another.
+pub const NOW: u64 = 1_800_000_000;
 
 /// A fake of every seam with a handle kept on each, ready to bind
 /// (the-host-binds-its-seams-in-one-file).

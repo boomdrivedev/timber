@@ -4,7 +4,6 @@
 //! unreachable.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use timber_seams::{
@@ -12,7 +11,7 @@ use timber_seams::{
     Verdicts,
 };
 
-use crate::Fake;
+use crate::{Fake, NOW};
 
 /// The fake landing's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,8 +40,8 @@ impl Held {
 }
 
 /// What the landing holds; its copy, what it held when it last answered
-/// and when, in seconds since the Unix epoch; and the words it answers
-/// with once unreachable.
+/// and when, by the fakes' clock, [`NOW`]; and the words it answers with
+/// once unreachable.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
@@ -63,7 +62,7 @@ impl LandingState {
     ) -> SeamResult<(T, Read)> {
         match (&self.unreachable, &self.copy) {
             (None, _) => {
-                self.copy = Some((self.held.clone(), now()));
+                self.copy = Some((self.held.clone(), NOW));
                 Ok((answer(&self.held), Read::Source))
             }
             (Some(words), Some((copy, at))) => Ok((
@@ -76,12 +75,6 @@ impl LandingState {
             (Some(words), None) => Err(SeamError::unreadable(source, what, Some(words.clone()))),
         }
     }
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 /// A landing in memory.

@@ -704,8 +704,9 @@ pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
     for name in [&one, &two] {
         store.name(name, &bytes, None).unwrap();
     }
-    let resolved =
-        |name: &Name, to: &Digest, was: &[Option<&Digest>]| settled(store, within, name, to, was);
+    let resolved = |name: &Name, to: &Digest, was: &[Option<&Digest>]| {
+        settled(store, within, &std::thread::sleep, name, to, was)
+    };
     for name in [&one, &two] {
         assert_eq!(
             resolved(name, &bytes, &[None]).as_ref(),

@@ -5,7 +5,6 @@
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use timber_seams::{
@@ -13,7 +12,7 @@ use timber_seams::{
     Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Store, Version, Why, CACHE,
 };
 
-use crate::Fake;
+use crate::{Fake, NOW};
 
 /// The fake store's operations, as its record and its faults name them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,8 +42,7 @@ pub struct StoreState {
     /// since the Unix epoch; a name with none here has no moment
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     pub pushed: BTreeMap<Name, u64>,
-    /// The moment a test set the store's clock to, the system's where
-    /// none.
+    /// The moment a test set the store's clock to, [`NOW`] where none.
     pub clock: Option<u64>,
 }
 
@@ -58,13 +56,9 @@ impl StoreState {
         }
     }
 
-    /// The store's clock: the moment a test set, or the system's.
+    /// The store's clock: the moment a test set, or [`NOW`].
     fn now(&self) -> u64 {
-        self.clock.unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |since| since.as_secs())
-        })
+        self.clock.unwrap_or(NOW)
     }
 }
 
