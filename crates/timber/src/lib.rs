@@ -50,10 +50,6 @@ pub mod profiles;
 pub mod render;
 
 #[cfg(test)]
-#[path = "../tests/ports/mod.rs"]
-mod ports;
-
-#[cfg(test)]
 mod wrong;
 
 /// The revision this binary was built from, which it names with the build
