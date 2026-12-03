@@ -1,0 +1,4 @@
+# A channel that follows each publish and is bound to another.
+[channels.edge]
+on_each_publish = true
+bound_to = "beta"

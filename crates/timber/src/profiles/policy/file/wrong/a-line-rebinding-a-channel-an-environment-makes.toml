@@ -1,0 +1,7 @@
+# A line under prod that would bind it elsewhere than its environment says.
+[environments.prod]
+channel = "stable"
+policy = "manual"
+
+[channels.prod]
+bound_to = "beta"

@@ -1,0 +1,13 @@
+# A projection of an output the component does not declare.
+[[component]]
+name = "lib"
+outputs = ["lib-pack"]
+paths = ["crates/lib/**"]
+prefix = "lib-v"
+projections = { site = "file" }
+
+[[component]]
+name = "web"
+outputs = ["site", "cli"]
+paths = ["site/**", "crates/web/**"]
+prefix = "web-v"

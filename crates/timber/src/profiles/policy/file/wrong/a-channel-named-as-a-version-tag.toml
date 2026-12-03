@@ -1,0 +1,9 @@
+# A channel named as a tag of its component's versions.
+[[component]]
+name = "lib"
+outputs = []
+paths = ["lib/**"]
+prefix = "lib-v"
+
+[channels.lib."lib-v1.2.0"]
+require = []

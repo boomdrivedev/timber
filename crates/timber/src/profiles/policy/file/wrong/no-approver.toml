@@ -1,0 +1,3 @@
+# An empty list of approvers.
+[channels.stable]
+approvers = []

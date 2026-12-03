@@ -52,6 +52,9 @@ pub mod render;
 #[path = "../tests/ports/mod.rs"]
 mod ports;
 
+#[cfg(test)]
+mod wrong;
+
 /// The revision this binary was built from, which it names with the build
 /// that made it and in place of any version
 /// (`timbers-binary-names-its-revision-and-its-build`): a host holding two

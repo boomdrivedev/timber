@@ -6,6 +6,10 @@ devenv.local.nix
 .moon/cache/
 /result
 
+# A snapshot insta writes for review, never kept
+*.snap.new
+*.pending-snap
+
 # The site (site/README.md)
 /site/node_modules/
 /site/dist/

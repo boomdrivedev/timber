@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens)"
+input_file: crates/timber/src/profiles/policy/file/wrong/a-cycle-of-bindings.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, cache, declarations: answered
+channels, the channel beta, environments: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.beta] is bound in a cycle, beta to stable to beta, and no version could ever reach it (37)

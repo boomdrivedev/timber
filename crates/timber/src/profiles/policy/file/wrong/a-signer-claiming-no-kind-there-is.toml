@@ -1,0 +1,4 @@
+# A signer that may claim a kind of claim timber has no word for.
+[signers.laptop]
+ssh = "x"
+kinds = ["blessing"]

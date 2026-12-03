@@ -1,0 +1,4 @@
+# An environment after one the file does not declare.
+[environments.eu]
+channel = "stable"
+after = ["mars"]

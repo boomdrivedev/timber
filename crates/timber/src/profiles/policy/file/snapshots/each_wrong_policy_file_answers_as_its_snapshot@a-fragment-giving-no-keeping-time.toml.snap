@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens)"
+input_file: crates/timber/src/profiles/policy/file/wrong/a-fragment-giving-no-keeping-time.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, channels, the channel edge, environments, declarations: answered
+cache: the policy (policy file) could not read the givens' fragment givens.toml; it said: the givens give no [cache] keep_days

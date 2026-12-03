@@ -1,0 +1,4 @@
+# An environment's policy that is neither auto nor manual.
+[environments.prod]
+channel = "stable"
+policy = "sometimes"
