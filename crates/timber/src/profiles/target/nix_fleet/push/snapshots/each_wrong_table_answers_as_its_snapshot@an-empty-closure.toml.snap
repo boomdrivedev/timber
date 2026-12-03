@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/nix_fleet/push/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/nix_fleet/push/wrong/an-empty-closure.toml
+---
+read: the target (clan) could not read setting closure of environment srv of swancloud-srv; it said: closure is "", and names the output whose file names the machine's closure

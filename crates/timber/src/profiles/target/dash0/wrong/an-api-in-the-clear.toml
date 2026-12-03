@@ -1,0 +1,5 @@
+# An API address of http://, where the token would be sent in the clear.
+api = "http://SECRET@api.us-east-1.aws.dash0.com"
+dataset = "deneb"
+credential = "dash0-dashboards"
+dashboards = ["dashboards"]

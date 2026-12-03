@@ -1,0 +1,5 @@
+# An attic cache and a Cachix cache in one table.
+attic = "fleet:swancloud"
+cachix = "boomdrive"
+credential = "cachix-boomdrive"
+closures = ["swancloud-srv"]

@@ -250,9 +250,7 @@ fn a_token_in_the_table_is_unreadable_at_every_operation_and_attic_is_not_run() 
         "token": "eyJhbGciOi",
     }));
     let named = "setting token of environment cache of swancloud-srv";
-    let (what, said) = unreadable(target.apply(&environment, &version));
-    assert_eq!(what, named);
-    assert!(said.contains("no setting token"), "{said}");
+    assert_eq!(unreadable(target.apply(&environment, &version)).0, named);
     assert_eq!(
         unreadable(target.desired(&environment, &|| Ok(index(3)))).0,
         named
@@ -261,30 +259,6 @@ fn a_token_in_the_table_is_unreadable_at_every_operation_and_attic_is_not_run() 
     assert_eq!(unreadable(target.report(&environment)).0, named);
     assert_eq!(programs.args("attic"), None, "attic ran");
     assert_eq!(programs.args("nix-store"), None, "nix-store ran");
-}
-
-#[test]
-fn a_cache_with_no_server_is_unreadable_saying_it_is_server_and_cache() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let environment = cache(json!({ "attic": "swancloud", "closures": [COMPONENT] }));
-    let (what, said) = unreadable(programs.target(&store).apply(&environment, &version));
-    assert_eq!(what, "setting attic of environment cache of swancloud-srv");
-    assert!(said.contains("<server>:<cache>"), "{said}");
-    assert_eq!(programs.args("attic"), None, "attic ran");
-}
-
-#[test]
-fn an_empty_closures_is_unreadable_naming_it() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let environment = cache(json!({ "attic": "fleet:swancloud", "closures": [] }));
-    let (what, _) = unreadable(programs.target(&store).apply(&environment, &version));
-    assert_eq!(
-        what,
-        "setting closures of environment cache of swancloud-srv"
-    );
-    assert_eq!(programs.args("attic"), None, "attic ran");
 }
 
 // Requirement: desired is the channel's head

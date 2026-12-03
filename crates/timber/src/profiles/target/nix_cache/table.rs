@@ -342,21 +342,6 @@ mod tests {
         }
     }
 
-    /// The key `settings` is unreadable for, from `what`, and its words.
-    fn wanting(settings: Value) -> (String, String) {
-        match Table::read(&cache(settings.clone()), &source()) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, source());
-                (u.what, u.said.expect("the target's words"))
-            }
-            other => panic!("{settings} answered {other:?}"),
-        }
-    }
-
-    fn setting(key: &str) -> String {
-        format!("setting {key} of environment cache of swancloud-srv")
-    }
-
     #[test]
     fn the_cache_and_its_closures_are_read() {
         let table = Table::read(
@@ -370,84 +355,6 @@ mod tests {
             table.closures,
             [OutputName::new("swancloud-srv"), OutputName::new("notes")]
         );
-    }
-
-    #[test]
-    fn a_token_in_the_table_is_unreadable_naming_the_environment_and_the_key() {
-        let (what, said) = wanting(json!({
-            "attic": "fleet:swancloud",
-            "closures": ["swancloud-srv"],
-            "token": "eyJhbGciOi",
-        }));
-        assert_eq!(what, setting("token"));
-        assert!(said.contains("no setting token"), "{said}");
-        assert!(!said.contains("eyJhbGciOi"), "{said}");
-    }
-
-    #[test]
-    fn a_cache_with_no_server_is_unreadable_saying_it_is_server_and_cache() {
-        let (what, said) = wanting(json!({ "attic": "swancloud", "closures": ["swancloud-srv"] }));
-        assert_eq!(what, setting("attic"));
-        assert!(said.contains("<server>:<cache>"), "{said}");
-        assert!(said.ends_with("it names no `:`"), "{said}");
-    }
-
-    #[test]
-    fn a_cache_attic_cannot_name_is_unreadable_saying_why() {
-        for (attic, problem) in [
-            (":swancloud", "it names no server before its `:`"),
-            ("fleet:", "it names no cache after its `:`"),
-            ("fleet:swan:cloud", "it names more than one `:`"),
-            (
-                "-fleet:swancloud",
-                "its server begins `-`, which attic reads as an option",
-            ),
-        ] {
-            let (what, said) = wanting(json!({ "attic": attic, "closures": ["swancloud-srv"] }));
-            assert_eq!(what, setting("attic"));
-            assert!(said.ends_with(problem), "{attic}: {said}");
-        }
-        let (what, said) = wanting(json!({ "attic": 3, "closures": ["swancloud-srv"] }));
-        assert_eq!(what, setting("attic"));
-        assert!(said.starts_with("attic is 3"), "{said}");
-    }
-
-    #[test]
-    fn an_empty_closures_is_unreadable_naming_it() {
-        let (what, said) = wanting(json!({ "attic": "fleet:swancloud", "closures": [] }));
-        assert_eq!(what, setting("closures"));
-        assert!(said.contains("names no output"), "{said}");
-    }
-
-    #[test]
-    fn closures_that_are_no_list_of_names_each_once_are_unreadable_naming_it() {
-        for (closures, words) in [
-            (json!("swancloud-srv"), "closures is \"swancloud-srv\""),
-            (json!([""]), "closures holds \"\""),
-            (json!([4]), "closures holds 4"),
-            (
-                json!(["swancloud-srv", "swancloud-srv"]),
-                "closures names swancloud-srv twice",
-            ),
-        ] {
-            let (what, said) = wanting(json!({ "attic": "fleet:swancloud", "closures": closures }));
-            assert_eq!(what, setting("closures"));
-            assert!(said.starts_with(words), "{said}");
-        }
-    }
-
-    #[test]
-    fn a_table_missing_a_key_is_unreadable_naming_it() {
-        let (what, _) = wanting(json!({ "closures": ["swancloud-srv"] }));
-        assert_eq!(what, table());
-        let (what, _) = wanting(json!({ "attic": "fleet:swancloud" }));
-        assert_eq!(what, setting("closures"));
-        let (what, _) = wanting(json!({ "cachix": "boomdrive", "credential": "cachix-boomdrive" }));
-        assert_eq!(what, setting("closures"));
-    }
-
-    fn table() -> String {
-        "the nix_cache table of environment cache of swancloud-srv".into()
     }
 
     // Requirement: A Cachix cache is named by its name, with the host's
@@ -475,136 +382,19 @@ mod tests {
         assert_eq!(table.closures, [OutputName::new("boomdrive-x86_64-linux")]);
     }
 
-    #[test]
-    fn a_key_the_target_does_not_read_beside_cachix_is_unreadable_naming_it() {
-        let (what, said) = wanting(json!({
-            "cachix": "boomdrive",
-            "credential": "cachix-boomdrive",
-            "closures": ["boomdrive-x86_64-linux"],
-            "token": "eyJhbGciOi",
-        }));
-        assert_eq!(what, setting("token"));
-        assert!(said.contains("no setting token"), "{said}");
-        assert!(!said.contains("eyJhbGciOi"), "{said}");
-    }
+    // Requirement: A table that breaks its form is unreadable, naming the
+    // key
 
+    /// Each case of `wrong/`, a nix_cache table with one kind of refusal,
+    /// read for its environment and the answer compared with its
+    /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
-    fn both_caches_are_unreadable_naming_cachix_and_saying_the_table_names_one() {
-        let (what, said) = wanting(json!({
-            "attic": "fleet:swancloud",
-            "cachix": "boomdrive",
-            "credential": "cachix-boomdrive",
-            "closures": ["swancloud-srv"],
-        }));
-        assert_eq!(what, setting("cachix"));
-        assert!(said.contains("names one cache"), "{said}");
-    }
-
-    #[test]
-    fn no_cache_is_unreadable_naming_the_table_and_saying_it_names_none() {
-        let (what, said) = wanting(json!({ "closures": ["swancloud-srv"] }));
-        assert_eq!(what, table());
-        assert!(
-            said.starts_with(
-                "it names no cache, by attic, the cache as <server>:<cache>, or by cachix"
-            ),
-            "{said}"
-        );
-        let (what, _) =
-            wanting(json!({ "credential": "cachix-boomdrive", "closures": ["swancloud-srv"] }));
-        assert_eq!(what, table());
-    }
-
-    #[test]
-    fn a_credential_beside_attic_is_unreadable_saying_attic_reads_its_own_configuration() {
-        let (what, said) = wanting(json!({
-            "attic": "fleet:swancloud",
-            "credential": "attic-fleet",
-            "closures": ["swancloud-srv"],
-        }));
-        assert_eq!(what, setting("credential"));
-        assert!(
-            said.contains("attic reads its token from its own configuration on the host"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn cachix_with_no_credential_is_unreadable_naming_credential() {
-        let (what, said) = wanting(json!({ "cachix": "boomdrive", "closures": ["boomdrive"] }));
-        assert_eq!(what, setting("credential"));
-        assert!(
-            said.starts_with("the table names cachix and no credential"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn a_cachix_that_is_no_caches_name_is_unreadable_saying_it_is_the_name_on_cachix() {
-        for (cachix, problem) in [
-            (
-                json!("https://boomdrive.cachix.org"),
-                "it holds ':', which is no lowercase letter, digit or `-`",
-            ),
-            (
-                json!("-boomdrive"),
-                "it begins `-`, which cachix reads as an option",
-            ),
-            (
-                json!("Boomdrive"),
-                "it holds 'B', which is no lowercase letter, digit or `-`",
-            ),
-            (json!(""), "it is empty"),
-        ] {
-            let (what, said) = wanting(json!({
-                "cachix": cachix,
-                "credential": "cachix-boomdrive",
-                "closures": ["boomdrive"],
-            }));
-            assert_eq!(what, setting("cachix"));
-            assert!(said.contains("the cache's name on Cachix"), "{said}");
-            assert!(said.ends_with(problem), "{cachix}: {said}");
-        }
-        let (what, said) = wanting(json!({
-            "cachix": ["boomdrive"],
-            "credential": "cachix-boomdrive",
-            "closures": ["boomdrive"],
-        }));
-        assert_eq!(what, setting("cachix"));
-        assert!(said.starts_with("cachix is [\"boomdrive\"]"), "{said}");
-    }
-
-    #[test]
-    fn a_credential_that_is_no_credentials_name_is_unreadable_saying_its_form() {
-        for (credential, problem) in [
-            (json!("cachix boomdrive"), "it holds whitespace"),
-            (json!(""), "it is empty"),
-        ] {
-            let (what, said) = wanting(json!({
-                "cachix": "boomdrive",
-                "credential": credential,
-                "closures": ["boomdrive"],
-            }));
-            assert_eq!(what, setting("credential"));
-            assert!(said.contains("a name with no whitespace"), "{said}");
-            assert!(said.ends_with(problem), "{credential}: {said}");
-        }
-        let (what, said) = wanting(json!({
-            "cachix": "boomdrive",
-            "credential": 7,
-            "closures": ["boomdrive"],
-        }));
-        assert_eq!(what, setting("credential"));
-        assert!(said.starts_with("credential is 7"), "{said}");
-    }
-
-    #[test]
-    fn settings_that_are_no_table_are_unreadable_naming_the_environment() {
-        let (what, said) = wanting(json!("fleet:swancloud"));
-        assert_eq!(
-            what,
-            "the nix_cache table of environment cache of swancloud-srv"
-        );
-        assert!(said.starts_with("it is \"fleet:swancloud\""), "{said}");
+    fn each_wrong_table_answers_as_its_snapshot() {
+        insta::with_settings!({ prepend_module_to_snapshot => false }, {
+            insta::glob!("wrong/*.toml", |case| {
+                let read = Table::read(&cache(crate::wrong::settings(case)), &source());
+                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+            });
+        });
     }
 }

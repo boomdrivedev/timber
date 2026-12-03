@@ -1,0 +1,6 @@
+# A token, which the dash0 target does not read.
+api = "https://api.us-east-1.aws.dash0.com"
+dataset = "deneb"
+credential = "dash0-dashboards"
+dashboards = ["dashboards"]
+token = "auth_SECRET"

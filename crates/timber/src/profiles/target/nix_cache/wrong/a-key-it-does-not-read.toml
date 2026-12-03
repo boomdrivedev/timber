@@ -1,0 +1,4 @@
+# A token, which the nix_cache target does not read.
+attic = "fleet:swancloud"
+closures = ["swancloud-srv"]
+token = "eyJ_SECRET"

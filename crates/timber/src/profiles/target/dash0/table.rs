@@ -245,36 +245,6 @@ mod tests {
         settings
     }
 
-    /// The table without `key`.
-    fn without(key: &str) -> Value {
-        let mut settings = table();
-        settings.as_object_mut().unwrap().remove(key);
-        settings
-    }
-
-    /// What `settings` is unreadable naming, and its words, once they
-    /// name the four keys the table reads.
-    fn wanting(settings: Value) -> (String, String) {
-        match Table::read(&deneb(settings.clone()), &source()) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, source());
-                let said = u.said.expect("the target's words");
-                assert!(
-                    said.ends_with(
-                        "the dash0 target reads api, dataset, credential and dashboards"
-                    ),
-                    "{said}"
-                );
-                (u.what, said)
-            }
-            other => panic!("{settings} answered {other:?}"),
-        }
-    }
-
-    fn setting(key: &str) -> String {
-        format!("setting {key} of environment deneb of dashboards")
-    }
-
     // Requirement: The table names the API, the dataset, the credential
     // and the dashboards
 
@@ -292,113 +262,19 @@ mod tests {
         );
     }
 
-    #[test]
-    fn each_key_missing_is_unreadable_naming_it_as_required() {
-        for key in ["api", "dataset", "credential", "dashboards"] {
-            let (what, said) = wanting(without(key));
-            assert_eq!(what, setting(key));
-            assert!(
-                said.starts_with(&format!("the table names no {key}, which is required")),
-                "{said}"
-            );
-        }
-    }
+    // Requirement: A table that breaks its form is unreadable, naming the
+    // key
 
+    /// Each case of `wrong/`, a dash0 table with one kind of refusal,
+    /// read for its environment and the answer compared with its
+    /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
-    fn an_address_in_the_clear_or_of_no_host_is_unreadable_naming_api() {
-        for (api, problem) in [
-            (
-                "http://api.us-east-1.aws.dash0.com",
-                "it does not begin https://, and the token is sent to it",
-            ),
-            ("api.us-east-1.aws.dash0.com", "it does not begin https://"),
-            ("https://", "it names no host after https://"),
-            ("https:///api", "it names no host after https://"),
-            ("https://api.dash0.com /x", "it holds whitespace"),
-        ] {
-            let (what, said) = wanting(with("api", json!(api)));
-            assert_eq!(what, setting("api"));
-            assert!(said.contains(problem), "{api}: {said}");
-            if api != HTTPS {
-                assert!(!said.contains(api), "{said}");
-            }
-        }
-        let (_, said) = wanting(with("api", json!(443)));
-        assert!(said.contains("it is not a string"), "{said}");
-    }
-
-    #[test]
-    fn a_dataset_that_is_no_identifier_is_unreadable_naming_dataset() {
-        for (dataset, problem) in [
-            ("", "it is empty"),
-            ("deneb/prod", "it holds `/`"),
-            ("-deneb", "it begins with `-`"),
-            ("de neb", "it holds whitespace"),
-        ] {
-            let (what, said) = wanting(with("dataset", json!(dataset)));
-            assert_eq!(what, setting("dataset"));
-            assert!(said.contains(problem), "{dataset:?}: {said}");
-        }
-        let (what, _) = wanting(with("dataset", json!(["deneb"])));
-        assert_eq!(what, setting("dataset"));
-    }
-
-    #[test]
-    fn a_credential_that_is_no_name_is_unreadable_naming_credential() {
-        for (credential, problem) in [
-            (json!(""), "it is empty"),
-            (json!("dash0 dashboards"), "it holds whitespace"),
-            (
-                json!({ "path": "/run/secrets/dash0" }),
-                "it is not a string",
-            ),
-        ] {
-            let (what, said) = wanting(with("credential", credential.clone()));
-            assert_eq!(what, setting("credential"));
-            assert!(said.contains(problem), "{credential}: {said}");
-            assert!(!said.contains("/run/secrets"), "{said}");
-        }
-    }
-
-    #[test]
-    fn an_empty_or_repeated_dashboards_is_unreadable_naming_dashboards() {
-        for (dashboards, problem) in [
-            (json!([]), "it names no output"),
-            (
-                json!(["overview", "sluice", "overview"]),
-                "its items 1 and 3 name one output",
-            ),
-            (json!(["overview", ""]), "its item 2 is no output's name"),
-            (json!(["overview", 3]), "its item 2 is no output's name"),
-            (json!("overview"), "it is not a list"),
-        ] {
-            let (what, said) = wanting(with("dashboards", dashboards.clone()));
-            assert_eq!(what, setting("dashboards"));
-            assert!(said.contains(problem), "{dashboards}: {said}");
-        }
-    }
-
-    // Requirement: The table reads no other key
-
-    #[test]
-    fn a_token_in_the_table_is_unreadable_naming_it_and_the_four_and_never_its_value() {
-        let (what, said) = wanting(with("token", json!("auth_abc")));
-        assert_eq!(what, setting("token"));
-        assert!(
-            said.starts_with("the table names token, which the dash0 target does not read"),
-            "{said}"
-        );
-        assert!(!said.contains("auth_abc"), "{said}");
-        assert!(!what.contains("auth_abc"), "{what}");
-    }
-
-    #[test]
-    fn settings_that_are_no_table_are_unreadable_naming_the_environment() {
-        for settings in [json!("auth_abc"), json!(["deneb"]), json!(null)] {
-            let (what, said) = wanting(settings.clone());
-            assert_eq!(what, "the dash0 table of environment deneb of dashboards");
-            assert!(said.starts_with("the settings are no table"), "{said}");
-            assert!(!said.contains("auth_abc"), "{said}");
-        }
+    fn each_wrong_table_answers_as_its_snapshot() {
+        insta::with_settings!({ prepend_module_to_snapshot => false }, {
+            insta::glob!("wrong/*.toml", |case| {
+                let read = Table::read(&deneb(crate::wrong::settings(case)), &source());
+                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+            });
+        });
     }
 }

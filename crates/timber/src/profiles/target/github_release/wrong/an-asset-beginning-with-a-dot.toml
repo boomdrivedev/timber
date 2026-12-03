@@ -1,0 +1,3 @@
+# An asset whose name begins with a dot.
+credential = "flume-releases"
+assets = ["flume.tar.gz", ".flume.tar.gz"]

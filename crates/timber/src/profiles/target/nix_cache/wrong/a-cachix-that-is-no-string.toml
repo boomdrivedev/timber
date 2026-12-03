@@ -1,0 +1,4 @@
+# A Cachix cache named by a list.
+cachix = ["boomdrive"]
+credential = "cachix-boomdrive"
+closures = ["boomdrive"]

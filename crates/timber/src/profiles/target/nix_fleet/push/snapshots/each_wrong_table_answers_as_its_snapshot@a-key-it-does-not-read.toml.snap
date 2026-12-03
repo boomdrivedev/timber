@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/nix_fleet/push/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/nix_fleet/push/wrong/a-key-it-does-not-read.toml
+---
+read: the target (clan) could not read setting host of environment srv of swancloud-srv; it said: the clan target reads machine and closure and no setting host; clan reaches the machine as the fleet's own inventory names it, with this host's own ssh

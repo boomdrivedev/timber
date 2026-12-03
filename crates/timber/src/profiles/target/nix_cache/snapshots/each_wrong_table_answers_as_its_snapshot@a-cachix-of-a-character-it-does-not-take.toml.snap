@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/nix_cache/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/nix_cache/wrong/a-cachix-of-a-character-it-does-not-take.toml
+---
+read: the target (nix_cache) could not read setting cachix of environment cache of swancloud-srv; it said: cachix is "https://boomdrive.cachix.org", and is the cache's name on Cachix, as `cachix push` takes it and never its address: one or more lowercase letters, digits and `-`, beginning with no `-`: it holds ':', which is no lowercase letter, digit or `-`

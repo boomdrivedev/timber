@@ -290,9 +290,7 @@ fn a_host_in_the_table_is_unreadable_at_every_operation_and_nothing_runs() {
         json!({ "machine": MACHINE, "closure": COMPONENT, "host": "root@192.168.1.172" }),
     );
     let named = "setting host of environment srv of swancloud-srv";
-    let (what, said) = unreadable(world.target.apply(&foreign, &version));
-    assert_eq!(what, named);
-    assert!(said.contains("reads machine and closure"), "{said}");
+    assert_eq!(unreadable(world.target.apply(&foreign, &version)).0, named);
     assert_eq!(
         unreadable(world.target.desired(&foreign, &|| Ok(index(3)))).0,
         named
@@ -300,20 +298,6 @@ fn a_host_in_the_table_is_unreadable_at_every_operation_and_nothing_runs() {
     assert_eq!(unreadable(world.target.current(&foreign)).0, named);
     assert_eq!(unreadable(world.target.report(&foreign)).0, named);
     assert!(world.fleet.ran().is_empty(), "{:?}", world.fleet.ran());
-}
-
-#[test]
-fn no_closure_named_is_unreadable_naming_it_as_required_and_nothing_runs() {
-    let world = World::new();
-    let version = world.version();
-    let (what, said) = unreadable(
-        world
-            .target
-            .apply(&environment("srv", json!({ "machine": MACHINE })), &version),
-    );
-    assert_eq!(what, "setting closure of environment srv of swancloud-srv");
-    assert!(said.contains("required"), "{said}");
-    assert!(world.fleet.ran().is_empty());
 }
 
 // Requirement: desired is the channel's head

@@ -1,0 +1,3 @@
+# An asset named by a number.
+credential = "flume-releases"
+assets = ["flume.tar.gz", 3]
