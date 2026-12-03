@@ -10,8 +10,7 @@
 
 #![allow(dead_code)]
 
-#[path = "../ports/mod.rs"]
-mod ports;
+use crate::ports;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

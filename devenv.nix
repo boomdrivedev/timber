@@ -44,7 +44,7 @@ let
     };
 
   # sluice's own release build, for the tools layer's tests of the sluice
-  # landing (crates/timber/tests/landing_sluice.rs): the version timber
+  # landing (crates/timber/tests/end_to_end/landing_sluice.rs): the version timber
   # reads the records of, and the release the hosts run, so the shell's
   # sluice reads the host's ~/.config/sluice/config.toml, which the host
   # writes for its own sluice. Its builds are Nix's: on Linux the loader
@@ -91,7 +91,7 @@ let
       null;
 
   # zot's own release build, for the tools layer's tests of the registry
-  # store (crates/timber/tests/registry_store.rs): nixpkgs holds no zot at
+  # store (crates/timber/tests/end_to_end/registry_store.rs): nixpkgs holds no zot at
   # devenv.lock's pin. The minimal build is the distribution specification
   # with the referrers API and none of zot's extensions. Linux takes the
   # build's dynamic loader from nixpkgs.
@@ -268,7 +268,7 @@ let
   );
 
   # Dash0's CLI at the release the Dash0 target's proof by hand
-  # (crates/timber/tests/dash0.rs, `check-dash0`) runs, from Dash0's own
+  # (crates/timber/tests/end_to_end/live/dash0.rs, `check-dash0`) runs, from Dash0's own
   # flake at its tag (devenv.yaml). The proof runs it by
   # TIMBER_TOOLS_DASH0_CLI, since on deneb the `dash0` on a person's path is
   # swancloud's wrapper, which hands its read-only token. timber itself runs
@@ -440,17 +440,17 @@ in
     pkgs.distribution
     pkgs.amazon-ecr-credential-helper
     # The tools layer's npm: the npm projection's pack scenarios
-    # (crates/timber/tests/npm_projection.rs) and npm install against a
-    # served layout (crates/timber/tests/npm_served.rs) run the npm this
+    # (crates/timber/tests/end_to_end/npm_projection.rs) and npm install against a
+    # served layout (crates/timber/tests/end_to_end/npm_served.rs) run the npm this
     # Node.js carries.
     pkgs.nodejs
     # The tools layer's Nix binary cache: the Nix cache target's proof
-    # (crates/timber/tests/nix_cache.rs) starts atticd, mints its tokens
+    # (crates/timber/tests/end_to_end/nix_cache.rs) starts atticd, mints its tokens
     # with atticadm and pushes with attic. Nix is the host's own, which
     # devenv runs on.
     pkgs.attic-client
     pkgs.attic-server
-    # The Dash0 target's proof by hand (crates/timber/tests/dash0.rs).
+    # The Dash0 target's proof by hand (crates/timber/tests/end_to_end/live/dash0.rs).
     dash0
     # The Claude Code plugin's checks (plugins/claude.sh).
     claude
@@ -502,7 +502,7 @@ in
   # `timber apply` in its shell (tools-at-their-pinned-versions).
   env.TIMBER_TOOLS_GH_CLI = "${pkgs.gh}/bin/gh";
   # The Nix cache target's proof against Cachix by hand (crates/timber/
-  # tests/cachix.rs, `check-cachix`) runs nixpkgs' cachix at devenv.lock's
+  # tests/end_to_end/live/cachix.rs, `check-cachix`) runs nixpkgs' cachix at devenv.lock's
   # pin by this path, never the `cachix` on a person's path, so the cachix
   # proved is the tree's; it is added to none of the shell's packages.
   # timber itself runs the `cachix` on PATH, the repository's own where a

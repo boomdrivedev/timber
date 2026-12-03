@@ -6,8 +6,8 @@
 //! lock that keeps it one, the built binary's `timber serve` ending where
 //! it finds the lock held, two askers, and its idle endings, which wait
 //! while a layout is served. Each route's answer is a unit of the lib,
-//! `src/commands/serve/serving_process.rs`. Needs git alone, so it is in
-//! the fast layer.
+//! `src/commands/serve/serving_process.rs`. Runs the binary, so it is
+//! in the binary tier.
 
 use std::fs;
 use std::io::{Read, Write};

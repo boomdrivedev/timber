@@ -1,0 +1,104 @@
+## ADDED Requirements
+
+### Requirement: Each crate's tests build into two programs
+
+Each crate's `tests` folder SHALL build at most two test programs:
+`end_to_end`, which holds each test that runs timber's binary or a real
+tool, and compiles to nothing without the crate's `tools` feature; and
+one other, whose tests start no process
+(logic-is-tested-as-units-and-few-tests-run-the-binary).
+
+#### Scenario: The command line's programs
+
+- **WHEN** `cargo test -p timber --features tools --no-run` builds the command line's tests
+- **THEN** it builds the test programs `profiles` and `end_to_end`, and no other
+
+#### Scenario: The tests without the feature
+
+- **WHEN** `cargo test -p timber` runs
+- **THEN** `end_to_end` runs no test, and `profiles` runs the profiles' seam suites over the KMS stand-in, the file and image projections, and the npm projection with no npm
+
+### Requirement: A live run is a module of end_to_end, run by hand alone
+
+Each run against a person's or a vendor's service SHALL be a module of
+`end_to_end`'s module `live`, and SHALL run by hand, under a tag of its
+own, by a task that runs that module alone
+(no-gate-check-needs-a-persons-sign-in).
+
+#### Scenario: A live run by hand
+
+- **WHEN** `moon task cli:kms` is read
+- **THEN** it runs the `end_to_end` program's tests under `live::kms_account` alone, under the tag `check-kms`
+
+### Requirement: A unit and seam test task reruns only when what its tests read changes
+
+Each Rust project SHALL inherit its one unit and seam test task, `test`,
+tagged `check-fast`, from `.moon/tasks/rust.yml`. Its key SHALL change
+with the crate's sources and its tests outside `tests/end_to_end`, the
+sources of each project it depends on, the workspace's `Cargo.toml` and
+`Cargo.lock` and `rust-toolchain.toml`, and with no other file. No
+project's moon file SHALL list the paths of another project for it
+(a-test-tasks-key-changes-only-with-what-its-tests-read).
+
+#### Scenario: A change to a binary test
+
+- **WHEN** a file under `crates/timber/tests/end_to_end` changes, and nothing else
+- **THEN** `cli:test` replays from moon's cache, and `cli:tools` runs
+
+#### Scenario: A change to a seam
+
+- **WHEN** a file under `crates/timber-seams/src` changes
+- **THEN** the `test` task of each Rust project runs again
+
+#### Scenario: A change to the shell alone
+
+- **WHEN** `devenv.nix` changes, and nothing else
+- **THEN** each Rust project's `test` replays from moon's cache
+
+#### Scenario: The bindings files
+
+- **WHEN** a file under `nix/tests/files` changes, and nothing else
+- **THEN** `cli:test` runs again, and each other Rust project's `test` replays
+
+### Requirement: root:targets reads the tasks a project inherits
+
+`root:targets` SHALL read each project's own tasks and the tasks of
+`.moon/tasks/<language>.yml` for a project of that language, a task of
+the project's of the same name setting what it sets over them. It SHALL
+take a cargo build that names no package as a build of the package
+whose folder it runs from.
+
+#### Scenario: An inherited task builds the binary of its crate
+
+- **WHEN** `root:targets` reads a tree where `.moon/tasks/rust.yml` gives each Rust project a `test` that runs `cargo test`, and a task of the root runs `cargo test -p app` with no `CARGO_TARGET_DIR`, `app` being a Rust project with a binary
+- **THEN** it fails and names the root's task, `app:test` and the folder `target`
+
+#### Scenario: A project's task of an inherited name
+
+- **WHEN** `root:targets` reads that tree with `app`'s own `test` setting `CARGO_TARGET_DIR` to `target/own` and no command
+- **THEN** it passes, `app:test` building `app` in `app/target/own` with the inherited command
+
+## MODIFIED Requirements
+
+### Requirement: Each task that builds a binary builds it in its own folder
+
+Each task that builds a binary of the workspace SHALL build it in a
+target folder that no other such task uses. Thus no build of one task
+writes the binary that the tests of another task run. `root:targets`
+SHALL fail where two tasks build one binary in one folder, and SHALL
+name the tasks and the folder (core.25).
+
+#### Scenario: Two tasks build the timber binary in one folder
+
+- **WHEN** `root:targets` reads a tree where `cli:test` and `cli:tools` set no `CARGO_TARGET_DIR`
+- **THEN** it fails and names `cli:test`, `cli:tools` and the folder `target`
+
+#### Scenario: A script that a task runs builds the binary in a subshell
+
+- **WHEN** `root:targets` reads a tree where a task runs a script that runs `(cargo build -p timber)`, and that task and `cli:test` set no `CARGO_TARGET_DIR`
+- **THEN** it fails and names the two tasks
+
+#### Scenario: The tree as it is
+
+- **WHEN** `root:targets` reads the tree
+- **THEN** it passes, finds `cli:test` and `conformance:test` in `target`, and `cli:tools`, each by-hand task of `cli`, `plugin-herdr:host` and `conformance:coverage` each build in a folder of their own under `target/`

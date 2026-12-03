@@ -9,22 +9,28 @@ the real thing is proven on every landing.
 
 ### Requirement: The gate runs the tools layer
 
-The repository SHALL have a `check-tools` layer: the tests of the
-profiles that need moon, sluice, OpenSSH, npm or a registry the test
-starts itself, each run by a moon task of its project tagged
-`check-tools`, one task per check (core.25). The gate SHALL require the
-layer on `main` and on every bolt, beside `check-fast`. A test that
-needs only git SHALL stay in `check-fast`.
+The repository SHALL have a `check-tools` layer, the binary tier: each
+crate's `end_to_end` program, behind its `tools` feature, run but for
+its `live` module by a moon task of its project tagged `check-tools`
+(core.25). Main's gate SHALL require the layer beside `check-fast` for
+each candidate it lands, and a bolt's gate SHALL require `check-fast`
+alone
+(a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
 
 #### Scenario: A landing to a bolt
 
 - **WHEN** a unit is submitted to a bolt
+- **THEN** the gate runs every task tagged `check-fast`, and no task tagged `check-tools`, `check-ecr` or `check-kms`
+
+#### Scenario: A landing to main
+
+- **WHEN** a candidate is submitted to `main`
 - **THEN** the gate runs every task tagged `check-fast` and every task tagged `check-tools`, and no task tagged `check-ecr` or `check-kms`
 
 #### Scenario: The fast layer alone
 
 - **WHEN** `moon run ':#check-fast'` runs
-- **THEN** no test that needs moon or sluice to run a scratch repository, npm, or a registry, runs, and nothing reaches AWS
+- **THEN** no test of an `end_to_end` program runs, no test that needs moon or sluice to run a scratch repository, npm, or a registry, runs, and nothing reaches AWS
 
 #### Scenario: The registry store in the layer
 
