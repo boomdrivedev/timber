@@ -1,0 +1,143 @@
+//! git as it answers what the given landing, and the landing and ledger
+//! profiles a binding makes, ask of a checkout a unit test made: a
+//! stand-in for `git` that reads the checkout each run's `-C` names with
+//! libgit2 in the test's own process, so no git runs
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary). It answers
+//! which object a name or a commit's path names, which is how the given
+//! landing asks whether the `HEAD` commit holds sluice's file; whether
+//! one commit holds another; the common git directory; the remotes, in
+//! the order git lists them; and the refs of the landing's copy, each as
+//! git prints it. A remote never answers, as one that is not there, in
+//! git's words naming its address. A folder that is not there, or that
+//! holds no repository, is answered in git's words for each. Any other
+//! run of git, every write among them, panics naming it: a unit test
+//! here writes nothing through git, and real git's writes are the
+//! binary tier's (`tests/end_to_end`).
+
+use std::path::Path;
+
+use git2::Repository;
+
+use crate::profiles::run::Ran;
+
+pub(crate) use crate::profiles::run::stand_in::StandIn;
+
+/// A stand-in for `git`, answering each run for the checkout its `-C`
+/// names, on this thread until it is dropped.
+pub(crate) fn git() -> StandIn {
+    StandIn::new("git", |call| Ok(answer(&call.args_text())))
+}
+
+/// What git answers `args`, `-C <checkout>` first and any `-c`
+/// settings after it.
+fn answer(args: &[String]) -> Ran {
+    let [flag, dir, rest @ ..] = args else {
+        panic!("git was run with no -C: git {}", args.join(" "));
+    };
+    assert_eq!(flag, "-C", "git was run with no -C: git {}", args.join(" "));
+    let mut command = rest;
+    while let [setting, _, after @ ..] = command {
+        if setting != "-c" {
+            break;
+        }
+        command = after;
+    }
+    let repo = match Repository::open(dir) {
+        Ok(repo) => repo,
+        Err(_) if !Path::new(dir).exists() => {
+            return Ran::exited(
+                128,
+                "",
+                format!("fatal: cannot change to '{dir}': No such file or directory\n"),
+            )
+        }
+        Err(_) => {
+            return Ran::exited(
+                128,
+                "",
+                "fatal: not a git repository (or any of the parent directories): .git\n",
+            )
+        }
+    };
+    let command: Vec<&str> = command.iter().map(String::as_str).collect();
+    match command.as_slice() {
+        ["rev-parse", "--verify", "--quiet", spec] => match repo.revparse_single(spec) {
+            Ok(object) => Ran::exited(0, format!("{}\n", object.id()), ""),
+            Err(_) => Ran::exited(1, "", ""),
+        },
+        ["rev-parse", "--git-common-dir"]
+        | ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
+            let common = repo.commondir().display().to_string();
+            Ran::exited(0, format!("{}\n", common.trim_end_matches('/')), "")
+        }
+        ["remote"] => {
+            let listed = repo.remotes().expect("the checkout's remotes");
+            let mut remotes: Vec<&str> = listed.iter().flatten().flatten().collect();
+            remotes.sort_unstable();
+            Ran::exited(
+                0,
+                remotes.iter().map(|r| format!("{r}\n")).collect::<String>(),
+                "",
+            )
+        }
+        ["merge-base", "--is-ancestor", ancestor, of] => {
+            let commit = |spec: &str| {
+                repo.revparse_single(spec)
+                    .and_then(|object| object.peel_to_commit())
+                    .map(|commit| commit.id())
+                    .unwrap_or_else(|e| panic!("merge-base of {spec}, no commit: {e}"))
+            };
+            let (ancestor, of) = (commit(ancestor), commit(of));
+            let holds = ancestor == of
+                || repo
+                    .graph_descendant_of(of, ancestor)
+                    .expect("the checkout's history");
+            Ran::exited(if holds { 0 } else { 1 }, "", "")
+        }
+        ["ls-remote", rest @ ..] | ["fetch", rest @ ..] => {
+            let remote = rest
+                .iter()
+                .find(|arg| !arg.starts_with('-'))
+                .unwrap_or_else(|| panic!("git {} names no remote", command.join(" ")));
+            let address = repo
+                .find_remote(remote)
+                .ok()
+                .and_then(|r| r.url().ok().map(str::to_string))
+                .unwrap_or_else(|| remote.to_string());
+            Ran::exited(
+                128,
+                "",
+                format!(
+                    "fatal: '{address}' does not appear to be a git repository\n\
+                     fatal: Could not read from remote repository.\n\n\
+                     Please make sure you have the correct access rights\n\
+                     and the repository exists.\n"
+                ),
+            )
+        }
+        ["for-each-ref", "--format=%(objectname) %(refname)", pattern] => {
+            let under = if pattern.ends_with('/') {
+                pattern.to_string()
+            } else {
+                format!("{pattern}/")
+            };
+            let mut held: Vec<(String, String)> = repo
+                .references()
+                .expect("the checkout's refs")
+                .flatten()
+                .filter_map(|r| Some((r.name().ok()?.to_string(), r.target()?.to_string())))
+                .filter(|(name, _)| name == pattern || name.starts_with(&under))
+                .collect();
+            held.sort();
+            let listed: String = held
+                .iter()
+                .map(|(name, object)| format!("{object} {name}\n"))
+                .collect();
+            Ran::exited(0, listed, "")
+        }
+        _ => panic!(
+            "git {} was run, which the stand-in for a checkout does not answer",
+            args.join(" ")
+        ),
+    }
+}
