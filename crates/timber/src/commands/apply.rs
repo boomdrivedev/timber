@@ -583,7 +583,7 @@ mod tests {
         fn run_over(&self, binding: &SeamResult<Binding>, args: &[&str]) -> (i32, String) {
             let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
                 .expect("the arguments parse");
-            let _git = crate::commands::binding_git();
+            let _git = crate::profiles::landing::checkout::git();
             let mut out = Vec::new();
             let code = crate::run(&cli, binding, &self.repo, &mut out);
             (code, String::from_utf8(out).unwrap())
@@ -779,7 +779,7 @@ mod tests {
     #[test]
     fn apply_makes_no_store() {
         let s = Scratch::new();
-        let _git = crate::commands::binding_git();
+        let _git = crate::profiles::landing::checkout::git();
         let file = s.dir.path().join("config/timber/config.toml");
         let data = s.dir.path().join("data");
         let home = s.dir.path().join("home");

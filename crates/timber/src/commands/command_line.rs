@@ -120,7 +120,7 @@ impl Host {
     fn run(&self, args: &[&str]) -> (i32, String) {
         let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
             .expect("the arguments parse");
-        let _git = crate::commands::binding_git();
+        let _git = crate::profiles::landing::checkout::git();
         let mut out = Vec::new();
         let code = run(&cli, &Ok(self.binding()), &self.repo, &mut out);
         (code, String::from_utf8(out).unwrap())
@@ -2327,7 +2327,7 @@ fn promote_from_a_version_the_channel_has_left_exits_1_naming_where_it_is() {
 fn run_over(host: &Host, binding: Binding, args: &[&str]) -> (i32, String) {
     let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
         .expect("the arguments parse");
-    let _git = crate::commands::binding_git();
+    let _git = crate::profiles::landing::checkout::git();
     let mut out = Vec::new();
     let code = run(&cli, &Ok(binding), &host.repo, &mut out);
     (code, String::from_utf8(out).unwrap())
