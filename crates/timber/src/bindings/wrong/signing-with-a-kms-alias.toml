@@ -1,0 +1,9 @@
+# A key service signer named by an alias in place of its key ARN.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+kms = "arn:aws:kms:us-west-2:111122223333:alias/fleet"

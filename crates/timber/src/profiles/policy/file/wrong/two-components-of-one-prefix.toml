@@ -1,0 +1,12 @@
+# Two components of one prefix.
+[[component]]
+name = "lib"
+outputs = ["lib-pack"]
+paths = ["crates/lib/**"]
+prefix = "lib-v"
+
+[[component]]
+name = "web"
+outputs = ["site", "cli"]
+paths = ["site/**", "crates/web/**"]
+prefix = "lib-v"

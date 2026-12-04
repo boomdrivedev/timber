@@ -1,5 +1,7 @@
 //! Spec host-key-signer: the conformance suite's signer group over a host
-//! key, a fresh key in a temporary directory for each scenario.
+//! key, a fresh key in a temporary directory for each scenario, its moment
+//! fixed, so the group reads no real clock
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -22,6 +24,10 @@ const UNREACHABLE: &str = "a host key's verify reads only the public keys the po
 
 /// The identity the rig's host key signs as.
 const HOST: &str = "host";
+
+/// The moment the rig's host key tells a listing's `valid-before`
+/// against: 2026-11-17 00:00:00 UTC.
+const AT: i64 = 1_794_873_600;
 
 /// A host key bound as `host` to a fresh key in a temporary directory, and
 /// a second key for the stranger.
@@ -48,7 +54,7 @@ impl HostKeyRig {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
             .expect("the key file's mode set");
         HostKeyRig {
-            signer: HostKey::new(SignerId::new(HOST), &path),
+            signer: HostKey::new(SignerId::new(HOST), &path).at(AT),
             _dir: dir,
             path,
             key,

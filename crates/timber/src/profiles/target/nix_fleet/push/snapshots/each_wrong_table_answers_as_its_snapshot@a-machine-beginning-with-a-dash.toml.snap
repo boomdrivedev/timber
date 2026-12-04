@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/nix_fleet/push/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/nix_fleet/push/wrong/a-machine-beginning-with-a-dash.toml
+---
+read: the target (clan) could not read setting machine of environment srv of swancloud-srv; it said: machine is "-swancloud", and a machine is named by letters, digits, `-` and `_`: it begins with no letter or digit

@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens)"
+input_file: crates/timber/src/profiles/policy/file/wrong/a-component-named-for-a-reserved-space.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, channels, the channel Cache/beta, the channel lib/beta, the channel Cache/stable, the channel lib/stable, environments, cache: answered
+declarations: the policy (policy file) refused: the component Cache declares the name "Cache", which enters cache/, and no component's names may

@@ -1,0 +1,12 @@
+# A component whose name is a path of two parts.
+[[component]]
+name = "lib"
+outputs = ["lib-pack"]
+paths = ["crates/lib/**"]
+prefix = "lib-v"
+
+[[component]]
+name = "web/app"
+outputs = ["site", "cli"]
+paths = ["site/**", "crates/web/**"]
+prefix = "web-v"

@@ -12,8 +12,8 @@
 //! and one unread, its reports in the host's given layout, whose documents
 //! are `plugins/herdr/tests/docs/environments/` alike
 //! (status-reads-what-an-environment-runs-from-its-reports,
-//! a-versions-notes-are-rendered-by-the-version-rules-tool). Needs git
-//! alone, so it is in the fast layer.
+//! a-versions-notes-are-rendered-by-the-version-rules-tool). Runs git,
+//! so it is in the binary tier.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

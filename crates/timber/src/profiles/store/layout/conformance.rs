@@ -1,5 +1,7 @@
 //! Spec layout-store: the store seam over an OCI image layout on disk,
-//! each scenario on a new layout in a temporary directory: the
+//! each scenario on a new layout in a temporary directory, its clock
+//! fixed so no scenario reads the real one
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary): the
 //! conformance suite's store group over a [`LayoutRig`], and the
 //! scenarios of the spec the group does not play.
 
@@ -24,11 +26,14 @@ const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const REF_NAME: &str = "org.opencontainers.image.ref.name";
 const SUBJECT: &str = "io.github.agentplot.timber.subject";
 
-/// A layout made in a new temporary directory.
+/// The moment every layout's clock answers in these scenarios.
+const AT: u64 = 1_793_000_000;
+
+/// A layout made in a new temporary directory, its clock at [`AT`].
 fn fresh() -> (TempDir, Layout) {
     let dir = TempDir::new().expect("a temporary directory");
     let layout = Layout::create(dir.path().join("layout")).expect("a layout made");
-    (dir, layout)
+    (dir, layout.with_clock(|| AT))
 }
 
 fn meta(name: &str) -> ArtifactMeta {
@@ -158,6 +163,11 @@ impl StoreRig for LayoutRig {
     /// unless the name is at the expected digest.
     fn names_conditional(&self) -> bool {
         true
+    }
+
+    /// The layout's clock, fixed at [`AT`].
+    fn now(&self) -> u64 {
+        AT
     }
 }
 
@@ -520,7 +530,7 @@ fn two_writers_move_one_name() {
             let moves: Vec<_> = [&a, &b]
                 .map(|to| {
                     let (name, at, start) = (&name, &at, &start);
-                    let handle = Layout::open(layout.root()).unwrap();
+                    let handle = Layout::open(layout.root()).unwrap().with_clock(|| AT);
                     s.spawn(move || {
                         start.wait();
                         (to.clone(), handle.name(name, to, Some(at)))

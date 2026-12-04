@@ -1,0 +1,9 @@
+# A ledger naming an option its profile does not read.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[ledger]
+git_ref = { remote = "origin", branch = "main" }

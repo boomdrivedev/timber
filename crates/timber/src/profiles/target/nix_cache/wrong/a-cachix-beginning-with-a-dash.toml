@@ -1,0 +1,4 @@
+# A Cachix cache beginning with a dash, which cachix reads as an option.
+cachix = "-boomdrive"
+credential = "cachix-boomdrive"
+closures = ["boomdrive"]

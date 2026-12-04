@@ -1,0 +1,3 @@
+# An attic cache naming no cache after its colon.
+attic = "fleet:"
+closures = ["swancloud-srv"]

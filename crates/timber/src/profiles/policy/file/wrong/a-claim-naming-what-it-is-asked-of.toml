@@ -1,0 +1,16 @@
+# A claim naming the artifacts it is asked of, which its kind alone says.
+[signers.laptop]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop"
+kinds = ["provenance"]
+
+[signers.box]
+ssh = "ssh-ed25519 BBBB"
+kinds = ["verdict"]
+checks = ["cli:test", "core:test"]
+
+[acceptance]
+require = [
+  { kind = "verdict", check = "cli:test", signers = [
+    "box",
+  ], asked_of = "built" },
+]

@@ -1,7 +1,8 @@
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -12,7 +13,8 @@ use timber_seams::{
 };
 
 use super::*;
-use crate::profiles::run::under_env;
+use crate::profiles::run::stand_in::StandIn;
+use crate::profiles::run::{under_env, Call, Ran};
 
 const VERSION: &str = "0.4.0";
 const COMPONENT: &str = "swancloud-srv";
@@ -49,123 +51,137 @@ fn swancloud() -> Environment {
     cache(json!({ "attic": "fleet:swancloud", "closures": [COMPONENT] }))
 }
 
-/// A stand-in attic, cachix and nix-store, written by the test, each
-/// recording the arguments it was given one to a line, and its name in
-/// `ran` in the order they ran; attic and cachix record their
-/// environment, and cachix whether the file its `--config` names exists
-/// and what that file's folder holds; nix-store prints the paths of
+/// What the stand-ins kept of their runs, and what the test set them to
+/// answer.
+#[derive(Default)]
+struct Kept {
+    ran: Vec<String>,
+    args: BTreeMap<String, Vec<String>>,
+    lines: BTreeMap<&'static str, Vec<String>>,
+    invalid: String,
+    fails: BTreeMap<String, String>,
+}
+
+/// Stand-ins for attic, cachix and nix-store, as the target names them,
+/// each keeping the arguments it was given, and its name in `ran` in the
+/// order they ran; attic and cachix keep their environment, and cachix
+/// whether the file its `--config` names exists and what that file's
+/// folder holds, as the run finds them; nix-store prints the paths of
 /// `invalid` as `--print-invalid` does; and each fails with the words of
-/// its `fails` where the test writes one.
+/// its `fails` where the test sets one
+/// (logic-is-tested-as-units-and-few-tests-run-the-binary).
 struct Programs {
-    dir: TempDir,
+    kept: Rc<RefCell<Kept>>,
+    _stand_ins: [StandIn; 3],
+}
+
+/// Each variable of `call`'s environment, `NAME=value`.
+fn environment(call: &Call) -> Vec<String> {
+    call.env
+        .iter()
+        .map(|(name, value)| format!("{}={}", name.to_string_lossy(), value.to_string_lossy()))
+        .collect()
 }
 
 impl Programs {
     fn new() -> Programs {
-        let dir = TempDir::new().unwrap();
-        let at = dir.path().display().to_string();
-        let attic = format!(
-            "#!/bin/sh\n\
-             echo attic >> '{at}/ran'\n\
-             for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > '{at}/attic.args'\n\
-             env > '{at}/attic.env'\n\
-             if [ -f '{at}/attic.fails' ]; then cat '{at}/attic.fails' >&2; exit 1; fi\n"
-        );
-        let cachix = format!(
-            "#!/bin/sh\n\
-             echo cachix >> '{at}/ran'\n\
-             for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > '{at}/cachix.args'\n\
-             env > '{at}/cachix.env'\n\
-             config=''; before=''\n\
-             for arg in \"$@\"; do\n\
-               if [ \"$before\" = --config ]; then config=\"$arg\"; fi; before=\"$arg\"\n\
-             done\n\
-             if [ -e \"$config\" ]; then echo held; else echo none; fi > '{at}/cachix.config'\n\
-             ls -A \"$(dirname \"$config\")\" > '{at}/cachix.folder' 2>&1\n\
-             if [ -f '{at}/cachix.fails' ]; then cat '{at}/cachix.fails' >&2; exit 1; fi\n"
-        );
-        let nix_store = format!(
-            "#!/bin/sh\n\
-             echo nix-store >> '{at}/ran'\n\
-             for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > '{at}/nix-store.args'\n\
-             if [ -f '{at}/nix-store.fails' ]; then cat '{at}/nix-store.fails' >&2; exit 1; fi\n\
-             if [ -f '{at}/invalid' ]; then cat '{at}/invalid'; fi\n"
-        );
-        for (name, script) in [
-            ("attic", attic),
-            ("cachix", cachix),
-            ("nix-store", nix_store),
-        ] {
-            let program = dir.path().join(name);
-            fs::write(&program, script).unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let kept: Rc<RefCell<Kept>> = Rc::default();
+        let stand_in = |program: &'static str, keeps: fn(&Call, &mut Kept)| {
+            let kept = kept.clone();
+            StandIn::new(program, move |call: &Call| {
+                let mut kept = kept.borrow_mut();
+                kept.ran.push(program.into());
+                kept.args.insert(program.into(), call.args_text());
+                keeps(call, &mut kept);
+                if let Some(words) = kept.fails.get(program) {
+                    return Ok(Ran::exited(1, "", words.clone()));
+                }
+                let printed = match program {
+                    "nix-store" => kept.invalid.clone(),
+                    _ => String::new(),
+                };
+                Ok(Ran::exited(0, printed, ""))
+            })
+        };
+        let attic = stand_in("attic", |call, kept| {
+            kept.lines.insert("attic.env", environment(call));
+        });
+        let cachix = stand_in("cachix", |call, kept| {
+            kept.lines.insert("cachix.env", environment(call));
+            let args = call.args_text();
+            let config = args
+                .windows(2)
+                .find(|pair| pair[0] == "--config")
+                .map(|pair| PathBuf::from(&pair[1]))
+                .unwrap_or_default();
+            let held = if config.exists() { "held" } else { "none" };
+            kept.lines.insert("cachix.config", vec![held.into()]);
+            let folder = config.parent().map(fs::read_dir);
+            let mut names: Vec<String> = match folder {
+                Some(Ok(entries)) => entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect(),
+                Some(Err(e)) => vec![e.to_string()],
+                None => vec!["--config names no file".into()],
+            };
+            names.sort();
+            kept.lines.insert("cachix.folder", names);
+        });
+        let nix_store = stand_in("nix-store", |_, _| {});
+        Programs {
+            kept,
+            _stand_ins: [attic, cachix, nix_store],
         }
-        Programs { dir }
-    }
-
-    fn program(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name)
     }
 
     fn target(&self, store: &FakeStore) -> NixCache {
         self.target_with(store, &Credentials::default())
     }
 
-    /// The target over `store`, the host's credentials `credentials`.
+    /// The target over `store`, the host's credentials `credentials`,
+    /// running the programs as [`NixCache::new`] names them.
     fn target_with(&self, store: &FakeStore, credentials: &Credentials) -> NixCache {
-        NixCache::with_programs(
-            Box::new(store.clone()),
-            credentials,
-            self.program("attic"),
-            self.program("cachix"),
-            self.program("nix-store"),
-        )
+        NixCache::new(Box::new(store.clone()), credentials)
     }
 
     /// The programs that ran, in the order they ran.
     fn ran(&self) -> Vec<String> {
-        fs::read_to_string(self.dir.path().join("ran"))
-            .map(|ran| ran.lines().map(str::to_string).collect())
-            .unwrap_or_default()
+        self.kept.borrow().ran.clone()
     }
 
-    /// The lines of `file` a stand-in wrote.
-    fn lines(&self, file: &str) -> Vec<String> {
-        fs::read_to_string(self.dir.path().join(file))
-            .unwrap_or_else(|e| panic!("no {file}: {e}"))
-            .lines()
-            .map(str::to_string)
-            .collect()
+    /// The lines a stand-in kept under `name` at its last run.
+    fn lines(&self, name: &str) -> Vec<String> {
+        let kept = self.kept.borrow();
+        kept.lines
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {name} was kept"))
     }
 
     /// The paths this host's store does not hold.
     fn lacks(&self, paths: &[String]) {
         let mut text = paths.join("\n");
         text.push('\n');
-        fs::write(self.dir.path().join("invalid"), text).unwrap();
+        self.kept.borrow_mut().invalid = text;
     }
 
     /// `program` fails from now, with `words` on its stderr.
     fn fails(&self, program: &str, words: &str) {
-        fs::write(self.dir.path().join(format!("{program}.fails")), words).unwrap();
+        let mut kept = self.kept.borrow_mut();
+        kept.fails.insert(program.into(), words.into());
     }
 
-    /// The arguments `program` was given, or `None` where it never ran.
+    /// The arguments `program` was given at its last run, or `None` where
+    /// it never ran.
     fn args(&self, program: &str) -> Option<Vec<String>> {
-        fs::read_to_string(self.dir.path().join(format!("{program}.args")))
-            .ok()
-            .map(|args| args.lines().map(str::to_string).collect())
+        self.kept.borrow().args.get(program).cloned()
     }
 
     /// The names of the variables attic ran with.
     fn attic_env(&self) -> BTreeSet<String> {
-        let env = fs::read_to_string(self.dir.path().join("attic.env")).unwrap();
-        env.lines()
-            .filter_map(|line| line.split_once('=').map(|(name, _)| name))
-            .filter(|name| {
-                !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            })
-            .map(str::to_string)
+        self.lines("attic.env")
+            .iter()
+            .filter_map(|line| line.split_once('=').map(|(name, _)| name.to_string()))
             .collect()
     }
 }
@@ -250,9 +266,7 @@ fn a_token_in_the_table_is_unreadable_at_every_operation_and_attic_is_not_run() 
         "token": "eyJhbGciOi",
     }));
     let named = "setting token of environment cache of swancloud-srv";
-    let (what, said) = unreadable(target.apply(&environment, &version));
-    assert_eq!(what, named);
-    assert!(said.contains("no setting token"), "{said}");
+    assert_eq!(unreadable(target.apply(&environment, &version)).0, named);
     assert_eq!(
         unreadable(target.desired(&environment, &|| Ok(index(3)))).0,
         named
@@ -261,30 +275,6 @@ fn a_token_in_the_table_is_unreadable_at_every_operation_and_attic_is_not_run() 
     assert_eq!(unreadable(target.report(&environment)).0, named);
     assert_eq!(programs.args("attic"), None, "attic ran");
     assert_eq!(programs.args("nix-store"), None, "nix-store ran");
-}
-
-#[test]
-fn a_cache_with_no_server_is_unreadable_saying_it_is_server_and_cache() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let environment = cache(json!({ "attic": "swancloud", "closures": [COMPONENT] }));
-    let (what, said) = unreadable(programs.target(&store).apply(&environment, &version));
-    assert_eq!(what, "setting attic of environment cache of swancloud-srv");
-    assert!(said.contains("<server>:<cache>"), "{said}");
-    assert_eq!(programs.args("attic"), None, "attic ran");
-}
-
-#[test]
-fn an_empty_closures_is_unreadable_naming_it() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let environment = cache(json!({ "attic": "fleet:swancloud", "closures": [] }));
-    let (what, _) = unreadable(programs.target(&store).apply(&environment, &version));
-    assert_eq!(
-        what,
-        "setting closures of environment cache of swancloud-srv"
-    );
-    assert_eq!(programs.args("attic"), None, "attic ran");
 }
 
 // Requirement: desired is the channel's head
@@ -370,7 +360,6 @@ fn attic_is_given_the_cache_and_the_roots_and_nothing_else() {
         .attic_env()
         .into_iter()
         .filter(|name| !before.contains(name))
-        .filter(|name| !["PWD", "OLDPWD", "SHLVL", "_"].contains(&name.as_str()))
         .collect();
     assert!(set.is_empty(), "timber set {set:?} for attic");
 }

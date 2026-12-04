@@ -1,0 +1,18 @@
+# A channel bound to a channel of another component.
+[[component]]
+name = "lib"
+outputs = []
+paths = ["lib/**"]
+prefix = "lib-v"
+
+[[component]]
+name = "web"
+outputs = []
+paths = ["web/**"]
+prefix = "web-v"
+
+[channels.lib.next]
+bound_to = "edge"
+
+[channels.web.edge]
+require = []

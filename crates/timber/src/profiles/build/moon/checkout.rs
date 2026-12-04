@@ -94,12 +94,13 @@ fn linked(own: &Path, target: &Path) -> io::Result<()> {
 mod tests {
     use std::fs;
 
-    use super::super::tests::Repo;
+    use super::super::tests::{git, Repo};
     use super::OUTPUTS;
 
     #[test]
     fn the_checkouts_outputs_are_the_bound_repositorys_made_where_missing() {
         let repo = Repo::new();
+        let _git = git();
         repo.write("web/index.html", "landed");
         let landed = repo.commit("landed");
         let moon = repo.moon();
@@ -124,6 +125,7 @@ mod tests {
     #[test]
     fn a_checkouts_own_outputs_directory_is_replaced_by_the_link() {
         let repo = Repo::new();
+        let _git = git();
         repo.write("web/index.html", "landed");
         let landed = repo.commit("landed");
         let moon = repo.moon();
@@ -142,6 +144,7 @@ mod tests {
     #[test]
     fn a_bound_outputs_link_is_followed_to_where_it_points() {
         let repo = Repo::new();
+        let _git = git();
         repo.write("web/index.html", "landed");
         let landed = repo.commit("landed");
         let moon = repo.moon();
@@ -159,29 +162,22 @@ mod tests {
         );
     }
 
+    /// What the checkout holds of its revision is git's, the binary
+    /// tier's `build_moon::a_checkout_holds_the_revisions_tree_alone`.
     #[test]
-    fn the_checkout_holds_the_revisions_tree_and_is_reused_for_it() {
+    fn a_revisions_checkout_is_added_detached_once_and_reused_after() {
         let repo = Repo::new();
+        let git = git();
         repo.write("web/index.html", "first");
         let first = repo.commit("first");
         repo.write("web/index.html", "second");
-        repo.write("web/added.html", "added");
         let second = repo.commit("second");
         let moon = repo.moon();
         let common = moon.common().unwrap();
         assert_eq!(moon.made(&common, &first), None);
 
         let at = moon.checkout(&common, &first).unwrap();
-        assert!(at.starts_with(common.join("timber/builds")), "{at:?}");
-        assert_eq!(
-            fs::read_to_string(at.join("web/index.html")).unwrap(),
-            "first"
-        );
-        assert!(!at.join("web/added.html").exists());
-        assert_eq!(
-            repo.git(&["-C", at.to_str().unwrap(), "rev-parse", "HEAD"]),
-            first
-        );
+        assert_eq!(at, common.join("timber/builds").join(&first));
         assert_eq!(moon.made(&common, &first), Some(at.clone()));
 
         fs::write(at.join("web/dist.txt"), "a build's output").unwrap();
@@ -193,26 +189,27 @@ mod tests {
 
         let other = moon.checkout(&common, &second).unwrap();
         assert_ne!(other, at);
-        assert_eq!(
-            fs::read_to_string(other.join("web/index.html")).unwrap(),
-            "second"
-        );
-    }
-
-    #[test]
-    fn a_checkouts_own_uncommitted_file_is_not_in_it() {
-        let repo = Repo::new();
-        repo.write("web/index.html", "landed");
-        let landed = repo.commit("landed");
-        repo.write("web/index.html", "edited, not committed");
-        repo.write("web/untracked.html", "never committed");
-        let moon = repo.moon();
-        let common = moon.common().unwrap();
-        let at = moon.checkout(&common, &landed).unwrap();
-        assert_eq!(
-            fs::read_to_string(at.join("web/index.html")).unwrap(),
-            "landed"
-        );
-        assert!(!at.join("web/untracked.html").exists());
+        let added: Vec<Vec<String>> = git
+            .calls()
+            .iter()
+            .map(|call| call.args_text())
+            .filter(|args| args.get(2).is_some_and(|a| a == "worktree"))
+            .collect();
+        let add = |checkout: &std::path::Path, commit: &str| {
+            [
+                "-C",
+                repo.path().to_str().unwrap(),
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                "--force",
+                checkout.to_str().unwrap(),
+                commit,
+            ]
+            .map(str::to_string)
+            .to_vec()
+        };
+        assert_eq!(added, [add(&at, &first), add(&other, &second)]);
     }
 }

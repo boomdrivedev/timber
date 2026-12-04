@@ -1,0 +1,3 @@
+# Prereleases on a channel that takes no version from a publish.
+[channels.stable]
+prereleases = true

@@ -7,8 +7,8 @@
 //! (a-host-with-no-bindings-file-is-bound-to-the-givens); and machine B
 //! cut off from that remote, its landing read from the host's copy of the
 //! branch as last fetched and each chain as last read, each saying when
-//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Needs
-//! git alone, so it is in the fast layer.
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Runs
+//! git, so it is in the binary tier.
 
 use std::fs;
 use std::net::{SocketAddr, TcpStream};

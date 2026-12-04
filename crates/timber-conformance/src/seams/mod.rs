@@ -13,8 +13,17 @@ pub mod store;
 pub mod target;
 
 use std::fmt::Debug;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use timber_seams::{Seam, SeamError, SeamResult};
+
+/// The host's clock, in seconds since the Unix epoch: a rig's moment
+/// where its profile keeps no clock of its own.
+pub fn host_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
 
 /// That `asked` answered unreadable, from `seam`, carrying `words`
 /// unchanged (absent-refused-and-unreadable-are-three-answers).

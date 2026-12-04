@@ -1,0 +1,10 @@
+# A signer trusted by two keys that would verify it.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[trust.gate]
+ssh = "ssh-ed25519 AAAA"
+kms = "a key's name"

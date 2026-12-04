@@ -431,13 +431,19 @@ impl Backend for Gh {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::rc::Rc;
 
     use tempfile::TempDir;
     use timber_seams::Seam;
 
     use super::*;
-    use crate::profiles::run::under_env;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::{under_env, Call};
+
+    /// The program the profile is handed, as `GithubRelease::new` names it.
+    const PROGRAM: &str = "gh";
 
     const TOKEN: &str = "ghp_0123456789secret";
     const TAG: &str = "v0.31.0";
@@ -457,14 +463,19 @@ mod tests {
         }
     }
 
-    /// A stand-in `gh`, written by the test, which records each run's
-    /// arguments, its environment, the folder it ran in, the
+    /// `gh` played by a stand-in, which keeps what each run was handed:
+    /// its arguments, its environment, the folder it ran in, the
     /// configuration folder it was handed and what that held, and each
-    /// file an argument names, each run in a folder of its own numbered
-    /// from 0; and answers the n-th run with what the test sets for it,
-    /// printing nothing and exiting 0 where it sets nothing.
-    struct StandIn {
-        dir: PathBuf,
+    /// file an argument names, each read while the run's folder is there;
+    /// and answers the n-th run, from 0, with what the test sets for it,
+    /// printing nothing and exiting 0 where it sets nothing
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary). A folder
+    /// of the test's own holds what the host holds.
+    struct Played {
+        dir: TempDir,
+        runs: Rc<RefCell<Vec<Run>>>,
+        answers: Rc<RefCell<BTreeMap<usize, Ran>>>,
+        _gh: StandIn,
     }
 
     /// What one run of the stand-in was handed.
@@ -478,77 +489,85 @@ mod tests {
         files: String,
     }
 
-    impl StandIn {
-        fn at(dir: &Path) -> StandIn {
-            let at = dir.display();
-            let script = format!(
-                "#!/bin/sh\n\
-                 d='{at}'\n\
-                 n=$(ls \"$d/runs\" | wc -l | tr -d ' ')\n\
-                 r=\"$d/runs/$n\"\n\
-                 mkdir \"$r\"\n\
-                 for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"$r/args\"\n\
-                 env > \"$r/env\"\n\
-                 pwd -P > \"$r/cwd\"\n\
-                 printf '%s' \"$GH_CONFIG_DIR\" > \"$r/config-dir\"\n\
-                 ls -A \"$GH_CONFIG_DIR\" > \"$r/config-held\" 2>&1\n\
-                 : > \"$r/files\"\n\
-                 for arg in \"$@\"; do\n\
-                 if [ -f \"$arg\" ]; then printf '%s=%s\\n' \"$(basename \"$arg\")\" \"$(cat \"$arg\")\" >> \"$r/files\"; fi\n\
-                 done\n\
-                 if [ -f \"$d/answers/$n.out\" ]; then cat \"$d/answers/$n.out\"; fi\n\
-                 if [ -f \"$d/answers/$n.err\" ]; then cat \"$d/answers/$n.err\" >&2; fi\n\
-                 if [ -f \"$d/answers/$n.code\" ]; then exit \"$(cat \"$d/answers/$n.code\")\"; fi\n\
-                 exit 0\n"
-            );
-            for folder in ["runs", "answers"] {
-                fs::create_dir_all(dir.join(folder)).unwrap();
+    impl Run {
+        /// What `call` was handed, its folders and files read as they are
+        /// now.
+        fn of(call: &Call) -> Run {
+            let dir = call.dir.as_deref().expect("the run was given no folder");
+            let config_dir = call
+                .var("GH_CONFIG_DIR")
+                .map(|config| config.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let mut held: Vec<String> = fs::read_dir(&config_dir)
+                .map(|entries| {
+                    entries
+                        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_else(|e| vec![e.to_string()]);
+            held.sort();
+            let mut files = String::new();
+            for arg in &call.args {
+                let file = dir.join(arg);
+                if file.is_file() {
+                    let name = file.file_name().unwrap().to_string_lossy();
+                    let text = fs::read_to_string(&file).unwrap();
+                    files.push_str(&format!("{name}={}\n", text.trim_end_matches('\n')));
+                }
             }
-            let program = dir.join("gh");
-            fs::write(&program, script).unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-            StandIn {
-                dir: dir.to_path_buf(),
+            Run {
+                args: call.args_text(),
+                env: call
+                    .env
+                    .iter()
+                    .map(|(name, value)| {
+                        format!("{}={}", name.to_string_lossy(), value.to_string_lossy())
+                    })
+                    .collect(),
+                cwd: fs::canonicalize(dir).unwrap().display().to_string(),
+                config_dir,
+                config_held: held.iter().map(|name| format!("{name}\n")).collect(),
+                files,
+            }
+        }
+    }
+
+    impl Played {
+        fn new() -> Played {
+            let runs: Rc<RefCell<Vec<Run>>> = Rc::default();
+            let answers: Rc<RefCell<BTreeMap<usize, Ran>>> = Rc::default();
+            let gh = StandIn::new(PROGRAM, {
+                let (runs, answers) = (runs.clone(), answers.clone());
+                move |call: &Call| {
+                    let n = runs.borrow().len();
+                    runs.borrow_mut().push(Run::of(call));
+                    let answer = answers.borrow().get(&n).cloned();
+                    Ok(answer.unwrap_or_else(|| Ran::exited(0, "", "")))
+                }
+            });
+            Played {
+                dir: TempDir::new().unwrap(),
+                runs,
+                answers,
+                _gh: gh,
             }
         }
 
         fn gh(&self) -> Gh {
-            Gh::new(self.dir.join("gh"), &source())
+            Gh::new(PROGRAM, &source())
         }
 
         /// Run `n` prints `out`, says `err` on its stderr and exits with
         /// `code`.
         fn answers(&self, n: usize, out: &str, err: &str, code: i32) {
-            let answers = self.dir.join("answers");
-            fs::write(answers.join(format!("{n}.out")), out).unwrap();
-            fs::write(answers.join(format!("{n}.err")), err).unwrap();
-            fs::write(answers.join(format!("{n}.code")), code.to_string()).unwrap();
+            let ran = Ran::exited(code, out, err);
+            self.answers.borrow_mut().insert(n, ran);
         }
 
         /// Every run, in order.
-        fn runs(&self) -> Vec<Run> {
-            let read = |run: &Path, name: &str| fs::read_to_string(run.join(name)).unwrap();
-            let count = fs::read_dir(self.dir.join("runs")).unwrap().count();
-            (0..count)
-                .map(|n| {
-                    let run = self.dir.join("runs").join(n.to_string());
-                    Run {
-                        args: read(&run, "args").lines().map(str::to_string).collect(),
-                        env: read(&run, "env").lines().map(str::to_string).collect(),
-                        cwd: read(&run, "cwd").trim_end().to_string(),
-                        config_dir: read(&run, "config-dir"),
-                        config_held: read(&run, "config-held"),
-                        files: read(&run, "files"),
-                    }
-                })
-                .collect()
+        fn runs(&self) -> std::cell::Ref<'_, Vec<Run>> {
+            self.runs.borrow()
         }
-    }
-
-    fn stand_in() -> (TempDir, StandIn) {
-        let dir = TempDir::new().unwrap();
-        let stand_in = StandIn::at(dir.path());
-        (dir, stand_in)
     }
 
     fn token() -> Token {
@@ -648,12 +667,12 @@ mod tests {
 
     #[test]
     fn a_lightweight_tag_is_read_by_its_ref_on_github_com() {
-        let (_dir, stand_in) = stand_in();
-        stand_in.answers(0, &ref_of(COMMIT, "commit"), "", 0);
+        let played = Played::new();
+        played.answers(0, &ref_of(COMMIT, "commit"), "", 0);
         let (repository, token) = (repository(), token());
-        let read = stand_in.gh().tag(&at(&repository, &token), TAG);
+        let read = played.gh().tag(&at(&repository, &token), TAG);
         assert_eq!(read, Ok(Some(Revision::new(COMMIT))));
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(runs.len(), 1);
         assert_eq!(
             args(&runs[0]),
@@ -664,17 +683,17 @@ mod tests {
 
     #[test]
     fn a_tag_object_is_peeled_to_its_commit() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let object = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
-        stand_in.answers(0, &ref_of(object, "tag"), "", 0);
+        played.answers(0, &ref_of(object, "tag"), "", 0);
         let peeled = format!(
             "{{\"sha\":\"{object}\",\"object\":{{\"sha\":\"{COMMIT}\",\"type\":\"commit\"}}}}"
         );
-        stand_in.answers(1, &peeled, "", 0);
+        played.answers(1, &peeled, "", 0);
         let (repository, token) = (repository(), token());
-        let read = stand_in.gh().tag(&at(&repository, &token), TAG);
+        let read = played.gh().tag(&at(&repository, &token), TAG);
         assert_eq!(read, Ok(Some(Revision::new(COMMIT))));
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(runs.len(), 2);
         assert_eq!(
             args(&runs[1]),
@@ -685,18 +704,18 @@ mod tests {
 
     #[test]
     fn a_tag_github_does_not_hold_is_none() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let body = "{\"message\":\"Not Found\",\"status\":\"404\"}";
-        stand_in.answers(0, body, NOT_FOUND_API, 1);
+        played.answers(0, body, NOT_FOUND_API, 1);
         let (repository, token) = (repository(), token());
-        assert_eq!(stand_in.gh().tag(&at(&repository, &token), TAG), Ok(None));
+        assert_eq!(played.gh().tag(&at(&repository, &token), TAG), Ok(None));
     }
 
     // Requirement: Apply makes a release the tag lacks as a draft
 
     #[test]
     fn a_release_is_viewed_by_its_tag_with_each_assets_name_state_and_digest() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let digest = Digest::of(b"linux");
         let viewed = serde_json::json!({
             "tagName": TAG,
@@ -708,9 +727,9 @@ mod tests {
                 { "name": "checksums.txt", "state": "uploaded" },
             ],
         });
-        stand_in.answers(0, &viewed.to_string(), "", 0);
+        played.answers(0, &viewed.to_string(), "", 0);
         let (repository, token) = (repository(), token());
-        let release = stand_in.gh().release(&at(&repository, &token), TAG);
+        let release = played.gh().release(&at(&repository, &token), TAG);
         let asset = |name: &str, state: &str, digest: Option<Digest>| Asset {
             name: name.into(),
             state: state.into(),
@@ -726,7 +745,7 @@ mod tests {
                 ],
             }))
         );
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(
             args(&runs[0]),
             repo_args(
@@ -739,25 +758,22 @@ mod tests {
 
     #[test]
     fn a_tag_with_no_release_is_none() {
-        let (_dir, stand_in) = stand_in();
-        stand_in.answers(0, "", "release not found\n", 1);
+        let played = Played::new();
+        played.answers(0, "", "release not found\n", 1);
         let (repository, token) = (repository(), token());
-        assert_eq!(
-            stand_in.gh().release(&at(&repository, &token), TAG),
-            Ok(None)
-        );
+        assert_eq!(played.gh().release(&at(&repository, &token), TAG), Ok(None));
     }
 
     #[test]
     fn a_draft_is_made_only_on_the_tag_titled_by_it_with_the_notes() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let (repository, token) = (repository(), token());
         let notes = "## 0.31.0\n\n- flume grows\n";
-        let made = stand_in
+        let made = played
             .gh()
             .create(&at(&repository, &token), TAG, notes.as_bytes());
         assert_eq!(made, Ok(()));
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(
             args(&runs[0]),
             repo_args(
@@ -780,7 +796,7 @@ mod tests {
 
     #[test]
     fn assets_are_uploaded_in_one_run_each_under_its_outputs_name() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let (repository, token) = (repository(), token());
         let (linux, darwin) = (OutputName::new(LINUX), OutputName::new(DARWIN));
         let uploads = [
@@ -793,11 +809,9 @@ mod tests {
                 bytes: b"darwin bytes",
             },
         ];
-        let uploaded = stand_in
-            .gh()
-            .upload(&at(&repository, &token), TAG, &uploads);
+        let uploaded = played.gh().upload(&at(&repository, &token), TAG, &uploads);
         assert_eq!(uploaded, Ok(()));
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(runs.len(), 1);
         assert_eq!(
             args(&runs[0]),
@@ -821,14 +835,14 @@ mod tests {
 
     #[test]
     fn a_release_is_published_on_the_tag_not_a_prerelease_and_marked_latest() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let (repository, token) = (repository(), token());
         let notes = "## 0.31.0\n";
-        let published = stand_in
+        let published = played
             .gh()
             .publish(&at(&repository, &token), TAG, notes.as_bytes());
         assert_eq!(published, Ok(()));
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(
             args(&runs[0]),
             repo_args(
@@ -854,14 +868,14 @@ mod tests {
 
     #[test]
     fn the_latest_release_is_read_with_its_tag_and_when_it_was_updated() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let latest =
             "{\"tag_name\":\"v0.31.0\",\"updated_at\":\"2026-11-18T20:22:59Z\",\"draft\":false}";
-        stand_in.answers(0, latest, "", 0);
-        stand_in.answers(1, "{\"tag_name\":\"v0.30.0\"}", "", 0);
-        stand_in.answers(2, "{\"message\":\"Not Found\"}", NOT_FOUND_API, 1);
+        played.answers(0, latest, "", 0);
+        played.answers(1, "{\"tag_name\":\"v0.30.0\"}", "", 0);
+        played.answers(2, "{\"message\":\"Not Found\"}", NOT_FOUND_API, 1);
         let (repository, token) = (repository(), token());
-        let gh = stand_in.gh();
+        let gh = played.gh();
         let at = at(&repository, &token);
         assert_eq!(
             gh.latest(&at),
@@ -878,7 +892,7 @@ mod tests {
             }))
         );
         assert_eq!(gh.latest(&at), Ok(None));
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(
             args(&runs[0]),
             api_args("repos/boomdrivedev/flume/releases/latest")
@@ -890,19 +904,18 @@ mod tests {
 
     #[test]
     fn another_failure_is_unreadable_naming_the_command_and_carrying_ghs_words() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let words = "HTTP 403: Resource not accessible by personal access token \
                      (https://api.github.com/repos/boomdrivedev/flume/releases)";
-        stand_in.answers(0, "", &format!("{words}\n"), 1);
-        stand_in.answers(1, "", "gh: Bad credentials (HTTP 401)\n", 1);
+        played.answers(0, "", &format!("{words}\n"), 1);
+        played.answers(1, "", "gh: Bad credentials (HTTP 401)\n", 1);
         // Each wording of a missing thing is none only where its operation
         // answers it.
-        stand_in.answers(2, "", NOT_FOUND_API, 1);
-        stand_in.answers(3, "", "release not found\n", 1);
+        played.answers(2, "", NOT_FOUND_API, 1);
+        played.answers(3, "", "release not found\n", 1);
         let (repository, token) = (repository(), token());
-        let gh = stand_in.gh();
+        let gh = played.gh();
         let at = at(&repository, &token);
-        let program = stand_in.dir.join("gh").display().to_string();
         for (answer, said, command) in [
             (
                 gh.create(&at, TAG, b"notes"),
@@ -930,7 +943,7 @@ mod tests {
                     assert_eq!(u.source, source());
                     assert_eq!(u.said.as_deref(), Some(said));
                     assert!(
-                        u.what.starts_with(&format!("{program} {command}")),
+                        u.what.starts_with(&format!("{PROGRAM} {command}")),
                         "{}",
                         u.what
                     );
@@ -945,17 +958,17 @@ mod tests {
 
     #[test]
     fn the_hosts_own_gh_settings_reach_no_run() {
-        let (dir, stand_in) = stand_in();
-        let hosts = dir.path().join("hosts-gh");
+        let played = Played::new();
+        let hosts = played.dir.path().join("hosts-gh");
         fs::create_dir_all(&hosts).unwrap();
         fs::write(
             hosts.join("hosts.yml"),
             "github.com:\n  oauth_token: gho_host\n",
         )
         .unwrap();
-        stand_in.answers(0, &ref_of(COMMIT, "commit"), "", 0);
-        stand_in.answers(1, "", "release not found\n", 1);
-        stand_in.answers(5, "", NOT_FOUND_API, 1);
+        played.answers(0, &ref_of(COMMIT, "commit"), "", 0);
+        played.answers(1, "", "release not found\n", 1);
+        played.answers(5, "", NOT_FOUND_API, 1);
         let host_config = hosts.display().to_string();
         let set = [
             ("GITHUB_TOKEN", "ghp_host"),
@@ -965,7 +978,7 @@ mod tests {
             ("GH_CONFIG_DIR", host_config.as_str()),
         ];
         let (repository, token) = (repository(), token());
-        let gh = stand_in.gh();
+        let gh = played.gh();
         let output = OutputName::new(LINUX);
         under_env(&set, || {
             let at = at(&repository, &token);
@@ -984,10 +997,10 @@ mod tests {
             gh.publish(&at, TAG, b"notes").unwrap();
             gh.latest(&at).unwrap();
         });
-        let runs = stand_in.runs();
+        let runs = played.runs();
         assert_eq!(runs.len(), 6, "{runs:?}");
         of_their_own(&runs);
-        for run in &runs {
+        for run in runs.iter() {
             assert_ne!(run.config_dir, host_config, "{run:?}");
             for theirs in ["ghp_host", "ghe_host", "github.example.com", "someone/else"] {
                 assert!(

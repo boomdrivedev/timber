@@ -2,12 +2,14 @@
 //! temporary directories and `serve_on` or `serve_with` on a port of the
 //! test's own, never the core's: the process naming itself, the page
 //! named and the process started where none answers, over a scratch
-//! remote bound to a plain branch landing and the git ref ledger; the
-//! lock that keeps it one, the built binary's `timber serve` ending where
-//! it finds the lock held, two askers, and its idle endings, which wait
-//! while a layout is served. Each route's answer is a unit of the lib,
-//! `src/commands/serve/serving_process.rs`. Needs git alone, so it is in
-//! the fast layer.
+//! remote bound to a plain branch landing and the git ref ledger; an
+//! asker finding a socket bound and not yet listening; the lock that
+//! keeps it one, the built binary's `timber serve` ending where it finds
+//! the lock held, two askers, and its idle endings, which wait while a
+//! layout is served. Each route's answer is a unit of the lib,
+//! `src/commands/serve/serving_process.rs`, and the asker's reading of
+//! each answer at the address another, `src/commands/serve/host.rs`.
+//! Runs the binary, so it is in the binary tier.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -277,6 +279,52 @@ fn two_askers_that_find_none_each_start_one_and_one_serves_both() {
     let mut ended = ended.lock().unwrap().clone();
     ended.sort_by_key(|e| format!("{e:?}"));
     assert_eq!(ended, [Ok(Served::Held), Ok(Served::Idle)]);
+}
+
+#[test]
+fn a_socket_bound_and_not_yet_listening_is_none_answering_and_start_runs_once() {
+    use std::net::TcpListener;
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // A starting process's socket between its bind and its listen:
+    // macOS leaves a connection to it unanswered, Linux refuses it.
+    // The start makes that socket listen, never binds the port again:
+    // a git another test spawns can hold a copy of the socket.
+    let address = free();
+    let starting = tokio::net::TcpSocket::new_v4().unwrap();
+    starting.bind(address).unwrap();
+    let started = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&started);
+    let found = find_or_start(address, move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        // SAFETY: the descriptor is the socket's own, which it gives up.
+        let socket = unsafe { OwnedFd::from_raw_fd(starting.into_raw_fd()) };
+        // SAFETY: `listen` reads no memory of the caller's.
+        let listened = unsafe { libc::listen(socket.as_raw_fd(), 128) };
+        assert_eq!(listened, 0, "{}", std::io::Error::last_os_error());
+        let listener = TcpListener::from(socket);
+        listener.set_nonblocking(false).unwrap();
+        // Each connection answered as the host's serving process of
+        // process id 7 answers it.
+        thread::spawn(move || {
+            let body = r#"{"serving":"timber","revision":"r","pid":7}"#;
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut asked = [0u8; 1024];
+                let _ = stream.read(&mut asked);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(found.pid, 7);
+    assert_eq!(started.load(Ordering::SeqCst), 1);
 }
 
 #[test]

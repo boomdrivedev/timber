@@ -1,0 +1,10 @@
+# An environment after two that follow two channels.
+[environments.us]
+channel = "stable"
+
+[environments.asia]
+channel = "beta"
+
+[environments.eu]
+channel = "stable"
+after = ["us", "asia"]

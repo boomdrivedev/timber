@@ -1,0 +1,6 @@
+# A registry named by what is no host and root.
+[store]
+registry = "timber"
+
+[landing]
+branch = {}

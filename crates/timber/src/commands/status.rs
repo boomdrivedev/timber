@@ -28,7 +28,6 @@ use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Args;
 use timber_core::{
@@ -41,6 +40,7 @@ use timber_seams::{
     SeamResult, Source,
 };
 
+use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host};
 use crate::{render, Binding};
 
@@ -93,13 +93,6 @@ pub fn run(
         (Err(not), false) => render::not(out, "", not),
     };
     render::exit(&answer)
-}
-
-/// The moment asked, in seconds since the Unix epoch.
-pub(crate) fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 fn ask(args: &StatusArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Overview> {

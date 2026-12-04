@@ -1,13 +1,15 @@
 //! The git fixture the core's groups run over: a bare repository standing
 //! for the history every publisher shares and a clone of it, in a
-//! temporary directory, made with the git command under no configuration
-//! of the host's and a fixed author, committer and date, so the same
-//! steps give the same revisions on every run.
+//! temporary directory, made with libgit2 in the process, so a test that
+//! makes one starts no program
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary), under a fixed
+//! author, committer and date, so the same steps give the same revisions
+//! on every run.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
+use git2::{IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature, Time};
 use tempfile::TempDir;
 use timber_seams::Revision;
 
@@ -20,37 +22,11 @@ pub const AUTHOR: &str = "A. Uthor";
 pub const EMAIL: &str = "author@example.com";
 pub const DATE: &str = "2026-01-01T00:00:00+00:00";
 
+/// [`DATE`] in seconds since the Unix epoch.
+const SECONDS: i64 = 1_767_225_600;
+
 /// The branch every repository of the fixture lands on.
 pub const MAIN: &str = "main";
-
-/// The git command at `dir`, under the fixed author, committer and date
-/// and none of the host's configuration; panics with git's words when it
-/// fails.
-pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", AUTHOR)
-        .env("GIT_AUTHOR_EMAIL", EMAIL)
-        .env("GIT_AUTHOR_DATE", DATE)
-        .env("GIT_COMMITTER_NAME", AUTHOR)
-        .env("GIT_COMMITTER_EMAIL", EMAIL)
-        .env("GIT_COMMITTER_DATE", DATE)
-        .output()
-        .expect("git runs");
-    assert!(
-        out.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout)
-        .expect("git answers text")
-        .trim_end()
-        .to_string()
-}
 
 /// One repository of the fixture: the shared history, or a clone of it
 /// with a working tree.
@@ -60,35 +36,64 @@ pub struct Repo {
 }
 
 impl Repo {
-    pub fn git(&self, args: &[&str]) -> String {
-        git(&self.path, args)
+    fn open(&self) -> Repository {
+        Repository::open(&self.path).expect("the fixture's repository opens")
     }
 
-    /// No git command in this repository leaves a process behind. A
-    /// commit, a fetch, and the receive-pack a push runs here each start
-    /// `git maintenance run --auto --detach`, which holds
+    /// No git command a profile runs in this repository leaves a process
+    /// behind. A commit, a fetch, and the receive-pack a push runs here
+    /// each start `git maintenance run --auto --detach`, which holds
     /// `objects/maintenance.lock` after the command has returned and
     /// removes it later, so a snapshot's walk could list the lock and
     /// find it gone. The setting is in the repository's own config, so a
     /// push's receive-pack, which runs with none of the pusher's `-c`,
     /// and a fixture made from a snapshot keep it.
     fn quiet(&self) {
-        self.git(&["config", "maintenance.auto", "false"]);
+        self.set("maintenance.auto", "false");
+    }
+
+    fn set(&self, name: &str, value: &str) {
+        self.open()
+            .config()
+            .and_then(|mut config| config.set_str(name, value))
+            .expect("the repository's config is writable");
     }
 
     /// A commit with `message` writing each of `files`, and its revision.
     pub fn commit(&self, files: &[(&str, &str)], message: &str) -> Revision {
+        let repo = self.open();
+        let mut index = repo.index().expect("the clone has an index");
         for (file, contents) in files {
             self.write(file, contents);
-            self.git(&["add", "--", file]);
+            index
+                .add_all([*file], IndexAddOption::DEFAULT, None)
+                .expect("the file is added");
         }
-        self.git(&["commit", "-q", "--allow-empty", "-m", message]);
-        self.head()
+        index.write().expect("the index is written");
+        let tree = repo
+            .find_tree(index.write_tree().expect("the tree is written"))
+            .expect("the tree is held");
+        let who = Signature::new(AUTHOR, EMAIL, &Time::new(SECONDS, 0)).expect("a signature");
+        let parent = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
+        let parents: Vec<&git2::Commit> = parent.iter().collect();
+        let message = git2::message_prettify(message, None).expect("a message");
+        let oid = repo
+            .commit(Some("HEAD"), &who, &who, &message, &tree, &parents)
+            .expect("the commit is made");
+        Revision::new(oid.to_string())
     }
 
     /// `main` and every tag pushed to the shared history, in one push.
     pub fn push(&self) {
-        self.git(&["push", "-q", "origin", MAIN, "--tags"]);
+        let repo = self.open();
+        let mut refs = vec![format!("refs/heads/{MAIN}")];
+        refs.extend(self.tags().iter().map(|tag| format!("refs/tags/{tag}")));
+        push(&repo, &refs);
+    }
+
+    /// The reference `name` alone pushed to the shared history.
+    pub fn push_ref(&self, name: &str) {
+        push(&self.open(), &[name.to_string()]);
     }
 
     /// `contents` written at `file` in the working tree, and nothing
@@ -107,28 +112,106 @@ impl Repo {
 
     /// A lightweight tag `name` at `at`, in this repository alone.
     pub fn tag(&self, name: &str, at: &Revision) {
-        self.git(&["tag", name, at.as_str()]);
+        let oid = Oid::from_str(at.as_str()).expect("a revision");
+        self.open()
+            .reference(&format!("refs/tags/{name}"), oid, false, "tag")
+            .expect("the tag is made");
+    }
+
+    /// An annotated tag `name` at `at`, its message its name, in this
+    /// repository alone.
+    pub fn annotated(&self, name: &str, at: &Revision) {
+        let repo = self.open();
+        let target = repo
+            .find_object(Oid::from_str(at.as_str()).expect("a revision"), None)
+            .expect("the revision is held");
+        let who = Signature::new(AUTHOR, EMAIL, &Time::new(SECONDS, 0)).expect("a signature");
+        let message = git2::message_prettify(name, None).expect("a message");
+        repo.tag(name, &target, &who, &message, false)
+            .expect("the tag is made");
     }
 
     pub fn head(&self) -> Revision {
-        Revision::new(self.git(&["rev-parse", "HEAD"]))
+        self.at("HEAD").expect("the repository has a head")
+    }
+
+    /// The commit `reference` names here, or none.
+    pub fn at(&self, reference: &str) -> Option<Revision> {
+        let repo = self.open();
+        let commit = repo
+            .revparse_single(reference)
+            .ok()?
+            .peel_to_commit()
+            .ok()?;
+        Some(Revision::new(commit.id().to_string()))
+    }
+
+    /// Whether this repository holds the commit `at`.
+    pub fn holds(&self, at: &Revision) -> bool {
+        let repo = self.open();
+        let held = Oid::from_str(at.as_str()).and_then(|oid| repo.find_commit(oid).map(|_| ()));
+        held.is_ok()
     }
 
     /// Every tag this repository holds, by name.
     pub fn tags(&self) -> Vec<String> {
-        self.git(&["tag", "-l"])
-            .lines()
-            .map(str::to_string)
-            .collect()
+        let names = self.open().tag_names(None).expect("the tags are listed");
+        let mut tags: Vec<String> = names
+            .iter()
+            .filter_map(|name| name.ok().flatten().map(str::to_string))
+            .collect();
+        tags.sort();
+        tags
     }
 
     /// The revision the tag `name` names here, or none.
     pub fn tag_at(&self, name: &str) -> Option<Revision> {
-        let names = self.git(&["tag", "-l", name]);
-        (!names.is_empty()).then(|| {
-            Revision::new(self.git(&["rev-parse", &format!("refs/tags/{name}^{{commit}}")]))
-        })
+        self.at(&format!("refs/tags/{name}"))
     }
+
+    /// The URL of this clone's remote `origin`.
+    pub fn origin(&self) -> String {
+        let repo = self.open();
+        let remote = repo.find_remote("origin").expect("the clone has origin");
+        remote.url().expect("origin has a URL").to_string()
+    }
+
+    /// Each path of the working tree that differs from the head or is
+    /// untracked, as `git status` would list it; ignored ones left out.
+    pub fn changes(&self) -> Vec<String> {
+        let repo = self.open();
+        let mut options = git2::StatusOptions::new();
+        options.include_untracked(true).include_ignored(false);
+        let statuses = repo
+            .statuses(Some(&mut options))
+            .expect("the status is read");
+        statuses
+            .iter()
+            .filter_map(|entry| entry.path().ok().map(str::to_string))
+            .collect()
+    }
+}
+
+/// `refs` pushed from `repo` to its remote `origin`, each to the same
+/// name; panics with libgit2's words where the shared history refuses one.
+fn push(repo: &Repository, refs: &[String]) {
+    let mut remote = repo.find_remote("origin").expect("the clone has origin");
+    let refused = std::cell::RefCell::new(Vec::new());
+    let mut callbacks = git2::RemoteCallbacks::new();
+    callbacks.push_update_reference(|name, status| {
+        if let Some(why) = status {
+            refused.borrow_mut().push(format!("{name}: {why}"));
+        }
+        Ok(())
+    });
+    let mut options = git2::PushOptions::new();
+    options.remote_callbacks(callbacks);
+    let specs: Vec<String> = refs.iter().map(|r| format!("{r}:{r}")).collect();
+    remote
+        .push(&specs, Some(&mut options))
+        .expect("the shared history takes the push");
+    let refused = refused.borrow();
+    assert!(refused.is_empty(), "the push was refused: {refused:?}");
 }
 
 /// A shared history and a clone of it, in a directory of their own that
@@ -150,10 +233,11 @@ impl Fixture {
     /// follows it.
     pub fn new() -> Fixture {
         let root = TempDir::new().expect("a temporary directory");
-        git(
-            root.path(),
-            &["init", "-q", "--bare", "-b", MAIN, "shared.git"],
-        );
+        Repository::init_opts(
+            root.path().join("shared.git"),
+            RepositoryInitOptions::new().bare(true).initial_head(MAIN),
+        )
+        .expect("the shared history is made");
         let shared = Repo {
             path: root.path().join("shared.git"),
         };
@@ -170,19 +254,25 @@ impl Fixture {
     }
 
     fn clone_into(&self, name: &str) -> Repo {
-        git(self.root.path(), &["clone", "-q", "shared.git", name]);
-        let repo = Repo {
-            path: self.root.path().join(name),
-        };
+        let path = self.root.path().join(name);
+        let shared = self.root.path().join("shared.git");
+        let cloned = git2::build::RepoBuilder::new()
+            .clone(&shared.display().to_string(), &path)
+            .expect("the shared history is cloned");
+        // A clone of an empty history has no branch to check out; its
+        // head names `main`, as git's would.
+        cloned
+            .set_head(&format!("refs/heads/{MAIN}"))
+            .expect("the head names main");
+        let repo = Repo { path };
         repo.quiet();
         // A clone of an empty history sets no upstream; one of a history
         // holding `main` would.
-        repo.git(&["config", &format!("branch.{MAIN}.remote"), "origin"]);
-        repo.git(&[
-            "config",
+        repo.set(&format!("branch.{MAIN}.remote"), "origin");
+        repo.set(
             &format!("branch.{MAIN}.merge"),
             &format!("refs/heads/{MAIN}"),
-        ]);
+        );
         repo
     }
 
@@ -202,7 +292,7 @@ impl Fixture {
     }
 
     /// Every file of the fixture as it stands, to make the same fixture
-    /// again without running git.
+    /// again without making its history again.
     pub fn snapshot(&self) -> Snapshot {
         fn walk(root: &Path, dir: &Path, files: &mut Vec<(PathBuf, Vec<u8>)>) {
             for entry in fs::read_dir(dir).expect("the fixture is readable") {
@@ -227,7 +317,7 @@ impl Fixture {
 
     /// A fixture of its own holding every file `snapshot` held, the
     /// clone's remote its own shared history: the same revisions, tags and
-    /// branches, made in a fraction of the time git takes.
+    /// branches, made in a fraction of the time making them takes.
     pub fn from(snapshot: &Snapshot) -> Fixture {
         let root = TempDir::new().expect("a temporary directory");
         for (relative, bytes) in &snapshot.files {

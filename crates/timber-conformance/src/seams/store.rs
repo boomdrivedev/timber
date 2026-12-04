@@ -6,7 +6,7 @@
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::json;
 use timber_core::{follow, Followed};
@@ -54,6 +54,23 @@ pub trait StoreRig: Rig {
     /// Every rig declares it, so no profile passes the group without
     /// saying which.
     fn names_conditional(&self) -> bool;
+
+    /// `wait` let pass before the group reads a moved name again: the
+    /// host's sleep, for a profile whose reads lag by real time. A rig
+    /// whose store lags by reads alone lets it pass at once, so its test
+    /// waits on no real clock
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    fn pause(&self, wait: Duration) {
+        thread::sleep(wait);
+    }
+
+    /// The moment by the profile's clock, in seconds since the Unix
+    /// epoch: the host's, where the profile keeps no clock of its own. A
+    /// fake keeps its own, so a unit test reads no real clock
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    fn now(&self) -> u64 {
+        super::host_now()
+    }
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
@@ -190,20 +207,23 @@ fn is_absent<T: std::fmt::Debug>(answer: &SeamResult<T>) -> bool {
 }
 
 /// What `name`, moved to `to`, resolves to in `store` once it settles:
-/// read again at growing intervals while it answers a place it was at,
-/// one of `was` (nothing among them where it was made from nothing),
-/// until `within`, the bound the profile declares, passes. Any other
-/// answer is answered at once, so a digest the name was never at fails
-/// without a wait. A profile's own tests read a moved name through it
-/// as the group does.
+/// read again after growing waits, each let pass by `pause`, while it
+/// answers a place it was at, one of `was` (nothing among them where it
+/// was made from nothing), until the waits add up to `within`, the bound
+/// the profile declares. Any other answer is answered at once, so a
+/// digest the name was never at fails without a wait, and a profile that
+/// declares no bound is read once. It reads no clock: the time it counts
+/// is the waits it asks for. A profile's own tests read a moved name
+/// through it as the group does.
 pub fn settled(
     store: &dyn Store,
     within: Duration,
+    pause: &dyn Fn(Duration),
     name: &Name,
     to: &Digest,
     was: &[Option<&Digest>],
 ) -> SeamResult<Digest> {
-    let deadline = Instant::now() + within;
+    let mut waited = Duration::ZERO;
     let mut wait = Duration::from_millis(250);
     loop {
         let answer = store.resolve(name);
@@ -211,11 +231,13 @@ pub fn settled(
             Ok(at) => at != to && was.contains(&Some(at)),
             absent => is_absent(absent) && was.contains(&None),
         };
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = within.saturating_sub(waited);
         if !former || left.is_zero() {
             return answer;
         }
-        thread::sleep(wait.min(left));
+        let this = wait.min(left);
+        pause(this);
+        waited += this;
         wait *= 2;
     }
 }
@@ -343,7 +365,14 @@ fn a_name_moved_from_where_it_is_not(rig: &dyn StoreRig) {
     );
     assert_eq!(
         ok(
-            settled(store, rig.settles_within(), &name, &at, &[None]),
+            settled(
+                store,
+                rig.settles_within(),
+                &|wait| rig.pause(wait),
+                &name,
+                &at,
+                &[None]
+            ),
             "resolve"
         ),
         at,
@@ -358,6 +387,7 @@ fn a_name_moved_from_where_it_is_not(rig: &dyn StoreRig) {
             settled(
                 store,
                 rig.settles_within(),
+                &|wait| rig.pause(wait),
                 &name,
                 &other,
                 &[None, Some(&at)]
@@ -475,7 +505,15 @@ fn a_names_versions_listed(rig: &dyn StoreRig) {
     }
     for name in &names {
         assert_eq!(
-            settled(store, rig.settles_within(), name, &index, &[None]).as_ref(),
+            settled(
+                store,
+                rig.settles_within(),
+                &|wait| rig.pause(wait),
+                name,
+                &index,
+                &[None]
+            )
+            .as_ref(),
             Ok(&index),
             "{name} does not resolve to the index"
         );
@@ -523,7 +561,17 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     );
     ok(store.name(&name, &left, None), "a name made from nothing");
     assert_eq!(
-        ok(settled(store, within, &name, &left, &[None]), "resolve"),
+        ok(
+            settled(
+                store,
+                within,
+                &|wait| rig.pause(wait),
+                &name,
+                &left,
+                &[None]
+            ),
+            "resolve"
+        ),
         left,
         "the name was not made"
     );
@@ -538,7 +586,14 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     );
     assert_eq!(
         ok(
-            settled(store, within, &name, &head, &[None, Some(&left)]),
+            settled(
+                store,
+                within,
+                &|wait| rig.pause(wait),
+                &name,
+                &head,
+                &[None, Some(&left)]
+            ),
             "resolve"
         ),
         head,
@@ -559,6 +614,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     let _ = settled(
         store,
         within,
+        &|wait| rig.pause(wait),
         &name,
         now,
         &[None, Some(&left), Some(&head), Some(&stale)],
@@ -581,6 +637,7 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
             settled(
                 store,
                 within,
+                &|wait| rig.pause(wait),
                 &name,
                 &head,
                 &[None, Some(&left), Some(&stale)]
@@ -592,13 +649,6 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_ledger(rig: &dyn StoreRig) 
     );
 }
 
-/// Seconds since the Unix epoch by this host's clock.
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
 /// The cache entry of `build` made from nothing at `BYTES`, put first,
 /// and the bytes' digest, once its name resolves there.
 fn cache_entry(rig: &dyn StoreRig, build: &BuildId) -> Digest {
@@ -607,7 +657,15 @@ fn cache_entry(rig: &dyn StoreRig, build: &BuildId) -> Digest {
     let name = cache_name(build);
     ok(store.name(&name, &bytes, None), "the cache entry's name");
     assert_eq!(
-        settled(store, rig.settles_within(), &name, &bytes, &[None]).as_ref(),
+        settled(
+            store,
+            rig.settles_within(),
+            &|wait| rig.pause(wait),
+            &name,
+            &bytes,
+            &[None]
+        )
+        .as_ref(),
         Ok(&bytes),
         "{name} does not resolve to its bytes"
     );
@@ -632,9 +690,9 @@ fn listed(store: &dyn Store, build: &BuildId) -> SeamResult<Pushed> {
 fn a_cache_entry_listed_with_when_it_was_pushed(rig: &dyn StoreRig) {
     let store = rig.store();
     let build = BuildId::new("b7e1");
-    let before = now();
+    let before = rig.now();
     let bytes = cache_entry(rig, &build);
-    let after = now();
+    let after = rig.now();
     let pushed = listed(store, &build)
         .unwrap_or_else(|not| panic!("the cache entry {build} was listed {not:?}"));
     assert_eq!(
@@ -675,6 +733,7 @@ fn a_cache_entry_removed_its_bytes_other_names_left(rig: &dyn StoreRig) {
     let gone = settled(
         store,
         rig.settles_within(),
+        &|wait| rig.pause(wait),
         &name,
         &Digest::of(NEVER_PUT),
         &[Some(&bytes)],

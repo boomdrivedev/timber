@@ -42,6 +42,10 @@ git-cliff-core = { version = "2.14", default-features = false, features = [
 git2 = { version = "0.21", default-features = false }
 glob = "0.3"
 http = "1"
+# Each input's table of wrong cases compares each answer as a snapshot
+# (wrong-input-is-one-table-of-cases-for-each-input), reading the cases
+# from the table's folder.
+insta = { version = "1.49", features = ["glob"] }
 libc = "0.2"
 nodejs-semver = "4.2"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }

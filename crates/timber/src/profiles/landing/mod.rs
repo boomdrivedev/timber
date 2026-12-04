@@ -2,6 +2,8 @@
 //! `[landing]` names.
 
 pub mod branch;
+#[cfg(test)]
+pub(crate) mod checkout;
 mod copy;
 pub mod sluice;
 

@@ -11,7 +11,6 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use serde::Deserialize;
 use timber_seams::{
@@ -19,6 +18,7 @@ use timber_seams::{
 };
 
 use super::{NpmProjection, ECOSYSTEM};
+use crate::profiles::run::Tool;
 
 /// What `npm pack --json` says of the one tarball it made.
 #[derive(Deserialize)]
@@ -35,20 +35,22 @@ struct PackedJson {
 /// naming `npm` with the system's words where it cannot be run.
 fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> SeamResult<Vec<u8>> {
     let source = NpmProjection::source();
-    let mut command = Command::new("npm");
-    command
-        .args(args)
-        .current_dir(at)
-        .env("npm_config_update_notifier", "false")
-        .env("npm_config_fund", "false")
-        .env("npm_config_audit", "false");
+    let off = OsStr::new("false");
+    let mut set = vec![
+        ("npm_config_update_notifier", off),
+        ("npm_config_fund", off),
+        ("npm_config_audit", off),
+    ];
     if let Some(path) = path {
-        command.env("PATH", path);
+        set.push(("PATH", path));
     }
-    let ran = command
-        .output()
-        .map_err(|e| SeamError::unreadable(&source, "npm", Some(e.to_string())))?;
-    if !ran.status.success() {
+    let ran = Tool::new("npm", source.clone())
+        .ran(Some(at), args, &[], &set)
+        .map_err(|not| match not {
+            SeamError::Unreadable(u) => SeamError::unreadable(&source, "npm", u.said),
+            not => not,
+        })?;
+    if ran.code != Some(0) {
         return Err(SeamError::refused(
             &source,
             Why::Said,
@@ -166,9 +168,10 @@ mod tests {
 
     use super::*;
     use crate::profiles::projection::npm::NpmProjection;
+    use crate::profiles::run::stand_in::StandIn;
 
-    /// A projection whose `PATH` holds no npm, so a pack that ran it
-    /// would answer unreadable.
+    /// A projection that hands npm a `PATH` of an empty directory of its
+    /// own.
     fn projection(dir: &TempDir) -> NpmProjection {
         let store = timber_fakes::FakeStore::new();
         let empty = dir.path().join("bin");
@@ -178,6 +181,7 @@ mod tests {
 
     #[test]
     fn an_output_with_no_package_json_is_refused_naming_it_and_runs_nothing() {
+        let npm = StandIn::quiet("npm");
         let dir = TempDir::new().unwrap();
         let readme = dir.path().join("dist/README.md");
         fs::create_dir_all(readme.parent().unwrap()).unwrap();
@@ -200,10 +204,12 @@ mod tests {
             }
             other => panic!("an output with no package.json answered {other:?}"),
         }
+        assert_eq!(npm.calls(), [], "npm ran");
     }
 
     #[test]
     fn a_pack_with_no_version_is_absent_naming_cache_entries_and_runs_nothing() {
+        let npm = StandIn::quiet("npm");
         let dir = TempDir::new().unwrap();
         let output = Output {
             name: OutputName::new("widget"),
@@ -216,10 +222,12 @@ mod tests {
             }
             other => panic!("a pack with no version answered {other:?}"),
         }
+        assert_eq!(npm.calls(), [], "npm ran");
     }
 
     #[test]
     fn an_npm_that_cannot_be_run_is_unreadable_naming_npm() {
+        let npm = StandIn::missing("npm");
         let dir = TempDir::new().unwrap();
         let manifest = dir.path().join("dist/package.json");
         fs::create_dir_all(manifest.parent().unwrap()).unwrap();
@@ -236,7 +244,10 @@ mod tests {
         match packed {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.what, "npm");
-                assert!(u.said.is_some(), "{u:?}");
+                assert_eq!(
+                    u.said.as_deref(),
+                    Some("No such file or directory (os error 2)")
+                );
             }
             other => panic!("an npm that cannot be run answered {other:?}"),
         }
@@ -245,5 +256,15 @@ mod tests {
             r#"{"name":"@family/widget","version":"0.0.0"}"#,
             "the build's own package.json was edited"
         );
+        let call = npm.calls().remove(0);
+        assert_eq!(call.args_text(), ["pkg", "set", "version=1.4.0"]);
+        assert_eq!(call.var("PATH"), Some(dir.path().join("bin").as_os_str()));
+        for off in [
+            "npm_config_update_notifier",
+            "npm_config_fund",
+            "npm_config_audit",
+        ] {
+            assert_eq!(call.var(off), Some(OsStr::new("false")), "{off}");
+        }
     }
 }

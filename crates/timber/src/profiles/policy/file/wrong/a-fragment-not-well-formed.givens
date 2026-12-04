@@ -1,0 +1,2 @@
+[channels.beta
+on_each_publish = true

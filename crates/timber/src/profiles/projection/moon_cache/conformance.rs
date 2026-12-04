@@ -13,7 +13,7 @@
 //! (only-a-publish-makes-an-artifact-of-a-cache-entry), so they are not
 //! run over it: a departure from the rule that every profile passes the
 //! one suite (every-profile-passes-the-one-conformance-suite), as
-//! `tests/projections.rs` states its own. The unreadable answers of its
+//! `tests/profiles/projections.rs` states its own. The unreadable answers of its
 //! pack and render are its unit tests'.
 
 use std::fs;

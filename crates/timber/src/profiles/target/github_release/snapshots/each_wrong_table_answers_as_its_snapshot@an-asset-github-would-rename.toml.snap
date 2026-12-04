@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/github_release/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/github_release/wrong/an-asset-github-would-rename.toml
+---
+read: the target (github_release) could not read setting assets of environment github of flume; it said: assets is no list of the component's outputs the release carries as its assets: its item 1, "flume linux", holds ' ', which GitHub would rename: an asset's name is letters, digits, `.`, `-` and `_`, neither beginning nor ending with `.`; the github_release target reads credential and assets

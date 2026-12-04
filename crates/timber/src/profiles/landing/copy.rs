@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use timber_seams::SeamResult;
 
@@ -88,7 +88,7 @@ impl Refs<'_> {
     /// time is taken, so where another read moved a copy meanwhile its
     /// entry is kept.
     pub fn remake(&self, under: &str, fetched: &BTreeMap<String, String>) -> SeamResult<()> {
-        let at = SystemTime::now()
+        let at = crate::clock::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
         let held: BTreeMap<String, String> = self

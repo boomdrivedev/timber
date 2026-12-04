@@ -4,7 +4,7 @@
 use crate::world;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use crate::world::{build_of, output, store, World};
 use timber_core::{
@@ -325,8 +325,8 @@ fn a_whole_record_rebuilt_answers_every_entry_held_and_writes_no_file() {
     let world = World::new();
     published(&world);
     let kept = world.kept();
+    crate::common::aged(kept.dir());
     let before = files(kept.dir());
-    std::thread::sleep(Duration::from_millis(20));
 
     let answer = rebuilt(&world);
     assert_eq!(answer.entries.len(), 2);

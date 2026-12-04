@@ -135,21 +135,6 @@ mod tests {
         }
     }
 
-    /// The key `settings` is unreadable for, from `what`, and its words.
-    fn wanting(settings: Value) -> (String, String) {
-        match Table::read(&srv(settings.clone()), &source()) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, source());
-                (u.what, u.said.expect("the target's words"))
-            }
-            other => panic!("{settings} answered {other:?}"),
-        }
-    }
-
-    fn setting(key: &str) -> String {
-        format!("setting {key} of environment srv of swancloud-srv")
-    }
-
     // Requirement: The target's table names the machine and its closure,
     // and nothing else
 
@@ -169,67 +154,19 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_host_address_in_the_table_is_unreadable_naming_it_and_the_two_the_table_reads() {
-        let (what, said) = wanting(json!({
-            "machine": "swancloud-srv",
-            "closure": "swancloud-srv",
-            "host": "root@192.168.1.172",
-        }));
-        assert_eq!(what, setting("host"));
-        assert!(
-            said.starts_with("the clan target reads machine and closure and no setting host"),
-            "{said}"
-        );
-        assert!(!said.contains("192.168.1.172"), "{said}");
-    }
+    // Requirement: A table that breaks its form is unreadable, naming the
+    // key
 
+    /// Each case of `wrong/`, a clan table with one kind of refusal,
+    /// read for its environment and the answer compared with its
+    /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
-    fn no_closure_named_is_unreadable_naming_closure_as_required() {
-        let (what, said) = wanting(json!({ "machine": "swancloud-srv" }));
-        assert_eq!(what, setting("closure"));
-        assert!(
-            said.starts_with("the table names no closure, which is required"),
-            "{said}"
-        );
-        let (what, _) = wanting(json!({ "closure": "swancloud-srv" }));
-        assert_eq!(what, setting("machine"));
-    }
-
-    #[test]
-    fn a_key_that_is_no_name_is_unreadable_naming_it() {
-        for (settings, key, words) in [
-            (
-                json!({ "machine": 3, "closure": "swancloud-srv" }),
-                "machine",
-                "machine is 3",
-            ),
-            (
-                json!({ "machine": "swancloud-srv", "closure": "" }),
-                "closure",
-                "closure is \"\"",
-            ),
-            (
-                json!({ "machine": "-swancloud", "closure": "swancloud-srv" }),
-                "machine",
-                "machine is \"-swancloud\"",
-            ),
-            (
-                json!({ "machine": "srv.local", "closure": "swancloud-srv" }),
-                "machine",
-                "machine is \"srv.local\"",
-            ),
-        ] {
-            let (what, said) = wanting(settings);
-            assert_eq!(what, setting(key));
-            assert!(said.starts_with(words), "{said}");
-        }
-    }
-
-    #[test]
-    fn settings_that_are_no_table_are_unreadable_naming_the_environment() {
-        let (what, said) = wanting(json!("swancloud-srv"));
-        assert_eq!(what, "the clan table of environment srv of swancloud-srv");
-        assert!(said.starts_with("it is \"swancloud-srv\""), "{said}");
+    fn each_wrong_table_answers_as_its_snapshot() {
+        insta::with_settings!({ prepend_module_to_snapshot => false }, {
+            insta::glob!("wrong/*.toml", |case| {
+                let read = Table::read(&srv(crate::wrong::settings(case)), &source());
+                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+            });
+        });
     }
 }

@@ -1,0 +1,12 @@
+# A component named for the cache's space, in another case.
+[[component]]
+name = "lib"
+outputs = ["lib-pack"]
+paths = ["crates/lib/**"]
+prefix = "lib-v"
+
+[[component]]
+name = "Cache"
+outputs = ["site", "cli"]
+paths = ["site/**", "crates/web/**"]
+prefix = "web-v"

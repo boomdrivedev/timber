@@ -1,0 +1,7 @@
+# A target naming two profiles.
+[environments.site]
+channel = "stable"
+
+[environments.site.target]
+nix_cache = { attic = "fleet:site" }
+bucket = { name = "example-site" }

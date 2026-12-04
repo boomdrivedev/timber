@@ -44,13 +44,13 @@ use timber_seams::{
 };
 
 pub mod bindings;
+mod clock;
 pub mod commands;
 pub mod profiles;
 pub mod render;
 
 #[cfg(test)]
-#[path = "../tests/ports/mod.rs"]
-mod ports;
+mod wrong;
 
 /// The revision this binary was built from, which it names with the build
 /// that made it and in place of any version

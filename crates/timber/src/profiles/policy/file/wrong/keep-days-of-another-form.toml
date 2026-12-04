@@ -1,0 +1,3 @@
+# A keeping time that is no whole number of days.
+[cache]
+keep_days = "14d"

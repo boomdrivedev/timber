@@ -1,0 +1,2 @@
+# A key at the top of the file, where the file holds tables alone.
+credentials = "/run/secrets"

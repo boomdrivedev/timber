@@ -1,0 +1,4 @@
+# A manual environment that would make a channel the givens hold.
+[environments.beta]
+channel = "stable"
+policy = "manual"

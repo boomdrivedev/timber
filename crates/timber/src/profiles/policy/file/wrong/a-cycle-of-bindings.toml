@@ -1,0 +1,3 @@
+# beta bound to stable, which the givens bind to beta.
+[channels.beta]
+bound_to = "stable"

@@ -1,0 +1,3 @@
+# An attic server beginning with a dash, which attic reads as an option.
+attic = "-fleet:swancloud"
+closures = ["swancloud-srv"]

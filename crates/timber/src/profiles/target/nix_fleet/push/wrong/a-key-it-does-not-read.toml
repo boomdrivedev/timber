@@ -1,0 +1,4 @@
+# A host address, which the clan target does not read.
+machine = "swancloud-srv"
+closure = "swancloud-srv"
+host = "root@SECRET.example"

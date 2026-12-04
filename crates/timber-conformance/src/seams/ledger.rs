@@ -9,8 +9,6 @@
 //! components' channels of one name kept as two chains
 //! (a-channel-is-its-component-and-its-name).
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use timber_seams::{
     Chain, ChannelId, ChannelName, ComponentName, Envelope, Ledger, Read, Seam, SeamError, Why,
 };
@@ -38,6 +36,14 @@ pub trait LedgerRig: Rig {
     /// one as a chain of no claims
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn unreachable(&self) -> String;
+
+    /// The moment by the profile's clock, in seconds since the Unix
+    /// epoch: the host's, where the profile keeps no clock of its own. A
+    /// fake keeps its own, so a unit test reads no real clock
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    fn now(&self) -> u64 {
+        super::host_now()
+    }
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
@@ -215,9 +221,7 @@ fn a_chain_read_as_last_read(rig: &dyn LedgerRig) {
     let channel = stable();
     let appended = two(rig, &channel);
     let third = rig.promotion(&channel, 3);
-    let first_read = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let first_read = rig.now();
     let read = ok(rig.ledger().chain(&channel), "the chain");
     assert_eq!(
         read.read,
@@ -258,9 +262,7 @@ fn a_chain_read_as_last_read(rig: &dyn LedgerRig) {
 fn an_empty_chain_read_as_last_read(rig: &dyn LedgerRig) {
     let channel = stable();
     let first = rig.promotion(&channel, 1);
-    let first_read = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let first_read = rig.now();
     absent(
         rig.ledger().chain(&channel),
         Seam::Ledger,

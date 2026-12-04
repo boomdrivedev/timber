@@ -1,0 +1,13 @@
+---
+source: crates/timber/src/commands/command_line.rs
+expression: parsed(&case)
+input_file: crates/timber/src/commands/wrong/a-version-given-to-publish.args
+---
+timber publish HEAD --version 1.0.0: exit 2
+error: unexpected argument '--version' found
+
+  tip: to pass '--version' as a value, use '-- --version'
+
+Usage: timber publish <REVISION>
+
+For more information, try '--help'.

@@ -4,6 +4,16 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'bash'
 layer: 'application'
 
+# What a project that depends on the plugin reads of it, for cli's tests
+# alone (crates/timber/moon.yml): no unit or seam test reads anything of
+# it, so its `sources`, which each Rust project's `test` reads of every
+# project it depends on (.moon/tasks/rust.yml), are none; and the binary
+# tier's herdr_documents compares its `documents`, the documents its
+# tests render, with the binary's.
+fileGroups:
+  sources: []
+  documents: ['tests/docs/**/*']
+
 tasks:
   # herdr-plugin.toml as herdr will read it.
   manifest:

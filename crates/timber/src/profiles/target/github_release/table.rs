@@ -221,34 +221,6 @@ mod tests {
         settings
     }
 
-    /// The table without `key`.
-    fn without(key: &str) -> Value {
-        let mut settings = table();
-        settings.as_object_mut().unwrap().remove(key);
-        settings
-    }
-
-    /// What `settings` is unreadable naming, and its words, once they
-    /// name the two keys the table reads.
-    fn wanting(settings: Value) -> (String, String) {
-        match Table::read(&github(settings.clone()), &source()) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, source());
-                let said = u.said.expect("the target's words");
-                assert!(
-                    said.ends_with("the github_release target reads credential and assets"),
-                    "{said}"
-                );
-                (u.what, said)
-            }
-            other => panic!("{settings} answered {other:?}"),
-        }
-    }
-
-    fn setting(key: &str) -> String {
-        format!("setting {key} of environment github of flume")
-    }
-
     // Requirement: The table names the credential and the assets
 
     #[test]
@@ -280,132 +252,19 @@ mod tests {
         assert_eq!(read.map(|t| t.assets), Ok(vec![]));
     }
 
-    #[test]
-    fn each_key_missing_is_unreadable_naming_it_as_required() {
-        for key in ["credential", "assets"] {
-            let (what, said) = wanting(without(key));
-            assert_eq!(what, setting(key));
-            assert!(
-                said.starts_with(&format!("the table names no {key}, which is required")),
-                "{said}"
-            );
-        }
-    }
+    // Requirement: A table that breaks its form is unreadable, naming the
+    // key
 
+    /// Each case of `wrong/`, a github_release table with one kind of refusal,
+    /// read for its environment and the answer compared with its
+    /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
-    fn a_credential_that_is_no_name_is_unreadable_naming_credential_and_never_its_value() {
-        for (credential, problem) in [
-            (json!(""), "it is empty"),
-            (json!("flume releases"), "it holds whitespace"),
-            (json!("ghp_abc\n"), "it holds whitespace"),
-            (json!({ "path": "/run/secrets/gh" }), "it is not a string"),
-            (json!(["flume-releases"]), "it is not a string"),
-        ] {
-            let (what, said) = wanting(with("credential", credential.clone()));
-            assert_eq!(what, setting("credential"));
-            assert!(said.contains(problem), "{credential}: {said}");
-            assert!(!said.contains("/run/secrets"), "{said}");
-            assert!(!said.contains("ghp_abc"), "{said}");
-        }
-    }
-
-    #[test]
-    fn an_asset_with_a_space_is_unreadable_naming_assets_and_the_asset() {
-        let (what, said) = wanting(with("assets", json!(["flume linux"])));
-        assert_eq!(what, setting("assets"));
-        assert!(
-            said.contains("its item 1, \"flume linux\", holds ' ', which GitHub would rename"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn an_asset_beginning_or_ending_with_a_dot_is_unreadable_naming_it() {
-        for (asset, problem) in [
-            (".flume.tar.gz", "begins with `.`"),
-            ("flume.tar.gz.", "ends with `.`"),
-        ] {
-            let (what, said) = wanting(with("assets", json!(["flume.tar.gz", asset])));
-            assert_eq!(what, setting("assets"));
-            assert!(
-                said.contains(&format!(
-                    "its item 2, {asset:?}, {problem}, which GitHub would rename"
-                )),
-                "{said}"
-            );
-        }
-    }
-
-    #[test]
-    fn an_asset_github_would_rename_is_unreadable_naming_its_character() {
-        for (asset, c) in [
-            ("flume/linux", "'/'"),
-            ("flüme.tar.gz", "'ü'"),
-            ("flume+linux", "'+'"),
-        ] {
-            let (_, said) = wanting(with("assets", json!([asset])));
-            assert!(said.contains(&format!("holds {c}")), "{asset}: {said}");
-        }
-    }
-
-    #[test]
-    fn a_repeated_asset_is_unreadable_naming_assets() {
-        let (what, said) = wanting(with("assets", json!(["flume.tar.gz", "flume.tar.gz"])));
-        assert_eq!(what, setting("assets"));
-        assert!(
-            said.contains("its items 1 and 2 name one output, \"flume.tar.gz\""),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn assets_of_another_form_are_unreadable_naming_assets() {
-        for (assets, problem) in [
-            (json!("flume.tar.gz"), "it is not a list"),
-            (json!({ "flume": "flume.tar.gz" }), "it is not a list"),
-            (
-                json!(["flume.tar.gz", ""]),
-                "its item 2 is no output's name",
-            ),
-            (json!(["flume.tar.gz", 3]), "its item 2 is no output's name"),
-            (json!(null), "it is not a list"),
-        ] {
-            let (what, said) = wanting(with("assets", assets.clone()));
-            assert_eq!(what, setting("assets"));
-            assert!(said.contains(problem), "{assets}: {said}");
-        }
-    }
-
-    // Requirement: The table reads no other key
-
-    #[test]
-    fn a_token_in_the_table_is_unreadable_naming_it_and_the_two_and_never_its_value() {
-        let (what, said) = wanting(with("token", json!("ghp_abc")));
-        assert_eq!(what, setting("token"));
-        assert!(
-            said.starts_with(
-                "the table names token, which the github_release target does not read"
-            ),
-            "{said}"
-        );
-        assert!(!said.contains("ghp_abc"), "{said}");
-        assert!(!what.contains("ghp_abc"), "{what}");
-        for key in ["repository", "host", "path"] {
-            let (what, _) = wanting(with(key, json!("boomdrivedev/flume")));
-            assert_eq!(what, setting(key));
-        }
-    }
-
-    #[test]
-    fn settings_that_are_no_table_are_unreadable_naming_the_environment() {
-        for settings in [json!("ghp_abc"), json!(["flume-releases"]), json!(null)] {
-            let (what, said) = wanting(settings.clone());
-            assert_eq!(
-                what,
-                "the github_release table of environment github of flume"
-            );
-            assert!(said.starts_with("the settings are no table"), "{said}");
-            assert!(!said.contains("ghp_abc"), "{said}");
-        }
+    fn each_wrong_table_answers_as_its_snapshot() {
+        insta::with_settings!({ prepend_module_to_snapshot => false }, {
+            insta::glob!("wrong/*.toml", |case| {
+                let read = Table::read(&github(crate::wrong::settings(case)), &source());
+                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+            });
+        });
     }
 }

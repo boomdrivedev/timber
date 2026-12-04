@@ -26,19 +26,6 @@ fn signing(text: &str) -> SeamResult<Signing> {
     read(&file(), Some(Path::new("/home/a")), &table)
 }
 
-/// The words of an unreadable `[signing]`, once it names the file and
-/// `at`.
-fn unreadable(text: &str, at: &str) -> String {
-    match signing(text) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(file()));
-            assert_eq!(u.what, format!("{}, {at}", file().display()));
-            u.said.expect("the words it was read with")
-        }
-        other => panic!("{text} read as {other:?}, not unreadable"),
-    }
-}
-
 fn key() -> KeyArn {
     KeyArn::parse(ARN).unwrap()
 }
@@ -61,40 +48,6 @@ fn a_host_key_reads_as_before() {
         }
     );
     assert_eq!(read.signer(), SignerId::new("laptop"));
-}
-
-#[test]
-fn kms_beside_a_host_keys_signer_or_key_is_unreadable_naming_the_table() {
-    for (text, others) in [
-        (format!("kms = \"{ARN}\"\nsigner = \"laptop\""), "signer"),
-        (format!("kms = \"{ARN}\"\nkey = \"/keys/laptop\""), "key"),
-        (
-            format!("kms = \"{ARN}\"\nsigner = \"laptop\"\nkey = \"/keys/laptop\""),
-            "key and signer",
-        ),
-    ] {
-        assert_eq!(
-            unreadable(&text, "[signing]"),
-            format!(
-                "[signing] names kms with {others}, and a key service signer's name is its \
-                 key's: the table names kms alone"
-            )
-        );
-    }
-}
-
-#[test]
-fn kms_naming_an_alias_or_no_key_arn_is_unreadable_naming_the_value() {
-    let alias = "arn:aws:kms:us-west-2:111122223333:alias/fleet";
-    let said = unreadable(&format!("kms = \"{alias}\""), "[signing] kms");
-    assert!(said.starts_with(alias), "{said}");
-    assert!(said.contains("a key is named by its key ARN"), "{said}");
-    let said = unreadable("kms = \"alias/fleet\"", "[signing] kms");
-    assert!(said.starts_with("alias/fleet is no KMS key ARN"), "{said}");
-    assert_eq!(
-        unreadable("kms = 7", "[signing] kms"),
-        "[signing] kms is not a string"
-    );
 }
 
 #[test]
@@ -401,14 +354,12 @@ fn a_key_service_alone_signs_through_it_into_the_given_layout_and_makes_no_host_
     fs::write(&file, format!("[signing]\nkms = \"{ARN}\"\n")).unwrap();
     let data = dir.path().join("data");
     let repo = dir.path().join("repo");
-    let made = std::process::Command::new("git")
-        .args(["init", "-q", "-b", "main"])
-        .arg(&repo)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .unwrap();
-    assert!(made.success());
+    git2::Repository::init_opts(
+        &repo,
+        git2::RepositoryInitOptions::new().initial_head("main"),
+    )
+    .unwrap();
+    let _git = crate::profiles::landing::checkout::git();
     let binding = bindings::bind(&file, None, Some(data.as_os_str()), &repo, For::Publish).unwrap();
     assert_eq!(binding.signer, Some(SignerId::new(ARN)));
     assert_eq!(

@@ -1,0 +1,51 @@
+$schema: 'https://moonrepo.dev/schemas/tasks.json'
+
+# What every Rust project of the workspace inherits: its unit and seam
+# tests, stated here once (a-test-tasks-key-changes-only-with-what-its-tests-read).
+# check-targets.sh reads the tasks of this file as each Rust project's.
+inheritedBy:
+  languages: ['rust']
+
+fileGroups:
+  # What a project's dependents build or read of it; of a crate, its
+  # library and binaries, its manifest, and its build script and what
+  # that reads. The build script is a glob, the Rust files at the crate's
+  # root, since moon warns of a file input that a crate lacks. A dependent builds no binary of a crate, but moon applies
+  # a negated glob to every group of a task, so leaving the binaries out
+  # here would leave the crate's own binaries out of its own key.
+  sources:
+    - 'src/**/*'
+    - '*.rs'
+    - 'build/**/*'
+    - 'Cargo.toml'
+  # Its unit and seam tests' own files: every file under `tests` but the
+  # binary tier's program, `tests/end_to_end`
+  # (logic-is-tested-as-units-and-few-tests-run-the-binary).
+  tests:
+    - 'tests/**/*'
+    - '!tests/end_to_end/**/*'
+
+tasks:
+  # The crate's unit and seam tiers: its library's and binaries' own
+  # tests, and its one test program beside `end_to_end`, which `cargo
+  # test` without the `tools` feature compiles to nothing. It runs from
+  # the crate's folder, so cargo tests that crate alone, in cargo's
+  # `target` (root:targets). No gate runs it: agents and people run it
+  # by hand, and every branch's gate requires check-static alone.
+  #
+  # Its key changes with the crate's sources and tests, the sources of
+  # each project it depends on (`dependsOn`), the workspace's
+  # manifest and lock and the toolchain's pin, and with no other file. A
+  # crate whose tests read a file of a project that is not a crate
+  # depends on that project, for development, and that project's
+  # `sources` names the file.
+  test:
+    command: 'cargo test'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'project://^?group=sources'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/rust-toolchain.toml'
+    tags: [cargo-test, check-fast]

@@ -18,7 +18,7 @@ use clap::Args;
 use timber_core::{prune, Fate, PruneAsk, Pruned};
 use timber_seams::{Branch, BuildId, SeamError, SeamResult};
 
-use crate::commands::status::now;
+use crate::commands::now;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]

@@ -1,0 +1,9 @@
+# A signer trusted by a key that is a number.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[trust.gate]
+ssh = 7

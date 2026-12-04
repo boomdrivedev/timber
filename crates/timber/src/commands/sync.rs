@@ -36,7 +36,6 @@
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Args;
 use timber_core::render::{Kept, Refreshed};
@@ -46,6 +45,7 @@ use timber_core::{
 };
 use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source};
 
+use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
 use crate::commands::status::detached;
 use crate::{render, Binding};
@@ -141,14 +141,6 @@ fn serving(
         host::find_or_start(address, start)
     };
     Some(found())
-}
-
-/// Seconds since the Unix epoch by this host's clock, the time a layout
-/// is rendered at; the core reads no clock.
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 /// The core's answer of the checkout at `at`, and the repository the

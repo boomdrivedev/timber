@@ -1,0 +1,4 @@
+# A seam's table naming two profiles.
+[landing]
+queue = {}
+branch = {}

@@ -1,6 +1,9 @@
 //! Spec host-bindings: the bindings file read from a temporary
 //! directory, its path and the home directory passed in, never read
-//! from the process's environment.
+//! from the process's environment; each checkout made in it with
+//! libgit2, and every run of git the binding and its profiles make
+//! answered for it by a stand-in reading it in the test's own process
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::ffi::OsStr;
 use std::fs;
@@ -11,16 +14,21 @@ use tempfile::TempDir;
 use timber_seams::{Chain, ChannelId, ChannelName, SignerId};
 
 use super::*;
+use crate::profiles::landing::checkout;
+use crate::profiles::run::stand_in::StandIn;
 
-/// A configuration directory and a home in a temporary directory.
+/// A configuration directory and a home in a temporary directory, and
+/// git answered for every checkout made there.
 struct Host {
     dir: TempDir,
+    _git: StandIn,
 }
 
 impl Host {
     fn new() -> Host {
         Host {
             dir: TempDir::new().unwrap(),
+            _git: checkout::git(),
         }
     }
 
@@ -63,24 +71,6 @@ impl Host {
             repository,
             command,
         )
-    }
-
-    /// The words of an unreadable answer, once it names the file and
-    /// `at`.
-    fn unreadable(&self, at: Option<&str>) -> String {
-        let file = self.file();
-        match self.read() {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, Source::host(&file));
-                let what = match at {
-                    Some(at) => format!("{}, {at}", file.display()),
-                    None => file.display().to_string(),
-                };
-                assert_eq!(u.what, what);
-                u.said.expect("the words it was read with")
-            }
-            other => panic!("answered {other:?}, not unreadable"),
-        }
     }
 }
 
@@ -263,49 +253,6 @@ fn no_file_reads_as_an_empty_file() {
 }
 
 #[test]
-fn a_malformed_file_is_unreadable_in_the_parsers_words() {
-    let host = Host::new();
-    let text = "[store\nlayout = \"/layout\"\n";
-    host.write(text);
-    let words = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
-    assert_eq!(host.unreadable(None), words);
-}
-
-#[test]
-fn a_seams_table_naming_no_profile_or_two_is_unreadable_naming_it() {
-    let host = Host::new();
-    host.write("[store]\n");
-    assert_eq!(host.unreadable(Some("[store]")), "[store] names no profile");
-    host.write("[landing]\nqueue = {}\nbranch = {}\n");
-    assert_eq!(
-        host.unreadable(Some("[landing]")),
-        "[landing] names branch and queue, and a seam is bound to one profile"
-    );
-}
-
-#[test]
-fn a_relative_path_is_unreadable_naming_its_key() {
-    let host = Host::new();
-    host.write("[signing]\nsigner = \"laptop\"\nkey = \"keys/laptop\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] key")),
-        "keys/laptop is a relative path; a path here is absolute or begins ~/"
-    );
-    host.write("[store]\nlayout = \"layout\"\n");
-    let store = host.read().unwrap().store.unwrap();
-    match store.path() {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.what, format!("{}, [store] layout", host.file().display()));
-            assert_eq!(
-                u.said.as_deref(),
-                Some("layout is a relative path; a path here is absolute or begins ~/")
-            );
-        }
-        other => panic!("a relative layout answered {other:?}"),
-    }
-}
-
-#[test]
 fn a_given_tables_answers_name_the_file_and_the_table_as_given() {
     let host = Host::new();
     let file = host.file();
@@ -334,55 +281,6 @@ fn a_given_tables_answers_name_the_file_and_the_table_as_given() {
             Some("said".into())
         )
     );
-}
-
-#[test]
-fn what_the_repository_binds_and_no_table_of_the_file_are_unreadable_naming_the_table() {
-    let host = Host::new();
-    for (table, said) in [
-        (
-            "build",
-            "[build] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "projections",
-            "[projections] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "targets",
-            "[targets] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "environments",
-            "[environments] is the repository's to bind, in its policy file, and not the host's",
-        ),
-        (
-            "deploy",
-            "[deploy] is no table of the bindings file, which binds [store], [landing], [ledger], [signing], [gate], [trust] and [credentials]",
-        ),
-    ] {
-        host.write(&format!("[store]\nlayout = \"/layout\"\n\n[{table}]\nx = 1\n"));
-        assert_eq!(host.unreadable(Some(&format!("[{table}]"))), said);
-    }
-}
-
-#[test]
-fn targets_named_in_the_hosts_file_are_unreadable_for_every_command_and_make_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n[targets]\nnix_cache = {{}}\n",
-        layout.display()
-    ));
-    for command in [For::Apply, For::Publish, For::Verify, For::Status] {
-        let (at, said) = unreadable_at(&host, host.bind(host.dir.path(), command));
-        assert_eq!(at, "[targets]");
-        assert_eq!(
-            said,
-            "[targets] is the repository's to bind, in its policy file, and not the host's"
-        );
-    }
-    assert!(!layout.exists(), "a refused file made {}", layout.display());
 }
 
 // Requirement: The file names the credentials a target's tool reads
@@ -424,50 +322,6 @@ fn credentials_a_home_path_is_expanded_and_the_file_at_it_never_opened() {
 // Requirement: A broken credentials table binds nothing
 
 #[test]
-fn credentials_a_token_in_place_of_a_path_is_unreadable_naming_the_key_and_binds_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [credentials]\ndash0-dashboards = \"auth_abc\"\n",
-        layout.display()
-    ));
-    let said = host.unreadable(Some("[credentials] dash0-dashboards"));
-    assert_eq!(
-        said,
-        "[credentials] dash0-dashboards is no path absolute or beginning ~/; [credentials] \
-         names the path of the file holding each credential, never the credential"
-    );
-    for command in [For::Apply, For::Publish, For::Verify, For::Status] {
-        let (at, said) = unreadable_at(&host, host.bind(host.dir.path(), command));
-        assert_eq!(at, "[credentials] dash0-dashboards");
-        assert!(!said.contains("auth_abc"), "{said}");
-    }
-    assert!(!layout.exists(), "a refused file made {}", layout.display());
-}
-
-#[test]
-fn credentials_a_relative_path_or_a_value_that_is_no_string_is_unreadable_naming_the_key() {
-    let host = Host::new();
-    host.write("[credentials]\ndash0-dashboards = \"secrets/dash0-dashboards\"\n");
-    let said = host.unreadable(Some("[credentials] dash0-dashboards"));
-    assert!(
-        said.contains("is no path absolute or beginning ~/"),
-        "{said}"
-    );
-    assert!(!said.contains("secrets/"), "{said}");
-    host.write("[credentials]\ndash0-dashboards = { path = \"/run/secrets/dash0\" }\n");
-    assert_eq!(
-        host.unreadable(Some("[credentials] dash0-dashboards")),
-        "[credentials] dash0-dashboards is not a path in a string; [credentials] names the path \
-         of the file holding each credential, never the credential"
-    );
-    host.write("credentials = \"/run/secrets\"\n");
-    let said = host.unreadable(Some("credentials"));
-    assert!(said.ends_with("[trust] and [credentials]"), "{said}");
-}
-
-#[test]
 fn credentials_no_table_names_none_and_publish_binds_as_before() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
@@ -476,43 +330,6 @@ fn credentials_no_table_names_none_and_publish_binds_as_before() {
     let credentials = host.read().unwrap().credentials;
     assert_eq!(credentials.file, host.file());
     assert!(credentials.paths.is_empty(), "{credentials:?}");
-}
-
-#[test]
-fn signing_reads_its_signer_and_key_and_nothing_else() {
-    let host = Host::new();
-    host.write("[signing]\nkey = \"/keys/laptop\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] signer")),
-        "[signing] names no signer"
-    );
-    host.write("[signing]\nsigner = \"laptop\"\nkey = \"/k\"\npassphrase = \"x\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] passphrase")),
-        "[signing] names passphrase, and reads signer and key alone"
-    );
-    host.write("[signing]\nsigner = 7\nkey = \"/k\"\n");
-    assert_eq!(
-        host.unreadable(Some("[signing] signer")),
-        "[signing] signer is not a string"
-    );
-}
-
-#[test]
-fn a_profile_no_family_knows_is_unreadable_naming_the_table() {
-    let host = Host::new();
-    host.write("[store]\nbucket = \"/b\"\n");
-    let store = host.read().unwrap().store.unwrap();
-    match store.unknown(&["layout"]) {
-        SeamError::Unreadable(u) => {
-            assert_eq!(u.what, format!("{}, [store]", host.file().display()));
-            assert_eq!(
-                u.said.as_deref(),
-                Some("[store] names bucket, which no store profile is bound by; it reads layout")
-            );
-        }
-        other => panic!("answered {other:?}"),
-    }
 }
 
 #[test]
@@ -525,7 +342,7 @@ fn a_registry_binds_a_store_named_by_its_host_and_root() {
         Source::new(Seam::Store, "registry localhost:5000/timber")
     );
 
-    let port = crate::ports::unanswered();
+    let port = crate::profiles::store::registry::served::unanswered();
     host.write(&format!(
         "[store]\nregistry = \"127.0.0.1:{port}/timber\"\n\n[landing]\nbranch = {{}}\n\n\
          [signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n"
@@ -544,10 +361,15 @@ fn a_registry_binds_a_store_named_by_its_host_and_root() {
     }
 }
 
-/// The host's directory made a git checkout whose `origin` is at `url`.
+/// The host's directory made a git checkout on `main` whose `origin` is
+/// at `url`, in the test's own process.
 fn checkout_of(host: &Host, url: &str) {
-    git_in(host.dir.path(), &["init", "-q", "-b", "main"]);
-    git_in(host.dir.path(), &["remote", "add", "origin", url]);
+    let git = git2::Repository::init_opts(
+        host.dir.path(),
+        git2::RepositoryInitOptions::new().initial_head("main"),
+    )
+    .unwrap();
+    git.remote("origin", url).unwrap();
 }
 
 /// The repository each request `stub` was asked since its request
@@ -649,44 +471,6 @@ fn a_store_whose_landing_names_no_remote_resolves_an_artifacts_name_and_refuses_
         other => panic!("a put with no remote answered {other:?}"),
     }
     assert_eq!(stub.asked().len(), before, "the stub was asked");
-}
-
-#[test]
-fn a_registry_named_by_what_is_no_repository_is_unreadable_naming_the_key_and_the_value() {
-    let host = Host::new();
-    for (value, names) in [("\"timber\"", "\"timber\""), ("5000", "5000")] {
-        host.write(&format!(
-            "[store]\nregistry = {value}\n\n[landing]\nbranch = {{}}\n"
-        ));
-        match host.bind(host.dir.path(), For::Verify) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, Source::host(host.file()));
-                assert_eq!(
-                    u.what,
-                    format!("{}, [store] registry", host.file().display())
-                );
-                let said = u.said.unwrap();
-                assert!(said.contains(names), "{said}");
-            }
-            other => panic!("registry = {value} answered {:?}", other.err()),
-        }
-    }
-}
-
-#[test]
-fn a_store_key_no_profile_reads_is_unreadable_listing_both_keys() {
-    let host = Host::new();
-    host.write("[store]\nbucket = \"/b\"\n\n[landing]\nbranch = {}\n");
-    match host.bind(host.dir.path(), For::Verify) {
-        Err(SeamError::Unreadable(u)) => assert_eq!(
-            u.said.as_deref(),
-            Some(
-                "[store] names bucket, which no store profile is bound by; \
-                 it reads layout or registry"
-            )
-        ),
-        other => panic!("answered {:?}", other.err()),
-    }
 }
 
 /// A file binding the layout at `layout`, a branch with no remote and,
@@ -1094,51 +878,6 @@ fn a_git_ref_ledger_with_and_without_a_remote_and_a_store_ledger_are_bound() {
 }
 
 #[test]
-fn a_ledger_table_naming_two_profiles_none_or_an_option_its_profile_does_not_read_is_unreadable() {
-    let host = Host::new();
-    host.write("[ledger]\ngit_ref = {}\nstore = {}\n");
-    assert_eq!(
-        host.unreadable(Some("[ledger]")),
-        "[ledger] names git_ref and store, and a seam is bound to one profile"
-    );
-    host.write("[ledger]\n");
-    assert_eq!(
-        host.unreadable(Some("[ledger]")),
-        "[ledger] names no profile"
-    );
-
-    let repo = repository(&host);
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    for (ledger, at, words) in [
-        (
-            "git_ref = { remote = \"origin\", branch = \"main\" }",
-            "[ledger] git_ref",
-            "branch",
-        ),
-        (
-            "store = { remote = \"origin\" }",
-            "[ledger] store",
-            "remote",
-        ),
-        ("table = {}", "[ledger]", "it reads git_ref or store"),
-    ] {
-        for command in [For::Verify, For::Promote] {
-            match bound_with(&host, &repo, &layout, ledger, true, command) {
-                Err(SeamError::Unreadable(u)) => {
-                    assert_eq!(u.what, format!("{}, {at}", host.file().display()));
-                    assert!(
-                        u.said.as_deref().is_some_and(|s| s.contains(words)),
-                        "{u:?}"
-                    );
-                }
-                other => panic!("[ledger] {ledger} answered {:?}", other.err()),
-            }
-        }
-    }
-}
-
-#[test]
 fn the_store_ledgers_binding_never_makes_the_layout() {
     let host = Host::new();
     let repo = repository(&host);
@@ -1242,28 +981,6 @@ fn rebuild_is_bound_as_verify_is_and_never_makes_the_layout() {
     assert_eq!(binding.signer, None);
 }
 
-#[test]
-fn a_profile_no_family_reads_is_unreadable_and_makes_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nqueue = {{}}\n\n\
-         [signing]\nsigner = \"laptop\"\nkey = \"/k\"\n",
-        layout.display()
-    ));
-    match host.bind(host.dir.path(), For::Publish) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.what, format!("{}, [landing]", host.file().display()));
-            assert!(
-                u.said.as_deref().is_some_and(|s| s.contains("queue")),
-                "{u:?}"
-            );
-        }
-        other => panic!("answered {:?}", other.err()),
-    }
-    assert!(!layout.exists(), "a file that cannot bind made the layout");
-}
-
 /// The host's key for the gate, as `[trust.gate]` names it.
 const GATE_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGt gate@box";
 
@@ -1359,49 +1076,6 @@ fn sync_with_no_public_half_beside_the_signing_key_is_unreadable_and_makes_nothi
     profiles::store::layout::Layout::create(&layout).unwrap();
     let binding = bound(&host, &layout, true, For::Sync).unwrap();
     assert_eq!(binding.trust.len(), 1);
-}
-
-#[test]
-fn a_trust_table_naming_no_key_two_or_no_string_is_unreadable_naming_it() {
-    let host = Host::new();
-    host.write("[trust.gate]\nssh = \"ssh-ed25519 AAAA\"\nkms = \"a key's name\"\n");
-    assert_eq!(
-        host.unreadable(Some("[trust.gate]")),
-        "[trust.gate] names kms, ssh, and a signer is verified by one key"
-    );
-    host.write("[trust.gate]\n");
-    assert_eq!(
-        host.unreadable(Some("[trust.gate]")),
-        "[trust.gate] names no key that verifies it"
-    );
-    host.write("[trust.gate]\nssh = 7\n");
-    assert_eq!(
-        host.unreadable(Some("[trust.gate]")),
-        "[trust.gate] ssh is not a string"
-    );
-    host.write("[trust]\ngate = \"ssh-ed25519 AAAA\"\n");
-    assert!(host
-        .unreadable(Some("[trust.gate]"))
-        .starts_with("[trust.gate] is not a table"));
-}
-
-#[test]
-fn sync_on_a_broken_trust_table_is_unreadable_and_makes_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [trust.gate]\nssh = \"ssh-ed25519 AAAA\"\nkms = \"a key's name\"\n",
-        layout.display()
-    ));
-    match host.bind(host.dir.path(), For::Sync) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(host.file()));
-            assert_eq!(u.what, format!("{}, [trust.gate]", host.file().display()));
-        }
-        other => panic!("answered {:?}", other.err()),
-    }
-    assert!(!layout.exists(), "sync made {}", layout.display());
 }
 
 #[test]
@@ -1515,23 +1189,6 @@ fn bound_telling(host: &Host, layout: &Path, gate: &str, command: For) -> SeamRe
     host.bind(host.dir.path(), command)
 }
 
-/// Where in the file an unreadable binding names, and its words.
-fn unreadable_at(host: &Host, answer: SeamResult<Binding>) -> (String, String) {
-    match answer {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(host.file()));
-            let at = u
-                .what
-                .strip_prefix(&format!("{}, ", host.file().display()))
-                .unwrap_or_else(|| panic!("{} names no place in the file", u.what))
-                .to_string();
-            (at, u.said.expect("the words it was read with"))
-        }
-        Err(other) => panic!("answered {other:?}, not unreadable"),
-        Ok(_) => panic!("bound, not unreadable"),
-    }
-}
-
 #[test]
 fn the_hosts_publish_tells_its_own_gate() {
     let host = Host::new();
@@ -1550,77 +1207,6 @@ fn a_job_tells_a_separated_gate_in_its_words_as_written() {
         let binding =
             bound_telling(&host, &layout, &format!("job = \"{words}\""), command).unwrap();
         assert_eq!(binding.gate, Teller::Job(words.to_string()));
-    }
-}
-
-#[test]
-fn two_tellers_are_unreadable_naming_both_and_make_no_layout() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    for command in [For::Publish, For::Verify] {
-        let answer = bound_telling(&host, &layout, "publish = {}\njob = \"a job\"", command);
-        let (at, said) = unreadable_at(&host, answer);
-        assert_eq!(at, "[gate]");
-        assert_eq!(
-            said,
-            "[gate] names job and publish, and a seam is bound to one profile"
-        );
-        assert!(!layout.exists(), "{command:?} made {}", layout.display());
-    }
-}
-
-#[test]
-fn a_teller_the_file_does_not_know_is_unreadable_naming_the_keys_it_reads() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    let answer = bound_telling(&host, &layout, "webhook = \"a hook\"", For::Publish);
-    let (at, said) = unreadable_at(&host, answer);
-    assert_eq!(at, "[gate]");
-    assert_eq!(
-        said,
-        "[gate] names webhook, which no gate profile is bound by; it reads publish or job"
-    );
-    assert!(!layout.exists());
-}
-
-#[test]
-fn a_publish_teller_with_options_or_a_job_with_no_words_is_unreadable_naming_its_key() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    for (gate, at, said) in [
-        (
-            "publish = { now = true }",
-            "[gate] publish",
-            "[gate] publish takes no options: publish = {}",
-        ),
-        (
-            "publish = true",
-            "[gate] publish",
-            "[gate] publish takes no options: publish = {}",
-        ),
-        (
-            "job = \"\"",
-            "[gate] job",
-            "[gate] job holds no words naming the job",
-        ),
-        (
-            "job = \"  \"",
-            "[gate] job",
-            "[gate] job holds no words naming the job",
-        ),
-        (
-            "job = 7",
-            "[gate] job",
-            "[gate] job is not the job's words in a string",
-        ),
-    ] {
-        let answer = bound_telling(&host, &layout, gate, For::Publish);
-        assert_eq!(
-            unreadable_at(&host, answer),
-            (at.to_string(), said.to_string()),
-            "{gate}"
-        );
-        assert!(!layout.exists(), "{gate} made {}", layout.display());
     }
 }
 
@@ -1830,27 +1416,33 @@ fn the_policy_command_binds_no_store_and_no_signer_whatever_the_file_names() {
     assert_eq!(files(host.dir.path()), before, "binding policy made a file");
 }
 
+/// `repo`'s index committed on its `HEAD`, after the commit `HEAD` names
+/// where it names one, by a fixed author at a fixed moment; the commit.
+fn commit(repo: &Path, message: &str) -> git2::Oid {
+    let git = git2::Repository::open(repo).unwrap();
+    let tree = git
+        .find_tree(git.index().unwrap().write_tree().unwrap())
+        .unwrap();
+    let author = git2::Signature::new(
+        "A. Uthor",
+        "author@example.com",
+        &git2::Time::new(1_767_225_600, 0),
+    )
+    .unwrap();
+    let parent = git.head().ok().and_then(|head| head.peel_to_commit().ok());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    git.commit(Some("HEAD"), &author, &author, message, &tree, &parents)
+        .unwrap()
+}
+
 /// A repository in the host's directory with one commit on `main`, its
 /// remote `origin` at `origin` where one is given, and its path and the
 /// commit.
 fn committed(host: &Host, origin: Option<&Path>) -> (PathBuf, timber_seams::Revision) {
     let repo = repository(host);
-    let git = git2::Repository::open(&repo).unwrap();
-    let tree = git
-        .find_tree(git.index().unwrap().write_tree().unwrap())
-        .unwrap();
-    let author = git2::Signature::now("A. Uthor", "author@example.com").unwrap();
-    let head = git
-        .commit(
-            Some("HEAD"),
-            &author,
-            &author,
-            "feat: a start\n",
-            &tree,
-            &[],
-        )
-        .unwrap();
+    let head = commit(&repo, "feat: a start\n");
     if let Some(origin) = origin {
+        let git = git2::Repository::open(&repo).unwrap();
         git.remote("origin", origin.to_str().unwrap()).unwrap();
     }
     (repo, timber_seams::Revision::new(head.to_string()))
@@ -1905,28 +1497,6 @@ fn the_landings_remote_is_the_files_or_the_given_one_with_the_file_there_or_not(
 // Requirement: The given landing is sluice where the repository is set up
 // for it
 
-/// git in `repo` under a fixed author and none of the host's
-/// configuration; panics with git's words where it fails.
-fn git_in(repo: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", "A. Uthor")
-        .env("GIT_AUTHOR_EMAIL", "author@example.com")
-        .env("GIT_COMMITTER_NAME", "A. Uthor")
-        .env("GIT_COMMITTER_EMAIL", "author@example.com")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
 /// sluice's policy file written into `repo`'s working tree.
 fn sluice_file(repo: &Path) {
     fs::create_dir_all(repo.join(".config")).unwrap();
@@ -1962,8 +1532,11 @@ fn sluices_file_in_the_head_commit_binds_sluice() {
     let host = Host::new();
     let repo = repository(&host);
     sluice_file(&repo);
-    git_in(&repo, &["add", ".config/sluice.toml"]);
-    git_in(&repo, &["commit", "-q", "-m", "chore: sluice gates main"]);
+    let git = git2::Repository::open(&repo).unwrap();
+    let mut index = git.index().unwrap();
+    index.add_path(Path::new(".config/sluice.toml")).unwrap();
+    index.write().unwrap();
+    commit(&repo, "chore: sluice gates main");
     let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
     assert_eq!(landing_source(landing.as_ref(), &repo), sluice());
 }
@@ -1977,10 +1550,7 @@ fn sluices_file_only_in_the_working_tree_no_file_and_no_commit_bind_a_branch() {
     let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
     assert_eq!(landing_source(landing.as_ref(), &repo), branch());
     // A commit that holds no sluice file, with one in the working tree.
-    git_in(
-        &repo,
-        &["commit", "-q", "--allow-empty", "-m", "feat: a start"],
-    );
+    commit(&repo, "feat: a start");
     let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
     assert_eq!(landing_source(landing.as_ref(), &repo), branch());
     // No file anywhere.
@@ -2013,9 +1583,10 @@ fn a_directory_git_cannot_open_is_unreadable_in_gits_words() {
 /// its path and the commit.
 fn with_remotes(host: &Host, remotes: &[&str]) -> (PathBuf, timber_seams::Revision) {
     let (repo, head) = committed(host, None);
+    let git = git2::Repository::open(&repo).unwrap();
     for remote in remotes {
         let at = host.dir.path().join(format!("{remote}.git"));
-        git_in(&repo, &["remote", "add", remote, at.to_str().unwrap()]);
+        git.remote(remote, at.to_str().unwrap()).unwrap();
     }
     (repo, head)
 }
@@ -2033,21 +1604,24 @@ fn remote_read(
             landed: true,
             read: timber_seams::Read::Source,
         }) => None,
-        Err(SeamError::Unreadable(u)) => {
-            let said = u.said.unwrap_or_default();
-            let read: Vec<&str> = ["origin", "upstream", "github", "gitlab"]
-                .into_iter()
-                .filter(|remote| {
-                    let at = host.dir.path().join(format!("{remote}.git"));
-                    said.contains(&at.display().to_string())
-                })
-                .collect();
-            match read.as_slice() {
-                [remote] => Some(remote.to_string()),
-                _ => panic!("the landing read no one remote: {said}"),
-            }
-        }
+        Err(SeamError::Unreadable(u)) => Some(remote_named(host, &u.said.unwrap_or_default())),
         other => panic!("the landing answered {other:?}"),
+    }
+}
+
+/// The one remote at a path in `host`'s directory whose address `said`
+/// names, as git names a remote that does not answer.
+fn remote_named(host: &Host, said: &str) -> String {
+    let read: Vec<&str> = ["origin", "upstream", "github", "gitlab"]
+        .into_iter()
+        .filter(|remote| {
+            let at = host.dir.path().join(format!("{remote}.git"));
+            said.contains(&at.display().to_string())
+        })
+        .collect();
+    match read.as_slice() {
+        [remote] => remote.to_string(),
+        _ => panic!("no one remote was read: {said}"),
     }
 }
 
@@ -2132,116 +1706,52 @@ fn a_written_landing_with_no_remote_reads_its_own_refs_in_a_clone() {
 // Requirement: A table the file leaves out is bound to its given profile,
 // the given ledger kept on the landing's remote
 
-/// `stable`'s ref in the ledger's git refs.
-const STABLE_REF: &str = "refs/timber/ledger/stable";
-
-/// A bare repository at `<name>.git` in the host's directory, as a
-/// remote holds a checkout's refs, and its path.
-fn bare(host: &Host, name: &str) -> PathBuf {
-    let at = host.dir.path().join(format!("{name}.git"));
-    git2::Repository::init_opts(
-        &at,
-        git2::RepositoryInitOptions::new()
-            .bare(true)
-            .initial_head("main"),
-    )
-    .unwrap();
-    at
-}
-
-/// The commit `name` names in the repository at `git_dir`, a checkout
-/// or a bare one, or none where it names none.
-fn ref_at(git_dir: &Path, name: &str) -> Option<String> {
-    let git = git2::Repository::open(git_dir).unwrap();
-    let found = git.revparse_single(name).ok();
-    found.map(|object| object.id().to_string())
-}
-
-/// The first promotion of `stable`, signed as the gate.
-fn promotion() -> Envelope {
-    let body = timber_seams::Promotion {
-        channel: ChannelName::new("stable"),
-        component: stable().component_name(),
-        to: timber_seams::Moved {
-            version: timber_seams::Version::new("0.1.0"),
-            index: Digest::of(b"0.1.0's index"),
-        },
-        from: None,
-        predecessor: None,
-        asked_by: SignerId::new("gate"),
-        policy: timber_seams::Satisfied {
-            revision: timber_seams::Revision::new(format!("{:040x}", 1)),
-            claims: vec![],
-        },
-        at: 1_767_225_600,
-    };
-    let signer = timber_fakes::FakeSigner::new();
-    signer.hold(&SignerId::new("gate"));
-    timber_seams::Signer::sign(
-        &signer,
-        &body.claim(timber_seams::Revision::new(format!("{:040x}", 1))),
-        &SignerId::new("gate"),
-    )
-    .unwrap()
-}
-
-/// `stable`'s first promotion appended through the ledger the host binds
-/// for a promote in `repo`, its given layout made first, since a promote
-/// never makes it.
-fn promoted(host: &Host, repo: &Path) -> Envelope {
+/// The binding the host makes for a promote in `repo`, its given layout
+/// made first, since a promote never makes it.
+fn promote(host: &Host, repo: &Path) -> Binding {
     profiles::store::layout::Layout::create(host.given_layout()).unwrap();
-    let binding = host
-        .bind(repo, For::Promote)
-        .unwrap_or_else(|not| panic!("promote bound nothing: {not}"));
-    let promotion = promotion();
-    binding
-        .seams
-        .ledger
-        .append(&stable(), &promotion, None)
-        .unwrap();
-    promotion
+    host.bind(repo, For::Promote)
+        .unwrap_or_else(|not| panic!("promote bound nothing: {not}"))
+}
+
+/// The remote `binding`'s git ref ledger reads `stable`'s chain from, by
+/// the address its answer names, among the remotes at paths in
+/// `remotes`'s directory, none of which answers; none where it reads the
+/// repository's own refs, which hold no chain. The ledger appends where
+/// it reads, which the binary tier proves of real git
+/// (`ledger_git_ref.rs`), as it proves a second clone with no file
+/// reading what one appended (`status_across_machines.rs`).
+fn ledger_read(remotes: &Host, binding: &Binding) -> Option<String> {
+    match binding.seams.ledger.chain(&stable()) {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref"));
+            None
+        }
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, Source::new(Seam::Ledger, "git_ref"));
+            Some(remote_named(remotes, &u.said.unwrap_or_default()))
+        }
+        other => panic!("the given ledger answered {other:?}"),
+    }
 }
 
 #[test]
 fn no_ledger_table_keeps_the_chain_on_origin_and_a_second_clone_with_no_file_reads_it() {
     let host = Host::new();
-    let origin = bare(&host, "origin");
+    let origin = host.dir.path().join("origin.git");
     let (repo, _) = committed(&host, Some(&origin));
-    let promotion = promoted(&host, &repo);
-    let held = ref_at(&origin, STABLE_REF).expect("origin holds stable's chain");
-    assert_eq!(ref_at(&repo, STABLE_REF), Some(held), "the copy follows");
+    let promote = promote(&host, &repo);
+    assert_eq!(ledger_read(&host, &promote).as_deref(), Some("origin"));
 
     // A second machine, with no bindings file, in another clone of origin.
     let other = Host::new();
-    let clone = other.dir.path().join("clone");
-    git_in(
-        other.dir.path(),
-        &[
-            "clone",
-            "-q",
-            origin.to_str().unwrap(),
-            clone.to_str().unwrap(),
-        ],
-    );
+    let (clone, _) = committed(&other, Some(&origin));
     let before = files(other.dir.path());
-    let chain = other
+    let status = other
         .bind(&clone, For::Status)
-        .unwrap_or_else(|not| panic!("status bound nothing: {not}"))
-        .seams
-        .ledger
-        .chain(&stable())
-        .unwrap_or_else(|not| panic!("the second clone read no chain: {not}"));
-    assert_eq!(chain.claims, vec![promotion]);
-    assert_eq!(chain.read, timber_seams::Read::Source);
-    // Status wrote nothing but the refs it fetched into the clone's copy.
-    let git = clone.join(".git");
-    let outside = |all: Vec<(PathBuf, Vec<u8>)>| -> Vec<(PathBuf, Vec<u8>)> {
-        all.into_iter()
-            .filter(|(p, _)| !p.starts_with(&git))
-            .collect()
-    };
-    assert_eq!(outside(files(other.dir.path())), outside(before));
-    assert!(ref_at(&clone, "refs/timber/fetched/stable").is_some());
+        .unwrap_or_else(|not| panic!("status bound nothing: {not}"));
+    assert_eq!(ledger_read(&host, &status).as_deref(), Some("origin"));
+    assert_eq!(files(other.dir.path()), before, "status wrote a file");
     assert!(!other.data().exists() && !other.file().exists());
 }
 
@@ -2249,36 +1759,26 @@ fn no_ledger_table_keeps_the_chain_on_origin_and_a_second_clone_with_no_file_rea
 fn a_checkout_with_no_remote_and_no_ledger_table_appends_to_its_own_ref() {
     let host = Host::new();
     let (repo, _) = committed(&host, None);
-    promoted(&host, &repo);
-    assert!(ref_at(&repo, STABLE_REF).is_some(), "its own ref holds it");
-    assert_eq!(ref_at(&repo, "refs/timber/fetched/stable"), None);
+    assert_eq!(ledger_read(&host, &promote(&host, &repo)), None);
 }
 
 #[test]
 fn a_written_landing_with_no_remote_keeps_the_given_ledger_in_its_own_refs() {
     let host = Host::new();
-    let origin = bare(&host, "origin");
-    let (repo, _) = committed(&host, Some(&origin));
+    let (repo, _) = committed(&host, Some(&host.dir.path().join("origin.git")));
     host.write("[landing]\nbranch = {}\n");
-    promoted(&host, &repo);
-    assert!(ref_at(&repo, STABLE_REF).is_some(), "its own ref holds it");
-    assert_eq!(ref_at(&origin, STABLE_REF), None, "origin was written");
+    assert_eq!(ledger_read(&host, &promote(&host, &repo)), None);
 }
 
 #[test]
 fn a_written_landings_remote_carries_the_given_ledger() {
     let host = Host::new();
-    let origin = bare(&host, "origin");
-    let upstream = bare(&host, "upstream");
-    let (repo, _) = committed(&host, Some(&origin));
-    git_in(
-        &repo,
-        &["remote", "add", "upstream", upstream.to_str().unwrap()],
-    );
+    let (repo, _) = with_remotes(&host, &["origin", "upstream"]);
     host.write("[landing]\nbranch = { remote = \"upstream\" }\n");
-    promoted(&host, &repo);
-    assert!(ref_at(&upstream, STABLE_REF).is_some(), "upstream holds it");
-    assert_eq!(ref_at(&origin, STABLE_REF), None, "origin was written");
+    assert_eq!(
+        ledger_read(&host, &promote(&host, &repo)).as_deref(),
+        Some("upstream")
+    );
 }
 
 #[test]
@@ -2493,33 +1993,6 @@ fn a_store_ledger_over_the_given_layout_holds_the_chain_there_and_never_makes_it
         Err(SeamError::Absent(a)) => assert_eq!(a.source, Source::new(Seam::Ledger, "store")),
         other => panic!("status's store ledger answered {other:?}"),
     }
-}
-
-#[test]
-fn a_malformed_file_is_unreadable_and_binds_nothing_given() {
-    let host = Host::new();
-    let (repo, _) = committed(&host, None);
-    let text = "[store\nlayout = \"/layout\"\n";
-    host.write(text);
-    let words = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
-    for command in [For::Publish, For::Verify, For::Status] {
-        match host.bind(&repo, command) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, Source::host(host.file()));
-                assert_eq!(u.what, host.file().display().to_string());
-                assert_eq!(u.said.as_deref(), Some(words.as_str()));
-            }
-            other => panic!(
-                "{command:?} over a malformed file answered {:?}",
-                other.err()
-            ),
-        }
-    }
-    assert!(
-        !host.data().exists(),
-        "a malformed file made the given layout"
-    );
-    assert!(!host.data().join(profiles::signer::HOST_KEY).exists());
 }
 
 #[test]
@@ -2789,4 +2262,52 @@ fn prune_binds_no_ledger_and_reaches_no_signer() {
         !host.data().exists(),
         "binding prune made the data directory"
     );
+}
+
+// Requirement: A file or a table that is there and cannot be read is
+// unreadable, naming it, and binds nothing given in its place
+
+/// Every command a binding is made for, as the command line names it.
+const COMMANDS: [(&str, For); 11] = [
+    ("publish", For::Publish),
+    ("verify", For::Verify),
+    ("sync", For::Sync),
+    ("push", For::Push),
+    ("push --left", For::Left),
+    ("rebuild", For::Rebuild),
+    ("promote", For::Promote),
+    ("status", For::Status),
+    ("policy", For::Policy),
+    ("apply", For::Apply),
+    ("prune", For::Prune),
+];
+
+/// The binding the bindings file `text` makes for each command, in a
+/// checkout that is not there, the scratch directory named `<scratch>`.
+/// A file the reader reads names `[landing]`, so no binding asks git
+/// which landing a checkout is set up for.
+fn bound_for_each_command(text: &str) -> String {
+    let host = Host::new();
+    host.write(text);
+    assert!(
+        host.read().map_or(true, |read| read.landing.is_some()),
+        "a case the reader reads names [landing], so its binding starts no git"
+    );
+    let checkout = host.dir.path().join("checkout");
+    let asked =
+        COMMANDS.map(|(command, of)| (command.to_string(), host.bind(&checkout, of).map(drop)));
+    crate::wrong::answers(asked).replace(&host.dir.path().display().to_string(), "<scratch>")
+}
+
+/// Each case of `wrong/`, a bindings file with one kind of refusal,
+/// bound for every command and the answers compared with its snapshot
+/// (wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn each_wrong_bindings_file_answers_as_its_snapshot() {
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        insta::glob!("wrong/*.toml", |case| {
+            let text = fs::read_to_string(case).unwrap();
+            insta::assert_snapshot!(bound_for_each_command(&text));
+        });
+    });
 }

@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 use std::rc::Rc;
 
 use serde_json::{json, Value};
@@ -16,10 +16,15 @@ use timber_seams::{
 
 use super::scripted::{Asked, Scripted, BEFORE, CLOCK};
 use super::*;
+use crate::profiles::run::stand_in::StandIn;
+use crate::profiles::run::Call;
 
 const VERSION: &str = "0.4.0";
 const COMPONENT: &str = "swancloud-srv";
 const MACHINE: &str = "swancloud-srv";
+
+/// The one commit the checkout holds.
+const COMMIT: &str = "4f2a9c1d8e0b7a6c5f4e3d2c1b0a998877665544";
 
 /// The machine's closure root, under this host's store directory.
 fn root() -> String {
@@ -70,31 +75,48 @@ fn marker_of(environment: &Environment) -> MarkerPath {
     MarkerPath::of(&repository(), environment, &ClanPush::source()).unwrap()
 }
 
-/// git run in `dir`, with no configuration of the host's, answering what
-/// it printed.
-fn git(dir: &Path, args: &[&str]) -> String {
-    let mut command = Command::new("git");
-    for name in GIT_REPOSITORY_ENV {
-        command.env_remove(name);
-    }
-    let out = command
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", "an author")
-        .env("GIT_AUTHOR_EMAIL", "author@example.org")
-        .env("GIT_COMMITTER_NAME", "an author")
-        .env("GIT_COMMITTER_EMAIL", "author@example.org")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
+/// git played by a stand-in for the checkout at `checkout`, which holds
+/// the one commit [`COMMIT`]: it answers the checkout's common directory,
+/// its `.git`; verifies `COMMIT` and no other revision; and makes a
+/// revision's worktree by writing the `.git` file git writes there. The
+/// profile's commands are answered from the test's own setup, and what
+/// git makes of a worktree is proved in the binary tier, by `clan_push`
+/// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+fn git(checkout: &Path) -> StandIn {
+    let checkout = checkout.to_path_buf();
+    StandIn::new("git", move |call| {
+        let args = call.args_text();
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        let ["-C", dir, rest @ ..] = words.as_slice() else {
+            panic!("git was run in no checkout: {words:?}");
+        };
+        assert_eq!(Path::new(dir), checkout, "git was run in another checkout");
+        let common = checkout.join(".git");
+        match rest {
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
+                Ok(Ran::exited(0, format!("{}\n", common.display()), ""))
+            }
+            ["rev-parse", "--verify", "--quiet", revision] => {
+                if *revision == format!("{COMMIT}^{{commit}}") {
+                    Ok(Ran::exited(0, format!("{COMMIT}\n"), ""))
+                } else {
+                    Ok(Ran::exited(1, "", ""))
+                }
+            }
+            ["worktree", "add", "--quiet", "--detach", "--force", at, commit]
+                if *commit == COMMIT =>
+            {
+                fs::create_dir_all(at)?;
+                let gitdir = common.join("worktrees").join(COMMIT);
+                fs::write(
+                    Path::new(at).join(".git"),
+                    format!("gitdir: {}\n", gitdir.display()),
+                )?;
+                Ok(Ran::exited(0, "", ""))
+            }
+            other => panic!("the stand-in git answers no {other:?}"),
+        }
+    })
 }
 
 /// A store that answers a read of a digest it was told stands for another
@@ -147,8 +169,9 @@ impl Store for Aliased {
     }
 }
 
-/// A checkout of a fleet with one commit, a store, a scripted fleet whose
-/// machine's toplevel evaluates to [`root`], and the target over them.
+/// A checkout of a fleet holding one commit, whose git a stand-in plays;
+/// a store; a scripted fleet whose machine's toplevel evaluates to
+/// [`root`]; and the target over them.
 struct World {
     _dir: TempDir,
     checkout: PathBuf,
@@ -156,6 +179,7 @@ struct World {
     store: Aliased,
     fleet: Scripted,
     target: ClanPush,
+    git: StandIn,
 }
 
 impl World {
@@ -166,12 +190,8 @@ impl World {
     fn of(repository: SeamResult<RepositoryName>) -> World {
         let dir = TempDir::new().unwrap();
         let checkout = dir.path().join("fleet");
-        std::fs::create_dir_all(&checkout).unwrap();
-        git(&checkout, &["init", "-q", "-b", "main"]);
-        std::fs::write(checkout.join("flake.nix"), "{ outputs = _: { }; }\n").unwrap();
-        git(&checkout, &["add", "flake.nix"]);
-        git(&checkout, &["commit", "-q", "-m", "feat: the fleet"]);
-        let commit = git(&checkout, &["rev-parse", "HEAD"]);
+        fs::create_dir_all(checkout.join(".git")).unwrap();
+        fs::write(checkout.join("flake.nix"), "{ outputs = _: { }; }\n").unwrap();
         let store = Aliased::default();
         let fleet = Scripted::new(&ClanPush::source());
         fleet.evaluates(MACHINE, &root());
@@ -183,8 +203,9 @@ impl World {
         );
         World {
             _dir: dir,
+            git: git(&checkout),
             checkout,
-            commit,
+            commit: COMMIT.into(),
             store,
             fleet,
             target,
@@ -193,13 +214,7 @@ impl World {
 
     /// Where the revision's worktree is kept.
     fn worktree(&self) -> PathBuf {
-        let common = git(
-            &self.checkout,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        );
-        PathBuf::from(common)
-            .join("timber/fleet")
-            .join(&self.commit)
+        self.checkout.join(".git/timber/fleet").join(&self.commit)
     }
 
     /// A version of `COMPONENT` published from the checkout's commit,
@@ -290,9 +305,7 @@ fn a_host_in_the_table_is_unreadable_at_every_operation_and_nothing_runs() {
         json!({ "machine": MACHINE, "closure": COMPONENT, "host": "root@192.168.1.172" }),
     );
     let named = "setting host of environment srv of swancloud-srv";
-    let (what, said) = unreadable(world.target.apply(&foreign, &version));
-    assert_eq!(what, named);
-    assert!(said.contains("reads machine and closure"), "{said}");
+    assert_eq!(unreadable(world.target.apply(&foreign, &version)).0, named);
     assert_eq!(
         unreadable(world.target.desired(&foreign, &|| Ok(index(3)))).0,
         named
@@ -300,20 +313,6 @@ fn a_host_in_the_table_is_unreadable_at_every_operation_and_nothing_runs() {
     assert_eq!(unreadable(world.target.current(&foreign)).0, named);
     assert_eq!(unreadable(world.target.report(&foreign)).0, named);
     assert!(world.fleet.ran().is_empty(), "{:?}", world.fleet.ran());
-}
-
-#[test]
-fn no_closure_named_is_unreadable_naming_it_as_required_and_nothing_runs() {
-    let world = World::new();
-    let version = world.version();
-    let (what, said) = unreadable(
-        world
-            .target
-            .apply(&environment("srv", json!({ "machine": MACHINE })), &version),
-    );
-    assert_eq!(what, "setting closure of environment srv of swancloud-srv");
-    assert!(said.contains("required"), "{said}");
-    assert!(world.fleet.ran().is_empty());
 }
 
 // Requirement: desired is the channel's head
@@ -486,7 +485,29 @@ fn a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it() {
         ["eval", "realise", "update", "mark", "read"]
     );
     let worktree = world.worktree();
-    assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), world.commit);
+    let added = |calls: Vec<Call>| -> Vec<Vec<String>> {
+        calls
+            .iter()
+            .map(Call::args_text)
+            .filter(|args| args[2] == "worktree")
+            .collect()
+    };
+    let checkout = world.checkout.display().to_string();
+    let at = worktree.display().to_string();
+    assert_eq!(
+        added(world.git.calls()),
+        [[
+            "-C",
+            &checkout,
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            "--force",
+            &at,
+            &world.commit
+        ]]
+    );
     let asked = world.fleet.asked();
     assert_eq!(
         asked[..3],
@@ -507,8 +528,11 @@ fn a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it() {
         world.fleet.ran().iter().filter(|r| **r == "update").count(),
         2
     );
-    let worktrees = git(&world.checkout, &["worktree", "list", "--porcelain"]);
-    assert_eq!(worktrees.matches("worktree ").count(), 2, "{worktrees}");
+    assert_eq!(
+        added(world.git.calls()).len(),
+        1,
+        "the worktree was made again"
+    );
 }
 
 // Requirement: Apply leaves a marker of what it applied

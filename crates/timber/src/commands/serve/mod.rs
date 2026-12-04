@@ -42,7 +42,8 @@ use timber_seams::{
 };
 
 use crate::bindings::For;
-use crate::commands::status::{now, overview_in};
+use crate::commands::now;
+use crate::commands::status::overview_in;
 use crate::{render, Binding, REVISION};
 
 pub mod host;

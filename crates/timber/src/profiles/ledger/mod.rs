@@ -125,39 +125,25 @@ fn common_dir(repository: &Path) -> SeamResult<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
-
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
         channel_name, ChannelId, ChannelName, ComponentName, Digest, Envelope, Moved, Promotion,
-        Revision, Satisfied, Signature, SignerId, Version, IN_TOTO,
+        Revision, Satisfied, SeamError, Signature, SignerId, Version, IN_TOTO,
     };
 
     use super::*;
+    use crate::profiles::landing::checkout;
 
-    /// A repository of one commit in a scratch directory, by the git
-    /// command with no configuration of the host's.
+    /// A repository on `main` in a scratch directory, made in the test's
+    /// own process.
     fn repository() -> TempDir {
         let dir = TempDir::new().unwrap();
-        for args in [
-            &["init", "-q", "-b", "main"][..],
-            &["commit", "-q", "--allow-empty", "-m", "start"],
-        ] {
-            let out = Command::new("git")
-                .arg("-C")
-                .arg(dir.path())
-                .args(args)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_AUTHOR_NAME", "A. Uthor")
-                .env("GIT_AUTHOR_EMAIL", "author@example.com")
-                .env("GIT_COMMITTER_NAME", "A. Uthor")
-                .env("GIT_COMMITTER_EMAIL", "author@example.com")
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{out:?}");
-        }
+        git2::Repository::init_opts(
+            dir.path(),
+            git2::RepositoryInitOptions::new().initial_head("main"),
+        )
+        .unwrap();
         dir
     }
 
@@ -204,6 +190,7 @@ mod tests {
     #[test]
     fn a_root_lefts_store_ledger_keeps_its_chains_apart() {
         let repo = repository();
+        let _git = checkout::git();
         let file = repo.path().join("config.toml");
         let table = Table::given(
             &file,
@@ -230,18 +217,17 @@ mod tests {
         );
     }
 
+    /// A root left's git ref ledger, the given one and the one the file
+    /// writes, reads the repository's own refs, whose ledger refs move with
+    /// it, as the bound ledger does: each asks git the same of the same
+    /// repository, and none opens a store. That git answers a ref it holds
+    /// as its chain is the profile's, which the binary tier proves
+    /// (`ledger_git_ref.rs`).
     #[test]
     fn a_root_lefts_git_ref_ledger_reads_the_repositorys_refs() {
         let repo = repository();
-        let index = Digest::of(b"v1.2.0's index");
-        let head = promotion(&index);
-        let bound = given(repo.path(), None);
-        bound.append(&beta(), &head, None).unwrap();
+        let git = checkout::git();
         let open = || -> SeamResult<Box<dyn Store>> { panic!("a git ref ledger opened a store") };
-
-        let left = left(None, repo.path(), None, &open, &app()).unwrap();
-        assert_eq!(left.chain(&beta()).unwrap().claims, vec![head.clone()]);
-
         let file = repo.path().join("config.toml");
         let written = Table::given(
             &file,
@@ -249,7 +235,26 @@ mod tests {
             "git_ref",
             toml::Value::Table(Default::default()),
         );
-        let left = super::left(Some(&written), repo.path(), None, &open, &app()).unwrap();
-        assert_eq!(left.chain(&beta()).unwrap().claims, vec![head]);
+        let ledgers = [
+            given(repo.path(), None),
+            left(None, repo.path(), None, &open, &app()).unwrap(),
+            super::left(Some(&written), repo.path(), None, &open, &app()).unwrap(),
+        ];
+        for ledger in &ledgers {
+            match ledger.chain(&beta()) {
+                Err(SeamError::Absent(a)) => {
+                    assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref"));
+                    assert_eq!(a.what, "chain of beta");
+                }
+                other => panic!("a git ref ledger answered {other:?}"),
+            }
+        }
+        let asked: Vec<Vec<String>> = git.calls().iter().map(|c| c.args_text()).collect();
+        assert_eq!(asked.len(), ledgers.len(), "{asked:?}");
+        assert!(asked.iter().all(|a| a == &asked[0]), "{asked:?}");
+        assert_eq!(
+            asked[0][..2],
+            ["-C".to_string(), repo.path().display().to_string()]
+        );
     }
 }

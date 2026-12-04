@@ -9,6 +9,13 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 # read its .sh files.
 language: 'nix'
 
+fileGroups:
+  # What a project that depends on the flake reads of it, as a crate's
+  # `sources` are what its dependents build (.moon/tasks/rust.yml): the
+  # bindings files the flake's module renders, which cli's bindings
+  # reader's tests read (timbers-flake-gives-a-module-for-the-bindings-file).
+  sources: ['tests/files/**/*']
+
 tasks:
   # statix over the flake's own files.
   lint:

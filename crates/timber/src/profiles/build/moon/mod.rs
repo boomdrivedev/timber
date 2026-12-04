@@ -327,61 +327,38 @@ impl Build for Moon {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::collections::BTreeMap;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
-    use std::process::Command;
 
+    use git2::build::CheckoutBuilder;
+    use git2::{IndexAddOption, Repository, RepositoryInitOptions, Signature, Time};
     use tempfile::TempDir;
     use timber_seams::Outcome;
 
     use super::report::tests::{APP_TEST, RAN, WEB_BUILD};
     use super::*;
+    use crate::profiles::run::stand_in::StandIn;
 
-    /// A git repository in a temporary directory, committed to under a
-    /// fixed author and date with no global or system configuration.
+    /// A git repository in a temporary directory, made and committed to
+    /// in the test's own process under a fixed author and date.
     pub(in crate::profiles::build::moon) struct Repo {
         dir: TempDir,
     }
 
     impl Repo {
         pub fn new() -> Repo {
-            let repo = Repo {
-                dir: TempDir::new().unwrap(),
-            };
-            repo.git(&["init", "-q", "-b", "main"]);
-            repo
+            let dir = TempDir::new().unwrap();
+            Repository::init_opts(
+                dir.path(),
+                RepositoryInitOptions::new().initial_head("main"),
+            )
+            .unwrap();
+            Repo { dir }
         }
 
         pub fn path(&self) -> &Path {
             self.dir.path()
-        }
-
-        pub fn git(&self, args: &[&str]) -> String {
-            let mut command = Command::new("git");
-            for name in GIT_REPOSITORY_ENV {
-                command.env_remove(name);
-            }
-            let out = command
-                .arg("-C")
-                .arg(self.path())
-                .args(args)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_AUTHOR_NAME", "an author")
-                .env("GIT_AUTHOR_EMAIL", "author@example.org")
-                .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
-                .env("GIT_COMMITTER_NAME", "an author")
-                .env("GIT_COMMITTER_EMAIL", "author@example.org")
-                .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            String::from_utf8(out.stdout).unwrap().trim().to_string()
         }
 
         pub fn write(&self, path: &str, text: &str) {
@@ -390,11 +367,26 @@ pub(super) mod tests {
             fs::write(at, text).unwrap();
         }
 
-        /// Everything written, committed; answers the commit.
+        /// Everything written, committed by the fixed author at
+        /// 2026-01-01T00:00:00Z; answers the commit.
         pub fn commit(&self, message: &str) -> String {
-            self.git(&["add", "-A"]);
-            self.git(&["commit", "-q", "--allow-empty", "-m", message]);
-            self.git(&["rev-parse", "HEAD"])
+            let repo = Repository::open(self.path()).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_all(["*"], IndexAddOption::DEFAULT, None).unwrap();
+            index.update_all(["*"], None).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let parent = repo.head().ok().map(|h| h.peel_to_commit().unwrap());
+            let parents: Vec<&git2::Commit> = parent.iter().collect();
+            let author = Signature::new(
+                "an author",
+                "author@example.org",
+                &Time::new(1_767_225_600, 0),
+            )
+            .unwrap();
+            repo.commit(Some("HEAD"), &author, &author, message, &tree, &parents)
+                .unwrap()
+                .to_string()
         }
 
         pub fn moon(&self) -> Moon {
@@ -402,71 +394,130 @@ pub(super) mod tests {
         }
     }
 
+    /// A stand-in for git answering the moon build's own runs of it,
+    /// each in the repository `-C` names, read and written in the test's
+    /// own process with libgit2: the common git directory, a revision
+    /// resolved to its commit or exit 1 where the repository holds none,
+    /// and a detached checkout of a commit, its files and its `.git` file
+    /// written where `worktree add` writes them
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    pub(in crate::profiles::build::moon) fn git() -> StandIn {
+        StandIn::new("git", |call| {
+            let args = call.args_text();
+            let asked: Vec<&str> = args.iter().map(String::as_str).collect();
+            let ["-C", at, ref rest @ ..] = asked[..] else {
+                panic!("git {} names no repository", args.join(" "));
+            };
+            let repo = Repository::open(at).unwrap();
+            let common = repo.commondir().to_path_buf();
+            let common = common.to_str().unwrap().trim_end_matches('/');
+            match rest {
+                ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
+                    Ok(Ran::exited(0, format!("{common}\n"), ""))
+                }
+                ["rev-parse", "--verify", "--quiet", spec] => {
+                    Ok(match repo.revparse_single(spec) {
+                        Ok(commit) => Ran::exited(0, format!("{}\n", commit.id()), ""),
+                        Err(_) => Ran::exited(1, "", ""),
+                    })
+                }
+                ["worktree", "add", "--quiet", "--detach", "--force", checkout, commit] => {
+                    let tree = repo
+                        .revparse_single(commit)
+                        .unwrap()
+                        .peel_to_tree()
+                        .unwrap();
+                    fs::create_dir_all(checkout).unwrap();
+                    repo.checkout_tree(
+                        tree.as_object(),
+                        Some(
+                            CheckoutBuilder::new()
+                                .target_dir(Path::new(checkout))
+                                .force()
+                                .recreate_missing(true)
+                                .update_index(false),
+                        ),
+                    )
+                    .unwrap();
+                    let name = Path::new(checkout).file_name().unwrap().to_str().unwrap();
+                    fs::write(
+                        Path::new(checkout).join(".git"),
+                        format!("gitdir: {common}/worktrees/{name}\n"),
+                    )
+                    .unwrap();
+                    Ok(Ran::exited(0, "", ""))
+                }
+                _ => panic!("git {} is no run of the moon build's", args.join(" ")),
+            }
+        })
+    }
+
     fn output(name: &str) -> OutputName {
         OutputName::new(name)
     }
 
-    /// A moon that runs nothing: it prints its version, and for `moon
-    /// task <target> --json` the outputs `declared` gives the target, none
-    /// for any other; every asking is logged, so a test sees no task run.
+    /// A moon that runs nothing, answering in the test's own process: it
+    /// prints its version, and for `moon task <target> --json` the
+    /// outputs `declared` gives the target, none for any other; every
+    /// asking is kept, so a test sees no task run.
     struct StubMoon {
-        dir: TempDir,
+        moon: StandIn,
     }
 
     impl StubMoon {
         fn new(declared: &[(&str, &str)]) -> StubMoon {
-            let dir = TempDir::new().unwrap();
-            let log = dir.path().join("asked");
-            let mut cases = String::new();
-            for (target, json) in declared {
-                cases.push_str(&format!("  '{target}') printf '%s\\n' '{json}' ;;\n"));
-            }
-            let script = format!(
-                "#!/bin/sh\n\
-                 printf '%s\\n' \"$*\" >> '{log}'\n\
-                 case \"$1\" in\n\
-                 --version) echo 'moon 2.6.1' ;;\n\
-                 task)\n\
-                 case \"$2\" in\n\
-                 {cases}\
-                 *) printf '%s\\n' '{{\"outputFiles\":null,\"outputGlobs\":null}}' ;;\n\
-                 esac ;;\n\
-                 *) exit 1 ;;\n\
-                 esac\n",
-                log = log.display(),
-            );
-            let program = dir.path().join("moon");
-            fs::write(&program, script).unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-            StubMoon { dir }
+            StubMoon::answering(declared, None)
         }
 
         /// The stub of [`StubMoon::new`] whose `moon exec` writes `report`
         /// as the run report of the checkout it runs in.
         fn running(declared: &[(&str, &str)], report: &str) -> StubMoon {
-            let stub = StubMoon::new(declared);
-            let program = stub.program();
-            let script = fs::read_to_string(&program).unwrap().replace(
-                "*) exit 1 ;;\nesac\n",
-                &format!(
-                    "exec) mkdir -p .moon/cache && printf '%s' '{report}' > {RUN_REPORT} ;;\n\
-                     *) exit 1 ;;\nesac\n"
-                ),
-            );
-            fs::write(&program, script).unwrap();
-            stub
+            StubMoon::answering(declared, Some(report))
+        }
+
+        fn answering(declared: &[(&str, &str)], report: Option<&str>) -> StubMoon {
+            let declared: BTreeMap<String, String> = declared
+                .iter()
+                .map(|(target, json)| ((*target).to_string(), (*json).to_string()))
+                .collect();
+            let report = report.map(str::to_string);
+            let moon = StandIn::new("moon", move |call| {
+                let args = call.args_text();
+                let asked: Vec<&str> = args.iter().map(String::as_str).collect();
+                Ok(match (&asked[..], &report) {
+                    (["--version"], _) => Ran::exited(0, "moon 2.6.1\n", ""),
+                    (["task", target, ..], _) => {
+                        let json = declared
+                            .get(*target)
+                            .map_or(r#"{"outputFiles":null,"outputGlobs":null}"#, String::as_str);
+                        Ran::exited(0, format!("{json}\n"), "")
+                    }
+                    (["exec", ..], Some(report)) => {
+                        let at = call
+                            .dir
+                            .as_ref()
+                            .expect("moon runs in a checkout")
+                            .join(RUN_REPORT);
+                        fs::create_dir_all(at.parent().unwrap()).unwrap();
+                        fs::write(at, report).unwrap();
+                        Ran::exited(0, "", "")
+                    }
+                    _ => Ran::exited(1, "", ""),
+                })
+            });
+            StubMoon { moon }
         }
 
         fn program(&self) -> PathBuf {
-            self.dir.path().join("moon")
+            self.moon.program().to_path_buf()
         }
 
         /// Every asking, its arguments joined by spaces.
         fn asked(&self) -> Vec<String> {
-            fs::read_to_string(self.dir.path().join("asked"))
-                .unwrap_or_default()
-                .lines()
-                .map(str::to_string)
+            self.moon
+                .calls()
+                .iter()
+                .map(|call| call.args_text().join(" "))
                 .collect()
         }
     }
@@ -505,6 +556,7 @@ pub(super) mod tests {
     #[test]
     fn a_run_that_passed_one_task_and_failed_another() {
         let repo = Repo::new();
+        let _git = git();
         let stub = StubMoon::new(&[(
             "web:build",
             r#"{"outputFiles":{"web/dist/site.txt":{"optional":false}},"outputGlobs":null}"#,
@@ -542,6 +594,7 @@ pub(super) mod tests {
     #[test]
     fn a_task_with_no_declared_outputs() {
         let repo = Repo::new();
+        let _git = git();
         let stub = StubMoon::new(&[]);
         left_by_a_run(repo.path(), &ran(&[("app:lint", "a1", "passed")]), &["a1"]);
         assert_eq!(
@@ -558,6 +611,7 @@ pub(super) mod tests {
     #[test]
     fn tasks_of_one_hash_are_one_build_in_the_reports_order() {
         let repo = Repo::new();
+        let _git = git();
         let stub = StubMoon::new(&[
             (
                 "web:build",
@@ -600,6 +654,7 @@ pub(super) mod tests {
     #[test]
     fn a_checkout_that_ran_nothing() {
         let repo = Repo::new();
+        let _git = git();
         let stub = StubMoon::new(&[]);
         assert_eq!(
             repo.moon().moon_program(stub.program()).left(at(&repo)),
@@ -611,6 +666,7 @@ pub(super) mod tests {
     #[test]
     fn an_archive_removed_after_the_run() {
         let repo = Repo::new();
+        let _git = git();
         let stub = StubMoon::new(&[]);
         left_by_a_run(repo.path(), RAN, &[WEB_BUILD]);
         fs::remove_file(
@@ -628,8 +684,10 @@ pub(super) mod tests {
     #[test]
     fn a_moon_that_cannot_run_is_unreadable_before_the_report_is_read() {
         let repo = Repo::new();
+        let _git = git();
         left_by_a_run(repo.path(), "not a run report", &[]);
-        let moon = repo.moon().moon_program(repo.path().join("no-moon"));
+        let gone = StandIn::missing(repo.path().join("no-moon"));
+        let moon = repo.moon().moon_program(gone.program());
         match moon.left(at(&repo)) {
             Err(SeamError::Unreadable(u)) => assert!(!u.what.contains(RUN_REPORT), "{u:?}"),
             other => panic!("answered {other:?}"),
@@ -683,6 +741,7 @@ pub(super) mod tests {
     #[test]
     fn ensure_runs_the_task_it_is_handed_not_the_files() {
         let repo = Repo::new();
+        let _git = git();
         repo.write(
             THE_POLICY_FILE,
             "outputs = [\"site\"]\n\n[build.outputs.site]\ntask = \"web:lint\"\n",
@@ -705,6 +764,7 @@ pub(super) mod tests {
     #[test]
     fn a_checkouts_edit_is_not_read() {
         let repo = Repo::new();
+        let _git = git();
         let landed = repo.commit("the landed revision");
         repo.write(
             THE_POLICY_FILE,
@@ -726,6 +786,7 @@ pub(super) mod tests {
     #[test]
     fn an_output_handed_no_task_is_unmade_and_runs_nothing() {
         let repo = Repo::new();
+        let _git = git();
         let landed = repo.commit("one commit");
         let stub = StubMoon::new(&[]);
         let moon = repo.moon().moon_program(stub.program());
@@ -756,6 +817,7 @@ pub(super) mod tests {
     #[test]
     fn a_revision_with_no_policy_file_runs_the_task_it_is_handed() {
         let repo = Repo::new();
+        let _git = git();
         repo.write("web/dist/site.txt", "the site");
         let landed = repo.commit("the site, and no policy file");
         let stub = StubMoon::running(
@@ -786,6 +848,7 @@ pub(super) mod tests {
     #[test]
     fn a_revision_the_repository_does_not_hold_is_absent() {
         let repo = Repo::new();
+        let _git = git();
         repo.commit("one commit");
         let missing = Revision::new("0000000000000000000000000000000000000001");
         assert_eq!(

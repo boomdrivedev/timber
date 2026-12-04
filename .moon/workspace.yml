@@ -8,17 +8,21 @@
 #                 of every boomdrive kit requires (the user, 2026-12-03)
 # Each check is tagged with its layer too, which agents and people run by
 # hand and no gate requires:
-#   check-fast    the cargo tests over the fakes, format, lint, the site's
-#                 build, the plugins' hooks and manifests, the flake's
-#                 evaluation against no store: under a minute
-#   check-tools   the profiles' tests against moon, sluice and OpenSSH in
-#                 scratch repositories, the tools the devenv shell pins
+#   check-fast    format, lint, the site's build, the plugins' hooks and
+#                 manifests, the flake's evaluation against no store, and
+#                 each crate's unit and seam tests, `test`, which every
+#                 Rust project inherits (.moon/tasks/rust.yml) and which
+#                 is also tagged `cargo-test`
+#   check-tools   the binary tier, each crate's `end_to_end` program,
+#                 against the binary and the tools the devenv shell pins
 #   check-host    the herdr pane against a real timber serve at the core's
 #                 address, the host's own port
-# The cargo tests are also tagged `cargo-test`. A task whose inputs
-# are identical to a run that passed on this host, in any worktree,
-# replays from .moon/cache/outputs (a link into the git common dir, made
-# by devenv.nix), so every task's inputs name everything it reads.
+# Each live run has a tag of its own. A task whose inputs are identical
+# to a run that passed on this host, in any worktree, replays from
+# .moon/cache/outputs (a link into the git common dir, made by
+# devenv.nix), so every task's inputs name everything it reads, and a
+# test task's nothing else
+# (a-test-tasks-key-changes-only-with-what-its-tests-read).
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:

@@ -9,13 +9,11 @@ the real thing is proven on every landing.
 
 ### Requirement: The tools layer runs by hand
 
-The repository SHALL have a `check-tools` layer: the tests of the
-profiles that need moon, sluice, OpenSSH, npm or a registry the test
-starts itself, each run by a moon task of its project tagged
-`check-tools`, one task per check (core.25). Agents and people SHALL run
-the layer by hand, with `moon run ':#check-tools'`, and no branch's gate
-SHALL require it. A test that needs only git SHALL stay in
-`check-fast`.
+The repository SHALL have a `check-tools` layer, the binary tier: each
+crate's `end_to_end` program, behind its `tools` feature, run but for
+its `live` module by a moon task of its project tagged `check-tools`
+(core.25). Agents and people SHALL run the layer by hand, with
+`moon run ':#check-tools'`, and no branch's gate SHALL require it.
 
 #### Scenario: A landing to a bolt
 
@@ -25,7 +23,7 @@ SHALL require it. A test that needs only git SHALL stay in
 #### Scenario: The fast layer alone
 
 - **WHEN** `moon run ':#check-fast'` runs
-- **THEN** no test that needs moon or sluice to run a scratch repository, npm, or a registry, runs, and nothing reaches AWS
+- **THEN** no test of an `end_to_end` program runs, no test that needs moon or sluice to run a scratch repository, npm, or a registry, runs, and nothing reaches AWS
 
 #### Scenario: The registry store in the layer
 

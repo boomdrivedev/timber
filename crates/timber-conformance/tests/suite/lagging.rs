@@ -1,11 +1,15 @@
 //! The store's group over a store whose reads lag its moves, as a
 //! registry's may: within the bound its rig declares it keeps the group,
 //! with no bound it fails, and a name answered at a digest it was never
-//! at fails without a wait.
+//! at fails without a wait. Its reads lag by reads alone, so the rig lets
+//! each wait pass at once, keeping each one it was asked for: the group
+//! waits on no real clock
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::rc::Rc;
+use std::time::Duration;
 
 use timber_conformance::fakes::WORDS;
 use timber_conformance::seams::store::{self, StoreRig};
@@ -88,10 +92,20 @@ impl Store for Lagging {
 struct LaggingRig {
     store: Lagging,
     within: Duration,
+    paused: Rc<RefCell<Vec<Duration>>>,
 }
 
 impl LaggingRig {
     fn new(within: Duration, elsewhere: Option<Digest>) -> Self {
+        LaggingRig::keeping(within, elsewhere, Rc::default())
+    }
+
+    /// A rig keeping each wait it lets pass in `paused`.
+    fn keeping(
+        within: Duration,
+        elsewhere: Option<Digest>,
+        paused: Rc<RefCell<Vec<Duration>>>,
+    ) -> Self {
         LaggingRig {
             store: Lagging {
                 inner: FakeStore::new(),
@@ -99,6 +113,7 @@ impl LaggingRig {
                 lags: RefCell::default(),
             },
             within,
+            paused,
         }
     }
 }
@@ -128,6 +143,14 @@ impl StoreRig for LaggingRig {
         self.within
     }
 
+    fn pause(&self, wait: Duration) {
+        self.paused.borrow_mut().push(wait);
+    }
+
+    fn now(&self) -> u64 {
+        timber_fakes::NOW
+    }
+
     fn names_conditional(&self) -> bool {
         true
     }
@@ -140,8 +163,21 @@ impl StoreRig for LaggingRig {
 /// read a cache entry's name once it is made
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn failed(within: Duration, elsewhere: Option<Digest>) -> String {
+    failed_keeping(within, elsewhere, &Rc::default())
+}
+
+/// [`failed`]'s words, each wait the group asked for kept in `paused`.
+fn failed_keeping(
+    within: Duration,
+    elsewhere: Option<Digest>,
+    paused: &Rc<RefCell<Vec<Duration>>>,
+) -> String {
     let report = run(store::GROUP, &store::scenarios(), &|| {
-        Box::new(LaggingRig::new(within, elsewhere.clone()))
+        Box::new(LaggingRig::keeping(
+            within,
+            elsewhere.clone(),
+            paused.clone(),
+        ))
     });
     let failed: Vec<&str> = report.failures.iter().map(|f| f.scenario).collect();
     assert_eq!(
@@ -188,15 +224,16 @@ fn a_store_whose_reads_lag_with_no_bound_fails_naming_the_former_place() {
 
 #[test]
 fn a_name_at_a_digest_it_was_never_at_fails_without_a_wait() {
-    let started = Instant::now();
-    let text = failed(
+    let paused = Rc::default();
+    let text = failed_keeping(
         Duration::from_secs(30),
         Some(Digest::of(b"a digest no name was at")),
+        &paused,
     );
+    let paused = paused.borrow();
     assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "the group waited {:?} on a digest the name was never at",
-        started.elapsed()
+        paused.iter().sum::<Duration>() < Duration::from_secs(30),
+        "the group waited out its bound on a digest the name was never at: {paused:?}"
     );
     assert!(text.contains("a refused move moved the name"), "{text}");
 }

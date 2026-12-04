@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens)"
+input_file: crates/timber/src/profiles/policy/file/wrong/an-output-packed-as-notes.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, channels, the channel beta, the channel stable, environments, cache: answered
+declarations: the policy (policy file) refused: it refused; it said: component repository: projections packs changelog as notes, the ecosystem of a version's notes, which no output is packed in
