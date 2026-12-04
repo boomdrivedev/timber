@@ -7,7 +7,7 @@
 //! (absent-refused-and-unreadable-are-three-answers). A test's scripted
 //! fleet answers in their place.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use timber_seams::{SeamError, SeamResult, Source, Why};
 
@@ -43,7 +43,7 @@ pub(super) trait Fleet {
     fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()>;
 }
 
-/// The fleet's own tools, run from `PATH`.
+/// The fleet's own tools, as the target names them.
 pub(super) struct Clan {
     clan: Tool,
     nix: Tool,
@@ -52,21 +52,14 @@ pub(super) struct Clan {
 }
 
 impl Clan {
-    /// `clan`, `nix` and `nix-store` as found on `PATH`, answering as
-    /// `source`.
-    pub fn new(source: &Source) -> Clan {
-        Clan {
-            clan: Tool::new("clan", source.clone()),
-            nix: Tool::new("nix", source.clone()),
-            nix_store: Tool::new("nix-store", source.clone()),
-            source: source.clone(),
-        }
-    }
-
-    /// `clan`, `nix` and `nix-store` at the paths given, answering as
-    /// `source`, for a test's stand-ins.
-    #[cfg(test)]
-    fn with_programs(clan: &Path, nix: &Path, nix_store: &Path, source: &Source) -> Clan {
+    /// clan as `clan`, nix as `nix` and nix-store as `nix_store`, each a
+    /// path or a name found on `PATH`, answering as `source`.
+    pub fn with_programs(
+        clan: impl Into<PathBuf>,
+        nix: impl Into<PathBuf>,
+        nix_store: impl Into<PathBuf>,
+        source: &Source,
+    ) -> Clan {
         Clan {
             clan: Tool::new(clan, source.clone()),
             nix: Tool::new(nix, source.clone()),
@@ -242,43 +235,42 @@ impl Fleet for Clan {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-
-    use tempfile::TempDir;
     use timber_seams::{Seam, SeamError, Source};
 
     use super::{Clan, Fleet};
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::Ran;
     use crate::profiles::target::nix_closure::StorePath;
 
-    /// A stand-in for `nix-store` on a host whose Nix configuration
-    /// names a remote builder: it builds there each path that no
-    /// substituter holds, as Nix does, unless the run sets `builders` to
-    /// nothing, where it refuses in Nix's words.
-    const NIX_STORE: &str = "#!/bin/sh\n\
-        builders='ssh://builder x86_64-linux'\n\
-        before=''\n\
-        for arg in \"$@\"; do\n\
-          if [ \"$before\" = builders ]; then builders=\"$arg\"; fi\n\
-          before=\"$arg\"\n\
-        done\n\
-        if [ -z \"$builders\" ]; then\n\
-          echo \"error: unable to start any build; either increase '--max-jobs' or enable remote builds.\" >&2\n\
-          exit 1\n\
-        fi\n\
-        echo \"building on '$builders'\" >&2\n";
+    /// A stand-in for `nix-store` on a host whose Nix configuration names
+    /// a remote builder: it builds there each path that no substituter
+    /// holds, as Nix does, unless the run sets `builders` to nothing,
+    /// where it refuses in Nix's words
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    fn nix_store() -> StandIn {
+        StandIn::new("nix-store", |call| {
+            let args = call.args_text();
+            let builders = args
+                .windows(2)
+                .rev()
+                .find(|pair| pair[0] == "builders")
+                .map_or("ssh://builder x86_64-linux", |pair| pair[1].as_str());
+            if builders.is_empty() {
+                let words = "error: unable to start any build; either increase '--max-jobs' or \
+                             enable remote builds.\n";
+                return Ok(Ran::exited(1, "", words));
+            }
+            Ok(Ran::exited(0, "", format!("building on '{builders}'\n")))
+        })
+    }
 
     // Requirement: Apply realises the root from substituters alone
 
     #[test]
     fn a_realise_builds_nothing_on_the_builders_the_hosts_nix_names() {
-        let dir = TempDir::new().unwrap();
-        let nix_store = dir.path().join("nix-store");
-        fs::write(&nix_store, NIX_STORE).unwrap();
-        fs::set_permissions(&nix_store, fs::Permissions::from_mode(0o755)).unwrap();
-        let none = dir.path().join("none");
+        let nix_store = nix_store();
         let source = Source::new(Seam::Target, "clan");
-        let clan = Clan::with_programs(&none, &none, &nix_store, &source);
+        let clan = Clan::with_programs("clan", "nix", nix_store.program(), &source);
         let root = StorePath::unchecked("/nix/store/0000000000000000000000000000000a-root");
         match clan.realise(&root) {
             Err(SeamError::Refused(refusal)) => assert_eq!(
@@ -290,5 +282,19 @@ mod tests {
             ),
             other => panic!("the realise built on the host's builders: {other:?}"),
         }
+        let [call] = nix_store.calls().try_into().unwrap();
+        assert_eq!(
+            call.args_text(),
+            [
+                "--realise",
+                root.as_str(),
+                "--option",
+                "max-jobs",
+                "0",
+                "--option",
+                "builders",
+                ""
+            ]
+        );
     }
 }

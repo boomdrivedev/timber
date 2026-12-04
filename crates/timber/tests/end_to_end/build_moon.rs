@@ -254,6 +254,40 @@ fn a_checkouts_edit_is_not_read() {
     assert!(!rig.checkout(&revision).join("web/dist/other.txt").exists());
 }
 
+/// The checkout an ensure runs in holds its revision's tree and nothing
+/// of the bound checkout's own: no edit, no untracked file, and another
+/// revision's checkout apart.
+#[test]
+fn a_checkout_holds_the_revisions_tree_alone() {
+    let rig = MoonRig::new();
+    let repo = &rig.scratch.repo;
+    let tasks = [Task::new("web", "build", "site.txt", true, 0)];
+    repo.write("web/index.html", "first");
+    let first = rig.commit(&tasks, &[("site", "web:build")]);
+    repo.write("web/index.html", "edited, not committed");
+    repo.write("web/untracked.html", "never committed");
+    assert_eq!(rig.build.ensure(&first, &[rig.handed("site")]), Ok(()));
+    let at = rig.checkout(&first);
+    assert_eq!(
+        fs::read_to_string(at.join("web/index.html")).unwrap(),
+        "first"
+    );
+    assert!(!at.join("web/untracked.html").exists());
+    assert_eq!(scratch::git(&at, &["rev-parse", "HEAD"]), first.as_str());
+
+    repo.write("web/index.html", "second");
+    repo.write("web/added.html", "added");
+    let second = rig.commit(&tasks, &[("site", "web:build")]);
+    assert_eq!(rig.build.ensure(&second, &[rig.handed("site")]), Ok(()));
+    let other = rig.checkout(&second);
+    assert_ne!(other, at);
+    assert_eq!(
+        fs::read_to_string(other.join("web/index.html")).unwrap(),
+        "second"
+    );
+    assert!(!at.join("web/added.html").exists());
+}
+
 #[test]
 fn three_outputs_in_one_asking() {
     let rig = MoonRig::new();

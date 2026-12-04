@@ -1,5 +1,6 @@
-//! A registry in memory on a loopback port, for the registry store's unit
-//! tests: repositories of blobs, manifests and tags spoken to over the
+//! A registry in memory, served in the test's own process at a host of
+//! its own (see [`super::served`]), for the registry store's unit tests:
+//! repositories of blobs, manifests and tags spoken to over the
 //! distribution protocol as far as the store speaks it, every request
 //! kept, a mount it may decline, repositories it may make on push or hold
 //! only where made, a tag list it pages, a blob it may serve only beside a
@@ -11,12 +12,12 @@
 //! with its headers.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 use timber_seams::Digest;
+
+use super::served::{self, Request};
 
 /// One request the stub was asked: its method and its path with query.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,7 +128,7 @@ impl Default for Behaviour {
     }
 }
 
-/// The stub, serving until the test process ends.
+/// The stub, served until the test process ends.
 #[derive(Clone)]
 pub(crate) struct Stub {
     pub port: u16,
@@ -155,8 +156,6 @@ pub(crate) const GHCR_BLOB_UNKNOWN: &str =
 impl Stub {
     /// A stub behaving as `behaviour`, holding the repositories `made`.
     pub(crate) fn start(behaviour: Behaviour, made: &[&str]) -> Stub {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().unwrap().port();
         let mut state = State::default();
         for repository in made {
             state
@@ -164,13 +163,12 @@ impl Stub {
                 .insert(repository.to_string(), Held::default());
         }
         let state = Arc::new(Mutex::new(state));
-        let served = state.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                answer(stream, &served, behaviour, port);
-            }
+        let (held, at) = (state.clone(), Arc::new(OnceLock::new()));
+        let own = at.clone();
+        let port = served::serve(move |request| {
+            Some(answer(request, &held, behaviour, *own.get().unwrap()))
         });
+        at.set(port).unwrap();
         Stub { port, state }
     }
 
@@ -267,34 +265,6 @@ impl Stub {
     }
 }
 
-/// A request read whole: its method, path, headers and body.
-fn read(stream: &TcpStream) -> Option<(String, String, Vec<(String, String)>, Vec<u8>)> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
-    let mut parts = line.split_whitespace();
-    let (method, path) = (parts.next()?.to_string(), parts.next()?.to_string());
-    let mut headers = Vec::new();
-    loop {
-        let mut line = String::new();
-        reader.read_line(&mut line).ok()?;
-        let line = line.trim_end();
-        if line.is_empty() {
-            break;
-        }
-        let (name, value) = line.split_once(':')?;
-        headers.push((name.trim().to_lowercase(), value.trim().to_string()));
-    }
-    let length = headers
-        .iter()
-        .find(|(n, _)| n == "content-length")
-        .and_then(|(_, v)| v.parse().ok())
-        .unwrap_or(0);
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).ok()?;
-    Some((method, path, headers, body))
-}
-
 /// An answer: its status, headers and body.
 struct Reply {
     status: u16,
@@ -333,17 +303,17 @@ impl Reply {
     }
 }
 
-fn answer(mut stream: TcpStream, state: &Mutex<State>, behaviour: Behaviour, port: u16) {
-    let Some((method, path, headers, body)) = read(&stream) else {
-        return;
-    };
+/// The bytes the stub answers `request` with, closing its connection.
+fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u16) -> Vec<u8> {
+    let (method, path) = (request.method(), request.path());
     let reply = {
         let mut state = state.lock().unwrap();
         state.asked.push(Asked {
-            method: method.clone(),
-            path: path.clone(),
+            method: method.to_string(),
+            path: path.to_string(),
         });
-        handle(&mut state, behaviour, port, &method, &path, &headers, body)
+        let (headers, body) = (request.headers(), request.body.clone());
+        handle(&mut state, behaviour, port, method, path, &headers, body)
     };
     let head = method == "HEAD";
     let mut text = format!("HTTP/1.1 {} Stub\r\n", reply.status);
@@ -358,7 +328,7 @@ fn answer(mut stream: TcpStream, state: &Mutex<State>, behaviour: Behaviour, por
     if !head {
         bytes.extend_from_slice(&reply.body);
     }
-    let _ = stream.write_all(&bytes);
+    bytes
 }
 
 /// The query's value of `key`, percent-decoded.

@@ -357,8 +357,8 @@ fn a_lockfiles_versions_and_no_other(world: &FakeWorld) {
         "the layout's place names more than the checkout"
     );
     assert_eq!(
-        world.repo().git(&["status", "--porcelain"]),
-        "",
+        world.repo().changes(),
+        Vec::<String>::new(),
         "the layout shows in the checkout's status"
     );
 }

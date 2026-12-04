@@ -356,12 +356,65 @@ enum Found {
     Nothing,
 }
 
-/// One `GET /serving.json` at `address`, waiting a second for any
-/// answer: nothing where the connection is refused, reset or left
-/// unanswered, or reaches the asker itself; unreadable naming the
-/// address and what answered where it is not timber's document.
-fn ask(address: SocketAddr) -> SeamResult<Found> {
-    let mut stream = match TcpStream::connect_timeout(&address, ASKED) {
+/// A connection an asker opens to an address: what it writes there and
+/// reads back.
+pub(crate) trait Connection: io::Read + io::Write {
+    /// Whether the connection reaches the asker's own end, as one to a
+    /// port nothing listens on can be handed.
+    fn reaches_itself(&self) -> bool;
+
+    /// Each read waits up to `wait` for an answer.
+    fn wait_for_reads(&self, wait: Duration) -> io::Result<()>;
+}
+
+impl Connection for TcpStream {
+    fn reaches_itself(&self) -> bool {
+        self.local_addr().ok() == self.peer_addr().ok()
+    }
+
+    fn wait_for_reads(&self, wait: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(wait))
+    }
+}
+
+/// How an asker connects to an address, waiting up to a second for the
+/// connection.
+pub(crate) type Connect<'a> = &'a dyn Fn(SocketAddr) -> io::Result<Box<dyn Connection>>;
+
+/// A connection over TCP, the one an asker on a host opens.
+fn tcp(address: SocketAddr) -> io::Result<Box<dyn Connection>> {
+    Ok(Box::new(TcpStream::connect_timeout(&address, ASKED)?))
+}
+
+/// The clock an asker that started the process paces its asking by.
+pub(crate) trait Clock {
+    /// The time since a moment of the clock's own.
+    fn read(&self) -> Duration;
+
+    /// The asker waits `pause` before it asks again.
+    fn pause(&mut self, pause: Duration);
+}
+
+/// The host's clock: a pause sleeps.
+struct HostClock(Instant);
+
+impl Clock for HostClock {
+    fn read(&self) -> Duration {
+        self.0.elapsed()
+    }
+
+    fn pause(&mut self, pause: Duration) {
+        std::thread::sleep(pause);
+    }
+}
+
+/// One `GET /serving.json` at `address`, connected by `connect` and
+/// waiting a second for any answer: nothing where the connection is
+/// refused, reset or left unanswered, or reaches the asker itself;
+/// unreadable naming the address and what answered where it is not
+/// timber's document.
+fn ask(address: SocketAddr, connect: Connect<'_>) -> SeamResult<Found> {
+    let mut stream = match connect(address) {
         Ok(stream) => stream,
         // Refused, or reset while a process is still starting to listen;
         // or left unanswered for the second, which is how macOS answers a
@@ -389,7 +442,7 @@ fn ask(address: SocketAddr) -> SeamResult<Found> {
     };
     // A port nothing listens on can be handed to the asker's own end of
     // the connection, which then reaches itself: nothing answers there.
-    if stream.local_addr().ok() == stream.peer_addr().ok() {
+    if stream.reaches_itself() {
         return Ok(Found::Nothing);
     }
     let unread = |said: String| {
@@ -401,7 +454,7 @@ fn ask(address: SocketAddr) -> SeamResult<Found> {
     };
     let mut answered = Vec::new();
     let asked = stream
-        .set_read_timeout(Some(ASKED))
+        .wait_for_reads(ASKED)
         .and_then(|()| {
             stream.write_all(
                 format!(
@@ -437,16 +490,28 @@ pub fn find_or_start(
     address: SocketAddr,
     start: impl FnOnce() -> SeamResult<()>,
 ) -> SeamResult<Serving> {
-    if let Found::Serving(serving) = ask(address)? {
+    found_or_started(address, start, &tcp, &mut HostClock(Instant::now()))
+}
+
+/// [`find_or_start`] over the connections `connect` opens, paced by
+/// `clock`: a unit test answers in its own process on a paused clock
+/// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+pub(crate) fn found_or_started(
+    address: SocketAddr,
+    start: impl FnOnce() -> SeamResult<()>,
+    connect: Connect<'_>,
+    clock: &mut dyn Clock,
+) -> SeamResult<Serving> {
+    if let Found::Serving(serving) = ask(address, connect)? {
         return Ok(serving);
     }
     start()?;
-    let started = Instant::now();
+    let started = clock.read();
     loop {
-        if let Found::Serving(serving) = ask(address)? {
+        if let Found::Serving(serving) = ask(address, connect)? {
             return Ok(serving);
         }
-        if started.elapsed() >= STARTING {
+        if clock.read().saturating_sub(started) >= STARTING {
             return Err(SeamError::unreadable(
                 &asker(address),
                 format!(
@@ -456,7 +521,7 @@ pub fn find_or_start(
                 None,
             ));
         }
-        std::thread::sleep(AGAIN);
+        clock.pause(AGAIN);
     }
 }
 
@@ -475,9 +540,8 @@ pub fn serving_lock(host: &Host) -> SeamResult<File> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
 
     use tempfile::TempDir;
 
@@ -500,16 +564,9 @@ mod tests {
         }
     }
 
-    /// A git repository at `path`.
+    /// A git repository at `path`, made in the test's own process.
     fn repository(path: &Path) -> PathBuf {
-        fs::create_dir_all(path).unwrap();
-        let out = std::process::Command::new("git")
-            .args(["init", "-q"])
-            .arg(path)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+        git2::Repository::init(path).unwrap();
         path.to_path_buf()
     }
 
@@ -627,61 +684,131 @@ mod tests {
         assert_eq!(order, ["a/b", "a/x", "a-b/x"]);
     }
 
-    /// A listener on a port the system picks answering each connection
-    /// with `answer`, and its address.
-    fn answering(answer: &'static str) -> SocketAddr {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let mut asked = [0u8; 1024];
-                let _ = stream.read(&mut asked);
-                let _ = stream.write_all(answer.as_bytes());
-            }
-        });
-        address
+    /// An address the asker's connections are answered for in the test's
+    /// own process, never connected to.
+    fn address() -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], 7499))
     }
 
-    /// A port no one listens on: below the range the system hands to
-    /// connections, so no connection is given it, apart for each test by
-    /// `k`, and never bound to see it free, so no git another test runs
-    /// holds it.
-    fn nothing(k: u16) -> SocketAddr {
-        let port = 30_000 + (std::process::id() % 1_000) as u16 * 2 + k;
-        SocketAddr::from(([127, 0, 0, 1], port))
+    /// One connection answered in the process: it reads back `answer`
+    /// and keeps what the asker wrote.
+    struct Answering {
+        answer: io::Cursor<Vec<u8>>,
+        asked: Rc<RefCell<Vec<u8>>>,
+        itself: bool,
     }
 
-    /// `listener` answering each connection as the host's serving process
-    /// of process id 7 does.
-    fn serving_on(listener: TcpListener) {
-        std::thread::spawn(move || {
-            let body = r#"{"serving":"timber","revision":"r","pid":7}"#;
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let mut asked = [0u8; 1024];
-                let _ = stream.read(&mut asked);
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-                    body.len()
-                );
+    impl io::Read for Answering {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.answer.read(buf)
+        }
+    }
+
+    impl io::Write for Answering {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.asked.borrow_mut().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Connection for Answering {
+        fn reaches_itself(&self) -> bool {
+            self.itself
+        }
+
+        fn wait_for_reads(&self, _: Duration) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The connections an asker opens, each answered in the process by
+    /// what `answer` gives for its turn, counting from 0: a connection
+    /// that reads back the text, or why none was made; the first
+    /// `itself` reach the asker's own end. Keeps every request written.
+    struct Line {
+        answer: Box<dyn Fn(usize) -> io::Result<String>>,
+        turns: Cell<usize>,
+        asked: Rc<RefCell<Vec<u8>>>,
+        itself: usize,
+    }
+
+    impl Line {
+        fn new(answer: impl Fn(usize) -> io::Result<String> + 'static) -> Line {
+            Line {
+                answer: Box::new(answer),
+                turns: Cell::new(0),
+                asked: Rc::default(),
+                itself: 0,
             }
-        });
+        }
+
+        fn connect(&self, at: SocketAddr) -> io::Result<Box<dyn Connection>> {
+            assert_eq!(at, address(), "connected elsewhere");
+            let turn = self.turns.get();
+            self.turns.set(turn + 1);
+            let answer = (self.answer)(turn)?;
+            Ok(Box::new(Answering {
+                answer: io::Cursor::new(answer.into_bytes()),
+                asked: Rc::clone(&self.asked),
+                itself: turn < self.itself,
+            }))
+        }
+
+        fn asked(&self) -> String {
+            String::from_utf8(self.asked.borrow().clone()).unwrap()
+        }
+    }
+
+    /// A clock that moves only by the pauses it is asked for.
+    #[derive(Default)]
+    struct Paused {
+        at: Duration,
+        pauses: Vec<Duration>,
+    }
+
+    impl Clock for Paused {
+        fn read(&self) -> Duration {
+            self.at
+        }
+
+        fn pause(&mut self, pause: Duration) {
+            self.at += pause;
+            self.pauses.push(pause);
+        }
+    }
+
+    /// What the host's serving process of process id `pid` answers its
+    /// `/serving.json` with.
+    fn serving(pid: u32) -> String {
+        let body = format!(r#"{{"serving":"timber","revision":"4f2a9c1","pid":{pid}}}"#);
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    fn refused() -> io::Error {
+        io::Error::from(io::ErrorKind::ConnectionRefused)
+    }
+
+    /// `find_or_start` over `line`, paced by `clock`.
+    fn found(
+        line: &Line,
+        clock: &mut Paused,
+        start: impl FnOnce() -> SeamResult<()>,
+    ) -> SeamResult<Serving> {
+        found_or_started(address(), start, &|at| line.connect(at), clock)
     }
 
     #[test]
     fn a_process_answering_as_timber_is_found_and_nothing_started() {
-        let body = r#"{"serving":"timber","revision":"4f2a9c1","pid":42}"#;
-        let answer: &'static str = Box::leak(
-            format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .into_boxed_str(),
-        );
-        let address = answering(answer);
-        let found = find_or_start(address, || panic!("started a process")).unwrap();
+        let line = Line::new(|_| Ok(serving(42)));
+        let mut clock = Paused::default();
+        let found = found(&line, &mut clock, || panic!("started a process")).unwrap();
         assert_eq!(
             found,
             Serving {
@@ -690,14 +817,25 @@ mod tests {
                 pid: 42
             }
         );
+        assert_eq!(
+            line.asked(),
+            format!(
+                "GET /serving.json HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+                address()
+            )
+        );
+        assert!(clock.pauses.is_empty(), "{:?}", clock.pauses);
     }
 
     #[test]
     fn anything_else_answering_is_unreadable_naming_the_address_and_starts_nothing() {
-        let address = answering("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n<p>hello</p>");
-        match find_or_start(address, || panic!("started a process")) {
+        let line =
+            Line::new(|_| Ok("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n<p>hello</p>".into()));
+        match found(&line, &mut Paused::default(), || {
+            panic!("started a process")
+        }) {
             Err(SeamError::Unreadable(u)) => {
-                assert!(u.what.contains(&address.to_string()), "{u:?}");
+                assert!(u.what.contains(&address().to_string()), "{u:?}");
                 assert!(
                     u.said.as_deref().is_some_and(|s| s.contains("hello")),
                     "{u:?}"
@@ -709,46 +847,97 @@ mod tests {
 
     #[test]
     fn nothing_running_runs_start_once_and_answers_when_it_does() {
-        let address = nothing(0);
-        let started = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&started);
-        let found = find_or_start(address, move || {
-            counted.fetch_add(1, Ordering::SeqCst);
-            serving_on(TcpListener::bind(address).unwrap());
+        let started = Rc::new(Cell::new(0));
+        let ran = Rc::clone(&started);
+        let line = Line::new(move |_| {
+            if ran.get() == 0 {
+                Err(refused())
+            } else {
+                Ok(serving(7))
+            }
+        });
+        let counted = Rc::clone(&started);
+        let found = found(&line, &mut Paused::default(), move || {
+            counted.set(counted.get() + 1);
             Ok(())
         })
         .unwrap();
         assert_eq!(found.pid, 7);
-        assert_eq!(started.load(Ordering::SeqCst), 1);
+        assert_eq!(started.get(), 1);
     }
 
     #[test]
-    fn a_socket_bound_and_not_yet_listening_is_none_answering_and_start_runs_once() {
-        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
-
-        // A starting process's socket between its bind and its listen:
-        // macOS leaves a connection to it unanswered, Linux refuses it.
-        // The start makes that socket listen, never binds the port again:
-        // a git another test spawns can hold a copy of the socket.
-        let address = nothing(1);
-        let starting = tokio::net::TcpSocket::new_v4().unwrap();
-        starting.bind(address).unwrap();
-        let started = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&started);
-        let found = find_or_start(address, move || {
-            counted.fetch_add(1, Ordering::SeqCst);
-            // SAFETY: the descriptor is the socket's own, which it gives up.
-            let socket = unsafe { OwnedFd::from_raw_fd(starting.into_raw_fd()) };
-            // SAFETY: `listen` reads no memory of the caller's.
-            let listened = unsafe { libc::listen(socket.as_raw_fd(), 128) };
-            assert_eq!(listened, 0, "{}", io::Error::last_os_error());
-            let listener = TcpListener::from(socket);
-            listener.set_nonblocking(false).unwrap();
-            serving_on(listener);
+    fn a_connection_refused_reset_left_unanswered_or_reaching_itself_is_none_answering() {
+        // Left unanswered is how macOS answers a socket bound and not yet
+        // listening, as a starting process's is; Linux refuses it.
+        for kind in [
+            io::ErrorKind::ConnectionRefused,
+            io::ErrorKind::ConnectionReset,
+            io::ErrorKind::TimedOut,
+        ] {
+            let line = Line::new(move |turn| match turn {
+                0 => Err(io::Error::from(kind)),
+                _ => Ok(serving(7)),
+            });
+            let started = Cell::new(0);
+            let found = found(&line, &mut Paused::default(), || {
+                started.set(started.get() + 1);
+                Ok(())
+            });
+            assert_eq!(found.map(|s| s.pid), Ok(7), "{kind:?}");
+            assert_eq!(started.get(), 1, "{kind:?}");
+        }
+        let mut itself = Line::new(|_| Ok(serving(7)));
+        itself.itself = 1;
+        let started = Cell::new(0);
+        let found = found(&itself, &mut Paused::default(), || {
+            started.set(started.get() + 1);
             Ok(())
-        })
-        .unwrap();
-        assert_eq!(found.pid, 7);
-        assert_eq!(started.load(Ordering::SeqCst), 1);
+        });
+        assert_eq!(found.map(|s| s.pid), Ok(7));
+        assert_eq!(started.get(), 1);
+        assert!(
+            itself.asked().starts_with("GET /serving.json "),
+            "the answering connection was not asked"
+        );
+    }
+
+    #[test]
+    fn a_connection_that_cannot_be_made_otherwise_is_unreadable_with_the_systems_words() {
+        let line = Line::new(|_| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
+        match found(&line, &mut Paused::default(), || {
+            panic!("started a process")
+        }) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source, asker(address()));
+                assert_eq!(
+                    u.what,
+                    format!("the serving process at http://{}", address())
+                );
+                assert_eq!(
+                    u.said,
+                    Some(io::Error::from(io::ErrorKind::PermissionDenied).to_string())
+                );
+            }
+            answered => panic!("answered {answered:?}"),
+        }
+    }
+
+    #[test]
+    fn a_process_started_that_has_not_answered_in_five_seconds_is_unreadable_saying_so() {
+        let line = Line::new(|_| Err(refused()));
+        let mut clock = Paused::default();
+        match found(&line, &mut clock, || Ok(())) {
+            Err(SeamError::Unreadable(u)) => {
+                assert!(u.what.contains("did not answer in 5 seconds"), "{u:?}");
+            }
+            answered => panic!("answered {answered:?}"),
+        }
+        assert_eq!(clock.pauses, vec![AGAIN; 50], "asked again every 100 ms");
+        assert_eq!(
+            line.turns.get(),
+            52,
+            "asked once, then 51 times after the start"
+        );
     }
 }

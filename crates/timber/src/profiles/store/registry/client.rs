@@ -155,6 +155,25 @@ fn closed(error: &ureq::Error) -> bool {
     ))
 }
 
+/// The agent every request goes through: ureq's own, which connects over
+/// TCP and TLS.
+#[cfg(not(test))]
+fn agent(config: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>) -> ureq::Agent {
+    ureq::Agent::new_with_config(config.build())
+}
+
+/// The agent of a unit test, which connects only to the hosts the test
+/// serves in its own process, and through no proxy
+/// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+#[cfg(test)]
+fn agent(config: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        config.proxy(None).build(),
+        super::served::Served,
+        super::served::Unresolved,
+    )
+}
+
 /// A token a realm answers.
 #[derive(Deserialize)]
 struct Token {
@@ -176,11 +195,9 @@ pub(super) struct Client {
 
 impl Client {
     pub(super) fn new(host: &str, source: &Source) -> Client {
-        let config = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build();
+        let config = ureq::Agent::config_builder().http_status_as_error(false);
         Client {
-            agent: ureq::Agent::new_with_config(config),
+            agent: agent(config),
             host: host.to_string(),
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
@@ -721,37 +738,17 @@ pub(super) mod tests {
         answer
     }
 
-    /// A server on a loopback port answering each request in turn with
-    /// what `answer` makes of its head, its body read and set aside,
-    /// closing each connection after.
-    fn stub(answers: usize, answer: impl Fn(&str) -> String + Send + 'static) -> u16 {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().take(answers) {
-                let mut stream = stream.unwrap();
-                let mut head = String::new();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut length = 0;
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    if line == "\r\n" || line.is_empty() {
-                        break;
-                    }
-                    if let Some((name, value)) = line.split_once(':') {
-                        if name.eq_ignore_ascii_case("content-length") {
-                            length = value.trim().parse().unwrap();
-                        }
-                    }
-                    head.push_str(&line);
-                }
-                reader.read_exact(&mut vec![0; length]).unwrap();
-                stream.write_all(answer(&head).as_bytes()).unwrap();
-            }
-        });
-        port
+    /// A host served in the test's own process answering each of its
+    /// first `answers` requests with what `answer` makes of its head, its
+    /// body set aside, each answer closing its connection, and closing any
+    /// request after without an answer; answers its port.
+    fn stub(answers: usize, answer: impl Fn(&str) -> String + Send + Sync + 'static) -> u16 {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let asked = AtomicUsize::new(0);
+        super::super::served::serve(move |request| {
+            (asked.fetch_add(1, Ordering::SeqCst) < answers)
+                .then(|| answer(&request.head).into_bytes())
+        })
     }
 
     #[test]
@@ -804,64 +801,36 @@ pub(super) mod tests {
         );
     }
 
-    /// A server on a loopback port that keeps each connection open after
-    /// an answer, answering each request with the last segment of its
-    /// path, and closing a connection without an answer at a request
-    /// `drops` names by the connection's number, the request's number on
-    /// it and its line, as a far side that closed a kept connection while
-    /// the request was on its way does. Every request is kept, with the
-    /// number of the connection it came on.
+    /// A host served in the test's own process that keeps each
+    /// connection open after an answer, answering each request with the
+    /// last segment of its path, and closing a connection without an
+    /// answer at a request `drops` names by the connection's number, the
+    /// request's number on it and its line, as a far side that closed a
+    /// kept connection while the request was on its way does. Every
+    /// request is kept, with the number of the connection it came on.
     #[allow(clippy::type_complexity)]
     fn kept(
         drops: impl Fn(usize, usize, &str) -> bool + Send + Sync + 'static,
     ) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<(usize, String)>>>) {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let kept = asked.clone();
-        let drops = std::sync::Arc::new(drops);
-        std::thread::spawn(move || {
-            for (connection, stream) in listener.incoming().enumerate() {
-                let (asked, drops) = (kept.clone(), drops.clone());
-                std::thread::spawn(move || {
-                    let mut stream = stream.unwrap();
-                    let mut reader = BufReader::new(stream.try_clone().unwrap());
-                    for at in 0.. {
-                        let mut line = String::new();
-                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                            return;
-                        }
-                        let line = line.trim_end().to_string();
-                        let mut length = 0;
-                        loop {
-                            let mut header = String::new();
-                            reader.read_line(&mut header).unwrap();
-                            if header == "\r\n" || header.is_empty() {
-                                break;
-                            }
-                            if let Some((name, value)) = header.split_once(':') {
-                                if name.eq_ignore_ascii_case("content-length") {
-                                    length = value.trim().parse().unwrap();
-                                }
-                            }
-                        }
-                        reader.read_exact(&mut vec![0; length]).unwrap();
-                        asked.lock().unwrap().push((connection + 1, line.clone()));
-                        if drops(connection + 1, at, &line) {
-                            return;
-                        }
-                        let path = line.split(' ').nth(1).unwrap_or_default();
-                        let body = path.rsplit('/').next().unwrap_or_default();
-                        let head = if line.starts_with("HEAD ") { "" } else { body };
-                        let answer = format!(
-                            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{head}",
-                            body.len()
-                        );
-                        stream.write_all(answer.as_bytes()).unwrap();
-                    }
-                });
+        let port = super::super::served::serve(move |request| {
+            let line = request.line().to_string();
+            kept.lock()
+                .unwrap()
+                .push((request.connection, line.clone()));
+            if drops(request.connection, request.at, &line) {
+                return None;
             }
+            let body = request.path().rsplit('/').next().unwrap_or_default();
+            let head = if request.method() == "HEAD" { "" } else { body };
+            Some(
+                format!(
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{head}",
+                    body.len()
+                )
+                .into_bytes(),
+            )
         });
         (port, asked)
     }
@@ -939,7 +908,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_connection_refused_is_unreadable_in_the_clients_words() {
-        let port = crate::ports::unanswered();
+        let port = super::super::served::unanswered();
         let source = Source::new(timber_seams::Seam::Store, "OCI registry test");
         let client = Client::new(&format!("127.0.0.1:{port}"), &source);
         let url = format!("http://127.0.0.1:{port}/v2/");
@@ -950,7 +919,7 @@ pub(super) mod tests {
                 let words = u.said.unwrap();
                 assert!(words.to_lowercase().contains("refused"), "{words}");
             }
-            other => panic!("a port nothing listens on answered {other:?}"),
+            other => panic!("a host no one serves answered {other:?}"),
         }
         assert!(client.authorization.borrow().is_empty());
     }

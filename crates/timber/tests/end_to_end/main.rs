@@ -32,6 +32,7 @@ mod build_moon;
 mod build_stamp;
 mod cargo_projection;
 mod cargo_served;
+mod clan_push;
 mod cli;
 mod herdr_documents;
 mod host;
@@ -53,6 +54,7 @@ mod publish_tells_the_gate;
 mod push_after_landing;
 mod registry_store;
 mod serve;
+mod shared_history;
 mod status_across_machines;
 mod surfaces;
 

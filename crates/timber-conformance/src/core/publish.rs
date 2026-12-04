@@ -1198,12 +1198,6 @@ fn an_entry_missing_from_the_store(world: &FakeWorld) {
 const UNREACHABLE: &str = "fatal: unable to access 'https://forge.example/o/r.git/': \
                            Could not resolve host: forge.example\n";
 
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 /// A revision the landing answers not landed from its copy, because it
 /// landed after the copy was fetched, is refused naming the branch, the
 /// revision, the copy's time and the remote's words, saying to ask
@@ -1211,13 +1205,11 @@ fn now() -> u64 {
 /// (publish-refuses-a-revision-that-has-not-landed,
 /// absent-refused-and-unreadable-are-three-answers).
 fn a_revision_not_landed_as_last_fetched(world: &FakeWorld) {
-    let since = now();
     let landing = &world.fakes.landing;
     ok(
         timber_seams::Landing::landed(landing, &world.main, &world.head),
         "the landing's first read",
     );
-    let until = now();
     passing(world, &world.head);
     landing.unreachable(UNREACHABLE);
 
@@ -1238,9 +1230,10 @@ fn a_revision_not_landed_as_last_fetched(world: &FakeWorld) {
         (&world.main, &world.head),
         "the refusal names another branch or revision"
     );
-    assert!(
-        (since..=until).contains(fetched),
-        "the refusal names {fetched}, not when the copy was fetched"
+    assert_eq!(
+        *fetched,
+        timber_fakes::NOW,
+        "the refusal names {fetched}, not when the copy was fetched by the fakes' clock"
     );
     assert_eq!(
         r.said.as_deref(),

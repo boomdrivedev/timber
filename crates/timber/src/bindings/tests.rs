@@ -1,6 +1,9 @@
 //! Spec host-bindings: the bindings file read from a temporary
 //! directory, its path and the home directory passed in, never read
-//! from the process's environment.
+//! from the process's environment; each checkout made in it with
+//! libgit2, and every run of git the binding and its profiles make
+//! answered for it by a stand-in reading it in the test's own process
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::ffi::OsStr;
 use std::fs;
@@ -11,16 +14,21 @@ use tempfile::TempDir;
 use timber_seams::{Chain, ChannelId, ChannelName, SignerId};
 
 use super::*;
+use crate::profiles::landing::checkout;
+use crate::profiles::run::stand_in::StandIn;
 
-/// A configuration directory and a home in a temporary directory.
+/// A configuration directory and a home in a temporary directory, and
+/// git answered for every checkout made there.
 struct Host {
     dir: TempDir,
+    _git: StandIn,
 }
 
 impl Host {
     fn new() -> Host {
         Host {
             dir: TempDir::new().unwrap(),
+            _git: checkout::git(),
         }
     }
 
@@ -334,7 +342,7 @@ fn a_registry_binds_a_store_named_by_its_host_and_root() {
         Source::new(Seam::Store, "registry localhost:5000/timber")
     );
 
-    let port = crate::ports::unanswered();
+    let port = crate::profiles::store::registry::served::unanswered();
     host.write(&format!(
         "[store]\nregistry = \"127.0.0.1:{port}/timber\"\n\n[landing]\nbranch = {{}}\n\n\
          [signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n"
@@ -353,10 +361,15 @@ fn a_registry_binds_a_store_named_by_its_host_and_root() {
     }
 }
 
-/// The host's directory made a git checkout whose `origin` is at `url`.
+/// The host's directory made a git checkout on `main` whose `origin` is
+/// at `url`, in the test's own process.
 fn checkout_of(host: &Host, url: &str) {
-    git_in(host.dir.path(), &["init", "-q", "-b", "main"]);
-    git_in(host.dir.path(), &["remote", "add", "origin", url]);
+    let git = git2::Repository::init_opts(
+        host.dir.path(),
+        git2::RepositoryInitOptions::new().initial_head("main"),
+    )
+    .unwrap();
+    git.remote("origin", url).unwrap();
 }
 
 /// The repository each request `stub` was asked since its request
@@ -1403,27 +1416,33 @@ fn the_policy_command_binds_no_store_and_no_signer_whatever_the_file_names() {
     assert_eq!(files(host.dir.path()), before, "binding policy made a file");
 }
 
+/// `repo`'s index committed on its `HEAD`, after the commit `HEAD` names
+/// where it names one, by a fixed author at a fixed moment; the commit.
+fn commit(repo: &Path, message: &str) -> git2::Oid {
+    let git = git2::Repository::open(repo).unwrap();
+    let tree = git
+        .find_tree(git.index().unwrap().write_tree().unwrap())
+        .unwrap();
+    let author = git2::Signature::new(
+        "A. Uthor",
+        "author@example.com",
+        &git2::Time::new(1_767_225_600, 0),
+    )
+    .unwrap();
+    let parent = git.head().ok().and_then(|head| head.peel_to_commit().ok());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    git.commit(Some("HEAD"), &author, &author, message, &tree, &parents)
+        .unwrap()
+}
+
 /// A repository in the host's directory with one commit on `main`, its
 /// remote `origin` at `origin` where one is given, and its path and the
 /// commit.
 fn committed(host: &Host, origin: Option<&Path>) -> (PathBuf, timber_seams::Revision) {
     let repo = repository(host);
-    let git = git2::Repository::open(&repo).unwrap();
-    let tree = git
-        .find_tree(git.index().unwrap().write_tree().unwrap())
-        .unwrap();
-    let author = git2::Signature::now("A. Uthor", "author@example.com").unwrap();
-    let head = git
-        .commit(
-            Some("HEAD"),
-            &author,
-            &author,
-            "feat: a start\n",
-            &tree,
-            &[],
-        )
-        .unwrap();
+    let head = commit(&repo, "feat: a start\n");
     if let Some(origin) = origin {
+        let git = git2::Repository::open(&repo).unwrap();
         git.remote("origin", origin.to_str().unwrap()).unwrap();
     }
     (repo, timber_seams::Revision::new(head.to_string()))
@@ -1478,28 +1497,6 @@ fn the_landings_remote_is_the_files_or_the_given_one_with_the_file_there_or_not(
 // Requirement: The given landing is sluice where the repository is set up
 // for it
 
-/// git in `repo` under a fixed author and none of the host's
-/// configuration; panics with git's words where it fails.
-fn git_in(repo: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", "A. Uthor")
-        .env("GIT_AUTHOR_EMAIL", "author@example.com")
-        .env("GIT_COMMITTER_NAME", "A. Uthor")
-        .env("GIT_COMMITTER_EMAIL", "author@example.com")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
 /// sluice's policy file written into `repo`'s working tree.
 fn sluice_file(repo: &Path) {
     fs::create_dir_all(repo.join(".config")).unwrap();
@@ -1535,8 +1532,11 @@ fn sluices_file_in_the_head_commit_binds_sluice() {
     let host = Host::new();
     let repo = repository(&host);
     sluice_file(&repo);
-    git_in(&repo, &["add", ".config/sluice.toml"]);
-    git_in(&repo, &["commit", "-q", "-m", "chore: sluice gates main"]);
+    let git = git2::Repository::open(&repo).unwrap();
+    let mut index = git.index().unwrap();
+    index.add_path(Path::new(".config/sluice.toml")).unwrap();
+    index.write().unwrap();
+    commit(&repo, "chore: sluice gates main");
     let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
     assert_eq!(landing_source(landing.as_ref(), &repo), sluice());
 }
@@ -1550,10 +1550,7 @@ fn sluices_file_only_in_the_working_tree_no_file_and_no_commit_bind_a_branch() {
     let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
     assert_eq!(landing_source(landing.as_ref(), &repo), branch());
     // A commit that holds no sluice file, with one in the working tree.
-    git_in(
-        &repo,
-        &["commit", "-q", "--allow-empty", "-m", "feat: a start"],
-    );
+    commit(&repo, "feat: a start");
     let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
     assert_eq!(landing_source(landing.as_ref(), &repo), branch());
     // No file anywhere.
@@ -1586,9 +1583,10 @@ fn a_directory_git_cannot_open_is_unreadable_in_gits_words() {
 /// its path and the commit.
 fn with_remotes(host: &Host, remotes: &[&str]) -> (PathBuf, timber_seams::Revision) {
     let (repo, head) = committed(host, None);
+    let git = git2::Repository::open(&repo).unwrap();
     for remote in remotes {
         let at = host.dir.path().join(format!("{remote}.git"));
-        git_in(&repo, &["remote", "add", remote, at.to_str().unwrap()]);
+        git.remote(remote, at.to_str().unwrap()).unwrap();
     }
     (repo, head)
 }
@@ -1606,21 +1604,24 @@ fn remote_read(
             landed: true,
             read: timber_seams::Read::Source,
         }) => None,
-        Err(SeamError::Unreadable(u)) => {
-            let said = u.said.unwrap_or_default();
-            let read: Vec<&str> = ["origin", "upstream", "github", "gitlab"]
-                .into_iter()
-                .filter(|remote| {
-                    let at = host.dir.path().join(format!("{remote}.git"));
-                    said.contains(&at.display().to_string())
-                })
-                .collect();
-            match read.as_slice() {
-                [remote] => Some(remote.to_string()),
-                _ => panic!("the landing read no one remote: {said}"),
-            }
-        }
+        Err(SeamError::Unreadable(u)) => Some(remote_named(host, &u.said.unwrap_or_default())),
         other => panic!("the landing answered {other:?}"),
+    }
+}
+
+/// The one remote at a path in `host`'s directory whose address `said`
+/// names, as git names a remote that does not answer.
+fn remote_named(host: &Host, said: &str) -> String {
+    let read: Vec<&str> = ["origin", "upstream", "github", "gitlab"]
+        .into_iter()
+        .filter(|remote| {
+            let at = host.dir.path().join(format!("{remote}.git"));
+            said.contains(&at.display().to_string())
+        })
+        .collect();
+    match read.as_slice() {
+        [remote] => remote.to_string(),
+        _ => panic!("no one remote was read: {said}"),
     }
 }
 
@@ -1705,116 +1706,52 @@ fn a_written_landing_with_no_remote_reads_its_own_refs_in_a_clone() {
 // Requirement: A table the file leaves out is bound to its given profile,
 // the given ledger kept on the landing's remote
 
-/// `stable`'s ref in the ledger's git refs.
-const STABLE_REF: &str = "refs/timber/ledger/stable";
-
-/// A bare repository at `<name>.git` in the host's directory, as a
-/// remote holds a checkout's refs, and its path.
-fn bare(host: &Host, name: &str) -> PathBuf {
-    let at = host.dir.path().join(format!("{name}.git"));
-    git2::Repository::init_opts(
-        &at,
-        git2::RepositoryInitOptions::new()
-            .bare(true)
-            .initial_head("main"),
-    )
-    .unwrap();
-    at
-}
-
-/// The commit `name` names in the repository at `git_dir`, a checkout
-/// or a bare one, or none where it names none.
-fn ref_at(git_dir: &Path, name: &str) -> Option<String> {
-    let git = git2::Repository::open(git_dir).unwrap();
-    let found = git.revparse_single(name).ok();
-    found.map(|object| object.id().to_string())
-}
-
-/// The first promotion of `stable`, signed as the gate.
-fn promotion() -> Envelope {
-    let body = timber_seams::Promotion {
-        channel: ChannelName::new("stable"),
-        component: stable().component_name(),
-        to: timber_seams::Moved {
-            version: timber_seams::Version::new("0.1.0"),
-            index: Digest::of(b"0.1.0's index"),
-        },
-        from: None,
-        predecessor: None,
-        asked_by: SignerId::new("gate"),
-        policy: timber_seams::Satisfied {
-            revision: timber_seams::Revision::new(format!("{:040x}", 1)),
-            claims: vec![],
-        },
-        at: 1_767_225_600,
-    };
-    let signer = timber_fakes::FakeSigner::new();
-    signer.hold(&SignerId::new("gate"));
-    timber_seams::Signer::sign(
-        &signer,
-        &body.claim(timber_seams::Revision::new(format!("{:040x}", 1))),
-        &SignerId::new("gate"),
-    )
-    .unwrap()
-}
-
-/// `stable`'s first promotion appended through the ledger the host binds
-/// for a promote in `repo`, its given layout made first, since a promote
-/// never makes it.
-fn promoted(host: &Host, repo: &Path) -> Envelope {
+/// The binding the host makes for a promote in `repo`, its given layout
+/// made first, since a promote never makes it.
+fn promote(host: &Host, repo: &Path) -> Binding {
     profiles::store::layout::Layout::create(host.given_layout()).unwrap();
-    let binding = host
-        .bind(repo, For::Promote)
-        .unwrap_or_else(|not| panic!("promote bound nothing: {not}"));
-    let promotion = promotion();
-    binding
-        .seams
-        .ledger
-        .append(&stable(), &promotion, None)
-        .unwrap();
-    promotion
+    host.bind(repo, For::Promote)
+        .unwrap_or_else(|not| panic!("promote bound nothing: {not}"))
+}
+
+/// The remote `binding`'s git ref ledger reads `stable`'s chain from, by
+/// the address its answer names, among the remotes at paths in
+/// `remotes`'s directory, none of which answers; none where it reads the
+/// repository's own refs, which hold no chain. The ledger appends where
+/// it reads, which the binary tier proves of real git
+/// (`ledger_git_ref.rs`), as it proves a second clone with no file
+/// reading what one appended (`status_across_machines.rs`).
+fn ledger_read(remotes: &Host, binding: &Binding) -> Option<String> {
+    match binding.seams.ledger.chain(&stable()) {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.source, Source::new(Seam::Ledger, "git_ref"));
+            None
+        }
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, Source::new(Seam::Ledger, "git_ref"));
+            Some(remote_named(remotes, &u.said.unwrap_or_default()))
+        }
+        other => panic!("the given ledger answered {other:?}"),
+    }
 }
 
 #[test]
 fn no_ledger_table_keeps_the_chain_on_origin_and_a_second_clone_with_no_file_reads_it() {
     let host = Host::new();
-    let origin = bare(&host, "origin");
+    let origin = host.dir.path().join("origin.git");
     let (repo, _) = committed(&host, Some(&origin));
-    let promotion = promoted(&host, &repo);
-    let held = ref_at(&origin, STABLE_REF).expect("origin holds stable's chain");
-    assert_eq!(ref_at(&repo, STABLE_REF), Some(held), "the copy follows");
+    let promote = promote(&host, &repo);
+    assert_eq!(ledger_read(&host, &promote).as_deref(), Some("origin"));
 
     // A second machine, with no bindings file, in another clone of origin.
     let other = Host::new();
-    let clone = other.dir.path().join("clone");
-    git_in(
-        other.dir.path(),
-        &[
-            "clone",
-            "-q",
-            origin.to_str().unwrap(),
-            clone.to_str().unwrap(),
-        ],
-    );
+    let (clone, _) = committed(&other, Some(&origin));
     let before = files(other.dir.path());
-    let chain = other
+    let status = other
         .bind(&clone, For::Status)
-        .unwrap_or_else(|not| panic!("status bound nothing: {not}"))
-        .seams
-        .ledger
-        .chain(&stable())
-        .unwrap_or_else(|not| panic!("the second clone read no chain: {not}"));
-    assert_eq!(chain.claims, vec![promotion]);
-    assert_eq!(chain.read, timber_seams::Read::Source);
-    // Status wrote nothing but the refs it fetched into the clone's copy.
-    let git = clone.join(".git");
-    let outside = |all: Vec<(PathBuf, Vec<u8>)>| -> Vec<(PathBuf, Vec<u8>)> {
-        all.into_iter()
-            .filter(|(p, _)| !p.starts_with(&git))
-            .collect()
-    };
-    assert_eq!(outside(files(other.dir.path())), outside(before));
-    assert!(ref_at(&clone, "refs/timber/fetched/stable").is_some());
+        .unwrap_or_else(|not| panic!("status bound nothing: {not}"));
+    assert_eq!(ledger_read(&host, &status).as_deref(), Some("origin"));
+    assert_eq!(files(other.dir.path()), before, "status wrote a file");
     assert!(!other.data().exists() && !other.file().exists());
 }
 
@@ -1822,36 +1759,26 @@ fn no_ledger_table_keeps_the_chain_on_origin_and_a_second_clone_with_no_file_rea
 fn a_checkout_with_no_remote_and_no_ledger_table_appends_to_its_own_ref() {
     let host = Host::new();
     let (repo, _) = committed(&host, None);
-    promoted(&host, &repo);
-    assert!(ref_at(&repo, STABLE_REF).is_some(), "its own ref holds it");
-    assert_eq!(ref_at(&repo, "refs/timber/fetched/stable"), None);
+    assert_eq!(ledger_read(&host, &promote(&host, &repo)), None);
 }
 
 #[test]
 fn a_written_landing_with_no_remote_keeps_the_given_ledger_in_its_own_refs() {
     let host = Host::new();
-    let origin = bare(&host, "origin");
-    let (repo, _) = committed(&host, Some(&origin));
+    let (repo, _) = committed(&host, Some(&host.dir.path().join("origin.git")));
     host.write("[landing]\nbranch = {}\n");
-    promoted(&host, &repo);
-    assert!(ref_at(&repo, STABLE_REF).is_some(), "its own ref holds it");
-    assert_eq!(ref_at(&origin, STABLE_REF), None, "origin was written");
+    assert_eq!(ledger_read(&host, &promote(&host, &repo)), None);
 }
 
 #[test]
 fn a_written_landings_remote_carries_the_given_ledger() {
     let host = Host::new();
-    let origin = bare(&host, "origin");
-    let upstream = bare(&host, "upstream");
-    let (repo, _) = committed(&host, Some(&origin));
-    git_in(
-        &repo,
-        &["remote", "add", "upstream", upstream.to_str().unwrap()],
-    );
+    let (repo, _) = with_remotes(&host, &["origin", "upstream"]);
     host.write("[landing]\nbranch = { remote = \"upstream\" }\n");
-    promoted(&host, &repo);
-    assert!(ref_at(&upstream, STABLE_REF).is_some(), "upstream holds it");
-    assert_eq!(ref_at(&origin, STABLE_REF), None, "origin was written");
+    assert_eq!(
+        ledger_read(&host, &promote(&host, &repo)).as_deref(),
+        Some("upstream")
+    );
 }
 
 #[test]

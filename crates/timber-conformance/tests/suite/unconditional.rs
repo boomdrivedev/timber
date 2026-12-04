@@ -116,6 +116,10 @@ impl StoreRig for UnconditionalRig {
     fn names_conditional(&self) -> bool {
         self.declares
     }
+
+    fn now(&self) -> u64 {
+        timber_fakes::NOW
+    }
 }
 
 /// The group's report over the store, its names declared conditional or

@@ -26,7 +26,6 @@
 
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Args;
 use serde_json::{json, Value};
@@ -35,7 +34,7 @@ use timber_core::{answer_json, apply, Applied, ApplyAsk};
 use timber_seams::{Branch, ComponentName, EnvironmentName, SeamError, SeamResult};
 
 use crate::bindings::Teller;
-use crate::commands::promote;
+use crate::commands::{now, promote};
 use crate::{render, unsigned, Binding};
 
 #[derive(Debug, Args)]
@@ -119,12 +118,6 @@ pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut
         ),
         Err(not) => render::code(not),
     }
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Converged> {
@@ -290,7 +283,6 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::PathBuf;
-    use std::process::Command;
 
     use clap::Parser;
     use serde_json::{json, Value};
@@ -306,6 +298,7 @@ mod tests {
 
     use super::*;
     use crate::bindings::{self, For, Teller};
+    use crate::commands::MOMENT;
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -344,28 +337,34 @@ mod tests {
     /// When the fake target's apply converges.
     const CONVERGED: &str = "2026-11-05T09:00:00Z";
 
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_AUTHOR_NAME", "A. Uthor")
-            .env("GIT_AUTHOR_EMAIL", "author@example.com")
-            .env("GIT_COMMITTER_NAME", "A. Uthor")
-            .env("GIT_COMMITTER_EMAIL", "author@example.com")
-            .output()
-            .expect("git runs");
-        assert!(
-            out.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8(out.stdout)
-            .unwrap()
-            .trim_end()
-            .to_string()
+    /// A repository at `repo` on `main` with [`POLICY`] committed by the
+    /// fixed author at the moment the commands ask, made in the test's own
+    /// process; its head.
+    fn landed(repo: &Path) -> Revision {
+        let git = git2::Repository::init_opts(
+            repo,
+            git2::RepositoryInitOptions::new().initial_head("main"),
+        )
+        .unwrap();
+        fs::create_dir_all(repo.join(".config")).unwrap();
+        fs::write(repo.join(".config/timber.toml"), POLICY).unwrap();
+        let mut index = git.index().unwrap();
+        index.add_path(Path::new(".config/timber.toml")).unwrap();
+        index.write().unwrap();
+        let tree = git.find_tree(index.write_tree().unwrap()).unwrap();
+        let at = git2::Time::new(i64::try_from(MOMENT).unwrap(), 0);
+        let author = git2::Signature::new("A. Uthor", "author@example.com", &at).unwrap();
+        let head = git
+            .commit(
+                Some("HEAD"),
+                &author,
+                &author,
+                "feat: the machine\n",
+                &tree,
+                &[],
+            )
+            .unwrap();
+        Revision::new(head.to_string())
     }
 
     fn of(channel: &str) -> ChannelId {
@@ -438,12 +437,7 @@ mod tests {
         fn new() -> Scratch {
             let dir = TempDir::new().unwrap();
             let repo = dir.path().join("repo");
-            git(dir.path(), &["init", "-q", "-b", "main", "repo"]);
-            fs::create_dir_all(repo.join(".config")).unwrap();
-            fs::write(repo.join(".config/timber.toml"), POLICY).unwrap();
-            git(&repo, &["add", "--", ".config/timber.toml"]);
-            git(&repo, &["commit", "-q", "-m", "feat: the machine"]);
-            let head = Revision::new(git(&repo, &["rev-parse", "HEAD"]));
+            let head = landed(&repo);
             let mut fakes = Fakes::new();
             fakes.policy.declares(declared());
             fakes.landing.land(&Branch::new("main"), &head);
@@ -583,11 +577,13 @@ mod tests {
             }
         }
 
-        /// `args` asked through `run` over `binding`: the exit code and
-        /// what it printed.
+        /// `args` asked through `run` over `binding`, git's reads of the
+        /// checkout for a binding answered in the process: the exit code
+        /// and what it printed.
         fn run_over(&self, binding: &SeamResult<Binding>, args: &[&str]) -> (i32, String) {
             let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
                 .expect("the arguments parse");
+            let _git = crate::profiles::landing::checkout::git();
             let mut out = Vec::new();
             let code = crate::run(&cli, binding, &self.repo, &mut out);
             (code, String::from_utf8(out).unwrap())
@@ -783,6 +779,7 @@ mod tests {
     #[test]
     fn apply_makes_no_store() {
         let s = Scratch::new();
+        let _git = crate::profiles::landing::checkout::git();
         let file = s.dir.path().join("config/timber/config.toml");
         let data = s.dir.path().join("data");
         let home = s.dir.path().join("home");

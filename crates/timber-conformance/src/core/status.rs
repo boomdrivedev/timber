@@ -686,9 +686,8 @@ fn the_landing_read_as_last_fetched(world: &FakeWorld) {
     two_versions(world);
     world.declare_channels(&[(BETA, None), (STABLE, None)]);
     world.promote_fake(STABLE, VERSION);
-    let since = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    // The fakes read no real clock: the copy is fetched at theirs.
+    let since = timber_fakes::NOW;
     let first = asked(world);
     assert_eq!(
         first.channels.as_ref().map(|c| &c.landing),

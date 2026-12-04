@@ -44,13 +44,10 @@ use timber_seams::{
 };
 
 pub mod bindings;
+mod clock;
 pub mod commands;
 pub mod profiles;
 pub mod render;
-
-#[cfg(test)]
-#[path = "../tests/ports/mod.rs"]
-mod ports;
 
 #[cfg(test)]
 mod wrong;

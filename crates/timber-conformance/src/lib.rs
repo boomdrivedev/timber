@@ -84,6 +84,7 @@ pub mod fixture;
 pub mod register;
 pub mod scenario;
 pub mod seams;
+pub mod shared;
 pub mod statement;
 pub mod world;
 

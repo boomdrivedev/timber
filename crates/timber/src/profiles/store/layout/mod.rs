@@ -27,7 +27,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use serde::Deserialize;
 use timber_seams::{
@@ -70,7 +70,7 @@ impl fmt::Debug for Clock {
 impl Clock {
     fn system() -> Clock {
         Clock(Arc::new(|| {
-            SystemTime::now()
+            crate::clock::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs())
         }))
@@ -441,11 +441,13 @@ pub(super) mod tests {
 
     use super::*;
 
-    /// A layout made in a new temporary directory.
+    /// A layout made in a new temporary directory, its clock at [`AT`],
+    /// so a test reads no real clock
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
     pub(crate) fn fresh() -> (TempDir, Layout) {
         let dir = TempDir::new().expect("a temporary directory");
         let layout = Layout::create(dir.path().join("layout")).expect("a layout made");
-        (dir, layout)
+        (dir, layout.with_clock(|| AT))
     }
 
     fn unreadable(answer: SeamResult<Layout>) -> timber_seams::Unreadable {

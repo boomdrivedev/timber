@@ -11,7 +11,7 @@ pub mod landing;
 pub mod ledger;
 pub mod policy;
 pub mod projection;
-mod run;
+pub(crate) mod run;
 pub mod signer;
 pub mod store;
 pub mod target;

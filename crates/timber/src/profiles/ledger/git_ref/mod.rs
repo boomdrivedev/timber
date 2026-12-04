@@ -33,7 +33,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use timber_seams::{
     canonical, Chain, ChannelId, Claim, Digest, Envelope, Ledger, Promotion, Read, Seam, SeamError,
@@ -75,7 +75,7 @@ fn fetched(channel: &ChannelId) -> String {
 
 /// The time now, in seconds since the Unix epoch.
 fn now() -> u64 {
-    SystemTime::now()
+    crate::clock::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }

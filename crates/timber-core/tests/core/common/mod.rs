@@ -1,8 +1,9 @@
 //! Repositories in a temporary directory, made, committed to, tagged,
 //! branched, pushed and read in the test's own process with libgit2, by
-//! a fixed author, for the core's tests over real history. No test of
-//! the core runs the git command but the one contract test holding the
-//! fake shared history to it.
+//! a fixed author at a fixed moment, for the core's tests over real
+//! history. No test of the core runs the git command: the suite's walk
+//! over a shared history holds the fake to it
+//! (a-fake-is-proved-by-its-seams-suite-alone).
 
 #![allow(dead_code)]
 
@@ -109,9 +110,40 @@ impl Fixture {
     }
 }
 
-/// The fixed author, committing now.
-fn author() -> Signature<'static> {
-    Signature::now("A. Uthor", "author@example.com").unwrap()
+/// Each file under `dir` dated at one moment long past, so a file written
+/// after it shows a later one: a test sees a rewrite, even of the same
+/// bytes, with no wait on the clock
+/// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+pub fn aged(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            aged(&path);
+        } else {
+            let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(past)
+                .unwrap();
+        }
+    }
+}
+
+/// The fixed author, committing at a fixed moment, 2026-01-01, so a test
+/// reads no real clock
+/// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+pub fn author() -> Signature<'static> {
+    Signature::new(
+        "A. Uthor",
+        "author@example.com",
+        &git2::Time::new(1_767_225_600, 0),
+    )
+    .unwrap()
 }
 
 /// `message` as `git commit -m` and `git tag -m` keep it: trailing

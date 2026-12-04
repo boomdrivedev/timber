@@ -103,6 +103,10 @@ impl StoreRig for FakeStoreRig {
     fn names_conditional(&self) -> bool {
         true
     }
+
+    fn now(&self) -> u64 {
+        timber_fakes::NOW
+    }
 }
 
 /// The fake build, which a second host asks through another handle on
@@ -315,6 +319,10 @@ impl LandingRig for FakeLandingRig {
     fn unreachable(&self) -> String {
         self.fakes.landing.unreachable(WORDS);
         WORDS.into()
+    }
+
+    fn now(&self) -> u64 {
+        timber_fakes::NOW
     }
 }
 
@@ -829,6 +837,10 @@ impl LedgerRig for FakeLedgerRig {
             &[LedgerOp::Append, LedgerOp::Chain],
         )
     }
+
+    fn now(&self) -> u64 {
+        timber_fakes::NOW
+    }
 }
 
 /// The fake store, scripted to hold other bytes under the digest of the
@@ -884,6 +896,10 @@ impl StoreRig for OtherBytesRig {
     /// digest.
     fn names_conditional(&self) -> bool {
         true
+    }
+
+    fn now(&self) -> u64 {
+        timber_fakes::NOW
     }
 }
 

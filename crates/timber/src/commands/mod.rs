@@ -1,6 +1,8 @@
 //! One module per command: its arguments, the one question it puts to
 //! the core, and its answer as text
-//! (every-surface-renders-the-one-cores-answer).
+//! (every-surface-renders-the-one-cores-answer). A command reads the
+//! asker's time from the clock and hands it to the core, which reads
+//! none.
 
 pub mod apply;
 pub mod policy;
@@ -16,3 +18,15 @@ pub mod verify;
 
 #[cfg(test)]
 mod command_line;
+
+/// The moment asked, in seconds since the Unix epoch, by the library's
+/// clock: the host's, and [`MOMENT`] in a unit test, which reads no real
+/// clock (logic-is-tested-as-units-and-few-tests-run-the-binary).
+pub(crate) fn now() -> u64 {
+    crate::clock::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+#[cfg(test)]
+pub(crate) use crate::clock::MOMENT;

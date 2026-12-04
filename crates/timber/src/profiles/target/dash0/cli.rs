@@ -325,8 +325,10 @@ impl Backend for Cli {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
+    use std::rc::Rc;
 
     use serde_json::json;
     use tempfile::TempDir;
@@ -337,14 +339,14 @@ mod tests {
 
     use super::super::marker::Applying;
     use super::*;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::{under_env, Call};
 
     const API: &str = "https://api.us-east-1.aws.dash0.com";
     const DATASET: &str = "deneb";
 
-    /// The variable naming the stand-in's folder to a child of this test
-    /// binary, which runs every operation with the host's own `DASH0_*`
-    /// variables set in its environment, as timber's would be.
-    const CHILD: &str = "TIMBER_TEST_DASH0_STAND_IN";
+    /// The program the profile is handed, as `Dash0::new` names it.
+    const PROGRAM: &str = "dash0";
 
     /// What the token's file holds, which no run is given.
     const SECRET: &str = "auth_0123456789secret";
@@ -353,14 +355,19 @@ mod tests {
         Source::new(Seam::Target, "dash0")
     }
 
-    /// A stand-in `dash0`, written by the test, which records each run's
-    /// arguments, its environment, the configuration folder it was handed
-    /// and what that folder held, and the files its `-f` names, each run
-    /// in a folder of its own numbered from 0; and answers the n-th run
-    /// with what the test sets for it, printing nothing and exiting 0
-    /// where it sets nothing.
-    struct StandIn {
-        dir: PathBuf,
+    /// `dash0` played by a stand-in, which keeps what each run was handed:
+    /// its arguments, its environment, the configuration folder it was
+    /// handed and what that folder held, and the files its `-f` names,
+    /// each read while the run's folder is there; and answers the n-th
+    /// run, from 0, with what the test sets for it, printing nothing and
+    /// exiting 0 where it sets nothing
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary). A token's
+    /// file is in a folder of its own.
+    struct Played {
+        dir: TempDir,
+        runs: Rc<RefCell<Vec<Run>>>,
+        answers: Rc<RefCell<BTreeMap<usize, Ran>>>,
+        _dash0: StandIn,
     }
 
     /// What one run of the stand-in was handed.
@@ -374,92 +381,104 @@ mod tests {
         contents: Option<String>,
     }
 
-    impl StandIn {
-        /// The stand-in in `dir`, with a token's file beside it.
-        fn at(dir: &Path) -> StandIn {
-            let at = dir.display();
-            let script = format!(
-                "#!/bin/sh\n\
-                 d='{at}'\n\
-                 n=$(ls \"$d/runs\" | wc -l | tr -d ' ')\n\
-                 r=\"$d/runs/$n\"\n\
-                 mkdir \"$r\"\n\
-                 for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"$r/args\"\n\
-                 env > \"$r/env\"\n\
-                 prev=\n\
-                 for arg in \"$@\"; do\n\
-                 case \"$prev\" in\n\
-                 --config-dir) printf '%s' \"$arg\" > \"$r/config-dir\"; ls -A \"$arg\" > \"$r/config-held\" ;;\n\
-                 -f) if [ -d \"$arg\" ]; then ls \"$arg\" > \"$r/files\"; cat \"$arg\"/* > \"$r/contents\"; \
-                     else cat \"$arg\" > \"$r/contents\"; fi ;;\n\
-                 esac\n\
-                 prev=$arg\n\
-                 done\n\
-                 if [ -f \"$d/answers/$n.out\" ]; then cat \"$d/answers/$n.out\"; fi\n\
-                 if [ -f \"$d/answers/$n.err\" ]; then cat \"$d/answers/$n.err\" >&2; fi\n\
-                 if [ -f \"$d/answers/$n.code\" ]; then exit \"$(cat \"$d/answers/$n.code\")\"; fi\n\
-                 exit 0\n"
-            );
-            for folder in ["runs", "answers"] {
-                fs::create_dir_all(dir.join(folder)).unwrap();
+    /// The names in `dir`, each on a line of its own, in order.
+    fn listed(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn lines(names: &[String]) -> String {
+        names.iter().map(|name| format!("{name}\n")).collect()
+    }
+
+    impl Run {
+        /// What `call` was handed, its folders read as they are now.
+        fn of(call: &Call) -> Run {
+            let args = call.args_text();
+            let after = |flag: &str| {
+                args.windows(2)
+                    .find(|pair| pair[0] == flag)
+                    .map(|pair| PathBuf::from(&pair[1]))
+            };
+            let config = after("--config-dir").expect("the run was handed no --config-dir");
+            let (mut files, mut contents) = (None, None);
+            if let Some(file) = after("-f") {
+                if file.is_dir() {
+                    let names = listed(&file);
+                    files = Some(lines(&names));
+                    contents = Some(
+                        names
+                            .iter()
+                            .map(|name| fs::read_to_string(file.join(name)).unwrap())
+                            .collect(),
+                    );
+                } else {
+                    contents = Some(fs::read_to_string(&file).unwrap());
+                }
             }
-            let program = dir.join("dash0");
-            fs::write(&program, script).unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-            fs::write(dir.join("token"), SECRET).unwrap();
-            StandIn {
-                dir: dir.to_path_buf(),
+            Run {
+                env: call
+                    .env
+                    .iter()
+                    .map(|(name, value)| {
+                        format!("{}={}", name.to_string_lossy(), value.to_string_lossy())
+                    })
+                    .collect(),
+                config_dir: config.display().to_string(),
+                config_held: lines(&listed(&config)),
+                files,
+                contents,
+                args,
+            }
+        }
+    }
+
+    impl Played {
+        fn new() -> Played {
+            let dir = TempDir::new().unwrap();
+            fs::write(dir.path().join("token"), SECRET).unwrap();
+            let runs: Rc<RefCell<Vec<Run>>> = Rc::default();
+            let answers: Rc<RefCell<BTreeMap<usize, Ran>>> = Rc::default();
+            let dash0 = StandIn::new(PROGRAM, {
+                let (runs, answers) = (runs.clone(), answers.clone());
+                move |call: &Call| {
+                    let n = runs.borrow().len();
+                    runs.borrow_mut().push(Run::of(call));
+                    let answer = answers.borrow().get(&n).cloned();
+                    Ok(answer.unwrap_or_else(|| Ran::exited(0, "", "")))
+                }
+            });
+            Played {
+                dir,
+                runs,
+                answers,
+                _dash0: dash0,
             }
         }
 
         fn cli(&self) -> Cli {
-            Cli::new(self.dir.join("dash0"), &source())
+            Cli::new(PROGRAM, &source())
         }
 
         fn token(&self) -> PathBuf {
-            self.dir.join("token")
+            self.dir.path().join("token")
         }
 
         /// Run `n` prints `out`, says `err` on its stderr and exits with
         /// `code`.
         fn answers(&self, n: usize, out: &str, err: &str, code: i32) {
-            let answers = self.dir.join("answers");
-            fs::write(answers.join(format!("{n}.out")), out).unwrap();
-            fs::write(answers.join(format!("{n}.err")), err).unwrap();
-            fs::write(answers.join(format!("{n}.code")), code.to_string()).unwrap();
+            let ran = Ran::exited(code, out, err);
+            self.answers.borrow_mut().insert(n, ran);
         }
 
         /// Every run, in order.
-        fn runs(&self) -> Vec<Run> {
-            let read = |run: &Path, name: &str| fs::read_to_string(run.join(name)).ok();
-            let lines = |text: Option<String>| -> Vec<String> {
-                text.unwrap_or_default()
-                    .lines()
-                    .map(str::to_string)
-                    .collect()
-            };
-            let count = fs::read_dir(self.dir.join("runs")).unwrap().count();
-            (0..count)
-                .map(|n| {
-                    let run = self.dir.join("runs").join(n.to_string());
-                    Run {
-                        args: lines(read(&run, "args")),
-                        env: lines(read(&run, "env")),
-                        config_dir: read(&run, "config-dir").unwrap(),
-                        config_held: read(&run, "config-held").unwrap(),
-                        files: read(&run, "files"),
-                        contents: read(&run, "contents"),
-                    }
-                })
-                .collect()
+        fn runs(&self) -> std::cell::Ref<'_, Vec<Run>> {
+            self.runs.borrow()
         }
-    }
-
-    /// A stand-in in a folder of its own.
-    fn stand_in() -> (TempDir, StandIn) {
-        let dir = TempDir::new().unwrap();
-        let stand_in = StandIn::at(dir.path());
-        (dir, stand_in)
     }
 
     fn at(token: &Path) -> At<'_> {
@@ -520,9 +539,10 @@ mod tests {
     }
 
     /// Each of `runs` was handed an empty configuration folder of its own,
-    /// not `~/.dash0`, removed once its operation ended, and no variable of
-    /// the host's own `dash0`.
-    fn of_their_own(runs: &[Run], home: Option<&Path>) {
+    /// not `host`, the host's own `dash0` configuration folder, removed
+    /// once its operation ended, and no variable of the host's own
+    /// `dash0`.
+    fn of_their_own(runs: &[Run], host: Option<&Path>) {
         for run in runs {
             assert_eq!(
                 run.config_held, "",
@@ -535,8 +555,8 @@ mod tests {
                 folder.display()
             );
             assert!(!folder.exists(), "{} was left behind", folder.display());
-            if let Some(home) = home {
-                assert_ne!(Path::new(&run.config_dir), home.join(".dash0"));
+            if let Some(host) = host {
+                assert_ne!(Path::new(&run.config_dir), host);
             }
             let dash0: Vec<&String> = run.env.iter().filter(|l| l.starts_with("DASH0_")).collect();
             assert!(dash0.is_empty(), "the run saw {dash0:?}");
@@ -556,7 +576,7 @@ mod tests {
 
     #[test]
     fn a_dry_run_is_handed_the_files_and_no_token_address_or_dataset() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let printed = json!([
             { "path": "0.yaml", "changes": [
                 { "op": "apply", "kind": "Dashboard", "name": "Overview", "originOrId": "overview" },
@@ -566,9 +586,9 @@ mod tests {
                 { "op": "apply", "kind": "Check rule", "name": "Latency", "originOrId": "latency" },
             ]},
         ]);
-        stand_in.answers(0, &printed.to_string(), "", 0);
+        played.answers(0, &printed.to_string(), "", 0);
         let files = [b"kind: Dashboard\n".to_vec(), b"kind: CheckRule\n".to_vec()];
-        let documents = stand_in.cli().validate(&files).unwrap();
+        let documents = played.cli().validate(&files).unwrap();
         assert_eq!(
             documents,
             [
@@ -592,7 +612,7 @@ mod tests {
                 },
             ]
         );
-        let runs = stand_in.runs();
+        let runs = played.runs();
         let [run] = runs.as_slice() else {
             panic!("{runs:?}")
         };
@@ -610,10 +630,10 @@ mod tests {
 
     #[test]
     fn a_dry_run_naming_a_file_timber_did_not_write_is_unreadable() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let printed = json!([{ "path": "../other.yaml", "changes": [] }]);
-        stand_in.answers(0, &printed.to_string(), "", 0);
-        match stand_in.cli().validate(&[b"kind: Dashboard\n".to_vec()]) {
+        played.answers(0, &printed.to_string(), "", 0);
+        match played.cli().validate(&[b"kind: Dashboard\n".to_vec()]) {
             Err(SeamError::Unreadable(u)) => {
                 let said = u.said.unwrap();
                 assert!(said.contains("\"../other.yaml\""), "{said}");
@@ -626,14 +646,14 @@ mod tests {
 
     #[test]
     fn the_marker_is_read_with_each_setting_as_a_flag_around_the_subcommand() {
-        let (_dir, stand_in) = stand_in();
-        stand_in.answers(0, &answered(&record()), "", 0);
-        let token = stand_in.token();
+        let played = Played::new();
+        played.answers(0, &answered(&record()), "", 0);
+        let token = played.token();
         let id = marker().id();
-        let held = stand_in.cli().marker(&at(&token), &id).unwrap().unwrap();
+        let held = played.cli().marker(&at(&token), &id).unwrap().unwrap();
         assert_eq!(held.updated_at.as_deref(), Some("2026-11-14T10:00:00Z"));
         assert_eq!(marker().read(&held), Ok(record()));
-        let runs = stand_in.runs();
+        let runs = played.runs();
         let mut args = root(&runs[0], Some(&token));
         args.extend(
             [
@@ -655,8 +675,8 @@ mod tests {
 
     #[test]
     fn the_marker_is_written_and_the_dashboards_applied_and_deleted_each_with_its_settings() {
-        let (_dir, stand_in) = stand_in();
-        let (cli, token) = (stand_in.cli(), stand_in.token());
+        let played = Played::new();
+        let (cli, token) = (played.cli(), played.token());
         cli.put_marker(&at(&token), &marker(), &record()).unwrap();
         cli.apply(
             &at(&token),
@@ -664,7 +684,7 @@ mod tests {
         )
         .unwrap();
         cli.delete(&at(&token), "sluice").unwrap();
-        let runs = stand_in.runs();
+        let runs = played.runs();
         let after = ["--api-url", API, "--dataset", DATASET].map(str::to_string);
         let expect = |run: &Run, subcommand: Vec<String>| {
             let mut args = root(run, Some(&token));
@@ -697,9 +717,9 @@ mod tests {
 
     #[test]
     fn the_token_goes_by_its_path_and_its_contents_are_in_no_argument_or_variable() {
-        let (_dir, stand_in) = stand_in();
-        stand_in.answers(0, &answered(&record()), "", 0);
-        let (cli, token) = (stand_in.cli(), stand_in.token());
+        let played = Played::new();
+        played.answers(0, &answered(&record()), "", 0);
+        let (cli, token) = (played.cli(), played.token());
         // timber never opens the token's file, so it may be one timber
         // cannot read.
         fs::set_permissions(&token, fs::Permissions::from_mode(0o000)).unwrap();
@@ -709,7 +729,7 @@ mod tests {
         cli.apply(&at, &[b"a: 1\n".to_vec()]).unwrap();
         cli.delete(&at, "sluice").unwrap();
         fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
-        for run in stand_in.runs() {
+        for run in played.runs().iter() {
             let given = run.args.iter().position(|a| a == "--auth-token-file");
             let path = given.map(|at| run.args[at + 1].as_str());
             assert_eq!(path, Some(token.to_str().unwrap()), "{run:?}");
@@ -723,30 +743,30 @@ mod tests {
 
     #[test]
     fn a_marker_dash0_holds_none_of_is_no_marker() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let id = marker().id();
         let words = format!(
             "{{\n  \"error\": \"dashboard \\\"{id}\\\" not found (status: 404, trace_id: 4bf92f)\"\n}}\n"
         );
-        stand_in.answers(0, "", &words, 1);
-        let token = stand_in.token();
-        assert_eq!(stand_in.cli().marker(&at(&token), &id), Ok(None));
+        played.answers(0, "", &words, 1);
+        let token = played.token();
+        assert_eq!(played.cli().marker(&at(&token), &id), Ok(None));
         // Another dashboard's absence is no word on the marker's.
         let other = "{\"error\": \"dashboard \\\"overview\\\" not found (status: 404)\"}";
-        stand_in.answers(1, "", other, 1);
-        assert!(stand_in.cli().marker(&at(&token), &id).is_err());
+        played.answers(1, "", other, 1);
+        assert!(played.cli().marker(&at(&token), &id).is_err());
     }
 
     // Requirement: Dash0's words are the answer
 
     #[test]
     fn another_failure_is_unreadable_naming_the_command_and_carrying_its_words_verbatim() {
-        let (_dir, stand_in) = stand_in();
+        let played = Played::new();
         let words = "{\n  \"error\": \"access denied; check your permissions (status: 403)\"\n}";
-        stand_in.answers(0, "", &format!("{words}\n"), 1);
-        stand_in.answers(1, "", &format!("{words}\n"), 1);
-        let token = stand_in.token();
-        let cli = stand_in.cli();
+        played.answers(0, "", &format!("{words}\n"), 1);
+        played.answers(1, "", &format!("{words}\n"), 1);
+        let token = played.token();
+        let cli = played.cli();
         for answer in [
             cli.marker(&at(&token), &marker().id()).map(drop),
             cli.put_marker(&at(&token), &marker(), &record()),
@@ -755,9 +775,8 @@ mod tests {
                 Err(SeamError::Unreadable(u)) => {
                     assert_eq!(u.source, source());
                     assert_eq!(u.said.as_deref(), Some(words));
-                    let program = stand_in.dir.join("dash0").display().to_string();
                     assert!(
-                        u.what.starts_with(&format!("{program} --agent-mode")),
+                        u.what.starts_with(&format!("{PROGRAM} --agent-mode")),
                         "{}",
                         u.what
                     );
@@ -771,62 +790,32 @@ mod tests {
 
     #[test]
     fn the_hosts_own_dash0_settings_reach_no_run() {
-        let (dir, stand_in) = stand_in();
-        stand_in.answers(0, "[]", "", 0);
-        stand_in.answers(1, &answered(&record()), "", 0);
-        let home = dir.path().join("home");
-        fs::create_dir_all(home.join(".dash0")).unwrap();
-        fs::write(home.join(".dash0/config.yaml"), "profile: host\n").unwrap();
-        let child = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "profiles::target::dash0::cli::tests::a_child_runs_every_operation",
-                "--exact",
-                "--ignored",
-                "--test-threads=1",
-            ])
-            .env(CHILD, dir.path())
-            .env("HOME", &home)
-            .env("DASH0_AUTH_TOKEN", SECRET)
-            .env("DASH0_PROFILE", "host")
-            .env("DASH0_CONFIG_DIR", home.join(".dash0"))
-            .output()
-            .unwrap();
-        let printed = String::from_utf8_lossy(&child.stdout);
-        assert!(child.status.success(), "{printed}");
-        assert!(
-            printed.contains("1 passed"),
-            "the child ran no test: {printed}"
-        );
-        let runs = stand_in.runs();
+        let played = Played::new();
+        played.answers(0, "[]", "", 0);
+        played.answers(1, &answered(&record()), "", 0);
+        let host = played.dir.path().join("host-dash0");
+        fs::create_dir_all(&host).unwrap();
+        fs::write(host.join("config.yaml"), "profile: host\n").unwrap();
+        let host_config = host.display().to_string();
+        let set = [
+            ("DASH0_AUTH_TOKEN", SECRET),
+            ("DASH0_PROFILE", "host"),
+            ("DASH0_CONFIG_DIR", host_config.as_str()),
+        ];
+        let (cli, token) = (played.cli(), played.token());
+        under_env(&set, || {
+            let at = at(&token);
+            cli.validate(&[b"a: 1\n".to_vec()]).unwrap();
+            cli.marker(&at, &marker().id()).unwrap();
+            cli.put_marker(&at, &marker(), &record()).unwrap();
+            cli.apply(&at, &[b"a: 1\n".to_vec()]).unwrap();
+            cli.delete(&at, "sluice").unwrap();
+        });
+        let runs = played.runs();
         assert_eq!(runs.len(), 5, "{runs:?}");
-        of_their_own(&runs, Some(&home));
-        for run in &runs {
+        of_their_own(&runs, Some(&host));
+        for run in runs.iter() {
             assert!(!run.args.iter().any(|a| a.contains(SECRET)), "{run:?}");
         }
-    }
-
-    /// Every operation, run against the stand-in in the folder `CHILD`
-    /// names, by a child of [`the_hosts_own_dash0_settings_reach_no_run`]
-    /// whose environment holds the host's own `DASH0_*` variables; it
-    /// does nothing in a run of the suite itself.
-    #[test]
-    #[ignore = "run by the_hosts_own_dash0_settings_reach_no_run, in a child holding DASH0_ variables"]
-    fn a_child_runs_every_operation() {
-        let Some(dir) = std::env::var_os(CHILD) else {
-            return;
-        };
-        for name in ["DASH0_AUTH_TOKEN", "DASH0_PROFILE", "DASH0_CONFIG_DIR"] {
-            assert!(std::env::var_os(name).is_some(), "{name} is not set");
-        }
-        let stand_in = StandIn {
-            dir: PathBuf::from(dir),
-        };
-        let (cli, token) = (stand_in.cli(), stand_in.token());
-        let at = at(&token);
-        cli.validate(&[b"a: 1\n".to_vec()]).unwrap();
-        cli.marker(&at, &marker().id()).unwrap();
-        cli.put_marker(&at, &marker(), &record()).unwrap();
-        cli.apply(&at, &[b"a: 1\n".to_vec()]).unwrap();
-        cli.delete(&at, "sluice").unwrap();
     }
 }

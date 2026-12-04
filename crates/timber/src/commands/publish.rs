@@ -28,7 +28,6 @@
 
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Args;
 use serde_json::{json, Value};
@@ -40,6 +39,7 @@ use timber_core::{
 use timber_seams::{Branch, ComponentName, RequiredClaim, SeamError, SeamResult, Source};
 
 use crate::bindings::Teller;
+use crate::commands::now;
 use crate::{render, unsigned, Binding};
 
 #[derive(Debug, Args)]
@@ -175,9 +175,7 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
                             index: index.clone(),
                         },
                         gate: ask.signer.clone(),
-                        when: SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map_or(0, |d| d.as_secs()),
+                        when: now(),
                     },
                 )),
                 Teller::Job(words) => Gate::Job(words.clone()),

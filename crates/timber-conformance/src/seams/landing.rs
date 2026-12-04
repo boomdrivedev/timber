@@ -6,8 +6,6 @@
 //! that reads a remote is held to answering as last fetched where it does
 //! not answer.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use timber_seams::{
     Branch, BuildId, Check, Landing, Outcome, Read, Revision, Seam, SignerId, Verdict, IN_TOTO,
 };
@@ -56,6 +54,14 @@ pub trait LandingRig: Rig {
     /// and one read before answers from its copy as last fetched, saying
     /// so with them.
     fn unreachable(&self) -> String;
+
+    /// The moment by the profile's clock, in seconds since the Unix
+    /// epoch: the host's, where the profile keeps no clock of its own. A
+    /// fake keeps its own, so a unit test reads no real clock
+    /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
+    fn now(&self) -> u64 {
+        super::host_now()
+    }
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
@@ -262,12 +268,6 @@ fn two_signers_each_by_its_own_name(rig: &dyn LandingRig) {
     }
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 /// That `read` is from the copy as last fetched, at a time no earlier
 /// than `since`, with `words` unchanged.
 fn as_fetched(read: &Read, since: u64, words: &str, asked: &str) {
@@ -302,7 +302,7 @@ fn a_landing_read_as_last_fetched(rig: &dyn LandingRig) {
         vec![]
     };
     let first = rig.landed(&recorded);
-    let since = now();
+    let since = rig.now();
     let landed = ok(rig.landing().landed(&branch, &first), "landed");
     let verdicts = ok(rig.landing().verdicts_of(&first), "verdicts-of");
     assert!(
