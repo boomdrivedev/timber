@@ -23,12 +23,12 @@ tasks:
   typecheck:
     command: 'cargo check -p timber --all-targets --all-features'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The crate's unit and seam tiers are `test`, the task every Rust
   # project inherits (.moon/tasks/rust.yml): the library's tests and the

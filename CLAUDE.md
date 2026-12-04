@@ -61,10 +61,15 @@ as a file.
 Run a repository tool through the shell per command,
 `devenv shell -- <command>`.
 
-| layer | what | gates |
+sluice's gate on every branch requires `check-static` alone, for the
+projects a candidate affects, and runs no test. The other layers are run
+by hand.
+
+| layer | what | about |
 |---|---|---|
-| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build: `moon run ':#check-fast'` | each bolt's and main's |
-| `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | main's |
+| `check-static` | each project's format, lint and typecheck, the flake's evaluation against no store among them: `moon run ':#check-static'` | the gate |
+| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build: `moon run ':#check-fast'` | under a minute |
+| `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
 
 ## The site
 

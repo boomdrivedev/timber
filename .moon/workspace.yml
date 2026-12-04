@@ -1,18 +1,27 @@
 # moon runs timber's checks: one project per crate, for the site, for
 # each plugin directory and for the flake's nix/, each holding its own
 # checks (each-part-is-a-moon-project); the root holds what spans the
-# tree. Each check is tagged with its layer, which a branch's policy
-# requires by tag. check-fast, which every gate runs: format, lint, the
-# site's build, the plugins' hooks and manifests, the flake's evaluation
-# against no store, and each crate's unit and seam tests, `test`, which
-# every Rust project inherits (.moon/tasks/rust.yml) and which is also
-# tagged `cargo-test`. check-tools, which main's gate alone runs: the
-# binary tier, each crate's `end_to_end` program, against the binary and
-# the tools the devenv shell pins. check-host and each live run's tag: by
-# hand, in no gate. A task whose inputs are identical to a run that
-# passed on this host, in any worktree, replays from .moon/cache/outputs
-# (a link into the git common dir, made by devenv.nix), so every task's
-# inputs name everything it reads, and a test task's nothing else
+# tree. A branch's policy requires checks by tag:
+#   check-static  each project's format, lint and typecheck tasks, which
+#                 run no test and build nothing, the flake's evaluation
+#                 against no store among them: the one tag every branch
+#                 of every boomdrive kit requires (the user, 2026-12-03)
+# Each check is tagged with its layer too, which agents and people run by
+# hand and no gate requires:
+#   check-fast    format, lint, the site's build, the plugins' hooks and
+#                 manifests, the flake's evaluation against no store, and
+#                 each crate's unit and seam tests, `test`, which every
+#                 Rust project inherits (.moon/tasks/rust.yml) and which
+#                 is also tagged `cargo-test`
+#   check-tools   the binary tier, each crate's `end_to_end` program,
+#                 against the binary and the tools the devenv shell pins
+#   check-host    the herdr pane against a real timber serve at the core's
+#                 address, the host's own port
+# Each live run has a tag of its own. A task whose inputs are identical
+# to a run that passed on this host, in any worktree, replays from
+# .moon/cache/outputs (a link into the git common dir, made by
+# devenv.nix), so every task's inputs name everything it reads, and a
+# test task's nothing else
 # (a-test-tasks-key-changes-only-with-what-its-tests-read).
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 

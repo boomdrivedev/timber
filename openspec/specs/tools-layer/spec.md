@@ -7,25 +7,18 @@ the real thing is proven on every landing.
 
 ## Requirements
 
-### Requirement: The gate runs the tools layer
+### Requirement: The tools layer runs by hand
 
 The repository SHALL have a `check-tools` layer, the binary tier: each
 crate's `end_to_end` program, behind its `tools` feature, run but for
 its `live` module by a moon task of its project tagged `check-tools`
-(core.25). Main's gate SHALL require the layer beside `check-fast` for
-each candidate it lands, and a bolt's gate SHALL require `check-fast`
-alone
-(a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
+(core.25). Agents and people SHALL run the layer by hand, with
+`moon run ':#check-tools'`, and no branch's gate SHALL require it.
 
 #### Scenario: A landing to a bolt
 
 - **WHEN** a unit is submitted to a bolt
-- **THEN** the gate runs every task tagged `check-fast`, and no task tagged `check-tools`, `check-ecr` or `check-kms`
-
-#### Scenario: A landing to main
-
-- **WHEN** a candidate is submitted to `main`
-- **THEN** the gate runs every task tagged `check-fast` and every task tagged `check-tools`, and no task tagged `check-ecr` or `check-kms`
+- **THEN** the gate runs only the tasks tagged `check-static` that the unit affects, and no task tagged `check-tools`, `check-ecr` or `check-kms`
 
 #### Scenario: The fast layer alone
 
