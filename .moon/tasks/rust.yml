@@ -30,8 +30,8 @@ tasks:
   # tests, and its one test program beside `end_to_end`, which `cargo
   # test` without the `tools` feature compiles to nothing. It runs from
   # the crate's folder, so cargo tests that crate alone, in cargo's
-  # `target` (root:targets). Each bolt's gate and main's run it
-  # (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
+  # `target` (root:targets). No gate runs it: agents and people run it
+  # by hand, and every branch's gate requires check-static alone.
   #
   # Its key changes with the crate's sources and tests, the sources of
   # each project it depends on (`dependsOn`), the workspace's

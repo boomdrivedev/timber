@@ -64,9 +64,8 @@ tasks:
   # an atticd started for the test with the host's Nix, the clan push
   # target's marker scripts run by the host's sh over stand-in clan and
   # Nix, and the git command's walk over a shared history that the
-  # suite holds the fake to. Main's gate alone
-  # runs it
-  # (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
+  # suite holds the fake to. No gate runs it: agents and people run it
+  # by hand, and every branch's gate requires check-static alone.
   #
   # Its key adds the herdr plugin's documents and the version of each
   # program its tests run: moon by .prototools, which pins the shell's
