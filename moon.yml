@@ -32,7 +32,7 @@ tasks:
       - '!/site/.astro/**'
       - '!/.mcp.json'
       - '!/.claude/settings.json'
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The tree's linters, each in a task of its own and none inside
   # root:format (one-task-per-check, every-language-with-a-linter-is-linted),
@@ -60,14 +60,14 @@ tasks:
       - '!/site/.astro/**'
       - '/devenv.nix'
       - '/devenv.lock'
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # actionlint over the workflows, their keys and expressions, which
   # yamlfmt only lays out.
   lint-actionlint:
     command: 'actionlint'
     inputs: ['/.github/workflows/**/*', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Biome's recommended rules over the TypeScript, JavaScript, CSS and
   # JSON that biome.json includes, the files treefmt.nix's Biome lays out.
@@ -98,7 +98,7 @@ tasks:
       - '/.gitignore'
       - '/devenv.nix'
       - '/devenv.lock'
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
   # openspec the release devenv.nix pins, on whichever host runs the gate

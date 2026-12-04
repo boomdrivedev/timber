@@ -6,8 +6,7 @@
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary). Without the
 //! `tools` feature it compiles to nothing, so the crate's unit and seam
 //! tests run alone in `cli:test`; `cli:tools` runs it, skipping `live`,
-//! in main's gate alone
-//! (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
+//! by hand, in no gate.
 //!
 //! A test that sets a variable of the process sets one that no test of
 //! another module reads, or a path ahead of the ones they read, and puts
