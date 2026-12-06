@@ -31,3 +31,8 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/coverage'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, outputStyle: 'buffer'}
+  # `test-files`, inherited (.moon/tasks/rust.yml), builds `coverage` as
+  # `test` does, so it builds in a target folder of its own
+  # (root:targets), which cli:test-files shares.
+  test-files:
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}

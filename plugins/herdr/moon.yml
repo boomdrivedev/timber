@@ -21,14 +21,16 @@ tasks:
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'tests/manifest.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
   # The scripts against stand-in curl, timber, herdr and git, under the
-  # system's sh.
+  # system's sh. It and test-dash are scripts, so each takes no argument
+  # after `--` and always runs every case (.moon/workspace.yml).
+  # tests/run.sh runs no case alone, so the project has no test-files.
   test-sh:
-    command: 'sh tests/run.sh'
+    script: 'sh tests/run.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
   # The same under dash, which the shell pins.
   test-dash:
-    command: 'sh tests/dash.sh'
+    script: 'sh tests/dash.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
   # Two panes against a real timber serve at the core's address, by
