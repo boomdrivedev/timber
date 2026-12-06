@@ -37,7 +37,9 @@ rules:
     - State what is out of scope and which later change it waits on
   specs:
     - Requirements use the statement's words; a scenario is checkable by the conformance suite or a crate's tests
+    - Before you commit a change's specs, run the repository's check of each open change as it would archive (`moon run root:changes` in the shell) and fix each requirement it refuses. A requirement, as the archive writes it, holds 500 characters or less.
   tasks:
     - Every task names its verification; site pages land with the group that changes the behaviour they describe, and a rule or decision the change makes is proposed to Boom as a claim
+    - A task that edits a spec names `moon run root:changes` as its check.
     - A change that adds a language, a file type, a crate, a plugin directory or a directory under site/ has a task that puts it under treefmt, its linter and a check-fast moon task (each-tracked-file-has-a-formatter, every-language-with-a-linter-is-linted); a verification is a moon task of a layer, which agents and people run by hand since the gate runs check-static alone, or the task says why no moon task can run it
     - A crate, a plugin directory and site/ are each a moon project of their own in .moon/workspace.yml, with its language declared and a task per check; none of its checks is a task of the root or another project (each-part-is-a-moon-project, one-task-per-check)
