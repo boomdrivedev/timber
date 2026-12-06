@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 1,
+  "branch": "bolt/timbers-spec-rules-check-the-archive",
+  "head": "2e53366302bef76033e7ba5ecdeec2eb8db2345f",
+  "from": {
+    "agent": "chore/timber-openspec-rules-check-specs-as-they-would-archive",
+    "worktree": "chore/timber-openspec-rules-check-specs-as-they-would-archive",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timber-openspec-rules-check-specs-as-they-would-archive",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-06T02:43:33Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "96ecb0cd610d15484e7e779c81a61c3e6e58dcc5",
+    "on": "b9bee6aa590690271fc34e952f47631809b309e0",
+    "submissions": [
+      1
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6a7bad44a6f35a3a0e2e8db06fcfb7e65e037ba1",
+  "drive": "local",
+  "under_test_ms": 25000
+}

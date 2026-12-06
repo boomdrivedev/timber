@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-spec-rules-check-the-archive",
+  "log": "sluice/log@1",
+  "base": "6a7bad44a6f35a3a0e2e8db06fcfb7e65e037ba1",
+  "verified": true,
+  "covered_by": {
+    "at": "6a7bad44a6f35a3a0e2e8db06fcfb7e65e037ba1",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 15
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "6a7bad44a6f35a3a0e2e8db06fcfb7e65e037ba1",
+  "kept": "2026-12-06T02:44:59Z"
+}
