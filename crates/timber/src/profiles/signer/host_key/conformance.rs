@@ -1,6 +1,6 @@
-//! Spec host-key-signer: the conformance suite's signer group over a host
-//! key, a fresh key in a temporary directory for each scenario, its moment
-//! fixed, so the group reads no real clock
+//! The conformance suite's signer group over a host key, a fresh key in a
+//! temporary directory for each scenario, its moment fixed, so the group
+//! reads no real clock
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::cell::RefCell;

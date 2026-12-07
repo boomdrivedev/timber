@@ -2,7 +2,7 @@
 //! over the served page: publish, verify and status asked with `--json`,
 //! and a repository's `status.json` asked of the process's own handling
 //! of a request, answer what the one core answers, every environment with
-//! what it should run and what it runs among it, S11
+//! what it should run and what it runs among it
 //! (every-surface-renders-the-one-cores-answer,
 //! status-reads-what-an-environment-runs-from-its-reports).
 

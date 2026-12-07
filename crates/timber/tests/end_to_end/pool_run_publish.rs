@@ -1,19 +1,19 @@
-//! Spec cache-push: a check job's push replays on a fresh host after the
-//! landing (a-host-pushes-only-the-cache-entries-of-its-own-tasks). A
-//! clone runs a candidate's check tasks in one `moon exec`, as a pool's
-//! run job does on a runner that keeps nothing, and the built binary's
-//! `timber push --left` there, bound by a file naming a layout and
-//! nothing else, writes what the run left; the clone is deleted; sluice
-//! lands the candidate; and a fresh clone bound to the same layout,
-//! sluice, a key and the job that tells the gate publishes the landed
-//! revision, offering the bytes the first clone's tasks wrote, with moon
-//! running none of them. With one archive gone before the push, the
-//! publish is refused naming its output. The tasks write random bytes,
-//! so bytes a task made again would differ. The hosts are homes and
-//! configuration directories in the scratch directory, and the binary
-//! runs with none of the `SLUICE_*` or `MOON_*` variables of a gate that
-//! may be running these tests. Needs moon, sluice and ssh-keygen, so it
-//! is in the tools layer.
+//! A check job's push replays on a fresh host after the landing
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). A clone runs
+//! a candidate's check tasks in one `moon exec`, as a pool's run job does
+//! on a runner that keeps nothing, and the built binary's `timber push
+//! --left` there, bound by a file naming a layout and nothing else,
+//! writes what the run left; the clone is deleted; sluice lands the
+//! candidate; and a fresh clone bound to the same layout, sluice, a key
+//! and the job that tells the gate publishes the landed revision,
+//! offering the bytes the first clone's tasks wrote, with moon running
+//! none of them. With one archive gone before the push, the publish is
+//! refused naming its output. The tasks write random bytes, so bytes a
+//! task made again would differ. The hosts are homes and configuration
+//! directories in the scratch directory, and the binary runs with none of
+//! the `SLUICE_*` or `MOON_*` variables of a gate that may be running
+//! these tests. Needs moon, sluice and ssh-keygen, so it is in the tools
+//! layer.
 
 use crate::scratch;
 

@@ -1,4 +1,4 @@
-//! Spec npm-projection, npm against a served layout: a publisher's family
+//! The npm projection, npm against a served layout: a publisher's family
 //! packages, `@family/widget`, each version requiring `@family/base` by a
 //! range, packed by npm's own packager through the npm projection and put
 //! in a layout store as a publish writes them, each with the publisher's

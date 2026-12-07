@@ -1,4 +1,4 @@
-//! Spec dash0-target, its run against one dataset: the throwaway dataset
+//! The Dash0 target, its run against one dataset: the throwaway dataset
 //! the host names in `env.TIMBER_TOOLS_DASH0` of its `devenv.local.nix`,
 //! as `<api>#<dataset>#<token file>`, where `<api>` is the address of
 //! Dash0's API, `<dataset>` a dataset no one uses, and `<token file>` a

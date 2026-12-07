@@ -1,23 +1,24 @@
-//! Spec nix-cache-target, the proof: an attic server started for the test,
+//! The Nix cache target's proof: an attic server started for the test,
 //! monolithic, its database, storage and token secret in the test's
-//! directory; a cache made public in it by a token of the server's own, so
-//! another host reads it with no token, as a fleet's machines read theirs;
-//! and the environment's token, for push and pull on it alone, minted with
-//! `atticadm make-token` and written into an attic configuration under an
-//! `XDG_CONFIG_HOME` of the test's own, the environment's own place, which
-//! only attic's process is handed (timber-keeps-no-credential). The build
-//! host's part: a closure of two store paths, a root whose output names a
-//! leaf, built with the host's Nix; its root's line packed by the file
-//! projection into a layout store with its index, and applied through the
-//! Nix cache target with `Verified` as the core makes it
+//! directory; a cache made public in it by a token of the server's own,
+//! so another host reads it with no token, as a fleet's machines read
+//! theirs; and the environment's token, for push and pull on it alone,
+//! minted with `atticadm make-token` and written into an attic
+//! configuration under an `XDG_CONFIG_HOME` of the test's own, the
+//! environment's own place, which only attic's process is handed
+//! (timber-keeps-no-credential). The build host's part: a closure of two
+//! store paths, a root whose output names a leaf, built with the host's
+//! Nix; its root's line packed by the file projection into a layout store
+//! with its index, and applied through the Nix cache target with
+//! `Verified` as the core makes it
 //! (a-reconciler-verifies-before-every-apply). Another host's part: a
 //! fresh Nix store in the test's directory realises the root from the
 //! cache's address alone, trusting only the cache's key, and holds the
 //! leaf after. Then the target group runs over a rig of the profile
 //! against the same server, holding no marker, its foreign settings a
 //! `token` key (absent-refused-and-unreadable-are-three-answers). Needs
-//! attic, atticd and atticadm, which the devenv shell pins, and the host's
-//! Nix, so it is in the tools layer.
+//! attic, atticd and atticadm, which the devenv shell pins, and the
+//! host's Nix, so it is in the tools layer.
 
 use std::cell::Cell;
 use std::fs;

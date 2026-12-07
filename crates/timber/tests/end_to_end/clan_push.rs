@@ -1,8 +1,8 @@
-//! Spec clan-push-target, what a machine's shell and git make of the
+//! The clan push target, what a machine's shell and git make of the
 //! profile's commands: the clan push target applied over stand-ins for
 //! clan, nix and nix-store, scripts in the test's directory, whose `clan
-//! ssh` runs the profile's mark and read scripts with this host's `sh`, as
-//! the machine's shell runs them, with a state directory and a
+//! ssh` runs the profile's mark and read scripts with this host's `sh`,
+//! as the machine's shell runs them, with a state directory and a
 //! `/run/current-system` of the test's own, and whose update switches
 //! that link to the root; and the revision's worktree made by git in a
 //! scratch checkout. The marker is written whole and read back by current

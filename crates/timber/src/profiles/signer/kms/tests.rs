@@ -1,6 +1,6 @@
-//! Spec key-service-signer: the profile holds its key and its reach and
-//! nothing else, and bound to reach no service it answers without a
-//! request; its answers through KMS are `tests/profiles/kms_signer.rs`'s, over a
+//! The key service signer holds its key and its reach and nothing else,
+//! and bound to reach no service it answers without a request; its
+//! answers through KMS are `tests/profiles/kms_signer.rs`'s, over a
 //! stand-in for KMS.
 
 use std::fs;

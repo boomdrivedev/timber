@@ -1,9 +1,8 @@
-//! Spec npm-projection, the projection's contract: the conformance
-//! suite's projection group's pack scenarios over the npm projection,
-//! with the npm the tree pins, under the scratch home, over a package
-//! whose `prepack` and `prepare` scripts would each leave a mark; the
-//! group's other scenarios are the seam program's
-//! (`tests/profiles/npm_projection.rs`).
+//! The npm projection's contract: the conformance suite's projection
+//! group's pack scenarios over the npm projection, with the npm the tree
+//! pins, under the scratch home, over a package whose `prepack` and
+//! `prepare` scripts would each leave a mark; the group's other scenarios
+//! are the seam program's (`tests/profiles/npm_projection.rs`).
 
 use std::fs;
 

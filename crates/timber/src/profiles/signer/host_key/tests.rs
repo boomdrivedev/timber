@@ -1,4 +1,4 @@
-//! Spec host-key-signer: sign and verify over keys made fresh in a
+//! The host key signer's sign and verify over keys made fresh in a
 //! temporary directory, and the fixed texts of keys this profile refuses.
 
 use std::collections::BTreeSet;

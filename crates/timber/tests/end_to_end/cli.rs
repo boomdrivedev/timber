@@ -1,7 +1,7 @@
-//! Spec command-line: the built binary's main paths, the policy command
-//! over the policy file read with git, and a sync finding the host's
-//! serving process; each command's answers asked through `run` over the
-//! fakes are the unit tests' (`src/commands/command_line.rs`).
+//! The built binary's main paths, the policy command over the policy file
+//! read with git, and a sync finding the host's serving process; each
+//! command's answers asked through `run` over the fakes are the unit
+//! tests' (`src/commands/command_line.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -419,7 +419,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_pushes_through_the_given_lan
 
 // Requirement: Absent, refused and unreadable are three exits
 
-// Requirement: Publish and verify take what the statement gives them
+// Requirement: Publish and verify take what the command line gives them
 
 // Requirement: Status needs no seam
 
@@ -481,13 +481,12 @@ fn acceptance(version: &str) -> Digest {
     Digest::of(format!("{version}'s acceptance").as_bytes())
 }
 
-// Requirement (environment-status): The environments on the command line
+// Requirement: The environments on the command line
 
-// Requirement (environment-status): The copy answers where the store does
-// not
+// Requirement: The copy answers where the store does not
 
-// Requirement (channel-status): A channel's changelog is its chain read
-// with each promotion's notes
+// Requirement: A channel's changelog is its chain read with each
+// promotion's notes
 
 // Requirement: Status says when the landing was fetched
 

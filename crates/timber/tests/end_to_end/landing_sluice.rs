@@ -1,8 +1,8 @@
-//! Spec sluice-landing: the landing seam bound to sluice's records, each
-//! test on a scratch repository of its own with a bare remote, the
-//! records written as sluice v0.37.0 writes them and signed as its signers
-//! sign; the suite's landing group over it; and a real landing by sluice
-//! itself. Needs ssh-keygen, moon and sluice, so it is in the tools layer.
+//! The landing seam bound to sluice's records, each test on a scratch
+//! repository of its own with a bare remote, the records written as
+//! sluice v0.37.0 writes them and signed as its signers sign; the suite's
+//! landing group over it; and a real landing by sluice itself. Needs
+//! ssh-keygen, moon and sluice, so it is in the tools layer.
 
 use crate::scratch;
 

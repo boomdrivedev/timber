@@ -1,5 +1,5 @@
-//! Spec moon-cache-projection, over a temporary checkout and an OCI
-//! layout store.
+//! The moon cache projection, over a temporary checkout and an OCI layout
+//! store.
 
 use std::fs;
 use std::path::{Path, PathBuf};

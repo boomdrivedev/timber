@@ -1,9 +1,8 @@
-//! Specs moon-cache-projection and cache-entries: a task moon ran in one
-//! checkout replays from the store in a fresh clone of the same
-//! revision, its archive packed by the moon cache, written as a cache
-//! entry to an OCI layout store, and rendered by sync from a landing
-//! whose verdict names its task hash. Needs moon, so it is in the tools
-//! layer.
+//! The moon cache projection and cache entries: a task moon ran in one
+//! checkout replays from the store in a fresh clone of the same revision,
+//! its archive packed by the moon cache, written as a cache entry to an
+//! OCI layout store, and rendered by sync from a landing whose verdict
+//! names its task hash. Needs moon, so it is in the tools layer.
 
 use crate::scratch;
 

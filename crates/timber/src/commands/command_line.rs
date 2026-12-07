@@ -1,8 +1,8 @@
-//! Spec command-line: each command calls the one core and renders its
-//! answer, asked through `run` in the test's own process over the
-//! fakes, at the fixed moment [`MOMENT`], the repository and its shared
-//! history made with libgit2 and the history's remotes reached through
-//! the fake; the built binary's main paths are the end-to-end set's,
+//! Each command of the command line calls the one core and renders its
+//! answer, asked through `run` in the test's own process over the fakes,
+//! at the fixed moment [`MOMENT`], the repository and its shared history
+//! made with libgit2 and the history's remotes reached through the fake;
+//! the built binary's main paths are the end-to-end set's,
 //! `tests/end_to_end/cli.rs`.
 
 use std::fs;
@@ -1524,7 +1524,7 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     assert!(lines[published + 1].contains("holds no"), "{printed}");
 }
 
-// Requirement (environment-status): The environments on the command line
+// Requirement: The environments on the command line
 
 /// The fake store's index of `version`, which the fake chains move to.
 fn index_of(version: &str) -> Digest {
@@ -1731,8 +1731,7 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
     assert_eq!(lines[beneath], "", "{printed}");
 }
 
-// Requirement (environment-status): The copy answers where the store does
-// not
+// Requirement: The copy answers where the store does not
 
 #[test]
 fn the_store_unreachable_after_a_fetch_prints_what_each_environment_ran_as_last_fetched() {
@@ -1792,8 +1791,8 @@ fn the_store_unreachable_after_a_fetch_prints_what_each_environment_ran_as_last_
     );
 }
 
-// Requirement (channel-status): A channel's changelog is its chain read
-// with each promotion's notes
+// Requirement: A channel's changelog is its chain read with each
+// promotion's notes
 
 #[test]
 fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_channel() {

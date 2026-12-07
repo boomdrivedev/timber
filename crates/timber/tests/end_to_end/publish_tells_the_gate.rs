@@ -1,5 +1,5 @@
-//! Spec command-line: publish tells the host's gate where the host's
-//! bindings file binds it to, by `publish = {}` or by naming no `[gate]`
+//! Publish tells the host's gate where the host's bindings file binds it
+//! to, by `publish = {}` or by naming no `[gate]`
 //! (the-host-binds-its-seams-in-one-file), and says what tells the gate
 //! where it binds a job; over the fakes, through `timber::run`
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).

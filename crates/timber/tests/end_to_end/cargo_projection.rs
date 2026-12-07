@@ -1,10 +1,10 @@
-//! Spec cargo-projection: the Cargo projection over a scratch git
-//! repository holding a workspace whose family crates inherit their
-//! version and depend on each other by path, each packaging task's crate
-//! file made by cargo itself, cargo run under a `CARGO_HOME` and `HOME` of
-//! each test's own, the projection group run whole over it, its serve
-//! scenarios asking for a version's crate as Cargo downloads one. Needs
-//! cargo, so it is in the tools layer.
+//! The Cargo projection over a scratch git repository holding a workspace
+//! whose family crates inherit their version and depend on each other by
+//! path, each packaging task's crate file made by cargo itself, cargo run
+//! under a `CARGO_HOME` and `HOME` of each test's own, the projection
+//! group run whole over it, its serve scenarios asking for a version's
+//! crate as Cargo downloads one. Needs cargo, so it is in the tools
+//! layer.
 
 use crate::scratch;
 

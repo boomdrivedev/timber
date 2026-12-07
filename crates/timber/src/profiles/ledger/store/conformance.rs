@@ -1,7 +1,7 @@
-//! Spec store-ledger: the ledger seam held in an OCI layout in a
-//! temporary directory, its chains kept beside it, and the suite's ledger
-//! group over it. Needs nothing beyond the file system, so it is in the
-//! fast layer. The layout and the ledger each run on a clock set to one
+//! The ledger seam held in the store, an OCI layout in a temporary
+//! directory, its chains kept beside it, and the suite's ledger group
+//! over it. Needs nothing beyond the file system, so it is in the fast
+//! layer. The layout and the ledger each run on a clock set to one
 //! moment, so no test reads the real clock
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
