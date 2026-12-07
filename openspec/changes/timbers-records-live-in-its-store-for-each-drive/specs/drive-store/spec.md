@@ -1,0 +1,254 @@
+## Purpose
+
+timber's store for each drive: where every publish, promotion, apply
+report and refusal of a drive is kept as an event, made with weir as
+every tool's store is, on one host with no cloud and synced through the
+cloud with one.
+
+## ADDED Requirements
+
+### Requirement: timber's store has one schema in timber's repository
+
+timber's store SHALL have one schema, `schema/v1/` of timber's
+repository in weir's form: one file for each event, `Published`,
+`Promoted`, `Reported` and `Refused`, each naming its one permission in
+`x-permission`, and one `shared.schema.json` of the definitions they
+share (`a-stores-schema-holds-one-file-for-each-event-with-its-permission`).
+Each format SHALL be one that both ends check
+(`a-stores-schema-gives-only-limits-both-ends-check`).
+
+#### Scenario: The schema's folder
+
+- **WHEN** `schema/v1/` is listed
+- **THEN** it holds `Published.schema.json`, `Promoted.schema.json`, `Reported.schema.json`, `Refused.schema.json` and `shared.schema.json`, and weir's generator reads it with no refusal
+
+### Requirement: The committed Rust is what weir writes from the schema
+
+The Rust of timber's events SHALL be what weir's generator writes from
+`schema/v1/`, and a task tagged `check-static` SHALL fail, naming each
+file, where the committed Rust differs from it, is missing or names no
+version, running no test and writing nothing in the tree
+(`each-stores-events-have-one-schema-and-one-generator`).
+
+#### Scenario: A schema changed and its Rust not
+
+- **WHEN** a property is added to `schema/v1/Refused.schema.json` and the generated Rust is left as it was
+- **THEN** the task fails naming the generated file that differs
+
+### Requirement: The store opens as the cloud speaks it
+
+timber SHALL open each store with the versions it lists as spoken, apart
+from those its schema holds, and the generated check, so a commit of an
+event of a version not listed, or that fails its check, is refused whole
+on the host before the store takes it
+(`weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store`).
+Each listed version SHALL be one the schema holds.
+
+#### Scenario: An event its check refuses
+
+- **WHEN** a `Refused` event whose `act` names no act of the schema is committed
+- **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
+
+#### Scenario: The spoken versions
+
+- **WHEN** the versions timber lists as spoken are read beside the versions of the generated Rust
+- **THEN** each spoken version is one of them
+
+### Requirement: A command's drive is the one it names, else local
+
+A command SHALL take its drive from `--drive`, else `TIMBER_DRIVE`, else
+`local`. A drive that is not of a drive's form, letters, digits, `-` and
+`_`, SHALL refuse the command naming it before anything is read.
+
+#### Scenario: No drive named
+
+- **WHEN** `timber publish` runs with no `--drive` and no `TIMBER_DRIVE`
+- **THEN** its publish is recorded in the store `timber_local`
+
+#### Scenario: A drive of no drive's form
+
+- **WHEN** `timber status --drive 'a b'` runs
+- **THEN** it is refused naming the drive, and no store is opened
+
+### Requirement: A drive's store is a folder of timber's state
+
+The store of a drive SHALL be named `timber_` and the drive's id, and
+kept in `stores/timber_<drive>/` of timber's state folder,
+`$XDG_STATE_HOME/timber`, else `~/.local/state/timber`
+(`a-store-of-a-drive-is-named-by-its-store-and-its-drive`,
+`a-tool-opens-its-store-for-a-drive-through-weir-resident`). The
+store SHALL keep its events across an opening.
+
+#### Scenario: A store opened again
+
+- **WHEN** a publish is recorded in the store of `local`, and a later command opens it
+- **THEN** the store is the folder `stores/timber_local/` of timber's state folder, and the later command reads the publish
+
+### Requirement: A drive's store syncs while an account's host.toml names it
+
+The store of a drive SHALL sync with its object while the `host.toml` of
+an account in flume's configuration folder names the drive, the first
+account in id order whose file reads and names it, and SHALL have no
+backend otherwise
+(`a-store-syncs-with-its-object-while-host-toml-names-its-drive`). The
+drive `local` SHALL never sync.
+
+#### Scenario: A host with no host.toml
+
+- **WHEN** a host holds no account's `host.toml` and a publish is recorded for the drive `d1`
+- **THEN** the store `timber_d1` opens with no backend and opens no connection
+
+#### Scenario: A host.toml that names the drive
+
+- **WHEN** an account's `host.toml` names the drive `d1` and the serving process leads `timber_d1`
+- **THEN** the store's backend is the cloud at that file's `cloud_origin`
+
+### Requirement: The serving process leads timber's stores
+
+The host's one serving process SHALL lead timber's store for each drive
+that a command asks of it, and sync it. A command SHALL ask the serving
+process for each act on a store, and SHALL open the store alone, with no
+backend, for its own length, only where no serving process answers
+(`boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers`).
+
+#### Scenario: Two commands and the serving process
+
+- **WHEN** the serving process runs, and two commands record a publish each in `timber_local` at once
+- **THEN** both are recorded through the serving process, and neither command opens the store
+
+#### Scenario: No serving process
+
+- **WHEN** no serving process answers and `timber status` runs
+- **THEN** status opens the store alone with no backend, and starts no serving process
+
+### Requirement: A command that opens the store alone waits its turn
+
+A command that opens a store alone SHALL wait up to 30 seconds for the
+store that another command holds, and then answer unreadable naming the
+store. Only a write to a drive that a `host.toml` names SHALL start the
+serving process, which then leads the store; a read SHALL start none.
+
+#### Scenario: A store held past the wait
+
+- **WHEN** one command holds `timber_local` alone for longer than 30 seconds and a second command asks it
+- **THEN** the second answers unreadable naming `timber_local`
+
+#### Scenario: A write to a synced drive
+
+- **WHEN** no serving process answers, an account's `host.toml` names `d1`, and a publish is recorded for `d1`
+- **THEN** the serving process is started, and it records the publish and syncs `timber_d1`
+
+### Requirement: Each publish is a Published event
+
+A publish whose version's name moved to its index SHALL be one
+`Published` event naming the repository, the component, the version, its
+tag, the revision, the branch, the index's digest, the store as the
+host's bindings name it, and where the index names notes, the last
+release tag and the commits they were rendered from. It SHALL hold no
+artifact's bytes, no envelope and no credential.
+
+#### Scenario: A publish recorded
+
+- **WHEN** `0.2.0` of `lib` is published from revision `4f2a9c1` on `main`
+- **THEN** the store holds one `Published` event naming `lib`, `0.2.0`, its tag, `4f2a9c1`, `main`, the index's digest and the store, and no envelope
+
+### Requirement: Each promotion is a Promoted event carrying its claim
+
+Each promotion the gate appends SHALL be one `Promoted` event naming the
+repository, the channel and its component, and carrying the promotion's
+envelope whole, as signed, with its digest and the digest of the claim
+it names as predecessor, so a verify checks its signature as before.
+A channel's chain SHALL be the order of its `Promoted` events.
+
+#### Scenario: A promotion's event
+
+- **WHEN** `stable` of `lib` is promoted to `0.2.0`
+- **THEN** the store holds one `Promoted` event naming `stable` of `lib`, whose envelope verifies under the gate's signer and is byte for byte the claim attached to `0.2.0`'s index
+
+### Requirement: Each report is a Reported event carrying its claim
+
+Each report an apply signs SHALL be one `Reported` event naming the
+repository, the environment, its component and its channel, the index
+the report is about, and carrying the report's envelope whole, as
+signed, with its digest.
+
+#### Scenario: A report's event
+
+- **WHEN** apply converges `srv` on `0.4.0`'s index and signs its report
+- **THEN** the store holds one `Reported` event naming `srv`, the index, and the report's envelope as signed
+
+### Requirement: Each refusal is a Refused event
+
+Each refusal that a publish, the gate's judgment, a promotion or an
+apply answers SHALL be one `Refused` event naming the repository, the
+act (`publish`, `accept`, `promote` or `apply`), the revision, and the component, version, channel and environment
+where the act names them, the refusing source, its words verbatim, and
+the moment. An answer that is absent or unreadable SHALL record none.
+
+#### Scenario: A publish refused
+
+- **WHEN** a publish is refused because an output no verdict names, with the landing's words
+- **THEN** the store holds one `Refused` event of the act `publish` naming the revision, the source and its words verbatim
+
+#### Scenario: The gate refuses a version
+
+- **WHEN** the gate judges a version whose artifact lacks the acceptance its policy requires
+- **THEN** the store holds one `Refused` event of the act `accept` naming the component, the version, the artifact and the claim found wanting
+
+#### Scenario: An apply unreadable
+
+- **WHEN** apply cannot reach `srv`'s target
+- **THEN** no `Refused` event is recorded
+
+### Requirement: An event names its repository by its remote
+
+Each event SHALL name its repository as the owner and name of its
+landing's remote, lowercased, the name the serving process gives it. A
+remote that names no owner and name SHALL make each act on the store
+unreadable naming the remote.
+
+#### Scenario: Two repositories in one drive
+
+- **WHEN** `acme/app` and `acme/site` each promote `beta` in the drive `local`
+- **THEN** each chain of `beta` holds its own repository's claim alone
+
+### Requirement: The store holds records and digests alone
+
+The store SHALL hold no artifact's bytes, no notes' text and no
+credential. The artifacts and the claims beside them SHALL stay in the
+store the host binds.
+
+#### Scenario: The events of a publish and a promotion
+
+- **WHEN** a version with two artifacts is published and promoted
+- **THEN** no event names an artifact's digest or holds its bytes, and each claim beside each artifact is still in the bound store
+
+### Requirement: A read says whether it was read from the source
+
+A store with no backend SHALL answer as read from the source. A synced
+store SHALL answer from the source only while its sync is connected and
+no event waits to go; else as last read, with the moment it was last
+read so and its sync's words, and unreadable with those words where it
+was never read so.
+
+#### Scenario: The drive local
+
+- **WHEN** the chain of `beta` is read from `timber_local`
+- **THEN** it is answered as read from the source
+
+#### Scenario: A synced store cut off
+
+- **WHEN** `timber_d1` was read from the source at a moment, then its sync loses its connection, and the chain of `beta` is read
+- **THEN** the chain is answered as last read at that moment, with the sync's words
+
+### Requirement: Status shows the store's sync
+
+Status SHALL answer the sync of the drive's store beside its channels:
+no backend, or whether it is connected, how many events wait to go, its
+last error, and the cloud's refusal of a push with the event and the
+reason, never an argument (`a-refused-push-waits-on-its-copy-and-is-shown`).
+
+#### Scenario: A push the cloud refuses
+
+- **WHEN** the cloud refuses a push of `v1.Refused` for a reason
+- **THEN** status shows the store connected, the events that wait, and the refusal naming `v1.Refused` and the reason
