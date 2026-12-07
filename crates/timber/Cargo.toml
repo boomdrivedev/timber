@@ -40,6 +40,8 @@ semver.workspace = true
 # timber's store for each drive: weir's opening of it, and LiveStore's
 # client, schema and sync that its tables and events are written in.
 weir-resident.workspace = true
+weir-attach.workspace = true
+tokio-util.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
@@ -60,6 +62,10 @@ tools = []
 # examples/schema-generated.rs runs it for cli:schema-generated, and the
 # drive profile's unit test through the same file.
 weir-schema.workspace = true
+# The resident's test kit: the drive store's unit tests open it in the
+# kit's state folder on tokio's paused clock
+# (weir-residents-kit-makes-a-unit-test-the-easy-test).
+weir-resident = { workspace = true, features = ["kit"] }
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }

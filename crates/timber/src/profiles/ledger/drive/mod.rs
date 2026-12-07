@@ -8,6 +8,7 @@
 // checks it byte for byte, so neither rustfmt nor a person edits it.
 #[rustfmt::skip]
 pub mod events;
+pub mod open;
 
 /// The versions of timber's store that the cloud speaks, each one of
 /// [`events::VERSIONS`], listed apart from the versions the schema holds:
