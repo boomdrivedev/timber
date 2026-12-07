@@ -1,8 +1,8 @@
-//! Spec branch-landing: the landing seam bound to a plain git branch,
-//! each test on a scratch repository of its own, and the suite's landing
-//! group over it, with no remote bound and with one. Runs git, so it is
-//! in the binary tier, as S13 over a plain branch and moon is
-//! (`landings_end_to_end.rs`).
+//! The landing seam bound to a plain git branch, each test on a scratch
+//! repository of its own, and the suite's landing group over it, with no
+//! remote bound and with one. Runs git, so it is in the binary tier, as
+//! is the publish of a revision on a branch no landing gate runs, over a
+//! plain branch and moon (`landings_end_to_end.rs`).
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

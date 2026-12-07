@@ -1,5 +1,5 @@
-//! Spec component-versions: the version a landed revision takes per
-//! component, from the history alone.
+//! The version a landed revision takes per component, from the history
+//! alone.
 
 use crate::common::{landed, Fixture, Repo, POLICY_FILE};
 use semver::Version;

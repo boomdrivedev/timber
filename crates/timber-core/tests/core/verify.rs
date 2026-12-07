@@ -1,5 +1,5 @@
-//! Spec attestation-verification: which signer the policy names made
-//! each attestation on a version, over a version published in the test.
+//! Which signer the policy names made each attestation on a version, over
+//! a version published in the test.
 
 use crate::world;
 use std::cell::RefCell;

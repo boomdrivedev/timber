@@ -1,8 +1,8 @@
-//! Spec policy-file: the conformance suite's policy group over the policy
-//! file, each policy the group asks for written as a commit of a scratch
-//! repository of its own, and the file read with git at the revision
-//! asked alone. Runs git, so it is in the binary tier; the profile's
-//! judgment of the text is its unit tests'.
+//! The conformance suite's policy group over the policy file, each policy
+//! the group asks for written as a commit of a scratch repository of its
+//! own, and the file read with git at the revision asked alone. Runs git,
+//! so it is in the binary tier; the profile's judgment of the text is its
+//! unit tests'.
 
 use std::collections::BTreeMap;
 use std::fs;

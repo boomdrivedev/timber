@@ -1,7 +1,7 @@
-//! Spec registry-store, its run against ECR: the conformance suite's
-//! store group and the cache manifest's scenarios under the root the host
-//! names in `env.TIMBER_TOOLS_ECR` of its `devenv.local.nix`, bound for
-//! the repository `timber-checks/store`, so the creation templates cover
+//! The registry store, its run against ECR: the conformance suite's store
+//! group and the cache manifest's scenarios under the root the host names
+//! in `env.TIMBER_TOOLS_ECR` of its `devenv.local.nix`, bound for the
+//! repository `timber-checks/store`, so the creation templates cover
 //! `<root>/timber-checks/store/` and `<root>/artifact/`, reached with the
 //! host's Docker credentials, ECR's helper among them, every name they
 //! pass prefixed by the run so no run's names meet an earlier one's,

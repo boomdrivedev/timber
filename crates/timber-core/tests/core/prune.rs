@@ -1,8 +1,7 @@
-//! Spec cache-keeping: prune over the fakes, reading the keeping time at
-//! a landed revision and removing each cache entry pushed longer ago,
-//! each entry answered on its own, nothing but cache entries removed and
-//! nothing asked of the ledger, the signers, the projections or the
-//! targets
+//! Prune over the fakes, reading the keeping time at a landed revision
+//! and removing each cache entry pushed longer ago, each entry answered
+//! on its own, nothing but cache entries removed and nothing asked of the
+//! ledger, the signers, the projections or the targets
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use crate::world::{build_of, version_of, World, HOST, LANDING};

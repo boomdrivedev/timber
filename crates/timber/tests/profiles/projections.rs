@@ -1,19 +1,18 @@
-//! Specs file-projection and image-projection: the conformance suite's
-//! projection group over the file and image projections, each output a
-//! file in a temporary directory of its own.
+//! The conformance suite's projection group over the file and image
+//! projections, each output a file in a temporary directory of its own.
 //!
-//! Only the group's pack scenarios run, the scenario of a projection
-//! that packs no cache entries, which neither does, the pinned
-//! scenarios, whose lockfile one is not applicable, since neither
-//! ecosystem has a lockfile, and the manifest scenarios, whose two of a
-//! manifest are not applicable beside it, since neither ecosystem has a
-//! manifest either; and the serve scenarios, each not applicable, since
-//! both ecosystems' clients read files. Neither projection renders yet,
-//! so the render scenarios are not run over them: a departure from the
-//! rule that every profile passes the one suite
-//! (every-profile-passes-the-one-conformance-suite). It ends with the
-//! unit that builds their render (bolt 5's render under a policy, phase
-//! 2's layouts).
+//! Only the group's pack scenarios run, the scenario of a projection that
+//! packs no cache entries, which neither does, the pinned scenarios,
+//! whose lockfile one is not applicable, since neither ecosystem has a
+//! lockfile, and the manifest scenarios, whose two of a manifest are not
+//! applicable beside it, since neither ecosystem has a manifest either;
+//! and the serve scenarios, each not applicable, since both ecosystems'
+//! clients read files. Neither projection renders yet, so the render
+//! scenarios are not run over them: a departure from the rule that every
+//! profile passes the one suite
+//! (every-profile-passes-the-one-conformance-suite). It ends once the
+//! file and image projections render under a policy into a consumer's
+//! layout.
 
 use crate::fixtures;
 

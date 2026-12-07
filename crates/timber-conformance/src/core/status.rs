@@ -4,21 +4,22 @@
 //! (absent-refused-and-unreadable-are-three-answers,
 //! a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! every-record-is-readable-with-no-timber-process-running,
-//! a-versions-notes-are-rendered-by-the-version-rules-tool); and, below the
-//! marker, status-on-any-machine's channels read from the ledger beside it,
-//! each channel's answer its own, as last read where the ledger no longer
-//! answers, the same with everything kept deleted, each in a world whose
-//! policy declares no environment, so status asks the landing, the policy
-//! and the ledger and the store nothing
+//! a-versions-notes-are-rendered-by-the-version-rules-tool); and, below
+//! the marker, the channels status shows on any machine, read from the
+//! ledger beside it, each channel's answer its own, as last read where
+//! the ledger no longer answers, the same with everything kept deleted,
+//! each in a world whose policy declares no environment, so status asks
+//! the landing, the policy and the ledger and the store nothing
 //! (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 //! a-channel-is-its-component-and-its-name); the channels shown from a
 //! landing read as last fetched, saying when; and every environment the
-//! policy declares, what it should run from its channel's chain and what it
-//! runs from the newest counted report the fakes' apply attached, read from
-//! the store into the host's copy and never asked of the target, with the
-//! notes between where it is behind, as last fetched where the store no
-//! longer answers, the same with the copy deleted, counted on the part and
-//! the row, and S11 (a-claim-counts-only-through-a-signer-the-policy-names,
+//! policy declares, what it should run from its channel's chain and what
+//! it runs from the newest counted report the fakes' apply attached, read
+//! from the store into the host's copy and never asked of the target,
+//! with the notes between where it is behind, as last fetched where the
+//! store no longer answers, the same with the copy deleted, counted on
+//! the part and the row, and the same answer on every surface
+//! (a-claim-counts-only-through-a-signer-the-policy-names,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-channel-moves-only-from-the-version-it-is-at,
 //! an-environment-that-waits-converges-only-by-a-promotion,

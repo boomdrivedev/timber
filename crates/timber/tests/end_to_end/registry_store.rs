@@ -1,8 +1,8 @@
-//! Spec registry-store: the store seam over an OCI registry, against a
-//! zot and a reference distribution each started for the test: the
-//! conformance suite's store group over each, and the scenarios of the
-//! spec the group does not play. Needs the registries the devenv shell
-//! pins, so it is in the tools layer.
+//! The store seam over an OCI registry, against a zot and a reference
+//! distribution each started for the test: the conformance suite's store
+//! group over each, and the registry's own cases, which the group does
+//! not play. Needs the registries the devenv shell pins, so it is in the
+//! tools layer.
 
 use crate::registry;
 

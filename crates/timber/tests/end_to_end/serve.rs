@@ -1,4 +1,4 @@
-//! Spec serving-process: the resident's life, each test over a `Host` of
+//! The serving process's life as a resident, each test over a `Host` of
 //! temporary directories and `serve_on` or `serve_with` on a port of the
 //! test's own, never the core's: the process naming itself, the page
 //! named and the process started where none answers, over a scratch
@@ -8,8 +8,8 @@
 //! the lock held, two askers, and its idle endings, which wait while a
 //! layout is served. Each route's answer is a unit of the lib,
 //! `src/commands/serve/serving_process.rs`, and the asker's reading of
-//! each answer at the address another, `src/commands/serve/host.rs`.
-//! Runs the binary, so it is in the binary tier.
+//! each answer at the address another, `src/commands/serve/host.rs`. Runs
+//! the binary, so it is in the binary tier.
 
 use std::fs;
 use std::io::{Read, Write};

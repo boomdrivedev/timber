@@ -1,4 +1,4 @@
-# The host-bindings-module spec on NixOS
+# The flake's module for the host's bindings file on NixOS
 # (timbers-flake-gives-a-module-for-the-bindings-file): the module
 # evaluated in a system of x86_64-linux whose normal users are alice, who
 # runs timber, and bob, its user activation's link, and the system

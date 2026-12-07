@@ -1,6 +1,6 @@
-//! Spec acceptance: the gate's judgment of a version published in the
-//! test, under the policy for acceptance at the branch's landed head, and
-//! the channels that follow each publish.
+//! The gate's judgment of a version published in the test, under the
+//! policy for acceptance at the branch's landed head, and the channels
+//! that follow each publish.
 
 use crate::common;
 use crate::world;

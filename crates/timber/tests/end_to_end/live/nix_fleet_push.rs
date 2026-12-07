@@ -1,4 +1,4 @@
-//! Spec clan-push-target, its run against one machine: the machine the
+//! The clan push target, its run against one machine: the machine the
 //! host names in `env.TIMBER_TOOLS_FLEET` of its `devenv.local.nix`, as
 //! `<checkout>#<machine>`, where `<checkout>` is a clan fleet's git
 //! checkout whose `HEAD~1` and `HEAD` configure `<machine>` differently,

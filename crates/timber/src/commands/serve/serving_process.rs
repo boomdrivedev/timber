@@ -1,9 +1,8 @@
-//! Spec serving-process: each route of the host's one serving process,
-//! asked of its own handling of a request (`respond_with`) with no
-//! socket, each checkout bound to the fakes and its history made in the
-//! test's own process with libgit2. The resident's life, its port, its
-//! lock, its askers and its idle endings, is the end-to-end set's,
-//! `tests/end_to_end/serve.rs`.
+//! Each route of the host's one serving process, asked of its own
+//! handling of a request (`respond_with`) with no socket, each checkout
+//! bound to the fakes and its history made in the test's own process with
+//! libgit2. The resident's life, its port, its lock, its askers and its
+//! idle endings, is the end-to-end set's, `tests/end_to_end/serve.rs`.
 
 use std::fs;
 use std::net::SocketAddr;

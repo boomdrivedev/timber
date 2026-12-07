@@ -1,4 +1,4 @@
-//! Spec nix-cache-target, the proof against Cachix by hand: the throwaway
+//! The Nix cache target's proof against Cachix by hand: the throwaway
 //! public cache the host names in `env.TIMBER_TOOLS_CACHIX` of its
 //! `devenv.local.nix`, as `<cache>#<token file>`, where `<cache>` is a
 //! cache's name on Cachix no one uses, and `<token file>` a file holding

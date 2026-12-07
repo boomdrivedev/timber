@@ -1,14 +1,14 @@
-//! Specs cache-push and host-bindings: a landing on one host replays on
-//! another. sluice lands a revision whose checks are two moon tasks, one
-//! declaring an output and one declaring none, in places whose moon
-//! outputs directory its toolchain links under the repository's common
-//! directory, as this repository's devenv shell does. The push after the
-//! landing runs in the candidate's place, the checkout that ran the
-//! checks, as the branch's `[tests] release` command, which sluice runs
-//! there once it has landed: the built binary's `timber push origin/main`
-//! on that host, bound by a file naming a layout not yet made, sluice and
-//! no `[signing]`, writes both tasks' archives as cache entries, since
-//! that place's run left them
+//! The push after a landing, bound by a host's bindings file: a landing
+//! on one host replays on another. sluice lands a revision whose checks
+//! are two moon tasks, one declaring an output and one declaring none, in
+//! places whose moon outputs directory its toolchain links under the
+//! repository's common directory, as this repository's devenv shell does.
+//! The push after the landing runs in the candidate's place, the checkout
+//! that ran the checks, as the branch's `[tests] release` command, which
+//! sluice runs there once it has landed: the built binary's `timber push
+//! origin/main` on that host, bound by a file naming a layout not yet
+//! made, sluice and no `[signing]`, writes both tasks' archives as cache
+//! entries, since that place's run left them
 //! (`a-host-pushes-only-the-cache-entries-of-its-own-tasks`). The push in
 //! the host's own checkout, whose run left nothing, writes nothing. A
 //! clone on a second host, bound to the same layout and sluice, syncs the

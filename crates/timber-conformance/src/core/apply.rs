@@ -1,7 +1,7 @@
 //! The apply group: one environment converged on its channel's head over
-//! the fakes, a scenario for each requirement of environment-apply: the
-//! head applied once its claims are judged, a wanting claim, an empty
-//! channel, an unbound profile, and an environment already at the head
+//! the fakes, a scenario for each case of an apply: the head applied once
+//! its claims are judged, a wanting claim, an empty channel, an unbound
+//! profile, and an environment already at the head
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-reconciler-verifies-before-every-apply,
 //! the-host-binds-its-seams-in-one-file).

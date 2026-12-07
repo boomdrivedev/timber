@@ -1,6 +1,7 @@
 //! The publish group: a landed revision offered as a version with its
-//! notes, S1 and S2, its outputs read from the store's cache entries where
-//! the landing carries verdicts, and what publish refuses
+//! notes, and offered again to the same index with nothing written, its
+//! outputs read from the store's cache entries where the landing carries
+//! verdicts, and what publish refuses
 //! (bytes-are-written-only-under-their-own-digest,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! an-attestation-is-kept-only-beside-its-digest,

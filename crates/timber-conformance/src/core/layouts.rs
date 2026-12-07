@@ -2,11 +2,11 @@
 //! the versions its lockfiles pin, each under a stacked policy, the
 //! consumer's written layout line, else its publisher's, else the given,
 //! each claim read through the signers the consumer's file names for it,
-//! else through the signers the host trusts, holding only what the
-//! policy admits, S4 among them; a refusal answered naming the claim
-//! found wanting, a layout that cannot be refreshed answering what it
-//! holds, and the host's record of each layout, rebuilt when deleted
-//! (a-layout-holds-only-versions-its-policy-satisfies,
+//! else through the signers the host trusts, holding only what the policy
+//! admits, a laptop's lockfile's versions among them; a refusal answered
+//! naming the claim found wanting, a layout that cannot be refreshed
+//! answering what it holds, and the host's record of each layout, rebuilt
+//! when deleted (a-layout-holds-only-versions-its-policy-satisfies,
 //! every-record-is-readable-with-no-timber-process-running,
 //! a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
 //! the-host-binds-its-seams-in-one-file); a manifest's range held at the

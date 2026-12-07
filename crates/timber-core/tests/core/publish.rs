@@ -1,5 +1,5 @@
-//! Spec publishing: one landed revision turned into a version of each
-//! component it publishes, over the fakes and a shared history.
+//! One landed revision turned into a version of each component it
+//! publishes, over the fakes and a shared history.
 
 use crate::world;
 use std::cell::RefCell;
@@ -208,8 +208,7 @@ fn a_revision_landed_as_last_fetched_is_published_as_one_landed_on_the_remote() 
     assert_eq!(world.fakes.store.contents(), held);
 }
 
-// Requirement (landed-policy): The core takes the declarations from the
-// policy seam
+// Requirement: The core takes the declarations from the policy seam
 
 /// A policy file declaring `web` alone, as the history holds it.
 const WEB_ALONE: &str = "[[component]]\nname = \"web\"\noutputs = [\"site\"]\n\
@@ -335,7 +334,7 @@ fn the_core_names_no_policy_file() {
     );
 }
 
-// Requirement (seam-contracts): The build's contract
+// Requirement: The build's contract
 
 #[test]
 fn each_output_is_handed_with_its_task() {

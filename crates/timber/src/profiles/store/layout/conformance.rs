@@ -1,9 +1,9 @@
-//! Spec layout-store: the store seam over an OCI image layout on disk,
-//! each scenario on a new layout in a temporary directory, its clock
-//! fixed so no scenario reads the real one
+//! The store seam over an OCI image layout on disk, each scenario on a
+//! new layout in a temporary directory, its clock fixed so no scenario
+//! reads the real one
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary): the
-//! conformance suite's store group over a [`LayoutRig`], and the
-//! scenarios of the spec the group does not play.
+//! conformance suite's store group over a [`LayoutRig`], and the layout's
+//! own cases, which the group does not play.
 
 use std::fs;
 use std::path::{Path, PathBuf};

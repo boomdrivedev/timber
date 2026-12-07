@@ -1,6 +1,6 @@
-//! Spec moon-cache-projection, the projection's contract: the
-//! conformance suite's projection group over the moon cache, its checkout
-//! and its layout store in a temporary directory.
+//! The moon cache projection's contract: the conformance suite's
+//! projection group over the moon cache, its checkout and its layout
+//! store in a temporary directory.
 //!
 //! Only the group's two scenarios of a projection that packs cache
 //! entries run, the pinned scenarios, whose lockfile one is not

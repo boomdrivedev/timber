@@ -1,14 +1,13 @@
-//! Spec promotion, a channel read from the ledger alone, and spec
-//! git-ref-ledger, over real profiles on two machines: a bare remote, and
-//! two clones of it in a scratch directory, each with a bindings file of
-//! its own. Machine A lands on a plain branch, holds an OCI layout and a
-//! host key the policy file names as the gate, and promotes through
-//! `timber::run`; machine B, bound to an empty layout, reads the
-//! channel from the git ref ledger alone. And spec command-line, a
-//! promote with no ledger or signing written: a host whose file names a
-//! layout alone promotes with the given host key, as the host's name, to
-//! the given ledger on `origin`. Needs git alone, so it is in the fast
-//! layer.
+//! A promotion, and a channel read from the ledger alone, over the git
+//! ref ledger and real profiles on two machines: a bare remote, and two
+//! clones of it in a scratch directory, each with a bindings file of its
+//! own. Machine A lands on a plain branch, holds an OCI layout and a host
+//! key the policy file names as the gate, and promotes through
+//! `timber::run`; machine B, bound to an empty layout, reads the channel
+//! from the git ref ledger alone. And a promote from the command line
+//! with no ledger or signing written: a host whose file names a layout
+//! alone promotes with the given host key, as the host's name, to the
+//! given ledger on `origin`. Needs git alone, so it is in the fast layer.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -363,8 +362,8 @@ fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
     assert_eq!(layout.resolve(&channel_name(&stable())), Ok(first));
 }
 
-// Spec command-line, a promote with no ledger or signing written, and
-// spec host-bindings, a promote with no ledger table.
+// A promote with no ledger or signing written, and a promote whose
+// bindings file has no ledger table.
 
 fn beta() -> ChannelId {
     ChannelId::new(None, ChannelName::new("beta"))

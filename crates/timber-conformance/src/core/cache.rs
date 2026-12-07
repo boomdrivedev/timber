@@ -1,6 +1,7 @@
 //! The cache's group: cache entries written by one host and rendered on
 //! another, held once, never an artifact, and removable at any time with
-//! nothing accepted or released the worse for it, S14 among them
+//! nothing accepted or released the worse for it, the next landing
+//! building again under a new build identity among them
 //! (only-a-publish-makes-an-artifact-of-a-cache-entry); the push after a
 //! landing, which writes the entries of a landing's passing builds and
 //! offers and keeps nothing; the push before one, which writes what a

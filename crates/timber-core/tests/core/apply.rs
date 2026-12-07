@@ -1,8 +1,8 @@
-//! Specs environment-apply and environment-reports: the environment
-//! `cache` of `lib` converged on its channel's head over the fakes, two
-//! versions of `lib` published in the test, each carrying the gate's
-//! acceptance and a second signer's rebuild, `stable` promoted to the
-//! second, and the report the deployer signs once it converged.
+//! An environment applied, and its report: the environment `cache` of
+//! `lib` converged on its channel's head over the fakes, two versions of
+//! `lib` published in the test, each carrying the gate's acceptance and a
+//! second signer's rebuild, `stable` promoted to the second, and the
+//! report the deployer signs once it converged.
 
 use std::cell::Cell;
 use std::rc::Rc;

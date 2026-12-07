@@ -1,11 +1,10 @@
-//! Spec command-line: the one host end to end, the built binary bound by
-//! a bindings file naming `[gate] publish = {}` over a scratch repository
-//! on a plain branch whose builds moon runs. Two landings, each followed
-//! by one `timber publish`, move `beta` twice in the ledger and the
-//! layout, each acceptance saying one host offered and accepted; the same
-//! host with no `[gate]` does exactly the same, its file binding the
-//! host's publish as what tells its gate
-//! (the-host-binds-its-seams-in-one-file,
+//! The one host end to end, the built binary bound by a bindings file
+//! naming `[gate] publish = {}` over a scratch repository on a plain
+//! branch whose builds moon runs. Two landings, each followed by one
+//! `timber publish`, move `beta` twice in the ledger and the layout, each
+//! acceptance saying one host offered and accepted; the same host with no
+//! `[gate]` does exactly the same, its file binding the host's publish as
+//! what tells its gate (the-host-binds-its-seams-in-one-file,
 //! the-core-starts-nothing-after-an-offer-or-a-landing). Where the policy
 //! names two publishers and no gate, the publish offers the version and
 //! the gate accepts nothing, refused in the policy's words, and no
@@ -300,8 +299,8 @@ fn the_one_host_with_no_gate_table_moves_beta_on_each_landing_as_publish_does() 
     beta_follows_two_landings("");
 }
 
-// Spec policy-file, several publishers and no gate is refused in words:
-// the gate accepts nothing.
+// A policy file that names several publishers and no gate is refused in
+// words: the gate accepts nothing.
 
 #[test]
 fn where_the_policy_names_two_publishers_and_no_gate_the_gate_accepts_nothing() {

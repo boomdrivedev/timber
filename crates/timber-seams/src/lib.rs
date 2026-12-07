@@ -25,7 +25,8 @@
 //! operation answers an error of any other kind, an empty value for a
 //! failed read, or unknown.
 
-/// A name the statement gives a thing, held as its text.
+/// A type for one kind of name, such as a revision's, a branch's or a
+/// signer's, held as its text.
 macro_rules! text {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*

@@ -1,8 +1,7 @@
 //! `timber publish`: one landed revision turned into a version of each
-//! component it publishes, in the statement's order: landed, declared,
-//! rooted, ensured, judged, claimed, packed, put, attested, indexed,
-//! named, recorded, answered
-//! (publish-refuses-a-revision-that-has-not-landed,
+//! component it publishes, in this order: landed, declared, rooted,
+//! ensured, judged, claimed, packed, put, attested, indexed, named,
+//! recorded, answered (publish-refuses-a-revision-that-has-not-landed,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
 //! every-outputs-outcome-is-read-before-anything-is-offered,
 //! the-version-is-derived-from-history-after-the-landing,
@@ -426,7 +425,7 @@ impl<'a> Run<'a> {
         let seams = self.seams;
         let revision = self.landed.revision();
 
-        // 3: every output's projection, before the build is asked.
+        // Every output's projection, before the build is asked.
         let mut projections = Vec::new();
         for output in &component.outputs {
             let ecosystem = self
@@ -448,7 +447,7 @@ impl<'a> Run<'a> {
             projections.push((ecosystem.clone(), projection));
         }
 
-        // 4, 5: the landing's verdicts, the cache entries their passing
+        // The landing's verdicts, the cache entries their passing
         // verdicts name rendered from the store where there are any, then
         // every output in one asking and each one's report
         // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
@@ -480,7 +479,7 @@ impl<'a> Run<'a> {
             });
         }
 
-        // 6: judged in declared order, the first that fails refusing the
+        // Judged in declared order, the first that fails refusing the
         // version whole
         // (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
         // every-outputs-outcome-is-read-before-anything-is-offered).
@@ -488,7 +487,7 @@ impl<'a> Run<'a> {
             output.verdicts = judge(&output.name, &output.report, &verdicts)?;
         }
 
-        // 6: where there are verdicts, the first output whose build
+        // Where there are verdicts, the first output whose build
         // identity's entry was not rendered from the store refuses the
         // version whole, before its name is claimed: what the build made
         // in its place is never offered
@@ -514,7 +513,7 @@ impl<'a> Run<'a> {
         // nothing.
         let repository = self.repository()?;
 
-        // 7: the name claimed after judging and before any pack
+        // The name claimed after judging and before any pack
         // (the-version-is-derived-and-claimed-before-anything-is-packed),
         // then the version's notes rendered from the commits it is
         // derived from, so nothing of them exists before the claim
@@ -530,10 +529,10 @@ impl<'a> Run<'a> {
             &Noted::of(versioned),
         )?;
 
-        // 8: a name already held makes this a repeat; so does a
-        // declared component's bare tag, as a publish before version
-        // names carried their component named it, which this one names
-        // the new way at the same index.
+        // A name already held makes this a repeat; so does a declared
+        // component's bare tag, as a publish before version names carried
+        // their component named it, which this one names the new way at
+        // the same index.
         let (held, unnamed) = match self.seams.store.resolve(&name) {
             Ok(index) => (Some(self.held(&index)?), false),
             Err(SeamError::Absent(_)) if component.name.as_str() != REPOSITORY => {
@@ -548,10 +547,10 @@ impl<'a> Run<'a> {
             Err(not) => return Err(not),
         };
 
-        // 9: each output packed at its build identity with the version,
-        // its component, the component's outputs as the build left them
-        // and its paths' match, the version rule's own, and a pack that
-        // names no metadata refused before anything is offered
+        // Each output packed at its build identity with the version, its
+        // component, the component's outputs as the build left them and
+        // its paths' match, the version rule's own, and a pack that names
+        // no metadata refused before anything is offered
         // (a-version-belongs-to-a-declared-component,
         // every-outputs-outcome-is-read-before-anything-is-offered).
         let built: Vec<Output> = outputs
@@ -611,8 +610,8 @@ impl<'a> Run<'a> {
             None => self.offer(versioned, &outputs, &packed, &rendered, &claimed.revision)?,
         };
 
-        // 11: the index last, naming the notes after the outputs'
-        // artifacts, then the version's name moved from nothing to it
+        // The index last, naming the notes after the outputs' artifacts,
+        // then the version's name moved from nothing to it
         // (every-outputs-outcome-is-read-before-anything-is-offered,
         // a-versions-notes-are-rendered-by-the-version-rules-tool,
         // a-name-moves-only-from-the-digest-it-is-expected-at).

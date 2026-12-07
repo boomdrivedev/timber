@@ -1,6 +1,6 @@
-//! Spec git-ref-ledger: the ledger seam held as git refs, each test over
-//! a bare remote and clones of it in a scratch directory, and the suite's
-//! ledger group over it. Runs git, so it is in the binary tier.
+//! The ledger seam held as git refs, each test over a bare remote and
+//! clones of it in a scratch directory, and the suite's ledger group over
+//! it. Runs git, so it is in the binary tier.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
