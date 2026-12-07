@@ -1,9 +1,8 @@
-//! The core: what timber does with its seams, Part A of the statement in
-//! boomdrivedev/blueprints `design/timber/requirements.md`. Code here names
-//! no registry, task runner, merge queue, key service, package manager,
-//! deploy target or forge (the-core-names-no-outside-system); it reaches
-//! each through the one trait of `timber_seams`, and the repository's
-//! history through git.
+//! The core: what timber does with its seams, and what holds of timber
+//! whichever profile each seam binds. Code here names no registry, task
+//! runner, merge queue, key service, package manager, deploy target or
+//! forge (the-core-names-no-outside-system); it reaches each through the
+//! one trait of `timber_seams`, and the repository's history through git.
 //!
 //! | module | what it keeps | claims |
 //! |---|---|---|

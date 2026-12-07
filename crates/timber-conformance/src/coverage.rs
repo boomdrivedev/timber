@@ -1,6 +1,6 @@
-//! The coverage check: every clause of Parts A and B cited by a scenario
-//! or named in the register, and nothing else, and every part the
-//! register names of a clause a scenario cites
+//! The coverage check: every one of the statement's clauses on timber and
+//! on its seams cited by a scenario or named in the register, and nothing
+//! else, and every part the register names of a clause a scenario cites
 //! (every-profile-passes-the-one-conformance-suite,
 //! the-suites-register-names-each-uncited-clause-as-pending). It finds
 //! what is missing or malformed; whether a citation is honest is the
@@ -22,7 +22,7 @@ pub enum Finding {
         clause: u16,
         scenarios: Vec<(&'static str, &'static str)>,
     },
-    /// A scenario cites a number that is no clause of Parts A and B.
+    /// A scenario cites a number that is none of those clauses.
     CitesNoClause {
         group: &'static str,
         scenario: &'static str,
@@ -33,7 +33,7 @@ pub enum Finding {
         group: &'static str,
         scenario: &'static str,
     },
-    /// The register names a number that is no clause of Parts A and B.
+    /// The register names a number that is none of those clauses.
     RegistersNoClause { number: u16 },
     /// A register entry names no unit, or no reason.
     Unexplained { clause: u16, unit: bool, why: bool },

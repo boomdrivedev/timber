@@ -682,15 +682,15 @@ pub fn cache_manifest(bytes: &[u8], name: &str, at: u64) -> Vec<u8> {
 }
 
 /// The cache manifest's scenarios a registry plays through the store
-/// alone (spec registry-store): bytes named from nothing resolve to their
-/// digest, and so do two names at the same bytes; a name at bytes moved
-/// with their digest as expected to other bytes; the cache manifest's own
-/// digest read as bytes, never named, and the bytes' digest with no
-/// claims; a digest held neither way absent. A moved name is read until
-/// it settles within `within`, the registry's bound, as the store group
-/// reads one. A move from bytes the name has left is refused only by the
-/// check's best effort, so it is proven where every read shows a move at
-/// once, in `registry_store.rs`, and never against ECR
+/// alone: bytes named from nothing resolve to their digest, and so do two
+/// names at the same bytes; a name at bytes moved with their digest as
+/// expected to other bytes; the cache manifest's own digest read as
+/// bytes, never named, and the bytes' digest with no claims; a digest
+/// held neither way absent. A moved name is read until it settles within
+/// `within`, the registry's bound, as the store group reads one. A move
+/// from bytes the name has left is refused only by the check's best
+/// effort, so it is proven where every read shows a move at once, in
+/// `registry_store.rs`, and never against ECR
 /// (the-registry-store-checks-a-tag-before-and-after-its-put). The
 /// store's clock answers [`PUT_AT`], and it writes each cache entry's
 /// name with `prefix` before its build identity, as [`Prefixed`] does, so

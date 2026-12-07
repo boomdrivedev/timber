@@ -1,12 +1,12 @@
-//! Spec key-service-signer, its run against a test account: the
+//! The key service signer, its run against a test account: the
 //! conformance suite's signer group over the KMS key the host names in
 //! `env.TIMBER_TOOLS_KMS_KEY` of its `devenv.local.nix`, with the key
-//! `env.TIMBER_TOOLS_KMS_STRANGER` names as the stranger, reached
-//! through the host's own AWS chain. Each scenario's key is enabled and
-//! waited on until it signs, an expired identity is the key disabled,
-//! and the key is enabled again when the group ends, whether it passed
-//! or not. It refuses to run, naming both settings, on a host that
-//! names neither, rather than pass without running.
+//! `env.TIMBER_TOOLS_KMS_STRANGER` names as the stranger, reached through
+//! the host's own AWS chain. Each scenario's key is enabled and waited on
+//! until it signs, an expired identity is the key disabled, and the key
+//! is enabled again when the group ends, whether it passed or not. It
+//! refuses to run, naming both settings, on a host that names neither,
+//! rather than pass without running.
 
 use crate::kms;
 

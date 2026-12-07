@@ -1,6 +1,6 @@
-//! Spec host-record: what this host keeps of the versions it published,
-//! and status answered from it alone; and spec channel-status: every
-//! channel the policy declares, read from the ledger alone, beside it.
+//! What this host keeps of the versions it published, and status answered
+//! from it alone; and beside it every channel the policy declares, read
+//! from the ledger alone.
 
 use crate::common;
 use crate::world;
@@ -1238,8 +1238,7 @@ fn a_commit_the_history_no_longer_holds_leaves_the_notes_unreadable_naming_it() 
     );
 }
 
-// Requirement (environment-status): Status shows every environment the
-// policy declares
+// Requirement: Status shows every environment the policy declares
 
 /// The signer whose reports count, which the policy lets claim one.
 fn deployer() -> timber_seams::NamedSigner {
@@ -1810,8 +1809,8 @@ fn four_environments_one_of_each_are_counted_one_one_one_and_one() {
     }
 }
 
-// Requirement (environment-status): The versions between what an
-// environment runs and what it should
+// Requirement: The versions between what an environment runs and what it
+// should
 
 /// `lib` tagged each of `versions` in turn, the first at the head and
 /// each after at a commit one feature on, landed on `main`: each one's
@@ -2085,8 +2084,8 @@ fn an_environment_behind_on_its_version_at_another_index_names_no_version_betwee
     assert_eq!(between_of(&answer).versions, []);
 }
 
-// Requirement (channel-status): Asking reaches no signer or target and
-// writes nothing but the host's copy
+// Requirement: Asking reaches no signer or target and writes nothing but
+// the host's copy
 
 #[test]
 fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the_copy() {
@@ -2144,7 +2143,7 @@ fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the
     assert!(copy_of(&world).path(&env("srv"), &stable()).is_file());
 }
 
-// Requirement (channel-status): Everything kept deleted answers the same
+// Requirement: Everything kept deleted answers the same
 
 #[test]
 fn the_reports_copy_deleted_answers_the_same_environments_and_is_written_again() {
@@ -2285,8 +2284,8 @@ fn one_channels_unreadable_chain_is_that_heads_own_answer() {
     );
 }
 
-// Requirement (serving-process): The repository is in the path, by its
-// remote's owner and name
+// Requirement: The repository is in the path, by its remote's owner and
+// name
 
 #[test]
 fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
@@ -2305,8 +2304,7 @@ fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
     );
 }
 
-// Requirement (environment-status): The reports are fetched into the
-// host's copy
+// Requirement: The reports are fetched into the host's copy
 
 /// A store's own words, carried verbatim
 /// (absent-refused-and-unreadable-are-three-answers).

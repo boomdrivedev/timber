@@ -1,5 +1,5 @@
-# The host-bindings-module spec's settings, each rendered to its file
-# under nix/tests/files
+# The settings the flake's module for the host's bindings is tested with,
+# each rendered to its file under nix/tests/files
 # (timbers-flake-gives-a-module-for-the-bindings-file). Between them,
 # laptop and fleet hold every key the module declares but `credentials`,
 # each seam's two profiles split across them, since a seam's table names

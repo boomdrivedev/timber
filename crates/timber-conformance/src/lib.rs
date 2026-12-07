@@ -1,8 +1,9 @@
-//! The one conformance suite that holds every profile to Parts A and B of
-//! the statement (every-profile-passes-the-one-conformance-suite): a
-//! profile that fails it is not one. Every scenario cites the clauses of
-//! Parts A and B it exercises, as data the coverage check reads, and
-//! asserts what each clause it cites requires of the case it sets up.
+//! The one conformance suite that holds every profile to the statement's
+//! clauses on what must hold of timber and on the contracts across its
+//! seams (every-profile-passes-the-one-conformance-suite): a profile that
+//! fails it is not one. Every scenario cites the clauses it exercises by
+//! number, as data the coverage check reads, and asserts what each clause
+//! it cites requires of the case it sets up.
 //!
 //! # The groups
 //!
@@ -27,7 +28,7 @@
 //! | status | [`core::status`] | the `FakeWorld` |
 //! | the surfaces | [`core::surfaces`] | a [`Surface`](core::surfaces::Surface) |
 //! | the gate | [`core::gate`] | the `FakeWorld` |
-//! | promotion | [`core::promotion`] | the `FakeWorld`; bolt 4's ledger and promotion adds the rest |
+//! | promotion | [`core::promotion`] | the `FakeWorld` |
 //! | the cache | [`core::cache`] | the `FakeWorld` |
 //! | the record | [`core::record`] | the `FakeWorld` |
 //! | the layouts | [`core::layouts`] | the `FakeWorld` |

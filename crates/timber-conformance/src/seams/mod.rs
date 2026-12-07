@@ -1,5 +1,5 @@
-//! One group per seam of Part B, each over a rig a caller supplies, the
-//! binding's, and the host's bindings file's.
+//! One group per seam, each over a rig a caller supplies, the binding's,
+//! and the host's bindings file's.
 
 pub mod binding;
 pub mod build;

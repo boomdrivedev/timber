@@ -1,8 +1,8 @@
-//! Spec host-bindings: the bindings file read from a temporary
-//! directory, its path and the home directory passed in, never read
-//! from the process's environment; each checkout made in it with
-//! libgit2, and every run of git the binding and its profiles make
-//! answered for it by a stand-in reading it in the test's own process
+//! The host's bindings file read from a temporary directory, its path and
+//! the home directory passed in, never read from the process's
+//! environment; each checkout made in it with libgit2, and every run of
+//! git the binding and its profiles make answered for it by a stand-in
+//! reading it in the test's own process
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::ffi::OsStr;

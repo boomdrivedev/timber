@@ -1,10 +1,11 @@
-//! Spec github-release-target, its run against one repository: the
-//! throwaway repository the host names in `env.TIMBER_TOOLS_GITHUB_RELEASE`
-//! of its `devenv.local.nix`, as `<owner>/<name>#<token file>`, where
-//! `<owner>/<name>` is a repository on github.com no one uses, and `<token
-//! file>` a file holding only a token that may write its contents, which a
-//! person makes. The `gh` is the one the tree pins, `TIMBER_TOOLS_GH_CLI`,
-//! never the `gh` on a person's path.
+//! The GitHub release target, its run against one repository: the
+//! throwaway repository the host names in
+//! `env.TIMBER_TOOLS_GITHUB_RELEASE` of its `devenv.local.nix`, as
+//! `<owner>/<name>#<token file>`, where `<owner>/<name>` is a repository
+//! on github.com no one uses, and `<token file>` a file holding only a
+//! token that may write its contents, which a person makes. The `gh` is
+//! the one the tree pins, `TIMBER_TOOLS_GH_CLI`, never the `gh` on a
+//! person's path.
 //!
 //! The repository is cloned into the test's directory with the host's own
 //! git credential, and three versions, A, B and C, of one component are

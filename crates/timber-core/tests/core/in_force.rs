@@ -1,7 +1,7 @@
-//! Spec command-line, the policy in force: what acceptance and a layout
-//! require, every channel the policy lists and the givens it holds off,
-//! asked of the core over the fakes at the branch's landed head, each part
-//! and each channel its own answer.
+//! The policy in force, as `timber policy` asks it: what acceptance and a
+//! layout require, every channel the policy lists and the givens it holds
+//! off, asked of the core over the fakes at the branch's landed head,
+//! each part and each channel its own answer.
 
 use crate::world::World;
 use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForce, InForceAsk};

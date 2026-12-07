@@ -1,8 +1,9 @@
 //! The store's group: bytes and an artifact put, an attestation attached
-//! and read back, a name moved and resolved, and bytes read by their digest
-//! and never altered (bytes-are-written-only-under-their-own-digest), and
-//! the clauses of Part A a store's operations keep, the listing and removal
-//! of cache entries among them
+//! and read back, a name moved and resolved, and bytes read by their
+//! digest and never altered
+//! (bytes-are-written-only-under-their-own-digest), and what must hold of
+//! timber that a store's operations keep, the listing and removal of
+//! cache entries among them
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 
 use std::thread;

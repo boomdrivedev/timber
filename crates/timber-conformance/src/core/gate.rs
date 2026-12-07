@@ -1,7 +1,10 @@
 //! The gate's group: an offered version judged under the policy for
 //! acceptance at the branch's landed head, accepted whole with a claim of
 //! the gate's own or refused whole, and the channels that follow each
-//! publish moved by the gate alone; S3, S5 and S9 as far as the gate
+//! publish moved by the gate alone; as far as the gate goes, a version
+//! accepted on the claims its policy requires, one refused naming a
+//! verdict from a signer the policy does not name, and a stolen build
+//! host's credential that offers but never accepts
 //! (the-suites-register-names-each-uncited-clause-as-pending).
 //!
 //! Each artifact is judged against the claims the policy asks of
@@ -224,7 +227,8 @@ fn review() -> RequiredClaim {
 }
 
 /// Acceptance requires the host's provenance and the landing's verdict of
-/// `test`, as S3's policy does of the fleet's signer and the host's.
+/// `test`, as a policy of a fleet and its landing host does of the
+/// fleet's signer and the host's.
 fn acceptance() -> Required {
     Required::Acceptance {
         claims: vec![

@@ -1,7 +1,7 @@
-//! Spec after-channels: each channel an `after` makes moved to what the
-//! environments it comes after last reported, over the fakes, two
-//! versions of `lib` published in the test, each carrying the gate's
-//! acceptance, and `stable` promoted between them.
+//! Each channel an `after` makes moved to what the environments it comes
+//! after last reported, over the fakes, two versions of `lib` published
+//! in the test, each carrying the gate's acceptance, and `stable`
+//! promoted between them.
 
 use crate::world;
 use crate::world::{version_of, World};

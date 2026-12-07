@@ -1,8 +1,10 @@
-//! Spec channel-status, two machines and one answer, S10 and S12, and
-//! spec host-bindings, status with nothing written, over real profiles: a
-//! bare remote; machine A, a clone bound by a file of its own to a plain
-//! branch landing, an OCI layout, a host key and the git ref ledger on
-//! `origin`, which promotes through `timber::run`; and machine B, a
+//! Channel status on two machines with one answer: a machine that never
+//! published answers as the one that promoted, the same once everything
+//! it keeps is deleted, and from what it keeps once cut off from its
+//! remote; and status on a host with nothing written; over real profiles:
+//! a bare remote; machine A, a clone bound by a file of its own to a
+//! plain branch landing, an OCI layout, a host key and the git ref ledger
+//! on `origin`, which promotes through `timber::run`; and machine B, a
 //! second clone on a host with no bindings file, bound to the givens
 //! (a-host-with-no-bindings-file-is-bound-to-the-givens); and machine B
 //! cut off from that remote, its landing read from the host's copy of the
@@ -494,13 +496,13 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
     );
 }
 
-/// Spec environment-status, one store read from two machines: machine A
-/// reports `srv` running 0.1.0 while `rc`, which it follows, is at
-/// 0.2.0, the report signed by the gate's key, which the policy lets
-/// claim a report, and attached to 0.1.0's index in A's layout. Machine
-/// B, which never published, its bindings file naming that layout and
-/// nothing else, shows `srv` behind with the notes of 0.2.0 as A shows
-/// it, keeps the report in its own copy and writes nothing else
+/// Environment status, one store read from two machines: machine A
+/// reports `srv` running 0.1.0 while `rc`, which it follows, is at 0.2.0,
+/// the report signed by the gate's key, which the policy lets claim a
+/// report, and attached to 0.1.0's index in A's layout. Machine B, which
+/// never published, its bindings file naming that layout and nothing
+/// else, shows `srv` behind with the notes of 0.2.0 as A shows it, keeps
+/// the report in its own copy and writes nothing else
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).

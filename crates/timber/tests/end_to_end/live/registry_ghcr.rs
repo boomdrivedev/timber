@@ -1,25 +1,25 @@
-//! Spec registry-store, its run against GitHub's registry: the
-//! conformance suite's store group and the cache manifest's scenarios
-//! under the root the host names in `env.TIMBER_TOOLS_GHCR` of its
-//! `devenv.local.nix`, bound for the repository `timber-checks/store`,
-//! reached with the host's Docker credential for `ghcr.io`, every name
-//! they pass prefixed by the run so no run's names meet an earlier one's,
-//! through the live rig the run against ECR shares. A third test makes an
-//! artifact's name in a package the push makes, reports the mounts the
-//! registry took, and reads the index there with no credential, which
-//! must never be answered the index. A fourth makes a declared
-//! component's version, a cache entry and an artifact's name, and finds
-//! each in the package the registry store places it in, the version's and
-//! the entry's under `<root>/timber-checks/store/` and the name's under
-//! `<root>/artifact/`, and the index's claims read from the name's
-//! package by a store bound for another repository. A fifth carries a
-//! moved repository's history from `timber-checks/carried-from` to
-//! `timber-checks/carried-to` under the root, every version and channel
-//! under the run's prefix: the version and its claims and the channel
-//! found under the new root, and the old root's package answering where
-//! it went, a later run finding the mark naming the same root and
-//! carrying again. It refuses to run, naming the setting, on a host that
-//! names no root of `ghcr.io`, rather than pass without running
+//! The registry store, its run against GitHub's registry: the conformance
+//! suite's store group and the cache manifest's scenarios under the root
+//! the host names in `env.TIMBER_TOOLS_GHCR` of its `devenv.local.nix`,
+//! bound for the repository `timber-checks/store`, reached with the
+//! host's Docker credential for `ghcr.io`, every name they pass prefixed
+//! by the run so no run's names meet an earlier one's, through the live
+//! rig the run against ECR shares. A third test makes an artifact's name
+//! in a package the push makes, reports the mounts the registry took, and
+//! reads the index there with no credential, which must never be answered
+//! the index. A fourth makes a declared component's version, a cache
+//! entry and an artifact's name, and finds each in the package the
+//! registry store places it in, the version's and the entry's under
+//! `<root>/timber-checks/store/` and the name's under `<root>/artifact/`,
+//! and the index's claims read from the name's package by a store bound
+//! for another repository. A fifth carries a moved repository's history
+//! from `timber-checks/carried-from` to `timber-checks/carried-to` under
+//! the root, every version and channel under the run's prefix: the
+//! version and its claims and the channel found under the new root, and
+//! the old root's package answering where it went, a later run finding
+//! the mark naming the same root and carrying again. It refuses to run,
+//! naming the setting, on a host that names no root of `ghcr.io`, rather
+//! than pass without running
 //! (every-profile-passes-the-one-conformance-suite,
 //! no-gate-check-needs-a-persons-sign-in).
 

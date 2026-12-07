@@ -1,19 +1,19 @@
-//! Spec herdr-plugin: the documents the herdr plugin's tests render are
-//! the binary's own. A scratch host on a machine that never published: a
-//! remote and its clone, the policy declaring `beta` and `stable`, two
-//! promotions of `beta` in the git ref ledger, no record of a publish, and
-//! a second named repository whose checkout is gone. The root's and the
+//! The documents the herdr plugin's tests render are the binary's own. A
+//! scratch host on a machine that never published: a remote and its
+//! clone, the policy declaring `beta` and `stable`, two promotions of
+//! `beta` in the git ref ledger, no record of a publish, and a second
+//! named repository whose checkout is gone. The root's and the
 //! repository's answers are asked of the process's routes with no port
-//! bound, each time, revision, digest and scratch path replaced by a fixed
-//! value of the same form, and compared with
+//! bound, each time, revision, digest and scratch path replaced by a
+//! fixed value of the same form, and compared with
 //! `plugins/herdr/tests/docs/never-published/`; with
 //! `TIMBER_HERDR_DOCS=write` they are written there instead. A second
-//! scratch host holds a repository with an environment behind, one waiting
-//! and one unread, its reports in the host's given layout, whose documents
-//! are `plugins/herdr/tests/docs/environments/` alike
+//! scratch host holds a repository with an environment behind, one
+//! waiting and one unread, its reports in the host's given layout, whose
+//! documents are `plugins/herdr/tests/docs/environments/` alike
 //! (status-reads-what-an-environment-runs-from-its-reports,
-//! a-versions-notes-are-rendered-by-the-version-rules-tool). Runs git,
-//! so it is in the binary tier.
+//! a-versions-notes-are-rendered-by-the-version-rules-tool). Runs git, so
+//! it is in the binary tier.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -394,8 +394,8 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
     assert_eq!(again, printed);
 }
 
-// Requirement (herdr-plugin): Opening a row shows that repository whole,
-// every environment with the notes between
+// Requirement: Opening a row shows that repository whole, every
+// environment with the notes between
 
 fn gizmo() -> RepositoryName {
     RepositoryName {

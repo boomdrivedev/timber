@@ -1,5 +1,6 @@
-//! Spec host-bindings: the laptop end to end, S1 and S2 played by the
-//! built binary bound by a bindings file, over a scratch repository that
+//! The laptop end to end: the built binary, bound by a bindings file,
+//! publishes a landed revision and then publishes it again, which writes
+//! nothing and answers the same index, over a scratch repository that
 //! sluice gates and whose builds moon runs, the landing pushed from the
 //! candidate's place by the branch's `[tests] release` command, which
 //! sluice runs there once it has landed, and then published as a landing
@@ -346,7 +347,7 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
     assert_eq!(entries.len(), OUTPUTS.len(), "{pushed}");
     assert!(entries.iter().all(|e| e["answer"] == "ok"), "{pushed}");
 
-    // S1: the landed revision offered, each artifact with its provenance
+    // The landed revision offered, each artifact with its provenance
     // signed by the laptop and sluice's verdicts carried in it.
     let (code, first) = laptop.publish();
     assert_eq!(code, Some(0), "{first}");
@@ -439,8 +440,8 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
     assert_eq!(entry["version"], "0.1.0", "{status}");
     assert_eq!(entry["store"], store, "{status}");
 
-    // S2: the same revision again answers the same index, and no file of
-    // the layout or the record changed.
+    // The same revision again answers the same index, and no file of the
+    // layout or the record changed.
     let before = (listing(&laptop.layout), listing(&laptop.record()));
     assert!(!before.1.is_empty(), "the host recorded nothing");
     let (code, again) = laptop.publish();

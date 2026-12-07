@@ -1,6 +1,6 @@
-//! Spec host-bindings: `[signing]` read by the signer profiles' family,
-//! a host key or a KMS key, and the order every signer profile is bound
-//! in, none of it reading a file or reaching a service.
+//! The bindings file's `[signing]` read by the signer profiles' family, a
+//! host key or a KMS key, and the order every signer profile is bound in,
+//! none of it reading a file or reaching a service.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

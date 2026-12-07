@@ -1,5 +1,5 @@
-//! Spec host-record: the host's record rebuilt from the store and git to
-//! the same state, over the fakes and a real history.
+//! The host's record rebuilt from the store and git to the same state,
+//! over the fakes and a real history.
 
 use crate::world;
 use std::fs;

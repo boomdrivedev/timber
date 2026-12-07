@@ -1,10 +1,9 @@
-//! Spec npm-projection, the projection's contract: the conformance
-//! suite's projection group over the npm projection, every scenario but
-//! the pack ones, with no npm on the projection's `PATH`; the pack ones
-//! are the binary tier's (`tests/end_to_end/npm_projection.rs`). The
-//! group renders at a place relative to the working directory, so the
-//! test runs from a directory of its own, and no other test of this
-//! program reads a relative path.
+//! The npm projection's contract: the conformance suite's projection
+//! group over the npm projection, every scenario but the pack ones, with
+//! no npm on the projection's `PATH`; the pack ones are the binary tier's
+//! (`tests/end_to_end/npm_projection.rs`). The group renders at a place
+//! relative to the working directory, so the test runs from a directory
+//! of its own, and no other test of this program reads a relative path.
 
 use tempfile::TempDir;
 use timber::profiles::projection::npm::ECOSYSTEM;

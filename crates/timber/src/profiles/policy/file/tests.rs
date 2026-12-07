@@ -1,7 +1,7 @@
-//! Spec policy-file: the policy judged from the file's text at a
-//! revision, with the fragment beneath it. git's answer for the text is
-//! held in memory, so no test starts git; the profile's reading of the
-//! text with git is the contract test's, `tests/end_to_end/policy_file.rs`.
+//! The policy judged from the policy file's text at a revision, with the
+//! fragment beneath it. git's answer for the text is held in memory, so
+//! no test starts git; the profile's reading of the text with git is the
+//! contract test's, `tests/end_to_end/policy_file.rs`.
 
 use std::cell::RefCell;
 
@@ -2198,8 +2198,7 @@ fn the_one_components_projections_are_read_from_the_top_level() {
     assert_eq!(declared.projection_of(&one, &OutputName::new("cli")), None);
 }
 
-// Requirement (component-versions): No component's tag enters a reserved
-// space
+// Requirement: No component's tag enters a reserved space
 
 #[test]
 fn a_prefix_that_only_begins_like_a_space_is_read() {

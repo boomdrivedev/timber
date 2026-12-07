@@ -77,8 +77,8 @@ pub struct Absent {
     pub what: String,
 }
 
-/// A refusal Part B names, with the refusing source's own words
-/// verbatim beside it where it gave any
+/// A refusal a seam's contract names, with the refusing source's own
+/// words verbatim beside it where it gave any
 /// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
@@ -201,8 +201,8 @@ impl Source {
     }
 }
 
-/// The eight seams of Part B, and beside them the repository's history,
-/// which the core reads itself through git, and the host.
+/// The eight seams, and beside them the repository's history, which the
+/// core reads itself through git, and the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Seam {
@@ -214,20 +214,20 @@ pub enum Seam {
     Projection,
     Target,
     Ledger,
-    /// No seam of Part B: the repository's history, local or shared,
-    /// whose files, commits and tags the core reads at a landed revision
-    /// and where it claims a version's name
+    /// No seam: the repository's history, local or shared, whose files,
+    /// commits and tags the core reads at a landed revision and where it
+    /// claims a version's name
     /// (the-version-is-derived-from-history-after-the-landing,
     /// the-version-is-derived-and-claimed-before-anything-is-packed).
     History,
-    /// No seam of Part B: the host running timber, whose own record of
-    /// the versions it published and whose bindings the core reads
+    /// No seam: the host running timber, whose own record of the versions
+    /// it published and whose bindings the core reads
     /// (the-host-binds-its-seams-in-one-file).
     Host,
 }
 
-/// The refusals the seams answer, each naming what its clause says it
-/// names.
+/// The refusals the seams answer, each naming what its seam's contract
+/// says it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Why {

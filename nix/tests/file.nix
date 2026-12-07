@@ -1,13 +1,13 @@
-# The host-bindings-module spec's file
+# The file the flake's module for the host's bindings writes
 # (timbers-flake-gives-a-module-for-the-bindings-file), over options.nix
-# evaluated alone: each of the spec's settings renders the text of its
-# file under nix/tests/files, byte for byte; a table set empty is written
-# as its header; a key the module does not declare is written as given; a
-# value the file cannot hold fails, naming its option; and a signing key
-# or a credential in the store, holding a secret's text or given as a Nix
-# path fails evaluation, naming its option and saying the store is read by
-# every user. boomdrivedev/sluice's nix/tests/file.nix at 7ce112b4, for
-# timber's file.
+# evaluated alone: each of the settings in settings.nix renders the text
+# of its file under nix/tests/files, byte for byte; a table set empty is
+# written as its header; a key the module does not declare is written as
+# given; a value the file cannot hold fails, naming its option; and a
+# signing key or a credential in the store, holding a secret's text or
+# given as a Nix path fails evaluation, naming its option and saying the
+# store is read by every user. boomdrivedev/sluice's nix/tests/file.nix at
+# 7ce112b4, for timber's file.
 t:
 let
   inherit (t) lib;

@@ -6,8 +6,8 @@ use std::fmt;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 /// One scenario: what it is called, the statement scenario it plays where
-/// it plays one, the clauses of Parts A and B it exercises, and what it
-/// runs over its rig, panicking on an assertion that fails.
+/// it plays one, the statement's clauses it exercises, and what it runs
+/// over its rig, panicking on an assertion that fails.
 pub struct Scenario<R: ?Sized> {
     pub name: &'static str,
     pub plays: Option<&'static str>,

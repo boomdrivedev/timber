@@ -6,9 +6,10 @@
 //! (every-claim-names-its-revision-and-its-build); an output whose task
 //! the gate never checked is refused naming it and every identity the
 //! verdicts carry, and nothing is offered
-//! (publish-offers-only-what-the-verdicts-name-and-moves-nothing); and S13
-//! over a plain branch and moon, as far as verify's answer. Needs moon and
-//! sluice, so it is in the tools layer.
+//! (publish-offers-only-what-the-verdicts-name-and-moves-nothing); and a
+//! revision on a branch no landing gate runs, published with no verdict,
+//! over a plain branch and moon, as far as verify's answer. Needs moon
+//! and sluice, so it is in the tools layer.
 
 use crate::scratch;
 
@@ -312,10 +313,10 @@ fn an_output_no_verdict_names_is_refused() {
     assert_eq!(world.puts()[pushed..], [], "something was offered");
 }
 
-/// S13: a revision on a branch no landing gate runs, built by moon,
-/// published with no verdict carried; under a policy requiring a verdict
-/// none counts, and under one requiring provenance alone the provenance
-/// counts (a-claim-counts-only-through-a-signer-the-policy-names,
+/// A revision on a branch no landing gate runs, built by moon, published
+/// with no verdict carried; under a policy requiring a verdict none
+/// counts, and under one requiring provenance alone the provenance counts
+/// (a-claim-counts-only-through-a-signer-the-policy-names,
 /// publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 #[test]
 fn s13_over_a_plain_branch_and_moon() {

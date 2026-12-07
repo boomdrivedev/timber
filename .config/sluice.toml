@@ -1,16 +1,15 @@
-# timber's gate: sluice gates every merge into a bolt and onto main
-# (kit:gate.1) on the checks moon tags, in timber's devenv shell
-# (kit:gate.2). Every branch requires the tasks tagged check-static alone,
-# each project's format, lint and typecheck, for the projects a candidate
-# affects: no test, and no cargo, nix or site build, runs in any gate of a
-# boomdrive kit. The user, 2026-12-03, through afterthought-design and
-# boomdrive-design: "We still want Crew, Flume, and Sluice running but we
-# do not want the slow tests running anywhere." The layers' tags,
-# check-fast and check-tools, stay on their tasks for agents and people
-# to run by hand. main and the bolts live on GitHub: every round fetches them
-# from origin and forms on what it holds, and a landing is a leased push as
-# the host's [forge] app (kit:gate.4). crew makes each bolt there with
-# `sluice branch create`.
+# timber's gate: sluice gates every merge into a bolt and onto main on the
+# checks moon tags, in timber's devenv shell. Every branch requires the
+# tasks tagged check-static alone, each project's format, lint and
+# typecheck, for the projects a candidate affects: no test, and no cargo,
+# nix or site build, runs in any gate of a boomdrive kit. The user,
+# 2026-12-03, through afterthought-design and boomdrive-design: "We still
+# want Crew, Flume, and Sluice running but we do not want the slow tests
+# running anywhere." The layers' tags, check-fast and check-tools, stay on
+# their tasks for agents and people to run by hand. main and the bolts
+# live on GitHub: every round fetches them from origin and forms on what
+# it holds, and a landing is a leased push as the host's [forge] app. crew
+# makes each bolt there with `sluice branch create`.
 [tests]
 runner = "moon"
 toolchain = ["devenv", "print-dev-env"]
