@@ -8,6 +8,10 @@
 // checks it byte for byte, so neither rustfmt nor a person edits it.
 #[rustfmt::skip]
 pub mod events;
+pub mod alone;
+#[cfg(test)]
+mod conformance;
+pub mod keeper;
 pub mod open;
 
 /// The versions of timber's store that the cloud speaks, each one of

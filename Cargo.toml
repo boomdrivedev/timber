@@ -83,6 +83,9 @@ weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906b
 # The tasks a store's opening runs on and their stop, at the version
 # weir-resident takes.
 tokio-util = { version = "0.7", features = ["rt"] }
+# The moments of a store's sync health, which a test of the read rule
+# builds, at the version weir takes.
+time = "0.3"
 # LiveStore's Rust client, its schema and its sync, at the source and
 # revision that weir's workspace names at the revision timber takes weir
 # at, afterthought's livestore-contrib at fc59ceea, so that a build holds
