@@ -1470,6 +1470,7 @@ fn a_following_channel_and_the_notes(world: &FakeWorld) {
             artifact,
             wanting,
             why,
+            ..
         }),
     )] = channels.as_slice()
     else {

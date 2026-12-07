@@ -207,21 +207,7 @@ fn json(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
 
 /// A required claim as a person names it: its kind and its check.
 fn wanting(wanting: &RequiredClaim, why: &WhyWanting) -> String {
-    let claim = match &wanting.check {
-        Some(check) => format!("{} of {check}", wanting.kind),
-        None => wanting.kind.to_string(),
-    };
-    let why = match why {
-        WhyWanting::Missing => "no claim attached counts for it".to_string(),
-        WhyWanting::Expired { signer } => format!("{signer}'s identity has expired"),
-        WhyWanting::OfferedByGate { signer } => format!(
-            "its provenance is {signer}'s, the gate's own identity, which the policy does not let accept too"
-        ),
-        WhyWanting::Unmatched { signer } => format!(
-            "the rebuild by {signer} is the offerer's or did not match"
-        ),
-    };
-    format!("{claim}: {why}")
+    timber_core::wanting_words(wanting, why)
 }
 
 /// The gate's part of one offered version, below the version's lines.
@@ -274,6 +260,7 @@ fn gate(out: &mut dyn Write, version: &str, gate: &Gate) -> io::Result<()> {
                         artifact,
                         wanting: claim,
                         why,
+                        ..
                     }) => writeln!(
                         out,
                         "    {channel} held: {artifact} lacks {}",

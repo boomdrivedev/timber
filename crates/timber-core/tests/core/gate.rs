@@ -18,11 +18,11 @@ use timber_fakes::{
     FakeLedger, FakeSigner, Fakes, Fault, LedgerOp, PolicyOp, SignerOp, StoreOp, Times,
 };
 use timber_seams::{
-    channel_name, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName,
-    Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    IndexMeta, Ledger, Manifest, Name, NamedSigner, Outcome, Promotion, Put, Required,
-    RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
-    Source, Store, Version, Why, REPOSITORY_COMPONENT,
+    channel_name, Act, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain, ChannelId,
+    ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName,
+    Envelope, Held, IndexMeta, Ledger, Manifest, Name, NamedSigner, Outcome, Promotion, Put,
+    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer,
+    SignerId, Source, Store, Version, Why, REPOSITORY_COMPONENT,
 };
 
 /// The identity the gate signs as, held by a signer of its own beside
@@ -295,6 +295,7 @@ fn each_answer_renders_in_the_one_form_naming_the_index_and_both_revisions() {
                     artifact: Digest::of(b"artifact"),
                     wanting: wanting.clone(),
                     why: WhyWanting::Missing,
+                    unrecorded: None,
                 }),
             ),
             (
@@ -347,6 +348,7 @@ fn each_answer_renders_in_the_one_form_naming_the_index_and_both_revisions() {
         why: WhyWanting::Expired {
             signer: SignerId::new("landing"),
         },
+        unrecorded: None,
     });
     let value = &answer_json(&refused)["value"];
     assert_eq!(value["judged"], "refused");
@@ -450,7 +452,7 @@ fn told_an_index_the_name_does_not_resolve_to_is_unreadable_naming_both_and_writ
         .collect();
     assert_eq!(read, [StoreOp::Resolve], "more than the name was read");
     assert_eq!(acts_since(&world, before), Vec::<String>::new());
-    assert!(world.fakes.ledger.calls().is_empty());
+    assert_eq!(keeper_asked(&world), Vec::<String>::new());
     assert_eq!(
         world.fakes.store.claims_of(index).unwrap().len(),
         claims_before
@@ -1063,7 +1065,7 @@ fn a_host_with_no_gate_key_answers_absent_naming_the_identity_and_writes_nothing
         ["signer Sign"],
         "more than the one signature asked"
     );
-    assert!(world.fakes.ledger.calls().is_empty());
+    assert_eq!(keeper_asked(&world), Vec::<String>::new());
 }
 
 #[test]
@@ -1087,7 +1089,10 @@ fn a_gate_the_policy_lets_claim_no_acceptance_refuses_naming_its_signer_and_writ
         "{said}"
     );
     assert_eq!(acts_since(&world, before), Vec::<String>::new());
-    assert!(world.fakes.ledger.calls().is_empty());
+    let refusals = world.fakes.ledger.refusals();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert_eq!(refusals[0].act, Act::Accept);
+    assert_eq!(keeper_asked(&world), ["record refusal"]);
 }
 
 // Requirement: The gate never accepts what it offered, but on the one host
@@ -1525,7 +1530,7 @@ fn a_version_asked_of_rather_than_told_by_a_publish_moves_no_channel() {
         panic!("the gate did not accept")
     };
     assert!(channels.is_empty(), "{channels:?}");
-    assert!(world.fakes.ledger.calls().is_empty());
+    assert_eq!(keeper_asked(&world), Vec::<String>::new());
     assert_eq!(named_at(&world, &beta()), None);
 }
 
@@ -1551,6 +1556,7 @@ fn a_channel_requiring_a_review_the_version_lacks_stays_while_the_version_is_acc
                 artifact: artifacts(&published)[0].clone(),
                 wanting: review,
                 why: WhyWanting::Missing,
+                unrecorded: None,
             })
         )]
     );
@@ -2276,9 +2282,96 @@ fn beta_is_held_for_an_outputs_rebuild_while_the_version_is_accepted() {
                 artifact: outputs[0].clone(),
                 wanting: a_verifiers_rebuild(),
                 why: WhyWanting::Missing,
+                unrecorded: None,
             })
         )]
     );
     assert_eq!(appends(&world), 0);
     assert_eq!(named_at(&world, &beta()), None);
+}
+
+/// What the gate asked the keeper, in order, each publish's record of the
+/// world's setup left out.
+fn keeper_asked(world: &World) -> Vec<String> {
+    world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .filter_map(|c| match c.op {
+            LedgerOp::Record => {
+                let kind = c.given["record"]["record"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                (kind != "publish").then(|| format!("record {kind}"))
+            }
+            op => Some(format!("{op:?}")),
+        })
+        .collect()
+}
+
+/// `lib`'s 0.2.0 published under provenance alone, the policy then
+/// landed asking a review too, so the gate refuses it.
+fn wanting_a_review() -> World {
+    let (world, _) = published_under(provenance_only());
+    let later = world.repo.touch("chore: stricter", &["docs"]);
+    world.fakes.landing.land(&world.main, &later);
+    world.fakes.policy.require_at(
+        &later,
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![
+                provenance_from(named(HOST, &[ClaimKind::Provenance], &[])),
+                a_review(),
+            ],
+        },
+    );
+    world
+}
+
+#[test]
+fn a_refused_judgment_is_recorded_as_accept_naming_the_artifact_and_the_claim_wanting() {
+    let world = wanting_a_review();
+    let Ok(Judged::Refused {
+        component,
+        version,
+        revision,
+        artifact,
+        unrecorded,
+        ..
+    }) = judged(&world, &ask("0.2.0", ToldBy::Asked))
+    else {
+        panic!("the version was not refused")
+    };
+    assert_eq!(unrecorded, None);
+    let refusals = world.fakes.ledger.refusals();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, Act::Accept);
+    assert_eq!(refusal.component.as_ref(), Some(&component));
+    assert_eq!(refusal.version.as_ref(), Some(&version));
+    assert_eq!(refusal.revision.as_ref(), Some(&revision));
+    assert_eq!(refusal.source.seam, Seam::Policy);
+    assert!(
+        refusal.words.contains(&artifact.to_string()) && refusal.words.contains("review"),
+        "{:?}",
+        refusal.words
+    );
+}
+
+#[test]
+fn a_refused_judgment_the_keeper_cannot_record_carries_the_keepers_words() {
+    let world = wanting_a_review();
+    world.fakes.ledger.fault(
+        LedgerOp::Record,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let Ok(Judged::Refused { unrecorded, .. }) = judged(&world, &ask("0.2.0", ToldBy::Asked))
+    else {
+        panic!("the version was not refused")
+    };
+    let beside = unrecorded.expect("the keeper's words beside the refusal");
+    assert!(beside.contains("disk full"), "{beside}");
 }

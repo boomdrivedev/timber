@@ -29,16 +29,16 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    channel_name, version_name, Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, Held, Manifest, Moves, NamedSigner, Outcome, Promotion, Required,
-    RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source,
-    Version, Why,
+    channel_name, version_name, Act, ActRefused, Audience, Branch, ChannelId, Claim, ClaimKind,
+    ComponentName, Digest, Envelope, Held, Manifest, Moves, NamedSigner, Outcome, Promotion,
+    Record, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Version, Why,
 };
 
 use crate::ledger::{held, may_promote, promotion_of};
 use crate::{
-    answer_json, channels_at, chosen, declared, follow, is_prerelease, policy_at, tell, Followed,
-    History, Landed, Provenance, BOUND, LOCAL,
+    answer_json, channels_at, chosen, declared, follow, is_prerelease, policy_at, recorded, tell,
+    Followed, History, Landed, Provenance, Refusing, BOUND, LOCAL,
 };
 
 /// What told the gate of a version: a publish's answer, naming the
@@ -107,6 +107,9 @@ pub enum Judged {
         artifact: Digest,
         wanting: RequiredClaim,
         why: WhyWanting,
+        /// The keeper's words where it could not record the refusal.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrecorded: Option<String>,
     },
 }
 
@@ -133,6 +136,9 @@ pub enum Moved {
         artifact: Digest,
         wanting: RequiredClaim,
         why: WhyWanting,
+        /// The keeper's words where it could not record the refusal.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrecorded: Option<String>,
     },
 }
 
@@ -182,7 +188,90 @@ fn each_channel<S: Serializer>(
 /// offering-is-never-trusting,
 /// a-version-with-one-refused-artifact-is-refused-whole,
 /// the-policy-is-read-from-a-landed-revision).
+///
+/// Each refusal of the judgment is recorded through the keeper as a
+/// refusal of the act `accept`, naming the component, the version, its
+/// revision, and in its words the artifact and the claim found wanting;
+/// each refusal of a following channel's move as a refusal of the act
+/// `promote` (timbers-records-are-events-of-its-store-for-each-drive).
+/// A record that fails leaves the answer as it is, the keeper's words
+/// beside the refusal.
 pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<Judged> {
+    let refusing = Refusing {
+        revision: history.head(&ask.branch).ok(),
+        component: ask.component.clone(),
+        version: Some(ask.version.clone()),
+        ..Refusing::of(Act::Accept, ask.when)
+    };
+    let judged = recorded(seams.ledger.as_ref(), judged(seams, history, ask), refusing)?;
+    let Judged::Refused {
+        component,
+        version,
+        index,
+        revision,
+        policy_at,
+        artifact,
+        wanting,
+        why,
+        ..
+    } = judged
+    else {
+        return Ok(judged);
+    };
+    let record = Record::Refusal(ActRefused {
+        act: Act::Accept,
+        revision: Some(revision.clone()),
+        component: Some(component.clone()),
+        version: Some(version.clone()),
+        channel: None,
+        environment: None,
+        source: Source::new(Seam::Policy, BOUND),
+        words: format!(
+            "the gate refused {component} {version}: the artifact {artifact} lacks {}",
+            wanting_words(&wanting, &why)
+        ),
+        at: ask.when,
+    });
+    let unrecorded = seams
+        .ledger
+        .record(&record)
+        .err()
+        .map(|not| not.to_string());
+    Ok(Judged::Refused {
+        component,
+        version,
+        index,
+        revision,
+        policy_at,
+        artifact,
+        wanting,
+        why,
+        unrecorded,
+    })
+}
+
+/// A required claim found wanting and why, in words, as the command line
+/// prints it and a refusal records it.
+pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
+    let claim = match &wanting.check {
+        Some(check) => format!("{} of {check}", wanting.kind),
+        None => wanting.kind.to_string(),
+    };
+    let why = match why {
+        WhyWanting::Missing => "no claim attached counts for it".to_string(),
+        WhyWanting::Expired { signer } => format!("{signer}'s identity has expired"),
+        WhyWanting::OfferedByGate { signer } => format!(
+            "its provenance is {signer}'s, the gate's own identity, which the policy does not let accept too"
+        ),
+        WhyWanting::Unmatched { signer } => {
+            format!("the rebuild by {signer} is the offerer's or did not match")
+        }
+    };
+    format!("{claim}: {why}")
+}
+
+/// The gate's judgment `ask` names, unrecorded.
+fn judged(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<Judged> {
     // 1: the branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.
@@ -295,6 +384,7 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<J
                         artifact,
                         wanting,
                         why,
+                        unrecorded: None,
                     })
                 }
             };
@@ -345,7 +435,29 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<J
     let channels = followed
         .into_iter()
         .map(|channel| {
-            let moved = judging.promote(&at_head, &channel, ask.when);
+            let refusing = Refusing {
+                revision: Some(revision.clone()),
+                component: Some(component.name.clone()),
+                version: Some(ask.version.clone()),
+                channel: Some(channel.name.clone()),
+                ..Refusing::of(Act::Promote, ask.when)
+            };
+            let moved = recorded(
+                seams.ledger.as_ref(),
+                judging.promote(&at_head, &channel, ask.when),
+                refusing,
+            )
+            .map(|moved| {
+                held_recorded(
+                    seams,
+                    &channel,
+                    &component.name,
+                    &ask.version,
+                    &revision,
+                    ask.when,
+                    moved,
+                )
+            });
             (channel, moved)
         })
         .collect();
@@ -361,6 +473,54 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<J
         one_host,
         channels,
     })
+}
+
+/// `moved` as it is, a channel its own policy held recorded through the
+/// keeper as a refusal of the act `promote`, the keeper's words beside
+/// it where the record fails.
+fn held_recorded(
+    seams: &Seams,
+    channel: &ChannelId,
+    component: &ComponentName,
+    version: &Version,
+    revision: &Revision,
+    at: u64,
+    moved: Moved,
+) -> Moved {
+    let Moved::Held {
+        artifact,
+        wanting,
+        why,
+        ..
+    } = moved
+    else {
+        return moved;
+    };
+    let record = Record::Refusal(ActRefused {
+        act: Act::Promote,
+        revision: Some(revision.clone()),
+        component: Some(component.clone()),
+        version: Some(version.clone()),
+        channel: Some(channel.name.clone()),
+        environment: None,
+        source: Source::new(Seam::Policy, BOUND),
+        words: format!(
+            "{channel} held {version}: the artifact {artifact} lacks {}",
+            wanting_words(&wanting, &why)
+        ),
+        at,
+    });
+    let unrecorded = seams
+        .ledger
+        .record(&record)
+        .err()
+        .map(|not| not.to_string());
+    Moved::Held {
+        artifact,
+        wanting,
+        why,
+        unrecorded,
+    }
 }
 
 /// The channels of `component` that the policy's channels answer at the
@@ -794,6 +954,7 @@ impl Judging<'_> {
                     artifact,
                     wanting,
                     why,
+                    unrecorded: None,
                 })
             }
         };
