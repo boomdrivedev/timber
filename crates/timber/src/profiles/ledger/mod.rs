@@ -1,6 +1,7 @@
 //! The ledger seam's profiles, the git ref and the store, and the
 //! binding of the one the host's `[ledger]` names.
 
+pub mod drive;
 pub mod git_ref;
 pub mod store;
 

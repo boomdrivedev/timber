@@ -71,6 +71,10 @@ toml_edit = "0.25"
 # too.
 weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
 weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+# weir's one check of an event against the file of its version, which the
+# Rust that weir writes from `schema/` calls, at the revision of weir's
+# other crates (weir-instance-holds-the-one-check-of-a-value-against-its-version).
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
 # LiveStore's Rust client, its schema and its sync, at the source and
 # revision that weir's workspace names at the revision timber takes weir
 # at, afterthought's livestore-contrib at fc59ceea, so that a build holds

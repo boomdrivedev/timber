@@ -42,6 +42,9 @@ semver.workspace = true
 # check that its generated Rust is what weir writes from the schema.
 weir-resident.workspace = true
 weir-schema.workspace = true
+# The check of each event against its version, which the generated events
+# call.
+weir-instance.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true
 livestore-sync.workspace = true
