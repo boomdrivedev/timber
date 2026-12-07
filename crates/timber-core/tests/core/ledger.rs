@@ -366,6 +366,25 @@ fn the_ledgers_append_comes_before_every_store_write() {
         fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
             self.0.chain(c)
         }
+        fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+            self.0.record(r)
+        }
+        fn published(
+            &self,
+            c: Option<&timber_seams::ComponentName>,
+        ) -> SeamResult<Vec<timber_seams::Publish>> {
+            self.0.published(c)
+        }
+        fn reports(
+            &self,
+            e: &timber_seams::EnvironmentName,
+            c: &timber_seams::ComponentName,
+        ) -> SeamResult<timber_seams::HeldReports> {
+            self.0.reports(e, c)
+        }
+        fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+            self.0.sync()
+        }
     }
     let mut seams = world.fakes.seams();
     seams.ledger = Box::new(Seen(
@@ -829,6 +848,25 @@ impl Ledger for Raced {
         }
         answer
     }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.inner.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.inner.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.inner.reports(e, c)
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.inner.sync()
+    }
 }
 
 /// An envelope in another form than a claim's, holding `words`.
@@ -1050,6 +1088,25 @@ impl Ledger for BetaKept {
         } else {
             chain
         })
+    }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.0.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.0.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.0.reports(e, c)
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.0.sync()
     }
 }
 

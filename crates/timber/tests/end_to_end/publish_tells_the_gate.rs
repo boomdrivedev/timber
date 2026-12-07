@@ -398,6 +398,25 @@ impl Ledger for Unbound {
     fn chain(&self, _: &ChannelId) -> timber_seams::SeamResult<Chain> {
         Err(Unbound::absent())
     }
+    fn record(&self, _: &timber_seams::Record) -> timber_seams::SeamResult<()> {
+        Err(Unbound::absent())
+    }
+    fn published(
+        &self,
+        _: Option<&timber_seams::ComponentName>,
+    ) -> timber_seams::SeamResult<Vec<timber_seams::Publish>> {
+        Err(Unbound::absent())
+    }
+    fn reports(
+        &self,
+        _: &timber_seams::EnvironmentName,
+        _: &timber_seams::ComponentName,
+    ) -> timber_seams::SeamResult<timber_seams::HeldReports> {
+        Err(Unbound::absent())
+    }
+    fn sync(&self) -> timber_seams::SeamResult<timber_seams::StoreSync> {
+        Err(Unbound::absent())
+    }
 }
 
 #[test]

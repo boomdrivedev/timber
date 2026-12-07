@@ -1750,6 +1750,25 @@ impl Ledger for Racing {
         }
         answer
     }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.inner.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.inner.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.inner.reports(e, c)
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.inner.sync()
+    }
 }
 
 #[test]

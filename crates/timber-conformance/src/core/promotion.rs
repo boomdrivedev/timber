@@ -305,6 +305,25 @@ impl Ledger for Watching {
     fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
         self.inner.chain(c)
     }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.inner.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.inner.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.inner.reports(e, c)
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.inner.sync()
+    }
 }
 
 fn s6_a_version_promoted_to_stable(world: &FakeWorld) {

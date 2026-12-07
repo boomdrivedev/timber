@@ -758,6 +758,25 @@ impl Ledger for NoLedger {
     fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
         Err(NoLedger::absent())
     }
+    fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
+        Err(NoLedger::absent())
+    }
+    fn published(
+        &self,
+        _: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        Err(NoLedger::absent())
+    }
+    fn reports(
+        &self,
+        _: &timber_seams::EnvironmentName,
+        _: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        Err(NoLedger::absent())
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        Err(NoLedger::absent())
+    }
 }
 
 /// The binding the bindings file at `file` names for `command`, in the

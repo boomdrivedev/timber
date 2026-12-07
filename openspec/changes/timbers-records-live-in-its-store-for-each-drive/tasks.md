@@ -11,8 +11,8 @@ Every command runs inside the devenv shell, as written.
 
 ## 2. The keeper's interface, its fake and its group
 
-- [ ] 2.1 Give the `Ledger` trait of `timber-seams` `record` (a publish, a report or a refusal), `published`, `reports` and `sync`, with their types: a publish as the record's entry is today, a report as its index and envelope, a refusal with its act (`publish`, `accept`, `promote`, `apply`), what it names, its source, its words and its moment, and the sync as weir's health gives it; each type round-trips. Check: `devenv shell -- cargo test -p timber-seams ledger::`.
-- [ ] 2.2 Make the fake keeper keep publishes, reports and refusals in memory, answer them as the contract says, record each call, answer the sync a test sets, and script each act refused or unreadable (seam-fakes delta). Check: `devenv shell -- cargo check -p timber-fakes --all-targets`.
+- [x] 2.1 Give the `Ledger` trait of `timber-seams` `record` (a publish, a report or a refusal), `published`, `reports` and `sync`, with their types: a publish as the record's entry is today, a report as its index and envelope, a refusal with its act (`publish`, `accept`, `promote`, `apply`), what it names, its source, its words and its moment, and the sync as weir's health gives it; each type round-trips. Check: `devenv shell -- cargo test -p timber-seams ledger::`.
+- [x] 2.2 Make the fake keeper keep publishes, reports and refusals in memory, answer them as the contract says, record each call, answer the sync a test sets, and script each act refused or unreadable (seam-fakes delta). Check: `devenv shell -- cargo check -p timber-fakes --all-targets`.
 - [ ] 2.3 Add the keeper group's record scenarios (conformance-suite delta: a publish, a report and a refusal held and read back, a record given twice held once, publishes of two components apart, reports with their indexes and envelopes), each citing its clauses. Check: `devenv shell -- cargo test -p timber-conformance --test suite the_fake_ledger_keeps_the_ledgers_contract`.
 
 ## 3. timber's store for a drive

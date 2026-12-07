@@ -395,6 +395,43 @@ impl Ledger for InStore {
         }
         Ok(chain)
     }
+    /// Unreadable: this profile keeps chains alone, and records nothing
+    /// beside them.
+    fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::Ledger, "store"),
+            "the record",
+            Some("the store ledger keeps no publish, report or refusal".into()),
+        ))
+    }
+
+    /// Absent: this profile holds no publish.
+    fn published(
+        &self,
+        _: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        Err(SeamError::absent(
+            &Source::new(Seam::Ledger, "store"),
+            "publishes, which the store ledger keeps none of",
+        ))
+    }
+
+    /// Absent: this profile holds no report.
+    fn reports(
+        &self,
+        _: &timber_seams::EnvironmentName,
+        _: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        Err(SeamError::absent(
+            &Source::new(Seam::Ledger, "store"),
+            "reports, which the store ledger keeps none of",
+        ))
+    }
+
+    /// No backend: nothing of this profile syncs.
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        Ok(timber_seams::StoreSync::NoBackend)
+    }
 }
 
 #[cfg(test)]

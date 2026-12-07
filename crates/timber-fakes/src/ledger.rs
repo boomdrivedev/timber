@@ -1,14 +1,18 @@
-//! The fake ledger: per channel and its component
+//! The fake keeper: per channel and its component
 //! (a-channel-is-its-component-and-its-name), a chain of promotion
 //! claims, each held with the predecessor it named, and the chain as it
 //! last answered it, which it answers as last read once made
-//! unreachable.
+//! unreachable; and beside the chains, each publish, report and refusal
+//! it is given, in memory, and the sync a test sets, no backend where it
+//! sets none (timbers-records-are-events-of-its-store-for-each-drive).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Chain, ChannelId, Digest, Envelope, Ledger, Read, Seam, SeamError, SeamResult, Why,
+    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName,
+    EnvironmentReport, HeldReport, HeldReports, Ledger, Publish, Read, Record, Seam, SeamError,
+    SeamResult, StoreSync, Why,
 };
 
 use crate::{Fake, NOW};
@@ -18,6 +22,10 @@ use crate::{Fake, NOW};
 pub enum LedgerOp {
     Append,
     Chain,
+    Record,
+    Published,
+    Reports,
+    Sync,
 }
 
 /// A promotion claim held, and the predecessor it named.
@@ -28,13 +36,35 @@ struct Link {
 }
 
 /// Each channel's chain, in the order held; per channel, the claims it
-/// last answered and when, by the fakes' clock, [`NOW`]; and the words
-/// it answers with once unreachable.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// last answered and when, by the fakes' clock, [`NOW`]; each publish,
+/// report and refusal recorded, in order; per environment and component,
+/// the reports it last answered and when; the sync it answers; and the
+/// words it answers with once unreachable.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LedgerState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
+    publishes: Vec<Publish>,
+    reports: Vec<EnvironmentReport>,
+    refusals: Vec<ActRefused>,
+    reported: BTreeMap<(EnvironmentName, ComponentName), (Vec<HeldReport>, u64)>,
+    sync: StoreSync,
     unreachable: Option<String>,
+}
+
+impl Default for LedgerState {
+    fn default() -> Self {
+        LedgerState {
+            chains: BTreeMap::new(),
+            answered: BTreeMap::new(),
+            publishes: Vec::new(),
+            reports: Vec::new(),
+            refusals: Vec::new(),
+            reported: BTreeMap::new(),
+            sync: StoreSync::NoBackend,
+            unreachable: None,
+        }
+    }
 }
 
 /// A ledger in memory.
@@ -104,6 +134,21 @@ impl FakeLedger {
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
+    }
+
+    /// The keeper answers `sync` as its store's sync from now.
+    pub fn set_sync(&self, sync: StoreSync) {
+        self.state().sync = sync;
+    }
+
+    /// Every refusal recorded, in the order recorded.
+    pub fn refusals(&self) -> Vec<ActRefused> {
+        self.state().refusals.clone()
+    }
+
+    /// Every report recorded, in the order recorded.
+    pub fn reports_recorded(&self) -> Vec<EnvironmentReport> {
+        self.state().reports.clone()
     }
 }
 
@@ -183,5 +228,97 @@ impl Ledger for FakeLedger {
                 })
             },
         )
+    }
+
+    fn record(&self, record: &Record) -> SeamResult<()> {
+        let given = json!({ "record": record });
+        self.ask(LedgerOp::Record, given, "the record", |s, _| {
+            match record {
+                Record::Publish(publish) => {
+                    let held = s
+                        .publishes
+                        .iter()
+                        .any(|p| p.component == publish.component && p.version == publish.version);
+                    if !held {
+                        s.publishes.push(publish.clone());
+                    }
+                }
+                Record::Report(report) => {
+                    let digest = report.envelope.digest();
+                    if !s.reports.iter().any(|r| r.envelope.digest() == digest) {
+                        s.reports.push(report.clone());
+                    }
+                }
+                Record::Refusal(refused) => s.refusals.push(refused.clone()),
+            }
+            Ok(())
+        })
+    }
+
+    fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
+        let given = json!({ "component": component });
+        self.ask(LedgerOp::Published, given, "the publishes", |s, source| {
+            let publishes: Vec<Publish> = s
+                .publishes
+                .iter()
+                .filter(|p| component.is_none_or(|c| *c == p.component))
+                .cloned()
+                .collect();
+            if publishes.is_empty() {
+                let of = component.map_or("any component".to_string(), |c| c.to_string());
+                return Err(SeamError::absent(source, format!("publishes of {of}")));
+            }
+            Ok(publishes)
+        })
+    }
+
+    fn reports(
+        &self,
+        environment: &EnvironmentName,
+        component: &ComponentName,
+    ) -> SeamResult<HeldReports> {
+        let given = json!({ "environment": environment, "component": component });
+        let what = format!("the reports of {environment} of {component}");
+        self.ask(LedgerOp::Reports, given, what.clone(), |s, source| {
+            let key = (environment.clone(), component.clone());
+            if let Some(words) = &s.unreachable {
+                return match s.reported.get(&key) {
+                    Some((reports, at)) => Ok(HeldReports {
+                        reports: reports.clone(),
+                        read: Read::Kept {
+                            at: *at,
+                            said: words.clone(),
+                        },
+                    }),
+                    None => Err(SeamError::unreadable(source, what, Some(words.clone()))),
+                };
+            }
+            let reports: Vec<HeldReport> = s
+                .reports
+                .iter()
+                .filter(|r| r.environment == *environment && r.component == *component)
+                .map(|r| HeldReport {
+                    index: r.index.clone(),
+                    envelope: r.envelope.clone(),
+                })
+                .collect();
+            s.reported.insert(key, (reports.clone(), NOW));
+            if reports.is_empty() {
+                return Err(SeamError::absent(
+                    source,
+                    format!("reports of {environment} of {component}"),
+                ));
+            }
+            Ok(HeldReports {
+                reports,
+                read: Read::Source,
+            })
+        })
+    }
+
+    fn sync(&self) -> SeamResult<StoreSync> {
+        self.ask(LedgerOp::Sync, json!({}), "the sync", |s, _| {
+            Ok(s.sync.clone())
+        })
     }
 }
