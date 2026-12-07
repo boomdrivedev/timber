@@ -76,7 +76,12 @@ fn rebuilt(world: &FakeWorld) -> SeamResult<Rebuilt> {
         revision: world.head.clone(),
         store: world.store(),
     };
-    rebuild(&world.seams(), &history, &world.kept(), &ask)
+    rebuild(
+        &world.seams(),
+        &history,
+        &timber_core::Kept::at(&history),
+        &ask,
+    )
 }
 
 /// The record's files by path and bytes.
@@ -90,15 +95,14 @@ fn record(world: &FakeWorld) -> Vec<(PathBuf, Vec<u8>)> {
 
 fn status_of(world: &FakeWorld) -> Status {
     ok(
-        status(&world.history(), &world.kept(), &StatusAsk::default()),
+        status(&world.fakes.ledger, &world.history(), &StatusAsk::default()),
         "status",
     )
 }
 
 /// The record's file of `tag`, of `component`.
 fn file(world: &FakeWorld, component: &str, tag: &str) -> PathBuf {
-    world
-        .kept()
+    timber_core::Kept::at(&world.history())
         .dir()
         .join(component)
         .join(format!("{tag}.json"))
@@ -223,7 +227,7 @@ fn a_rebuild_that_cannot_read_the_store(world: &FakeWorld) {
     }
     assert_eq!(world.record(), [], "a file of the record was written");
     assert!(
-        fs::read_dir(world.kept().dir()).is_err(),
+        fs::read_dir(timber_core::Kept::at(&world.history()).dir()).is_err(),
         "the record's directory was made"
     );
 }

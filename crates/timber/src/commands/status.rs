@@ -32,8 +32,8 @@ use std::process::{Command, Stdio};
 use clap::Args;
 use timber_core::{
     overview, overview_unbound, Between, Channel, ChannelStatus, Channels, Direction,
-    EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, History, Kept, Logged, MovesOn,
-    Overview, OverviewAsk, State, Status,
+    EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, History, Logged, MovesOn, Overview,
+    OverviewAsk, State, Status,
 };
 use timber_seams::{
     Branch, ChannelName, ComponentName, Digest, Moves, Promotion, Read, Seam, SeamError,
@@ -132,17 +132,17 @@ pub(crate) fn overview_in(
         },
         at: now(),
     };
-    let kept = Kept::at(&history);
     Ok(match binding {
-        Ok(binding) => overview(&binding.seams, &history, &kept, &ask),
-        Err(not) => overview_unbound(not.clone(), &history, &kept, &ask),
+        Ok(binding) => overview(&binding.seams, &history, &ask),
+        Err(not) => overview_unbound(not.clone(), &ask),
     })
 }
 
 /// The address of the page of the repository whose checkout is at
 /// `checkout`, on the host's serving process at `address`: the
 /// repository its landing's remote names ([`host::repository_of`]) named
-/// to `host` with `drive`, whose store its page is read from, then the process found at `address`, or `start` run where
+/// to `host` with `drive`, whose store its page is read from, then the
+/// process found at `address`, or `start` run where
 /// none answers (one-serving-process-answers-a-host). Where the remote
 /// names no repository, that answer, writing nothing.
 pub fn page(

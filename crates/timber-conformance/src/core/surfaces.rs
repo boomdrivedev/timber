@@ -175,8 +175,8 @@ fn the_command_line_answers_what_the_core_answers(surface: &dyn Surface) {
         surface,
         &Question::Status,
         answer_json(&status(
+            &world.fakes.ledger,
             &world.history(),
-            &world.kept(),
             &StatusAsk::default(),
         )),
     );
@@ -212,7 +212,6 @@ fn the_command_line_and_the_page_answer_the_channels(surface: &dyn Surface) {
     let core = overview(
         &world.seams(),
         &history,
-        &world.kept(),
         &OverviewAsk {
             branch: world.main.clone(),
             component: None,
@@ -279,7 +278,6 @@ fn the_command_line_and_the_page_answer_each_promotions_notes(surface: &dyn Surf
     let core = overview(
         &world.seams(),
         &history,
-        &world.kept(),
         &OverviewAsk {
             branch: world.main.clone(),
             component: None,
@@ -326,7 +324,6 @@ fn alike_at_the_moment_asked(surface: &dyn Surface) -> Value {
     let core = overview(
         &world.seams(),
         &history,
-        &world.kept(),
         &OverviewAsk {
             branch: world.main.clone(),
             component: None,

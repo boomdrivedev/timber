@@ -15,8 +15,8 @@
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 
 use timber_core::{
-    cache_name, prune, push, push_left, sync, write, Entry, Fate, Filled, LeftAsk, PruneAsk,
-    Pruned, Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, ToldBy, Verified,
+    cache_name, prune, push, push_left, sync, write, Fate, Filled, LeftAsk, PruneAsk, Pruned,
+    Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, ToldBy, Verified,
 };
 use timber_fakes::{LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
@@ -681,18 +681,20 @@ fn an_archive_not_on_the_pushing_host(world: &FakeWorld) {
 
 fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
     landed(world, &world.start);
-    let kept = world.kept();
     ok(
-        kept.write(&Entry {
-            component: ComponentName::new("repository"),
-            version: Version::new("0.1.0"),
-            tag: "v0.1.0".into(),
-            revision: world.start.clone(),
-            branch: Branch::new(crate::fixture::MAIN),
-            index: Digest::of(b"an index published before"),
-            store: world.store(),
-            notes: None,
-        }),
+        timber_seams::Ledger::record(
+            &world.fakes.ledger,
+            &timber_seams::Record::Publish(timber_seams::Publish {
+                component: ComponentName::new("repository"),
+                version: Version::new("0.1.0"),
+                tag: "v0.1.0".into(),
+                revision: world.start.clone(),
+                branch: Branch::new(crate::fixture::MAIN),
+                index: Digest::of(b"an index published before"),
+                store: world.store(),
+                notes: None,
+            }),
+        ),
         "the record's entry",
     );
     let record = world.record();

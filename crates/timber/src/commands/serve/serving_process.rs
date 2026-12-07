@@ -230,7 +230,6 @@ impl World {
         let overview = timber_core::overview(
             &self.binding().seams,
             &history,
-            &Kept::at(&history),
             &OverviewAsk {
                 branch: Branch::new(MAIN),
                 component: None,

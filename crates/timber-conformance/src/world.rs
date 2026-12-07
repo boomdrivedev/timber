@@ -4,8 +4,7 @@
 //! of their scenarios script what no real profile can be told to do.
 
 use std::cell::RefCell;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::SystemTime;
@@ -13,7 +12,7 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 use timber_core::{
     artifact_name, cache_name, publish, sync_checkout, verify, Ask, CheckoutAsk, CheckoutSynced,
-    History, Kept, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
+    History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
 use timber_fakes::{
     BuildOp, Call, FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
@@ -548,11 +547,6 @@ impl FakeWorld {
         history_at(&self.repo().path).expect("the clone is a repository")
     }
 
-    /// The host's record of what it published from the clone.
-    pub fn kept(&self) -> Kept {
-        Kept::at(&self.history())
-    }
-
     pub fn publish(&self, ask: &Ask) -> SeamResult<Publish> {
         let history = self.history();
         publish(&self.seams(), &history, ask)
@@ -628,39 +622,24 @@ impl FakeWorld {
         self.packs.borrow().clone()
     }
 
-    /// The host's record deleted, its directory and every file in it,
-    /// as a person who deletes what timber keeps does
+    /// The drive's store deleted, every record the keeper held gone, as a
+    /// person who deletes what timber keeps does
     /// (every-record-is-readable-with-no-timber-process-running).
     pub fn delete_record(&self) {
-        let dir = self.kept().dir().to_path_buf();
-        fs::remove_dir_all(&dir)
-            .unwrap_or_else(|e| panic!("the record at {} was not deleted: {e}", dir.display()));
+        self.fakes.ledger.deleted();
     }
 
-    /// Every file of the host's record, by path, with its bytes and when
-    /// it was last written; none when the record holds nothing.
+    /// Each publish the keeper holds, by its component and tag, with its
+    /// JSON; none when the keeper holds none.
     pub fn record(&self) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
-        fn walk(dir: &Path, found: &mut Vec<(PathBuf, Vec<u8>, SystemTime)>) {
-            let Ok(entries) = fs::read_dir(dir) else {
-                return;
-            };
-            for entry in entries {
-                let path = entry.expect("the record is readable").path();
-                if path.is_dir() {
-                    walk(&path, found);
-                } else {
-                    let modified = fs::metadata(&path)
-                        .and_then(|m| m.modified())
-                        .expect("the record is readable");
-                    let bytes = fs::read(&path).expect("the record is readable");
-                    found.push((path, bytes, modified));
-                }
-            }
-        }
-        let mut found = Vec::new();
-        walk(self.kept().dir(), &mut found);
-        found.sort();
-        found
+        let held = timber_seams::Ledger::published(&self.fakes.ledger, None).unwrap_or_default();
+        held.into_iter()
+            .map(|publish| {
+                let path = PathBuf::from(publish.component.as_str()).join(&publish.tag);
+                let bytes = serde_json::to_vec(&publish).expect("a publish is plain data");
+                (path, bytes, SystemTime::UNIX_EPOCH)
+            })
+            .collect()
     }
 
     /// How many operations every fake has been asked, all told, leaving
@@ -1165,7 +1144,7 @@ mod tests {
         assert_eq!(world.shared().tag_at("v0.1.0"), Some(world.start.clone()));
         let remote = repo.origin();
         assert_eq!(
-            Path::new(&remote).canonicalize().unwrap(),
+            std::path::Path::new(&remote).canonicalize().unwrap(),
             world.shared().path.canonicalize().unwrap()
         );
         let next = repo.commit(&[("site/index.html", "<p>again</p>")], "fix: again");

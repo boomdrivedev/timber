@@ -141,6 +141,17 @@ impl FakeLedger {
         self.state().sync = sync;
     }
 
+    /// The store holding the keeper deleted: every chain, publish, report
+    /// and refusal gone, as a host's lost copy of the drive `local` leaves
+    /// it.
+    pub fn deleted(&self) {
+        let sync = self.state().sync.clone();
+        *self.state() = LedgerState {
+            sync,
+            ..LedgerState::default()
+        };
+    }
+
     /// Every refusal recorded, in the order recorded.
     pub fn refusals(&self) -> Vec<ActRefused> {
         self.state().refusals.clone()

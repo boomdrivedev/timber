@@ -56,13 +56,13 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel, DeclaredEnvironment,
-    Digest, EnvironmentName, Moves, NamedSigner, Read, Revision, Seam, SeamError, SeamResult,
-    Seams, SignerId, Source, Version,
+    Digest, EnvironmentName, Ledger, Moves, NamedSigner, Publish, Read, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, StoreSync, Version,
 };
 
 use crate::{
     answer_json, channel, channels_at, declared, kept_reports, newest_of, notes, reporters,
-    Channel, Entry, Filter, History, Kept, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
+    Channel, History, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -73,11 +73,11 @@ pub struct StatusAsk {
     pub revision: Option<Revision>,
 }
 
-/// Per component, the versions this host published, ordered by the
-/// version rules, and the record they were read from.
+/// Per component, the versions the keeper holds the publishes of,
+/// ordered by the version rules
+/// (timbers-records-are-events-of-its-store-for-each-drive).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Status {
-    pub record: String,
     pub components: Vec<Versions>,
 }
 
@@ -94,7 +94,7 @@ pub struct Versions {
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
-    pub entry: Entry,
+    pub entry: Publish,
     pub notes: Option<SeamResult<String>>,
 }
 
@@ -111,17 +111,35 @@ impl Serialize for Shown {
     }
 }
 
-/// The versions `ask` names, read from `kept` and nothing else, each
+/// The versions `ask` names, read from the keeper's publishes and
+/// nothing else, ordered by component and then by the version rules, each
 /// with its notes rendered from `history`'s commits; absent when the
-/// record holds none, unreadable naming an entry that cannot be read
+/// keeper holds none of them, its own answer where it cannot read them
 /// (absent-refused-and-unreadable-are-three-answers,
-/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target). One
-/// version's notes that cannot be read leave every version answered.
-pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> SeamResult<Status> {
-    let entries = kept.read(&Filter {
-        component: ask.component.clone(),
-        revision: ask.revision.clone(),
-    })?;
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// timbers-records-are-events-of-its-store-for-each-drive). One version's
+/// notes that cannot be read leave every version answered.
+pub fn status(ledger: &dyn Ledger, history: &History, ask: &StatusAsk) -> SeamResult<Status> {
+    let mut entries: Vec<Publish> = ledger
+        .published(ask.component.as_ref())?
+        .into_iter()
+        .filter(|p| ask.revision.as_ref().is_none_or(|r| *r == p.revision))
+        .collect();
+    if entries.is_empty() {
+        let mut what = String::from("version it published");
+        if let Some(component) = &ask.component {
+            what.push_str(&format!(" of {component}"));
+        }
+        if let Some(revision) = &ask.revision {
+            what.push_str(&format!(" at {revision}"));
+        }
+        return Err(SeamError::absent(&Source::new(Seam::Ledger, BOUND), what));
+    }
+    entries.sort_by(|a, b| {
+        a.component
+            .cmp(&b.component)
+            .then_with(|| by_version(&a.version, &b.version))
+    });
     let mut components: Vec<Versions> = Vec::new();
     for entry in entries {
         let shown = Shown {
@@ -139,10 +157,21 @@ pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> SeamResult<Sta
             }),
         }
     }
-    Ok(Status {
-        record: kept.dir().display().to_string(),
-        components,
-    })
+    Ok(Status { components })
+}
+
+/// Semantic version precedence, a version the rules do not read after
+/// every one they do, by its text.
+fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
+    match (
+        semver::Version::parse(a.as_str()),
+        semver::Version::parse(b.as_str()),
+    ) {
+        (Ok(a), Ok(b)) => a.cmp_precedence(&b).then_with(|| a.cmp(&b)),
+        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+        (Err(_), Err(_)) => a.cmp(b),
+    }
 }
 
 /// `entry`'s notes, the commits `noted` names read from the local history
@@ -150,7 +179,7 @@ pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> SeamResult<Sta
 /// holds (a-versions-notes-are-rendered-by-the-version-rules-tool);
 /// unreadable naming a commit the history no longer holds
 /// (absent-refused-and-unreadable-are-three-answers).
-fn notes_of(history: &History, entry: &Entry, noted: &Noted) -> SeamResult<String> {
+fn notes_of(history: &History, entry: &Publish, noted: &Noted) -> SeamResult<String> {
     let rendered = notes::render(
         history,
         &entry.component,
@@ -175,15 +204,19 @@ pub struct OverviewAsk {
 }
 
 /// The whole of status, as of `asked_at`: the channels, read from the
-/// ledger, the environments, read from their channels' chains and their
-/// reports, and what this host published, from its record, each part
-/// its own answer.
+/// keeper, and beside them the keeper's store's sync; the environments,
+/// read from their channels' chains and the keeper's reports; and the
+/// versions published, from the keeper's publishes; each part its own
+/// answer (timbers-records-are-events-of-its-store-for-each-drive,
+/// a-refused-push-waits-on-its-copy-and-is-shown).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Overview {
     pub branch: Branch,
     pub asked_at: u64,
     #[serde(serialize_with = "one_answer")]
     pub channels: SeamResult<Channels>,
+    #[serde(serialize_with = "one_answer")]
+    pub sync: SeamResult<StoreSync>,
     #[serde(serialize_with = "one_answer")]
     pub environments: SeamResult<Environments>,
     #[serde(serialize_with = "one_answer")]
@@ -507,11 +540,12 @@ fn never_absent(what: &str, not: SeamError) -> SeamError {
 /// The whole of status, each part its own answer: the channels and the
 /// environments over `seams`, made from one read of the landed head, the
 /// policy and each chain, the environments' reports read from the keeper,
-/// as last read included, and what this host published from `kept`
+/// as last read included, the versions published from the keeper's
+/// publishes, and the keeper's store's sync
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where the
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
-pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk) -> Overview {
+pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview {
     let (channels, environments) = match heads(seams, history, ask) {
         Err(not) => (Err(not.clone()), Err(not)),
         Ok(heads) => {
@@ -525,26 +559,22 @@ pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels,
+        sync: seams.ledger.sync(),
         environments,
-        published: status(history, kept, &record_ask(ask)),
+        published: status(seams.ledger.as_ref(), history, &record_ask(ask)),
     }
 }
 
-/// The whole of status where no binding could be made, for `not`: the
-/// channels' and the environments' parts that answer, and the record's
-/// part answered as ever.
-pub fn overview_unbound(
-    not: SeamError,
-    history: &History,
-    kept: &Kept,
-    ask: &OverviewAsk,
-) -> Overview {
+/// The whole of status where no binding could be made, for `not`: each
+/// part that answer, since with no binding there is no keeper to read.
+pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels: Err(not.clone()),
-        environments: Err(not),
-        published: status(history, kept, &record_ask(ask)),
+        sync: Err(not.clone()),
+        environments: Err(not.clone()),
+        published: Err(not),
     }
 }
 

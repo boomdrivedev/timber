@@ -36,33 +36,17 @@ pub struct Entry {
     pub notes: Option<Noted>,
 }
 
-/// What a version's notes were rendered from: the last release tag as
+/// What a version's notes were rendered from, as the keeper records it
+/// with each publish (a-versions-notes-are-rendered-by-the-version-rules-tool).
+pub type Noted = timber_seams::NotesFrom;
+
+/// What `versioned`'s notes are rendered from: the last release tag as
 /// the history spells it, and each commit's revision in the order the
-/// history gives them
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool). Never the
-/// notes' text or their digest, which are the store's.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Noted {
-    pub last: Option<String>,
-    pub commits: Vec<Revision>,
-}
-
-impl Noted {
-    /// What `versioned`'s notes are rendered from.
-    pub fn of(versioned: &Versioned) -> Noted {
-        Noted {
-            last: versioned.last.as_ref().map(|t| t.name.clone()),
-            commits: versioned.since.iter().map(|c| c.revision.clone()).collect(),
-        }
-    }
-}
-
-impl From<Noted> for timber_seams::NotesFrom {
-    fn from(noted: Noted) -> Self {
-        timber_seams::NotesFrom {
-            last: noted.last,
-            commits: noted.commits,
-        }
+/// history gives them.
+pub fn noted_of(versioned: &Versioned) -> Noted {
+    Noted {
+        last: versioned.last.as_ref().map(|t| t.name.clone()),
+        commits: versioned.since.iter().map(|c| c.revision.clone()).collect(),
     }
 }
 

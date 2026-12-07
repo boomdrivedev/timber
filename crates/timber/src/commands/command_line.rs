@@ -1418,7 +1418,6 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
     let core = timber_core::overview(
         &host.fakes.seams(),
         &history,
-        &Kept::at(&history),
         &timber_core::OverviewAsk {
             branch: Branch::new("main"),
             component: None,
@@ -1670,7 +1669,6 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
     let core = timber_core::overview(
         &host.fakes.seams(),
         &history,
-        &Kept::at(&history),
         &timber_core::OverviewAsk {
             branch: Branch::new("main"),
             component: None,

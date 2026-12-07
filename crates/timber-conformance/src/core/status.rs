@@ -26,11 +26,9 @@
 //! every-surface-renders-the-one-cores-answer,
 //! status-reads-what-an-environment-runs-from-its-reports).
 
-use std::fs;
-
 use serde_json::{json, Value};
 use timber_core::{
-    apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction, Entry,
+    apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction,
     EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, MovesOn, Noted, Overview,
     OverviewAsk, Published, RebuildAsk, Runs, State, StatusAsk,
 };
@@ -38,8 +36,8 @@ use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, AskedOf, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
-    NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId,
-    Source, Store, TargetProfile, TargetTable, Version, Why,
+    NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId, Store,
+    TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing, TAG, VERSION};
@@ -61,7 +59,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             name: "the record read with a file reader",
             plays: None,
             cites: &[62],
-            run: the_record_read_with_a_file_reader,
+            run: the_record_read_by_a_program_from_the_keeper,
         },
         Scenario {
             name: "nothing kept, and an entry that cannot be read",
@@ -209,16 +207,16 @@ fn status_after_a_publish(world: &FakeWorld) {
     assert!(!record.is_empty(), "the publish recorded nothing");
 
     let answer = ok(
-        status(&world.history(), &world.kept(), &StatusAsk::default()),
+        status(&world.fakes.ledger, &world.history(), &StatusAsk::default()),
         "status",
     );
     assert_eq!(answer.components.len(), 1, "{answer:?}");
     let versions = &answer.components[0];
     assert_eq!(versions.component, ComponentName::new(COMPONENT));
-    let entries: Vec<&Entry> = versions.versions.iter().map(|s| &s.entry).collect();
+    let entries: Vec<&timber_seams::Publish> = versions.versions.iter().map(|s| &s.entry).collect();
     assert_eq!(
         entries,
-        [&Entry {
+        [&timber_seams::Publish {
             component: ComponentName::new(COMPONENT),
             version: timber_seams::Version::new(VERSION),
             tag: TAG.into(),
@@ -243,7 +241,7 @@ fn status_after_a_publish(world: &FakeWorld) {
     assert_eq!(world.record(), record, "status wrote to the record");
 }
 
-fn the_record_read_with_a_file_reader(world: &FakeWorld) {
+fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
     let published = published(world);
     let Published::Version {
         index, artifacts, ..
@@ -251,15 +249,12 @@ fn the_record_read_with_a_file_reader(world: &FakeWorld) {
     else {
         unreachable!()
     };
-    let path = world
-        .kept()
-        .dir()
-        .join(COMPONENT)
-        .join(format!("{TAG}.json"));
-    let text = fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{} cannot be read as a file: {e}", path.display()));
-    let entry: Value = serde_json::from_str(&text)
-        .unwrap_or_else(|e| panic!("{} is not plain JSON: {e}", path.display()));
+    let held = ok(
+        timber_seams::Ledger::published(&world.fakes.ledger, None),
+        "the keeper's publishes",
+    );
+    let text = serde_json::to_string(&held[0]).expect("a publish is plain data");
+    let entry: Value = serde_json::from_str(&text).expect("a publish reads back as JSON");
     for (key, value) in [
         ("component", COMPONENT),
         ("version", VERSION),
@@ -297,30 +292,29 @@ fn the_record_read_with_a_file_reader(world: &FakeWorld) {
 }
 
 fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
-    let kept = world.kept();
-    match status(&world.history(), &kept, &StatusAsk::default()) {
+    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Absent(a)) => assert_eq!(
-            a.source,
-            Source::host(kept.dir()),
-            "the absence names another directory"
+            a.source.seam,
+            Seam::Ledger,
+            "the absence names another source than the keeper"
         ),
-        other => panic!("status of an empty record answered {other:?}"),
+        other => panic!("status of a keeper holding nothing answered {other:?}"),
     }
-    assert!(!kept.dir().exists(), "status made the record");
-
-    let bad = kept.dir().join(COMPONENT).join("v9.0.0.json");
-    fs::create_dir_all(bad.parent().expect("under the record")).expect("the record is writable");
-    fs::write(&bad, "{\"component\": \"repository\", \"version\": 9").expect("writable");
-    match status(&world.history(), &kept, &StatusAsk::default()) {
+    world.fakes.ledger.fault(
+        LedgerOp::Published,
+        Fault::Unreadable("database disk image is malformed".into()),
+        Times::UntilHealed,
+    );
+    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.what, bad.display().to_string(), "{u:?}");
-            assert_eq!(u.source, Source::host(kept.dir()));
-            assert!(
-                u.said.is_some(),
-                "the parser's words were not carried: {u:?}"
+            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(
+                u.said.as_deref(),
+                Some("database disk image is malformed"),
+                "the keeper's words were not carried: {u:?}"
             );
         }
-        other => panic!("status of an entry that cannot be read answered {other:?}"),
+        other => panic!("status of publishes that cannot be read answered {other:?}"),
     }
 }
 
@@ -352,7 +346,6 @@ fn asked(world: &FakeWorld) -> Overview {
     overview(
         &world.seams(),
         &history,
-        &world.kept(),
         &OverviewAsk {
             branch: world.main.clone(),
             component: None,
@@ -659,7 +652,7 @@ fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
         rebuild(
             &world.seams(),
             &history,
-            &world.kept(),
+            &timber_core::Kept::at(&history),
             &RebuildAsk {
                 branch: world.main.clone(),
                 revision: world.head.clone(),
@@ -963,7 +956,6 @@ fn asked_at(world: &FakeWorld, moment: u64) -> Overview {
     overview(
         &world.seams(),
         &history,
-        &world.kept(),
         &OverviewAsk {
             branch: world.main.clone(),
             component: None,

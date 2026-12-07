@@ -23,7 +23,7 @@ use toml::{Table, Value};
 // which take in this module's own, the compiler cannot settle the
 // attribute of the same name.
 use crate::version::{derive, Derived};
-use crate::{declared, History, Landed, Noted, Tag, LOCAL};
+use crate::{declared, noted_of, History, Landed, Noted, Tag, LOCAL};
 
 /// The ecosystem of a version's notes, reserved: no output is packed in
 /// it.
@@ -131,7 +131,7 @@ pub(crate) fn noted(
             )
         })?;
     match derive(history, at, &declared.rule, found)? {
-        Derived::Versioned(versioned) => Ok(Noted::of(&versioned)),
+        Derived::Versioned(versioned) => Ok(noted_of(&versioned)),
         Derived::Unchanged { .. } => Err(SeamError::unreadable(
             &Source::history(LOCAL),
             format!("the commits the notes of {} were rendered from", tag.name),

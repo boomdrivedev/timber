@@ -9,15 +9,15 @@ use std::path::{Path, PathBuf};
 
 use crate::world::{World, HOST};
 use timber_core::{
-    overview, row, status, Ask, Channel, ChannelStatus, Entry, EnvironmentCounts, Filter, Head,
-    HeadAt, History, Kept, Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, Shown,
-    StatusAsk, Written, LOCAL, NOTES,
+    overview, row, status, Ask, Channel, ChannelStatus, EnvironmentCounts, Head, HeadAt, History,
+    Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, Shown, StatusAsk, LOCAL,
+    NOTES,
 };
 use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times, NOW};
 use timber_seams::{
     Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held, Ledger,
-    Manifest, Moved, Moves, Outcome, Promotion, Read, Required, Revision, Satisfied, Seam,
-    SeamError, Signer, SignerId, Source, Store, TargetProfile, Version, Why,
+    Manifest, Moved, Moves, Outcome, Promotion, Publish, Read, Record, Required, Revision,
+    Satisfied, Seam, SeamError, Signer, SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
@@ -42,8 +42,8 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     found
 }
 
-fn entry(component: &str, version: &str, revision: &str) -> Entry {
-    Entry {
+fn entry(component: &str, version: &str, revision: &str) -> Publish {
+    Publish {
         component: ComponentName::new(component),
         version: Version::new(version),
         tag: format!("{component}-v{version}"),
@@ -86,15 +86,27 @@ fn notes_held(world: &World, index: &Digest) -> String {
 
 // Requirement: The host keeps which versions it published from which revisions
 
+/// The publishes the keeper holds, every component's.
+fn held(world: &World) -> Vec<Publish> {
+    world.fakes.ledger.published(None).unwrap()
+}
+
+/// `publish` recorded through the keeper.
+fn kept(world: &World, publish: Publish) {
+    world
+        .fakes
+        .ledger
+        .record(&Record::Publish(publish))
+        .unwrap();
+}
+
 #[test]
-fn an_entry_after_a_publish_names_the_version_and_nothing_the_store_holds() {
+fn a_publish_names_the_version_and_nothing_the_store_holds() {
     let world = World::new();
     let (version, index) = published(&world);
-    let kept = world.kept();
-    let entries = kept.read(&Filter::default()).unwrap();
     assert_eq!(
-        entries,
-        [Entry {
+        held(&world),
+        [Publish {
             component: ComponentName::new("lib"),
             version,
             tag: "lib-v0.2.0".into(),
@@ -108,15 +120,7 @@ fn an_entry_after_a_publish_names_the_version_and_nothing_the_store_holds() {
             }),
         }]
     );
-    let held = files(kept.dir());
-    assert_eq!(held.len(), 1);
-    assert_eq!(held[0].0, kept.dir().join("lib").join("lib-v0.2.0.json"));
-    let text = String::from_utf8(held[0].1.clone()).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        json["notes"],
-        serde_json::json!({ "last": "lib-v0.1.0", "commits": [world.head.as_str()] })
-    );
+    let text = serde_json::to_string(&held(&world)).unwrap();
     assert!(
         !text.contains("lib grows") && !text.contains("##"),
         "{text}"
@@ -141,7 +145,10 @@ fn nothing_is_kept_of_a_refused_or_stopped_publish() {
     let world = World::new();
     world.made("lib-docs", Outcome::Fail);
     assert!(world.publish_one(&world.ask_for("lib")).is_err());
-    assert_eq!(files(world.kept().dir()), []);
+    assert!(matches!(
+        world.fakes.ledger.published(None),
+        Err(SeamError::Absent(_))
+    ));
 
     let stopped = World::new();
     let history = stopped.history();
@@ -155,102 +162,44 @@ fn nothing_is_kept_of_a_refused_or_stopped_publish() {
         !stopped.fakes.store.contents().held.is_empty(),
         "it stopped after a put"
     );
-    assert_eq!(files(stopped.kept().dir()), []);
-}
-
-// Requirement: The record is a file a reader opens
-
-#[test]
-fn an_entry_is_read_as_plain_json_with_a_file_reader() {
-    let world = World::new();
-    let (version, index) = published(&world);
-    let path = world.kept().dir().join("lib").join("lib-v0.2.0.json");
-    let text = fs::read_to_string(path).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(json["component"], "lib");
-    assert_eq!(json["version"], version.as_str());
-    assert_eq!(json["revision"], world.head.as_str());
-    assert_eq!(json["index"], index.as_str());
+    assert!(matches!(
+        stopped.fakes.ledger.published(None),
+        Err(SeamError::Absent(_))
+    ));
 }
 
 #[test]
-fn a_second_publish_leaves_the_entry_untouched() {
+fn a_second_publish_holds_the_one_publish() {
     let world = World::new();
     published(&world);
-    crate::common::aged(world.kept().dir());
-    let before = files(world.kept().dir());
+    let before = held(&world);
     published(&world);
-    assert_eq!(files(world.kept().dir()), before);
+    assert_eq!(held(&world), before);
 }
 
 #[test]
-fn an_entry_written_before_notes_reads_back_naming_none_and_is_answered_held() {
+fn a_publish_before_notes_reads_back_naming_none_and_is_held_once() {
     let world = World::new();
     world::published_before_notes(&world);
-    let path = world.kept().dir().join("lib").join("lib-v0.2.0.json");
-    let text = fs::read_to_string(&path).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        json.as_object().unwrap().keys().collect::<Vec<_>>(),
-        [
-            "branch",
-            "component",
-            "index",
-            "revision",
-            "store",
-            "tag",
-            "version"
-        ],
-        "{text}"
-    );
-    let entry: Entry = serde_json::from_str(&text).unwrap();
-    assert_eq!(entry.notes, None);
-
-    crate::common::aged(world.kept().dir());
-    let before = files(world.kept().dir());
-    assert_eq!(world.kept().write(&entry), Ok(Written::Held));
+    let before = held(&world);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].notes, None);
     let again = world.publish_one(&world.ask_for("lib")).unwrap();
     assert!(
         matches!(&again, Published::Version { notes: None, .. }),
         "{again:?}"
     );
-    assert_eq!(files(world.kept().dir()), before);
+    assert_eq!(held(&world), before);
 }
 
 #[test]
-fn an_entry_held_with_other_content_is_refused_and_left_as_it_is() {
-    let world = World::new();
-    let kept = world.kept();
-    let first = entry("lib", "1.0.0", "4f2a9c1");
-    assert_eq!(kept.write(&first), Ok(Written::Wrote));
-    assert_eq!(kept.write(&first), Ok(Written::Held));
-    let before = files(kept.dir());
-    let other = Entry {
-        revision: Revision::new("77b0e3d"),
-        ..first.clone()
-    };
-    let Err(SeamError::Refused(r)) = kept.write(&other) else {
-        panic!("another entry was written over the first")
-    };
-    let path = kept.dir().join("lib").join("lib-v1.0.0.json");
-    assert_eq!(
-        r.why,
-        timber_seams::Why::KeptOther {
-            path: path.display().to_string()
-        }
-    );
-    assert_eq!(files(kept.dir()), before);
-}
-
-#[test]
-fn two_worktrees_of_one_repository_share_one_record() {
+fn two_worktrees_of_one_repository_read_one_record() {
     let world = World::new();
     let other = world.fixture.path("other");
     world.repo.worktree("elsewhere", &other);
     let (version, _) = published(&world);
-    let there = Kept::at(&History::open(&other).unwrap());
-    assert_eq!(there, world.kept());
-    let answer = status(&world.history(), &there, &StatusAsk::default()).unwrap();
+    let there = History::open(&other).unwrap();
+    let answer = status(&world.fakes.ledger, &there, &StatusAsk::default()).unwrap();
     assert_eq!(answer.components[0].versions[0].entry.version, version);
 }
 
@@ -266,17 +215,16 @@ fn status_after_a_publish_answers_its_version_and_asks_no_seam() {
         world.fakes.landing.calls().len(),
         world.fakes.build.calls().len(),
     );
-    let answer = status(&world.history(), &world.kept(), &StatusAsk::default()).unwrap();
+    let answer = status(&world.fakes.ledger, &world.history(), &StatusAsk::default()).unwrap();
     assert_eq!(answer.components.len(), 1);
     assert_eq!(answer.components[0].component, ComponentName::new("lib"));
     let shown = &answer.components[0].versions[0];
-    let kept = &shown.entry;
+    let entry = &shown.entry;
     assert_eq!(
-        (&kept.version, &kept.revision, &kept.index),
+        (&entry.version, &entry.revision, &entry.index),
         (&version, &world.head, &index)
     );
     assert_eq!(shown.notes, Some(Ok(notes_held(&world, &index))));
-    assert_eq!(answer.record, world.kept().dir().display().to_string());
     assert_eq!(
         calls,
         (
@@ -294,7 +242,7 @@ fn status_after_a_publish_answers_its_version_and_asks_no_seam() {
 fn the_notes_status_shows_are_the_notes_the_version_carries() {
     let world = World::new();
     let (_, index) = published(&world);
-    let answer = status(&world.history(), &world.kept(), &StatusAsk::default()).unwrap();
+    let answer = status(&world.fakes.ledger, &world.history(), &StatusAsk::default()).unwrap();
     let shown = &answer.components[0].versions[0];
     let held = notes_held(&world, &index);
     assert_eq!(shown.notes, Some(Ok(held.clone())));
@@ -309,20 +257,18 @@ fn the_notes_status_shows_are_the_notes_the_version_carries() {
 #[test]
 fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_unreadable() {
     let world = World::new();
-    let kept = world.kept();
-    kept.write(&entry("lib", "0.1.0", world.start.as_str()))
-        .unwrap();
+    kept(&world, entry("lib", "0.1.0", world.start.as_str()));
     let gone = Revision::new("4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c");
-    let lost = Entry {
+    let lost = Publish {
         notes: Some(Noted {
             last: Some("web-v0.1.0".into()),
             commits: vec![world.start.clone(), gone.clone()],
         }),
         ..entry("web", "0.2.0", world.start.as_str())
     };
-    kept.write(&lost).unwrap();
+    kept(&world, lost.clone());
 
-    let answer = status(&world.history(), &kept, &StatusAsk::default()).unwrap();
+    let answer = status(&world.fakes.ledger, &world.history(), &StatusAsk::default()).unwrap();
     let shown: Vec<&Shown> = answer
         .components
         .iter()
@@ -354,40 +300,38 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
 }
 
 #[test]
-fn status_writes_nothing() {
+fn status_records_nothing() {
     let world = World::new();
     published(&world);
-    let kept = world.kept();
-    kept.write(&entry("web", "0.1.0", world.start.as_str()))
-        .unwrap();
-    let before = files(kept.dir());
-    let parent = files(kept.dir().parent().unwrap());
-    status(&world.history(), &kept, &StatusAsk::default()).unwrap();
+    kept(&world, entry("web", "0.1.0", world.start.as_str()));
+    let before = world.fakes.ledger.calls().len();
+    status(&world.fakes.ledger, &world.history(), &StatusAsk::default()).unwrap();
     status(
+        &world.fakes.ledger,
         &world.history(),
-        &kept,
         &StatusAsk {
             component: Some(ComponentName::new("web")),
             revision: None,
         },
     )
     .unwrap();
-    assert_eq!(files(kept.dir()), before);
-    assert_eq!(files(kept.dir().parent().unwrap()), parent);
+    assert!(
+        world.fakes.ledger.calls()[before..]
+            .iter()
+            .all(|c| c.op == LedgerOp::Published),
+        "status asked the keeper more than its publishes"
+    );
 }
 
 #[test]
 fn status_for_one_revision_answers_the_versions_it_became_and_no_other() {
     let world = World::new();
-    let kept = world.kept();
-    kept.write(&entry("lib", "0.1.0", world.start.as_str()))
-        .unwrap();
-    kept.write(&entry("web", "0.1.0", world.start.as_str()))
-        .unwrap();
+    kept(&world, entry("lib", "0.1.0", world.start.as_str()));
+    kept(&world, entry("web", "0.1.0", world.start.as_str()));
     published(&world);
     let at_start = status(
+        &world.fakes.ledger,
         &world.history(),
-        &kept,
         &StatusAsk {
             component: None,
             revision: Some(world.start.clone()),
@@ -402,8 +346,8 @@ fn status_for_one_revision_answers_the_versions_it_became_and_no_other() {
         .collect();
     assert_eq!(versions, [("lib", "0.1.0"), ("web", "0.1.0")]);
     let at_head = status(
+        &world.fakes.ledger,
         &world.history(),
-        &kept,
         &StatusAsk {
             component: None,
             revision: Some(world.head.clone()),
@@ -421,11 +365,10 @@ fn status_for_one_revision_answers_the_versions_it_became_and_no_other() {
 #[test]
 fn versions_are_ordered_by_the_version_rules() {
     let world = World::new();
-    let kept = world.kept();
     for version in ["1.10.0", "1.9.0", "1.10.0-pre.2", "1.2.0"] {
-        kept.write(&entry("lib", version, "4f2a9c1")).unwrap();
+        kept(&world, entry("lib", version, "4f2a9c1"));
     }
-    let answer = status(&world.history(), &kept, &StatusAsk::default()).unwrap();
+    let answer = status(&world.fakes.ledger, &world.history(), &StatusAsk::default()).unwrap();
     let order: Vec<&str> = answer.components[0]
         .versions
         .iter()
@@ -437,32 +380,32 @@ fn versions_are_ordered_by_the_version_rules() {
 // Requirement: Status keeps absent and unreadable apart
 
 #[test]
-fn nothing_kept_is_absent_naming_the_record() {
+fn nothing_kept_is_absent_naming_the_keeper() {
     let world = World::new();
-    let kept = world.kept();
-    let Err(SeamError::Absent(a)) = status(&world.history(), &kept, &StatusAsk::default()) else {
-        panic!("a record holding nothing answered")
+    let Err(SeamError::Absent(a)) =
+        status(&world.fakes.ledger, &world.history(), &StatusAsk::default())
+    else {
+        panic!("a keeper holding nothing answered")
     };
-    assert_eq!(a.source, Source::host(kept.dir()));
-    assert!(!kept.dir().exists(), "status made the record");
+    assert_eq!(a.source.seam, Seam::Ledger);
 }
 
 #[test]
-fn an_entry_that_cannot_be_read_is_unreadable_with_the_parsers_words() {
+fn publishes_the_keeper_cannot_read_are_unreadable_with_its_words() {
     let world = World::new();
     published(&world);
-    let kept = world.kept();
-    let bad = kept.dir().join("lib").join("lib-v9.0.0.json");
-    let text = "{\"component\": \"lib\", \"version\": 9";
-    fs::write(&bad, text).unwrap();
-    let Err(SeamError::Unreadable(u)) = status(&world.history(), &kept, &StatusAsk::default())
+    world.fakes.ledger.fault(
+        LedgerOp::Published,
+        Fault::Unreadable("database disk image is malformed".into()),
+        Times::UntilHealed,
+    );
+    let Err(SeamError::Unreadable(u)) =
+        status(&world.fakes.ledger, &world.history(), &StatusAsk::default())
     else {
-        panic!("an entry that cannot be read was answered")
+        panic!("publishes that cannot be read were answered")
     };
-    assert_eq!(u.what, bad.display().to_string());
-    let words = serde_json::from_str::<Entry>(text).unwrap_err().to_string();
-    assert_eq!(u.said.as_deref(), Some(words.as_str()));
-    assert_eq!(u.source, Source::host(kept.dir()));
+    assert_eq!(u.source.seam, Seam::Ledger);
+    assert_eq!(u.said.as_deref(), Some("database disk image is malformed"));
 }
 
 // Requirement: Status shows every channel the policy declares
@@ -598,7 +541,7 @@ fn ask(world: &World) -> OverviewAsk {
 
 fn asked(world: &World, ask: &OverviewAsk) -> Overview {
     let history = world.history();
-    overview(&world.fakes.seams(), &history, &Kept::at(&history), ask)
+    overview(&world.fakes.seams(), &history, ask)
 }
 
 fn channels_of(overview: &Overview) -> &[ChannelStatus] {
@@ -641,12 +584,12 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
         })
     );
 
-    // A host that never published: the record's part is absent, naming
-    // the record, apart from the channels.
+    // A keeper that holds no publish: the record's part is absent, naming
+    // the keeper, apart from the channels.
     let Err(SeamError::Absent(a)) = &answer.published else {
         panic!("the record answered {:?}", answer.published)
     };
-    assert_eq!(a.source, Source::host(world.kept().dir()));
+    assert_eq!(a.source.seam, Seam::Ledger);
 
     // Each inner answer is in the one form every surface renders.
     let json = serde_json::to_value(&answer).unwrap();
@@ -823,10 +766,11 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         "the environments are not the landing's answer"
     );
     assert!(before.environments.is_ok(), "{:?}", before.environments);
-    assert_eq!(
-        world.fakes.ledger.calls().len(),
-        asked_of_ledger,
-        "the ledger was asked with the landing unread"
+    assert!(
+        world.fakes.ledger.calls()[asked_of_ledger..]
+            .iter()
+            .all(|c| matches!(c.op, LedgerOp::Published | LedgerOp::Sync)),
+        "a chain or a report was asked with the landing unread"
     );
     let json = serde_json::to_value(&answer).unwrap();
     assert_eq!(json["channels"]["answer"], "unreadable", "{json}");
@@ -1699,14 +1643,12 @@ fn a_policy_declaring_no_environment_answers_an_empty_list_with_four_counts_of_n
 }
 
 #[test]
-fn a_chain_answered_as_last_read_has_its_environments_reports_read_across_it_from_the_store() {
+fn a_keeper_answered_as_last_read_has_its_environments_reports_as_last_read() {
     let world = World::new();
     lets_report(&world);
     declare(&world, &stable(), None);
     declares(&world, "srv", &stable(), false, &[]);
     let chain = held_chain(&world, &stable(), &["0.1.0", "0.2.0"]);
-    asked(&world, &ask(&world));
-    world.fakes.ledger.unreachable("fatal: unable to access");
     reported_by(
         &world,
         DEPLOYER,
@@ -1714,6 +1656,8 @@ fn a_chain_answered_as_last_read_has_its_environments_reports_read_across_it_fro
         ("0.2.0", &chain[1].1.to.index),
         AT,
     );
+    asked(&world, &ask(&world));
+    world.fakes.ledger.unreachable("connection refused");
     let answer = asked(&world, &ask(&world));
     assert!(
         matches!(
@@ -1731,9 +1675,53 @@ fn a_chain_answered_as_last_read_has_its_environments_reports_read_across_it_fro
     let runs = srv.runs.as_ref().expect("srv's report read");
     assert_eq!(
         (&runs.version, &runs.read),
-        (&Version::new("0.2.0"), &Read::Source)
+        (
+            &Version::new("0.2.0"),
+            &Read::Kept {
+                at: NOW,
+                said: "connection refused".into()
+            }
+        )
     );
     assert_eq!(srv.state, Ok(timber_core::State::Converged));
+}
+
+#[test]
+fn reports_the_keeper_cannot_read_leave_what_the_environment_runs_unreadable_with_its_words() {
+    let world = World::new();
+    lets_report(&world);
+    declare(&world, &stable(), None);
+    declares(&world, "srv", &stable(), false, &[]);
+    held_chain(&world, &stable(), &["0.1.0"]);
+    world.fakes.ledger.fault(
+        LedgerOp::Reports,
+        Fault::Unreadable("database disk image is malformed".into()),
+        Times::UntilHealed,
+    );
+    let answer = asked(&world, &ask(&world));
+    let srv = one(&answer, "srv");
+    let Err(SeamError::Unreadable(u)) = &srv.runs else {
+        panic!("srv runs {:?}", srv.runs)
+    };
+    assert_eq!(u.said.as_deref(), Some("database disk image is malformed"));
+    assert!(srv.state.is_err());
+}
+
+#[test]
+fn status_answers_the_keepers_sync_beside_the_channels() {
+    let world = World::new();
+    let answer = asked(&world, &ask(&world));
+    assert_eq!(answer.sync, Ok(timber_seams::StoreSync::NoBackend));
+    let json = serde_json::to_value(&answer).unwrap();
+    assert_eq!(json["sync"]["value"]["sync"], "no_backend", "{json}");
+    world.fakes.ledger.fault(
+        LedgerOp::Sync,
+        Fault::Unreadable("the store is shut".into()),
+        Times::Once,
+    );
+    let answer = asked(&world, &ask(&world));
+    assert!(matches!(answer.sync, Err(SeamError::Unreadable(_))));
+    assert!(answer.channels.is_ok(), "{:?}", answer.channels);
 }
 
 #[test]
@@ -2319,11 +2307,23 @@ fn reported_by(
         converged_at: "2026-10-31T09:00:00Z".into(),
         at,
     };
-    attach_claim(
+    let envelope = attach_claim(
         world,
         index,
         signer,
         timber_seams::ClaimKind::Report,
         serde_json::to_value(&report).unwrap(),
-    )
+    );
+    world
+        .fakes
+        .ledger
+        .record(&Record::Report(timber_seams::EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: index.clone(),
+            envelope: envelope.clone(),
+        }))
+        .unwrap();
+    envelope
 }

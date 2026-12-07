@@ -44,9 +44,9 @@ use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
 use crate::notes::{self, Rendered};
 use crate::{
-    claim, declared, derive, layout_policy_body, paths_hold, policy_at, recorded, touched, Carried,
-    Derived, History, Landed, Noted, Provenance, Refusing, Versioned, BOUND, LOCAL, NOTES,
-    REPOSITORY,
+    claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at, recorded,
+    touched, Carried, Derived, History, Landed, Provenance, Refusing, Versioned, BOUND, LOCAL,
+    NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -549,7 +549,7 @@ impl<'a> Run<'a> {
             &versioned.version,
             &versioned.name,
             &claimed.revision,
-            &Noted::of(versioned),
+            &noted_of(versioned),
         )?;
 
         // A name already held makes this a repeat; so does a declared
@@ -989,7 +989,7 @@ impl<'a> Run<'a> {
                 branch: self.ask.branch.clone(),
                 index: index.clone(),
                 store: store.clone(),
-                notes: notes.as_ref().map(|_| Noted::of(versioned).into()),
+                notes: notes.as_ref().map(|_| noted_of(versioned)),
             }))?;
         Ok(Published::Version {
             component: component.name.clone(),
