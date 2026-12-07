@@ -35,6 +35,7 @@ use timber_seams::{
 pub use timber_seams::Promotion;
 
 use crate::attached;
+use crate::carry;
 use crate::{
     answer_json, channels_at, chosen, declared, follow, merged, policy_at, recorded, tell,
     Followed, History, Landed, Provenance, Refusing, BOUND, LOCAL,
@@ -357,6 +358,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     // store names an index, the chain the claims attached there project,
     // brought into the keeper first
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+    carry::hand_roots(seams, history, m.at_head)?;
     let mut chain = held(seams.ledger.as_ref(), channel)?;
     if chain.is_empty() {
         if let Some(attached) = attached::walk(seams.store.as_ref(), channel)? {

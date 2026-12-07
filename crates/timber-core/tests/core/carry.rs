@@ -574,8 +574,8 @@ fn in_force(world: &World, channel: &ChannelId) {
 /// `acme/app`, the roots bound to `acme/site`, and `acme/app` bound with
 /// a store holding the world's two tagged versions, `lib/beta` promoted
 /// to `lib`'s, and a ledger of its own; the root left's store and ledger.
-/// The bound ledger answers `lib/beta`'s chain as the root left's does,
-/// as the git ref ledger's refs, which move with the repository, would.
+/// The bound keeper answers `lib/beta`'s chain as the root left's does,
+/// as a keeper handed both roots reads it across them.
 fn moved(world: &World) -> (FakeStore, FakeLedger) {
     recorded(world, &app());
     world.fakes.roots.bind(&site());
@@ -792,4 +792,45 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
     once.dedup();
     assert_eq!(asked_of.len(), 4, "{asked_of:?}");
     assert_eq!(once, asked_of, "a channel was asked twice: {asked_of:?}");
+}
+
+#[test]
+fn a_moved_repositorys_keeper_is_handed_its_roots_and_the_carry_appends_nothing() {
+    let world = World::new();
+    moved(&world);
+    let before = world.fakes.ledger.calls().len();
+    let answer = rooted(&world);
+    assert!(
+        matches!(answer, Ok(Some(Rooted::Carried(_)))),
+        "the move was not carried: {answer:?}"
+    );
+    let asked = world.fakes.ledger.calls()[before..].to_vec();
+    assert!(
+        asked.iter().all(|c| c.op != timber_fakes::LedgerOp::Append),
+        "the carry appended to the ledger: {asked:?}"
+    );
+    let handed = asked
+        .iter()
+        .rev()
+        .find(|c| c.op == timber_fakes::LedgerOp::Across)
+        .expect("the keeper was handed no roots");
+    assert_eq!(
+        handed.given["roots"],
+        serde_json::json!([
+            { "owner": "acme", "name": "app" },
+            { "owner": "acme", "name": "site" }
+        ])
+    );
+
+    // The next publish's read hands the same roots and carries nothing.
+    assert_eq!(rooted(&world), Ok(None));
+    let again = world
+        .fakes
+        .ledger
+        .calls()
+        .into_iter()
+        .rev()
+        .find(|c| c.op == timber_fakes::LedgerOp::Across)
+        .unwrap();
+    assert_eq!(again.given["roots"], handed.given["roots"]);
 }

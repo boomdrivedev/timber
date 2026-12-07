@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName,
-    EnvironmentReport, HeldReport, HeldReports, Ledger, Publish, Read, Record, Seam, SeamError,
-    SeamResult, StoreSync, Why,
+    EnvironmentReport, HeldReport, HeldReports, Ledger, Publish, Read, Record, RepositoryName,
+    Seam, SeamError, SeamResult, StoreSync, Why,
 };
 
 use crate::{Fake, NOW};
@@ -26,6 +26,7 @@ pub enum LedgerOp {
     Published,
     Reports,
     Sync,
+    Across,
 }
 
 /// A promotion claim held, and the predecessor it named.
@@ -331,5 +332,16 @@ impl Ledger for FakeLedger {
         self.ask(LedgerOp::Sync, json!({}), "the sync", |s, _| {
             Ok(s.sync.clone())
         })
+    }
+
+    /// Records the roots handed, and reads every chain as one root's: the
+    /// fake keeps one repository's records.
+    fn across(&self, roots: &[RepositoryName]) {
+        let _ = self.ask(
+            LedgerOp::Across,
+            json!({ "roots": roots }),
+            "the roots",
+            |_, _| Ok(()),
+        );
     }
 }

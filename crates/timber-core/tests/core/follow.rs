@@ -200,7 +200,8 @@ fn to(version: &str) -> To {
 }
 
 /// A report of `environment` of `lib` running `version` at `index`, from
-/// an apply at `at`, signed by `signer` and attached to the index.
+/// an apply at `at`, signed by `signer`, recorded through the keeper and
+/// attached to the index, as an apply makes it.
 fn report(
     world: &World,
     signer: &str,
@@ -222,6 +223,17 @@ fn report(
         at,
     };
     let envelope = theirs.sign(&report.claim(world.head.clone()), &id).unwrap();
+    timber_seams::Ledger::record(
+        &world.fakes.ledger,
+        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: index.clone(),
+            envelope: envelope.clone(),
+        }),
+    )
+    .unwrap();
     world.fakes.store.attach(index, &envelope).unwrap();
     Newest {
         claim: envelope.digest(),

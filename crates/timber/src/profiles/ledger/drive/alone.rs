@@ -5,12 +5,13 @@
 //! The serving process leads each store so; a command leads one so only
 //! where no serving process answers.
 
+use std::cell::RefCell;
 use std::future::Future;
 use std::path::Path;
 
 use timber_seams::{
     Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports, Ledger,
-    Publish, Record, SeamResult, StoreSync,
+    Publish, Record, RepositoryName, SeamResult, StoreSync,
 };
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -29,7 +30,7 @@ pub struct Alone {
     tasks: TaskTracker,
     stop: CancellationToken,
     store: Option<OpenStore>,
-    keeping: Keeping,
+    keeping: RefCell<Keeping>,
     reading: Reading,
 }
 
@@ -65,7 +66,7 @@ impl Alone {
             tasks,
             stop,
             store: Some(store),
-            keeping,
+            keeping: RefCell::new(keeping),
             reading,
         })
     }
@@ -77,9 +78,10 @@ impl Alone {
             .expect("the store is open until its end")
     }
 
-    /// The keeper over the store.
-    pub fn keeper(&self) -> Keeper<'_> {
-        Keeper::new(self.store(), &self.keeping, &self.reading)
+    /// `act` run with the keeper over the store.
+    pub fn with_keeper<T>(&self, act: impl FnOnce(&Keeper<'_>) -> T) -> T {
+        let keeping = self.keeping.borrow().clone();
+        act(&Keeper::new(self.store(), &keeping, &self.reading))
     }
 
     /// The store's sync's health now.
@@ -101,19 +103,19 @@ impl Ledger for Alone {
         promotion: &Envelope,
         predecessor: Option<&Digest>,
     ) -> SeamResult<Digest> {
-        self.block_on(self.keeper().append(channel, promotion, predecessor))
+        self.with_keeper(|keeper| self.block_on(keeper.append(channel, promotion, predecessor)))
     }
 
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
-        self.keeper().chain(channel)
+        self.with_keeper(|keeper| keeper.chain(channel))
     }
 
     fn record(&self, record: &Record) -> SeamResult<()> {
-        self.block_on(self.keeper().record(record))
+        self.with_keeper(|keeper| self.block_on(keeper.record(record)))
     }
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
-        self.keeper().published(component)
+        self.with_keeper(|keeper| keeper.published(component))
     }
 
     fn reports(
@@ -121,11 +123,16 @@ impl Ledger for Alone {
         environment: &EnvironmentName,
         component: &ComponentName,
     ) -> SeamResult<HeldReports> {
-        self.keeper().reports(environment, component)
+        self.with_keeper(|keeper| keeper.reports(environment, component))
     }
 
     fn sync(&self) -> SeamResult<StoreSync> {
-        self.keeper().sync()
+        self.with_keeper(|keeper| keeper.sync())
+    }
+
+    fn across(&self, roots: &[RepositoryName]) {
+        let across = self.keeping.borrow().across(roots);
+        *self.keeping.borrow_mut() = across;
     }
 }
 

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope,
-    EnvironmentName, Name, Read, Revision, SeamResult, SignerId, Source, Version,
+    EnvironmentName, Name, Read, RepositoryName, Revision, SeamResult, SignerId, Source, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -345,6 +345,15 @@ pub trait Ledger {
     /// The sync of the store the keeper keeps, read with no call to a
     /// remote.
     fn sync(&self) -> SeamResult<StoreSync>;
+
+    /// `roots`, oldest first, as the record of claimed versions names them,
+    /// handed to the keeper: from now it reads each chain across them, and
+    /// appends and records under the root it is bound for alone
+    /// (a-root-left-refuses-every-write-of-history). A keeper of one root
+    /// alone reads across nothing more.
+    fn across(&self, roots: &[RepositoryName]) {
+        let _ = roots;
+    }
 }
 
 #[cfg(test)]

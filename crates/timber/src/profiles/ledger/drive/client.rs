@@ -47,7 +47,7 @@ pub struct Client {
     state: PathBuf,
     drive: DriveId,
     repository: RepositoryName,
-    roots: Vec<RepositoryName>,
+    roots: RefCell<Vec<RepositoryName>>,
     synced: bool,
     start: Starter,
     wait: Duration,
@@ -85,7 +85,7 @@ impl Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
             repository: repository.clone(),
-            roots: roots.to_vec(),
+            roots: RefCell::new(roots.to_vec()),
             synced,
             start,
             wait: WAIT,
@@ -146,7 +146,7 @@ impl Client {
                 &self.state,
                 &self.drive,
                 None,
-                Keeping::new(&self.repository, &self.roots),
+                Keeping::new(&self.repository, &self.roots.borrow()),
                 Reading::new(&self.state, &self.drive, self.synced),
             );
             match opened {
@@ -230,7 +230,8 @@ impl Client {
         let mut way = self.way(writes)?;
         match &mut *way {
             Way::Alone(alone) => {
-                let answer = alone.block_on(super::protocol::answer(&alone.keeper(), ask))?;
+                let answer = alone
+                    .with_keeper(|keeper| alone.block_on(super::protocol::answer(keeper, ask)))?;
                 Ok(serde_json::from_value(answer).expect("the keeper's answer reads back"))
             }
             Way::Asking(asking) => {
@@ -244,7 +245,7 @@ impl Client {
                 let asked = Asked {
                     drive: self.drive.as_str().to_string(),
                     repository: self.repository.clone(),
-                    roots: self.roots.clone(),
+                    roots: self.roots.borrow().clone(),
                     ask,
                 };
                 let line = serde_json::to_string(&asked).expect("an ask is plain data");
@@ -328,6 +329,13 @@ impl Ledger for Client {
 
     fn sync(&self) -> SeamResult<StoreSync> {
         self.ask(false, Ask::Sync)
+    }
+
+    fn across(&self, roots: &[RepositoryName]) {
+        *self.roots.borrow_mut() = roots.to_vec();
+        if let Some(Way::Alone(alone)) = &*self.way.borrow() {
+            alone.across(roots);
+        }
     }
 }
 

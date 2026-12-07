@@ -263,6 +263,7 @@ fn applying(
     // 3: the chain's head, the target asked nothing where there is
     // none.
     refusing.channel = Some(environment.channel.name.clone());
+    crate::carry::hand_roots(seams, history, &at_head)?;
     let (version, index) = head_of(seams, &environment.channel)?;
     refusing.version = Some(version.clone());
 

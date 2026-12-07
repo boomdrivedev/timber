@@ -62,9 +62,11 @@ pub fn root(
     let recorded = history.roots(landed)?;
     let Some(last) = recorded.last().map(RepositoryName::lowercased) else {
         history.record_root(landed, &bound)?;
+        seams.ledger.across(std::slice::from_ref(&bound));
         return Ok(Some(Rooted::Recorded { root: bound }));
     };
     if last == bound {
+        seams.ledger.across(&recorded);
         return Ok(None);
     }
 
@@ -88,7 +90,24 @@ pub fn root(
         &channels,
     )?;
     history.record_root(landed, &bound)?;
+    let mut roots = recorded;
+    roots.push(bound);
+    seams.ledger.across(&roots);
     Ok(Some(Rooted::Carried(carried)))
+}
+
+/// The keeper handed the roots the record of claimed versions names at
+/// `landed`, oldest first, so it reads each chain across them and the
+/// chain of a moved repository goes on from the head the root left holds
+/// (a-root-left-refuses-every-write-of-history). A carry appends nothing
+/// to the ledger: the gate's next promotion names that head as its
+/// predecessor.
+pub fn hand_roots(seams: &Seams, history: &History, landed: &Landed) -> SeamResult<()> {
+    let roots = history.roots(landed)?;
+    if !roots.is_empty() {
+        seams.ledger.across(&roots);
+    }
+    Ok(())
 }
 
 /// The store name of every version the record claims, per component the

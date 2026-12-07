@@ -93,6 +93,24 @@ impl Keeping {
         }
     }
 
+    /// The records of the same repository read across `roots`, oldest
+    /// first, as [`Keeping::new`] reads them.
+    pub fn across(&self, roots: &[RepositoryName]) -> Keeping {
+        let mut kept: Vec<String> = Vec::new();
+        for root in roots.iter().map(|r| r.lowercased().to_string()) {
+            if !kept.contains(&root) {
+                kept.push(root);
+            }
+        }
+        if !kept.contains(&self.bound) {
+            kept.push(self.bound.clone());
+        }
+        Keeping {
+            bound: self.bound.clone(),
+            roots: kept,
+        }
+    }
+
     /// The root the keeper appends and records under.
     pub fn bound(&self) -> &str {
         &self.bound

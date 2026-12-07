@@ -317,6 +317,10 @@ impl Heads {
 fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Heads> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    // The keeper reads each chain across the roots the record of claimed
+    // versions names; a record that cannot be read leaves it reading the
+    // bound root alone, and status answers what it reads.
+    let _ = crate::carry::hand_roots(seams, history, &landed);
     let listed = channels_at(seams.policy.as_ref(), &landed)?
         .into_iter()
         .filter(|c| {
