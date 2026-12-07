@@ -37,11 +37,9 @@ toml.workspace = true
 ureq.workspace = true
 toml_edit.workspace = true
 semver.workspace = true
-# timber's store for each drive: weir's opening of it, LiveStore's client,
-# schema and sync that its tables and events are written in, and weir's
-# check that its generated Rust is what weir writes from the schema.
+# timber's store for each drive: weir's opening of it, and LiveStore's
+# client, schema and sync that its tables and events are written in.
 weir-resident.workspace = true
-weir-schema.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
@@ -57,6 +55,11 @@ livestore-sync.workspace = true
 tools = []
 
 [dev-dependencies]
+# weir's check, which holds the generated events to what weir's generator
+# writes from the schema, so the gate needs no `weir` binary and no Node:
+# examples/schema-generated.rs runs it for cli:schema-generated, and the
+# drive profile's unit test through the same file.
+weir-schema.workspace = true
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }
