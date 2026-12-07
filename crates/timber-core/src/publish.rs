@@ -33,19 +33,20 @@ use std::collections::BTreeSet;
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    artifact_name, version_name, Artifact, ArtifactMeta, Audience, Branch, BuildId, CacheEntry,
-    Claim, ClaimKind, Component, ComponentName, Declarations, Digest, Ecosystem, EcosystemName,
-    Held, IndexMeta, Manifest, Name, Outcome, Output, OutputName, OutputTask, PackAt, Projection,
-    Report, RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Verdict, Version, Why,
+    artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
+    CacheEntry, Claim, ClaimKind, Component, ComponentName, Declarations, Digest, Ecosystem,
+    EcosystemName, Held, IndexMeta, Manifest, Name, Outcome, Output, OutputName, OutputTask,
+    PackAt, Projection, Record, Report, RepositoryName, Required, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Verdict, Version, Why,
 };
 
 use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
 use crate::notes::{self, Rendered};
 use crate::{
-    claim, declared, derive, layout_policy_body, paths_hold, policy_at, touched, Carried, Derived,
-    Entry, History, Kept, Landed, Noted, Provenance, Versioned, BOUND, LOCAL, NOTES, REPOSITORY,
+    claim, declared, derive, layout_policy_body, paths_hold, policy_at, recorded, touched, Carried,
+    Derived, History, Landed, Noted, Provenance, Refusing, Versioned, BOUND, LOCAL, NOTES,
+    REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -56,7 +57,9 @@ use crate::{
 /// host's bindings name it, which the record keeps
 /// (the-host-binds-its-seams-in-one-file), and the working tree the
 /// landing's cache entries are rendered into
-/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks), and the moment
+/// of the act, in seconds since the Unix epoch, which a refusal is
+/// recorded at, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub branch: Branch,
@@ -65,6 +68,7 @@ pub struct Ask {
     pub signer: SignerId,
     pub store: Source,
     pub tree: String,
+    pub at: u64,
 }
 
 /// A publish's answer: the root it recorded or the history it carried,
@@ -195,8 +199,23 @@ fn bound(seam: Seam) -> Source {
 /// a move read and a moved repository's history carried before any
 /// component is derived, built, claimed or offered, its refusal the
 /// publish's; then each component the ask names, or the landing touched,
-/// is published in the order the policy declares them.
-pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> SeamResult<Publish> {
+/// is published in the order the policy declares them. Each version
+/// published is recorded through the keeper once its name moved to its
+/// index, and each refusal, of the publish or of one component, is
+/// recorded as a refusal of the act `publish` after its answer is made
+/// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
+pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish> {
+    let answer = publishing(seams, history, ask);
+    let refusing = Refusing {
+        revision: Some(ask.revision.clone()),
+        component: ask.component.clone(),
+        ..Refusing::of(Act::Publish, ask.at)
+    };
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The publish `ask` names, its whole refusal unrecorded.
+fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
     let rooted = carry::root(seams, history, &landed, &declared)?;
@@ -223,7 +242,6 @@ pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Seam
     let mut run = Run {
         seams,
         history,
-        kept,
         ask,
         landed: &landed,
         declared: &declared,
@@ -243,7 +261,13 @@ pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Seam
                 }),
             ),
             Derived::Versioned(versioned) => {
-                let answer = run.component(&versioned);
+                let refusing = Refusing {
+                    revision: Some(ask.revision.clone()),
+                    component: Some(versioned.component.clone()),
+                    version: Some(versioned.version.clone()),
+                    ..Refusing::of(Act::Publish, ask.at)
+                };
+                let answer = recorded(seams.ledger.as_ref(), run.component(&versioned), refusing);
                 (versioned.component, answer)
             }
         })
@@ -263,7 +287,6 @@ pub fn publish(seams: &Seams, history: &History, kept: &Kept, ask: &Ask) -> Seam
 struct Run<'a> {
     seams: &'a Seams,
     history: &'a History,
-    kept: &'a Kept,
     ask: &'a Ask,
     landed: &'a Landed,
     declared: &'a Declarations,
@@ -939,12 +962,13 @@ impl<'a> Run<'a> {
         ))
     }
 
-    /// The host's record of the version, its last write, then the
+    /// The publish recorded through the keeper, the last write, then the
     /// answer, each naming the store as the host's bindings name it
     /// (the-host-binds-its-seams-in-one-file); the record names the
     /// notes' commits exactly when the index names notes
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
-    /// timber-signs-only-what-its-own-party-observed).
+    /// timber-signs-only-what-its-own-party-observed,
+    /// timbers-records-are-events-of-its-store-for-each-drive).
     fn record(
         &self,
         versioned: &Versioned,
@@ -955,16 +979,18 @@ impl<'a> Run<'a> {
         notes: Option<PublishedNotes>,
     ) -> SeamResult<Published> {
         let store = self.ask.store.clone();
-        self.kept.write(&Entry {
-            component: component.name.clone(),
-            version: versioned.version.clone(),
-            tag: versioned.name.clone(),
-            revision: revision.clone(),
-            branch: self.ask.branch.clone(),
-            index: index.clone(),
-            store: store.clone(),
-            notes: notes.as_ref().map(|_| Noted::of(versioned)),
-        })?;
+        self.seams
+            .ledger
+            .record(&Record::Publish(timber_seams::Publish {
+                component: component.name.clone(),
+                version: versioned.version.clone(),
+                tag: versioned.name.clone(),
+                revision: revision.clone(),
+                branch: self.ask.branch.clone(),
+                index: index.clone(),
+                store: store.clone(),
+                notes: notes.as_ref().map(|_| Noted::of(versioned).into()),
+            }))?;
         Ok(Published::Version {
             component: component.name.clone(),
             version: versioned.version.clone(),

@@ -498,6 +498,7 @@ impl FakeWorld {
             signer: self.host.clone(),
             store: self.store(),
             tree: self.repo().path.display().to_string(),
+            at: timber_fakes::NOW,
         }
     }
 
@@ -554,7 +555,7 @@ impl FakeWorld {
 
     pub fn publish(&self, ask: &Ask) -> SeamResult<Publish> {
         let history = self.history();
-        publish(&self.seams(), &history, &Kept::at(&history), ask)
+        publish(&self.seams(), &history, ask)
     }
 
     pub fn verify(&self, ask: &VerifyAsk) -> SeamResult<Verified> {

@@ -33,7 +33,7 @@ use clap::Args;
 use serde_json::{json, Value};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
 use timber_core::{
-    accept, answer_json, publish, AcceptAsk, Ask, Judged, Kept, Moved, Publish, Published, ToldBy,
+    accept, answer_json, publish, AcceptAsk, Ask, Judged, Moved, Publish, Published, ToldBy,
     WhyWanting, LOCAL,
 };
 use timber_seams::{Branch, ComponentName, RequiredClaim, SeamError, SeamResult, Source};
@@ -151,8 +151,9 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         signer,
         store: binding.store.clone(),
         tree: tree.display().to_string(),
+        at: now(),
     };
-    let publish = publish(&binding.seams, &history, &Kept::at(&history), &ask)?;
+    let publish = publish(&binding.seams, &history, &ask)?;
     // Only once the publish has answered: the gate, told of each version
     // it offered, where this host's publish is what tells it
     // (the-core-starts-nothing-after-an-offer-or-a-landing).

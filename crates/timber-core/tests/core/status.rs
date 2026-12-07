@@ -149,8 +149,7 @@ fn nothing_is_kept_of_a_refused_or_stopped_publish() {
         signer: timber_seams::SignerId::new("nobody"),
         ..stopped.ask_for("lib")
     };
-    let publish =
-        timber_core::publish(&stopped.fakes.seams(), &history, &Kept::at(&history), &ask).unwrap();
+    let publish = timber_core::publish(&stopped.fakes.seams(), &history, &ask).unwrap();
     assert!(publish.components[0].1.is_err());
     assert!(
         !stopped.fakes.store.contents().held.is_empty(),

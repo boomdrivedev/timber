@@ -886,8 +886,7 @@ fn over(world: &FakeWorld, store: Box<dyn Store>) -> SeamResult<Published> {
     let mut seams = world.seams();
     seams.store = store;
     let history = world.history();
-    let kept = world.kept();
-    one(publish(&seams, &history, &kept, &world.ask(&world.head)))
+    one(publish(&seams, &history, &world.ask(&world.head)))
 }
 
 fn a_publish_that_stops_before_its_index(world: &FakeWorld) {
@@ -1124,9 +1123,9 @@ fn s1_with_the_outputs_read_from_the_cache(world: &FakeWorld) {
             }),
         );
     }
-    let (history, kept) = (world.history(), world.kept());
+    let history = world.history();
     let published = ok(
-        one(publish(&seams, &history, &kept, &world.ask(&world.head))),
+        one(publish(&seams, &history, &world.ask(&world.head))),
         "the publish",
     );
 

@@ -15,7 +15,7 @@ use timber::{run, Binding, Cli};
 use timber_conformance::world::{
     build_of, FakeWorld, Write, HOST, LANDING, POLICY, TWO_COMPONENTS,
 };
-use timber_core::{accept, answer_json, publish, AcceptAsk, Kept, Published, ToldBy};
+use timber_core::{accept, answer_json, publish, AcceptAsk, Published, ToldBy};
 use timber_fakes::LedgerOp;
 use timber_seams::{
     AskedOf, Audience, Chain, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
@@ -509,7 +509,7 @@ fn the_json_gate_member_is_the_gates_own_answer_value_for_value() {
     assert_eq!(same, revision);
     let history = asked.history();
     let seams = asked.seams();
-    let published = publish(&seams, &history, &Kept::at(&history), &asked.ask(&same)).unwrap();
+    let published = publish(&seams, &history, &asked.ask(&same)).unwrap();
     let Ok(Published::Version { index, .. }) = &published.components[0].1 else {
         panic!("nothing offered: {published:?}")
     };

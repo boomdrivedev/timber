@@ -253,7 +253,6 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
     let core = publish(
         &host.fakes.seams(),
         &history,
-        &Kept::at(&history),
         &Ask {
             branch: Branch::new("main"),
             revision: host.head.clone(),
@@ -261,6 +260,7 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
             signer: SignerId::new("host"),
             store: store(),
             tree: history.workdir().unwrap().display().to_string(),
+            at: crate::commands::now(),
         },
     );
     assert_eq!(printed, answer_json(&core));
@@ -2212,7 +2212,6 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         let published = publish(
             &fakes.seams(),
             &history,
-            &Kept::at(&history),
             &Ask {
                 branch: Branch::new("main"),
                 revision: revision.clone(),
@@ -2220,6 +2219,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 signer: SignerId::new("host"),
                 store: store(),
                 tree: history.workdir().unwrap().display().to_string(),
+                at: crate::commands::now(),
             },
         )
         .unwrap();

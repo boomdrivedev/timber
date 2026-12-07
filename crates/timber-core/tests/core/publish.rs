@@ -11,14 +11,15 @@ use crate::world::{
 };
 use timber_core::carry::{Rooted, VersionCarried};
 use timber_core::{
-    answer_json, layout_policy_body, publish, Ask, Kept, Provenance, Published, BOUND, NOTES,
+    answer_json, layout_policy_body, publish, Ask, Provenance, Published, BOUND, NOTES,
 };
 use timber_fakes::{
-    BuildOp, FakeProjection, FakeStore, Fault, LandingOp, PolicyOp, ProjectionOp, SignerOp,
-    StoreOp, Times, NOW,
+    BuildOp, FakeProjection, FakeStore, Fault, LandingOp, LedgerOp, PolicyOp, ProjectionOp,
+    SignerOp, StoreOp, Times, NOW,
 };
+use timber_seams::Ledger as _;
 use timber_seams::{
-    Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName, Contents,
+    Act, Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName, Contents,
     Digest, EcosystemName, Envelope, Held, IndexMeta, Landing, Layout, Manifest, Miss, Name,
     NamedSigner, Outcome, Output, PackAt, Packed, Pin, Pinned, Projection, Put, Range, Rendered,
     Request, Required, RequiredClaim, Requirement, Response, Seam, SeamError, SeamResult, SignerId,
@@ -163,7 +164,21 @@ fn a_revision_not_landed_as_last_fetched_is_refused_saying_when_and_nothing_else
     assert_eq!(world.fakes.signer.calls(), []);
     assert_eq!(world.fakes.store.calls(), []);
     assert_eq!(world.fakes.policy.calls(), []);
-    assert_eq!(world.fakes.ledger.calls(), []);
+    let recorded = world.fakes.ledger.refusals();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Publish);
+    assert_eq!(recorded[0].revision.as_ref(), Some(&later));
+    assert_eq!(recorded[0].source, Source::new(Seam::Landing, BOUND));
+    assert!(recorded[0].words.contains(WORDS), "{:?}", recorded[0].words);
+    assert!(
+        !world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .any(|c| c.op != LedgerOp::Record),
+        "a refused publish asked the keeper more than its record"
+    );
     no_pack(&world);
 }
 
@@ -462,11 +477,10 @@ fn a_policy_that_refuses_its_declarations_derives_claims_and_offers_nothing() {
     assert_eq!(world.fakes.build.calls(), []);
     assert_eq!(world.repo.tag_at("lib-v0.2.0"), None);
     assert_eq!(world.shared.tag_at("lib-v0.2.0"), None);
-    assert!(world
-        .kept()
-        .dir()
-        .read_dir()
-        .map_or(true, |mut d| d.next().is_none()));
+    assert!(matches!(
+        world.fakes.ledger.published(None),
+        Err(SeamError::Absent(_))
+    ));
     no_pack(&world);
     nothing_offered(&world);
 }
@@ -503,9 +517,7 @@ fn every_output_is_ensured_in_one_asking_then_reported_before_any_pack() {
             seen: seen.clone(),
         }),
     );
-    publish(&seams, &history, &Kept::at(&history), &world.ask())
-        .unwrap()
-        .components[0]
+    publish(&seams, &history, &world.ask()).unwrap().components[0]
         .1
         .as_ref()
         .unwrap();
@@ -589,7 +601,7 @@ fn the_landings_cache_entries_are_rendered_before_the_one_ensure() {
             }),
         );
     }
-    publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib"))
+    publish(&seams, &history, &world.ask_for("lib"))
         .unwrap()
         .components[0]
         .1
@@ -669,6 +681,53 @@ fn an_output_the_build_could_not_make_refuses_the_version() {
     );
     no_pack(&world);
     nothing_offered(&world);
+}
+
+// Requirement: A refused publish is recorded
+
+#[test]
+fn a_components_refused_publish_is_recorded_naming_its_version_and_no_publish_is_kept() {
+    let world = declaring(|d| {
+        d.components[0].outputs.push(output("lib-cli"));
+        lib_projections(d).insert(output("lib-cli"), eco("eco-b"));
+    });
+    let answer = world.publish_one(&world.ask_for("lib"));
+    let words = answer.as_ref().unwrap_err().to_string();
+    refused(answer);
+    let recorded = world.fakes.ledger.refusals();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Publish);
+    assert_eq!(recorded[0].component, Some(ComponentName::new("lib")));
+    assert_eq!(recorded[0].version, Some(Version::new("0.2.0")));
+    assert_eq!(recorded[0].revision.as_ref(), Some(&world.head));
+    assert_eq!(recorded[0].words, words);
+    assert_eq!(recorded[0].at, NOW);
+    assert!(matches!(
+        world.fakes.ledger.published(None),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
+fn a_refused_publish_the_keeper_cannot_record_keeps_its_answer_with_the_keepers_words() {
+    let world = declaring(|d| {
+        d.components[0].outputs.push(output("lib-cli"));
+        lib_projections(d).insert(output("lib-cli"), eco("eco-b"));
+    });
+    world.fakes.ledger.fault(
+        LedgerOp::Record,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(
+        r.why,
+        Why::Unmade {
+            outputs: vec![output("lib-cli")]
+        }
+    );
+    let beside = r.unrecorded.expect("the keeper's words beside the refusal");
+    assert!(beside.contains("disk full"), "{beside}");
 }
 
 // Requirement: An output is a pass only by the build and the landing together
@@ -951,9 +1010,7 @@ fn the_name_is_claimed_before_the_first_pack_and_the_build_never_sees_it() {
             seen: seen.clone(),
         }),
     );
-    publish(&seams, &history, &Kept::at(&history), &world.ask())
-        .unwrap()
-        .components[0]
+    publish(&seams, &history, &world.ask()).unwrap().components[0]
         .1
         .as_ref()
         .unwrap();
@@ -1049,7 +1106,7 @@ fn a_store_that_names_bytes_wrongly_is_refused_naming_both() {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(Misnaming(world.fakes.store.clone()));
-    let publish = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let r = refused(publish.components.into_iter().next().unwrap().1);
     let packed = world
         .fakes
@@ -1116,7 +1173,7 @@ fn a_pack_given_a_version_that_names_no_metadata_is_refused_naming_the_output() 
     seams
         .projections
         .insert(eco("eco-a"), Box::new(Metaless(inner)));
-    let answer = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let answer = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let r = refused(answer.components.into_iter().next().unwrap().1);
     assert_eq!(r.source, Source::new(Seam::Projection, "eco-a"));
     assert_eq!(r.why, Why::Said);
@@ -1167,7 +1224,7 @@ fn no_identity_at_hand_is_absent_and_offers_no_index() {
         signer: SignerId::new("nobody"),
         ..world.ask_for("lib")
     };
-    let publish = publish(&world.fakes.seams(), &history, &Kept::at(&history), &ask).unwrap();
+    let publish = publish(&world.fakes.seams(), &history, &ask).unwrap();
     let Err(SeamError::Absent(a)) = &publish.components[0].1 else {
         panic!("signed with no identity: {publish:?}")
     };
@@ -1262,28 +1319,12 @@ fn every_envelope_signed_is_held_beside_its_subject_and_nowhere_else() {
             .unwrap()
             .contains(envelope));
     }
-    let record = world.kept();
-    for entry in walk(record.dir()) {
-        let text = std::fs::read_to_string(&entry).unwrap();
-        assert!(!text.contains("payload"), "{text}");
-        assert!(!text.contains("signature"), "{text}");
-        for envelope in &signed {
-            assert!(!text.contains(envelope.digest().as_str()), "{text}");
-        }
+    let text = serde_json::to_string(&world.fakes.ledger.published(None).unwrap()).unwrap();
+    assert!(!text.contains("payload"), "{text}");
+    assert!(!text.contains("signature"), "{text}");
+    for envelope in &signed {
+        assert!(!text.contains(envelope.digest().as_str()), "{text}");
     }
-}
-
-fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files.extend(walk(&path));
-        } else {
-            files.push(path);
-        }
-    }
-    files
 }
 
 // Requirement: Each artifact is named by its ecosystem, its name and its version
@@ -1328,7 +1369,7 @@ fn every_publisher_names_the_artifact_alike() {
         store: Source::new(Seam::Store, "registry registry.example/acme/timber"),
         ..world.ask_for("lib")
     };
-    publish(&elsewhere.seams(), &history, &Kept::at(&history), &ask).unwrap();
+    publish(&elsewhere.seams(), &history, &ask).unwrap();
     let artifact_names = |store: &FakeStore| -> Vec<Name> {
         store
             .contents()
@@ -1557,7 +1598,7 @@ fn a_publish_stopped_after_one_artifact_has_published_nothing() {
         }
     }
     seams.store = Box::new(SecondFails(world.fakes.store.clone(), RefCell::new(0)));
-    let publish = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let Err(SeamError::Unreadable(u)) = &publish.components[0].1 else {
         panic!("{publish:?}")
     };
@@ -1578,7 +1619,7 @@ fn a_publish_stopped_after_one_artifact_has_published_nothing() {
         );
     }
     assert!(matches!(
-        world.kept().read(&Default::default()),
+        world.fakes.ledger.published(None),
         Err(SeamError::Absent(_))
     ));
 }
@@ -1729,13 +1770,7 @@ fn the_same_revision_published_again_ends_at_the_same_index_and_writes_nothing()
     let first = world.publish(&world.ask()).unwrap();
     let store = world.fakes.store.contents();
     let tags = (world.repo.tags(None), world.shared.tags(None));
-    let record: Vec<(std::path::PathBuf, Vec<u8>)> = walk(world.kept().dir())
-        .into_iter()
-        .map(|p| {
-            let bytes = std::fs::read(&p).unwrap();
-            (p, bytes)
-        })
-        .collect();
+    let record = world.fakes.ledger.published(None).unwrap();
     let calls_before = world.fakes.store.calls().len();
 
     let second = world.publish(&world.ask()).unwrap();
@@ -1746,14 +1781,7 @@ fn the_same_revision_published_again_ends_at_the_same_index_and_writes_nothing()
         .iter()
         .all(|c| matches!(c.op, StoreOp::Resolve | StoreOp::Read | StoreOp::ClaimsOf)));
     assert_eq!((world.repo.tags(None), world.shared.tags(None)), tags);
-    let now: Vec<(std::path::PathBuf, Vec<u8>)> = walk(world.kept().dir())
-        .into_iter()
-        .map(|p| {
-            let bytes = std::fs::read(&p).unwrap();
-            (p, bytes)
-        })
-        .collect();
-    assert_eq!(now, record);
+    assert_eq!(world.fakes.ledger.published(None).unwrap(), record);
 }
 
 #[test]
@@ -1918,7 +1946,7 @@ fn the_entry_and_the_answer_name_the_store_as_the_ask_names_it() {
         panic!("lib was not published")
     };
     assert_eq!(answered, store);
-    let entries = world.kept().read(&timber_core::Filter::default()).unwrap();
+    let entries = world.fakes.ledger.published(None).unwrap();
     let kept: Vec<&Source> = entries.iter().map(|e| &e.store).collect();
     assert_eq!(kept, [&store]);
 }
@@ -1930,7 +1958,12 @@ fn a_publish_moves_no_channel_and_reaches_no_target() {
     let mut world = World::new();
     let target = world.fakes.target(&TargetProfile::new("fake"));
     world.publish_one(&world.ask_for("lib")).unwrap();
-    assert_eq!(world.fakes.ledger.calls(), []);
+    let asked: Vec<LedgerOp> = world.fakes.ledger.calls().iter().map(|c| c.op).collect();
+    assert_eq!(
+        asked,
+        [LedgerOp::Record],
+        "a publish asked the keeper more than its record"
+    );
     assert_eq!(target.calls(), []);
     let named: Vec<_> = world
         .fakes
@@ -2245,7 +2278,7 @@ fn a_publish_stopped_after_the_notes_keeps_no_notes_as_a_version() {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(NoIndex(world.fakes.store.clone()));
-    let publish = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let Err(SeamError::Unreadable(u)) = &publish.components[0].1 else {
         panic!("{publish:?}")
     };
@@ -2299,7 +2332,7 @@ fn no_identity_at_hand_puts_no_index_naming_the_notes() {
         signer: SignerId::new("nobody"),
         ..world.ask_for("lib")
     };
-    let publish = publish(&world.fakes.seams(), &history, &Kept::at(&history), &ask).unwrap();
+    let publish = publish(&world.fakes.seams(), &history, &ask).unwrap();
     let Err(SeamError::Absent(a)) = &publish.components[0].1 else {
         panic!("signed with no identity: {publish:?}")
     };
@@ -2412,10 +2445,13 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
         .collect();
     assert_eq!(ecosystems, ["eco-a", "eco-b"]);
     let store = world.fakes.store.contents();
-    let record = std::fs::read_dir(world.kept().dir().join("lib"))
-        .unwrap()
-        .map(|e| std::fs::read(e.unwrap().path()).unwrap())
-        .collect::<Vec<_>>();
+    let record = world
+        .fakes
+        .ledger
+        .published(Some(&ComponentName::new("lib")))
+        .unwrap();
+    assert_eq!(record.len(), 1);
+    assert_eq!(record[0].notes, None);
     let calls_before = world.fakes.store.calls().len();
 
     let second = world.publish_one(&world.ask_for("lib")).unwrap();
@@ -2434,10 +2470,11 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
         "{again:?}"
     );
     assert_eq!(world.fakes.store.contents(), store);
-    let now = std::fs::read_dir(world.kept().dir().join("lib"))
-        .unwrap()
-        .map(|e| std::fs::read(e.unwrap().path()).unwrap())
-        .collect::<Vec<_>>();
+    let now = world
+        .fakes
+        .ledger
+        .published(Some(&ComponentName::new("lib")))
+        .unwrap();
     assert_eq!(now, record);
 }
 

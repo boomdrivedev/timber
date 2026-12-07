@@ -57,6 +57,15 @@ impl Noted {
     }
 }
 
+impl From<Noted> for timber_seams::NotesFrom {
+    fn from(noted: Noted) -> Self {
+        timber_seams::NotesFrom {
+            last: noted.last,
+            commits: noted.commits,
+        }
+    }
+}
+
 /// Which entries a read keeps: those of one component, of one revision,
 /// or both; every entry where neither is given.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
