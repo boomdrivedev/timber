@@ -30,8 +30,8 @@
 //! test sets another, and never the host's
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 //!
-//! The fakes are no profile of Part C: they bind no host, and count as
-//! no seam's second profile
+//! The fakes are none of the profiles a host binds: they bind no host,
+//! and count as no seam's second profile
 //! (a-seam-with-one-profile-says-why-one-is-enough).
 
 use std::collections::BTreeMap;
