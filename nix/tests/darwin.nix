@@ -1,10 +1,10 @@
-# The host-bindings-module spec on nix-darwin
+# The flake's module for the host's bindings file on nix-darwin
 # (timbers-flake-gives-a-module-for-the-bindings-file): the module
 # evaluated in a system of aarch64-darwin whose primary user is alice, at
-# /Users/alice, its activation's link, and the system profile, against
-# the same system with the module not enabled; and the module imported
-# twice. boomdrivedev/sluice's nix/tests/darwin.nix at 7ce112b4, for
-# timber's module.
+# /Users/alice, its activation's link, and the system profile, against the
+# same system with the module not enabled; and the module imported twice.
+# boomdrivedev/sluice's nix/tests/darwin.nix at 7ce112b4, for timber's
+# module.
 t:
 let
   inherit (t) lib;
