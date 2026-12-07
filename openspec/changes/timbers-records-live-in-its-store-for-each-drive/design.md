@@ -2,10 +2,28 @@
 
 ## Context
 
-See proposal.md for why. The decision this design builds is
-`timbers-records-are-events-of-its-store-for-each-drive`; the family's
-stores are made as `a-tool-opens-its-store-for-a-drive-through-weir-resident`
-says, and boom, flume and sluice already open theirs so.
+See proposal.md for why. The design builds three accepted claims:
+
+- `timbers-records-are-events-of-its-store-for-each-drive`: each
+  publish, promotion, apply report and refusal of a drive is an event of
+  timber's store for it.
+- `the-ledger-is-a-signed-chain-held-behind-a-seam@3f47e5ecadf4`: the
+  ledger is the chain of promotion claims the gate signs, each naming
+  its predecessor's digest, held as events of that store. The gate alone
+  appends, so it serializes promotions; a fork is reported, never
+  chosen; the same claims are attached in the registry to the versions
+  they move to, and the registry is written again from the chain where
+  it disagrees; the core names no git in its ledger code; a host with no
+  cloud holds the chain in the drive `local`.
+- `a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved@63a6e1d663f3`:
+  a promotion is in the ledger before the channel reads as moved, and
+  nothing removes, edits, compacts or prunes an entry of it; a wrong
+  move is undone by a promotion back. It supersedes
+  `a-database-ledger-appends-and-moves-the-head-in-one-transaction`.
+
+The family's stores are made as
+`a-tool-opens-its-store-for-a-drive-through-weir-resident` says, and
+boom, flume and sluice already open theirs so.
 
 What timber holds today, and where:
 
@@ -65,7 +83,9 @@ How the family's tools open a store, at weir's main:
   object's check of a pushed `Promoted` against the chain's head.
 - Who passes `--drive` to timber: flume, sluice and the gate's job.
 - The publish's signed link (`every-publish-signs-a-link-to-its-landing`).
-- Reading the old files and refs after this change, past `timber rebuild`.
+- Reading the old files and refs after this change: `timber rebuild` and
+  the gate's walk of the claims attached in the registry bring back what
+  they held.
 
 ## Decisions
 
@@ -78,11 +98,15 @@ Its one profile is timber's store for the drive,
 suite's group. The git ref and store profiles, `published.rs` and
 `reports.rs` go, and the core asks the keeper for every record.
 
-One profile is enough because the decision is that every record of a
-drive is an event of timber's store for it, read alike by every host and
-by the cloud; a second place to hold a chain is the drift its option 2
-names (`a-seam-with-one-profile-says-why-one-is-enough`). Proposed to
-Boom as `timbers-keeper-is-its-store-for-the-drive-alone`.
+One profile is enough because the ledger is held as events of timber's
+store for the drive (`the-ledger-is-a-signed-chain-held-behind-a-seam`)
+and so is every other record of a drive
+(`timbers-records-are-events-of-its-store-for-each-drive`), read alike
+by every host and by the cloud; a second place to hold a chain is the
+drift the records decision's option 2 names
+(`a-seam-with-one-profile-says-why-one-is-enough`). Proposed to Boom as
+`timbers-keeper-is-its-store-for-the-drive-alone`, with those two as
+its sources.
 
 - Not taken: a second seam, records, beside the ledger. Each act would
   reach two interfaces bound to one store, and an append and its
@@ -215,26 +239,40 @@ sync later (`a-refused-push-waits-on-its-copy-and-is-shown`). Proposed
 to Boom as
 `timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting`.
 
-### 6. An append is one commit at the head the leader reads
+### 6. Only the gate appends, one commit at the head the leader reads
 
-The keeper's append, in the store's leader: read the chain from
-`promotions`, refuse a fork, refuse a predecessor that is not the head
-(or none on an empty chain) naming the head, refuse a claim whose own
-predecessor is not the one given, then commit one `Promoted`. Two hosts
-syncing one drive can still each append after one head in the time
-between a pull and a push; readers then refuse the chain as a fork,
-naming both (`a-promotion-is-appended-only-after-its-predecessor-is-the-head`),
+Only the gate's path calls the keeper's append
+(`the-ledger-is-a-signed-chain-held-behind-a-seam`,
+`only-the-gate-accepts-or-promotes`): no publish, carry or rebuild
+appends a promotion. The append, in the store's leader: read the chain
+from `promotions`, refuse a fork, refuse a predecessor that is not the
+head (or none on an empty chain) naming the head, refuse a claim whose
+own predecessor is not the one given, then commit one `Promoted`. The
+gate serializes its promotions, and the leader serializes the commits
+on a host. Two gates syncing one drive can still each append after one
+head in the time between a pull and a push; readers then refuse the
+chain as a fork, naming both
+(`a-promotion-is-appended-only-after-its-predecessor-is-the-head`),
 until the cloud's object checks a pushed `Promoted` against its tables.
 Proposed to Boom as
-`timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader`,
-superseding `a-database-ledger-appends-and-moves-the-head-in-one-transaction`,
-since no database ledger is left.
+`timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader`.
+
+timber never removes or rewrites an event of its store, and the
+`promotions` table keeps a row for each `Promoted` event, never a head
+alone, so a copy that starts from the cloud's snapshot
+(`compaction-moves-old-events-to-the-archive`) still reads every entry
+of each chain
+(`a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved`). A
+wrong move is undone by a promotion back, a new event.
 
 ### 7. The order of each act
 
 - **Promotion:** append, then attach the claim beside the index, then
-  move the channel's name (`a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved`),
-  as today. `mirror` brings the store to the keeper.
+  move the channel's name: the promotion is in the ledger before the
+  channel reads as moved
+  (`a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved`).
+  `mirror` writes the registry again from the chain where it disagrees
+  (`the-ledger-is-a-signed-chain-held-behind-a-seam`).
 - **Report:** sign, record, then attach beside the index. A refused
   attach is in apply's answer; the next apply of an environment already
   running the head attaches the keeper's report again, so none is made
@@ -249,27 +287,51 @@ since no database ledger is left.
   fails leaves the answer and its exit as they are, with the keeper's
   words beside it.
 
-### 8. Rebuild writes events from the registry and git
+### 8. Rebuild records publishes and reports, and appends no promotion
 
 `timber rebuild` records, for the landed revision's components:
 
 - each publish, as today's entries are found (tags the branch landed,
   resolved in the bound store to that component's index);
-- each channel's chain, walked from the channel's name in the bound
-  store back through the promotion claims attached to each index, the
-  walk the store ledger made, now in `timber-core`, appending what the
-  keeper lacks, each after its predecessor;
-- each report attached to the indexes those chains moved to.
+- each report attached in the bound store beside an index of the
+  component, of each environment the policy declares.
 
-It needs the keeper read from its source. A refusal is kept in the
-store alone: nothing in the registry or git holds one. Proposed to Boom
-as a new version of `every-record-is-readable-with-no-timber-process-running`:
-a reader reads each record with no timber process running, a command
-opening the store alone; timber rebuilds each publish, promotion and
-report from the store and git; the record of claimed versions and the
+It appends no promotion: the gate alone appends. It needs the keeper
+read from its source. A refusal is kept in the store alone: nothing in
+the registry or git holds one. Proposed to Boom as a new version of
+`every-record-is-readable-with-no-timber-process-running`: a reader
+reads each record with no timber process running, a command opening the
+store alone; timber rebuilds each publish and report from the store and
+git; the gate brings back a chain from the claims attached in the store
+at its next act on the channel; the record of claimed versions and the
 refusals are kept alone.
 
-### 9. Status reads the keeper alone
+### 9. The gate brings a chain the store lacks
+
+Before its first append to a channel whose chain the keeper holds none
+of while the channel's name in the bound store names an index, the gate
+walks that name back through the promotion claims attached to each
+index, by the index each moved from and the claim it follows (the walk
+of the store ledger profile, moved into `timber-core`), counts each
+claim through a promoter the channel's policy names, and appends them
+as signed, in order, each after its predecessor, then its own
+promotion. A claim that does not count, or a fork, refuses the
+promotion naming it. This is the gate's own act, serialized as every
+append is, and it writes the chain the registry's claims already
+project, so the registry and the chain agree before the gate moves a
+name. It brings back the chains a host held in `refs/timber/ledger/` or
+in the registry before this change, all of whose claims are attached in
+the registry, and a host copy of `local` that was lost. Proposed to Boom
+as `timbers-gate-brings-a-channels-attached-chain-before-its-first-append`.
+
+- Not taken: rebuild appending the walked chain. The gate alone
+  appends.
+- Not taken: leaving a channel empty in the store while its registry
+  name names an index. `mirror` would then write the registry again from
+  an empty chain, and the channel's history would be gone from every
+  reader.
+
+### 10. Status reads the keeper alone
 
 Status asks the landing, the policy and the keeper, never the bound
 store: chains, publishes and reports come from the drive's store. It
@@ -280,7 +342,7 @@ what an environment runs from the newest counted report in timber's
 store for the drive, never from a target or the registry, and reaches
 no signer.
 
-### 10. Bindings
+### 11. Bindings
 
 `[ledger]` is unreadable, naming it and saying that each chain is kept
 in timber's store for the drive. The given keeper is the drive's store
@@ -289,14 +351,22 @@ test files drop `[ledger]`. Proposed to Boom as a new version of
 `a-host-with-no-bindings-file-is-bound-to-the-givens`, whose words name
 the git ref ledger.
 
-### 11. A move carries the chains
+### 12. A moved repository's chains are read across its roots
 
-A carry, after the versions and before the channels' names, appends to
-the bound root's chains each promotion of the root left's chain that
-they lack, as signed, in order. The root left's keeper reads the drive's
-store under the old repository name. A layout, which places nothing by
-repository, carries nothing, so a layout repository whose remote moves
-starts its chains again under the new name.
+The binding hands the keeper the repository's roots as the record of
+claimed versions names them, oldest first. The keeper reads a channel's
+chain across them, each root's `Promoted` events in commit order, and
+appends under the bound root alone; a root left refuses every write of
+history (`a-root-left-refuses-every-write-of-history`). A carry copies
+the versions, claims and names in the registry as it does, and appends
+nothing to the ledger. The first promotion at the bound root names the
+head left as its predecessor, so the chain goes on from it. A layout,
+which places nothing by repository and keeps no record of roots, reads
+the chains of its remote's owner and name alone.
+
+- Not taken: the carry appending the root left's promotions under the
+  bound root. A publish would append to the ledger, which only the gate
+  does.
 
 ## Risks / Trade-offs
 
@@ -316,15 +386,22 @@ starts its chains again under the new name.
 - [The `schema-generated` task compiles `timber`'s library] → moon
   caches it by its inputs, as `lint` and `typecheck` are.
 - [A host's old chains, record and reports' copy are no longer read] →
-  `timber rebuild` writes what the registry and git hold into the
-  drive's store; the old files and refs stay until a person deletes
-  them.
+  `timber rebuild` writes the publishes and reports the registry and git
+  hold into the drive's store, and the gate brings each chain at its
+  next act on the channel; the old files and refs stay until a person
+  deletes them.
+- [On a host with no cloud, the drive's store is the ledger] → Until
+  the gate's next act on a channel, a lost `timber_local` shows that
+  channel empty; the claims stay attached in the registry, and the gate
+  brings them back. A host that keeps its state folder in its backups
+  loses nothing.
 
 ## Migration Plan
 
 1. Land the change; the binary's version stays `0.0.0` on main.
 2. On each host, in each repository, run `timber rebuild` once for the
-   branch, with the drive the host's work uses.
+   branch, with the drive the host's work uses. Each channel's chain
+   comes into the drive's store at the gate's next act on it.
 3. Remove `[ledger]` from each host's bindings file, or the module's
    `ledger` setting, before the first command of the new binary.
 4. Rollback: the previous binary reads its own refs and files, which

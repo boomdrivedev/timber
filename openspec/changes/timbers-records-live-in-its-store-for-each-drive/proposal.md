@@ -13,7 +13,14 @@ for the drive, made with weir as flume's, sluice's and boom's are: on
 one host with no cloud the drive `local`, and with the cloud synced
 through it. The narrative `timber-deploys-the-cloud` draws Operation and
 timber's console pages from that store
-(`operation-draws-each-repositorys-channels-from-timbers-store`).
+(`operation-draws-each-repositorys-channels-from-timbers-store`). The
+ledger is the chain of promotion claims the gate signs, held as events
+of that store; the gate alone appends, and the registry's claims and
+names are written again from the chain
+(`the-ledger-is-a-signed-chain-held-behind-a-seam`). A promotion is in
+the ledger before the channel reads as moved, and nothing removes or
+rewrites an entry of it
+(`a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved`).
 
 ## What Changes
 
@@ -57,12 +64,21 @@ timber's console pages from that store
 - **Refusals are recorded.** Each refusal of a publish, of the gate's
   judgment, of a promotion and of an apply is a `Refused` event naming
   the act, what it was about and the refusing source's words verbatim.
-- **Rebuild writes events.** `timber rebuild` writes, for each landed
-  version, promotion and report that the registry and git hold and the
-  store lacks, its event; a refusal is kept in the store alone.
-- **A move carries the chains.** A moved repository's first publish
-  carries each channel's `Promoted` events to the bound root, so its
-  chains go on from their heads.
+- **Rebuild writes publishes and reports.** `timber rebuild` records,
+  for each landed version and each report that the registry and git
+  hold and the store lacks, its event. It appends no promotion: the
+  gate alone appends. A refusal is kept in the store alone.
+- **The gate brings a chain the store lacks.** Before its first append
+  to a channel whose chain the drive's store holds none of while the
+  channel's name in the registry names an index, the gate appends the
+  chain walked back from that name through the attached promotion
+  claims, each counted through a promoter the channel's policy names,
+  as signed and in order. A host's chains from before this change, and
+  a host copy of `local` that was lost, come back so.
+- **A moved repository's chains are read across its roots.** The keeper
+  reads a channel's chain across the roots the record of claimed
+  versions names, oldest first, and appends under the bound root, so a
+  move appends nothing and the chain goes on from its head.
 - **Status shows the store's sync.** Status answers the drive's store's
   sync health beside the channels: a refused push waits on the copy and
   is shown (`a-refused-push-waits-on-its-copy-and-is-shown`).
@@ -114,9 +130,10 @@ Out of scope, each waiting on a later change:
 - `channel-status`: what status keeps and reads, and the store's sync
   beside the channels.
 - `promotion`: a channel is read from the store on a second machine,
-  and a refused promotion is recorded.
-- `publishing`: a refused publish is recorded, and a carry carries the
-  chains.
+  a refused promotion is recorded, and the gate brings a chain the
+  store lacks.
+- `publishing`: a refused publish is recorded, and a moved repository's
+  chains are read across its roots.
 - `environment-apply`: a refused apply is recorded.
 - `host-bindings`: `[ledger]` goes; the keeper is the drive's store.
 - `host-bindings-module`: the module's `ledger` options go.
@@ -145,5 +162,6 @@ Out of scope, each waiting on a later change:
 - Hosts: a host's chains in `refs/timber/ledger/` or in a store's
   attached claims, and its record under the common git directory, are
   read by no command after this change; `timber rebuild` writes the
-  versions, promotions and reports the registry and git hold into the
-  drive's store.
+  versions and reports the registry and git hold into the drive's
+  store, and the gate brings each channel's chain at its next act on
+  it.

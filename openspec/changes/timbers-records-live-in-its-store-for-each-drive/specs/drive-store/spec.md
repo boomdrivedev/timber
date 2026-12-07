@@ -223,6 +223,18 @@ store the host binds.
 - **WHEN** a version with two artifacts is published and promoted
 - **THEN** no event names an artifact's digest or holds its bytes, and each claim beside each artifact is still in the bound store
 
+### Requirement: No event of the store is removed or rewritten
+
+timber SHALL never remove or rewrite an event of its store, and its
+tables SHALL keep a row for each event, so a chain reads every
+promotion appended to it, a move back among them
+(`a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved`).
+
+#### Scenario: A promotion back
+
+- **WHEN** `stable` is promoted to `0.2.0` and then back to `0.1.0`
+- **THEN** the store holds both `Promoted` events, and `stable`'s chain answers both in order
+
 ### Requirement: A read says whether it was read from the source
 
 A store with no backend SHALL answer as read from the source. A synced

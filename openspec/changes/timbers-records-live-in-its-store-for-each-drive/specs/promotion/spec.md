@@ -72,6 +72,25 @@ retried (core.6, core.34).
 
 ## ADDED Requirements
 
+### Requirement: The gate brings a chain the store lacks before its first append
+
+Before its first append to a channel whose chain the keeper holds none
+of while the channel's name in the store names an index, the gate SHALL
+append the chain walked back from that name through the promotion claims
+attached to each index, each counted through a promoter the channel's
+policy names, as signed, in order, each after its predecessor. A claim
+that does not count, or a fork, SHALL refuse the promotion naming it.
+
+#### Scenario: A chain from before the drive's store
+
+- **WHEN** `stable`'s name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` by the gate's signer, the keeper holds none of `stable`, and the gate promotes `stable` to `0.3.0`
+- **THEN** `stable`'s chain holds the two claims as attached and then the new one, which names the claim to `0.2.0` as its predecessor
+
+#### Scenario: An attached claim no promoter made
+
+- **WHEN** the walk meets a promotion claim attached to an index whose signer the channel's policy does not name as a promoter
+- **THEN** the promotion is refused naming that claim and its signer, and the keeper appends nothing
+
 ### Requirement: A refused promotion is recorded
 
 A promotion the core answers refused SHALL be recorded through the

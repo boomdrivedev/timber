@@ -65,8 +65,9 @@ unreadable answer in its own form, as text or with `--json` (58, 59).
 policy file declares the components, by default the local branch's
 head, `--branch` (by default `main`), `--drive` and `--json`; it SHALL
 be bound by the host's bindings file as verify is, never making the
-store it names, and SHALL answer each publish, promotion and report it
-rebuilt as recorded or held, or the refusal its record gave (57, 63).
+store it names, and SHALL answer each publish and report it rebuilt as
+recorded or held, or the refusal its record gave, appending no promotion
+(57, 63).
 
 #### Scenario: Rebuild after the record is deleted
 

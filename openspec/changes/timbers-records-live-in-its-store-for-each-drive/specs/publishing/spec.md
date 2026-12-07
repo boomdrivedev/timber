@@ -1,17 +1,16 @@
 ## ADDED Requirements
 
-### Requirement: A carry appends the chains it carries
+### Requirement: A moved repository's chains are read across its roots
 
-A carry SHALL, after the versions and before it makes each channel's
-name at the bound root, append to each of the bound root's chains in
-the drive's store each promotion of the root left's chain that it
-lacks, in order, each claim as signed, each after its predecessor, so
-the bound chain's head is the head left or a claim after it (105).
+The keeper SHALL read a channel's chain across the roots the record of
+claimed versions names, oldest first, each root's promotions in the
+order they were appended, and SHALL append under the bound root alone.
+A carry SHALL append nothing to the ledger (105, 120, 121).
 
-#### Scenario: A move carried into the drive's store
+#### Scenario: A move read across its roots
 
-- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`
-- **THEN** the drive's store holds `beta`'s chain of `acme/site` with the promotions of `acme/app`'s, byte for byte, before the new version is claimed
+- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, and the gate then promotes `beta` again
+- **THEN** the carry appends no promotion, and `beta`'s chain answers the promotion appended under `acme/app` and then the one under `acme/site`, which names it as its predecessor
 
 ### Requirement: A refused publish is recorded
 

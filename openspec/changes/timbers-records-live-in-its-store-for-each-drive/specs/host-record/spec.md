@@ -84,7 +84,7 @@ publish, the same a publish of it records (61 to 63).
 #### Scenario: S12, everything kept is deleted and rebuilt
 
 - **WHEN** two components' versions are published and promoted, an environment reports, the drive's store `timber_local` is deleted, and the record is rebuilt
-- **THEN** the keeper holds the same publishes, the notes' commits among them, the same chains and the same reports as before the deletion, and status answers the same as before
+- **THEN** the keeper holds the same publishes, the notes' commits among them, and the same reports as before the deletion, appends no promotion, and status answers the same record and environments as before
 
 #### Scenario: A claimed version with no index
 
@@ -106,7 +106,8 @@ publish, the same a publish of it records (61 to 63).
 A rebuild SHALL ask the landing first and refuse a revision its branch
 has not landed before anything else is read; it SHALL ask the bound
 store only to resolve names and read digests, sign nothing, and write
-nothing but the keeper's publishes, promotions and reports (60, 63).
+nothing but the keeper's publishes and reports, appending no promotion
+(60, 63).
 
 #### Scenario: Nothing written to the store
 
@@ -127,7 +128,7 @@ it is, and SHALL remove nothing (63).
 
 #### Scenario: A rebuild over a whole record
 
-- **WHEN** the record is rebuilt while the keeper holds every publish, promotion and report already
+- **WHEN** the record is rebuilt while the keeper holds every publish and report already
 - **THEN** every one is answered held, and the keeper records nothing
 
 #### Scenario: An entry that disagrees
@@ -173,21 +174,20 @@ syncs, whichever published the version.
 - **WHEN** a version is published from one worktree of a repository and status is asked in another worktree of it on the same host, both with the drive `local`
 - **THEN** status answers that version
 
-### Requirement: A rebuild records the chains and reports the store holds
+### Requirement: A rebuild records the reports the store holds and appends no promotion
 
-A rebuild SHALL, for each channel the policy declares at the landed
-revision, walk the channel's name in the bound store back through the
-promotion claims attached to each index, by the index each moved from
-and the claim it follows, refusing a fork naming both claims, and append
-each claim the keeper's chain lacks after its predecessor; and record
-each report attached to those indexes that the keeper lacks.
+A rebuild SHALL, for each environment the policy declares at the landed
+revision, record each report attached beside an index of its component
+in the bound store that the keeper lacks, as signed. It SHALL append no
+promotion, since the gate alone appends
+(`the-ledger-is-a-signed-chain-held-behind-a-seam`).
 
-#### Scenario: A chain rebuilt
+#### Scenario: Reports rebuilt, the chain not
 
-- **WHEN** `stable` was promoted to `0.1.0` and then `0.2.0`, the drive's store is deleted, and the record is rebuilt
-- **THEN** the keeper's chain of `stable` holds both claims in order, each byte for byte the claim attached to its index
+- **WHEN** `stable` was promoted to `0.2.0` and `srv` reported it, the drive's store is deleted, and the record is rebuilt
+- **THEN** the keeper holds `srv`'s report byte for byte as attached, and `stable`'s chain is empty
 
-#### Scenario: A chain as last read
+#### Scenario: A keeper as last read
 
 - **WHEN** the keeper answers as last read and the record is rebuilt
-- **THEN** the rebuild is unreadable with the keeper's words, and nothing is appended
+- **THEN** the rebuild is unreadable with the keeper's words, and nothing is recorded
