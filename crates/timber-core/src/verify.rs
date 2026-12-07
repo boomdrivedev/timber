@@ -104,18 +104,18 @@ fn local() -> Source {
 /// a-lapsed-signers-signature-is-made-and-expired,
 /// a-claim-counts-only-through-a-signer-the-policy-names).
 pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<Verified> {
-    // 1: the component, as the branch's head declares it.
+    // The component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     let tag = format!("{}{}", component.prefix, ask.version);
 
-    // 2: the name resolved in the store
+    // The name resolved in the store
     // (every-act-resolves-a-name-to-a-digest-first).
     let index = seams.store.resolve(&version_name(&component.name, &tag))?;
 
-    // 3: the tag's revision, landed, and the policy at it
+    // The tag's revision, landed, and the policy at it
     // (the-policy-is-read-from-a-landed-revision).
     let revision = history
         .tags(&at_head, &component.prefix)?
@@ -141,10 +141,10 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
             other => other,
         })?;
 
-    // 4: the signers it names, one each, with all it lets each claim.
+    // The signers it names, one each, with all it lets each claim.
     let signers = merged(&required);
 
-    // 5, 6: the index and each artifact, each attestation told.
+    // The index and each artifact, each attestation told.
     let Held::Manifest(Manifest::Index(meta)) = seams.store.read(&index)? else {
         return Err(SeamError::unreadable(
             &Source::new(Seam::Store, BOUND),
@@ -186,7 +186,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         }
     }
 
-    // 7: the notes the index names, their claims told with the rest.
+    // The notes the index names, their claims told with the rest.
     let notes = meta
         .artifacts()
         .iter()

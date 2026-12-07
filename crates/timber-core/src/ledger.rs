@@ -214,7 +214,7 @@ pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> SeamResu
 /// nothing is retried
 /// (a-name-moves-only-from-the-digest-it-is-expected-at).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Promoted> {
-    // 1: the branch's head, landed
+    // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.
     let head = history.head(&ask.branch)?;
@@ -222,8 +222,8 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
 
-    // 2: the channel among those the policy lists for the component,
-    // absent naming both where it lists none
+    // The channel among those the policy lists for the component, absent
+    // naming both where it lists none
     // (a-channel-is-its-component-and-its-name), and its policy at the
     // head; absent where none is declared for it.
     let listed = listed(seams, &at_head, &ask.channel, &component.name)?;
@@ -314,10 +314,9 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     let component = m.component;
     let head = m.at_head.revision();
 
-    // 2: a channel an `after` makes moved by no asking but the gate's
-    // own, on the reports of the environments it comes after, refused
-    // before anything of it is read
-    // (a-channel-is-its-component-and-its-name,
+    // A channel an `after` makes moved by no asking but the gate's own,
+    // on the reports of the environments it comes after, refused before
+    // anything of it is read (a-channel-is-its-component-and-its-name,
     // an-after-channel-moves-only-to-what-every-environment-last-reported).
     if let (Asked::By { .. }, Moves::Bound { after, .. }) = (&m.asked, &m.listed.moves) {
         if !after.is_empty() {
@@ -332,7 +331,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         }
     }
 
-    // 3: the chain, read from the ledger itself, and its head
+    // The chain, read from the ledger itself, and its head
     // (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
     let chain = held(seams.ledger.as_ref(), channel)?;
     let last = match chain.last() {
@@ -341,11 +340,10 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     };
     let at = last.as_ref().map(|(_, p)| p.to.clone());
 
-    // 4: the version, its name resolved in the store
+    // The version, its name resolved in the store
     // (every-act-resolves-a-name-to-a-digest-first), the index the
-    // reports named where the gate moves on them, and its tag's
-    // revision, landed
-    // (publish-refuses-a-revision-that-has-not-landed).
+    // reports named where the gate moves on them, and its tag's revision,
+    // landed (publish-refuses-a-revision-that-has-not-landed).
     let version = match &m.asked {
         Asked::By {
             to: To::Version(version),
@@ -388,7 +386,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     Landed::check(seams.landing.as_ref(), m.branch, &revision)?;
     let to = Moved { version, index };
 
-    // 5: the version the asker expects the channel at
+    // The version the asker expects the channel at
     // (a-channel-moves-only-from-the-version-it-is-at).
     if let Asked::By {
         from: Some(from), ..
@@ -406,8 +404,8 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         }
     }
 
-    // 6: the channel there already: nothing appended, the store brought
-    // to the ledger.
+    // The channel there already: nothing appended, the store brought to
+    // the ledger.
     if at.as_ref().is_some_and(|a| a.index == to.index) {
         return Ok(Promoted::There {
             channel: channel.name.clone(),
@@ -417,7 +415,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         });
     }
 
-    // 7: a bound channel takes only what its bound channel, of its own
+    // A bound channel takes only what its bound channel, of its own
     // component, held (a-channel-is-its-component-and-its-name).
     if let Some(bound_to) = m.listed.bound_to() {
         if !held_by(seams.ledger.as_ref(), &bound_to, &to.index)? {
@@ -432,9 +430,9 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         }
     }
 
-    // 8: the asker one the channel's policy lets ask, where an asker
-    // asks, the version judged, and the host's signer one the channel's
-    // policy names among its promoters
+    // The asker one the channel's policy lets ask, where an asker asks,
+    // the version judged, and the host's signer one the channel's policy
+    // names among its promoters
     // (a-claim-counts-only-through-a-signer-the-policy-names,
     // offering-is-never-trusting).
     let asked_by = match &m.asked {
@@ -447,7 +445,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     let claims = judge(seams, m.required, &to.index)?;
     may_promote(m.required, asked_by)?;
 
-    // 9: the claim, naming the head as its predecessor
+    // The claim, naming the head as its predecessor
     // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
     // a-promotion-is-appended-only-after-its-predecessor-is-the-head),
     // signed as publish signs.
@@ -470,7 +468,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&promotion.claim(revision), asked_by)?;
 
-    // 10: held by the ledger before the store is written, never retried
+    // Held by the ledger before the store is written, never retried
     // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
     // a-name-moves-only-from-the-digest-it-is-expected-at,
     // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
@@ -478,7 +476,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         .ledger
         .append(channel, &envelope, promotion.predecessor.as_ref())?;
 
-    // 11: the store brought to the ledger, its answer beside
+    // The store brought to the ledger, its answer beside
     // (a-store-profile-declares-whether-its-names-take-a-condition).
     let store = mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel);
     Ok(Promoted::Moved {

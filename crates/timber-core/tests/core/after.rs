@@ -1,7 +1,7 @@
-//! Spec environment-reports: an environment's newest report read across
-//! its channel's chain over the fakes, two versions of `lib` published in
-//! the test, each carrying the gate's acceptance and a second signer's
-//! rebuild, and `stable` promoted between them
+//! An environment's newest report read across its channel's chain over
+//! the fakes, two versions of `lib` published in the test, each carrying
+//! the gate's acceptance and a second signer's rebuild, and `stable`
+//! promoted between them
 //! (a-pushed-machines-report-is-a-claim-beside-its-version), its reports
 //! counted newest first.
 

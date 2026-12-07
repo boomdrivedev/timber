@@ -1,6 +1,6 @@
-//! Spec promotion: a channel moved by a promotion over the fakes, two
-//! versions of `lib` published in the test, each carrying the gate's
-//! acceptance and a second signer's rebuild.
+//! A channel moved by a promotion over the fakes, two versions of `lib`
+//! published in the test, each carrying the gate's acceptance and a
+//! second signer's rebuild.
 
 use crate::world;
 use std::cell::Cell;
@@ -1295,7 +1295,7 @@ fn the_answers_render_in_the_one_form() {
 }
 
 // Requirement: A report counts only through a signer the policy lets
-// claim one (environment-reports)
+// claim one
 
 /// The deployer, which the policy lets claim a report.
 const DEPLOYER: &str = "deployer";

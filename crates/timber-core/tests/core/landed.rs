@@ -1,5 +1,5 @@
-//! Spec landed-policy: Nothing is read at a revision the branch has not
-//! landed; The policy for an audience is asked only at a landed revision.
+//! Nothing is read at a revision the branch has not landed, and the
+//! policy for an audience is asked only at a landed revision.
 
 use timber_core::{policy_at, Landed};
 use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, Times};

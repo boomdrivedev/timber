@@ -381,7 +381,7 @@ fn each_channel<S: Serializer>(
 /// (offering-is-never-trusting). An empty list where no channel comes
 /// after the environment.
 pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
-    // 1: the branch's head, landed
+    // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), the component it
     // declares (a-version-belongs-to-a-declared-component), and the
     // channels in force of it that come after the environment
@@ -490,7 +490,7 @@ fn one(
         ));
     }
 
-    // 2: the newest report of each environment it comes after.
+    // The newest report of each environment it comes after.
     let reports: Vec<(EnvironmentName, SeamResult<Newest>)> = after
         .iter()
         .map(|environment| {
@@ -513,7 +513,7 @@ fn one(
         _ => return Ok(After::Held { reports }),
     };
 
-    // 3, 4: the one move a promotion makes, the gate's own act
+    // The one move a promotion makes, the gate's own act
     // (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
     moved(
         seams,
