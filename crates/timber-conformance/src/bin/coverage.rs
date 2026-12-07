@@ -1,7 +1,8 @@
-//! The coverage check over this tree: every clause of Parts A and B cited
-//! by a scenario or named in the register. It prints every registered
-//! clause and every registered part as pending, the clauses cited, the
-//! counts, and every finding, and exits 1 on any finding
+//! The coverage check over this tree: every one of the statement's
+//! clauses on timber and on its seams cited by a scenario or named in the
+//! register. It prints every registered clause and every registered part
+//! as pending, the clauses cited, the counts, and every finding, and
+//! exits 1 on any finding
 //! (every-profile-passes-the-one-conformance-suite).
 
 use std::process::ExitCode;

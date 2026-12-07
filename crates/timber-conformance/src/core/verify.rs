@@ -1,5 +1,7 @@
 //! The verify group: which named signer made each attestation on a
-//! version, and whether it counts, S5 and S13 as far as verify's answer
+//! version, and whether it counts, as far as verify's answer goes for a
+//! verdict from a signer the policy does not name and for a version
+//! published with no verdict
 //! (the-suites-register-names-each-uncited-clause-as-pending).
 
 use std::cell::RefCell;

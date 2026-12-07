@@ -1,5 +1,6 @@
-//! The register: each clause of Parts A and B that no scenario cites yet,
-//! with the unit of the plan that will cite it and why it waits
+//! The register: each of the statement's clauses on timber and on its
+//! seams that no scenario cites yet, with the unit of the plan that will
+//! cite it and why it waits
 //! (every-profile-passes-the-one-conformance-suite,
 //! the-suites-register-names-each-uncited-clause-as-pending). Every run
 //! of the coverage check prints each as pending. An entry leaves the

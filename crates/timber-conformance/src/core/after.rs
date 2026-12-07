@@ -1,7 +1,9 @@
 //! The after group: what an apply reports and what a channel an `after`
 //! makes does with it, over the fakes: a converged apply's report signed
 //! by the host and attached beside the index, an unread report signing
-//! nothing, an environment's newest report across a rollback, and S16
+//! nothing, an environment's newest report across a rollback, and an
+//! environment that comes after another, whose channel moves only to what
+//! the first last reported it runs
 //! (timber-signs-only-what-its-own-party-observed,
 //! a-channel-is-its-component-and-its-name,
 //! an-environment-that-waits-converges-only-by-a-promotion).
@@ -61,10 +63,12 @@ const COMPONENT: &str = "repository";
 /// The environment the report scenarios apply, following `stable`.
 const SRV: &str = "srv";
 
-/// S16's manual environment, on `stable`, its own channel named for it.
+/// The environment that waits on an approver, on `stable`, its own
+/// channel named for it.
 const FIRST: &str = "first";
 
-/// S16's environment after `first`, its own channel named for it.
+/// The environment that comes after `first`, its own channel named for
+/// it.
 const SECOND: &str = "second";
 
 /// The one approver of `first`'s channel.
@@ -402,10 +406,11 @@ pub(crate) fn never_ahead(world: &FakeWorld, step: &str) {
     );
 }
 
-/// The S16 world: [`published`], `first` declared manual on `stable` with
-/// its own channel, which `desk` alone may ask to move, and `second`
-/// declared after `first` with its own channel, bound to `first`'s,
-/// promoted by the host and requiring a report of `first` by it.
+/// The world of an environment that comes after another: [`published`],
+/// `first` declared manual on `stable` with its own channel, which `desk`
+/// alone may ask to move, and `second` declared after `first` with its
+/// own channel, bound to `first`'s, promoted by the host and requiring a
+/// report of `first` by it.
 fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
     let indexes = published(world);
     world.fakes.policy.require(
@@ -542,8 +547,9 @@ mod tests {
 
     use super::*;
 
-    /// S16 fails naming the step and both indexes where second is moved
-    /// to a version first has not reported.
+    /// The scenario of an environment that comes after another fails
+    /// naming the step and both indexes where second is moved to a
+    /// version first has not reported.
     #[test]
     fn a_move_ahead_of_firsts_report_fails_naming_the_step_and_the_two_indexes() {
         let world = FakeWorld::new();

@@ -1,7 +1,7 @@
 //! The record's group: the host's record deleted and rebuilt from the
-//! store and git to the same state, S12 among them, a rebuild writing
-//! nothing but the record and naming what it could not read
-//! (absent-refused-and-unreadable-are-three-answers,
+//! store and git to the same state, with everything else the host keeps
+//! deleted too, a rebuild writing nothing but the record and naming what
+//! it could not read (absent-refused-and-unreadable-are-three-answers,
 //! every-record-is-readable-with-no-timber-process-running).
 
 use std::fs;

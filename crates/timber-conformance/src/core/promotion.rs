@@ -1,8 +1,7 @@
 //! Promotion's group: a race lost on a channel's name repaired from the
 //! ledger (a-store-profile-declares-whether-its-names-take-a-condition),
-//! and below the marker bolt 4's unit of the ledger and promotion adds
-//! promotion, the ledger and bound channels, and a version published
-//! before a move promoted after it
+//! and below the marker promotion, the ledger and bound channels, and a
+//! version published before a move promoted after it
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
 

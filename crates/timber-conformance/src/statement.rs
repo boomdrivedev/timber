@@ -1,11 +1,12 @@
-//! The clauses of Parts A and B of the statement, by section, in the
-//! order the statement gives them. This list changes only in the commit
-//! that adopts a change of the statement.
+//! The statement's clauses on what must hold of timber and on the
+//! contracts across its seams, by section, in the order the statement
+//! gives them. This list changes only in the commit that adopts a change
+//! of the statement.
 
 /// The statement's revision the clauses were read at.
 pub const READ_AT: &str = "boomdrivedev/blueprints fecf4d9";
 
-/// Each section of Parts A and B, and its clauses.
+/// Each of those sections, and its clauses.
 pub const PARTS: &[(&str, &[u16])] = &[
     ("A.1 Artifacts and digests", &[1, 2, 3, 4, 138, 5, 6]),
     (
