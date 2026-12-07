@@ -1,0 +1,17 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-comments-say-their-point-plainly",
+  "log": "sluice/log@1",
+  "base": "074b166b05e3a48d625e144c6682a957b18f2548",
+  "verified": false,
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "074b166b05e3a48d625e144c6682a957b18f2548",
+  "kept": "2026-12-07T00:18:30Z"
+}
