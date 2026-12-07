@@ -71,6 +71,14 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
             writeln!(out)?;
         }
     }
+    if let SeamError::Refused(r) = not {
+        if let Some(words) = &r.unrecorded {
+            writeln!(
+                out,
+                "{indent}the keeper did not record the refusal: {words}"
+            )?;
+        }
+    }
     Ok(())
 }
 

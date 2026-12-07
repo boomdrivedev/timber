@@ -26,17 +26,17 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    channel_name, version_name, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved, Moves,
-    NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, Version, Why,
+    channel_name, version_name, Act, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName,
+    Claim, ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved,
+    Moves, NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError, SeamResult,
+    Seams, SignerId, Source, Store, Version, Why,
 };
 
 pub use timber_seams::Promotion;
 
 use crate::{
-    answer_json, channels_at, chosen, declared, follow, merged, policy_at, tell, Followed, History,
-    Landed, Provenance, BOUND, LOCAL,
+    answer_json, channels_at, chosen, declared, follow, merged, policy_at, recorded, tell,
+    Followed, History, Landed, Provenance, Refusing, BOUND, LOCAL,
 };
 
 /// Where a promotion moves its channel: to a version of its component,
@@ -212,8 +212,27 @@ pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> SeamResu
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
 /// refusal at any step is the answer, nothing after it is done, and
 /// nothing is retried
-/// (a-name-moves-only-from-the-digest-it-is-expected-at).
+/// (a-name-moves-only-from-the-digest-it-is-expected-at). A refusal is
+/// recorded through the keeper as a refusal of the act `promote`, the
+/// ledger's refusal of an append as not after the head among them, after
+/// the answer is made ([`recorded`]).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Promoted> {
+    let answer = promoting(seams, history, ask);
+    let refusing = Refusing {
+        revision: history.head(&ask.branch).ok(),
+        component: ask.component.clone(),
+        version: match &ask.to {
+            To::Version(version) => Some(version.clone()),
+            To::Back => None,
+        },
+        channel: Some(ask.channel.clone()),
+        ..Refusing::of(Act::Promote, ask.at)
+    };
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The promotion `ask` names, unrecorded.
+fn promoting(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Promoted> {
     // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.

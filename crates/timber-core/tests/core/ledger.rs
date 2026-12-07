@@ -15,7 +15,7 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim, ClaimKind,
+    channel_name, Act, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner, Outcome,
     OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam, SeamError,
     SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
@@ -908,6 +908,101 @@ fn another_promotion_got_there_first_and_the_ledgers_refusal_is_the_answer() {
             .iter()
             .any(|c| matches!(c.op, StoreOp::Attach | StoreOp::Name)),
         "the store was written"
+    );
+    let recorded = world.fakes.ledger.refusals();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Promote);
+    assert_eq!(recorded[0].source.seam, Seam::Ledger);
+    assert!(
+        recorded[0].words.contains(&rival.digest().to_string()),
+        "{:?}",
+        recorded[0].words
+    );
+}
+
+/// `lib` published as 0.2.0 with the second signer's rebuild and no
+/// acceptance, the policy for `stable` requiring both.
+fn unaccepted() -> World {
+    let world = World::new();
+    let index = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
+    attach(
+        &world,
+        &index,
+        REBUILD,
+        ClaimKind::Rebuild,
+        json!({ "matched": true }),
+    );
+    world.fakes.signer.hold(&SignerId::new(GATE));
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_policy(None));
+    world
+}
+
+#[test]
+fn a_refused_promotion_is_recorded_through_the_keeper_naming_what_it_names() {
+    let world = unaccepted();
+    let answer = promoted(&world, &ask(to("0.2.0")));
+    let words = answer.as_ref().unwrap_err().to_string();
+    assert!(matches!(refused(answer), Why::Wanting { .. }));
+    let recorded = world.fakes.ledger.refusals();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let refusal = &recorded[0];
+    assert_eq!(refusal.act, Act::Promote);
+    assert_eq!(refusal.channel, Some(ChannelName::new("stable")));
+    assert_eq!(refusal.component, Some(ComponentName::new("lib")));
+    assert_eq!(refusal.version, Some(Version::new("0.2.0")));
+    assert_eq!(
+        refusal.revision,
+        Some(world.history().head(&world.main).unwrap())
+    );
+    assert_eq!(refusal.source.seam, Seam::Policy);
+    assert_eq!(refusal.words, words);
+    assert_eq!(refusal.at, AT);
+}
+
+#[test]
+fn a_refusal_the_keeper_cannot_record_is_answered_as_it_is_with_the_keepers_words_beside() {
+    let world = unaccepted();
+    world.fakes.ledger.fault(
+        LedgerOp::Record,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    match promoted(&world, &ask(to("0.2.0"))) {
+        Err(SeamError::Refused(r)) => {
+            assert!(matches!(
+                r.why,
+                Why::Wanting {
+                    kind: ClaimKind::Acceptance,
+                    ..
+                }
+            ));
+            let beside = r.unrecorded.expect("the keeper's words beside the refusal");
+            assert!(beside.contains("disk full"), "{beside}");
+        }
+        other => panic!("the promotion answered {other:?}"),
+    }
+    assert!(world.fakes.ledger.refusals().is_empty());
+}
+
+#[test]
+fn an_absent_promotion_records_no_refusal() {
+    let Two { world, .. } = two();
+    assert!(matches!(
+        promoted(&world, &ask(to("9.9.9"))),
+        Err(SeamError::Absent(_))
+    ));
+    assert!(world.fakes.ledger.refusals().is_empty());
+    assert!(
+        !world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .any(|c| c.op == LedgerOp::Record),
+        "an absent answer was recorded"
     );
 }
 

@@ -25,7 +25,7 @@ Every command runs inside the devenv shell, as written.
 
 ## 4. The core through the keeper
 
-- [ ] 4.1 Record each refused promotion through the keeper, its append refused as not after the head among them, with the keeper's words beside the answer where the record fails (promotion delta). Check: `devenv shell -- cargo test -p timber-core --test core ledger::`.
+- [x] 4.1 Record each refused promotion through the keeper, its append refused as not after the head among them, with the keeper's words beside the answer where the record fails (promotion delta). Check: `devenv shell -- cargo test -p timber-core --test core ledger::`.
 - [ ] 4.2 Record each publish through the keeper where the host's entry was written, and each refused publish after its answer is made; remove `published.rs`'s files (host-record and publishing deltas). Check: `devenv shell -- cargo test -p timber-core --test core publish::`.
 - [ ] 4.3 Record each refusal of the gate's judgment as the act `accept`, naming the component, the version, the artifact and the claim found wanting. Check: `devenv shell -- cargo test -p timber-core --test core gate::`.
 - [ ] 4.4 Record each report before it is attached; attach again the keeper's report an environment already running the head lacks beside its index; read the newest report from the keeper's reports, the gate's and apply's only from the source; record each refused apply; remove `reports.rs` (environment-reports and environment-apply deltas). Check: `devenv shell -- cargo test -p timber-core --test core apply::` and `devenv shell -- cargo test -p timber-core --test core after::`.

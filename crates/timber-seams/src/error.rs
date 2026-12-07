@@ -46,6 +46,7 @@ impl SeamError {
             source: source.clone(),
             why,
             said,
+            unrecorded: None,
         })
     }
 
@@ -85,6 +86,10 @@ pub struct Refusal {
     pub source: Source,
     pub why: Why,
     pub said: Option<String>,
+    /// The keeper's words where it could not record the refusal, beside
+    /// the refusal as it is (timbers-records-are-events-of-its-store-for-each-drive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unrecorded: Option<String>,
 }
 
 /// What could not be read, with the failing source's own words verbatim
