@@ -205,6 +205,7 @@ fn following(world: &FakeWorld, required: Required) -> Revision {
 /// `gate` as what tells its gate.
 fn binding(world: &FakeWorld, gate: Teller) -> Binding {
     Binding {
+        drive: timber::profiles::ledger::drive::open::local(),
         seams: world.seams(),
         store: world.store(),
         signer: Some(world.host.clone()),

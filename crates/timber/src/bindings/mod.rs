@@ -824,6 +824,26 @@ pub fn bind(
     repository: &Path,
     command: For,
 ) -> SeamResult<Binding> {
+    bind_in(
+        file,
+        home,
+        xdg_data_home,
+        repository,
+        command,
+        &crate::profiles::ledger::drive::open::local(),
+    )
+}
+
+/// [`bind`] for the drive `drive`, whose store the keeper is
+/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+pub fn bind_in(
+    file: &Path,
+    home: Option<&Path>,
+    xdg_data_home: Option<&OsStr>,
+    repository: &Path,
+    command: For,
+    drive: &weir_resident::store::DriveId,
+) -> SeamResult<Binding> {
     let bindings = read(file, home)?;
     let gate = Teller::of(bindings.gate.as_ref())?;
     let given_signing;
@@ -953,6 +973,7 @@ pub fn bind(
         )
     };
     Ok(Binding {
+        drive: drive.clone(),
         seams: Seams {
             store: bound,
             build: profiles::build::bind(repository),

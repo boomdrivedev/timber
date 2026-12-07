@@ -63,6 +63,18 @@ pub fn drive(named: Option<&str>, variable: Option<&str>) -> SeamResult<DriveId>
         .map_err(|error| SeamError::refused(&drive_source(), Why::Said, Some(error.to_string())))
 }
 
+/// The drive a command names with `named`, its `--drive`, else
+/// `TIMBER_DRIVE` as this process's environment sets it, else `local`
+/// ([`drive`]).
+pub fn command_drive(named: Option<&str>) -> SeamResult<DriveId> {
+    drive(named, std::env::var(TIMBER_DRIVE).ok().as_deref())
+}
+
+/// The drive `local`.
+pub fn local() -> DriveId {
+    DriveId::new(LOCAL).expect("local is a drive")
+}
+
 /// The folder of the drive's store in timber's state folder `state`:
 /// `stores/timber_<drive>/`.
 pub fn folder(state: &Path, drive: &DriveId) -> PathBuf {
@@ -118,6 +130,15 @@ impl Accounts {
         Accounts {
             folder: folder.to_path_buf(),
             keys: Arc::new(HostCredentials),
+        }
+    }
+
+    /// The accounts of the folder `folder`, whose host's key `keys` keeps:
+    /// a test's own, which reaches no credential store of the host.
+    pub fn with_keys(folder: &Path, keys: Arc<dyn KeyStore + Send + Sync>) -> Accounts {
+        Accounts {
+            folder: folder.to_path_buf(),
+            keys,
         }
     }
 

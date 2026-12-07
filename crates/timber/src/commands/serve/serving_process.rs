@@ -173,6 +173,7 @@ impl World {
     /// The fakes as the one binding the checkout is bound to.
     fn binding(&self) -> Binding {
         Binding {
+            drive: crate::profiles::ledger::drive::open::local(),
             seams: self.fakes.seams(),
             store: Source::new(Seam::Store, "fake"),
             signer: None,
@@ -193,7 +194,13 @@ impl World {
             owner: owner.into(),
             name: name.into(),
         };
-        self::name(&self.host, &repository, &self.repo).unwrap();
+        self::name(
+            &self.host,
+            &repository,
+            &self.repo,
+            &crate::profiles::ledger::drive::open::local(),
+        )
+        .unwrap();
         repository
     }
 

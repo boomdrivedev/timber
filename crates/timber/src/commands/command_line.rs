@@ -105,6 +105,7 @@ impl Host {
 
     fn binding(&self) -> Binding {
         Binding {
+            drive: crate::profiles::ledger::drive::open::local(),
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
@@ -1137,6 +1138,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
 /// (the-host-binds-its-seams-in-one-file).
 fn own_gate(host: &Host) -> Binding {
     Binding {
+        drive: crate::profiles::ledger::drive::open::local(),
         gate: Teller::Publish,
         ..host.binding()
     }

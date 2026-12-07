@@ -137,6 +137,10 @@ pub enum Command {
 /// policy file names no signer for.
 pub struct Binding {
     pub seams: Seams,
+    /// The drive whose store the keeper is: the one the command names,
+    /// or, for a page, the one its repository's entry names
+    /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+    pub drive: weir_resident::store::DriveId,
     pub store: Source,
     pub signer: Option<SignerId>,
     pub gate: bindings::Teller,

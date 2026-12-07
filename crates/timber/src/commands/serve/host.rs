@@ -25,9 +25,11 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use timber_core::{origin, place, serves, History, Layouts, RepositoryName};
 use timber_seams::{Seam, SeamError, SeamResult, Source};
+use weir_resident::store::DriveId;
 
 use super::Bind;
 use crate::bindings::{self, For};
+use crate::profiles::ledger::drive::open::local;
 use crate::Binding;
 
 /// The file of the repositories a checkout named, in the state directory.
@@ -107,18 +109,32 @@ impl Host {
     /// (a-host-with-no-bindings-file-is-bound-to-the-givens): a served
     /// layout's is sync's, whose projections and trust render a version
     /// the layout lacks as a sync would.
+    ///
+    /// Its keeper is the store of the drive the entry naming the checkout
+    /// names, so a repository's page is read from the store its command
+    /// read ([`drive_for`]).
     pub fn bind_for(&self, checkout: &Path, command: For) -> SeamResult<Binding> {
-        bindings::bind(
+        bindings::bind_in(
             &self.config,
             self.home.as_deref(),
             self.data.as_deref().map(Path::as_os_str),
             checkout,
             command,
+            &drive_for(self, checkout),
         )
     }
 
     fn repositories(&self) -> PathBuf {
         self.state.join(REPOSITORIES)
+    }
+
+    /// The accounts folder of flume's configuration beside the bindings
+    /// file's: `flume/accounts/` in the folder that holds `timber/`, each
+    /// account's `host.toml` naming the drives whose stores sync
+    /// (a-hosts-attachment-lies-in-flumes-configuration-folder).
+    pub fn accounts(&self) -> Option<PathBuf> {
+        let config = self.config.parent()?.parent()?;
+        Some(config.join("flume").join("accounts"))
     }
 }
 
@@ -132,11 +148,27 @@ pub fn state(xdg_state_home: Option<&OsStr>, home: Option<&Path>) -> Option<Path
     Some(state.join("timber"))
 }
 
-/// One repository's entry: the checkout that last named it.
+/// One repository's entry: the checkout that last named it, and the
+/// drive whose store that command read, from which its page is read; an
+/// entry written before entries named a drive reads the drive `local`
+/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     checkout: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    drive: Option<String>,
+}
+
+impl Entry {
+    /// The drive the entry names, `local` where it names none or one of no
+    /// drive's form.
+    fn drive(&self) -> DriveId {
+        self.drive
+            .as_deref()
+            .and_then(|drive| DriveId::new(drive).ok())
+            .unwrap_or_else(local)
+    }
 }
 
 /// The file as it is held, keyed by `owner/name`.
@@ -178,9 +210,15 @@ fn written(path: &Path, e: io::Error) -> SeamError {
 }
 
 /// `repository` named to the host's serving process by the checkout at
-/// `checkout`, the one entry for it naming that checkout; under the
-/// naming lock, held for the read and the write.
-pub fn name(host: &Host, repository: &RepositoryName, checkout: &Path) -> SeamResult<()> {
+/// `checkout`, whose command read `drive`'s store, the one entry for it
+/// naming that checkout and that drive; under the naming lock, held for
+/// the read and the write.
+pub fn name(
+    host: &Host,
+    repository: &RepositoryName,
+    checkout: &Path,
+    drive: &DriveId,
+) -> SeamResult<()> {
     fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
     let lock_path = host.state.join(NAMING);
     let lock = OpenOptions::new()
@@ -196,6 +234,7 @@ pub fn name(host: &Host, repository: &RepositoryName, checkout: &Path) -> SeamRe
         repository.to_string(),
         Entry {
             checkout: checkout.to_path_buf(),
+            drive: Some(drive.as_str().to_string()),
         },
     );
     let text = toml::to_string(&named).expect("the file of repositories is plain data");
@@ -264,6 +303,21 @@ pub fn checkout_of(host: &Host, repository: &RepositoryName) -> SeamResult<PathB
         .get(&repository.to_string())
         .ok_or_else(|| unnamed(&path, repository))?;
     checkout(repository, entry)
+}
+
+/// The drive the entry naming the checkout at `checkout` names, whose
+/// store its page is read from: `local` where no entry names the
+/// checkout, or where the file cannot be read.
+pub fn drive_for(host: &Host, checkout: &Path) -> DriveId {
+    read(&host.repositories())
+        .ok()
+        .and_then(|named| {
+            named
+                .into_values()
+                .find(|entry| entry.checkout == checkout)
+                .map(|entry| entry.drive())
+        })
+        .unwrap_or_else(local)
 }
 
 /// Whether any checkout the host's file names holds a rendered layout
@@ -591,9 +645,9 @@ mod tests {
         let first = repository(&dir.path().join("first"));
         let second = repository(&dir.path().join("second"));
         let timber = named_as("agentplot/timber");
-        name(&host, &timber, &first).unwrap();
+        name(&host, &timber, &first, &local()).unwrap();
         assert_eq!(checkout_of(&host, &timber), Ok(first));
-        name(&host, &timber, &second).unwrap();
+        name(&host, &timber, &second, &local()).unwrap();
         assert_eq!(checkout_of(&host, &timber), Ok(second.clone()));
         let text = fs::read_to_string(host.state.join(REPOSITORIES)).unwrap();
         let held: toml::Table = toml::from_str(&text).unwrap();
@@ -616,7 +670,13 @@ mod tests {
             }
             answered => panic!("answered {answered:?}"),
         }
-        name(&host, &named_as("o/s"), &repository(&dir.path().join("s"))).unwrap();
+        name(
+            &host,
+            &named_as("o/s"),
+            &repository(&dir.path().join("s")),
+            &local(),
+        )
+        .unwrap();
         assert!(matches!(
             checkout_of(&host, &other),
             Err(SeamError::Absent(_))
@@ -630,7 +690,7 @@ mod tests {
         let host = host(&dir);
         let gone = repository(&dir.path().join("gone"));
         let repository = named_as("o/r");
-        name(&host, &repository, &gone).unwrap();
+        name(&host, &repository, &gone, &local()).unwrap();
         fs::remove_dir_all(&gone).unwrap();
         match checkout_of(&host, &repository) {
             Err(SeamError::Unreadable(u)) => {
@@ -674,7 +734,7 @@ mod tests {
         assert_eq!(named(&host), Ok(vec![]));
         let checkout = repository(&dir.path().join("c"));
         for repository in ["a/x", "a-b/x", "a/b"] {
-            name(&host, &named_as(repository), &checkout).unwrap();
+            name(&host, &named_as(repository), &checkout, &local()).unwrap();
         }
         let order: Vec<String> = named(&host)
             .unwrap()
@@ -938,6 +998,41 @@ mod tests {
             line.turns.get(),
             52,
             "asked once, then 51 times after the start"
+        );
+    }
+
+    #[test]
+    fn a_repositorys_entry_names_the_drive_its_page_is_read_from() {
+        let dir = TempDir::new().unwrap();
+        let host = host(&dir);
+        let checkout = repository(&dir.path().join("app"));
+        let d1 = DriveId::new("d1").unwrap();
+        assert_eq!(drive_for(&host, &checkout), local());
+        name(&host, &named_as("acme/app"), &checkout, &d1).unwrap();
+        assert_eq!(drive_for(&host, &checkout), d1);
+        let file = fs::read_to_string(host.state.join(REPOSITORIES)).unwrap();
+        assert!(file.contains("drive = \"d1\""), "{file}");
+        assert_eq!(drive_for(&host, &dir.path().join("elsewhere")), local());
+
+        // An entry written before entries named a drive reads local.
+        fs::write(
+            host.state.join(REPOSITORIES),
+            format!(
+                "[\"acme/app\"]\ncheckout = {:?}\n",
+                checkout.display().to_string()
+            ),
+        )
+        .unwrap();
+        assert_eq!(drive_for(&host, &checkout), local());
+        assert_eq!(checkout_of(&host, &named_as("acme/app")).unwrap(), checkout);
+    }
+
+    #[test]
+    fn the_accounts_lie_in_flumes_folder_beside_timbers() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(
+            host(&dir).accounts(),
+            Some(dir.path().join("config/flume/accounts"))
         );
     }
 }

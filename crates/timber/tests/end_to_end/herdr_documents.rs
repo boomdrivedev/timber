@@ -332,8 +332,20 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
     let second = Scratch::new();
     declared(&second);
     let at = first.repo.path.clone();
-    name(&host, &widget(), &at).unwrap();
-    name(&host, &gadget(), &second.repo.path).unwrap();
+    name(
+        &host,
+        &widget(),
+        &at,
+        &timber::profiles::ledger::drive::open::local(),
+    )
+    .unwrap();
+    name(
+        &host,
+        &gadget(),
+        &second.repo.path,
+        &timber::profiles::ledger::drive::open::local(),
+    )
+    .unwrap();
     promote(&host, &at, &policy, "beta", &["0.1.0", "0.2.0"]);
     fs::remove_dir_all(&second.repo.path).unwrap();
 
@@ -479,7 +491,13 @@ fn the_environments_the_plugin_renders_are_the_binarys_own() {
     repo.git(&["tag", "v0.2.0", &second]);
     repo.git(&["push", "-q", "origin", MAIN, "v0.1.0", "v0.2.0"]);
     let at = repo.path.clone();
-    name(&host, &gizmo(), &at).unwrap();
+    name(
+        &host,
+        &gizmo(),
+        &at,
+        &timber::profiles::ledger::drive::open::local(),
+    )
+    .unwrap();
 
     let layout = Layout::create(scratch.path().join("data/timber/layout")).unwrap();
     let moves: Vec<Moved> = ["0.1.0", "0.2.0"]

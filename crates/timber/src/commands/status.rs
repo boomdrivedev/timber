@@ -42,7 +42,9 @@ use timber_seams::{
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host};
+use crate::profiles::ledger::drive::open;
 use crate::{render, Binding};
+use weir_resident::store::DriveId;
 
 #[derive(Debug, Args)]
 pub struct StatusArgs {
@@ -77,8 +79,10 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     if args.page {
-        let answer = Host::of_environment()
-            .and_then(|host| page(at, &host, serve::address(), detached(&host)));
+        let answer = Host::of_environment().and_then(|host| {
+            let drive = open::command_drive(None)?;
+            page(at, &host, &drive, serve::address(), detached(&host))
+        });
         let _ = match (&answer, args.json) {
             (_, true) => render::json(out, &answer),
             (Ok(address), false) => writeln!(out, "{address}"),
@@ -138,19 +142,20 @@ pub(crate) fn overview_in(
 /// The address of the page of the repository whose checkout is at
 /// `checkout`, on the host's serving process at `address`: the
 /// repository its landing's remote names ([`host::repository_of`]) named
-/// to `host`, then the process found at `address`, or `start` run where
+/// to `host` with `drive`, whose store its page is read from, then the process found at `address`, or `start` run where
 /// none answers (one-serving-process-answers-a-host). Where the remote
 /// names no repository, that answer, writing nothing.
 pub fn page(
     checkout: &Path,
     host: &Host,
+    drive: &DriveId,
     address: SocketAddr,
     start: impl FnOnce() -> SeamResult<()>,
 ) -> SeamResult<String> {
     let repository = host::repository_of(host, checkout)?;
     let history = History::open(checkout)?;
     let root = history.workdir().unwrap_or_else(|| history.common_dir());
-    host::name(host, &repository, &root)?;
+    host::name(host, &repository, &root, drive)?;
     host::find_or_start(address, start)?;
     Ok(format!("http://{address}{}/status", repository.path()))
 }

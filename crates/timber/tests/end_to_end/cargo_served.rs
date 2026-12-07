@@ -491,7 +491,13 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
         owner: "agentplot".into(),
         name: "consumer".into(),
     };
-    name(&host, &repository, consumer.at()).unwrap();
+    name(
+        &host,
+        &repository,
+        consumer.at(),
+        &timber::profiles::ledger::drive::open::local(),
+    )
+    .unwrap();
     assert!(!consumer.at().join("Cargo.lock").exists());
 
     // The ranges: fam-a's from the manifest, and fam-b's from fam-a

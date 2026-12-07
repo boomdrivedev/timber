@@ -58,7 +58,9 @@ sha2 = "0.10"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
 tar = "0.4"
 tempfile = "3"
-tokio = { version = "1", features = ["rt", "net", "time"] }
+# The serving process leads timber's stores on a runtime of several
+# threads, which syncs them while it answers on its own threads.
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time"] }
 toml = "0.9"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 toml_edit = "0.25"

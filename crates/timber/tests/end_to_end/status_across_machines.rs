@@ -279,7 +279,13 @@ fn serve_b(two: &Two) -> SocketAddr {
         owner: "o".into(),
         name: "r".into(),
     };
-    name(&host, &repository, &two.b.path).unwrap();
+    name(
+        &host,
+        &repository,
+        &two.b.path,
+        &timber::profiles::ledger::drive::open::local(),
+    )
+    .unwrap();
     let address = free();
     std::thread::spawn(move || serve_on(address, &host, Duration::from_secs(30)));
     find_or_start(address, || Ok(())).expect("B's process answers");

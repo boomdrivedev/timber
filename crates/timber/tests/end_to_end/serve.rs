@@ -198,10 +198,16 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     ]);
     let address = free();
     let started = host.clone();
-    let answered = page(&repo.path, &host, address, move || {
-        thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
-        Ok(())
-    });
+    let answered = page(
+        &repo.path,
+        &host,
+        &timber::profiles::ledger::drive::open::local(),
+        address,
+        move || {
+            thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
+            Ok(())
+        },
+    );
     assert_eq!(answered, Ok(format!("http://{address}/o/r/status")));
     let named = RepositoryName {
         owner: "o".into(),
@@ -216,7 +222,13 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     );
 
     // Asked again, the process answers and nothing is started.
-    let again = page(&repo.path, &host, address, || panic!("started a second"));
+    let again = page(
+        &repo.path,
+        &host,
+        &timber::profiles::ledger::drive::open::local(),
+        address,
+        || panic!("started a second"),
+    );
     assert_eq!(again, Ok(format!("http://{address}/o/r/status")));
 }
 
@@ -442,7 +454,13 @@ impl Consumer {
             owner: "agentplot".into(),
             name: "consumer".into(),
         };
-        name(&host, &repository, &repo).unwrap();
+        name(
+            &host,
+            &repository,
+            &repo,
+            &timber::profiles::ledger::drive::open::local(),
+        )
+        .unwrap();
 
         let mut fakes = Fakes::new();
         let projection = fakes.projection(&eco());
@@ -515,6 +533,7 @@ impl Consumer {
 /// `seams` as the one binding a checkout is bound to.
 fn binding(seams: timber_seams::Seams) -> Binding {
     Binding {
+        drive: timber::profiles::ledger::drive::open::local(),
         seams,
         store: Source::new(Seam::Store, "fake"),
         signer: None,

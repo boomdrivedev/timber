@@ -128,6 +128,7 @@ impl Host {
 
     fn binding(&self) -> Binding {
         Binding {
+            drive: timber::profiles::ledger::drive::open::local(),
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
@@ -867,6 +868,7 @@ fn over_the_file(host: &Host) -> Binding {
     let mut seams = host.fakes.seams();
     seams.policy = Box::new(PolicyFile::new(&host.repo));
     Binding {
+        drive: timber::profiles::ledger::drive::open::local(),
         seams,
         store: store(),
         signer: None,

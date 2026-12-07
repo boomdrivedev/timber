@@ -48,6 +48,7 @@ use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source};
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
 use crate::commands::status::detached;
+use crate::profiles::ledger::drive::open;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -137,7 +138,7 @@ fn serving(
         let repository = repository.as_ref().map_err(SeamError::clone)?;
         let history = History::open(at)?;
         let root = history.workdir().unwrap_or_else(|| history.common_dir());
-        host::name(host, repository, &root)?;
+        host::name(host, repository, &root, &open::command_drive(None)?)?;
         host::find_or_start(address, start)
     };
     Some(found())

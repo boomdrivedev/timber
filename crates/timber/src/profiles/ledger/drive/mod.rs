@@ -13,6 +13,7 @@ pub mod alone;
 mod conformance;
 pub mod keeper;
 pub mod open;
+pub mod protocol;
 
 /// The versions of timber's store that the cloud speaks, each one of
 /// [`events::VERSIONS`], listed apart from the versions the schema holds:
