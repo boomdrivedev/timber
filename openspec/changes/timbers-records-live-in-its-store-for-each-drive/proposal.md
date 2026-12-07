@@ -22,6 +22,11 @@ the ledger before the channel reads as moved, and nothing removes or
 rewrites an entry of it
 (`a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved`).
 
+Sources: `timbers-records-are-events-of-its-store-for-each-drive@56688a0fb4fd`,
+`timber-deploys-the-cloud@6b62236d423c`,
+`the-ledger-is-a-signed-chain-held-behind-a-seam@3f47e5ecadf4` and
+`a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved@63a6e1d663f3`.
+
 ## What Changes
 
 - **timber's store for each drive.** timber opens the store `timber`
