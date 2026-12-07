@@ -37,6 +37,14 @@ toml.workspace = true
 ureq.workspace = true
 toml_edit.workspace = true
 semver.workspace = true
+# timber's store for each drive: weir's opening of it, LiveStore's client,
+# schema and sync that its tables and events are written in, and weir's
+# check that its generated Rust is what weir writes from the schema.
+weir-resident.workspace = true
+weir-schema.workspace = true
+livestore.workspace = true
+livestore-schema.workspace = true
+livestore-sync.workspace = true
 
 # The binary tier, the test program `end_to_end`: the tests that run the
 # binary or a real tool, `check-tools`, and the live runs, each under a

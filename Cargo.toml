@@ -62,6 +62,23 @@ tokio = { version = "1", features = ["rt", "net", "time"] }
 toml = "0.9"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 toml_edit = "0.25"
+# timber's store for each drive, opened through weir's one way for a tool
+# to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),
+# and the check that the store's committed Rust is what weir's generator
+# writes from `schema/`, with no weir binary and no Node. Both at one
+# revision of weir's main, 76604699, the landing of
+# `bolt/a-host-downloads-a-drives-files-through-weir`, which boom takes
+# too.
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "7660469906bc7b549767a5588cadc6bc7f32cb34" }
+# LiveStore's Rust client, its schema and its sync, at the source and
+# revision that weir's workspace names at the revision timber takes weir
+# at, afterthought's livestore-contrib at fc59ceea, so that a build holds
+# one copy of each
+# (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
+livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
+livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
+livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"
