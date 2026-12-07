@@ -55,6 +55,7 @@
 
 pub mod after;
 pub mod apply;
+pub mod attached;
 pub mod cache;
 pub mod carry;
 pub mod copy;
