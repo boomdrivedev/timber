@@ -69,7 +69,6 @@ pub mod notes;
 pub mod provenance;
 pub mod prune;
 pub mod publish;
-pub mod published;
 pub mod push;
 pub mod record;
 pub mod refused;
@@ -94,7 +93,6 @@ pub use ledger::*;
 pub use provenance::*;
 pub use prune::*;
 pub use publish::*;
-pub use published::*;
 pub use push::*;
 pub use record::*;
 pub use refused::*;
@@ -105,13 +103,6 @@ pub use shared::*;
 pub use status::*;
 pub use verify::*;
 pub use version::*;
-
-// The record and the cache each answer a write with a `Written`; the
-// root names the record's, and the cache's is `cache::Written`. The
-// record of published versions and a layout left as it was are each a
-// `Kept`; the root names the record's, and the layout's is
-// `render::Kept`.
-pub use published::{Kept, Written};
 
 // A layout and a promotion each judge a version under a policy; the root
 // names the layout's, and a promotion's is `ledger::judge`.
@@ -124,4 +115,4 @@ pub use repair::follow;
 
 // The root's `render` is a consumer layout's; a version's notes are
 // rendered by `notes::render`.
-pub use notes::NOTES;
+pub use notes::{noted_of, Noted, NOTES};

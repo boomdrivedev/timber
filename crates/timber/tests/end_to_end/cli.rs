@@ -15,9 +15,7 @@ use timber::commands::serve::host::{self as serving, Host as ServingHost};
 use timber::commands::sync::{run_on as sync_on, SyncArgs};
 use timber::profiles::policy::file::PolicyFile;
 use timber::{run, Binding, Cli};
-use timber_core::{
-    answer_json, artifact_name, in_force, Entry, History, InForceAsk, Kept, RepositoryName,
-};
+use timber_core::{answer_json, artifact_name, in_force, History, InForceAsk, RepositoryName};
 use timber_fakes::{FakeSharedHistory, Fakes};
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
@@ -403,11 +401,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_pushes_through_the_given_lan
         host.head.as_str()
     );
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(
-        !Kept::at(&history).dir().exists(),
-        "the push kept something"
-    );
+    assert_eq!(publishes(&host), [], "the push kept something");
     assert!(!file.exists(), "the push wrote a bindings file");
     assert!(!host.given_key().exists(), "the push made a key");
 }
@@ -428,9 +422,9 @@ fn the_built_binary_on_a_host_with_no_bindings_file_pushes_through_the_given_lan
 fn the_built_binary_answers_status_from_the_hosts_record() {
     let host = Host::new();
     let index = Digest::of(b"the index");
-    let history = History::open(&host.repo).unwrap();
-    Kept::at(&history)
-        .write(&Entry {
+    record_publish(
+        &host,
+        timber_seams::Publish {
             component: ComponentName::new("repository"),
             version: Version::new("0.1.0"),
             tag: "v0.1.0".into(),
@@ -439,8 +433,8 @@ fn the_built_binary_answers_status_from_the_hosts_record() {
             index: index.clone(),
             store: store(),
             notes: None,
-        })
-        .unwrap();
+        },
+    );
 
     assert!(!host.bindings_file().exists());
     let out = host.binary(&["status", "--json"]);
@@ -494,9 +488,9 @@ fn acceptance(version: &str) -> Digest {
 #[test]
 fn a_broken_bindings_file_is_the_channels_answer_and_the_record_still_answers() {
     let host = Host::new();
-    let history = History::open(&host.repo).unwrap();
-    Kept::at(&history)
-        .write(&Entry {
+    record_publish(
+        &host,
+        timber_seams::Publish {
             component: ComponentName::new("repository"),
             version: Version::new("0.1.0"),
             tag: "v0.1.0".into(),
@@ -505,8 +499,8 @@ fn a_broken_bindings_file_is_the_channels_answer_and_the_record_still_answers() 
             index: Digest::of(b"the index"),
             store: store(),
             notes: None,
-        })
-        .unwrap();
+        },
+    );
     host.bind("[landing\n");
     let out = host.binary(&["status", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
@@ -601,8 +595,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_is_bound_to_the_given_profil
     );
     assert_eq!(host.tags(), Vec::<String>::new());
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(!Kept::at(&history).dir().exists());
+    assert_eq!(publishes(&host), []);
     assert!(
         !layout.exists(),
         "the refused publish made the given layout"
@@ -641,8 +634,7 @@ fn the_built_binary_in_a_checkout_with_several_remotes_and_no_origin_names_them_
     );
     assert_eq!(host.tags(), Vec::<String>::new());
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(!Kept::at(&history).dir().exists());
+    assert_eq!(publishes(&host), []);
     assert!(
         !host.root().join("data").exists(),
         "a layout or a key was made"
@@ -673,8 +665,7 @@ fn the_built_binary_with_no_home_and_no_configuration_directory_answers_absent_n
     );
     assert_eq!(host.tags(), Vec::<String>::new());
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(!Kept::at(&history).dir().exists());
+    assert_eq!(publishes(&host), []);
     assert!(!data.exists(), "a layout or a key was made");
     assert!(!state.exists(), "a record or a lock was made");
     assert!(!host.bindings_file().exists());
@@ -685,9 +676,9 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
     let host = Host::new();
     host.push_main();
     let index = Digest::of(b"the index");
-    let history = History::open(&host.repo).unwrap();
-    Kept::at(&history)
-        .write(&Entry {
+    record_publish(
+        &host,
+        timber_seams::Publish {
             component: ComponentName::new("repository"),
             version: Version::new("0.1.0"),
             tag: "v0.1.0".into(),
@@ -696,8 +687,8 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
             index: index.clone(),
             store: store(),
             notes: None,
-        })
-        .unwrap();
+        },
+    );
     // One promotion of stable on origin's ledger refs, where the given
     // ledger is kept, and none in the checkout's own.
     let promotion = Promotion {
@@ -1226,4 +1217,34 @@ fn the_binary_names_its_revision_and_its_build() {
             timber::BUILD
         )
     );
+}
+
+/// The drive `local`'s store of `host`, opened alone in the host's state
+/// folder, keeping the records of the repository its remote names.
+fn drive_store(host: &Host) -> timber::profiles::ledger::drive::alone::Alone {
+    use timber::profiles::ledger::drive::{alone::Alone, keeper, open};
+    let state = host.root().join("state").join("timber");
+    let drive = open::local();
+    let repository = timber::bindings::repository_named(&host.repo, Some("origin"))
+        .expect("the host's remote names its repository");
+    Alone::open(
+        &state,
+        &drive,
+        None,
+        keeper::Keeping::new(&repository, &[]),
+        keeper::Reading::new(&state, &drive, false),
+    )
+    .expect("the drive's store opens")
+}
+
+/// `publish` recorded in the host's drive store, as a publish there
+/// records it.
+fn record_publish(host: &Host, publish: timber_seams::Publish) {
+    timber_seams::Ledger::record(&drive_store(host), &timber_seams::Record::Publish(publish))
+        .expect("the publish is recorded");
+}
+
+/// Every publish the host's drive store holds, none where it holds none.
+fn publishes(host: &Host) -> Vec<timber_seams::Publish> {
+    timber_seams::Ledger::published(&drive_store(host), None).unwrap_or_default()
 }

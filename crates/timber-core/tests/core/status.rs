@@ -865,8 +865,7 @@ fn status_declaring_no_environment_asks_no_store_signer_target_or_projection_and
     declare(&world, &stable(), None);
     published(&world);
     promoted(&world, &stable(), &["0.1.0", "0.2.0"]);
-    let kept = world.kept();
-    let record = files(kept.dir());
+    let record = world.fakes.ledger.published(None).unwrap();
     let calls = || {
         (
             world.fakes.store.calls().len(),
@@ -899,7 +898,11 @@ fn status_declaring_no_environment_asks_no_store_signer_target_or_projection_and
         "status asked the store, a signer, a target or a projection"
     );
     assert_eq!(appends(), appended, "status appended to the ledger");
-    assert_eq!(files(kept.dir()), record, "status wrote to the record");
+    assert_eq!(
+        world.fakes.ledger.published(None).unwrap(),
+        record,
+        "status wrote to the record"
+    );
 }
 
 // Requirement: A channel's changelog is its chain read with each

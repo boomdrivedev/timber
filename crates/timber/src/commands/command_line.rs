@@ -16,7 +16,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 use timber_core::{
     answer_json, artifact_name, in_force, promote, publish, push, push_left, sync_checkout, write,
-    Ask, CheckoutAsk, History, InForceAsk, Kept, Layouts, LeftAsk, PromoteAsk, PushAsk, Reported,
+    Ask, CheckoutAsk, History, InForceAsk, Layouts, LeftAsk, PromoteAsk, PushAsk, Reported,
     RepositoryName, To,
 };
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
@@ -829,7 +829,7 @@ fn a_check_job_whose_run_left_nothing_pushes_nothing_and_exits_0() {
 // Requirement: Rebuild takes a landed revision
 
 #[test]
-fn rebuild_after_the_record_is_deleted_writes_its_entry_and_status_answers_as_before() {
+fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answers_as_before() {
     let host = Host::new();
     assert_eq!(host.run(&["publish", "HEAD"]).0, 0);
     let published = || {
@@ -840,9 +840,7 @@ fn rebuild_after_the_record_is_deleted_writes_its_entry_and_status_answers_as_be
     };
     let before = published();
     assert_eq!(before["answer"], "ok", "{before}");
-    let history = host.history();
-    let record = Kept::at(&history).dir().to_path_buf();
-    fs::remove_dir_all(&record).unwrap();
+    host.fakes.ledger.deleted();
     assert_eq!(
         published()["answer"],
         "absent",
@@ -853,7 +851,6 @@ fn rebuild_after_the_record_is_deleted_writes_its_entry_and_status_answers_as_be
     assert_eq!(code, 0, "{printed}");
     let json: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(json["answer"], "ok");
-    assert_eq!(json["value"]["record"], record.display().to_string());
     let entries = &json["value"]["entries"];
     assert_eq!(entries.as_array().map(Vec::len), Some(1), "{printed}");
     assert_eq!(entries[0]["answer"], "ok");

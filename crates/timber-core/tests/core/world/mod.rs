@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::json;
-use timber_core::{cache_name, publish, Ask, History, Kept, Publish, Published, NOTES};
+use timber_core::{cache_name, publish, Ask, History, Publish, Published, NOTES};
 use timber_fakes::{FakeBuild, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
@@ -280,10 +280,6 @@ impl World {
 
     pub fn history(&self) -> History {
         self.repo.history()
-    }
-
-    pub fn kept(&self) -> Kept {
-        Kept::at(&self.history())
     }
 
     pub fn publish(&self, ask: &Ask) -> SeamResult<Publish> {

@@ -652,7 +652,6 @@ fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
         rebuild(
             &world.seams(),
             &history,
-            &timber_core::Kept::at(&history),
             &RebuildAsk {
                 branch: world.main.clone(),
                 revision: world.head.clone(),

@@ -23,7 +23,21 @@ use toml::{Table, Value};
 // which take in this module's own, the compiler cannot settle the
 // attribute of the same name.
 use crate::version::{derive, Derived};
-use crate::{declared, noted_of, History, Landed, Noted, Tag, LOCAL};
+use crate::{declared, History, Landed, Tag, Versioned, LOCAL};
+
+/// What a version's notes were rendered from, as the keeper records it
+/// with each publish (a-versions-notes-are-rendered-by-the-version-rules-tool).
+pub type Noted = timber_seams::NotesFrom;
+
+/// What `versioned`'s notes are rendered from: the last release tag as
+/// the history spells it, and each commit's revision in the order the
+/// history gives them.
+pub fn noted_of(versioned: &Versioned) -> Noted {
+    Noted {
+        last: versioned.last.as_ref().map(|t| t.name.clone()),
+        commits: versioned.since.iter().map(|c| c.revision.clone()).collect(),
+    }
+}
 
 /// The ecosystem of a version's notes, reserved: no output is packed in
 /// it.

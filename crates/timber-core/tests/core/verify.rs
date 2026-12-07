@@ -3,7 +3,6 @@
 
 use crate::world;
 use std::cell::RefCell;
-use std::fs;
 use std::rc::Rc;
 
 use crate::world::{build_of, World, HOST, LANDING};
@@ -699,14 +698,7 @@ fn a_verify_puts_attaches_names_signs_and_records_nothing() {
     let (world, _) = published();
     let store = world.fakes.store.calls().len();
     let signer = world.fakes.signer.calls().len();
-    let record: Vec<(std::path::PathBuf, Vec<u8>)> = fs::read_dir(world.kept().dir().join("lib"))
-        .unwrap()
-        .map(|e| {
-            let path = e.unwrap().path();
-            let bytes = fs::read(&path).unwrap();
-            (path, bytes)
-        })
-        .collect();
+    let keeper = world.fakes.ledger.calls().len();
     let tags = world.repo.tags(None);
 
     let verified = verified(&world, &ask("0.2.0")).unwrap();
@@ -732,14 +724,11 @@ fn a_verify_puts_attaches_names_signs_and_records_nothing() {
             call.op
         );
     }
-    let now: Vec<(std::path::PathBuf, Vec<u8>)> = fs::read_dir(world.kept().dir().join("lib"))
-        .unwrap()
-        .map(|e| {
-            let path = e.unwrap().path();
-            let bytes = fs::read(&path).unwrap();
-            (path, bytes)
-        })
-        .collect();
-    assert_eq!(now, record);
+    assert!(
+        world.fakes.ledger.calls()[keeper..]
+            .iter()
+            .all(|c| c.op != timber_fakes::LedgerOp::Record),
+        "verify recorded through the keeper"
+    );
     assert_eq!(world.repo.tags(None), tags);
 }

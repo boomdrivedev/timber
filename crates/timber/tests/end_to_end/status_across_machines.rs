@@ -30,7 +30,7 @@ use timber::commands::serve::page::escape;
 use timber::commands::serve::serve_on;
 use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
-use timber_core::{History, Kept, Reported, RepositoryName};
+use timber_core::{History, Reported, RepositoryName};
 use timber_seams::{
     ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest,
     Name, Revision, SeamResult, SignerId, Version,
@@ -358,10 +358,14 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
     assert_eq!(files(&two.b_home, true), [], "B's home was written");
     assert!(!two.nowhere.exists(), "a bindings file was made");
     assert_eq!(files(&two.b.path, false), b_tree, "B's tree was written");
-    let record = Kept::at(&History::open(&two.b.path).unwrap())
-        .dir()
-        .to_path_buf();
-    assert!(!record.exists(), "B's record was made");
+    assert!(
+        !History::open(&two.b.path)
+            .unwrap()
+            .common_dir()
+            .join("timber")
+            .exists(),
+        "B's common git directory was written"
+    );
     let refs = two
         .b
         .git(&["for-each-ref", "--format=%(refname)", "refs/timber"]);
@@ -406,10 +410,7 @@ fn everything_kept_deleted_answers_the_same_channels_and_the_same_record_once_re
     {
         two.b.git(&["update-ref", "-d", line]);
     }
-    let record = Kept::at(&History::open(&two.a.path).unwrap())
-        .dir()
-        .to_path_buf();
-    fs::remove_dir_all(&record).unwrap();
+    let _ = fs::remove_dir_all(crate::scratch::home().join("state/timber/stores/timber_local"));
 
     let again = status(&two.bind_b(), &two.b.path);
     assert_eq!(

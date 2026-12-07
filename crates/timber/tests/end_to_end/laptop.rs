@@ -33,7 +33,7 @@ use scratch::{
 use serde_json::{json, Value};
 use timber::profiles::ledger::git_ref::GitRef;
 use timber::profiles::store::layout::Layout;
-use timber_core::{History, Kept, Provenance};
+use timber_core::Provenance;
 use timber_seams::{ChannelId, ChannelName, Claim, Digest, Ledger, Promotion, Store};
 
 /// The identity the laptop signs as.
@@ -315,10 +315,9 @@ impl Laptop {
             .timber(&self.scratch.repo, &["publish", &self.landed, "--json"])
     }
 
-    /// The host's record of the versions it published.
+    /// The drive `local`'s store of the laptop, which holds its records.
     fn record(&self) -> PathBuf {
-        let history = History::open(&self.scratch.repo.path).unwrap();
-        Kept::at(&history).dir().to_path_buf()
+        crate::scratch::home().join("state/timber/stores/timber_local")
     }
 }
 

@@ -1,10 +1,11 @@
-//! The record's group: the host's record deleted and rebuilt from the
-//! store and git to the same state, with everything else the host keeps
-//! deleted too, a rebuild writing nothing but the record and naming what
-//! it could not read (absent-refused-and-unreadable-are-three-answers,
-//! every-record-is-readable-with-no-timber-process-running).
+//! The record's group: the drive's store deleted and its record rebuilt
+//! into the keeper from the store and git to the same state, a rebuild
+//! recording nothing but publishes and reports, appending no promotion,
+//! and naming what it could not read
+//! (absent-refused-and-unreadable-are-three-answers,
+//! every-record-is-readable-with-no-timber-process-running,
+//! timbers-records-are-events-of-its-store-for-each-drive).
 
-use std::fs;
 use std::path::PathBuf;
 
 use timber_core::{rebuild, status, RebuildAsk, Rebuilt, Status, StatusAsk};
@@ -33,10 +34,10 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_claimed_version_with_no_index,
         },
         Scenario {
-            name: "a rebuild writes only the record",
+            name: "a rebuild records only publishes and reports",
             plays: None,
             cites: &[63],
-            run: a_rebuild_writes_only_the_record,
+            run: a_rebuild_records_only_publishes_and_reports,
         },
         Scenario {
             name: "a rebuild that cannot read the store",
@@ -76,15 +77,11 @@ fn rebuilt(world: &FakeWorld) -> SeamResult<Rebuilt> {
         revision: world.head.clone(),
         store: world.store(),
     };
-    rebuild(
-        &world.seams(),
-        &history,
-        &timber_core::Kept::at(&history),
-        &ask,
-    )
+    rebuild(&world.seams(), &history, &ask)
 }
 
-/// The record's files by path and bytes.
+/// Each publish the keeper holds, by its component and tag, and its
+/// JSON.
 fn record(world: &FakeWorld) -> Vec<(PathBuf, Vec<u8>)> {
     world
         .record()
@@ -100,12 +97,12 @@ fn status_of(world: &FakeWorld) -> Status {
     )
 }
 
-/// The record's file of `tag`, of `component`.
-fn file(world: &FakeWorld, component: &str, tag: &str) -> PathBuf {
-    timber_core::Kept::at(&world.history())
-        .dir()
-        .join(component)
-        .join(format!("{tag}.json"))
+/// Whether the keeper holds a publish of `tag`, of `component`.
+fn holds(world: &FakeWorld, component: &str, tag: &str) -> bool {
+    world
+        .record()
+        .iter()
+        .any(|(path, _, _)| *path == PathBuf::from(component).join(tag))
 }
 
 fn everything_kept_deleted_and_rebuilt(world: &FakeWorld) {
@@ -146,15 +143,15 @@ fn a_claimed_version_with_no_index(world: &FakeWorld) {
     world.fakes.store.forget(&Name::new("app:app-v0.1.0"));
     ok(rebuilt(world), "the rebuild");
     assert!(
-        !file(world, "app", "app-v0.1.0").exists(),
+        !holds(world, "app", "app-v0.1.0"),
         "a version whose name the store does not hold was rebuilt"
     );
     for tag in ["lib-v0.1.0", "lib-v0.2.0"] {
-        assert!(file(world, "lib", tag).exists(), "{tag} was not rebuilt");
+        assert!(holds(world, "lib", tag), "{tag} was not rebuilt");
     }
 }
 
-fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
+fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
     published(world);
     world.delete_record();
     let (writes, store) = (world.writes(), world.store_calls().len());
@@ -179,7 +176,7 @@ fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
         !asked.is_empty()
             && asked
                 .iter()
-                .all(|op| matches!(op, StoreOp::Resolve | StoreOp::Read)),
+                .all(|op| matches!(op, StoreOp::Resolve | StoreOp::Read | StoreOp::ClaimsOf)),
         "the store was asked {asked:?}, not only to resolve and read"
     );
     assert_eq!(
@@ -188,16 +185,24 @@ fn a_rebuild_writes_only_the_record(world: &FakeWorld) {
         "a signer was asked"
     );
     assert_eq!(world.build_calls().len(), build, "the build was asked");
-    // The declarations at the landed revision, and nothing more.
+    // The declarations and the environments at the landed revision, and
+    // nothing more.
     let asked: Vec<PolicyOp> = world.fakes.policy.calls()[policy..]
         .iter()
         .map(|c| c.op)
         .collect();
     assert!(
-        asked.iter().all(|op| *op == PolicyOp::Declarations),
+        asked
+            .iter()
+            .all(|op| matches!(op, PolicyOp::Declarations | PolicyOp::Environments)),
         "the policy was asked {asked:?}"
     );
-    assert_eq!(world.ledger_calls().len(), ledger, "the ledger was asked");
+    assert!(
+        world.ledger_calls()[ledger..]
+            .iter()
+            .all(|op| *op != timber_fakes::LedgerOp::Append),
+        "the rebuild appended a promotion"
+    );
     assert_eq!(world.target_calls().len(), targets, "a target was asked");
     let after: Vec<usize> = world
         .fakes
@@ -225,9 +230,5 @@ fn a_rebuild_that_cannot_read_the_store(world: &FakeWorld) {
         ),
         other => panic!("a rebuild over a store it cannot read answered {other:?}"),
     }
-    assert_eq!(world.record(), [], "a file of the record was written");
-    assert!(
-        fs::read_dir(timber_core::Kept::at(&world.history()).dir()).is_err(),
-        "the record's directory was made"
-    );
+    assert_eq!(world.record(), [], "a publish was recorded");
 }

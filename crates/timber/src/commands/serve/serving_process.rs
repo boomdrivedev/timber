@@ -13,8 +13,8 @@ use git2::{IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature};
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_core::{
-    answer_json, artifact_name, place, sync_checkout, CheckoutAsk, Entry, History, Kept, Layouts,
-    Noted, OverviewAsk, Reported, RepositoryName,
+    answer_json, artifact_name, place, sync_checkout, CheckoutAsk, History, Layouts, Noted,
+    OverviewAsk, Reported, RepositoryName,
 };
 use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
@@ -145,8 +145,10 @@ impl World {
             head,
             fakes,
         };
-        Kept::at(&world.history())
-            .write(&entry(&world.head, None))
+        world
+            .fakes
+            .ledger
+            .record(&timber_seams::Record::Publish(entry(&world.head, None)))
             .unwrap();
         world
     }
@@ -318,9 +320,9 @@ fn among(worlds: &[&World], method: &str, path: &str) -> Response {
     )
 }
 
-/// The record's entry of 0.1.0 at `revision`, with `notes`.
-fn entry(revision: &Revision, notes: Option<Noted>) -> Entry {
-    Entry {
+/// The publish of 0.1.0 at `revision`, with `notes`.
+fn entry(revision: &Revision, notes: Option<Noted>) -> timber_seams::Publish {
+    timber_seams::Publish {
         component: ComponentName::new("repository"),
         version: Version::new("0.1.0"),
         tag: "v0.1.0".into(),
@@ -591,16 +593,18 @@ fn the_notes_of_a_version_this_host_published_are_shown_beneath_its_row() {
         "fix: <i>the</i> record & its notes",
         &[("site/index.html", "<p>the record</p>")],
     );
-    let kept = Kept::at(&world.history());
-    fs::remove_dir_all(kept.dir()).unwrap();
-    kept.write(&entry(
-        &fix,
-        Some(Noted {
-            last: None,
-            commits: vec![fix.clone(), world.head.clone()],
-        }),
-    ))
-    .unwrap();
+    world.fakes.ledger.deleted();
+    world
+        .fakes
+        .ledger
+        .record(&timber_seams::Record::Publish(entry(
+            &fix,
+            Some(Noted {
+                last: None,
+                commits: vec![fix.clone(), world.head.clone()],
+            }),
+        )))
+        .unwrap();
     let repository = world.named();
     let (_, served) = world.json(&format!("{}/status.json", repository.path()));
     let version = &served["value"]["published"]["value"]["components"][0]["versions"][0];
@@ -654,17 +658,13 @@ fn another_path_is_404_and_another_method_405() {
 }
 
 #[test]
-fn no_request_writes_a_file_of_the_record_or_the_repository() {
+fn no_request_writes_a_file_of_the_repository_or_records_through_the_keeper() {
     let world = World::new();
     world.named();
     world.promote("stable", &["0.1.0"]);
-    let record = Kept::at(&world.history()).dir().to_path_buf();
     let repositories = world.host.state.join(REPOSITORIES);
-    let before = (
-        files(&world.repo),
-        files(&record),
-        fs::read(&repositories).unwrap(),
-    );
+    let keeper = world.fakes.ledger.calls().len();
+    let before = (files(&world.repo), fs::read(&repositories).unwrap());
     for path in [
         "/serving.json",
         "/",
@@ -677,13 +677,18 @@ fn no_request_writes_a_file_of_the_record_or_the_repository() {
         world.get(path);
     }
     assert_eq!(
-        (
-            files(&world.repo),
-            files(&record),
-            fs::read(&repositories).unwrap()
-        ),
+        (files(&world.repo), fs::read(&repositories).unwrap()),
         before,
-        "a request wrote a file of the record or the repository"
+        "a request wrote a file of the repository"
+    );
+    assert!(
+        world.fakes.ledger.calls()[keeper..]
+            .iter()
+            .all(|c| !matches!(
+                c.op,
+                timber_fakes::LedgerOp::Append | timber_fakes::LedgerOp::Record
+            )),
+        "a request recorded through the keeper"
     );
 }
 
