@@ -102,7 +102,7 @@ fn holds(world: &FakeWorld, component: &str, tag: &str) -> bool {
     world
         .record()
         .iter()
-        .any(|(path, _, _)| *path == PathBuf::from(component).join(tag))
+        .any(|(path, _, _)| *path == PathBuf::from(component).join(format!("{tag}.json")))
 }
 
 fn everything_kept_deleted_and_rebuilt(world: &FakeWorld) {
@@ -134,6 +134,11 @@ fn everything_kept_deleted_and_rebuilt(world: &FakeWorld) {
         status_of(world),
         answered,
         "status answers otherwise after the rebuild"
+    );
+    assert_eq!(
+        world.files_beside_git(),
+        Vec::<std::path::PathBuf>::new(),
+        "a record or copy file was written beside git"
     );
 }
 

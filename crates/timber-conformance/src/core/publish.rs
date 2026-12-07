@@ -548,8 +548,18 @@ fn a_landed_revision_published(world: &FakeWorld) {
 
     // Nothing else moved
     // (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
-    assert_eq!(world.ledger_calls(), [], "the ledger was asked");
+    assert_eq!(world.chain_calls(), [], "a chain was asked");
+    assert!(
+        world.only_publishes_recorded(),
+        "the keeper recorded {:?}, not the publish alone",
+        world.records_given()
+    );
     assert_eq!(world.target_calls(), [], "a target was asked");
+    assert_eq!(
+        world.files_beside_git(),
+        Vec::<std::path::PathBuf>::new(),
+        "a record or copy file was written beside git"
+    );
 }
 
 fn the_same_revision_again(world: &FakeWorld) {
@@ -650,6 +660,12 @@ fn a_revision_not_landed(world: &FakeWorld) {
         fakes.build.calls(),
         fakes.signer.calls(),
         fakes.policy.calls()
+    );
+    assert_eq!(world.chain_calls(), [], "a chain was asked");
+    assert_eq!(
+        world.records_given(),
+        ["refusal"],
+        "the keeper did not record the refusal alone"
     );
     nothing_offered(world, "a revision not landed");
 }
@@ -1007,7 +1023,12 @@ fn channels_declared_or_not(world: &FakeWorld) {
         "declaring a channel changed what a publish answers"
     );
     for (w, case) in [(world, "no channel"), (&declared, "a channel declared")] {
-        assert_eq!(w.ledger_calls(), [], "{case}: the ledger was asked");
+        assert_eq!(w.chain_calls(), [], "{case}: a chain was asked");
+        assert!(
+            w.only_publishes_recorded(),
+            "{case}: the keeper recorded {:?}, not the publish alone",
+            w.records_given()
+        );
         assert_eq!(w.target_calls(), [], "{case}: a target was asked");
     }
 }

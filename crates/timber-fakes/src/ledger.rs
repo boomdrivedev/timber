@@ -162,6 +162,11 @@ impl FakeLedger {
     pub fn reports_recorded(&self) -> Vec<EnvironmentReport> {
         self.state().reports.clone()
     }
+
+    /// Every publish recorded, in the order recorded, read with no call.
+    pub fn publishes_recorded(&self) -> Vec<Publish> {
+        self.state().publishes.clone()
+    }
 }
 
 impl Ledger for FakeLedger {
