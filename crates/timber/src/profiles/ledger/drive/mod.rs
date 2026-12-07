@@ -9,6 +9,7 @@
 #[rustfmt::skip]
 pub mod events;
 pub mod alone;
+pub mod client;
 #[cfg(test)]
 mod conformance;
 pub mod keeper;
