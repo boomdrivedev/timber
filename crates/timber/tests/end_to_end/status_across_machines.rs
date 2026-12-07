@@ -30,10 +30,10 @@ use timber::commands::serve::page::escape;
 use timber::commands::serve::serve_on;
 use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
-use timber_core::{History, Kept, Reported, ReportsCopy, RepositoryName};
+use timber_core::{History, Kept, Reported, RepositoryName};
 use timber_seams::{
-    ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName, IndexMeta,
-    Manifest, Name, Revision, SeamResult, SignerId, Version,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest,
+    Name, Revision, SeamResult, SignerId, Version,
 };
 
 const GATE: &str = "gate";
@@ -578,17 +578,6 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     );
     assert_eq!(files(&two.b_home, true), [], "B's home was written");
     assert_eq!(files(&two.b.path, false), b_tree, "B's tree was written");
-    let copy = ReportsCopy::at(&History::open(&two.b.path).unwrap()).path(
-        &EnvironmentName::new("srv"),
-        &ChannelId::new(None, ChannelName::new("rc")),
-    );
-    let kept: Value = serde_json::from_slice(&fs::read(&copy).unwrap()).unwrap();
-    assert_eq!(
-        kept["reports"],
-        serde_json::json!([{ "index": index.as_str(), "envelope": envelope }]),
-        "{kept}"
-    );
-
     let (code, text) = ask(&b, &two.b.path, &["status"]);
     assert_eq!(code, 0, "{text}");
     let lines: Vec<&str> = text.lines().collect();

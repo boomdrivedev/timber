@@ -56,13 +56,13 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel, DeclaredEnvironment,
-    Digest, EnvironmentName, Moves, NamedSigner, Promotion, Read, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Version,
+    Digest, EnvironmentName, Moves, NamedSigner, Read, Revision, Seam, SeamError, SeamResult,
+    Seams, SignerId, Source, Version,
 };
 
 use crate::{
-    answer_json, channel, channels_at, declared, newest_of, notes, reporters, Channel, Entry,
-    Fetch, Filter, History, Kept, Landed, Noted, ReportsCopy, RepositoryName, Tag, BOUND, LOCAL,
+    answer_json, channel, channels_at, declared, kept_reports, newest_of, notes, reporters,
+    Channel, Entry, Filter, History, Kept, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -506,20 +506,18 @@ fn never_absent(what: &str, not: SeamError) -> SeamError {
 
 /// The whole of status, each part its own answer: the channels and the
 /// environments over `seams`, made from one read of the landed head, the
-/// policy and each chain, the environments' reports fetched into the host's
-/// copy under `history`'s common directory ([`ReportsCopy`]), and what this
-/// host published from `kept`
+/// policy and each chain, the environments' reports read from the keeper,
+/// as last read included, and what this host published from `kept`
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where the
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
 pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk) -> Overview {
-    let copy = ReportsCopy::at(history);
     let (channels, environments) = match heads(seams, history, ask) {
         Err(not) => (Err(not.clone()), Err(not)),
         Ok(heads) => {
             let mut changelog = Changelog::new(seams, history, &heads.landed);
             let channels = channels_part(&heads, &mut changelog);
-            let environments = environments(seams, ask, &heads, &copy, &mut changelog);
+            let environments = environments(seams, ask, &heads, &mut changelog);
             (Ok(channels), environments)
         }
     };
@@ -730,7 +728,6 @@ fn environments(
     seams: &Seams,
     ask: &OverviewAsk,
     heads: &Heads,
-    copy: &ReportsCopy,
     changelog: &mut Changelog<'_>,
 ) -> SeamResult<Environments> {
     let declared: Vec<DeclaredEnvironment> = seams
@@ -748,10 +745,9 @@ fn environments(
     } else {
         reporters(seams, &heads.landed)
     };
-    let mut fetch = Fetch::new(seams.store.as_ref(), copy, ask.at);
     let environments: Vec<EnvironmentStatus> = declared
         .iter()
-        .map(|declared| environment(seams, heads, &reporters, &mut fetch, changelog, declared))
+        .map(|declared| environment(seams, heads, &reporters, changelog, declared))
         .collect();
     let mut counts = EnvironmentCounts::default();
     for environment in &environments {
@@ -781,7 +777,6 @@ fn environment(
     seams: &Seams,
     heads: &Heads,
     reporters: &SeamResult<Vec<NamedSigner>>,
-    fetch: &mut Fetch<'_>,
     changelog: &mut Changelog<'_>,
     declared: &DeclaredEnvironment,
 ) -> EnvironmentStatus {
@@ -795,7 +790,7 @@ fn environment(
         None => Err(unlisted(heads, channel)),
         Some((_, Err(not))) => Err(not.clone()),
         Some((_, Ok(Channel::Empty { .. }))) => Err(empty(declared)),
-        Some((_, Ok(Channel::At { chain, .. }))) => runs(seams, reporters, fetch, declared, chain),
+        Some((_, Ok(Channel::At { .. }))) => runs(seams, reporters, declared),
     };
     let moves_on = moves_on(heads, declared, listed.map(|(d, _)| d));
     let state = state(declared, &should, &runs, moves_on.as_ref());
@@ -920,21 +915,22 @@ fn empty(declared: &DeclaredEnvironment) -> SeamError {
     )
 }
 
-/// What `declared` runs, its newest report across the indexes `chain`
-/// moved to, fetched through `fetch` and counted through `reporters`
+/// What `declared` runs, its newest report of the reports the keeper
+/// holds of it, as last read included, counted through `reporters`
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// status-reads-what-an-environment-runs-from-its-reports).
 fn runs(
     seams: &Seams,
     reporters: &SeamResult<Vec<NamedSigner>>,
-    fetch: &mut Fetch<'_>,
     declared: &DeclaredEnvironment,
-    chain: &[(Digest, Promotion)],
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
-    let indexes: Vec<Digest> = chain.iter().map(|(_, p)| p.to.index.clone()).collect();
-    let fetched = fetch.reports(&declared.name, &declared.channel, &indexes)?;
-    let counted = newest_of(seams, reporters, &fetched.reports)?;
+    let (reports, read) = kept_reports(
+        seams.ledger.as_ref(),
+        &declared.name,
+        &declared.channel.component_name(),
+    )?;
+    let counted = newest_of(seams, reporters, &reports)?;
     let report = counted.newest.report;
     Ok(Runs {
         version: report.version,
@@ -943,7 +939,7 @@ fn runs(
         at: report.at,
         claim: counted.newest.claim,
         signer: counted.signer,
-        read: fetched.read,
+        read,
     })
 }
 

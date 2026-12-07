@@ -209,14 +209,14 @@ fn applied(world: &FakeWorld, name: &str, at: u64) -> SeamResult<Applied> {
 
 /// `name`'s newest report, read across the chain of `channel`, counted
 /// through the host's signer, which the policy lets claim a report.
-fn newest_of(world: &FakeWorld, name: &str, channel: &ChannelId) -> SeamResult<Newest> {
+fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<Newest> {
     newest(
         &world.seams(),
         &environment(name),
         &component(),
-        channel,
         &[reporter()],
     )
+    .map(|counted| counted.newest)
 }
 
 /// The index `name`'s chain has its head at, none where it is empty.

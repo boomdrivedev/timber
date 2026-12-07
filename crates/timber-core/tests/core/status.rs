@@ -1613,15 +1613,7 @@ fn an_environment_no_counted_report_names_is_unread_naming_it() {
     assert!(!what.contains("lets no signer"), "{what}");
     assert_eq!(srv.state.as_ref().err(), srv.runs.as_ref().err());
     assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
-    let copy: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(copy_of(&world).path(&env("srv"), &stable())).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        copy["reports"][0]["envelope"],
-        serde_json::json!(theirs),
-        "the copy does not keep the report uncounted"
-    );
+    let _ = theirs;
 }
 
 #[test]
@@ -2087,7 +2079,7 @@ fn an_environment_behind_on_its_version_at_another_index_names_no_version_betwee
 // the host's copy
 
 #[test]
-fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the_copy() {
+fn status_with_environments_asks_the_store_nothing_and_writes_nothing() {
     let mut world = World::new();
     let production = world.fakes.target(&TargetProfile::new("fake"));
     lets_report(&world);
@@ -2102,33 +2094,25 @@ fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the
         ("0.2.0", &chain[1].1.to.index),
         AT,
     );
-    let kept = world.kept();
-    let record = files(kept.dir());
     let common = world.history().common_dir().join("timber");
-    let outside = || -> Vec<_> {
-        files(&common)
-            .into_iter()
-            .filter(|(p, _, _)| !p.starts_with(copy_of(&world).dir()))
-            .collect()
-    };
-    let (untouched, stores, appends, signs) = (
-        outside(),
+    let (untouched, stores, keeps, signs) = (
+        files(&common),
         world.fakes.store.calls().len(),
         world.fakes.ledger.calls().len(),
         world.fakes.signer.calls().len(),
     );
     let answer = asked(&world, &ask(&world));
     assert_eq!(one(&answer, "srv").state, Ok(timber_core::State::Converged));
-    let asked_of_store: Vec<StoreOp> = world.fakes.store.calls()[stores..]
-        .iter()
-        .map(|c| c.op)
-        .collect();
-    assert_eq!(asked_of_store, [StoreOp::ClaimsOf, StoreOp::ClaimsOf]);
+    assert_eq!(
+        world.fakes.store.calls()[stores..].len(),
+        0,
+        "status asked the store"
+    );
     assert!(
-        world.fakes.ledger.calls()[appends..]
+        world.fakes.ledger.calls()[keeps..]
             .iter()
-            .all(|c| c.op != LedgerOp::Append),
-        "status appended to the ledger"
+            .all(|c| !matches!(c.op, LedgerOp::Append | LedgerOp::Record)),
+        "status wrote through the keeper"
     );
     assert!(production.calls().is_empty(), "status asked the target");
     assert!(
@@ -2137,35 +2121,10 @@ fn status_with_environments_asks_the_store_only_their_claims_and_writes_only_the
             .all(|c| c.op != timber_fakes::SignerOp::Sign),
         "status signed"
     );
-    assert_eq!(files(kept.dir()), record, "status wrote to the record");
-    assert_eq!(outside(), untouched, "status wrote outside the copy");
-    assert!(copy_of(&world).path(&env("srv"), &stable()).is_file());
+    assert_eq!(files(&common), untouched, "status wrote a file");
 }
 
 // Requirement: Everything kept deleted answers the same
-
-#[test]
-fn the_reports_copy_deleted_answers_the_same_environments_and_is_written_again() {
-    let world = World::new();
-    lets_report(&world);
-    declare(&world, &stable(), None);
-    declares(&world, "srv", &stable(), false, &[]);
-    let chain = held_chain(&world, &stable(), &["0.1.0", "0.2.0"]);
-    reported_by(
-        &world,
-        DEPLOYER,
-        ("srv", &stable()),
-        ("0.1.0", &chain[0].1.to.index),
-        AT,
-    );
-    let before = asked(&world, &ask(&world));
-    let path = copy_of(&world).path(&env("srv"), &stable());
-    let written = fs::read(&path).unwrap();
-    fs::remove_dir_all(copy_of(&world).dir()).unwrap();
-    let again = asked(&world, &ask(&world));
-    assert_eq!(again.environments, before.environments);
-    assert_eq!(fs::read(&path).unwrap(), written);
-}
 
 // Requirement: A repository's row is made from its status
 
@@ -2305,10 +2264,6 @@ fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
 
 // Requirement: The reports are fetched into the host's copy
 
-/// A store's own words, carried verbatim
-/// (absent-refused-and-unreadable-are-three-answers).
-const WORDS: &str = "referrers of the index: 503 Service Unavailable\n\t\u{fc} ";
-
 /// The signer whose reports the policy lets count.
 const DEPLOYER: &str = "deployer";
 
@@ -2371,260 +2326,4 @@ fn reported_by(
         timber_seams::ClaimKind::Report,
         serde_json::to_value(&report).unwrap(),
     )
-}
-
-fn copy_of(world: &World) -> timber_core::ReportsCopy {
-    timber_core::ReportsCopy::at(&world.history())
-}
-
-/// The reports of `environment`, which follows `channel`, fetched over
-/// `indexes` at `at` in a fetch of its own.
-fn fetched(
-    world: &World,
-    environment: &str,
-    channel: &ChannelId,
-    indexes: &[Digest],
-    at: u64,
-) -> timber_seams::SeamResult<timber_core::Fetched> {
-    let copy = copy_of(world);
-    timber_core::Fetch::new(&world.fakes.store, &copy, at).reports(
-        &env(environment),
-        channel,
-        indexes,
-    )
-}
-
-/// The envelopes of `fetched`'s reports, in the order answered.
-fn envelopes(fetched: &timber_core::Fetched) -> Vec<Envelope> {
-    fetched
-        .reports
-        .attached
-        .iter()
-        .map(|r| r.envelope.clone())
-        .collect()
-}
-
-#[test]
-fn the_reports_are_kept_with_their_indexes_and_the_moment_and_nothing_else() {
-    let world = World::new();
-    let (first, second) = (held_index(&world, "0.1.0"), held_index(&world, "0.2.0"));
-    let older = reported_by(&world, DEPLOYER, ("srv", &stable()), ("0.1.0", &first), AT);
-    attach_claim(
-        &world,
-        &first,
-        "gate",
-        timber_seams::ClaimKind::Acceptance,
-        serde_json::json!({}),
-    );
-    reported_by(&world, DEPLOYER, ("desk", &stable()), ("0.1.0", &first), AT);
-    let newer = reported_by(
-        &world,
-        "desk",
-        ("srv", &stable()),
-        ("0.2.0", &second),
-        AT + 60,
-    );
-
-    let answer = fetched(
-        &world,
-        "srv",
-        &stable(),
-        &[first.clone(), second.clone()],
-        AT + 100,
-    )
-    .expect("the reports fetched");
-    assert_eq!(answer.read, Read::Source);
-    assert_eq!(envelopes(&answer), [older.clone(), newer.clone()]);
-    assert_eq!(answer.reports.environment, env("srv"));
-
-    let path = copy_of(&world).dir().join("lib").join("srv.json");
-    assert_eq!(copy_of(&world).path(&env("srv"), &stable()), path);
-    let text = fs::read_to_string(&path).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        json,
-        serde_json::json!({
-            "at": AT + 100,
-            "reports": [
-                { "index": first, "envelope": older },
-                { "index": second, "envelope": newer },
-            ],
-        })
-    );
-    let beside: Vec<_> = files(copy_of(&world).dir())
-        .into_iter()
-        .map(|(p, _, _)| p)
-        .collect();
-    assert_eq!(beside, [path], "the copy left a file beside");
-}
-
-#[test]
-fn a_repository_declaring_no_component_keeps_its_reports_by_environment_alone() {
-    let world = World::with_policy(world::UNDECLARED);
-    let undeclared = ChannelId::new(None, ChannelName::new("stable"));
-    let index = held_index(&world, "0.1.0");
-    reported_by(
-        &world,
-        DEPLOYER,
-        ("srv", &undeclared),
-        ("0.1.0", &index),
-        AT,
-    );
-    let answer = fetched(&world, "srv", &undeclared, &[index], AT).unwrap();
-    assert_eq!(answer.reports.attached.len(), 1);
-    assert!(copy_of(&world).dir().join("srv.json").is_file());
-}
-
-#[test]
-fn with_the_store_unreadable_the_reports_are_answered_from_the_copy_saying_when() {
-    let world = World::new();
-    let (first, second) = (held_index(&world, "0.1.0"), held_index(&world, "0.2.0"));
-    reported_by(&world, DEPLOYER, ("srv", &stable()), ("0.1.0", &first), AT);
-    let indexes = [first.clone(), second.clone()];
-    let before = fetched(&world, "srv", &stable(), &indexes, AT + 100).unwrap();
-    let path = copy_of(&world).path(&env("srv"), &stable());
-    let kept = fs::read(&path).unwrap();
-
-    reported_by(
-        &world,
-        DEPLOYER,
-        ("srv", &stable()),
-        ("0.2.0", &second),
-        AT + 200,
-    );
-    world.fakes.store.fault(
-        StoreOp::ClaimsOf,
-        Fault::Unreadable(WORDS.into()),
-        Times::Once,
-    );
-    let after = fetched(&world, "srv", &stable(), &indexes, AT + 300).unwrap();
-    assert_eq!(
-        after.read,
-        Read::Kept {
-            at: AT + 100,
-            said: WORDS.into()
-        }
-    );
-    assert_eq!(after.reports, before.reports);
-    assert_eq!(fs::read(&path).unwrap(), kept, "the copy was written");
-}
-
-#[test]
-fn with_no_copy_and_the_store_unreadable_the_reports_are_unreadable_naming_them() {
-    let world = World::new();
-    let index = held_index(&world, "0.1.0");
-    reported_by(&world, DEPLOYER, ("srv", &stable()), ("0.1.0", &index), AT);
-    world.fakes.store.fault(
-        StoreOp::ClaimsOf,
-        Fault::Unreadable(WORDS.into()),
-        Times::Once,
-    );
-    match fetched(&world, "srv", &stable(), &[index], AT) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Store);
-            assert!(
-                u.what.contains("the reports of environment srv of lib"),
-                "{}",
-                u.what
-            );
-            assert_eq!(u.said.as_deref(), Some(WORDS));
-        }
-        other => panic!("answered {other:?}, not unreadable"),
-    }
-    assert!(
-        files(copy_of(&world).dir()).is_empty(),
-        "a copy was written"
-    );
-}
-
-#[test]
-fn an_index_the_store_holds_none_of_is_unreadable_naming_it_and_the_copy_is_left() {
-    let world = World::new();
-    let index = held_index(&world, "0.1.0");
-    reported_by(&world, DEPLOYER, ("srv", &stable()), ("0.1.0", &index), AT);
-    fetched(&world, "srv", &stable(), std::slice::from_ref(&index), AT).unwrap();
-    let kept = files(copy_of(&world).dir());
-
-    let gone = Digest::of(b"an index the store never held");
-    match fetched(&world, "srv", &stable(), &[index, gone.clone()], AT + 100) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Store);
-            assert!(u.what.contains(gone.as_str()), "{}", u.what);
-            assert!(u.what.contains("lib/stable"), "{}", u.what);
-        }
-        other => panic!("answered {other:?}, not unreadable"),
-    }
-    assert_eq!(files(copy_of(&world).dir()), kept, "the copy was written");
-}
-
-#[test]
-fn a_copy_that_cannot_be_read_is_unreadable_naming_its_file() {
-    let world = World::new();
-    let index = held_index(&world, "0.1.0");
-    let path = copy_of(&world).path(&env("srv"), &stable());
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, "{ \"at\": ").unwrap();
-    world.fakes.store.fault(
-        StoreOp::ClaimsOf,
-        Fault::Unreadable(WORDS.into()),
-        Times::Once,
-    );
-    match fetched(&world, "srv", &stable(), &[index], AT) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(&path));
-            assert_eq!(u.what, path.display().to_string());
-            assert!(u.said.is_some(), "{u:?}");
-        }
-        other => panic!("answered {other:?}, not unreadable"),
-    }
-}
-
-#[test]
-fn a_copy_that_cannot_be_written_is_unreadable_naming_its_file() {
-    let world = World::new();
-    let index = held_index(&world, "0.1.0");
-    reported_by(&world, DEPLOYER, ("srv", &stable()), ("0.1.0", &index), AT);
-    let path = copy_of(&world).path(&env("srv"), &stable());
-    fs::create_dir_all(path.join("in the way")).unwrap();
-    match fetched(&world, "srv", &stable(), &[index], AT) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(&path));
-            assert_eq!(u.what, path.display().to_string());
-            assert!(u.said.is_some(), "{u:?}");
-        }
-        other => panic!("answered {other:?}, not unreadable"),
-    }
-    let left: Vec<_> = files(path.parent().unwrap())
-        .into_iter()
-        .filter(|(p, _, _)| !p.starts_with(&path))
-        .collect();
-    assert!(left.is_empty(), "a file was left beside: {left:?}");
-}
-
-#[test]
-fn one_index_is_asked_its_claims_once_for_two_environments() {
-    let world = World::new();
-    let desk = of("lib", "desk");
-    let (first, second) = (held_index(&world, "0.1.0"), held_index(&world, "0.2.0"));
-    reported_by(&world, DEPLOYER, ("srv", &stable()), ("0.1.0", &first), AT);
-    reported_by(&world, DEPLOYER, ("desk", &desk), ("0.1.0", &first), AT);
-    let copy = copy_of(&world);
-    let before = world.fakes.store.calls().len();
-    let mut fetch = timber_core::Fetch::new(&world.fakes.store, &copy, AT);
-    let srv = fetch
-        .reports(&env("srv"), &stable(), &[first.clone(), second.clone()])
-        .unwrap();
-    let desk = fetch
-        .reports(&env("desk"), &desk, std::slice::from_ref(&first))
-        .unwrap();
-    assert_eq!(srv.reports.attached.len(), 1);
-    assert_eq!(desk.reports.attached.len(), 1);
-    let asked: Vec<serde_json::Value> = world.fakes.store.calls()[before..]
-        .iter()
-        .map(|c| {
-            assert_eq!(c.op, StoreOp::ClaimsOf, "status asked the store {:?}", c.op);
-            c.given["digest"].clone()
-        })
-        .collect();
-    assert_eq!(asked, [serde_json::json!(first), serde_json::json!(second)]);
 }

@@ -32,12 +32,12 @@ use serde_json::{json, Value};
 use timber_core::{
     apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction, Entry,
     EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, MovesOn, Noted, Overview,
-    OverviewAsk, Published, RebuildAsk, ReportsCopy, Runs, State, StatusAsk,
+    OverviewAsk, Published, RebuildAsk, Runs, State, StatusAsk,
 };
 use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, AskedOf, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
+    DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
     NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId,
     Source, Store, TargetProfile, TargetTable, Version, Why,
 };
@@ -161,10 +161,10 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: s10_the_environments_as_last_fetched_the_store_unreachable,
         },
         Scenario {
-            name: "S12 the reports' copy deleted, the environments the same",
+            name: "S12 the environments answered again from the keeper's reports",
             plays: Some("S12"),
             cites: &[61, 63],
-            run: s12_the_reports_copy_deleted_the_environments_the_same,
+            run: s12_the_environments_answered_again_from_the_keepers_reports,
         },
         Scenario {
             name: "one environment of each state, counted on the part and the row",
@@ -1259,29 +1259,25 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
         "a report by a signer the policy lets claim none was counted: {what}"
     );
     assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
-    // Kept, and never counted
+    // Kept by the keeper, and never counted
     // (a-claim-counts-only-through-a-signer-the-policy-names).
-    let path = ReportsCopy::at(&world.history()).path(&environment(SRV), &channel(STABLE));
-    let copy: Value = serde_json::from_str(
-        &fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display())),
+    let kept: Vec<Digest> = timber_seams::Ledger::reports(
+        &world.fakes.ledger,
+        &environment(SRV),
+        &timber_seams::ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
     )
-    .unwrap_or_else(|e| panic!("{} is not JSON: {e}", path.display()));
-    let kept: Vec<Digest> = copy["reports"]
-        .as_array()
-        .expect("the copy's reports")
-        .iter()
-        .map(|held| {
-            assert_eq!(held["index"], first.index.as_str(), "{copy}");
-            serde_json::from_value::<Envelope>(held["envelope"].clone())
-                .expect("an envelope")
-                .digest()
-        })
-        .collect();
+    .expect("the keeper's reports of srv")
+    .reports
+    .iter()
+    .map(|held| {
+        assert_eq!(held.index, first.index);
+        held.envelope.digest()
+    })
+    .collect();
     assert_eq!(
         kept,
         [report],
-        "the copy does not keep the report uncounted"
+        "the keeper does not keep the report uncounted"
     );
 }
 
@@ -1474,22 +1470,18 @@ fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld)
     assert_eq!(world.writes().len(), writes, "status wrote to the store");
 }
 
-fn s12_the_reports_copy_deleted_the_environments_the_same(world: &FakeWorld) {
+fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorld) {
     one_behind_and_one_not(world);
     let before = asked(world);
     assert_eq!(environments_of(&before).counts, counts(1, 1, 0, 0));
-    let copy = ReportsCopy::at(&world.history());
-    assert!(copy.dir().exists(), "status kept no copy of the reports");
-    fs::remove_dir_all(copy.dir()).expect("the copy is deleted");
-
-    let deleted = asked(world);
-    assert_eq!(
-        deleted.environments, before.environments,
-        "the environments answered otherwise with the reports' copy deleted"
-    );
     assert!(
-        copy.path(&environment(SRV), &channel(STABLE)).exists(),
-        "the reports were not fetched into the copy again"
+        !world.fakes.ledger.reports_recorded().is_empty(),
+        "the keeper holds no report"
+    );
+    let again = asked(world);
+    assert_eq!(
+        again.environments, before.environments,
+        "the environments answered otherwise when asked again"
     );
 }
 

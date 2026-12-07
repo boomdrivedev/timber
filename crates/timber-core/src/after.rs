@@ -40,12 +40,12 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Moved, Moves, NamedSigner, Required,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
+    utc, Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
+    DeclaredEnvironment, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, Ledger, Moved,
+    Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
-use crate::ledger::{held, moved, promotion_of, Asked, Move};
+use crate::ledger::{moved, Asked, Move};
 use crate::{
     answer_json, channels_at, chosen, declared, policy_at, tell, History, Landed, Promoted,
     Reported, BOUND,
@@ -220,67 +220,88 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
         .collect())
 }
 
-/// The gate's and apply's newest report of `environment` of `component`,
-/// which follows `channel`: the chain as the ledger holds it, unreadable
-/// naming it where the ledger answers it as last read or cannot read it
-/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target), the
-/// claims of each index it moved to as the store answers them, with no
-/// copy, unreadable naming the index whose claims the store could not
-/// read or holds none of
-/// (absent-refused-and-unreadable-are-three-answers), and of the reports
-/// among them the newest that counts through `reporters` ([`newest_of`])
-/// (a-channel-moves-only-from-the-version-it-is-at,
-/// nothing-acts-on-a-chain-read-as-last-read,
-/// a-channels-head-is-read-from-its-chain).
+/// The reports the keeper holds of `environment` of `component`, read by
+/// body, none yet counted, in the order recorded, and how the keeper read
+/// them: none where it holds none, read from its source; its own answer
+/// where it cannot read them
+/// (timbers-records-are-events-of-its-store-for-each-drive,
+/// status-reads-what-an-environment-runs-from-its-reports). A report
+/// whose envelope holds no report of that environment and component is
+/// passed over.
+pub fn kept_reports(
+    ledger: &dyn Ledger,
+    environment: &EnvironmentName,
+    component: &ComponentName,
+) -> SeamResult<(Reports, Read)> {
+    let held = match ledger.reports(environment, component) {
+        Ok(held) => held,
+        Err(SeamError::Absent(_)) => HeldReports {
+            reports: Vec::new(),
+            read: Read::Source,
+        },
+        Err(not) => return Err(not),
+    };
+    let attached = held
+        .reports
+        .into_iter()
+        .filter_map(|HeldReport { index, envelope }| {
+            let report = Claim::from_envelope(&envelope)
+                .as_ref()
+                .and_then(Reported::of)
+                .filter(|r| r.environment == *environment && r.component == *component)?;
+            Some(ReportClaim {
+                index,
+                envelope,
+                report,
+            })
+        })
+        .collect();
+    Ok((
+        Reports {
+            environment: environment.clone(),
+            component: component.clone(),
+            attached,
+        },
+        held.read,
+    ))
+}
+
+/// The reports the gate and apply count: the keeper's, read from its
+/// source alone, and unreadable naming the store with the keeper's words
+/// where it answers them as last read
+/// (nothing-acts-on-a-chain-read-as-last-read).
+pub fn acted_reports(
+    ledger: &dyn Ledger,
+    environment: &EnvironmentName,
+    component: &ComponentName,
+) -> SeamResult<Reports> {
+    match kept_reports(ledger, environment, component)? {
+        (reports, Read::Source) => Ok(reports),
+        (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
+            &Source::new(Seam::Ledger, BOUND),
+            format!(
+                "the reports of environment {environment} of {component}, which the keeper \
+                 answers as last read at {}",
+                utc(at)
+            ),
+            Some(said),
+        )),
+    }
+}
+
+/// The gate's and apply's newest report of `environment` of `component`:
+/// of the reports the keeper holds of it, read from its source
+/// ([`acted_reports`]), the newest that counts through `reporters`
+/// ([`newest_of`]) (nothing-acts-on-a-chain-read-as-last-read,
+/// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn newest(
     seams: &Seams,
     environment: &EnvironmentName,
     component: &ComponentName,
-    channel: &ChannelId,
     reporters: &[NamedSigner],
-) -> SeamResult<Newest> {
-    let mut indexes: Vec<Digest> = Vec::new();
-    for envelope in held(seams.ledger.as_ref(), channel)? {
-        indexes.push(promotion_of(channel, &envelope)?.to.index);
-    }
-    let reports = reports(
-        &mut |index| claims_of(seams, channel, index),
-        &indexes,
-        environment,
-        component,
-    )?;
-    newest_of(seams, reporters, &reports).map(|counted| counted.newest)
-}
-
-/// The claims attached to `index`, which `channel`'s chain moved to: an
-/// index the store does not hold is unreadable naming it, since the chain
-/// says a version was there and its reports cannot be read
-/// (absent-refused-and-unreadable-are-three-answers).
-pub(crate) fn claims_of(
-    seams: &Seams,
-    channel: &ChannelId,
-    index: &Digest,
-) -> SeamResult<Vec<Envelope>> {
-    seams
-        .store
-        .claims_of(index)
-        .map_err(|not| index_absent(channel, index, not))
-}
-
-/// An index whose claims the store answered absent, unreadable naming
-/// it; any other answer as it is.
-pub(crate) fn index_absent(channel: &ChannelId, index: &Digest, not: SeamError) -> SeamError {
-    match not {
-        SeamError::Absent(a) => SeamError::unreadable(
-            &a.source,
-            format!(
-                "the claims of {index}, which the chain of {channel} moved to and the store \
-                 holds none of"
-            ),
-            None,
-        ),
-        other => other,
-    }
+) -> SeamResult<Counted> {
+    let reports = acted_reports(seams.ledger.as_ref(), environment, component)?;
+    newest_of(seams, reporters, &reports)
 }
 
 /// What the gate's move on reports is asked: the environment applied, of
@@ -534,16 +555,14 @@ fn one(
     .map(After::Promoted)
 }
 
-/// The newest report of `environment`, read across the chain of the
-/// channel it follows as the policy at the head declares it, and counted
-/// through the signers the policy lets claim a report
+/// The newest report of `environment`, as the keeper holds its reports,
+/// and counted through the signers the policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); absent
 /// naming the environment where the policy declares none of that name in
 /// the component (a-channel-moves-only-from-the-version-it-is-at).
 fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> SeamResult<Newest> {
     let component = &f.component.name;
-    let declared = f
-        .environments
+    f.environments
         .as_ref()
         .map_err(SeamError::clone)?
         .iter()
@@ -558,5 +577,5 @@ fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> 
             )
         })?;
     let reporters = f.reporters.as_ref().map_err(SeamError::clone)?;
-    newest(seams, environment, component, &declared.channel, reporters)
+    newest(seams, environment, component, reporters).map(|counted| counted.newest)
 }
