@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A refusal",
+  "description": "An act was refused: a publish, the gate's judgment of a version, a promotion or an apply, with the refusing source's words verbatim.",
+  "x-permission": "timber.refuse",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "repository",
+    "act",
+    "revision",
+    "component",
+    "version",
+    "channel",
+    "environment",
+    "source",
+    "words",
+    "at"
+  ],
+  "properties": {
+    "repository": { "$ref": "shared.schema.json#/$defs/repository" },
+    "act": {
+      "description": "The act refused: a publish, the gate's judgment of a version, a promotion or an apply.",
+      "type": "string",
+      "enum": ["publish", "accept", "promote", "apply"]
+    },
+    "revision": {
+      "description": "The landed revision the act was of, or null where it names none.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "component": {
+      "description": "The component the act was about, or null where it names none.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "version": {
+      "description": "The version the act was about, or null where it names none.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "channel": {
+      "description": "The channel the act was about, or null where it names none.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "environment": {
+      "description": "The environment the act was about, or null where it names none.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "source": {
+      "description": "The source that refused.",
+      "$ref": "shared.schema.json#/$defs/source"
+    },
+    "words": {
+      "description": "The refusal as timber answered it, with the refusing source's own words verbatim.",
+      "type": "string",
+      "minLength": 1
+    },
+    "at": {
+      "description": "When the act was refused.",
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "examples": [
+    {
+      "repository": "acme/app",
+      "act": "publish",
+      "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+      "component": null,
+      "version": null,
+      "channel": null,
+      "environment": null,
+      "source": { "seam": "landing", "profile": "sluice" },
+      "words": "refused: the output `site` is one no verdict names",
+      "at": "2026-12-07T09:40:12Z"
+    },
+    {
+      "repository": "acme/app",
+      "act": "accept",
+      "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+      "component": "lib",
+      "version": "0.2.0",
+      "channel": null,
+      "environment": null,
+      "source": { "seam": "policy", "profile": "file" },
+      "words": "refused: the artifact lacks the claim `acceptance` its policy requires",
+      "at": "2026-12-07T09:41:00Z"
+    }
+  ]
+}

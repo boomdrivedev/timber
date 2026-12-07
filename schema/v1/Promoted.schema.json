@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A promotion",
+  "description": "The gate appended a promotion to a channel's chain: the promotion's claim whole, as signed, at the head of the chain.",
+  "x-permission": "timber.promote",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repository", "component", "channel", "index", "digest", "predecessor", "envelope"],
+  "properties": {
+    "repository": { "$ref": "shared.schema.json#/$defs/repository" },
+    "component": { "$ref": "shared.schema.json#/$defs/component" },
+    "channel": { "$ref": "shared.schema.json#/$defs/channel" },
+    "index": {
+      "description": "The digest of the index the channel moved to.",
+      "$ref": "shared.schema.json#/$defs/digest"
+    },
+    "digest": {
+      "description": "The digest of the promotion's envelope.",
+      "$ref": "shared.schema.json#/$defs/digest"
+    },
+    "predecessor": {
+      "description": "The digest of the promotion's claim it follows, or null for the chain's first.",
+      "type": ["string", "null"],
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "envelope": { "$ref": "shared.schema.json#/$defs/envelope" }
+  },
+  "examples": [
+    {
+      "repository": "acme/app",
+      "component": "lib",
+      "channel": "stable",
+      "index": "sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e",
+      "digest": "sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f",
+      "predecessor": "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "envelope": "eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0="
+    },
+    {
+      "repository": "acme/app",
+      "component": "repository",
+      "channel": "beta",
+      "index": "sha256:5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f",
+      "digest": "sha256:e6d5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5",
+      "predecessor": null,
+      "envelope": "eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0="
+    }
+  ]
+}
