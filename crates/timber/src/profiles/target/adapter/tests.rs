@@ -168,6 +168,60 @@ fn git_at(head: &'static str, status: &'static str) -> StandIn {
     })
 }
 
+/// The maker over a fake store, in the checkout, the host naming no
+/// credential.
+fn maker() -> Made {
+    Made::new(
+        Box::new(|| Ok(Box::new(FakeStore::new()) as Box<dyn Store>)),
+        Path::new(CHECKOUT),
+        &Credentials::default(),
+    )
+}
+
+#[test]
+fn the_maker_reads_the_repositorys_definition() {
+    let tool = StandIn::quiet("tool");
+    let written: toml::Table = toml::from_str(READS).unwrap();
+    let target = maker()
+        .defined(
+            &TargetProfile::new(NAME),
+            &serde_json::to_value(written).unwrap(),
+        )
+        .unwrap_or_else(|not| panic!("the maker answered {not:?}"));
+    assert_eq!(
+        target.desired(&production(), &|| Ok(index(2))),
+        Ok(index(2))
+    );
+    let (_, said) = unread(target.current(&environment(json!({ "region": "eu" }))));
+    assert!(
+        said.ends_with("; the scripted adapter reads state"),
+        "the target made is not the definition's: {said}"
+    );
+    assert!(tool.calls().is_empty(), "a program was run");
+}
+
+#[test]
+fn the_maker_refuses_a_definition_in_its_words() {
+    let definition = json!({ "command": "flyctl deploy", "apply": [["flyctl", "deploy"]] });
+    match maker().defined(&TargetProfile::new("fly"), &definition) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, Source::new(Seam::Target, "fly"));
+            assert_eq!(u.what, "[adapters.fly]");
+            assert_eq!(
+                u.said.as_deref(),
+                Some(
+                    "[adapters.fly] in the repository's .config/timber.toml names command, which \
+                     a definition does not hold: a definition holds settings, credentials, drop, \
+                     env, at_revision, folder, apply and read, and an environment names no \
+                     command line"
+                )
+            );
+        }
+        Err(not) => panic!("the maker answered {not:?}"),
+        Ok(_) => panic!("the maker made a target of a definition holding command"),
+    }
+}
+
 mod reads {
     use super::*;
 
@@ -417,6 +471,7 @@ mod applies {
 mod group {
     use std::cell::Cell;
 
+    use timber_conformance::seams::adapters::{self, AdaptersRig};
     use timber_conformance::seams::target::{self, TargetRig};
     use timber_conformance::{run, Rig};
     use timber_seams::{BuildId, Envelope, Held, Name, Pushed, Put};
@@ -471,10 +526,55 @@ mod group {
         }
     }
 
+    impl Aliased {
+        /// A version of one file published, and read at `digest` as a
+        /// store holds an index at its own.
+        fn verified(&self, digest: &Digest) -> Verified {
+            let published = publish(&self.store, None, &[("worker", "the worker")], &[]);
+            self.aliases
+                .borrow_mut()
+                .insert(digest.clone(), published.index().clone());
+            Verified::new(digest.clone(), published.version().clone(), published.tag())
+        }
+    }
+
     /// What the stand-in `tool` keeps of each state it deployed: the
     /// index and the moment its apply handed it, as a program records
     /// them in its own system.
     type Marker = Rc<RefCell<BTreeMap<String, (String, String)>>>;
+
+    /// A stand-in `tool` whose deploy keeps `TIMBER_INDEX` and `TIMBER_AT`
+    /// under the state it is handed, and whose read prints them, where it
+    /// keeps them, as `timber.index` and `timber.at`; a read of
+    /// [`UNREACHABLE`] fails with [`WORDS`].
+    fn marking() -> StandIn {
+        let held: Marker = Rc::default();
+        StandIn::new("tool", move |call| {
+            let args = call.args_text();
+            let state = args[1].clone();
+            let var = |name| call.var(name).unwrap().to_string_lossy().into_owned();
+            Ok(match args[0].as_str() {
+                "deploy" => {
+                    held.borrow_mut()
+                        .insert(state, (var("TIMBER_INDEX"), var("TIMBER_AT")));
+                    Ran::exited(0, "", "")
+                }
+                _ if state == UNREACHABLE => Ran::exited(1, "", WORDS),
+                _ => match held.borrow().get(&state) {
+                    Some((index, at)) => Ran::exited(
+                        0,
+                        json!({ "timber": { "index": index, "at": at } }).to_string(),
+                        "",
+                    ),
+                    None => Ran::exited(1, "", format!("no state at {state}")),
+                },
+            })
+        })
+    }
+
+    /// The state whose read fails, and the words it fails with.
+    const UNREACHABLE: &str = "gone";
+    const WORDS: &str = "dial tcp: lookup state.example.com: no such host";
 
     /// The target group's rig over an adapter whose runs are a stand-in
     /// `tool`: its apply keeps `TIMBER_INDEX` and `TIMBER_AT` under the
@@ -492,32 +592,8 @@ mod group {
     }
 
     impl AdapterRig {
-        const UNREACHABLE: &'static str = "gone";
-        const WORDS: &'static str = "dial tcp: lookup state.example.com: no such host";
-
         fn new(text: &str) -> AdapterRig {
-            let held: Marker = Rc::default();
-            let tool = StandIn::new("tool", move |call| {
-                let args = call.args_text();
-                let state = args[1].clone();
-                let var = |name| call.var(name).unwrap().to_string_lossy().into_owned();
-                Ok(match args[0].as_str() {
-                    "deploy" => {
-                        held.borrow_mut()
-                            .insert(state, (var("TIMBER_INDEX"), var("TIMBER_AT")));
-                        Ran::exited(0, "", "")
-                    }
-                    _ if state == Self::UNREACHABLE => Ran::exited(1, "", Self::WORDS),
-                    _ => match held.borrow().get(&state) {
-                        Some((index, at)) => Ran::exited(
-                            0,
-                            json!({ "timber": { "index": index, "at": at } }).to_string(),
-                            "",
-                        ),
-                        None => Ran::exited(1, "", format!("no state at {state}")),
-                    },
-                })
-            });
+            let tool = marking();
             let store = Aliased::default();
             let target = Adapter::new(
                 definition(text),
@@ -557,12 +633,7 @@ mod group {
         /// core's place, which makes a `Verified` after its verify
         /// (a-reconciler-verifies-before-every-apply).
         fn verified(&self, digest: &Digest) -> Verified {
-            let published = publish(&self.store.store, None, &[("worker", "the worker")], &[]);
-            self.store
-                .aliases
-                .borrow_mut()
-                .insert(digest.clone(), published.index().clone());
-            Verified::new(digest.clone(), published.version().clone(), published.tag())
+            self.store.verified(digest)
         }
 
         /// The adapter is pushed to, handed the head at desired, so
@@ -580,7 +651,7 @@ mod group {
                         .into(),
                 );
             }
-            (self.next(Some(Self::UNREACHABLE)), Self::WORDS.into())
+            (self.next(Some(UNREACHABLE)), WORDS.into())
         }
 
         fn holds_marker(&self) -> bool {
@@ -612,5 +683,74 @@ mod group {
         report.assert();
         let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
         assert_eq!(not, ["converged and reported"], "{report}");
+    }
+
+    /// The adapters group's rig over the maker: its store an aliased one,
+    /// its definitions run a stand-in `tool` keeping a marker in memory.
+    struct MadeRig {
+        store: Aliased,
+        made: Made,
+        states: Cell<u32>,
+        _tool: StandIn,
+    }
+
+    impl MadeRig {
+        fn new() -> MadeRig {
+            let store = Aliased::default();
+            let opened = store.clone();
+            MadeRig {
+                made: Made::new(
+                    Box::new(move || Ok(Box::new(opened.clone()) as Box<dyn Store>)),
+                    Path::new(CHECKOUT),
+                    &Credentials::default(),
+                ),
+                store,
+                states: Cell::new(0),
+                _tool: marking(),
+            }
+        }
+    }
+
+    impl Rig for MadeRig {
+        fn profile(&self) -> String {
+            "adapter".into()
+        }
+    }
+
+    impl AdaptersRig for MadeRig {
+        fn adapters(&self) -> &dyn Adapters {
+            &self.made
+        }
+
+        fn definition(&self) -> (TargetProfile, Value) {
+            let written: toml::Table = toml::from_str(READS).unwrap();
+            (
+                TargetProfile::new(NAME),
+                serde_json::to_value(written).unwrap(),
+            )
+        }
+
+        fn foreign_definition(&self) -> (TargetProfile, Value, String) {
+            let (name, mut definition) = self.definition();
+            definition["command"] = json!("flyctl deploy");
+            (name, definition, "command".into())
+        }
+
+        fn environment(&self) -> Environment {
+            self.states.set(self.states.get() + 1);
+            environment(json!({ "state": format!("state-{}", self.states.get()) }))
+        }
+
+        fn verified(&self, digest: &Digest) -> Verified {
+            self.store.verified(digest)
+        }
+    }
+
+    #[test]
+    fn the_maker_keeps_the_adapters_contract() {
+        run(adapters::GROUP, &adapters::scenarios(), &|| {
+            Box::new(MadeRig::new())
+        })
+        .assert();
     }
 }

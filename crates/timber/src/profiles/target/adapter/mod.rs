@@ -15,6 +15,10 @@
 //! says so, with the version's files in a folder of its own, and the
 //! first run that fails is the answer in its own words
 //! (absent-refused-and-unreadable-are-three-answers).
+//!
+//! [`Made`] is the binding's maker of targets from the repository's
+//! definitions: it reads a definition the policy carries through the same
+//! reader as timber's own and the host's, and answers an [`Adapter`].
 
 pub mod definition;
 pub mod runs;
@@ -29,8 +33,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 use timber_seams::{
-    Digest, Environment, Head, IndexMeta, Running, Seam, SeamError, SeamResult, Source, Store,
-    Target, Verified, Why,
+    Adapters, Digest, Environment, Head, IndexMeta, Running, Seam, SeamError, SeamResult, Source,
+    Store, Target, TargetProfile, Verified, Why,
 };
 
 use crate::bindings::Credentials;
@@ -271,5 +275,58 @@ impl Target for Adapter {
 
     fn report(&self, environment: &Environment) -> SeamResult<Running> {
         self.running(environment)
+    }
+}
+
+/// Where a definition the repository writes is written, as an answer names
+/// it.
+pub const REPOSITORY: &str = "the repository's .config/timber.toml";
+
+/// A binding of the store, opened for each target made, since a store is
+/// not shared.
+pub type StoreBinder = Box<dyn Fn() -> SeamResult<Box<dyn Store>>>;
+
+/// The maker of targets from the repository's definitions, bound for
+/// apply: each definition the policy carries read through the one reader,
+/// and the [`Adapter`] over it, in the checkout, through a store binding
+/// of its own, with the host's credentials
+/// (timber-meets-each-system-through-an-adapter).
+pub struct Made {
+    store: StoreBinder,
+    checkout: PathBuf,
+    credentials: Credentials,
+}
+
+impl Made {
+    pub fn new(store: StoreBinder, checkout: &Path, credentials: &Credentials) -> Made {
+        Made {
+            store,
+            checkout: checkout.to_path_buf(),
+            credentials: credentials.clone(),
+        }
+    }
+}
+
+impl Adapters for Made {
+    /// The adapter over `definition`, or unreadable naming
+    /// `[adapters.<name>]` with the reader's words, before any store is
+    /// opened or program run.
+    fn defined(&self, name: &TargetProfile, definition: &Value) -> SeamResult<Box<dyn Target>> {
+        let source = Source::new(Seam::Target, name.as_str());
+        let table = format!("[adapters.{name}]");
+        let unreadable = |said: String| SeamError::unreadable(&source, table.clone(), Some(said));
+        let written: toml::Table = serde_json::from_value(definition.clone()).map_err(|e| {
+            unreadable(format!(
+                "{table} in {REPOSITORY} is no table of a definition: {e}"
+            ))
+        })?;
+        let definition =
+            definition::read(&written, name.as_str(), REPOSITORY).map_err(unreadable)?;
+        Ok(Box::new(Adapter::new(
+            definition,
+            &self.checkout,
+            (self.store)()?,
+            &self.credentials,
+        )))
     }
 }

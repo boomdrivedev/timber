@@ -738,7 +738,8 @@ impl Landing for NoLanding {
 }
 
 /// The maker of targets from definitions of every command but apply, which
-/// binds no adapter: every definition answered unreadable, saying so
+/// binds no adapter: every definition answered unreadable, saying so; apply
+/// binds [`profiles::target::adapter::Made`]
 /// (timber-meets-each-system-through-an-adapter).
 struct NoAdapters(For);
 
@@ -945,6 +946,7 @@ pub fn bind(
             repository,
             named_repository.clone(),
             &bindings.credentials,
+            &[],
         )?;
         let ledger = ledger(&opened)?;
         (bound, ledger, BTreeMap::new(), targets)
@@ -968,6 +970,20 @@ pub fn bind(
             BTreeMap::new(),
         )
     };
+    // Apply makes a target from the repository's definition of an
+    // environment's adapter, through a store of its own, never made
+    // (timber-meets-each-system-through-an-adapter); every other command
+    // binds no adapter.
+    let adapters: Box<dyn Adapters> = if command == For::Apply {
+        let (table, named) = (store.clone(), named_repository.clone());
+        Box::new(profiles::target::adapter::Made::new(
+            Box::new(move || profiles::store::bind(&table, false, named.clone())),
+            repository,
+            &bindings.credentials,
+        ))
+    } else {
+        Box::new(NoAdapters(command))
+    };
     Ok(Binding {
         seams: Seams {
             store: bound,
@@ -981,7 +997,7 @@ pub fn bind(
             },
             projections,
             targets,
-            adapters: Box::new(NoAdapters(command)),
+            adapters,
             roots: Box::new(HostRoots {
                 store: store.clone(),
                 repository: named_repository.clone(),
