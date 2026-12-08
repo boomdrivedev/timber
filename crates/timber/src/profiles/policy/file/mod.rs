@@ -1401,7 +1401,7 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
         "ci" if CI_SERVICES.contains(&name) => AppliedBy::Ci(name.to_string()),
         "ci" => {
             return Err(format!(
-                "{table} names the CI service {name}, whose job the cloud does not start: runs.ci names {}, and a CI service the cloud does not start is bound as a schedule, and {RUNS_FORM}",
+                "{table} names the CI service {name}, whose job the cloud does not start: runs.ci names {}, a CI service the cloud does not start is bound as a schedule, and {RUNS_FORM}",
                 CI_SERVICES.join(" or ")
             ))
         }

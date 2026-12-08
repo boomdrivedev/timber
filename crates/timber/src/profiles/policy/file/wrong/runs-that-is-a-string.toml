@@ -1,0 +1,4 @@
+# A runs that is a string, no table.
+[environments.site]
+channel = "stable"
+runs = "github-actions"
