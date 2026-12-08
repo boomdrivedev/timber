@@ -268,6 +268,7 @@ fn signed(revision: &Revision, recorded: &Recorded) -> Verdict {
                 signer: recorded.signer.clone(),
                 keyid: String::new(),
                 sig,
+                material: None,
             },
         ),
         found: format!(

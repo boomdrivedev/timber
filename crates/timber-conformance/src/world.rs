@@ -1264,6 +1264,7 @@ mod tests {
                 signer: world.host.clone(),
                 keyid: String::new(),
                 sig: vec![1],
+                material: None,
             },
         );
         store.attach(&digest, &envelope).unwrap();

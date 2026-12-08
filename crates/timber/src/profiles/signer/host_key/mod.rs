@@ -342,6 +342,7 @@ impl Signer for HostKey {
                 signer: signing.signer.clone(),
                 keyid: String::new(),
                 sig: sig.into_bytes(),
+                material: None,
             },
         ))
     }

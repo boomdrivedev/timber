@@ -766,6 +766,7 @@ fn p256_signed() -> Envelope {
             signer: SignerId::new(ARN),
             keyid: ARN.into(),
             sig: sig.to_der().as_bytes().to_vec(),
+            material: None,
         },
     )
 }

@@ -47,6 +47,7 @@ fn sealed(claim: &Claim) -> Envelope {
             signer: SignerId::new("gate"),
             keyid: String::new(),
             sig: vec![7],
+            material: None,
         },
     )
 }

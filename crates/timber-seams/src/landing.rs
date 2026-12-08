@@ -77,6 +77,7 @@ mod tests {
                     signer: SignerId::new("landing"),
                     keyid: "SHA256:l4nd".into(),
                     sig: vec![7],
+                    material: None,
                 },
             ),
             found: "the landing's record of run 12".into(),

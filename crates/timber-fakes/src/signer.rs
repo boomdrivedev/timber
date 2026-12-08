@@ -91,6 +91,7 @@ impl Signer for FakeSigner {
                         signer: identity.clone(),
                         keyid: String::new(),
                         sig,
+                        material: None,
                     },
                 ))
             },

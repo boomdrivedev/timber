@@ -880,6 +880,7 @@ fn sealed(words: &[u8]) -> Envelope {
             signer: SignerId::new(GATE),
             keyid: String::new(),
             sig: vec![1],
+            material: None,
         },
     )
 }
