@@ -16,7 +16,8 @@ A listing SHALL name one workflow on one ref by its identity,
 the identity that GitHub Actions' token issuer,
 `https://token.actions.githubusercontent.com`, gives a run of it (C.9).
 A listing of the profile's form that does not parse SHALL make verify
-unreadable naming the signer and the listing.
+unreadable naming the signer and the listing, whatever the envelope
+carries (`a-listed-signer-that-cannot-be-read-is-unreadable`).
 
 #### Scenario: main's workflow listed
 
@@ -27,6 +28,11 @@ unreadable naming the signer and the listing.
 
 - **WHEN** a policy lists `main` by `https://github.com/acme/shop/.github/workflows/ci.yml`, and verify is asked of an envelope against it
 - **THEN** verify answers unreadable naming `main` and its listing, saying the identity names no ref
+
+#### Scenario: A key's envelope against a listing that names no ref
+
+- **WHEN** an envelope carrying only an Ed25519 signature is verified against `main` listed by `https://github.com/acme/shop/.github/workflows/ci.yml`
+- **THEN** verify answers unreadable naming `main` and its listing, saying the identity names no ref, never refused, and nothing is reached
 
 ### Requirement: The profile reads a listing that names a GitHub workflow
 
@@ -162,6 +168,11 @@ certificate names (S5, 9, 80).
 - **WHEN** an envelope signed in a run of `ci.yml` on `refs/heads/dev` is verified against `main` listed by `ci.yml@refs/heads/main`
 - **THEN** verify is refused naming `main` as checked, its words naming the identity `ci.yml@refs/heads/dev`
 
+#### Scenario: No signer checked is listed by a workflow
+
+- **WHEN** an envelope signed in a run of `ci.yml` on `refs/heads/main` is verified against `desk` listed by a key alone
+- **THEN** verify is refused naming `desk` as checked, its words saying no signer checked is listed by a workflow identity and naming the identity `ci.yml@refs/heads/main`, and nothing is reached
+
 ### Requirement: verify names the run a signature was made in
 
 verify SHALL answer, beside the signer, the run its certificate names:
@@ -194,13 +205,17 @@ the signature good nor breaks it (81, 143).
 
 ### Requirement: An envelope of another form is refused unreached
 
-verify SHALL be refused, saying none of the signers checked made it and
-reaching nothing, for an envelope whose signatures carry no certificate
-and log entry, as a host key's or a key service's do (80).
+Where every listing of the profile's form among the signers checked
+parses, verify SHALL be refused, saying none of the signers checked
+made it and reaching nothing, for an envelope whose signatures carry no
+certificate and log entry, as a host key's or a key service's do (80).
+A listing of the profile's form that does not parse makes verify
+unreadable first, as a workflow identity's listing requires
+(`a-listed-signer-that-cannot-be-read-is-unreadable`).
 
 #### Scenario: A host key's envelope
 
-- **WHEN** the profile verifies an envelope carrying only an Ed25519 signature against `main`'s listing
+- **WHEN** the profile verifies an envelope carrying only an Ed25519 signature against `main`'s listing, which parses
 - **THEN** it is refused, saying none of the signers checked made it, and nothing is reached
 
 ### Requirement: The profile signs through the instance it is bound to

@@ -72,8 +72,14 @@ release, 0.18, with their default crypto backend.
   verification material its `material` (decision 2). The async calls
   run on a runtime of the profile's own, as the KMS profile's do.
   Nothing outlives the call.
-- **verify** returns refused unreached for an envelope with no
-  signature carrying material. Otherwise, for each listing it reads, in
+- **verify** first parses each listing it reads, as the key service
+  profile does, so a listing of its form that does not parse is
+  unreadable whatever the envelope carries
+  (`a-listed-signer-that-cannot-be-read-is-unreadable`). It then
+  returns refused unreached for an envelope with no signature carrying
+  material. Where no signer checked is listed by a workflow identity, it
+  is refused naming the identity each carried certificate names, read
+  from the envelope alone. Otherwise, for each listing it reads, in
   order, it rebuilds a v0.3 bundle from the envelope and that
   signature's material, and verifies it under the bound root with
   `VerificationPolicy::new(identity, "https://token.actions.githubusercontent.com")`.
