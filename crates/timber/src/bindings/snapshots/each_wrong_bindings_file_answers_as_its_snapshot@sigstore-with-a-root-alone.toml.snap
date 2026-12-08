@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/bindings/tests.rs
+expression: bound_for_each_command(&text)
+input_file: crates/timber/src/bindings/wrong/sigstore-with-a-root-alone.toml
+---
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [sigstore]; it said: [sigstore] names root alone, and the table names both root, the instance's trusted root, and signing, its signing configuration

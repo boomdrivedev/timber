@@ -352,6 +352,83 @@ pub fn unreaching(instance: &Instance) -> Vec<Box<dyn Signer>> {
     ]
 }
 
+/// The Sigstore instance `[sigstore]` names: the paths of its trusted
+/// root and its signing configuration (118, 142, C.9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sigstore {
+    pub root: PathBuf,
+    pub signing: PathBuf,
+}
+
+/// The bindings file's `[sigstore]` table at `file`, its `~/` paths
+/// expanded against `home`: `root` and `signing`, both, each the path of a
+/// file in Sigstore's own JSON; unreadable naming the file and the table or
+/// its key where it names one without the other, a key besides them, or a
+/// value that is no path, absolute or beginning `~/` (58, 59, core.19).
+/// No file is read here.
+pub fn read_sigstore(
+    file: &Path,
+    home: Option<&Path>,
+    table: &toml::Table,
+) -> SeamResult<Sigstore> {
+    if let Some(other) = table
+        .keys()
+        .find(|k| !matches!(k.as_str(), "root" | "signing"))
+    {
+        return Err(unreadable(
+            file,
+            Some(&format!("[sigstore] {other}")),
+            format!("[sigstore] names {other}, and reads root and signing alone"),
+        ));
+    }
+    if let [one] = table.keys().collect::<Vec<_>>()[..] {
+        return Err(unreadable(
+            file,
+            Some("[sigstore]"),
+            format!(
+                "[sigstore] names {one} alone, and the table names both root, the instance's \
+                 trusted root, and signing, its signing configuration"
+            ),
+        ));
+    }
+    let path = |key: &str| -> SeamResult<PathBuf> {
+        let at = format!("[sigstore] {key}");
+        let text = table
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| unreadable(file, Some(&at), format!("{at} is not a string")))?;
+        path_of(file, home, &at, text)
+    };
+    Ok(Sigstore {
+        root: path("root")?,
+        signing: path("signing")?,
+    })
+}
+
+/// The instance the workflow identity signs through and verifies under:
+/// the one `[sigstore]` names, its files read now, or with none
+/// Sigstore's public-good instance as the pinned crates carry it, no file
+/// read. Unreadable naming the bindings file and the file `[sigstore]`
+/// names that cannot be read or does not parse as its form, with the
+/// operating system's or the parser's words.
+pub fn instance(file: &Path, sigstore: Option<&Sigstore>) -> SeamResult<Instance> {
+    let Some(sigstore) = sigstore else {
+        return Ok(Instance::public_good());
+    };
+    Instance::read(&sigstore.root, &sigstore.signing).map_err(|(named, words)| {
+        let key = if named == sigstore.root {
+            "root"
+        } else {
+            "signing"
+        };
+        unreadable(
+            file,
+            Some(&format!("[sigstore] {key}")),
+            format!("{}: {words}", named.display()),
+        )
+    })
+}
+
 /// The host's own signer, which the host trusts for reading, so it
 /// consumes what it published itself
 /// (the-host-binds-its-seams-in-one-file): the signer `[signing]` names,

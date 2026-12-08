@@ -18,6 +18,15 @@
 //! signer = "laptop"
 //! key = "~/.config/timber/signing"
 //!
+//! # In main's CI job, a GitHub Actions job's workflow identity:
+//! # [signing]
+//! # signer = "main"
+//! # workflow = "github-actions"
+//!
+//! # [sigstore]                                    # another Sigstore instance
+//! # root = "~/.config/timber/sigstore/trusted_root.json"
+//! # signing = "~/.config/timber/sigstore/signing_config.json"
+//!
 //! [trust.ci]
 //! ssh = "ssh-ed25519 AAAA… ci@box"
 //!
@@ -28,8 +37,13 @@
 //! `[store]` and `[landing]` each name their profile by their one key, so
 //! a later profile is a new key and not a new shape;
 //! `[signing]` names the host's signer and its key file, in the
-//! landing's own `[signing]` shape, or a key in a key service by the
-//! key's own name. The file binds no gate: no act accepts a version, a
+//! landing's own `[signing]` shape, a key in a key service by the
+//! key's own name, or the host's signer and `workflow = "github-actions"`,
+//! a GitHub Actions job's workflow identity, which signs with no key.
+//! `[sigstore]` names the Sigstore instance the workflow identity signs
+//! through and verifies under, by the paths of its trusted root and its
+//! signing configuration; with none, it is Sigstore's public-good
+//! instance as the pinned Sigstore crates carry it. The file binds no gate: no act accepts a version, a
 //! publish moves nothing, and main's CI job runs `timber follow` as a step
 //! of its own after its publish
 //! (a-channel-move-is-signed-by-whoever-makes-it,
@@ -158,7 +172,7 @@ use timber_seams::{
 };
 
 use crate::profiles::ledger::drive::client::{self, Client, Starter};
-use crate::profiles::signer::Signing;
+use crate::profiles::signer::{Signing, Sigstore};
 use crate::{profiles, Binding};
 
 #[cfg(test)]
@@ -198,6 +212,7 @@ pub struct Bindings {
     pub store: Option<Table>,
     pub landing: Option<Table>,
     pub signing: Option<Signing>,
+    pub sigstore: Option<Sigstore>,
     pub trust: Vec<NamedSigner>,
     pub credentials: Credentials,
 }
@@ -391,6 +406,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
         store: None,
         landing: None,
         signing: None,
+        sigstore: None,
         trust: Vec::new(),
         credentials: Credentials {
             file: file.to_path_buf(),
@@ -405,7 +421,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 Some(&name),
                 format!(
                     "{name} is not a table; the file binds [store], [landing], [signing], \
-                     [trust] and [credentials]"
+                     [sigstore], [trust] and [credentials]"
                 ),
             ));
         };
@@ -434,6 +450,9 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 ))
             }
             "signing" => bindings.signing = Some(profiles::signer::read(file, home, table)?),
+            "sigstore" => {
+                bindings.sigstore = Some(profiles::signer::read_sigstore(file, home, table)?)
+            }
             "trust" => {
                 for (id, value) in table {
                     bindings.trust.push(trusted(file, id, value)?);
@@ -461,7 +480,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     Some(&at),
                     format!(
                         "{at} is no table of the bindings file, which binds [store], \
-                         [landing], [signing], [trust] and [credentials]"
+                         [landing], [signing], [sigstore], [trust] and [credentials]"
                     ),
                 ))
             }
@@ -902,9 +921,9 @@ pub fn bind_in(
         (None, _) => None,
     };
     // The Sigstore instance the workflow identity signs through and
-    // verifies under: the public-good instance as the pinned crates carry
-    // it.
-    let instance = profiles::signer::workflow::Instance::public_good();
+    // verifies under: the one `[sigstore]` names, or the public-good
+    // instance as the pinned crates carry it (118, 142, C.9).
+    let instance = profiles::signer::instance(file, bindings.sigstore.as_ref())?;
     let mut trust = Vec::new();
     if command == For::Sync {
         trust.extend(profiles::signer::own(signing)?);

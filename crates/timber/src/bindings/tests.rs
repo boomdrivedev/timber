@@ -235,6 +235,7 @@ fn no_file_reads_as_an_empty_file() {
         store: None,
         landing: None,
         signing: None,
+        sigstore: None,
         trust: Vec::new(),
         credentials: Credentials {
             file: host.file(),

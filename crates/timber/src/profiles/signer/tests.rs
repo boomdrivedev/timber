@@ -591,3 +591,44 @@ mod own {
         assert!(!said.is_empty());
     }
 }
+
+// Requirement: `[sigstore]` names the Sigstore instance
+
+#[test]
+fn sigstore_names_another_instance_by_its_root_and_signing_configuration() {
+    let dir = TempDir::new().unwrap();
+    let at = dir.path().join(".config/timber/sigstore");
+    fs::create_dir_all(&at).unwrap();
+    fs::write(
+        at.join("trusted_root.json"),
+        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
+    )
+    .unwrap();
+    fs::write(
+        at.join("signing_config.json"),
+        sigstore_trust_root::SIGSTORE_PRODUCTION_SIGNING_CONFIG,
+    )
+    .unwrap();
+    let table: toml::Table = toml::from_str(
+        "root = \"~/.config/timber/sigstore/trusted_root.json\"\n\
+         signing = \"~/.config/timber/sigstore/signing_config.json\"",
+    )
+    .unwrap();
+    let sigstore = read_sigstore(&file(), Some(dir.path()), &table).unwrap();
+    assert_eq!(
+        sigstore,
+        Sigstore {
+            root: at.join("trusted_root.json"),
+            signing: at.join("signing_config.json"),
+        }
+    );
+    let instance = instance(&file(), Some(&sigstore)).unwrap();
+    assert!(format!("{instance:?}").contains("trusted_root.json"));
+    let given = instance_of_none();
+    assert_eq!(format!("{given:?}"), "Sigstore's public-good instance");
+}
+
+/// The instance bound where the file names no `[sigstore]`, no file read.
+fn instance_of_none() -> workflow::Instance {
+    instance(Path::new("/no/such/config.toml"), None).unwrap()
+}
