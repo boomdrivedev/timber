@@ -5,8 +5,11 @@
 //! a-claim-counts-only-through-a-signer-the-policy-names,
 //! a-lapsed-signers-signature-is-made-and-expired), and the notes the
 //! index names, read from the store
-//! (a-versions-notes-are-rendered-by-the-version-rules-tool). It reaches
-//! no verdict of the gate's, and writes nothing.
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). An
+//! acceptance a store holds from before timber signed none is named as
+//! made and counted for no check
+//! (verify-answers-a-claim-signed-under-timbers-old-type). It writes
+//! nothing.
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
@@ -309,11 +312,12 @@ pub(crate) fn chosen<'d>(
 /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). For a report, the
 /// environment it reports of `on`. It counts only when its maker may claim
 /// its kind, and for a verdict its check
-/// (a-claim-counts-only-through-a-signer-the-policy-names); an expired
+/// (a-claim-counts-only-through-a-signer-the-policy-names), and an
+/// acceptance never counts, timber signing none
+/// (timber-signs-under-the-public-catalogue-of-claim-kinds); an expired
 /// maker is reported beside and still counts
-/// (a-lapsed-signers-signature-is-made-and-expired). The gate tells by it
-/// too, and adds the joins acceptance needs, and a promotion's judgment
-/// tells by it unchanged.
+/// (a-lapsed-signers-signature-is-made-and-expired). Every check of a move
+/// tells by it too.
 pub(crate) fn tell(
     seams: &Seams,
     signers: &[NamedSigner],
@@ -347,14 +351,15 @@ pub(crate) fn tell(
             Err(not) => return Err(not),
         }
     }
-    let counts = made.as_ref().is_some_and(|m| {
-        signers.iter().any(|s| {
-            s.id == m.signer
-                && kind.is_some_and(|k| s.kinds.contains(&k))
-                && (kind != Some(ClaimKind::Verdict)
-                    || check.as_ref().is_some_and(|c| s.checks.contains(c)))
-        })
-    });
+    let counts = kind != Some(ClaimKind::Acceptance)
+        && made.as_ref().is_some_and(|m| {
+            signers.iter().any(|s| {
+                s.id == m.signer
+                    && kind.is_some_and(|k| s.kinds.contains(&k))
+                    && (kind != Some(ClaimKind::Verdict)
+                        || check.as_ref().is_some_and(|c| s.checks.contains(c)))
+            })
+        });
     // A report names the environment it reports, as a verdict its
     // check; one whose body is no report's of `on` names none.
     let environment = match kind {
