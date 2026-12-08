@@ -140,12 +140,17 @@ store for the drive, made with weir as every tool's store is: the drive
 `local` on every host, and a drive an account names synced through
 Boomdrive Cloud; the host's serving process leading each store, and a
 command opening one alone where none answers; each command naming its
-drive, and status showing the store's sync.\
+drive, and status showing the store's sync. Each channel move signed by
+whoever makes it, with no gate: main's CI job moves `beta` by `timber
+follow` as a step of its own after its publish, a person's key moves
+`stable` by `timber promote`, and every apply checks the move it runs,
+its signer for its kind, where it moves from and the claims its version
+carries.\
 *Done when* two checkouts on one drive answer one chain with nothing
 written, a deleted store is rebuilt to the same record and each chain
-comes back at the gate's next act on it, and no command reads or writes
-a ref under `refs/timber/ledger/`, which is gone with the `[ledger]`
-table.
+comes back at its next move, no command reads or writes a ref under
+`refs/timber/ledger/`, which is gone with the `[ledger]` table, and no
+act accepts a version or signs an acceptance.
 
 ## Phase 2 · Open to others
 

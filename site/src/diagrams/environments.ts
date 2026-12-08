@@ -46,7 +46,7 @@ const style = `
 
 const title = "timber: a channel moves and its environments converge";
 const desc =
-  "The stable channel moves from 1.4.1 to 1.4.2 by a signed promotion, recorded in the ledger, in timber's store for the drive. Three environments follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, verifies the gate’s signature and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
+  "The stable channel moves from 1.4.1 to 1.4.2 by a signed promotion, recorded in the ledger, in timber's store for the drive. Three environments follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, checks the move’s signer and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
 
 const env = (
   o: string[],
@@ -123,7 +123,7 @@ function wide(): string {
     202,
     360,
     "Kubernetes · pulls",
-    "Flux watches the tag, verifies the gate’s signature",
+    "Flux watches the tag, checks the move’s signer",
     "a watcher reports what runs",
     "runs 1.4.2",
     true,
@@ -184,7 +184,7 @@ function tall(): string {
     434,
     320,
     "Kubernetes · pulls",
-    "Flux verifies the gate’s signature, applies",
+    "Flux checks the move’s signer, applies",
     "a watcher reports what runs",
     "runs 1.4.2",
     true,
