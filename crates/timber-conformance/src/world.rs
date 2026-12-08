@@ -174,6 +174,9 @@ pub struct FakeWorld {
     /// Each signer a move was bound to sign with ahead of the host's, so
     /// [`FakeWorld::signs`] counts what each was asked.
     signing: RefCell<Vec<FakeSigner>>,
+    /// The identities main's CI job signs as, each signing in a run on
+    /// `main` in every signer the world binds.
+    in_runs: RefCell<Vec<SignerId>>,
 }
 
 /// A move of the world's repository: the root it left, bound with the
@@ -309,6 +312,7 @@ impl FakeWorld {
         fakes.policy.declares(declared);
         let host = SignerId::new(HOST);
         fakes.signer.hold(&host);
+        fakes.signer.in_run(&host, Some(&Branch::new(MAIN)));
         fakes.projection(&Ecosystem::new(FILE));
         fakes.projection(&Ecosystem::new(IMAGE));
         let environment = Environment {
@@ -330,7 +334,34 @@ impl FakeWorld {
             seeded: RefCell::new(Vec::new()),
             moved: RefCell::new(None),
             signing: RefCell::new(Vec::new()),
+            in_runs: RefCell::new(vec![SignerId::new(HOST)]),
         }
+    }
+
+    /// `id` signs as main's CI job from now, in a run on `main`, in the
+    /// host's signer and in every signer a move is bound to after; the
+    /// host's identity is scripted so from the start
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    pub fn in_run(&self, id: &str) {
+        let id = SignerId::new(id);
+        self.fakes.signer.in_run(&id, Some(&self.main));
+        for signer in self.signing.borrow().iter() {
+            signer.in_run(&id, Some(&self.main));
+        }
+        self.in_runs.borrow_mut().push(id);
+    }
+
+    /// A signer holding `id`, signing in a run on `main` where `id` is one
+    /// main's CI job signs as ([`FakeWorld::in_run`]), and kept, so
+    /// [`FakeWorld::signs`] counts what it is asked.
+    fn signer_holding(&self, id: &str) -> FakeSigner {
+        let signer = FakeSigner::new();
+        signer.hold(&SignerId::new(id));
+        for ci in self.in_runs.borrow().iter() {
+            signer.in_run(ci, Some(&self.main));
+        }
+        self.signing.borrow_mut().push(signer.clone());
+        signer
     }
 
     /// The world's store bound for `root`, as a registry's is for the
@@ -955,10 +986,7 @@ impl FakeWorld {
     pub fn seams_holding(&self, holding: &[&str]) -> Seams {
         let mut seams = self.seams();
         for id in holding {
-            let signer = FakeSigner::new();
-            signer.hold(&SignerId::new(*id));
-            self.signing.borrow_mut().push(signer.clone());
-            seams.signers.push(Box::new(signer));
+            seams.signers.push(Box::new(self.signer_holding(id)));
         }
         seams
     }
@@ -1052,10 +1080,7 @@ impl FakeWorld {
     /// the signer kept, so [`FakeWorld::signs`] counts what it is asked.
     pub fn seams_signing_as(&self, id: &str) -> Seams {
         let mut seams = self.seams();
-        let signer = FakeSigner::new();
-        signer.hold(&SignerId::new(id));
-        self.signing.borrow_mut().push(signer.clone());
-        seams.signers.insert(0, Box::new(signer));
+        seams.signers.insert(0, Box::new(self.signer_holding(id)));
         seams
     }
 
@@ -1264,6 +1289,7 @@ mod tests {
                 signer: world.host.clone(),
                 keyid: String::new(),
                 sig: vec![1],
+                material: None,
             },
         );
         store.attach(&digest, &envelope).unwrap();

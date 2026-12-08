@@ -487,10 +487,14 @@ fn a_promote_naming_no_signing_or_landing_signs_as_the_host_into_the_drives_stor
 
 /// `[channels.rc]`, promoted by the desk, naming `approvers` as who may
 /// sign a person's move of it, beside a signer `ci` that may claim a
-/// promotion and is named in no `require`.
+/// promotion and is named in no `require`. `ci` is listed by a key that
+/// parses and that the desk does not hold, since a move is told through
+/// its approvers in order before it is appended, and a listing that
+/// cannot be read is never passed over
+/// (a-listed-signer-that-cannot-be-read-is-unreadable).
 fn rc_asked_by(approvers: &str) -> String {
     format!(
-        "[signers.ci]\nssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv ci@desk\"\nkinds = [\"promotion\"]\n\n\
+        "[signers.ci]\nssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ci@desk\"\nkinds = [\"promotion\"]\n\n\
          [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\
          approvers = {approvers}\n"
     )

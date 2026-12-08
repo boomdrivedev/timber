@@ -66,6 +66,18 @@ fn kms_alone_reads_as_the_key_service_signer_named_by_its_arn() {
 }
 
 #[test]
+fn a_workflow_identity_reads_as_its_signer_with_no_key() {
+    let read = signing("signer = \"main\"\nworkflow = \"github-actions\"").unwrap();
+    assert_eq!(
+        read,
+        Signing::Workflow {
+            signer: SignerId::new("main"),
+        }
+    );
+    assert_eq!(read.signer(), SignerId::new("main"));
+}
+
+#[test]
 fn a_host_key_reads_as_before() {
     let read = signing("signer = \"laptop\"\nkey = \"~/.config/timber/signing\"").unwrap();
     assert_eq!(
@@ -89,6 +101,7 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
         [
             Bound::HostKey(HostKey::new(SignerId::new("laptop"), "/no/such/key")),
             Bound::Kms(None),
+            Bound::Workflow(None),
         ]
     );
     assert_eq!(
@@ -96,14 +109,32 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
         [
             Bound::Kms(Some(key())),
             Bound::HostKey(HostKey::verifying()),
+            Bound::Workflow(None),
         ]
     );
     assert_eq!(
         plan(None),
-        [Bound::HostKey(HostKey::verifying()), Bound::Kms(None)]
+        [
+            Bound::HostKey(HostKey::verifying()),
+            Bound::Kms(None),
+            Bound::Workflow(None),
+        ]
     );
-    assert_eq!(bind(Some(&host_key)).len(), 2);
-    assert_eq!(bind(None).len(), 2);
+    let main = Signing::Workflow {
+        signer: SignerId::new("main"),
+    };
+    assert_eq!(
+        plan(Some(&main)),
+        [
+            Bound::Workflow(Some(SignerId::new("main"))),
+            Bound::HostKey(HostKey::verifying()),
+            Bound::Kms(None),
+        ]
+    );
+    let instance = workflow::Instance::public_good();
+    assert_eq!(bind(Some(&host_key), &instance).len(), 3);
+    assert_eq!(bind(Some(&main), &instance).len(), 3);
+    assert_eq!(bind(None, &instance).len(), 3);
 }
 
 #[test]
@@ -129,11 +160,16 @@ fn a_key_service_host_is_bound_for_publish_signing_as_the_arn() {
         body: json!({}),
     };
     // Asked as another identity, each answers absent, reaching nothing,
-    // and names itself: the KMS key first, then the verify-only host key.
-    let [first, second] = binding.seams.signers.as_slice() else {
+    // and names itself: the KMS key first, then the verify-only host key
+    // and the verify-only workflow identity.
+    let [first, second, third] = binding.seams.signers.as_slice() else {
         panic!("{} signers are bound", binding.seams.signers.len())
     };
-    for (signer, source) in [(first, Kms::source()), (second, HostKey::source())] {
+    for (signer, source) in [
+        (first, Kms::source()),
+        (second, HostKey::source()),
+        (third, workflow::Workflow::source()),
+    ] {
         match signer.sign(&claim, &SignerId::new("laptop")) {
             Err(SeamError::Absent(a)) => {
                 assert_eq!(a.source, source);
@@ -282,7 +318,7 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
     for command in [For::Publish, For::Promote] {
         let binding = binding_of(dir.path(), &file, Some(&data), dir.path(), command).unwrap();
         assert_eq!(binding.signer, Some(laptop.clone()), "{command:?}");
-        assert_eq!(binding.seams.signers.len(), 2);
+        assert_eq!(binding.seams.signers.len(), 3);
     }
     let signing = given(&data).unwrap();
     assert_eq!(
@@ -297,6 +333,7 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
         [
             Bound::HostKey(HostKey::given(laptop, &key)),
             Bound::Kms(None),
+            Bound::Workflow(None),
         ]
     );
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
@@ -333,11 +370,15 @@ fn a_host_naming_no_signer_binds_both_verify_only_for_every_other_command() {
     for command in [For::Verify, For::Sync, For::Push, For::Rebuild] {
         let binding = binding_of(dir.path(), &file, Some(&data), dir.path(), command).unwrap();
         assert_eq!(binding.signer, None, "{command:?}");
-        assert_eq!(binding.seams.signers.len(), 2);
+        assert_eq!(binding.seams.signers.len(), 3);
     }
     assert_eq!(
         plan(None),
-        [Bound::HostKey(HostKey::verifying()), Bound::Kms(None)]
+        [
+            Bound::HostKey(HostKey::verifying()),
+            Bound::Kms(None),
+            Bound::Workflow(None),
+        ]
     );
     assert_eq!(names(public.parent().unwrap()), ["signing.key.pub"]);
     assert_eq!(names(file.parent().unwrap()), ["config.toml"]);
@@ -386,6 +427,7 @@ fn a_key_service_alone_signs_through_it_into_the_given_layout_and_makes_no_host_
         [
             Bound::Kms(Some(key())),
             Bound::HostKey(HostKey::verifying()),
+            Bound::Workflow(None),
         ]
     );
     let layout = data.join("timber/layout");
@@ -548,4 +590,45 @@ mod own {
         let said = unreadable(own(Some(&signing(&key))), &key);
         assert!(!said.is_empty());
     }
+}
+
+// Requirement: `[sigstore]` names the Sigstore instance
+
+#[test]
+fn sigstore_names_another_instance_by_its_root_and_signing_configuration() {
+    let dir = TempDir::new().unwrap();
+    let at = dir.path().join(".config/timber/sigstore");
+    fs::create_dir_all(&at).unwrap();
+    fs::write(
+        at.join("trusted_root.json"),
+        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
+    )
+    .unwrap();
+    fs::write(
+        at.join("signing_config.json"),
+        sigstore_trust_root::SIGSTORE_PRODUCTION_SIGNING_CONFIG,
+    )
+    .unwrap();
+    let table: toml::Table = toml::from_str(
+        "root = \"~/.config/timber/sigstore/trusted_root.json\"\n\
+         signing = \"~/.config/timber/sigstore/signing_config.json\"",
+    )
+    .unwrap();
+    let sigstore = read_sigstore(&file(), Some(dir.path()), &table).unwrap();
+    assert_eq!(
+        sigstore,
+        Sigstore {
+            root: at.join("trusted_root.json"),
+            signing: at.join("signing_config.json"),
+        }
+    );
+    let instance = instance(&file(), Some(&sigstore)).unwrap();
+    assert!(format!("{instance:?}").contains("trusted_root.json"));
+    let given = instance_of_none();
+    assert_eq!(format!("{given:?}"), "Sigstore's public-good instance");
+}
+
+/// The instance bound where the file names no `[sigstore]`, no file read.
+fn instance_of_none() -> workflow::Instance {
+    instance(Path::new("/no/such/config.toml"), None).unwrap()
 }

@@ -14,7 +14,7 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     version_name, Artifact, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName,
-    Declarations, Digest, Envelope, EnvironmentName, Held, Manifest, NamedSigner, Required,
+    Declarations, Digest, Envelope, EnvironmentName, Held, Manifest, NamedSigner, Ran, Required,
     Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
@@ -327,6 +327,21 @@ pub(crate) fn tell(
     check: Option<Check>,
     carried_in: Option<Digest>,
 ) -> SeamResult<Told> {
+    Ok(tell_run(seams, signers, on, envelope, kind, check, carried_in)?.0)
+}
+
+/// What [`tell`] tells, with the run of a CI job the signer seam tells the
+/// envelope's signature as made in, none where it tells none
+/// (a-channel-move-is-signed-by-whoever-makes-it).
+pub(crate) fn tell_run(
+    seams: &Seams,
+    signers: &[NamedSigner],
+    on: &Digest,
+    envelope: &Envelope,
+    kind: Option<ClaimKind>,
+    check: Option<Check>,
+    carried_in: Option<Digest>,
+) -> SeamResult<(Told, Option<Ran>)> {
     if let Some(unread) = signers
         .iter()
         .find(|listing| !seams.signers.iter().any(|s| s.reads(listing)))
@@ -370,16 +385,20 @@ pub(crate) fn tell(
             .map(|r| r.environment),
         _ => None,
     };
-    Ok(Told {
-        on: on.clone(),
-        envelope: envelope.digest(),
-        kind,
-        check,
-        environment,
-        expired: made.as_ref().is_some_and(|m| m.expired),
-        made_by: made.map(|m| m.signer),
-        counts,
-        checked: signers.iter().map(|s| s.id.clone()).collect(),
-        carried_in,
-    })
+    let ran = made.as_ref().and_then(|m| m.ran.clone());
+    Ok((
+        Told {
+            on: on.clone(),
+            envelope: envelope.digest(),
+            kind,
+            check,
+            environment,
+            expired: made.as_ref().is_some_and(|m| m.expired),
+            made_by: made.map(|m| m.signer),
+            counts,
+            checked: signers.iter().map(|s| s.id.clone()).collect(),
+            carried_in,
+        },
+        ran,
+    ))
 }

@@ -79,6 +79,7 @@ fn attestation(subject: &Digest, says: &str) -> Envelope {
             signer: SignerId::new("a tester"),
             keyid: String::new(),
             sig: vec![7, 7],
+            material: None,
         },
     )
 }
@@ -1325,6 +1326,7 @@ fn a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger(kind: Kind) {
             signer: SignerId::new("desk"),
             keyid: String::new(),
             sig: vec![9],
+            material: None,
         },
     );
     ledger.append(&stable, &promotion, None).unwrap();

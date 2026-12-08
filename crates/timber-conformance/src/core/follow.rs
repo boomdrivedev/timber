@@ -14,7 +14,8 @@ use timber_seams::{
 };
 
 use crate::core::check::{
-    artifacts, beta, each_version, named, offered_under, offered_with, provenance_from, revision_of,
+    artifacts, beta, each_version, named, offered_by, offered_under, provenance_from, revision_of,
+    test_from_the_landing,
 };
 use crate::core::publish::version_of;
 use crate::world::{build_of, FakeWorld, Write, HOST};
@@ -84,6 +85,34 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
 
 /// The channel that follows each publish.
 const BETA: &str = "beta";
+
+/// The claims each version requires where `ci` publishes: its provenance
+/// and the landing's verdict of `test`.
+fn ci_each_version() -> Vec<RequiredClaim> {
+    vec![
+        provenance_from(named(CI, &[ClaimKind::Provenance], &[])),
+        test_from_the_landing(),
+    ]
+}
+
+/// The version `ci` published in a run on `main`, the landing's verdicts
+/// of each output's build given by `signer`.
+fn offered_by_ci(world: &FakeWorld, signer: &'static str) -> Published {
+    offered_by(world, CI, ci_each_version(), |revision| {
+        ["site", "server"]
+            .iter()
+            .map(|o| {
+                world.verdict(
+                    revision,
+                    "test",
+                    &build_of(o, revision),
+                    Outcome::Pass,
+                    signer,
+                )
+            })
+            .collect()
+    })
+}
 
 /// The host, whose key stands for main's CI job, as a promoter.
 pub(crate) fn host() -> NamedSigner {
@@ -341,7 +370,7 @@ fn nothing_moves_before_the_policys_move(world: &FakeWorld) {
 }
 
 fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
-    let published = offered_under(world, each_version());
+    let published = offered_by_ci(world, crate::world::LANDING);
     beta_promoted_by_ci(world);
     let (_, index) = version_of(&published);
     let revision = revision_of(&published);
@@ -402,20 +431,7 @@ fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
 }
 
 fn a_version_wanting_a_claim_each_version_requires(world: &FakeWorld) {
-    let published = offered_with(world, each_version(), |revision| {
-        ["site", "server"]
-            .iter()
-            .map(|o| {
-                world.verdict(
-                    revision,
-                    "test",
-                    &build_of(o, revision),
-                    Outcome::Pass,
-                    "stranger",
-                )
-            })
-            .collect()
-    });
+    let published = offered_by_ci(world, "stranger");
     beta_promoted_by_ci(world);
     let before = held(world, &published);
     let (writes, signs) = (world.writes().len(), world.signs());

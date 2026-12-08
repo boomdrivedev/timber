@@ -196,9 +196,13 @@ components, `--branch` for a governed branch other than `main`, and
 branch's landed head and the channel's head from its chain, and checks
 the head's move before the target is asked anything: its signer is one
 the channel's policy names for its kind of move, the promoters for the
-policy's move and the approvers for a person's; it moves from where the
-move before it left the channel; and its version carries every claim
-each version requires and every claim the channel requires (42). The
+policy's move and the approvers for a person's; the policy's move was
+made by main's workflow in a run on the governed branch, and a person's
+in no CI job's run; it moves from where the move before it left the
+channel; for the policy's move, main's workflow built each artifact of
+its version on that branch at the version's revision; and its version
+carries every claim each version requires and every claim the channel
+requires (42). The
 first check that fails refuses the apply naming why, recorded as a
 refusal of the apply, and the target is asked nothing. A claim a move
 counted keeps counting though its signer has since expired. It moves no
@@ -414,8 +418,9 @@ A yes moves `first`'s channel, and `second`'s stays where it is. Then
 report, and moves no channel. `second`'s channel moves at the policy's
 move: main's CI job runs `timber follow --component boxes`, which moves
 every channel an `after` makes to the version its environments last
-reported, signed by a key the channel's policy names among its
-promoters:
+reported, signed by main's workflow in a run on the governed branch, one
+the channel's policy names among its promoters, for a version main's
+workflow built there:
 
 ```text
 the reports:

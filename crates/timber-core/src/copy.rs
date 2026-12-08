@@ -204,6 +204,7 @@ mod tests {
                 signer: SignerId::new("host"),
                 keyid: String::new(),
                 sig: vec![1, 2, 3],
+                material: None,
             },
         )
     }

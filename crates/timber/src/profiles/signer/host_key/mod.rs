@@ -342,6 +342,7 @@ impl Signer for HostKey {
                 signer: signing.signer.clone(),
                 keyid: String::new(),
                 sig: sig.into_bytes(),
+                material: None,
             },
         ))
     }
@@ -388,6 +389,7 @@ impl Signer for HostKey {
                 expired: listed
                     .valid_before
                     .is_some_and(|before| self.now.unwrap_or_else(now) >= before),
+                ran: None,
             });
         }
         let said: Vec<_> = attestation

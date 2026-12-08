@@ -18,6 +18,8 @@
 
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
+#[path = "../keyless/mod.rs"]
+mod keyless;
 #[path = "../kms/mod.rs"]
 mod kms;
 #[path = "../npm/mod.rs"]
@@ -64,6 +66,7 @@ mod live {
     mod cachix;
     mod dash0;
     mod github_release;
+    mod keyless_instance;
     mod kms_account;
     mod nix_fleet_push;
     mod registry_ecr;

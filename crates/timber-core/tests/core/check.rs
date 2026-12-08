@@ -10,7 +10,7 @@ use timber_fakes::{FakeSigner, LedgerOp, PolicyOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Moved, Moves,
-    NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
+    NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
@@ -1148,4 +1148,120 @@ fn a_move_after_a_first_that_names_nothing_it_moves_from_is_refused() {
             names: None,
         }
     );
+}
+
+// Requirement: A move the policy makes is made in a run on the governed
+// branch; A person's move is made in no CI job's run
+
+/// `beta`'s move of `asker`'s kind, signed by `signer` as the fake signer
+/// signs, told through the list its kind names and then for its run on
+/// the world's branch.
+fn told_in_run(world: &World, signer: &str, asker: Asker) -> SeamResult<()> {
+    let (declared, required) = beta();
+    let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        asked_by: SignerId::new(signer),
+        asker: Some(asker),
+        cause: (asker == Asker::Ci).then(a_publish),
+        ..a_move(None, "0.2.0")
+    };
+    world.fakes.signer.hold(&SignerId::new(signer));
+    let envelope = world.fakes.signer.sign(
+        &promotion.claim(Revision::new("4f2a9c1")),
+        &SignerId::new(signer),
+    )?;
+    let made = check::signed(
+        &world.fakes.seams(),
+        &declared,
+        &required,
+        &envelope,
+        &promotion,
+        None,
+    )?;
+    check::ran(&world.main, &promotion, &made)
+}
+
+#[test]
+fn the_policys_move_made_in_a_run_on_the_governed_branch_counts() {
+    let world = World::new();
+    world
+        .fakes
+        .signer
+        .in_run(&SignerId::new("ci"), Some(&world.main));
+    assert_eq!(told_in_run(&world, "ci", Asker::Ci), Ok(()));
+}
+
+#[test]
+fn the_policys_move_made_in_no_run_is_refused_naming_its_signer_and_the_branch() {
+    let world = World::new();
+    assert_eq!(
+        refused_why(told_in_run(&world, "ci", Asker::Ci)),
+        Why::MoveRun {
+            signer: SignerId::new("ci"),
+            branch: Branch::new("main"),
+            ran: None,
+        }
+    );
+}
+
+#[test]
+fn the_policys_move_made_in_a_run_on_another_branch_or_none_is_refused_naming_the_run() {
+    let world = World::new();
+    let dev = Branch::new("dev");
+    world.fakes.signer.in_run(&SignerId::new("ci"), Some(&dev));
+    assert_eq!(
+        refused_why(told_in_run(&world, "ci", Asker::Ci)),
+        Why::MoveRun {
+            signer: SignerId::new("ci"),
+            branch: Branch::new("main"),
+            ran: Some(Ran {
+                branch: Some(dev),
+                revision: Revision::new("4f2a9c1"),
+            }),
+        }
+    );
+    world.fakes.signer.in_run(&SignerId::new("ci"), None);
+    let Why::MoveRun { ran, .. } = refused_why(told_in_run(&world, "ci", Asker::Ci)) else {
+        panic!("a move made in a run on no branch was not refused for its run")
+    };
+    assert_eq!(ran.and_then(|r| r.branch), None);
+}
+
+#[test]
+fn a_persons_move_made_in_a_ci_jobs_run_is_refused_naming_its_signer_and_the_run() {
+    let world = World::new();
+    world
+        .fakes
+        .signer
+        .in_run(&SignerId::new("desk"), Some(&world.main));
+    assert_eq!(
+        refused_why(told_in_run(&world, "desk", Asker::Person)),
+        Why::PersonInRun {
+            signer: SignerId::new("desk"),
+            ran: Ran {
+                branch: Some(Branch::new("main")),
+                revision: Revision::new("4f2a9c1"),
+            },
+        }
+    );
+}
+
+#[test]
+fn a_persons_move_made_in_no_run_counts_its_signer() {
+    let world = World::new();
+    assert_eq!(told_in_run(&world, "desk", Asker::Person), Ok(()));
+}
+
+#[test]
+fn a_hosts_move_that_names_no_askers_kind_asks_no_run() {
+    let promotion = Promotion {
+        asker: None,
+        ..a_move(None, "0.2.0")
+    };
+    let made = timber_seams::Made {
+        signer: SignerId::new("ci"),
+        expired: false,
+        ran: None,
+    };
+    assert_eq!(check::ran(&Branch::new("main"), &promotion, &made), Ok(()));
 }

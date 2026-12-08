@@ -2,17 +2,42 @@
 //! timber, and attestations told apart by who made them
 //! (a-lapsed-signers-signature-is-made-and-expired).
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{Claim, Envelope, NamedSigner, SeamResult, SignerId};
+use crate::{Branch, Claim, Envelope, NamedSigner, Revision, SeamResult, SignerId};
 
-/// Which of the signers given made an attestation, and whether its
-/// identity has expired since
-/// (a-lapsed-signers-signature-is-made-and-expired).
+/// Which of the signers given made an attestation, whether its identity
+/// has expired since (a-lapsed-signers-signature-is-made-and-expired),
+/// and the run of a CI job it was made in where its profile tells one
+/// (13, a-channel-move-is-signed-by-whoever-makes-it): none for a
+/// signature made in no run, as a key's is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
     pub signer: SignerId,
     pub expired: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<Ran>,
+}
+
+/// The run of a CI job a signature was made in, as the forge signed it:
+/// the branch it ran on, none where it ran on another ref, such as a tag,
+/// and the revision it ran at. The core compares a branch and a revision
+/// and names no forge (the-core-names-no-outside-system).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ran {
+    pub branch: Option<Branch>,
+    pub revision: Revision,
+}
+
+impl fmt::Display for Ran {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.branch {
+            Some(branch) => write!(f, "a run on {branch} at {}", self.revision),
+            None => write!(f, "a run on no branch at {}", self.revision),
+        }
+    }
 }
 
 /// A signer's identity is bound to the party that holds it and expires
@@ -54,6 +79,42 @@ mod tests {
         round_trip(Made {
             signer: SignerId::new("gate"),
             expired: true,
+            ran: None,
         });
+    }
+
+    #[test]
+    fn a_run_reads_back() {
+        let made = Made {
+            signer: SignerId::new("main"),
+            expired: false,
+            ran: Some(Ran {
+                branch: Some(Branch::new("main")),
+                revision: Revision::new("4f2a9c1"),
+            }),
+        };
+        round_trip(made.clone());
+        let json = serde_json::to_value(&made).unwrap();
+        assert_eq!(json["ran"]["branch"], "main", "{json}");
+        assert_eq!(json["ran"]["revision"], "4f2a9c1", "{json}");
+        round_trip(Ran {
+            branch: None,
+            revision: Revision::new("4f2a9c1"),
+        });
+    }
+
+    #[test]
+    fn a_keys_signature_writes_no_run() {
+        let made = Made {
+            signer: SignerId::new("desk"),
+            expired: false,
+            ran: None,
+        };
+        let json = serde_json::to_value(&made).unwrap();
+        assert!(json.get("ran").is_none(), "{json}");
+        let written_before: Made =
+            serde_json::from_value(serde_json::json!({"signer": "desk", "expired": false}))
+                .unwrap();
+        assert_eq!(written_before, made);
     }
 }

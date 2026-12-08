@@ -282,6 +282,7 @@ mod tests {
                 signer: SignerId::new("host"),
                 keyid: String::new(),
                 sig: vec![],
+                material: None,
             },
         );
         let meta = ArtifactMeta::new(

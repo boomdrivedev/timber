@@ -82,10 +82,10 @@ x86_64-linux and for no other system, each evaluating to a derivation
 `services.timber.settings` SHALL render the text of the host's bindings
 file, each key named as the file names it. The module SHALL declare
 every table and key timber's reader takes, `store`, `landing`,
-`signing`, `trust.<signer>` and `credentials.<name>`, each with its TOML
-type and no default, and no `ledger` and no `gate`: either one set SHALL
-fail evaluation naming its option (92, 118, C.1, C.2, C.5 to C.8;
-records 0013, 0033, 0035).
+`signing`, `sigstore`, `trust.<signer>` and `credentials.<name>`, each
+with its TOML type and no default, and no `ledger` and no `gate`: either
+one set SHALL fail evaluation naming its option (92, 118, C.1, C.2, C.5
+to C.9; records 0013, 0033, 0035).
 
 #### Scenario: A laptop's file
 
@@ -126,6 +126,17 @@ records 0013, 0033, 0035).
 - **THEN** evaluating the file fails, naming
   `services.timber.settings.gate` and saying that main's CI job runs
   `timber follow`
+
+#### Scenario: A workflow identity and another instance
+
+- **WHEN** the module is enabled with `signing` with `signer = "main"`
+  and `workflow = "github-actions"`, and `sigstore` with `root =
+  "~/.config/timber/sigstore/trusted_root.json"` and `signing =
+  "~/.config/timber/sigstore/signing_config.json"`
+- **THEN** the file is byte for byte `nix/tests/files/workflow.toml`,
+  its tables `[signing]` and `[sigstore]` in that order ("A workflow
+  identity's file" in `nix/tests/file.nix`), and timber's reader binds
+  it
 
 ### Requirement: What is unset is left out, and a table set empty is written
 

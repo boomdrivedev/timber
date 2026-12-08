@@ -117,6 +117,7 @@ mod tests {
                 signer: SignerId::new("host"),
                 keyid: String::new(),
                 sig: vec![1, 2, 3],
+                material: None,
             },
         )
     }
@@ -135,11 +136,13 @@ mod tests {
                         signer: SignerId::new("landing"),
                         keyid: "SHA256:l4nd".into(),
                         sig: vec![9, 8, 7, 0],
+                        material: None,
                     },
                     Signature {
                         signer: SignerId::new("landing"),
                         keyid: "SHA256:s3cond".into(),
                         sig: vec![6, 5, 0],
+                        material: None,
                     },
                 ],
             },

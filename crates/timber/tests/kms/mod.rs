@@ -35,6 +35,11 @@ use serde_json::{json, Value};
 use timber::profiles::signer::kms::{https, KeyArn, Kms, Reach};
 use timber_seams::{Claim, ClaimKind, Envelope, Made, NamedSigner, SeamResult, Signer, SignerId};
 
+/// Why the signer group's scenario of an attestation verified with no
+/// service reached is not one a key service plays.
+pub const OFFLINE: &str =
+    "a key service's verify asks KMS for the public half of the key a listing names";
+
 /// The account and region every key of the stand-in is in.
 pub const ACCOUNT: &str = "111122223333";
 pub const REGION: &str = "us-west-2";

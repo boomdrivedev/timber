@@ -23,8 +23,9 @@ names the profiles a host binds.
   The [stores](/timber/guides/integrations/stores/) guide lists them.
 - **A signer you hold.** A key in a key service your host's cloud
   identity may use and never export, a key file on the host as sluice's
-  signers keep theirs, or a short-lived certificate from your own identity
-  provider, keyless. The [signers](/timber/guides/integrations/signers/)
+  signers keep theirs, or, in main's CI job, the job's own workflow
+  identity, a short-lived certificate Sigstore issues for it at each
+  signature. The [signers](/timber/guides/integrations/signers/)
   guide says which fits where.
 - **The policy in the repository.** `.config/timber.toml` at the landed
   revision says what the repository publishes and through which
@@ -32,8 +33,10 @@ names the profiles a host binds.
   requires, the channels, and the environments with their targets.
 - **Moves signed by whoever makes them.** There is no gate: main's CI
   job runs `timber follow` as a step of its own after `timber publish`,
-  moving `beta` with a key the policy names among its promoters, and a
-  person moves `stable` with their own key, one its approvers name.
+  moving `beta` signed by main's workflow identity, which the policy
+  names among its promoters, only for a version main's workflow built,
+  and a person moves `stable` with their own key, one its approvers
+  name.
   Every apply checks the move it runs. A machine an agent runs on writes
   the cache and quarantine, and moves no channel.
 - **sluice beside it.** timber reads sluice's refs for the landed
@@ -47,7 +50,8 @@ A solo user needs the binary and the policy file in the repository, and
 writes nothing else: the first publish makes the store, an OCI image
 layout in the user's data directory, and a host key beside it (118).
 sluice lands, timber pushes into the layout on disk, the same laptop
-accepts and promotes, and `timber sync` fills the laptop's own npm
+moves its channels by hand, a person's move, and `timber sync` fills the
+laptop's own npm
 cache, Cargo registry or Python index from the store. The layout syncs
 to a registry later, or never.
 
@@ -80,6 +84,13 @@ signer = "laptop"
 key = "~/.config/timber/signing"
                                  # or a key in AWS KMS, C.7, alone:
                                  # kms = "arn:aws:kms:<region>:<account>:key/<key id>"
+                                 # or, in main's CI job, its workflow identity, C.9:
+                                 # signer = "main"
+                                 # workflow = "github-actions"
+
+# [sigstore]                      # another Sigstore instance, C.9; with none, the public-good one
+# root = "~/.config/timber/sigstore/trusted_root.json"
+# signing = "~/.config/timber/sigstore/signing_config.json"
 
 [credentials]                     # each a file holding only that credential, 118
 dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
@@ -165,11 +176,31 @@ the repository's own refs. An empty file is no file.
   and its SSO session, or the container's or the instance's role, found
   at each signature and kept nowhere (64). A table naming `kms` with
   `signer` or `key` is refused, naming `[signing]`.
+- `[signing]` with `signer` and `workflow = "github-actions"` is a
+  GitHub Actions job's workflow identity, for main's CI job: each claim
+  and each move is signed as `signer` with a certificate Sigstore issues
+  for the job's ID token, asked at that signature, and the table names
+  no key (C.9). `workflow` reads `github-actions` alone, needs a
+  `signer`, and stands beside no `key` and no `kms`; each other form is
+  refused, naming `[signing]`. Such a host promotes nothing: a person's
+  move is never signed by a CI job, and `timber promote` is refused
+  naming `[signing]` before anything is read. For a sync it trusts no
+  signer of its own, since its identity is learned only at a signature;
+  `[trust.<name>] workflow = "…"` names it.
+- `[sigstore]` names the Sigstore instance the workflow identity signs
+  through and verifies under, `root`, the path of its trusted root, and
+  `signing`, the path of its signing configuration, both in Sigstore's
+  own JSON (118, C.9). With none, it is Sigstore's public-good instance
+  as the pinned Sigstore crates carry it, whose log is public: each
+  signature logs the repository's owner, name, workflow, ref and
+  revision there for good. One key alone, another key, or a file that
+  does not parse is refused, naming it.
 - A machine that only verifies signs nothing: verify reads the keys the
   policy lists, makes no key, and needs only a copy of the layout and a
-  clone of the repository. Every host binds both
-  signers, the one its `[signing]` names signing and the other
-  verify-only, so it tells a host key's claims and a KMS key's alike.
+  clone of the repository. Every host binds every signer profile, the
+  one its `[signing]` names signing and the others verify-only, so it
+  tells a host key's, a KMS key's and a workflow identity's claims
+  alike; a workflow identity's reaching no service.
 - `timber follow` and `timber promote` sign with the host's
   `[signing]`, or the given key where the file names none, and append to
   the chain in timber's store for the drive; neither makes the layout.
@@ -369,6 +400,8 @@ services.timber = {
   settings = {
     store.registry = "123456789012.dkr.ecr.us-east-1.amazonaws.com/timber";
     signing.kms = "arn:aws:kms:us-east-1:123456789012:key/<key id>";
+    # or, for main's CI job: signing = { signer = "main"; workflow = "github-actions"; };
+    # and, for another Sigstore instance, sigstore.root and sigstore.signing.
     credentials.dash0 = "/run/secrets/dash0-token";
   };
 };
@@ -376,7 +409,8 @@ services.timber = {
 
 - **`settings` is the file, under its own names.** Each table and key is
   named as the file names it, `store.layout`, `landing.branch.remote`,
-  `signing.key`, `trust.<signer>.ssh`, and the module renders the file
+  `signing.key`, `signing.workflow`, `sigstore.root`, `trust.<signer>.ssh`,
+  and the module renders the file
   from them. The module declares no `ledger` and no `gate`: a `ledger`
   set fails evaluation, naming it, since each chain is kept in timber's
   store for the drive, and a `gate` set fails naming it, since main's CI
@@ -453,9 +487,9 @@ ssh = "ssh-ed25519 BBBB…"
 kinds = ["verdict"]
 checks = ["cli:test", "core:test"]       # by the landing's names (116)
 
-[signers.main]                   # main's CI job's key
-ssh = "ssh-ed25519 CCCC…"
-kinds = ["promotion"]
+[signers.main]                   # main's CI job, by its workflow identity
+workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
 
 [signers.desk]                   # a person's key
 ssh = "ssh-ed25519 DDDD…"
@@ -463,12 +497,12 @@ kinds = ["promotion"]
 
 [acceptance]                     # the claims each version requires
 require = [
-  { kind = "provenance", signers = ["laptop"] },
+  { kind = "provenance", signers = ["main", "laptop"] },
   { kind = "verdict", check = "cli:test", signers = ["box"] },
 ]
 
 [layout]
-require = [{ kind = "provenance", signers = ["laptop"] }]
+require = [{ kind = "provenance", signers = ["main", "laptop"] }]
 
 # A line under stable, which every component is given: a verdict of
 # core:test after the claims each version requires.
@@ -695,9 +729,22 @@ There is no gate. Main's CI job runs `timber follow <version>` as a step
 of its own after `timber publish`, and that is the policy's move: it
 moves `beta`, and every channel of yours with `on_each_publish = true`,
 of the version's component and of no other, a prerelease only those
-that take prereleases, each signed by the host's signer, which the
-channel's policy must name among its promoters (125, C.10). A publish
-moves no channel and tells nothing to move one.
+that take prereleases, each signed by the host's signer, main's CI
+job's workflow identity, which the channel's policy must name among its
+promoters (125, C.9, C.10). A publish moves no channel and tells
+nothing to move one.
+
+The policy's move counts only where main's workflow made it and built
+the version. Its own signature must be made in a run on the governed
+branch, and each artifact of the version must carry a provenance of the
+version's revision that one of the channel's promoters made in a run on
+that branch at that revision: the version's build record. It is checked
+once the index is read and the revision's landing checked, before the
+claims the policy requires are judged, and the first artifact wanting
+refuses the channel, naming it and why: no promoter's provenance, one
+made in no run, as a key's is, or one made on another branch or at
+another revision. A key's move, and a version built on a laptop or on
+another branch, move no channel.
 
 Each move is checked before anything is signed, against the policy as
 it stands at the branch's landed head when it moves, so a policy that
@@ -721,13 +768,20 @@ whose only build-less provenance comes from a signer named for none, is
 judged as built and asked every claim.
 
 The move's claim names `ci` as its asker's kind and the publish as its
-cause, the version's revision and the index its name resolved to, and
-is held in the ledger before the channel's name moves. A channel the
-host's signer may not promote is refused naming the signer and the
-promoters, before anything is signed. Run again, a channel already at
-the version appends nothing.
+cause, the version's revision and the index its name resolved to. Once
+signed, the move is told as every apply tells it, its signature through
+the promoters and the run it was made in, and only then held in the
+ledger, before the channel's name moves; a move no apply would count,
+as one a host signs as a name whose identity it does not hold, is
+refused, and nothing is appended. A channel the host's signer may not
+promote is refused naming the signer and the promoters, before
+anything is signed. Run again, a channel already at the version
+appends nothing.
 
-A laptop that both offers and moves `beta` lists its key for both:
+A laptop offers and moves no channel by `timber follow`: its key's move
+is made in no run, so it is refused naming the first artifact's build
+record. The laptop lists its key for provenance, and a person on it
+moves a channel by hand with `timber promote`:
 
 ```toml
 [signers.laptop]
@@ -738,9 +792,7 @@ kinds = ["provenance", "promotion"]
 require = [{ kind = "provenance", signers = ["laptop"] }]
 ```
 
-On a fresh laptop the first publish makes the key, and the first
-`timber follow` is refused until the policy lists it. List it, land the
-policy, and the next landing's publish and follow move `beta`:
+On a fresh laptop the first publish makes the key. To list it:
 
 1. Print the key's public half, one line naming the host:
    `cat ~/.local/share/timber/host/signing.key.pub`, or
@@ -748,8 +800,8 @@ policy, and the next landing's publish and follow move `beta`:
 2. Copy the line as it stands into the policy under
    `[signers.<name>]`, the name the line ends with, as `ssh = "<line>"`
    with `kinds = ["provenance", "promotion"]`.
-3. Land the policy; from the next landing on, `timber publish` then
-   `timber follow <version>` moves `beta`.
+3. Land the policy; from the next landing on, its provenance counts,
+   and `timber promote <version> --to beta` moves `beta` by hand.
 
 A policy that lets no signer claim a promotion moves no channel: each
 following channel is refused naming the host's signer and that it has
@@ -905,8 +957,14 @@ for each landing: sluice lands with a GitHub App's push, which starts a
 `push` workflow, as a push made with `GITHUB_TOKEN` would not. It
 publishes one landing at a time and never cancels one. Its store
 credential is a role it assumes by OIDC, since this job runs no check,
-and the publisher's host key is a secret of the GitHub environment
-`timber`, which this job alone uses.
+and it signs by its own workflow identity, which no person keeps: the
+job grants `id-token: write`, writes `[signing]` naming `main` and
+`workflow = "github-actions"`, and runs `timber publish` and then
+`timber follow`. Each claim and each move takes a certificate Sigstore
+issues for the job's ID token at that signature, logged in Sigstore's
+public log, which names the repository, the workflow, the ref and the
+revision for good; a private repository names another instance in
+`[sigstore]`.
 
 ```yaml
 name: timber
@@ -921,7 +979,7 @@ concurrency:
 
 permissions:
   contents: write # the version's tag (22)
-  id-token: write # the store's role, by OIDC
+  id-token: write # the store's role, and each signature's certificate, by OIDC
 
 jobs:
   publish:
@@ -941,7 +999,6 @@ jobs:
       - name: Publish the landing
         env:
           GH_TOKEN: ${{ github.token }}
-          SIGNING_KEY: ${{ secrets.TIMBER_SIGNING_KEY }}
         run: |
           gh release download --repo boomdrivedev/timber \
             --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
@@ -949,7 +1006,6 @@ jobs:
           mkdir -p ~/.docker ~/.config/timber
           echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
             > ~/.docker/config.json
-          (umask 077 && printf '%s\n' "$SIGNING_KEY" > ~/.config/timber/signing)
           cat > ~/.config/timber/config.toml <<'EOF'
           [store]
           registry = "123456789012.dkr.ecr.us-east-1.amazonaws.com/timber"
@@ -958,8 +1014,8 @@ jobs:
           sluice = { remote = "origin" }
 
           [signing]
-          signer = "ci"
-          key = "~/.config/timber/signing"
+          signer = "main"
+          workflow = "github-actions"
           EOF
           "$RUNNER_TEMP/timber" publish "$GITHUB_SHA" --json | tee "$RUNNER_TEMP/publish.json"
       # The policy's move, a step of its own: each version the publish
@@ -974,22 +1030,25 @@ jobs:
             done
 ```
 
-The job's key signs the moves as well as the provenance, so the policy
-names it among the promoters too, `kinds = ["provenance", "promotion"]`.
+The job's workflow identity signs the moves as well as the provenance,
+so the policy names it among the promoters too, `kinds = ["provenance",
+"promotion"]`, and every move counts only in a run of this workflow on
+`main`, for a version this workflow built there.
 
 ### The publisher in the policy
 
-The policy file names the job's signer by the public half of that key,
-for provenance and for the policy's move, and names it among the
-signers of the provenance `[acceptance]` requires:
+The policy file names the job's signer by its workflow identity, the
+workflow file on `refs/heads/main`, for provenance and for the policy's
+move, and names it among the signers of the provenance `[acceptance]`
+requires:
 
 ```toml
-[signers.ci]
-ssh = "ssh-ed25519 AAAA… timber@ci"
+[signers.main]
+workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
 [acceptance]
-require = [{ kind = "provenance", signers = ["ci"] }]
+require = [{ kind = "provenance", signers = ["main"] }]
 ```
 
 Each check of a move counts the job's provenance through that line, and

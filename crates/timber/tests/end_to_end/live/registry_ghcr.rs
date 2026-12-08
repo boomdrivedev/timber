@@ -164,6 +164,7 @@ fn claim(words: &str) -> Envelope {
             signer: SignerId::new("the GHCR check"),
             keyid: String::new(),
             sig: vec![7],
+            material: None,
         },
     )
 }

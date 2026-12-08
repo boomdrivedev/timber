@@ -2227,6 +2227,7 @@ mod tests {
                 signer: SignerId::new("host"),
                 keyid: String::new(),
                 sig: vec![1],
+                material: None,
             },
         );
         store.attach(&index, &envelope).unwrap();
@@ -3632,6 +3633,7 @@ mod tests {
                 signer: SignerId::new("host"),
                 keyid: String::new(),
                 sig: vec![2],
+                material: None,
             },
         );
         let before = stub.asked().len();
@@ -3668,6 +3670,7 @@ mod tests {
                 signer: SignerId::new("host"),
                 keyid: String::new(),
                 sig: vec![1],
+                material: None,
             },
         )
     }
