@@ -20,6 +20,7 @@
 //! definitions: it reads a definition the policy carries through the same
 //! reader as timber's own and the host's, and answers an [`Adapter`].
 
+pub mod alchemy;
 pub mod definition;
 pub mod runs;
 pub mod table;

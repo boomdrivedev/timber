@@ -89,7 +89,7 @@ pub fn bound(
 
 /// The definitions timber ships, each a TOML file embedded in the binary
 /// holding `[adapters.<name>]`, by its name.
-const SHIPPED: &[(&str, &str)] = &[];
+const SHIPPED: &[(&str, &str)] = &[(adapter::alchemy::NAME, adapter::alchemy::DEFINITION)];
 
 /// Each definition timber ships, read through the one reader with the
 /// origin `timber's own <name>`.
@@ -189,7 +189,10 @@ mod tests {
         )
         .unwrap();
         let names: Vec<&str> = bound.keys().map(TargetProfile::as_str).collect();
-        assert_eq!(names, ["clan", "dash0", "github_release", "nix_cache"]);
+        assert_eq!(
+            names,
+            ["alchemy", "clan", "dash0", "github_release", "nix_cache"]
+        );
         let environment = Environment {
             name: EnvironmentName::new("cache"),
             channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("beta")),
