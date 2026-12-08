@@ -18,11 +18,11 @@ use timber_fakes::{
     StoreOp, Times, NOW,
 };
 use timber_seams::{
-    Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName, Contents,
-    Digest, EcosystemName, Envelope, Held, IndexMeta, Landing, Layout, Manifest, Miss, Name,
-    NamedSigner, Outcome, Output, PackAt, Packed, Pin, Pinned, Projection, Put, Range, Rendered,
-    Request, Required, RequiredClaim, Requirement, Response, Seam, SeamError, SeamResult, SignerId,
-    Source, Store, TargetProfile, Version, Why,
+    AppliedBy, Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
+    Contents, Digest, EcosystemName, Envelope, Held, IndexMeta, Landing, Layout, Manifest, Miss,
+    Name, NamedSigner, Outcome, Output, PackAt, Packed, Pin, Pinned, Projection, Put, Range,
+    Rendered, Request, Required, RequiredClaim, Requirement, Response, Seam, SeamError, SeamResult,
+    SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
 fn refused(answer: SeamResult<Published>) -> timber_seams::Refusal {
@@ -1941,6 +1941,40 @@ fn a_publish_moves_no_channel_and_reaches_no_target() {
         .collect();
     assert_eq!(named.len(), 3, "the two artifacts' names and the version's");
     assert_eq!(names_made(&world, 0), LIB_NAMES);
+}
+
+#[test]
+fn a_publish_applies_no_environment_whatever_runs_it() {
+    let mut world = World::new();
+    let target = world.fakes.target(&TargetProfile::new("fake"));
+    world.fakes.policy.declares_at(
+        &world.head,
+        timber_seams::DeclaredEnvironment {
+            name: timber_seams::EnvironmentName::new("cache"),
+            channel: timber_seams::ChannelId::new(
+                Some(ComponentName::new("lib")),
+                timber_seams::ChannelName::new("beta"),
+            ),
+            waits: false,
+            approvers: vec![],
+            target: Some(timber_seams::TargetTable {
+                profile: TargetProfile::new("fake"),
+                settings: serde_json::json!({}),
+            }),
+            applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+        },
+    );
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert!(
+        matches!(published, Published::Version { .. }),
+        "lib was not published: {published:?}"
+    );
+    assert_eq!(target.calls(), [], "the publish reached the target");
+    let answered = serde_json::to_string(&published).unwrap();
+    assert!(
+        !answered.contains("\"cache\""),
+        "the publish's answer names an apply of cache: {answered}"
+    );
 }
 
 // Requirement: The index carries the publisher's layout policy
