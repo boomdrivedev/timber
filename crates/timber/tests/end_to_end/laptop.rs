@@ -10,7 +10,9 @@
 //! a-host-pushes-only-the-cache-entries-of-its-own-tasks); and a laptop
 //! with nothing written, which publishes with the key its first publish
 //! makes and, once its policy lists that key for provenance alone,
-//! accepts as one host and moves the given `beta` in the same run. The
+//! publishes a later landing whose provenance verify counts, and moves no
+//! channel (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
+//! The
 //! binary runs with its home and its configuration and data directories
 //! in the scratch directory, and none of the `SLUICE_*` or `MOON_*`
 //! variables of a gate that may be running these tests. Needs moon,
@@ -33,7 +35,7 @@ use scratch::{
 use serde_json::{json, Value};
 use timber::profiles::store::layout::Layout;
 use timber_core::Provenance;
-use timber_seams::{ChannelId, ChannelName, Claim, Digest, Ledger, Promotion, Store};
+use timber_seams::{ChannelId, ChannelName, Claim, Digest, Ledger, SeamError, Store};
 
 /// The identity the laptop signs as.
 const LAPTOP: &str = "laptop";
@@ -282,28 +284,26 @@ fn pushed_by_the_release(gate: &Gate, answer: &Path, landed: &str) -> Value {
 
 impl Laptop {
     /// The gated repository, its policy naming the laptop's key for
-    /// provenance, the landing's verdicts, and a gate of its own for
-    /// acceptance; sluice lands a submission; and the laptop's bindings
-    /// file names a fresh layout, sluice with the remote, the laptop's
-    /// key, and the job that tells the gate, since the policy lets the
-    /// laptop offer and not accept
+    /// provenance, the landing's verdicts, and main's CI job's key for
+    /// promotion, so the laptop offers and moves no channel; sluice lands
+    /// a submission; and the laptop's bindings file names a fresh layout,
+    /// sluice with the remote and the laptop's key
     /// (the-core-starts-nothing-after-an-offer-or-a-landing,
-    /// the-host-names-what-tells-its-gate).
+    /// a-channel-move-is-signed-by-whoever-makes-it).
     fn new() -> Laptop {
         let scratch = Scratch::new();
         scratch.named("agentplot/laptop");
         let host = Host::new(&scratch, LAPTOP);
         let key = host.home.join(".config/timber/signing");
         let laptop_key = keygen(&key, "host@laptop");
-        let gate_key = keygen(&scratch.path().join("gate-key/signing"), "gate@box");
+        let ci_key = keygen(&scratch.path().join("ci-key/signing"), "ci@box");
         let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
         let checks: Vec<String> = OUTPUTS.iter().map(|(_, t, _)| format!("\"{t}\"")).collect();
         let layout = host.home.join(".local/share/timber/layout");
         host.bind(&format!(
             "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
              [landing]\nsluice = {{ remote = \"origin\" }}\n\n\
-             [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n\n\
-             [gate]\njob = \"the gate's job a push to main wakes\"\n"
+             [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n"
         ));
         let answer = scratch.path().join("pushed.json");
         let gate = gated(
@@ -312,7 +312,7 @@ impl Laptop {
             &format!(
                 "[signers.{LAPTOP}]\nssh = \"{laptop_key}\"\nkinds = [\"provenance\"]\n\n\
                  [signers.{SIGNER}]\nssh = \"{}\"\nkinds = [\"verdict\"]\nchecks = [{}]\n\n\
-                 [signers.gate]\nssh = \"{gate_key}\"\nkinds = [\"acceptance\", \"promotion\"]\n\n\
+                 [signers.ci]\nssh = \"{ci_key}\"\nkinds = [\"promotion\"]\n\n\
                  [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n",
                 recorder.public_key(SIGNER),
                 checks.join(", ")
@@ -526,7 +526,7 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
     );
 }
 
-// Requirement: A laptop with nothing written publishes and moves beta
+// Requirement: A laptop with nothing written publishes and moves no channel
 
 /// The provenance signers of every artifact in publish's answer.
 fn provenance_signers(version: &Value) -> BTreeSet<String> {
@@ -541,7 +541,7 @@ fn provenance_signers(version: &Value) -> BTreeSet<String> {
 }
 
 #[test]
-fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_listed() {
+fn a_laptop_with_nothing_written_publishes_and_moves_no_channel_once_its_made_key_is_listed() {
     let scratch = Scratch::new();
     scratch.named("agentplot/fresh");
     let host = Host::fresh(&scratch, "fresh");
@@ -579,11 +579,17 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
         "the publish wrote under XDG_CONFIG_HOME"
     );
     assert_eq!(provenance_signers(version), BTreeSet::from([name.clone()]));
-    let told = &first["value"]["components"][0]["gate"];
-    assert_eq!(told["told_by"], "publish", "{first}");
     assert!(
-        told["answer"] != "ok" || told["value"]["judged"] == "refused",
-        "the gate accepted a version the policy does not list the host for: {told}"
+        first["value"]["components"][0].get("gate").is_none(),
+        "the publish names a gate: {first}"
+    );
+    let beta = ChannelId::new(None, ChannelName::new("beta"));
+    assert!(
+        matches!(
+            host.keeper(&repo.path).chain(&beta),
+            Err(SeamError::Absent(_))
+        ),
+        "the first publish moved beta"
     );
 
     // The policy lists the made key's line for provenance alone, names no
@@ -608,21 +614,20 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
     let (code, second) = host.timber(repo, &["publish", &landed, "--json"]);
     assert_eq!(code, Some(0), "{second}");
     let version = published(&second);
-    let index = Digest::parse(version["index"].as_str().unwrap()).unwrap();
-    let told = &second["value"]["components"][0]["gate"];
-    assert_eq!(told["answer"], "ok", "{second}");
-    assert_eq!(told["value"]["judged"], "accepted", "{second}");
-    assert_eq!(told["value"]["one_host"], true, "{second}");
+    assert!(
+        second["value"]["components"][0].get("gate").is_none(),
+        "the publish names a gate: {second}"
+    );
 
-    // beta's chain holds one promotion to the version's index, in the
-    // drive's store, and no ref under refs/timber/ledger/ is written.
-    let beta = ChannelId::new(None, ChannelName::new("beta"));
-    let chain = host.keeper(&repo.path).chain(&beta).unwrap();
-    let [promotion] = chain.claims.as_slice() else {
-        panic!("beta's chain holds {} promotions", chain.claims.len())
-    };
-    let promoted = Promotion::of(&Claim::from_envelope(promotion).unwrap()).unwrap();
-    assert_eq!(promoted.to.index, index);
+    // beta's chain in the drive's store holds no promotion, and no ref
+    // under refs/timber/ledger/ is written.
+    assert!(
+        matches!(
+            host.keeper(&repo.path).chain(&beta),
+            Err(SeamError::Absent(_))
+        ),
+        "the publish moved beta"
+    );
     assert_eq!(
         repo.git(&["for-each-ref", "--format=%(refname)", "refs/timber/ledger/"]),
         "",
