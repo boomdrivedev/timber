@@ -58,7 +58,7 @@ Every command runs inside the devenv shell, as written.
 - [x] 5.8 End status's text with its drive, as the texts of `publish`, `promote`, `apply` and `rebuild` end (command-line delta). Check: `devenv shell -- cargo test -p timber --lib commands::command_line`.
 - [x] 5.9 Answer each publish and report rebuild records as `recorded` with `--json`, as its text does (command-line delta). Check: `devenv shell -- cargo test -p timber --lib commands`.
 - [x] 5.10 Bind status with a file naming only a `[landing]` whose remote names the repository, and read each channel's chain from the drive's store (host-bindings delta, Status needs only what it asks). Check: `devenv shell -- cargo test -p timber --lib bindings`.
-- [ ] 5.11 Bring the words outside the specs to the drive's store: `README.md`'s promote, the comments of `crates/timber-core/tests/core/carry.rs` and `crates/timber-core/src/status.rs`, and the sources of the herdr plugin's document `plugins/herdr/tests/docs/kinds/agentplot/beta/status.json`. Check: `devenv shell -- treefmt --fail-on-change README.md crates/timber-core` and `devenv shell -- moon run plugin-herdr:test-sh`.
+- [x] 5.11 Bring the words outside the specs to the drive's store: `README.md`'s promote, the comments of `crates/timber-core/tests/core/carry.rs`, `crates/timber-core/src/status.rs`, `crates/timber-core/src/after.rs` and the `after` row of `crates/timber-core/src/lib.rs`, and the sources of the herdr plugin's document `plugins/herdr/tests/docs/kinds/agentplot/beta/status.json`. Check: `devenv shell -- treefmt --fail-on-change README.md crates/timber-core` and `devenv shell -- moon run plugin-herdr:test-sh`.
 
 ## 6. The site
 

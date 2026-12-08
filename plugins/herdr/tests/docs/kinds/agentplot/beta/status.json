@@ -42,18 +42,14 @@
       }
     },
     "published": {
-      "answer": "refused",
-      "refused": {
+      "answer": "unreadable",
+      "unreadable": {
         "source": {
-          "seam": "host",
-          "profile": "/srv/beta/.git/timber/published"
+          "seam": "ledger",
+          "profile": "drive, timber_local"
         },
-        "why": {
-          "kept_other": {
-            "path": "app/1.0.0.json"
-          }
-        },
-        "said": null
+        "what": "the publishes of any component",
+        "said": "database disk image is malformed"
       }
     }
   },

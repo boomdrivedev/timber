@@ -161,8 +161,8 @@ fn promoted(
 
 /// Two roots: `acme/app`, left, holding `v1.1.0` and `v1.2.0`, `beta` at
 /// `v1.2.0` and `stable` at `v1.1.0`, and `acme/site`, bound, holding
-/// nothing; one ledger over both, as the git ref ledger's refs move with
-/// the repository.
+/// nothing; one ledger over both, as the drive's store reads a moved
+/// repository's chains across its roots.
 struct Moving {
     left: FakeStore,
     bound: FakeStore,

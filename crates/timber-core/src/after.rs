@@ -9,12 +9,12 @@
 //! a-channels-head-is-read-from-its-chain;
 //! a-pushed-machines-report-is-a-claim-beside-its-version).
 //!
-//! Every version an environment ran came to it through its channel
-//! (a-channel-moves-only-from-the-version-it-is-at), so the claims
-//! attached to the indexes the channel's chain moved to hold every report
-//! of it. Reading them ([`reports`]) and counting them ([`newest_of`])
-//! are apart, so the gate and apply read the chain and the store with no
-//! copy ([`newest`]) and status reads them through the host's copy, each
+//! Each report an apply signs is recorded through the keeper before it is
+//! attached beside its index (timber-records-a-report-before-it-attaches-it),
+//! so the keeper holds every report of an environment. Reading them
+//! ([`kept_reports`]) and counting them ([`newest_of`]) are apart, so the
+//! gate and apply read them from the keeper's source alone ([`newest`],
+//! [`acted_reports`]) and status reads them as last read included, each
 //! counting alike. A report counts only through a signer the policy lets
 //! claim one ([`reporters`],
 //! a-claim-counts-only-through-a-signer-the-policy-names), and the newest

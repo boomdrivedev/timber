@@ -772,8 +772,8 @@ fn store() -> Source {
 
 /// The environments' part: every environment the policy declares at the
 /// landed head `heads` read, of `ask.component` where it names one, each
-/// answered from the chains `heads` holds and its reports, fetched once
-/// per index into `copy` ([`Fetch`]) and counted through the signers the
+/// answered from the chains `heads` holds and its reports as the keeper
+/// holds them, as last read included, counted through the signers the
 /// policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); the policy's
 /// own answer where it cannot list its environments, and an empty list

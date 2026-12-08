@@ -9,6 +9,7 @@ drive local, store timber_local
 
 environments: absent — the target (unread) holds no environment of agentplot/beta
 
-published on this host: refused — the host (/srv/beta/.git/timber/published) refused: kept other: path app/1.0.0.json
+published on this host: unreadable — the ledger (drive, timber_local) could not read the publishes of any component
+  database disk image is malformed
 
 b back · r ask again · q close
