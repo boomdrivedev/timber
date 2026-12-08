@@ -87,7 +87,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
             entry.component, entry.version, entry.tag, entry.revision
         );
         match written {
-            Ok(RecordedAs::Wrote) => writeln!(out, "{line}: recorded")?,
+            Ok(RecordedAs::Recorded) => writeln!(out, "{line}: recorded")?,
             Ok(RecordedAs::Held) => writeln!(out, "{line}: held")?,
             Err(not) => {
                 writeln!(out, "{line}:")?;
@@ -101,7 +101,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
             report.environment, report.component, report.index
         );
         match written {
-            Ok(RecordedAs::Wrote) => writeln!(out, "{line}: recorded")?,
+            Ok(RecordedAs::Recorded) => writeln!(out, "{line}: recorded")?,
             Ok(RecordedAs::Held) => writeln!(out, "{line}: held")?,
             Err(not) => {
                 writeln!(out, "{line}:")?;

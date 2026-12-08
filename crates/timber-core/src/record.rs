@@ -46,7 +46,7 @@ use crate::{acted_reports, answer_json, declared, History, Landed, Reported, Tag
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecordedAs {
-    Wrote,
+    Recorded,
     Held,
 }
 
@@ -234,7 +234,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 seams
                     .ledger
                     .record(&Record::Report(report.clone()))
-                    .map(|()| RecordedAs::Wrote)
+                    .map(|()| RecordedAs::Recorded)
             };
             (report, written)
         })
@@ -268,7 +268,7 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
         None => seams
             .ledger
             .record(&Record::Publish(entry.clone()))
-            .map(|()| RecordedAs::Wrote),
+            .map(|()| RecordedAs::Recorded),
     }
 }
 

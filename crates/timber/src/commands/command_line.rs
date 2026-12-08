@@ -856,7 +856,7 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
     let entries = &json["value"]["entries"];
     assert_eq!(entries.as_array().map(Vec::len), Some(1), "{printed}");
     assert_eq!(entries[0]["answer"], "ok");
-    assert_eq!(entries[0]["value"], "wrote");
+    assert_eq!(entries[0]["value"], "recorded");
     assert_eq!(entries[0]["entry"]["tag"], "v0.1.0");
     assert_eq!(entries[0]["entry"]["revision"], host.head.as_str());
 

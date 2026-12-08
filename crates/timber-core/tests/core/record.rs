@@ -98,7 +98,7 @@ fn a_published_versions_publish_deleted_and_rebuilt_is_the_one_publish_recorded(
     let answer = rebuilt(&world);
     assert_eq!(versions(&answer), [("lib", "0.2.0"), ("web", "0.1.0")]);
     for (entry, written) in &answer.entries {
-        assert_eq!(*written, Ok(RecordedAs::Wrote), "{entry:?}");
+        assert_eq!(*written, Ok(RecordedAs::Recorded), "{entry:?}");
     }
     let mut rebuilt: Vec<Publish> = answer.entries.iter().map(|(e, _)| e.clone()).collect();
     rebuilt.sort_by(|a, b| a.component.cmp(&b.component));
@@ -134,7 +134,7 @@ fn a_published_versions_publish_deleted_and_rebuilt_is_the_one_publish_recorded(
     assert_eq!(json["answer"], "ok");
     let entries = &json["value"]["entries"];
     assert_eq!(entries[0]["answer"], "ok");
-    assert_eq!(entries[0]["value"], "wrote");
+    assert_eq!(entries[0]["value"], "recorded");
     assert_eq!(entries[0]["entry"]["tag"], "lib-v0.2.0");
     assert_eq!(entries[1]["entry"]["tag"], "web-v0.1.0");
 }
@@ -368,7 +368,7 @@ fn a_publish_naming_another_index_is_refused_left_unchanged_and_the_others_recor
         }
         other => panic!("the publish that disagrees answered {other:?}"),
     }
-    assert_eq!(answer.entries[1].1, Ok(RecordedAs::Wrote));
+    assert_eq!(answer.entries[1].1, Ok(RecordedAs::Recorded));
     let mut kept = held(&world);
     kept.sort_by(|a, b| a.component.cmp(&b.component));
     assert_eq!(
@@ -482,7 +482,7 @@ fn a_report_attached_in_the_store_is_rebuilt_as_signed_and_no_chain_is_appended(
 
     let answer = rebuilt(&world);
     assert_eq!(answer.reports.len(), 1, "{:?}", answer.reports);
-    assert_eq!(answer.reports[0].1, Ok(RecordedAs::Wrote));
+    assert_eq!(answer.reports[0].1, Ok(RecordedAs::Recorded));
     let kept = world.fakes.ledger.reports_recorded();
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(
