@@ -1331,7 +1331,10 @@ fn status_prints_the_notes_beneath_the_versions_line_and_carries_them_in_its_jso
         .lines()
         .map(|l| format!("    {l}").trim_end().to_string())
         .collect();
-    assert_eq!(lines[at + 1..], shown, "{printed}");
+    // The notes run to the drive's line, which ends the text after a
+    // blank line.
+    assert_eq!(lines[lines.len() - 2..], ["", "drive local"], "{printed}");
+    assert_eq!(lines[at + 1..lines.len() - 2], shown, "{printed}");
 
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
@@ -2608,6 +2611,9 @@ fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
 fn every_command_that_records_names_its_drive_last_and_in_its_json() {
     let host = Host::new();
     let (code, printed) = host.run(&["publish", "HEAD"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(printed.lines().last(), Some("drive local"), "{printed}");
+    let (code, printed) = host.run(&["status"]);
     assert_eq!(code, 0, "{printed}");
     assert_eq!(printed.lines().last(), Some("drive local"), "{printed}");
     let (_, json) = host.run(&["rebuild", "--json"]);
