@@ -22,10 +22,17 @@ indexes and envelopes as signed.
 
 The keeper's group SHALL run over timber's store for a drive, opened
 with no backend in a temporary state folder, and every scenario SHALL
-pass; its scenarios of a keeper that cannot be reached SHALL run over
-the store opened with a backend that answers no connection.
+pass; its scenarios of a keeper that cannot be reached SHALL run over a
+synced drive's store whose sync fails before any connection is made, its
+account's key store keeping no key, so the store answers as last read
+with the key store's words.
 
 #### Scenario: The drive store's group
 
 - **WHEN** the keeper's group runs over the store `timber_local` in a temporary state folder
-- **THEN** every scenario passes
+- **THEN** every scenario passes, each of a keeper that cannot be reached answered not applicable
+
+#### Scenario: A keeper that cannot be reached
+
+- **WHEN** the keeper's group's scenarios of a keeper that cannot be reached run over the store `timber_d1`, attached through a `host.toml` whose account keeps no key
+- **THEN** each passes, a chain read before answered as last read with the words of the store's sync

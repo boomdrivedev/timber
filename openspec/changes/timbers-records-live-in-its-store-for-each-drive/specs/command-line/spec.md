@@ -11,8 +11,8 @@ default `main`) for the channels, `--component` to narrow both parts,
 
 #### Scenario: Status from the installed binary
 
-- **WHEN** the built binary runs `timber status --json` in a repository whose drive's store holds one publish of it
-- **THEN** it prints that publish's component, version, revision and index's digest in the record's part, the channels in theirs, the environments' part unreadable, and exits 0
+- **WHEN** the built binary runs `timber status --json` in a repository whose drive's store holds one publish of it, and whose head its landing has not landed
+- **THEN** it prints that publish's component, version, revision and index's digest in the record's part, the landing's refusal of the head in the channels' part and the environments' part alike, and exits 0
 
 #### Scenario: A broken bindings file
 

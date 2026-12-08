@@ -16,4 +16,4 @@ unreadable.
 #### Scenario: A record scripted unreadable
 
 - **WHEN** a test scripts the fake keeper's record of a publish unreadable with the words `disk full`
-- **THEN** recording a publish answers unreadable with `disk full`, and the fake keeper holds no publish
+- **THEN** recording a publish answers unreadable with `disk full`, the fake keeper holds no publish, and a refusal recorded meanwhile is held

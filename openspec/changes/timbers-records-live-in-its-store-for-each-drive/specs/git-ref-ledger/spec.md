@@ -2,7 +2,7 @@
 
 ### Requirement: One ref per channel, one claim per commit
 **Reason**: No git ref holds a chain (timbers-records-are-events-of-its-store-for-each-drive).
-**Migration**: `timber rebuild` writes each promotion the store attached beside its index into the drive's store; `refs/timber/ledger/` is read by no command.
+**Migration**: The gate brings each channel's chain into the drive's store from the promotion claims attached beside its indexes, before its first append to the channel (promotion); `refs/timber/ledger/` is read by no command.
 
 ### Requirement: Append is a push that fast-forwards
 **Reason**: No git ref holds a chain.

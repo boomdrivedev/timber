@@ -82,12 +82,12 @@ layout's data directory (C.8); the gate told by the host's own publish
 #### Scenario: A checkout with no remote and no ledger table
 
 - **WHEN** the file names no `[ledger]` and `timber promote` runs in a checkout with no remote
-- **THEN** the promotion is appended to the chain in the drive's store, and nothing is pushed
+- **THEN** the promotion is unreadable naming the landing's remote, since every event of the drive's store names its repository by it, and nothing is appended or pushed
 
 #### Scenario: A written landing with no remote
 
 - **WHEN** the file names `[landing] branch = {}` and no `[ledger]`, in a checkout whose remote is `origin`
-- **THEN** the landing reads the repository's own branches, the chains are the drive's store's, and `origin` is not read
+- **THEN** the landing reads the repository's own branches, `origin` is not read, and the keeper answers each operation unreadable naming the landing's remote, which names no repository
 
 #### Scenario: A written landing's remote carries the given ledger
 
@@ -172,7 +172,7 @@ and the keeper of the drive's store; it SHALL need no `[signing]` (60,
 
 #### Scenario: A file naming a landing and no ledger
 
-- **WHEN** status is bound by a file naming `[landing]` and no `[store]` or `[signing]`
+- **WHEN** status is bound by a file naming a `[landing]` whose remote names the repository, and no `[store]` or `[signing]`
 - **THEN** the binding is made, and each channel's chain is read from the drive's store
 
 #### Scenario: A store that cannot be opened
@@ -198,9 +198,17 @@ and the keeper of the drive's store; it SHALL need no `[signing]` (60,
 
 A `[ledger]` table SHALL be unreadable naming it, saying that each
 chain is kept in timber's store for the drive, and every command bound
-by the file SHALL answer so before anything is read or written.
+by the file SHALL answer so before anything it binds is read or written.
+Status SHALL still answer its record's part and the store's sync from
+the drive's store, as it does for any file it cannot read
+(every-record-is-readable-with-no-timber-process-running).
 
 #### Scenario: A file that still names a git ref ledger
 
 - **WHEN** the bindings file names `[ledger] git_ref = { remote = "origin" }`
-- **THEN** every command bound by the file answers unreadable naming `[ledger]`, and nothing is read or written
+- **THEN** every command bound by the file answers unreadable naming `[ledger]`, and no ref, remote or bound store is read or written
+
+#### Scenario: Status with a ledger table
+
+- **WHEN** the bindings file names `[ledger]` and `timber status` runs
+- **THEN** its channels' part is unreadable naming `[ledger]`, and its record's part and the store's sync are answered from the drive's store

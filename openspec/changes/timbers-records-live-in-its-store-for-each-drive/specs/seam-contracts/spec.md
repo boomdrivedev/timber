@@ -74,6 +74,18 @@ were read as a chain does.
 - **WHEN** reports of `srv` on `0.3.0` and on `0.4.0` are recorded
 - **THEN** the reports of `srv` answer both, each with its index and envelope
 
+### Requirement: The keeper answers the refusals it holds
+
+The keeper SHALL answer every refusal it holds of the repository, in the
+order they were recorded, each as it was recorded, absent where it holds
+none, and unreadable naming a record that cannot be read, never as
+absent.
+
+#### Scenario: A refusal read back
+
+- **WHEN** a refusal of the act `promote` naming `stable`, the branch `main` and an index is recorded, and the refusals are asked
+- **THEN** the keeper answers that refusal as it was recorded
+
 ### Requirement: The keeper answers its sync
 
 The keeper SHALL answer the sync of the store it keeps: none where the

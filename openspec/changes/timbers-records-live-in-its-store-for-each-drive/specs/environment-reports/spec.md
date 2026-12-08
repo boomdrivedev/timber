@@ -56,7 +56,7 @@ counts SHALL be told.
 #### Scenario: The gate on a chain as last read
 
 - **WHEN** the gate follows `srv` while the keeper answers `srv`'s reports as last read
-- **THEN** `srv`'s newest report is unreadable naming the store, with the keeper's words
+- **THEN** `srv`'s newest report is unreadable naming the keeper, with its words, and the channel after `srv` is held
 
 #### Scenario: Status on a chain as last read
 
@@ -78,13 +78,13 @@ it unreadable naming what could not be read (58).
 
 The gate and apply SHALL read an environment's newest report from the
 keeper read from its source, and reports answered as last read SHALL
-make it unreadable naming the store (rule core.45). Status SHALL read
+make it unreadable naming the keeper (rule core.45). Status SHALL read
 it from the keeper as last read included, saying when (60, 61, 98).
 
 #### Scenario: Apply on a chain as last read
 
 - **WHEN** apply reads `srv`'s newest report while the keeper answers `srv`'s reports as last read
-- **THEN** `srv`'s newest report is unreadable naming the store, with the keeper's words
+- **THEN** `srv`'s newest report is unreadable naming the keeper, with its words
 
 #### Scenario: Status with the reports fetched
 

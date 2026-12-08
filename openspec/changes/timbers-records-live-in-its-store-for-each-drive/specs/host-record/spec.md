@@ -27,7 +27,7 @@ were rendered from (61, 118, 134, core.20).
 #### Scenario: An entry written before notes
 
 - **WHEN** a publish of a version whose index names no notes is recorded, and the same version is published again
-- **THEN** the publish reads back naming no notes and is answered held, recorded once
+- **THEN** the publish reads back naming no notes, the keeper answers each record of it held, and it is held once
 
 ### Requirement: Status answers from the record alone
 
@@ -84,7 +84,7 @@ publish, the same a publish of it records (61 to 63).
 #### Scenario: S12, everything kept is deleted and rebuilt
 
 - **WHEN** two components' versions are published and promoted, an environment reports, the drive's store `timber_local` is deleted, and the record is rebuilt
-- **THEN** the keeper holds the same publishes, the notes' commits among them, and the same reports as before the deletion, appends no promotion, and status answers the same record and environments as before
+- **THEN** the keeper holds the same publishes, the notes' commits among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each environment following one saying its channel is empty; and once the gate promotes each channel again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and environments as before
 
 #### Scenario: A claimed version with no index
 

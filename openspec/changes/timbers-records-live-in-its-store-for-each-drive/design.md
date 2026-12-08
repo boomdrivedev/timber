@@ -181,6 +181,13 @@ is the declared component, or the repository's one undeclared
 component as timber spells it. `repository` is the owner and name of
 the landing's remote, lowercased, as the serving process names a
 repository (`the-first-asker-starts-the-hosts-serving-process`).
+A landing with no remote names no repository, and each act on the store
+is then unreadable naming the landing's remote.
+
+- Not taken: naming the repository by the checkout's own remote where
+  the landing names none. The serving process names a repository by its
+  landing's remote (`one-serving-process-answers-a-host`), and an event
+  and the page that reads it must name one repository alike.
 
 The materializers make four tables, `publishes`, `promotions`,
 `reports` and `refusals`, each row with the event's sequence, so the
@@ -324,8 +331,20 @@ in the registry before this change, all of whose claims are attached in
 the registry, and a host copy of `local` that was lost. Proposed to Boom
 as `timbers-gate-brings-a-channels-attached-chain-before-its-first-append`.
 
+The gate walks and counts the chain before it judges, and appends it
+only once its own promotion is to be appended, or the channel is at the
+version already, so a promotion refused or answered absent appends none
+of it. A claim counts through a signer the channel's policy names among
+its promoters, as the gate's own promotion counts, whatever else that
+signer may claim: a given channel's promoters are the signers that may
+claim acceptance. The gate's move on a publish, its move on reports and
+`timber promote` read the chain through one function.
+
 - Not taken: rebuild appending the walked chain. The gate alone
   appends.
+- Not taken: appending the walked chain as soon as it is walked. A
+  promotion then refused would leave the keeper written, where a refused
+  promotion writes nothing but its refusal's record.
 - Not taken: leaving a channel empty in the store while its registry
   name names an index. `mirror` would then write the registry again from
   an empty chain, and the channel's history would be gone from every

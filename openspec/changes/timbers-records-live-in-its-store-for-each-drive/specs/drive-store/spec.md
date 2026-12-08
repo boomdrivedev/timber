@@ -181,9 +181,10 @@ signed, with its digest.
 
 Each refusal that a publish, the gate's judgment, a promotion or an
 apply answers SHALL be one `Refused` event naming the repository, the
-act (`publish`, `accept`, `promote` or `apply`), the revision, and the component, version, channel and environment
-where the act names them, the refusing source, its words verbatim, and
-the moment. An answer that is absent or unreadable SHALL record none.
+act (`publish`, `accept`, `promote` or `apply`), and the branch, the
+revision, the component, version, channel, environment and index where
+the act names them, the refusing source, its words verbatim, and the
+moment. An answer that is absent or unreadable SHALL record none.
 
 #### Scenario: A publish refused
 
@@ -203,14 +204,20 @@ the moment. An answer that is absent or unreadable SHALL record none.
 ### Requirement: An event names its repository by its remote
 
 Each event SHALL name its repository as the owner and name of its
-landing's remote, lowercased, the name the serving process gives it. A
-remote that names no owner and name SHALL make each act on the store
-unreadable naming the remote.
+landing's remote, lowercased, the name the serving process gives it
+(one-serving-process-answers-a-host). A landing with no remote, or a
+remote that names no owner and name, SHALL make each act on the store
+unreadable naming the landing's remote.
 
 #### Scenario: Two repositories in one drive
 
 - **WHEN** `acme/app` and `acme/site` each promote `beta` in the drive `local`
 - **THEN** each chain of `beta` holds its own repository's claim alone
+
+#### Scenario: A landing with no remote
+
+- **WHEN** the landing a checkout is bound to has no remote, and status reads the chain of `beta`
+- **THEN** the chain is unreadable naming the landing's remote, and no store is opened
 
 ### Requirement: The store holds records and digests alone
 
