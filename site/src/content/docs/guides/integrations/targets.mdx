@@ -1,6 +1,6 @@
 ---
 title: Targets
-description: The target seam, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
+description: The target seam, adapters defined in TOML, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
 sidebar:
   order: 7
 ---
@@ -11,12 +11,14 @@ push or pull; the target answers what the environment wants, what it
 runs, and converges the two. Any number of targets are bound at once, by
 the repository's authors (92).
 
-An environment names its target by its profile: its `target` table
-holds exactly one key, the profile's name, and that key's table is the
-target's own settings, which the target reads and timber's core never
-does (C.10, 136). Every target profile built is bound, and each
-environment picks one by that key; an environment naming a profile no
-binding holds is answered absent, naming the profile.
+An environment names its target by its adapter: its `target` table
+holds exactly one key, the adapter's name, and that key's table is the
+adapter's own settings, which the target reads and timber's core never
+does (C.10, 136). An adapter is a definition in TOML of the programs an
+apply runs, or a profile timber holds in code; every adapter is bound
+by its name, and each environment picks one by that key. An environment
+naming an adapter no one defines is answered absent, naming it. See
+[adapters](#adapters).
 
 ```toml
 [environments.example-srv.cache]
@@ -66,6 +68,148 @@ timber hands the path to the tool, which alone reads it (118; see
 Where the tool takes a credential only in a variable, as `gh` and
 `cachix` do, the target reads the file when it runs and hands the credential to that
 operation's runs of the tool alone, writing it nowhere (64).
+
+## Adapters
+
+timber meets each system through an adapter. The four built above,
+`clan`, `nix_cache`, `dash0` and `github_release`, are adapters of
+timber's own held in code by those names, since each reads more than one
+run of a tool says. Every other system is an adapter written as a
+definition: a table of TOML naming the programs an apply runs, the
+settings an environment gives them, how the environment's credentials
+reach them, and how to read what runs. An environment names an adapter
+and its settings, never a command line.
+
+### A definition
+
+```toml
+[adapters.fly]
+credentials = "value"
+drop = ["FLY_*"]
+apply = [["flyctl", "deploy", "--app", "{{app}}", "--config", "{{config}}", "--image-label", "{{version}}"]]
+
+[adapters.fly.settings]
+app = {}
+config = { default = "fly.toml" }
+
+[adapters.fly.read]
+run = [["sh", "deploy/what-runs.sh", "{{app}}"]]
+index = "/timber/index"
+at = "/timber/at"
+```
+
+| key | what |
+|---|---|
+| `apply` | required: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
+| `settings` | each setting an environment gives, `{}` where it is required, `{ default = "…" }` where it may be left out; a default may name `{{component}}` and `{{environment}}` |
+| `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
+| `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
+| `env` | variables the runs see, each set to its text |
+| `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
+| `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
+| `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
+
+A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
+what timber gives every run, `{{component}}`, `{{environment}}` and
+`{{scratch}}`; an apply's runs and `env` also name the version,
+`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` and `{{at}}`. Each
+placeholder is filled inside one argument, and no run passes through a
+shell, so a setting holding a space is one argument. Any other key, or a
+placeholder that names nothing, makes the definition unreadable, naming
+its table, where it is written and the key (45).
+
+### Timber's own, the host's and the repository's
+
+A definition is written in one of three places, and one name is answered
+by one of them, taken whole and never merged:
+
+1. the repository's `.config/timber.toml`, under `[adapters.<name>]`, at
+   the landed revision, as the rest of the policy is read;
+2. else the host's bindings file, under `[adapters.<name>]` (see
+   [the host's bindings](/timber/guides/self-hosting/#the-hosts-bindings));
+3. else timber's own: a profile in code, or a definition timber ships.
+
+So a host can define an adapter for a system timber does not know, or
+stand its own over one of timber's, and a repository can stand its own
+over both. A definition the host's file cannot read makes every command
+it binds unreadable, as a broken `[credentials]` does; one the
+repository's file cannot read stops that environment's apply before any
+program runs.
+
+### An environment's table
+
+```toml
+[environments.web.production]
+channel = "stable"
+
+[environments.web.production.target.fly]
+app = "acme-web"
+credentials = { FLY_API_TOKEN = "fly-production" }
+```
+
+The table under `target.<adapter>` holds the definition's settings, each
+a string, and, where the definition takes credentials, `credentials`:
+each variable a run reads a credential in, mapped to the name the host's
+`[credentials]` gives that credential's file. A key the definition does
+not name, a setting that is no string, or a required setting left out
+answers desired, current and apply unreadable, naming the environment
+and the key, and nothing runs. No credential may sit in `PATH`, `HOME`,
+`TMPDIR`, a variable the definition's `env` sets, or one beginning
+`TIMBER_`. A credential by `value` is read from its file at the moment of
+the operation, its trailing whitespace trimmed, and handed to that
+operation's runs alone; one the host's file does not name, a file that
+cannot be read, or a file of whitespace alone stops the operation before
+any program runs (118).
+
+### Where a run runs
+
+Every run runs in the checkout `timber apply` runs in, or in `folder`
+inside it once its placeholders are filled; a folder that is absolute or
+leaves the checkout stops the operation. Where the definition names
+`at_revision = true`, the apply first asks git for the checkout's head
+and its tracked files' changes, and refuses unless the head is the
+revision the verified version's index names and no tracked file is
+changed, naming both revisions or the checkout. The apply's runs then
+read the repository's own files at the version's revision, as a program
+such as an Alchemy stack's must.
+
+### What a run sees
+
+Each run sees the host's variables less those `drop` names, and less
+every `TIMBER_*` of the host's; then `env`; then the credentials; then,
+for an apply, the verified version:
+
+| variable | what |
+|---|---|
+| `TIMBER_INDEX` | the version's index, `sha256:…` |
+| `TIMBER_VERSION` | the version |
+| `TIMBER_TAG` | the version's tag |
+| `TIMBER_FILES` | a folder of the apply's own holding each file artifact of the version, under its name |
+| `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
+
+`{{scratch}}` is an empty folder made for each operation, where a
+definition points its tool's own home so no profile of the host's is
+read; it and the version's files are removed once the operation ends,
+whatever it answers. The runs of an apply run in order, and the first
+that exits other than zero stops it, its standard error the answer
+(59, 90).
+
+### The read
+
+`current` and `report` run the read and take the last run's standard
+output as one JSON document: the digest the environment runs at `index`,
+and the time it converged at `at`, as text (89, 91). A run that fails,
+an answer that is no JSON, or a pointer that finds nothing, no digest or
+no text is unread with the reason, never a guess. The read knows no
+version: the core asks `current` before it judges the head's claims, so
+a read names none of the version's placeholders, and `folder`, where
+reads run too, names none either (42). The program records what it runs
+where its read finds it; an apply hands it `TIMBER_INDEX` and
+`TIMBER_AT` to record.
+
+A definition with no `read` holds no marker: current and report answer
+unread, saying the adapter reads nothing of what runs, and every apply
+runs its runs again (119).
 
 ## The Nix binary cache
 
