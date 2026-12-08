@@ -384,6 +384,15 @@ pub enum Why {
         channel: ChannelId,
         after: Vec<EnvironmentName>,
     },
+    /// The move at the head of `channel`'s chain moves from `names`, none
+    /// where it names none, and the claim before it moved the channel to
+    /// `should`, none where the move is the chain's first
+    /// (a-channel-moves-only-from-the-version-it-is-at).
+    MovesFrom {
+        channel: ChannelId,
+        should: Option<Digest>,
+        names: Option<Digest>,
+    },
     /// The policy's move of `channel` names `cause`, none where it names
     /// none, which does not fit how the channel moves, `moves`: a publish
     /// fits a channel that follows each publish, and reports one an
@@ -625,6 +634,23 @@ impl fmt::Display for Why {
                 "{channel} comes after {}, and the policy's move moves it on their reports; no person's move may move it",
                 list(after)
             ),
+            Why::MovesFrom {
+                channel,
+                should,
+                names,
+            } => {
+                let at = |index: &Option<Digest>| {
+                    index
+                        .as_ref()
+                        .map_or_else(|| "nothing".to_string(), ToString::to_string)
+                };
+                write!(
+                    f,
+                    "the move at the head of {channel} should move from {}, and it names {}",
+                    at(should),
+                    at(names)
+                )
+            }
             Why::CauseUnfit {
                 channel,
                 cause,
@@ -1324,6 +1350,29 @@ mod tests {
                     after: vec![EnvironmentName::new("us"), EnvironmentName::new("asia")],
                 },
                 "lib/second comes after us, asia, and the policy's move moves it on their reports; no person's move may move it".into(),
+            ),
+            (
+                Why::MovesFrom {
+                    channel: lib("stable"),
+                    should: Some(Digest::of(b"0.1.0")),
+                    names: Some(Digest::of(b"0.3.0")),
+                },
+                format!(
+                    "the move at the head of lib/stable should move from {}, and it names {}",
+                    Digest::of(b"0.1.0"),
+                    Digest::of(b"0.3.0")
+                ),
+            ),
+            (
+                Why::MovesFrom {
+                    channel: lib("stable"),
+                    should: None,
+                    names: Some(Digest::of(b"0.1.0")),
+                },
+                format!(
+                    "the move at the head of lib/stable should move from nothing, and it names {}",
+                    Digest::of(b"0.1.0")
+                ),
             ),
             (
                 Why::CauseUnfit {

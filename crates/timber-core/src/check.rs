@@ -18,10 +18,10 @@
 use serde::Serialize;
 use serde_json::Value;
 use timber_seams::{
-    version_name, Approvers, Asker, Audience, Branch, Cause, Claim, ClaimKind, Component,
-    ComponentName, DeclaredChannel, Digest, Envelope, Held, Manifest, Moved, Moves, NamedSigner,
-    Outcome, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Version, Why,
+    version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
+    Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Manifest, Moved, Moves,
+    NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::{merged, policy_at, tell, History, Landed, Provenance, BOUND, LOCAL};
@@ -216,6 +216,32 @@ pub fn may_sign(
     Err(SeamError::refused(
         &Source::new(Seam::Policy, BOUND),
         why,
+        None,
+    ))
+}
+
+/// `head` moves `channel` from where `before`, the claim before it in the
+/// chain, moved it to, or, where `head` is the chain's first and there is
+/// none before it, from nothing; refused [`Why::MovesFrom`] naming the
+/// index it should move from and the one it names otherwise
+/// (a-channel-moves-only-from-the-version-it-is-at).
+pub fn moves_from(
+    channel: &ChannelId,
+    before: Option<&Promotion>,
+    head: &Promotion,
+) -> SeamResult<()> {
+    let should = before.map(|p| p.to.index.clone());
+    let names = head.from.as_ref().map(|from| from.index.clone());
+    if should == names {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Ledger, BOUND),
+        Why::MovesFrom {
+            channel: channel.clone(),
+            should,
+            names,
+        },
         None,
     ))
 }

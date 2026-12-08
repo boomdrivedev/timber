@@ -10,8 +10,8 @@ use timber_fakes::{FakeSigner, LedgerOp, PolicyOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Moved, Moves,
-    NamedSigner, Outcome, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer,
-    SignerId, Store, Version, Why,
+    NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -1047,6 +1047,105 @@ fn a_persons_move_where_the_channel_names_no_approvers_counts_through_the_promot
             channel: stable.0.channel.clone(),
             asker: SignerId::new("laptop"),
             approvers: ids(&["main", "desk"]),
+        }
+    );
+}
+
+// Requirement: A move moves from where its predecessor moved to
+
+fn a_move(from: Option<&str>, to: &str) -> Promotion {
+    let moved = |version: &str| timber_seams::Moved {
+        version: Version::new(version),
+        index: Digest::of(version.as_bytes()),
+    };
+    Promotion {
+        channel: ChannelName::new("stable"),
+        component: ComponentName::new("lib"),
+        to: moved(to),
+        from: from.map(moved),
+        predecessor: from.map(|f| Digest::of(format!("the move to {f}").as_bytes())),
+        asked_by: SignerId::new("desk"),
+        asker: Some(Asker::Person),
+        cause: None,
+        policy: timber_seams::Satisfied {
+            revision: Revision::new("4f2a9c1"),
+            claims: vec![],
+        },
+        at: 0,
+    }
+}
+
+fn stable() -> ChannelId {
+    ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("stable"))
+}
+
+#[test]
+fn a_first_move_from_nothing_counts() {
+    assert_eq!(
+        check::moves_from(&stable(), None, &a_move(None, "0.1.0")),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_move_from_where_the_claim_before_it_moved_counts() {
+    let first = a_move(None, "0.1.0");
+    assert_eq!(
+        check::moves_from(&stable(), Some(&first), &a_move(Some("0.1.0"), "0.2.0")),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_head_that_moves_from_where_the_channel_was_not_is_refused_naming_both() {
+    let first = a_move(None, "0.1.0");
+    let Err(SeamError::Refused(r)) =
+        check::moves_from(&stable(), Some(&first), &a_move(Some("0.3.0"), "0.4.0"))
+    else {
+        panic!("a head moving from elsewhere counted")
+    };
+    assert_eq!(
+        r.why,
+        Why::MovesFrom {
+            channel: stable(),
+            should: Some(Digest::of(b"0.1.0")),
+            names: Some(Digest::of(b"0.3.0")),
+        }
+    );
+}
+
+#[test]
+fn a_first_move_that_names_where_it_moved_from_is_refused_naming_nothing_and_it() {
+    let Err(SeamError::Refused(r)) =
+        check::moves_from(&stable(), None, &a_move(Some("0.1.0"), "0.2.0"))
+    else {
+        panic!("a first move naming a version it moved from counted")
+    };
+    assert_eq!(
+        r.why,
+        Why::MovesFrom {
+            channel: stable(),
+            should: None,
+            names: Some(Digest::of(b"0.1.0")),
+        }
+    );
+    assert!(r.why.to_string().contains("should move from nothing"));
+}
+
+#[test]
+fn a_move_after_a_first_that_names_nothing_it_moves_from_is_refused() {
+    let first = a_move(None, "0.1.0");
+    let Err(SeamError::Refused(r)) =
+        check::moves_from(&stable(), Some(&first), &a_move(None, "0.2.0"))
+    else {
+        panic!("a second move from nothing counted")
+    };
+    assert_eq!(
+        r.why,
+        Why::MovesFrom {
+            channel: stable(),
+            should: Some(Digest::of(b"0.1.0")),
+            names: None,
         }
     );
 }
