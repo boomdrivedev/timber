@@ -561,7 +561,7 @@ fn a_version_never_published_is_absent_and_nothing_is_written() {
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
 }
 
-// Requirement: Only the gate's signer makes a promotion
+// Requirement: A promotion is a person's move
 
 #[test]
 fn a_host_the_policy_does_not_let_promote_is_refused_before_anything_is_signed() {
@@ -587,10 +587,10 @@ fn a_host_the_policy_does_not_let_promote_is_refused_before_anything_is_signed()
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
 }
 
-/// `stable` as the policy gives it with no line written: the gate's
-/// acceptance required, and the gate, named for acceptance alone, its one
-/// promoter (offering-is-never-trusting); with `line` after the
-/// acceptance where one is.
+/// `stable` as the policy gives it with no line written: promoted by the
+/// one signer the policy lets claim a promotion, who may sign a person's
+/// move of it as no approver is named (offering-is-never-trusting); with
+/// `line` where one is.
 fn given_stable(line: Vec<RequiredClaim>) -> Required {
     let gate = named(GATE, &[ClaimKind::Promotion]);
     Required::Channel {
@@ -602,7 +602,7 @@ fn given_stable(line: Vec<RequiredClaim>) -> Required {
 }
 
 #[test]
-fn a_given_stable_is_promoted_by_a_signer_named_only_for_acceptance() {
+fn a_given_stable_is_promoted_by_the_signer_the_policy_lets_claim_a_promotion() {
     let Two { world, second, .. } = two();
     world
         .fakes
@@ -610,7 +610,7 @@ fn a_given_stable_is_promoted_by_a_signer_named_only_for_acceptance() {
         .require(Audience::Channel(stable()), given_stable(vec![]));
     let answer = promoted(&world, &ask(to("0.2.0")));
     let Ok(Promoted::Moved { to, .. }) = &answer else {
-        panic!("the gate did not promote a given stable: {answer:?}")
+        panic!("the promoter did not promote a given stable: {answer:?}")
     };
     assert_eq!(to.index, second);
     let chain = chain_of(&world, &stable());
@@ -707,7 +707,7 @@ fn an_asker_the_approvers_do_not_name_is_refused_naming_both_and_nothing_is_sign
 }
 
 #[test]
-fn a_channel_naming_no_approvers_is_promoted_by_the_gates_signer_asking() {
+fn a_channel_naming_no_approvers_is_promoted_by_its_promoter_asking() {
     let Two { world, second, .. } = two();
     stable_asked_by(&world, &[]);
     let answer = promoted(&world, &ask(to("0.2.0")));
@@ -1639,7 +1639,7 @@ fn a_report_requirement_naming_no_signer_is_refused_naming_it_whatever_is_attach
     assert!(why.to_string().contains("no report of first"), "{why}");
 }
 
-// Requirement: The gate brings a chain the store lacks before its first append
+// Requirement: A move brings a chain the store lacks before its first append
 
 /// `stable`'s promotion to `to` from `from`, after `predecessor`, signed
 /// by `signer` holding `as`, as a gate before the drive's store made it.
@@ -1676,7 +1676,7 @@ fn attached_promotion(
 }
 
 #[test]
-fn a_chain_from_before_the_drives_store_is_brought_before_the_gates_first_append() {
+fn a_chain_from_before_the_drives_store_is_brought_before_a_moves_first_append() {
     let Two {
         world,
         first,

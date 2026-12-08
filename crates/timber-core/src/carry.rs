@@ -102,7 +102,7 @@ pub fn root(
 /// `landed`, oldest first, so it reads each chain across them and the
 /// chain of a moved repository goes on from the head the root left holds
 /// (a-root-left-refuses-every-write-of-history). A carry appends nothing
-/// to the ledger: the gate's next promotion names that head as its
+/// to the ledger: the channel's next move names that head as its
 /// predecessor.
 pub fn hand_roots(seams: &Seams, history: &History, landed: &Landed) -> SeamResult<()> {
     let roots = history.roots(landed)?;

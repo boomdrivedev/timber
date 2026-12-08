@@ -22,7 +22,7 @@ use timber_seams::{
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, GATE, HOST, STABLE, TARGET, WHEN};
+use crate::world::{FakeWorld, Write, HOST, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "after";
@@ -171,9 +171,9 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, appr
 }
 
 /// The world's one component published at `start` as 0.1.0 and at
-/// `head` as 0.2.0, each index carrying the gate's acceptance;
-/// `stable`'s policy requiring it, and `stable` promoted by the gate to
-/// 0.1.0 and then 0.2.0; the fake target converging at [`CONVERGED`].
+/// `head` as 0.2.0, and `stable` promoted by its one promoter's person's
+/// move to 0.1.0 and then 0.2.0; the fake target converging at
+/// [`CONVERGED`].
 /// The two indexes.
 fn published(world: &FakeWorld) -> (Digest, Digest) {
     let mut indexes = Vec::new();
@@ -183,7 +183,6 @@ fn published(world: &FakeWorld) -> (Digest, Digest) {
         let Published::Version { index, .. } = published else {
             panic!("{revision} was not published: {published:?}")
         };
-        world.attach_as(GATE, &index, ClaimKind::Acceptance, revision, json!({}));
         indexes.push(index);
     }
     world.channel_policy(STABLE, false, None);

@@ -328,8 +328,8 @@ fn counts(world: &World) -> (usize, usize) {
     )
 }
 
-// Requirement: A channel an after makes moves to what its environments
-// last reported
+// Requirement: The policy's move on reports moves each channel an after
+// makes
 
 #[test]
 fn second_follows_srv_forward_to_each_version_srv_last_reported() {
@@ -395,7 +395,7 @@ fn no_channel_an_after_makes_answers_none_and_reads_no_report() {
     );
 }
 
-// Requirement: A refused policy's move is recorded
+// Requirement: A refusal of the policy's whole move is recorded
 
 #[test]
 fn a_head_that_did_not_land_is_refused_and_recorded_naming_no_channel() {
@@ -628,7 +628,7 @@ fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_th
     assert_eq!(written_since(&world, before), (0, 0));
 }
 
-// Requirement: The move is judged under the channel's own policy
+// Requirement: The policy's move is checked as every move is
 
 #[test]
 fn a_report_by_a_signer_that_may_not_report_counts_for_nothing_and_holds_the_channel() {
@@ -671,7 +671,7 @@ fn a_claim_the_channels_line_wants_refuses_it_naming_the_claim_and_nothing_is_wr
 }
 
 #[test]
-fn the_gates_refused_move_on_reports_is_recorded_naming_the_policys_revision_and_the_index() {
+fn the_policys_refused_move_on_reports_is_recorded_naming_the_policys_revision_and_the_index() {
     let Two { world, first, .. } = two();
     let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
     after(
@@ -703,7 +703,7 @@ fn the_gates_refused_move_on_reports_is_recorded_naming_the_policys_revision_and
     assert_eq!(refusal.words, words);
 }
 
-// Requirement: The move is signed by one of the channel's promoters
+// Requirement: The policy's move is signed by one of the channel's promoters
 
 #[test]
 fn a_host_that_is_not_a_promoter_is_refused_naming_both_and_reads_no_report() {
@@ -739,7 +739,7 @@ fn a_host_that_is_not_a_promoter_is_refused_naming_both_and_reads_no_report() {
     );
 }
 
-// Requirement: The move is the gate's act, not an asking
+// Requirement: The policy's move names main's CI job and its cause
 
 #[test]
 fn the_move_names_the_hosts_signer_as_who_asked_whatever_approvers_and_counts_the_report() {
@@ -800,7 +800,7 @@ fn two_channels_after_srv_one_moves_and_the_other_is_refused_naming_the_review()
     assert!(chain_of(&world, &of("third")).is_empty());
 }
 
-// Requirement: Apply's answer carries the report and the moves after it
+// Requirement: Follow prints one line for each channel
 
 #[test]
 fn each_channel_and_each_held_report_is_in_the_one_form_naming_it() {
@@ -1378,7 +1378,7 @@ mod on_publish {
         one
     }
 
-    // Requirement: A refused policy's move is recorded
+    // Requirement: A refusal of the policy's whole move is recorded
 
     #[test]
     fn a_version_whose_revision_did_not_land_is_refused_and_recorded_naming_no_channel() {

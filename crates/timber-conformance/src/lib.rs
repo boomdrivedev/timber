@@ -27,7 +27,8 @@
 //! | verify | [`core::verify`] | the `FakeWorld` |
 //! | status | [`core::status`] | the `FakeWorld` |
 //! | the surfaces | [`core::surfaces`] | a [`Surface`](core::surfaces::Surface) |
-//! | the gate | [`core::gate`] | the `FakeWorld` |
+//! | the check of a move | [`core::check`] | the `FakeWorld` |
+//! | the policy's move | [`core::follow`] | the `FakeWorld` |
 //! | promotion | [`core::promotion`] | the `FakeWorld` |
 //! | the cache | [`core::cache`] | the `FakeWorld` |
 //! | the record | [`core::record`] | the `FakeWorld` |
