@@ -900,6 +900,21 @@ pub fn bind_in(
     place: &KeeperPlace,
 ) -> SeamResult<Binding> {
     let bindings = read(file, home)?;
+    // A CI job's workflow identity never signs a move that waits on a
+    // person, so promote binds none, before anything is read
+    // (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
+    if let (Some(Signing::Workflow { signer }), For::Promote) = (&bindings.signing, command) {
+        return Err(SeamError::refused(
+            &source(file),
+            timber_seams::Why::Said,
+            Some(format!(
+                "{}, [signing] names {signer} by a workflow identity, and a person's move is \
+                 never signed by a CI job's identity; promote on a host whose [signing] names \
+                 a person's key",
+                file.display()
+            )),
+        ));
+    }
     let given_signing;
     let signing = match (&bindings.signing, command) {
         (_, For::Status | For::Policy | For::Prune) => None,

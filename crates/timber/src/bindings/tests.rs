@@ -2215,3 +2215,72 @@ fn each_wrong_bindings_file_answers_as_its_snapshot() {
         });
     });
 }
+
+// Requirement: promote binds no workflow identity; A host signing as a
+// workflow identity trusts it only through `[trust]`
+
+/// main's workflow identity, as `[trust.main]` and a policy list it.
+const MAIN_WORKFLOW: &str = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main";
+
+/// A host whose `[signing]` names `main` and a workflow identity, its
+/// store a layout made at `layout`, `[trust.main]` naming main's workflow
+/// where `trusted`.
+fn a_ci_jobs_host(host: &Host, layout: &Path, trusted: bool) {
+    if !layout.exists() {
+        profiles::store::layout::Layout::create(layout).unwrap();
+    }
+    let trust = if trusted {
+        format!("\n[trust.main]\nworkflow = \"{MAIN_WORKFLOW}\"\n")
+    } else {
+        String::new()
+    };
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [signing]\nsigner = \"main\"\nworkflow = \"github-actions\"\n{trust}",
+        layout.display()
+    ));
+}
+
+#[test]
+fn a_ci_jobs_host_is_refused_a_promote_naming_signing_before_anything_is_read() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    a_ci_jobs_host(&host, &layout, false);
+    match host.bind(host.dir.path(), For::Promote) {
+        Err(SeamError::Refused(r)) => {
+            let said = r.said.unwrap_or_default();
+            assert!(said.contains("[signing]"), "{said}");
+            assert!(
+                said.contains("a person's move is never signed by a CI job's identity"),
+                "{said}"
+            );
+        }
+        other => panic!("a CI job's promote was bound: {:?}", other.err()),
+    }
+    let follow = host.bind(host.dir.path(), For::Follow).unwrap();
+    assert_eq!(follow.signer, Some(SignerId::new("main")));
+    assert_eq!(follow.seams.signers.len(), 3);
+}
+
+#[test]
+fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    a_ci_jobs_host(&host, &layout, false);
+    let binding = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(binding.trust, [], "a workflow-bound host trusted its own");
+    a_ci_jobs_host(&host, &layout, true);
+    let binding = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(
+        binding.trust,
+        [NamedSigner {
+            id: SignerId::new("main"),
+            verified_by: MAIN_WORKFLOW.into(),
+            kinds: vec![],
+            checks: vec![],
+        }]
+    );
+    let status = host.bind(host.dir.path(), For::Status).unwrap();
+    assert_eq!(status.signer, None);
+    assert_eq!(status.seams.signers.len(), 3);
+}
