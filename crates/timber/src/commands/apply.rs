@@ -183,10 +183,12 @@ mod tests {
         }
     }
 
-    /// The gate, whose acceptance every channel here requires.
-    const GATE: &str = "gate";
+    /// The builder, whose provenance of each artifact every channel here
+    /// requires.
+    const BUILDER: &str = "builder";
 
-    /// The host, which signed the promotions.
+    /// The host, which signed the promotions, among every channel's
+    /// promoters here.
     const HOST: &str = "host";
 
     /// When the fake target's apply converges.
@@ -238,7 +240,8 @@ mod tests {
         }
     }
 
-    /// A channel's policy requiring a claim of each `(kind, signer)`.
+    /// A channel's policy requiring a claim of each `(kind, signer)`,
+    /// promoted by the host, which signs a person's move of it too.
     fn requiring(claims: &[(ClaimKind, &str)]) -> Required {
         Required::Channel {
             claims: claims
@@ -252,8 +255,8 @@ mod tests {
                 })
                 .collect(),
             bound_to: None,
-            promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![]),
+            promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
+            approvers: Approvers::NoneNamed(vec![named(HOST, &[ClaimKind::Promotion])]),
         }
     }
 
@@ -275,8 +278,9 @@ mod tests {
     }
 
     /// A repository on `main` declaring `swancloud-srv`, landed; the fakes
-    /// holding its 0.3.0 and 0.4.0, each index accepted by the gate; `beta`
-    /// and `stable` each promoted to 0.4.0 by the host; and the fake target
+    /// holding its 0.3.0 and 0.4.0, each artifact carrying the builder's
+    /// provenance; `beta` and `stable` each promoted to 0.4.0 by the host,
+    /// among their promoters; and the fake target
     /// bound under `fake`, `cache` running 0.3.0 on it.
     struct Scratch {
         dir: TempDir,
@@ -323,9 +327,16 @@ mod tests {
             scratch
         }
 
-        /// `swancloud-srv` at `version` put in the fake store, its index
-        /// carrying the gate's acceptance; the index's digest.
+        /// `swancloud-srv` at `version` tagged at the head and put in the
+        /// fake store, its one artifact carrying the builder's provenance;
+        /// the index's digest.
         fn published(&self, version: &str) -> Digest {
+            let repo = git2::Repository::open(&self.repo).unwrap();
+            let head = repo
+                .find_object(git2::Oid::from_str(self.head.as_str()).unwrap(), None)
+                .unwrap();
+            repo.tag_lightweight(&format!("swancloud-srv-v{version}"), &head, false)
+                .unwrap();
             let store = &self.fakes.store;
             let version = Version::new(version);
             let meta = ArtifactMeta::new(
@@ -348,29 +359,33 @@ mod tests {
             let index = IndexMeta::new(
                 ComponentName::new(COMPONENT),
                 version,
-                vec![Artifact { digest, meta }],
+                vec![Artifact {
+                    digest: digest.clone(),
+                    meta,
+                }],
             )
             .unwrap()
             .published_from(self.head.clone(), None);
             let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-            let gate = SignerId::new(GATE);
+            let builder = SignerId::new(BUILDER);
             let signer = FakeSigner::new();
-            signer.hold(&gate);
+            signer.hold(&builder);
             let claim = Claim {
-                subject: index.clone(),
-                kind: ClaimKind::Acceptance,
+                subject: digest.clone(),
+                kind: ClaimKind::Provenance,
                 revision: self.head.clone(),
                 build: None,
                 body: json!(null),
             };
             store
-                .attach(&index, &signer.sign(&claim, &gate).unwrap())
+                .attach(&digest, &signer.sign(&claim, &builder).unwrap())
                 .unwrap();
             index
         }
 
         /// `channel` promoted by the host to 0.4.0, its first promotion,
-        /// its policy requiring the gate's acceptance.
+        /// its policy requiring the builder's provenance and naming the host
+        /// among its promoters.
         fn promoted(&self, channel: &str) {
             let promotion = Promotion {
                 channel: ChannelName::new(channel),
@@ -401,7 +416,7 @@ mod tests {
                 .unwrap();
             self.fakes.policy.require(
                 Audience::Channel(of(channel)),
-                requiring(&[(ClaimKind::Acceptance, GATE)]),
+                requiring(&[(ClaimKind::Provenance, BUILDER)]),
             );
         }
 
@@ -543,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn a_target_that_keeps_no_marker_prints_its_unread_reason_asks_no_gate_and_exits_unreadable() {
+    fn a_target_that_keeps_no_marker_prints_its_unread_reason_and_exits_unreadable() {
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
         s.target.holds_no_marker();
@@ -601,7 +616,10 @@ mod tests {
         s.declares("prod", "stable", "fake", json!({}));
         s.fakes.policy.require(
             Audience::Channel(of("stable")),
-            requiring(&[(ClaimKind::Acceptance, GATE), (ClaimKind::Rebuild, "box")]),
+            requiring(&[
+                (ClaimKind::Provenance, BUILDER),
+                (ClaimKind::Rebuild, "box"),
+            ]),
         );
         let (code, printed) = s.run(&["apply", "prod"]);
         assert_eq!(code, render::REFUSED, "{printed}");

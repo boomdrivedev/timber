@@ -159,8 +159,10 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
 }
 
 /// One channel, spelled, and how it moves; then the claims its policy
-/// requires, its promoters and who may ask for it, any asker where it
-/// names none, or its policy's own answer
+/// requires, its promoters, who may sign the policy's move of it, and who
+/// may sign a person's move of it, any signer that may claim a promotion
+/// where it names no approvers (a-channel-move-is-signed-by-whoever-makes-it),
+/// or its policy's own answer
 /// (absent-refused-and-unreadable-are-three-answers).
 fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
     writeln!(
@@ -178,11 +180,11 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
                 writeln!(out, "    requires {}", claims.join(", then "))?;
             }
             writeln!(out, "    promoted by {}", signers(policy.promoted_by()))?;
-            let askers = match policy.approvers().and_then(Approvers::named) {
-                None | Some([]) => "any asker".to_string(),
+            let approvers = match policy.approvers().and_then(Approvers::named) {
+                None | Some([]) => "any signer that may claim a promotion".to_string(),
                 Some(approvers) => signers(approvers),
             };
-            writeln!(out, "    may be asked for by {askers}")
+            writeln!(out, "    signed for a person by {approvers}")
         }
         Err(not) => render::not(out, "    ", not),
     }

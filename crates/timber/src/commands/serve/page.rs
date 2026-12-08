@@ -479,7 +479,7 @@ fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
     let moves_on = match &environment.moves_on {
         Some(MovesOn::Asking { bound_to, at }) => {
             let whom = if environment.approvers.is_empty() {
-                "any asker the gate verifies".to_string()
+                "any signer that may claim a promotion".to_string()
             } else {
                 environment
                     .approvers

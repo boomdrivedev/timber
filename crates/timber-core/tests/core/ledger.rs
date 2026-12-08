@@ -653,7 +653,7 @@ fn a_lines_promotion_signer_is_refused_and_nothing_is_appended() {
 // Requirement: Only an approver asks for a channel that names approvers
 
 /// `stable` as the policy gives it, who may ask for it named by
-/// `approvers`, none meaning any asker the gate verifies
+/// `approvers`, none meaning any signer that may claim a promotion
 /// (offering-is-never-trusting).
 fn stable_asked_by(world: &World, approvers: &[&str]) {
     let required = match given_stable(vec![]) {
