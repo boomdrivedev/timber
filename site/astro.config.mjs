@@ -1,13 +1,13 @@
-// The site, built by Astro with Starlight and published to GitHub Pages at
-// https://boomdrivedev.github.io/timber by .github/workflows/pages.yml.
+// The site, built by Astro with Starlight for the root of
+// https://timber.dev and published to GitHub Pages by
+// .github/workflows/pages.yml.
 
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 
 export default defineConfig({
-  site: "https://boomdrivedev.github.io",
-  base: "/timber",
+  site: "https://timber.dev",
   integrations: [
     starlight({
       title: "timber",
