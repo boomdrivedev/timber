@@ -40,15 +40,15 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    utc, Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
+    utc, Act, Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
     DeclaredEnvironment, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, Ledger, Moved,
     Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
 use crate::ledger::{moved, Asked, Move};
 use crate::{
-    answer_json, channels_at, chosen, declared, policy_at, tell, History, Landed, Promoted,
-    Reported, BOUND,
+    answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
+    Promoted, Refusing, Reported, BOUND,
 };
 
 /// An environment's newest report: the digest of the claim's envelope
@@ -438,9 +438,19 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
 
     // 2 to 4: each channel on its own
     // (a-channel-moves-only-from-the-version-it-is-at).
+    // A refused move is recorded through the keeper as a refusal of the
+    // act `promote`, naming the revision the policy was read at
+    // (timbers-records-are-events-of-its-store-for-each-drive).
     let channels = after
         .iter()
         .map(|(listed, after)| {
+            let mut refusing = Refusing {
+                branch: Some(ask.branch.clone()),
+                revision: Some(at_head.revision().clone()),
+                component: Some(component.name.clone()),
+                channel: Some(listed.channel.name.clone()),
+                ..Refusing::of(Act::Promote, ask.at)
+            };
             let moved = one(
                 seams,
                 history,
@@ -453,7 +463,9 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
                 },
                 listed,
                 after,
+                &mut refusing,
             );
+            let moved = recorded(seams.ledger.as_ref(), moved, refusing);
             (listed.channel.clone(), moved)
         })
         .collect();
@@ -476,13 +488,14 @@ struct Following<'a> {
 /// signers the policy lets claim a report, which its policy's report of
 /// that environment names
 /// (a-claim-counts-only-through-a-signer-the-policy-names), and the move
-/// to the one index they name.
+/// to the one index they name, `refusing` naming its version and index.
 fn one(
     seams: &Seams,
     history: &History,
     f: &Following<'_>,
     listed: &DeclaredChannel,
     after: &[EnvironmentName],
+    refusing: &mut Refusing,
 ) -> SeamResult<After> {
     let channel = &listed.channel;
     let head = f.at_head.revision();
@@ -533,6 +546,8 @@ fn one(
         }
         _ => return Ok(After::Held { reports }),
     };
+    refusing.version = Some(one.version.clone());
+    refusing.index = Some(one.index.clone());
 
     // The one move a promotion makes, the gate's own act
     // (the-asker-of-a-promotion-is-a-signer-the-gate-verified).

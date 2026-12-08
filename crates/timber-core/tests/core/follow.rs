@@ -10,7 +10,7 @@ use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{promote, Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
-    AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Act, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, EnvironmentName, Ledger, NamedSigner, Promotion, Required,
     RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
@@ -596,6 +596,39 @@ fn a_claim_the_channels_line_wants_refuses_it_naming_the_claim_and_nothing_is_wr
     );
     assert_eq!(written_since(&world, before), (0, 0));
     assert!(chain_of(&world, &of("second")).is_empty());
+}
+
+#[test]
+fn the_gates_refused_move_on_reports_is_recorded_naming_the_policys_revision_and_the_index() {
+    let Two { world, first, .. } = two();
+    let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
+    after(
+        &world,
+        "second",
+        &["srv"],
+        bound(vec![review], &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
+    let before = world.fakes.ledger.refusals_recorded().len();
+    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let words = answer.as_ref().unwrap_err().to_string();
+    refused(answer);
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), before + 1, "{refusals:?}");
+    let refusal = refusals.last().unwrap();
+    assert_eq!(refusal.act, Act::Promote);
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(
+        refusal.revision,
+        Some(world.history().head(&world.main).unwrap()),
+        "the refusal does not name the revision the policy was read at"
+    );
+    assert_eq!(refusal.component, Some(lib()));
+    assert_eq!(refusal.channel, Some(ChannelName::new("second")));
+    assert_eq!(refusal.version, Some(Version::new("0.1.0")));
+    assert_eq!(refusal.index, Some(first));
+    assert_eq!(refusal.words, words);
 }
 
 // Requirement: The move is signed by one of the channel's promoters

@@ -219,8 +219,8 @@ pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> SeamResu
 /// ledger's refusal of an append as not after the head among them, after
 /// the answer is made ([`recorded`]).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Promoted> {
-    let answer = promoting(seams, history, ask);
-    let refusing = Refusing {
+    let mut refusing = Refusing {
+        branch: Some(ask.branch.clone()),
         revision: history.head(&ask.branch).ok(),
         component: ask.component.clone(),
         version: match &ask.to {
@@ -230,11 +230,18 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
         channel: Some(ask.channel.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
+    let answer = promoting(seams, history, ask, &mut refusing);
     recorded(seams.ledger.as_ref(), answer, refusing)
 }
 
-/// The promotion `ask` names, unrecorded.
-fn promoting(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Promoted> {
+/// The promotion `ask` names, unrecorded, `refusing` naming the
+/// component it resolved.
+fn promoting(
+    seams: &Seams,
+    history: &History,
+    ask: &PromoteAsk,
+    refusing: &mut Refusing,
+) -> SeamResult<Promoted> {
     // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.
@@ -242,6 +249,7 @@ fn promoting(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<P
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
+    refusing.component = Some(component.name.clone());
 
     // The channel among those the policy lists for the component, absent
     // naming both where it lists none

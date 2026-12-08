@@ -2397,6 +2397,40 @@ fn beta_is_held_for_an_outputs_rebuild_while_the_version_is_accepted() {
     assert_eq!(named_at(&world, &beta()), None);
 }
 
+#[test]
+fn a_held_following_channel_is_recorded_naming_the_policys_revision_the_branch_and_the_index() {
+    let (world, published) = published_under(acceptance());
+    let (_, index) = version_of(&published);
+    beta_requires(&world, vec![from_gate(), a_verifiers_rebuild()]);
+    // The policy is read at a head landed after the version's revision.
+    let later = world.repo.touch("chore: later", &["docs"]);
+    world.fakes.landing.land(&world.main, &later);
+    let answer = judged(&world, &ask("0.2.0", told(&published)));
+    let Ok(Judged::Accepted {
+        revision,
+        policy_at,
+        ..
+    }) = &answer
+    else {
+        panic!("the version was not accepted: {answer:?}")
+    };
+    assert_eq!(policy_at, &later);
+    assert_ne!(revision, &later);
+    assert!(matches!(beta_moved(answer.clone()), Ok(Moved::Held { .. })));
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, Act::Promote);
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(
+        refusal.revision,
+        Some(later),
+        "the refusal does not name the revision the policy was read at"
+    );
+    assert_eq!(refusal.channel, Some(ChannelName::new("beta")));
+    assert_eq!(refusal.index.as_ref(), Some(index));
+}
+
 /// What the gate asked the keeper, in order, each publish's record of the
 /// world's setup left out.
 fn keeper_asked(world: &World) -> Vec<String> {
@@ -2443,6 +2477,7 @@ fn a_refused_judgment_is_recorded_as_accept_naming_the_artifact_and_the_claim_wa
     let Ok(Judged::Refused {
         component,
         version,
+        index,
         revision,
         artifact,
         unrecorded,
@@ -2459,6 +2494,8 @@ fn a_refused_judgment_is_recorded_as_accept_naming_the_artifact_and_the_claim_wa
     assert_eq!(refusal.component.as_ref(), Some(&component));
     assert_eq!(refusal.version.as_ref(), Some(&version));
     assert_eq!(refusal.revision.as_ref(), Some(&revision));
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(refusal.index.as_ref(), Some(&index));
     assert_eq!(refusal.source.seam, Seam::Policy);
     assert!(
         refusal.words.contains(&artifact.to_string()) && refusal.words.contains("review"),

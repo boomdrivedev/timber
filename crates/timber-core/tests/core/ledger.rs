@@ -965,6 +965,7 @@ fn a_refused_promotion_is_recorded_through_the_keeper_naming_what_it_names() {
         refusal.revision,
         Some(world.history().head(&world.main).unwrap())
     );
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
     assert_eq!(refusal.source.seam, Seam::Policy);
     assert_eq!(refusal.words, words);
     assert_eq!(refusal.at, AT);

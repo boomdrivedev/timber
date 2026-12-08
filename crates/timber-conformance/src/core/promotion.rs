@@ -560,6 +560,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             "approver",
         ),
     ];
+    let asked = cases.len();
     for (claims, promoted_by, kind, signer) in cases {
         world.fakes.policy.require(
             timber_seams::Audience::Channel(stable()),
@@ -589,6 +590,21 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             before,
             "a promotion found wanting wrote or signed"
         );
+    }
+    // Each refusal is recorded naming the one component the promotion
+    // resolved, though the ask names none, and the revision of the policy.
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), asked, "{refusals:?}");
+    let head = world.history().head(&world.main).expect("main's head");
+    for refusal in &refusals {
+        assert_eq!(refusal.act, timber_seams::Act::Promote);
+        assert_eq!(
+            refusal.component,
+            Some(timber_seams::ComponentName::new("repository")),
+            "a refusal does not name the component the promotion resolved"
+        );
+        assert_eq!(refusal.revision.as_ref(), Some(&head));
+        assert_eq!(refusal.branch.as_ref(), Some(&world.main));
     }
 }
 
