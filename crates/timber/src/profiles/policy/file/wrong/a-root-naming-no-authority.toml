@@ -1,0 +1,5 @@
+# A root's file that parses as a trusted root naming a log and no
+# certificate authority: the revision holds a-root-naming-no-authority.json
+# beside this case at the path named.
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"

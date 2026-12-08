@@ -88,6 +88,17 @@
 //! `require` keeps its order, which fixes the first claim found wanting
 //! (absent-refused-and-unreadable-are-three-answers).
 //!
+//! A `[roots.<name>]` table names one trusted root by `trusted_root`, the
+//! path from the repository's top of a file in Sigstore's trusted root
+//! form, which the profile takes with git from the same tree as the
+//! policy file, never from a checkout, and checks names a certificate
+//! authority and a log; the signer profile that verifies under it reads
+//! the rest (143, the-policy-is-read-from-a-landed-revision,
+//! another-systems-root-counts-only-where-the-policy-names-it). A table
+//! naming no `trusted_root`, another key, a path that leaves the
+//! repository, a file the tree does not hold or one that is no such
+//! trusted root makes the file unreadable naming the table.
+//!
 //! Each claim `[acceptance]` or a channel requires is answered with the
 //! artifacts it is asked of, read from its kind alone
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool): a provenance,
@@ -206,14 +217,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
+use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
     Declarations, DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping,
     Moves, NamedSigner, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision,
-    Seam, SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable,
+    Root, Seam, SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable,
 };
 use toml::Spanned;
 
@@ -226,6 +238,14 @@ mod tests;
 
 /// The policy file, at the root of the revision's tree.
 pub const POLICY_FILE: &str = ".config/timber.toml";
+
+/// The one key of a `[roots.<name>]` table: the path, in the repository,
+/// of the trusted root it names (143).
+const TRUSTED_ROOT: &str = "trusted_root";
+
+/// A file the revision read holds, by its path in the repository, as git
+/// answers it: `None` where the revision holds none.
+type Blob<'a> = &'a dyn Fn(&str) -> SeamResult<Option<Vec<u8>>>;
 
 /// The given channels shipped with timber, a fragment in the policy
 /// file's own form.
@@ -285,6 +305,8 @@ struct Givens {
 struct File {
     #[serde(default)]
     signers: BTreeMap<Spanned<String>, toml::Table>,
+    #[serde(default)]
+    roots: BTreeMap<String, toml::Table>,
     acceptance: Option<toml::Table>,
     layout: Option<toml::Table>,
     cache: Option<toml::Table>,
@@ -347,11 +369,15 @@ struct EnvironmentTable {
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// and as written in the file's order.
+/// and as written in the file's order, and its roots read, by name, each
+/// with the bytes of the file it names as the revision holds it.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
+    // Read by the member listings, which hand a member with its root.
+    #[allow(dead_code)]
+    roots: BTreeMap<String, Root>,
 }
 
 /// One claim an audience requires, its signers by their names in
@@ -477,13 +503,18 @@ impl PolicyFile {
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
     }
 
-    /// The policy file's text in `commit`'s tree, `None` where the tree
-    /// holds none.
-    fn text(&self, commit: &str) -> SeamResult<Option<Vec<u8>>> {
-        let listed = self.git(&["ls-tree", "-z", commit, "--", POLICY_FILE], &[0])?;
+    /// The file at `path` in `commit`'s tree, `None` where the tree holds
+    /// no file there.
+    fn blob(&self, commit: &str, path: &str) -> SeamResult<Option<Vec<u8>>> {
+        let listed = self.git(&["ls-tree", "-z", commit, "--", path], &[0])?;
         let Some(blob) = String::from_utf8_lossy(&listed.stdout)
             .split('\0')
-            .find_map(|entry| entry.split_whitespace().nth(2).map(str::to_string))
+            .find_map(|entry| {
+                let mut fields = entry.split_whitespace();
+                (fields.nth(1) == Some("blob"))
+                    .then(|| fields.next().map(str::to_string))
+                    .flatten()
+            })
         else {
             return Ok(None);
         };
@@ -501,13 +532,20 @@ impl PolicyFile {
 
     /// The policy file at `revision` with the fragment beneath it: the
     /// fragment read first, then the revision resolved and its tree's
-    /// file taken with git, and the text judged apart from git
-    /// (the-policy-is-read-from-a-landed-revision).
+    /// file taken with git, and the text judged apart from git, each root
+    /// it names taken with git from the same tree, never from a checkout
+    /// (the-policy-is-read-from-a-landed-revision, 143).
     fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
         let givens = self.givens()?.clone();
         let commit = self.commit(revision)?;
-        let text = self.text(&commit)?;
-        AtRevision::new(self.source().clone(), revision.clone(), givens, text)
+        let text = self.blob(&commit, POLICY_FILE)?;
+        AtRevision::new(
+            self.source().clone(),
+            revision.clone(),
+            givens,
+            text,
+            &|path| self.blob(&commit, path),
+        )
     }
 }
 
@@ -523,14 +561,16 @@ struct AtRevision {
 
 impl AtRevision {
     /// `text`, the file `revision`'s tree holds, `None` where it holds
-    /// none, parsed whole and its signers read; unreadable with the
-    /// parser's words where it cannot be, so a file one operation cannot
-    /// read no other reads either.
+    /// none, parsed whole, its signers read and each root it names read
+    /// from the same tree through `blob`; unreadable with the parser's
+    /// words where it cannot be, so a file one operation cannot read no
+    /// other reads either.
     fn new(
         source: Source,
         revision: Revision,
         givens: Givens,
         text: Option<Vec<u8>>,
+        blob: Blob,
     ) -> SeamResult<AtRevision> {
         let mut at = AtRevision {
             source,
@@ -552,10 +592,16 @@ impl AtRevision {
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
         let signers = by_name(&written);
+        let mut roots = BTreeMap::new();
+        for (name, table) in &file.roots {
+            let read = root(name, table, blob)?.map_err(unreadable)?;
+            roots.insert(name.clone(), read);
+        }
         at.read = Some(Read {
             file,
             signers,
             written,
+            roots,
         });
         Ok(at)
     }
@@ -1592,6 +1638,77 @@ fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
     })
 }
 
+/// `[roots.<name>]` read as the root a policy names: the file its one
+/// key, `trusted_root`, names by its path in the repository, as `blob`
+/// answers it at the revision read, which parses as Sigstore's trusted
+/// root naming a certificate authority and a log (143,
+/// another-systems-root-counts-only-where-the-policy-names-it); git's
+/// answer where it cannot read the tree, and the words why the table
+/// cannot be read otherwise.
+fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<Root, String>> {
+    let header = format!("[roots.{name}]");
+    if let Some(key) = table.keys().find(|key| key.as_str() != TRUSTED_ROOT) {
+        return Ok(Err(format!(
+            "{header} names {key}, and a root's table names {TRUSTED_ROOT} alone"
+        )));
+    }
+    let Some(value) = table.get(TRUSTED_ROOT) else {
+        return Ok(Err(format!(
+            "{header} names no {TRUSTED_ROOT}, the path in the repository of the trusted root it names"
+        )));
+    };
+    let Some(written) = value.as_str() else {
+        return Ok(Err(format!(
+            "{header} {TRUSTED_ROOT} is not a path, the path in the repository of the trusted root it names"
+        )));
+    };
+    let Some(path) = inside(written) else {
+        return Ok(Err(format!(
+            "{header} names {TRUSTED_ROOT} = {written:?}, a path that leaves the repository; name the path from the repository's top"
+        )));
+    };
+    let Some(bytes) = blob(&path)? else {
+        return Ok(Err(format!(
+            "{header} names {TRUSTED_ROOT} = {written:?}, and the revision holds no file {path}"
+        )));
+    };
+    Ok(trusted(&bytes)
+        .map(|()| Root {
+            name: name.to_string(),
+            bytes,
+        })
+        .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
+}
+
+/// `written`, a path in the repository from its top, as git names it,
+/// `None` where it is empty, absolute or leaves the repository.
+fn inside(written: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in Path::new(written).components() {
+        match part {
+            Component::Normal(part) => parts.push(part.to_str()?),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// `bytes` parse as Sigstore's trusted root naming at least one
+/// certificate authority and one log, or the words why not, the parser's
+/// where it could not parse them.
+fn trusted(bytes: &[u8]) -> Result<(), String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let root = TrustedRoot::from_json(text).map_err(|e| e.to_string())?;
+    if root.certificate_authorities.is_empty() {
+        return Err("it names no certificate authority".into());
+    }
+    if root.tlogs.is_empty() {
+        return Err("it names no transparency log".into());
+    }
+    Ok(())
+}
+
 /// A signer's `field`, a list, empty where the table names none.
 fn list<T: serde::de::DeserializeOwned>(
     name: &str,
@@ -1659,6 +1776,7 @@ impl AtRevision {
             file,
             signers,
             written,
+            ..
         }) = &self.read
         else {
             return Err(absent());
@@ -1821,6 +1939,7 @@ impl File {
     fn none() -> File {
         File {
             signers: BTreeMap::new(),
+            roots: BTreeMap::new(),
             acceptance: None,
             layout: None,
             cache: None,

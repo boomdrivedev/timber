@@ -20,10 +20,13 @@ const HELD: &str =
                     [channels.extended]\nheld = true\nbound_to = \"stable\"\n";
 
 /// The policy file's text at each revision made, as git answers it, and
-/// the text written and not yet committed.
+/// the text written and not yet committed; and every other file of each
+/// revision, by its path, and those written and not yet committed.
 struct Repo {
     revisions: RefCell<Vec<Option<String>>>,
     written: RefCell<Option<String>>,
+    trees: RefCell<Vec<BTreeMap<String, Vec<u8>>>>,
+    checkout: RefCell<BTreeMap<String, Vec<u8>>>,
 }
 
 impl Repo {
@@ -31,7 +34,22 @@ impl Repo {
         Repo {
             revisions: RefCell::new(Vec::new()),
             written: RefCell::new(None),
+            trees: RefCell::new(Vec::new()),
+            checkout: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// `bytes` written at `path`, nothing committed.
+    fn put(&self, path: &str, bytes: &[u8]) {
+        self.checkout
+            .borrow_mut()
+            .insert(path.to_string(), bytes.to_vec());
+    }
+
+    /// The file at `path` in `revision`'s tree, as git answers it.
+    fn file(&self, revision: &Revision, path: &str) -> Option<Vec<u8>> {
+        let made = usize::from_str_radix(revision.as_str(), 16).unwrap() - 0xc0_0001;
+        self.trees.borrow()[made].get(path).cloned()
     }
 
     /// The policy file written, nothing committed.
@@ -48,6 +66,7 @@ impl Repo {
     fn commit(&self) -> Revision {
         let mut revisions = self.revisions.borrow_mut();
         revisions.push(self.written.borrow().clone());
+        self.trees.borrow_mut().push(self.checkout.borrow().clone());
         Revision::new(format!("{:040x}", 0xc0_0000 + revisions.len()))
     }
 
@@ -101,6 +120,7 @@ impl Judged<'_> {
             revision.clone(),
             givens,
             text,
+            &|path| Ok(self.repo.file(revision, path)),
         )
     }
 }
@@ -2253,11 +2273,12 @@ fn a_prefix_that_only_begins_like_a_space_is_read() {
 const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 
 /// Every question the seam is asked of the policy file `text` at
-/// [`JUDGED_AT`], with the fragment `givens` beneath it, and its answer:
+/// [`JUDGED_AT`], with the fragment `givens` beneath it and `held`, where
+/// given, as every other file the revision holds, and its answer:
 /// acceptance, a layout, the channels and the policy of each channel in
 /// force, or of the given beta where the channels cannot be read, the
 /// environments, the keeping time and the declarations.
-fn asked(text: &[u8], givens: &str) -> String {
+fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
     let at = || -> SeamResult<AtRevision> {
@@ -2266,6 +2287,7 @@ fn asked(text: &[u8], givens: &str) -> String {
             revision.clone(),
             profile.givens()?.clone(),
             Some(text.to_vec()),
+            &|_| Ok(held.map(<[u8]>::to_vec)),
         )
     };
     let mut asked: Vec<(String, SeamResult<()>)> = Vec::new();
@@ -2307,7 +2329,8 @@ fn asked(text: &[u8], givens: &str) -> String {
 /// question asked of it and the answers compared with its snapshot
 /// (wrong-input-is-one-table-of-cases-for-each-input): beneath it the
 /// shipped fragment and [`HELD`]'s two givens held off, or in their
-/// place the fragment `<case>.givens` beside it.
+/// place the fragment `<case>.givens` beside it; and `<case>.json`
+/// beside it, where there is one, as every other file the revision holds.
 #[test]
 fn each_wrong_policy_file_answers_as_its_snapshot() {
     insta::with_settings!({ prepend_module_to_snapshot => false }, {
@@ -2315,9 +2338,48 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             let text = std::fs::read(case).unwrap();
             let givens = std::fs::read_to_string(case.with_extension("givens"))
                 .unwrap_or_else(|_| format!("{GIVENS}{HELD}"));
-            insta::assert_snapshot!(asked(&text, &givens));
+            let held = std::fs::read(case.with_extension("json")).ok();
+            insta::assert_snapshot!(asked(&text, &givens, held.as_deref()));
         });
     });
+}
+
+// Requirement: A root is named by a file the repository holds
+
+/// The path of `acme`'s root in the tests' repository.
+const ACME: &str = ".config/timber/roots/acme.json";
+
+/// A trusted root naming a certificate authority and a log: Sigstore's
+/// public-good root, as the pinned crates carry it.
+fn trusted_root() -> Vec<u8> {
+    sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT
+        .as_bytes()
+        .to_vec()
+}
+
+#[test]
+fn a_root_is_read_at_the_revision_the_policy_is_read_at() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n"));
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    assert_eq!(
+        read.roots.get("acme"),
+        Some(&Root {
+            name: "acme".into(),
+            bytes: trusted_root(),
+        })
+    );
+}
+
+#[test]
+fn a_root_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&format!("[roots.acme]\ntrusted_root = \"./{ACME}\"\n"));
+    repo.put(ACME, b"{ \"hello\": \"world\" }");
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    assert_eq!(read.roots["acme"].bytes, trusted_root());
 }
 
 // Requirement: Signers are named with their verifier and their reach
