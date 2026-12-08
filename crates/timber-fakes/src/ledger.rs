@@ -77,6 +77,27 @@ pub struct LedgerState {
     recording: Vec<(Recording, Fault, Times)>,
 }
 
+impl LedgerState {
+    /// The latest moment the keeper answered from the source: its read,
+    /// a chain or reports.
+    fn last_read(&self) -> Option<u64> {
+        self.read
+            .into_iter()
+            .chain(self.answered.values().map(|(_, at)| *at))
+            .chain(self.reported.values().map(|(_, at)| *at))
+            .max()
+    }
+
+    /// The source's words where it cannot be reached and the keeper never
+    /// answered from it, which its read, its publishes and its refusals
+    /// answer unreadable with.
+    fn never_read(&self) -> Option<&String> {
+        self.unreachable
+            .as_ref()
+            .filter(|_| self.last_read().is_none())
+    }
+}
+
 impl Default for LedgerState {
     fn default() -> Self {
         LedgerState {
@@ -158,8 +179,9 @@ impl FakeLedger {
     /// with the time of that answer and the words, one answered holding
     /// none as a chain of no claims; one never answered, and every append,
     /// unreadable with them; and the keeper's read as last read at the
-    /// latest of those answers, unreadable with them where none was
-    /// answered (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+    /// latest of those answers, and its read, its publishes and its
+    /// refusals unreadable with them where none was answered
+    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
     }
@@ -327,6 +349,11 @@ impl Ledger for FakeLedger {
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         let given = json!({ "component": component });
         self.ask(LedgerOp::Published, given, "the publishes", |s, source| {
+            let of = component.map_or("any component".to_string(), |c| c.to_string());
+            if let Some(words) = s.never_read() {
+                let what = format!("the publishes of {of}");
+                return Err(SeamError::unreadable(source, what, Some(words.clone())));
+            }
             let publishes: Vec<Publish> = s
                 .publishes
                 .iter()
@@ -334,7 +361,6 @@ impl Ledger for FakeLedger {
                 .cloned()
                 .collect();
             if publishes.is_empty() {
-                let of = component.map_or("any component".to_string(), |c| c.to_string());
                 return Err(SeamError::absent(source, format!("publishes of {of}")));
             }
             Ok(publishes)
@@ -391,6 +417,13 @@ impl Ledger for FakeLedger {
             json!({}),
             "the refusals",
             |s, source| {
+                if let Some(words) = s.never_read() {
+                    return Err(SeamError::unreadable(
+                        source,
+                        "the refusals",
+                        Some(words.clone()),
+                    ));
+                }
                 if s.refusals.is_empty() {
                     return Err(SeamError::absent(source, "refusals"));
                 }
@@ -415,13 +448,7 @@ impl Ledger for FakeLedger {
                 s.read = Some(NOW);
                 return Ok(Read::Source);
             };
-            let last = s
-                .read
-                .into_iter()
-                .chain(s.answered.values().map(|(_, at)| *at))
-                .chain(s.reported.values().map(|(_, at)| *at))
-                .max();
-            match last {
+            match s.last_read() {
                 Some(at) => Ok(Read::Kept {
                     at,
                     said: words.clone(),

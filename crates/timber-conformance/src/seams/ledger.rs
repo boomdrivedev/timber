@@ -9,7 +9,10 @@
 //! components' channels of one name kept as two chains
 //! (a-channel-is-its-component-and-its-name); and each publish, report
 //! and refusal recorded and answered back, a record given twice kept once
-//! (timbers-records-are-events-of-its-store-for-each-drive).
+//! (timbers-records-are-events-of-its-store-for-each-drive); and how the
+//! keeper reads its store, as last read once its source is cut off, and
+//! its read, publishes and refusals unreadable where it never read from
+//! the source (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 
 use timber_seams::{
     Act, ActRefused, Branch, Chain, ChannelId, ChannelName, ComponentName, Digest, Envelope,
@@ -124,6 +127,18 @@ pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
             plays: None,
             cites: &[60, 61],
             run: reports_with_their_indexes_and_envelopes,
+        },
+        Scenario {
+            name: "a keeper read from its source, then cut off",
+            plays: None,
+            cites: &[60, 61],
+            run: a_keeper_read_from_its_source_then_cut_off,
+        },
+        Scenario {
+            name: "a keeper never read from its source",
+            plays: None,
+            cites: &[58, 60, 61],
+            run: a_keeper_never_read_from_its_source,
         },
     ]
 }
@@ -552,4 +567,92 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
         ],
         "srv's reports are not each with its index and envelope, in the order recorded"
     );
+}
+
+/// The keeper's read from its source, then the source unreachable: its
+/// read answers as last read, at or after the moment it read from the
+/// source, with the source's words
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn a_keeper_read_from_its_source_then_cut_off(rig: &dyn LedgerRig) {
+    let first_read = rig.now();
+    assert_eq!(
+        ok(rig.ledger().read(), "the read"),
+        Read::Source,
+        "a keeper read from its source does not say so"
+    );
+    let words = rig.unreachable();
+    match rig.ledger().read() {
+        Ok(Read::Kept { at, said }) => {
+            assert!(
+                at >= first_read,
+                "the store was last read at {at}, before it was read at {first_read}"
+            );
+            assert_eq!(said, words, "the read as last read carries other words");
+        }
+        other => {
+            panic!("the read of a keeper read from its source, then cut off, answered {other:?}")
+        }
+    }
+}
+
+/// A publish and a refusal recorded through a keeper that never read its
+/// store from its source, then the source unreachable: its read, its
+/// publishes and its refusals answer unreadable with the source's words,
+/// never what it holds and never absent
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// absent-refused-and-unreadable-are-three-answers).
+fn a_keeper_never_read_from_its_source(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    ok(
+        ledger.record(&Record::Publish(publish("lib", "0.2.0"))),
+        "the record of a publish",
+    );
+    ok(
+        ledger.record(&Record::Refusal(refusal(rig))),
+        "the record of a refusal",
+    );
+    let words = rig.unreachable();
+    let ledger = rig.ledger();
+    unreadable(
+        ledger.read(),
+        Seam::Ledger,
+        &words,
+        "the read of a keeper never read from its source",
+    );
+    unreadable(
+        ledger.published(None),
+        Seam::Ledger,
+        &words,
+        "every publish of a keeper never read from its source",
+    );
+    unreadable(
+        ledger.published(Some(&ComponentName::new("lib"))),
+        Seam::Ledger,
+        &words,
+        "lib's publishes of a keeper never read from its source",
+    );
+    unreadable(
+        ledger.refusals(),
+        Seam::Ledger,
+        &words,
+        "the refusals of a keeper never read from its source",
+    );
+}
+
+/// A refused promotion of `0.2.0` of `lib` to `stable`, at the rig's
+/// moment.
+fn refusal(rig: &dyn LedgerRig) -> ActRefused {
+    ActRefused {
+        act: Act::Promote,
+        branch: Some(Branch::new("main")),
+        revision: Some(Revision::new("4f2a9c1")),
+        component: Some(ComponentName::new("lib")),
+        version: Some(Version::new("0.2.0")),
+        channel: Some(ChannelName::new("stable")),
+        environment: None,
+        index: Some(Digest::of(b"0.2.0's index")),
+        source: Source::new(Seam::Policy, "file"),
+        words: "refused: the claim `acceptance` is wanting".into(),
+        at: rig.now(),
+    }
 }

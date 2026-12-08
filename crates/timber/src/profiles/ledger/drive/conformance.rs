@@ -276,6 +276,8 @@ fn the_keepers_group_over_timber_local() {
             "a ledger that cannot be reached",
             "a chain read as last read",
             "an empty chain read as last read",
+            "a keeper read from its source, then cut off",
+            "a keeper never read from its source",
         ],
         "{report:?}"
     );
