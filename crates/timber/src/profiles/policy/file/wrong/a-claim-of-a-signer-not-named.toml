@@ -9,4 +9,4 @@ kinds = ["verdict"]
 checks = ["cli:test", "core:test"]
 
 [layout]
-require = [{ kind = "acceptance", signers = ["gate"] }]
+require = [{ kind = "promotion", signers = ["ci"] }]
