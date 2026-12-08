@@ -34,8 +34,13 @@ A move is signed by whoever makes it, and there is no gate:
   the policy lets claim a promotion, and never in a CI job's run. Its
   claim names its asker's kind, `person`, and no cause. A channel an
   `after` makes takes no person's move.
-- **A move made before the kinds were named**, whose claim names no
-  asker's kind, counts through the channel's promoters.
+- **A move whose claim names no asker's kind**, such as one made before
+  the kinds were named, names no one who made it, so it counts for no
+  move, whoever signed it. Its claim still reads, and the channel is read
+  at the version it moved to, but each apply of its head and each walk of
+  an attached chain that meets it refuses it, naming the claim, its
+  signer and that it names no asker's kind, before its signature is
+  told.
 
 Each claim names the channel and its component, the version and index
 it moves to and from, the move it follows, who signed it and its kind,
@@ -59,8 +64,8 @@ Where the keeper holds none of a channel's chain while the channel's
 name in the store names an index, the first move, the policy's or a
 person's, walks the chain back from that name through the promotion
 claims attached to each index. Each claim walked counts through the
-signers its own kind of move names; one that does not count, or a fork,
-refuses the move naming it. The walked chain is appended, as signed and
+signers its own kind of move names; one that names no asker's kind, one
+that does not count, or a fork, refuses the move naming it. The walked chain is appended, as signed and
 in order, only with the move's own promotion, so a move refused appends
 none of it.
 
