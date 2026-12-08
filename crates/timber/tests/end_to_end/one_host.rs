@@ -1,15 +1,15 @@
 //! The one host end to end, the built binary bound by a bindings file
 //! naming `[gate] publish = {}` over a scratch repository on a plain
 //! branch whose builds moon runs. Two landings, each followed by one
-//! `timber publish`, move `beta` twice in the ledger and the layout, each
+//! `timber publish`, move `beta` twice in the drive's store and the layout, each
 //! acceptance saying one host offered and accepted; the same host with no
 //! `[gate]` does exactly the same, its file binding the host's publish as
 //! what tells its gate (the-host-binds-its-seams-in-one-file,
 //! the-core-starts-nothing-after-an-offer-or-a-landing). Where the policy
 //! names two publishers and no gate, the publish offers the version and
 //! the gate accepts nothing, refused in the policy's words, and no
-//! channel moves. The binary runs with its home and its configuration in
-//! the scratch directory, and none of the `SLUICE_*` or `MOON_*`
+//! channel moves. The binary runs with its home, its configuration and
+//! its state in the scratch directory, and none of the `SLUICE_*` or `MOON_*`
 //! variables of a gate that may be running these tests. Needs moon, so it
 //! is in the tools layer.
 
@@ -40,13 +40,15 @@ fn beta() -> ChannelId {
 
 /// The one host: a scratch repository on a plain branch with moon's
 /// task, a policy naming the host's key for provenance, acceptance and
-/// promotion and `beta` following each publish, and a home and a
-/// configuration directory of its own binding a layout, the branch, the
-/// git ref ledger and the key, with `gate` as its `[gate]`.
+/// promotion and `beta` following each publish, its remote naming
+/// `agentplot/one-host`, and a home, a configuration directory binding a
+/// layout, the branch and the key, with `gate` as its `[gate]`, and a
+/// state directory of its own, which holds the drive's store.
 struct OneHost {
     scratch: Scratch,
     home: PathBuf,
     config: PathBuf,
+    state: PathBuf,
 }
 
 impl OneHost {
@@ -66,6 +68,7 @@ impl OneHost {
     /// key's public line.
     fn under(gate: &str, policy: impl Fn(&str) -> String) -> OneHost {
         let scratch = Scratch::new();
+        scratch.named("agentplot/one-host");
         let repo = &scratch.repo;
         // The shared history the version's name is claimed in
         // (the-version-is-derived-and-claimed-before-anything-is-packed).
@@ -97,15 +100,16 @@ impl OneHost {
             format!(
                 "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
                  [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-                 [ledger]\ngit_ref = {{ remote = \"origin\" }}\n\n\
                  [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n{gate}"
             ),
         )
         .unwrap();
+        let state = scratch.path().join("state");
         OneHost {
             scratch,
             home,
             config,
+            state,
         }
     }
 
@@ -149,6 +153,7 @@ impl OneHost {
             .current_dir(&self.repo().path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
+            .env("XDG_STATE_HOME", &self.state)
             .output()
             .expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
@@ -172,7 +177,27 @@ impl OneHost {
             .collect()
     }
 
-    /// The ledger refs the repository and its remote hold.
+    /// The host's binding for a verify, its keeper the drive `local`'s
+    /// store in the host's state directory, as the binary's is.
+    fn binding(&self) -> timber::Binding {
+        bindings::bind_in(
+            &self.config.join("timber/config.toml"),
+            Some(&self.home),
+            None,
+            &self.repo().path,
+            For::Verify,
+            &timber::profiles::ledger::drive::open::local(),
+            &bindings::KeeperPlace {
+                state: self.state.join("timber"),
+                accounts: None,
+                start: std::sync::Arc::new(|| panic!("a test's read started a serving process")),
+            },
+        )
+        .unwrap_or_else(|not| panic!("the host binds: {not}"))
+    }
+
+    /// The ledger refs the repository and its remote hold, which no
+    /// command writes.
     fn ledger_refs(&self) -> (String, String) {
         let remote = Repo {
             path: self.scratch.remote.clone(),
@@ -246,15 +271,8 @@ fn beta_follows_two_landings(gate: &str) {
     }
 
     // beta's chain holds both promotions, the second naming the first,
-    // read from the git ref ledger the file binds.
-    let binding = bindings::bind(
-        &host.config.join("timber/config.toml"),
-        Some(&host.home),
-        None,
-        &host.repo().path,
-        For::Verify,
-    )
-    .unwrap_or_else(|_| panic!("the host binds"));
+    // read from the drive's store in the host's state directory.
+    let binding = host.binding();
     let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.ledger.as_ref(), &beta())
     else {
         panic!("beta's chain does not read")
@@ -268,9 +286,11 @@ fn beta_follows_two_landings(gate: &str) {
     assert_eq!(then.predecessor.as_ref(), Some(first));
     assert_eq!(then.from.as_ref().map(|f| &f.index), Some(&indexes[0]));
     assert_eq!(head, *then);
-    let (ours, theirs) = host.ledger_refs();
-    assert!(ours.contains("refs/timber/ledger/"), "{ours}");
-    assert!(theirs.contains("refs/timber/ledger/"), "{theirs}");
+    assert_eq!(
+        host.ledger_refs(),
+        (String::new(), String::new()),
+        "a ledger ref was written"
+    );
 
     // The layout's name for beta is at the second index, and the
     // promotion on it is the chain's head.
@@ -333,6 +353,13 @@ fn where_the_policy_names_two_publishers_and_no_gate_the_gate_accepts_nothing() 
     assert_eq!(
         host.ledger_refs(),
         (String::new(), String::new()),
-        "the ledger was written"
+        "a ledger ref was written"
+    );
+    assert!(
+        matches!(
+            host.binding().seams.ledger.chain(&beta()),
+            Err(timber_seams::SeamError::Absent(_))
+        ),
+        "beta's chain holds a promotion"
     );
 }

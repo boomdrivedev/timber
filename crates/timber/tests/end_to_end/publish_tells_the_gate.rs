@@ -10,7 +10,7 @@ use clap::Parser;
 use serde_json::Value;
 use tempfile::TempDir;
 use timber::bindings::{self, For, Teller};
-use timber::render::{ABSENT, OK, REFUSED};
+use timber::render::{OK, REFUSED, UNREADABLE};
 use timber::{run, Binding, Cli};
 use timber_conformance::world::{
     build_of, FakeWorld, Write, HOST, LANDING, POLICY, TWO_COMPONENTS,
@@ -18,9 +18,9 @@ use timber_conformance::world::{
 use timber_core::{accept, answer_json, publish, AcceptAsk, Published, ToldBy};
 use timber_fakes::LedgerOp;
 use timber_seams::{
-    AskedOf, Audience, Chain, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision,
-    Seam, SeamError, Source, Store, Version,
+    AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
+    Envelope, Ledger, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Store,
+    Version,
 };
 
 /// The channel that follows each publish.
@@ -267,14 +267,20 @@ fn beta_chain(world: &FakeWorld) -> Vec<Envelope> {
         .unwrap_or_default()
 }
 
-/// Nothing accepted, nothing promoted and the ledger never asked.
+/// Nothing accepted, nothing promoted and no chain asked: the keeper
+/// recorded the publish alone.
 fn the_gate_untold(world: &FakeWorld, index: &Digest) {
     assert!(of_kind(world, index, ClaimKind::Acceptance).is_empty());
     assert!(of_kind(world, index, ClaimKind::Promotion).is_empty());
     assert!(
-        world.ledger_calls().is_empty(),
-        "the ledger was asked {:?}",
-        world.ledger_calls()
+        world.chain_calls().is_empty(),
+        "a chain was asked {:?}",
+        world.chain_calls()
+    );
+    assert!(
+        world.only_publishes_recorded(),
+        "the keeper recorded {:?}",
+        world.records_given()
     );
 }
 
@@ -374,71 +380,32 @@ fn a_channel_held_is_refused_while_the_version_is_accepted() {
     );
 }
 
-/// The ledger of a file naming no `[ledger]`, as the bindings bind it.
-struct Unbound;
-
-impl Unbound {
-    fn absent() -> SeamError {
-        SeamError::absent(
-            &Source::new(Seam::Ledger, "unbound"),
-            "binding of the ledger, [ledger] in /home/a/.config/timber/config.toml",
-        )
-    }
-}
-
-impl Ledger for Unbound {
-    fn append(
-        &self,
-        _: &ChannelId,
-        _: &Envelope,
-        _: Option<&Digest>,
-    ) -> timber_seams::SeamResult<Digest> {
-        Err(Unbound::absent())
-    }
-
-    fn chain(&self, _: &ChannelId) -> timber_seams::SeamResult<Chain> {
-        Err(Unbound::absent())
-    }
-    fn record(&self, _: &timber_seams::Record) -> timber_seams::SeamResult<()> {
-        Err(Unbound::absent())
-    }
-    fn published(
-        &self,
-        _: Option<&timber_seams::ComponentName>,
-    ) -> timber_seams::SeamResult<Vec<timber_seams::Publish>> {
-        Err(Unbound::absent())
-    }
-    fn reports(
-        &self,
-        _: &timber_seams::EnvironmentName,
-        _: &timber_seams::ComponentName,
-    ) -> timber_seams::SeamResult<timber_seams::HeldReports> {
-        Err(Unbound::absent())
-    }
-    fn sync(&self) -> timber_seams::SeamResult<timber_seams::StoreSync> {
-        Err(Unbound::absent())
-    }
-}
-
 #[test]
-fn accepted_with_no_ledger_bound_beta_is_absent_naming_the_ledger() {
+fn accepted_with_the_keeper_unable_to_append_beta_answers_its_words_and_nothing_moves() {
+    const WORDS: &str = "database is locked";
     let world = FakeWorld::new();
     let revision = following(&world, one_host());
-    let mut bound = binding(&world, Teller::Publish);
-    bound.seams.ledger = Box::new(Unbound);
-    let (code, printed) = publish_through(&world, bound, &revision, &["--json"]);
-    assert_eq!(code, ABSENT, "{printed}");
+    world.fakes.ledger.fault(
+        LedgerOp::Append,
+        timber_fakes::Fault::Unreadable(WORDS.into()),
+        timber_fakes::Times::UntilHealed,
+    );
+    let (code, printed) = publish_through(
+        &world,
+        binding(&world, Teller::Publish),
+        &revision,
+        &["--json"],
+    );
+    assert_eq!(code, UNREADABLE, "{printed}");
     let index = index_of(&world, "v0.2.0");
 
     let gate = &json(&printed)["value"]["components"][0]["gate"];
-    assert_eq!(gate["value"]["judged"], "accepted");
+    assert_eq!(gate["value"]["judged"], "accepted", "{printed}");
     let beta_json = serde_json::json!({ "component": null, "name": BETA });
-    assert_eq!(gate["value"]["channels"][0]["channel"], beta_json);
-    assert_eq!(gate["value"]["channels"][0], {
-        let mut value = answer_json::<()>(&Err(Unbound::absent()));
-        value["channel"] = beta_json.clone();
-        value
-    });
+    let channel = &gate["value"]["channels"][0];
+    assert_eq!(channel["channel"], beta_json);
+    assert_eq!(channel["answer"], "unreadable", "{printed}");
+    assert_eq!(channel["unreadable"]["said"], WORDS, "{printed}");
     assert_eq!(of_kind(&world, &index, ClaimKind::Acceptance).len(), 1);
     assert!(of_kind(&world, &index, ClaimKind::Promotion).is_empty());
     assert!(world
@@ -472,7 +439,7 @@ fn a_component_left_unchanged_tells_the_gate_nothing() {
     assert_eq!(app["component"], "app");
     assert_eq!(app["value"]["published"], "unchanged");
     assert!(app.get("gate").is_none(), "{app}");
-    assert!(world.ledger_calls().is_empty(), "the ledger was asked");
+    assert!(world.chain_calls().is_empty(), "a chain was asked");
     let accepted = world
         .writes()
         .into_iter()

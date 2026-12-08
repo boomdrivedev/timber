@@ -32,9 +32,9 @@ use std::process::{Command, Stdio};
 use clap::Args;
 use serde_json::Value;
 use timber_core::{
-    overview, overview_unbound, Between, Channel, ChannelStatus, Channels, Direction,
-    EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, History, Logged, MovesOn, Overview,
-    OverviewAsk, State, Status,
+    overview, overview_kept, overview_unbound, Between, Channel, ChannelStatus, Channels,
+    Direction, EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, History, Logged,
+    MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
     Branch, ChannelName, CloudSync, ComponentName, Digest, Moves, Promotion, Read, Seam, SeamError,
@@ -184,17 +184,31 @@ pub(crate) fn synced(cloud: &CloudSync) -> String {
 }
 
 fn ask(args: &StatusArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Overview> {
+    // Where the binding failed, the keeper bound alone still answers the
+    // record and the store's sync
+    // (every-record-is-readable-with-no-timber-process-running).
+    let alone = match binding {
+        Ok(_) => None,
+        Err(_) => {
+            let drive = open::command_drive(args.drive.as_deref())?;
+            crate::bindings::keeper_alone(at, &drive).ok()
+        }
+    };
     overview_in(
         binding,
         at,
         &args.branch,
         args.component.as_deref(),
         args.revision.as_deref(),
+        alone
+            .as_ref()
+            .map(|keeper| keeper as &dyn timber_seams::Ledger),
     )
 }
 
-/// The whole of status in the repository at `at` over `binding`, or over
-/// none where the binding failed, for `branch`, of `component` and
+/// The whole of status in the repository at `at` over `binding`, or,
+/// where the binding failed, over the keeper `alone` where one was bound
+/// apart from it, or over none, for `branch`, of `component` and
 /// `revision` where they are named, as of now: what the command line
 /// prints and the serving process serves
 /// (every-surface-renders-the-one-cores-answer,
@@ -205,6 +219,7 @@ pub(crate) fn overview_in(
     branch: &str,
     component: Option<&str>,
     revision: Option<&str>,
+    alone: Option<&dyn timber_seams::Ledger>,
 ) -> SeamResult<Overview> {
     let history = crate::history_of(binding, at)?;
     let ask = OverviewAsk {
@@ -216,9 +231,10 @@ pub(crate) fn overview_in(
         },
         at: now(),
     };
-    Ok(match binding {
-        Ok(binding) => overview(&binding.seams, &history, &ask),
-        Err(not) => overview_unbound(not.clone(), &ask),
+    Ok(match (binding, alone) {
+        (Ok(binding), _) => overview(&binding.seams, &history, &ask),
+        (Err(not), Some(keeper)) => overview_kept(not.clone(), keeper, &history, &ask),
+        (Err(not), None) => overview_unbound(not.clone(), &ask),
     })
 }
 

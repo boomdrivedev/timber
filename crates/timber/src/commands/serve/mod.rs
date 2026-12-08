@@ -588,7 +588,10 @@ fn overview_of(
     };
     let binding = bind(&checkout, For::Status);
     let drive = binding.as_ref().ok().map(|b| b.drive.clone());
-    (overview_in(&binding, &checkout, "main", None, None), drive)
+    (
+        overview_in(&binding, &checkout, "main", None, None, None),
+        drive,
+    )
 }
 
 /// Every repository the host's file names, in turn, each row made by the
@@ -602,8 +605,14 @@ fn repositories(host: &Host, bind: Bind<'_>) -> SeamResult<Repositories> {
         .into_iter()
         .map(|(repository, checkout)| {
             let checkout = checkout?;
-            let overview =
-                overview_in(&bind(&checkout, For::Status), &checkout, "main", None, None)?;
+            let overview = overview_in(
+                &bind(&checkout, For::Status),
+                &checkout,
+                "main",
+                None,
+                None,
+                None,
+            )?;
             Ok(row(&repository, &overview))
         })
         .collect();

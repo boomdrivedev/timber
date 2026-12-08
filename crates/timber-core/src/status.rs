@@ -569,8 +569,30 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
     }
 }
 
-/// The whole of status where no binding could be made, for `not`: each
-/// part that answer, since with no binding there is no keeper to read.
+/// The whole of status where no binding could be made, for `not`, over
+/// the keeper `ledger`, bound alone: the channels and the environments
+/// that answer, since with no binding there is no landing or policy to
+/// read; the versions published and the store's sync the keeper's, which
+/// no bindings file binds
+/// (every-record-is-readable-with-no-timber-process-running).
+pub fn overview_kept(
+    not: SeamError,
+    ledger: &dyn Ledger,
+    history: &History,
+    ask: &OverviewAsk,
+) -> Overview {
+    Overview {
+        branch: ask.branch.clone(),
+        asked_at: ask.at,
+        channels: Err(not.clone()),
+        sync: ledger.sync(),
+        environments: Err(not),
+        published: status(ledger, history, &record_ask(ask)),
+    }
+}
+
+/// The whole of status where no binding and no keeper could be made, for
+/// `not`: each part that answer.
 pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
     Overview {
         branch: ask.branch.clone(),

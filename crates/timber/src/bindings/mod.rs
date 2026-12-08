@@ -1145,6 +1145,41 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
     })
 }
 
+/// The keeper alone, where a command's binding could not be made: the
+/// store of `drive` in the state folder this process's `XDG_STATE_HOME`
+/// or `HOME` places, keeping the records of the repository the checkout
+/// at `repository`'s given landing remote names, the bindings file not
+/// read, so a broken file leaves every record readable
+/// (every-record-is-readable-with-no-timber-process-running).
+pub fn keeper_alone(
+    repository: &Path,
+    drive: &weir_resident::store::DriveId,
+) -> SeamResult<Client> {
+    let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from);
+    let file = path(
+        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+        home.as_deref(),
+    )
+    .ok_or_else(|| {
+        SeamError::absent(
+            &Source::new(Seam::Host, "bindings"),
+            format!("bindings file: neither XDG_CONFIG_HOME nor HOME is set to place {FILE}"),
+        )
+    })?;
+    let place = KeeperPlace::of(&file, home.as_deref())?;
+    let remote = profiles::landing::given_remote(&file, repository)?;
+    Ok(Client::of(
+        &place.state,
+        drive,
+        repository_named(repository, remote.as_deref()),
+        &[],
+        place.accounts.as_deref(),
+        place.start,
+    ))
+}
+
 /// The binding for `command` in the repository at `repository`, from the
 /// bindings file this process's `XDG_CONFIG_HOME` or `HOME` places, the
 /// given layout under its `XDG_DATA_HOME` or `HOME`, and the keeper the

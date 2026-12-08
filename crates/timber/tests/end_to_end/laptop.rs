@@ -45,12 +45,13 @@ const OUTPUTS: [(&str, &str, &str); 2] = [
     ("image", "image:build", "image"),
 ];
 
-/// A host as the binary sees it: a home and a configuration directory
-/// of its own, in the scratch directory, and a data directory where it
-/// names one.
+/// A host as the binary sees it: a home, a configuration directory and a
+/// state directory of its own, in the scratch directory, and a data
+/// directory where it names one.
 struct Host {
     home: PathBuf,
     config: PathBuf,
+    state: PathBuf,
     data: Option<PathBuf>,
 }
 
@@ -59,6 +60,7 @@ impl Host {
         let host = Host {
             home: scratch.path().join(format!("{name}-home")),
             config: scratch.path().join(format!("{name}-config")),
+            state: scratch.path().join(format!("{name}-state")),
             data: None,
         };
         fs::create_dir_all(&host.home).unwrap();
@@ -72,6 +74,7 @@ impl Host {
         fs::create_dir_all(&home).unwrap();
         Host {
             config: home.join("config"),
+            state: home.join("state"),
             data: Some(home.join("data")),
             home,
         }
@@ -83,11 +86,27 @@ impl Host {
         let mut env = vec![
             ("HOME", self.home.as_path()),
             ("XDG_CONFIG_HOME", &self.config),
+            ("XDG_STATE_HOME", &self.state),
         ];
         if let Some(data) = &self.data {
             env.push(("XDG_DATA_HOME", data));
         }
         release_push(&env, out)
+    }
+
+    /// The keeper of the records of the repository at `repo` in the drive
+    /// `local`'s store of the host's state directory, as the binary's
+    /// binding keeps them; it holds the store until it is dropped.
+    fn keeper(&self, repo: &Path) -> timber::profiles::ledger::drive::client::Client {
+        use timber::profiles::ledger::drive::{client::Client, open};
+        Client::of(
+            &self.state.join("timber"),
+            &open::local(),
+            timber::bindings::repository_named(repo, Some("origin")),
+            &[],
+            None,
+            std::sync::Arc::new(|| panic!("a test's read started a serving process")),
+        )
     }
 
     /// `text` as the host's bindings file.
@@ -123,6 +142,7 @@ impl Host {
             .current_dir(&repo.path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
+            .env("XDG_STATE_HOME", &self.state)
             .output()
             .expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
@@ -271,6 +291,7 @@ impl Laptop {
     /// the-host-names-what-tells-its-gate).
     fn new() -> Laptop {
         let scratch = Scratch::new();
+        scratch.named("agentplot/laptop");
         let host = Host::new(&scratch, LAPTOP);
         let key = host.home.join(".config/timber/signing");
         let laptop_key = keygen(&key, "host@laptop");
@@ -314,9 +335,13 @@ impl Laptop {
             .timber(&self.scratch.repo, &["publish", &self.landed, "--json"])
     }
 
-    /// The drive `local`'s store of the laptop, which holds its records.
-    fn record(&self) -> PathBuf {
-        crate::scratch::home().join("state/timber/stores/timber_local")
+    /// Every publish the laptop's drive store holds, none where it holds
+    /// none.
+    fn recorded(&self) -> Vec<timber_seams::Publish> {
+        self.host
+            .keeper(&self.scratch.repo.path)
+            .published(None)
+            .unwrap_or_default()
     }
 }
 
@@ -438,22 +463,23 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
     assert_eq!(entry["version"], "0.1.0", "{status}");
     assert_eq!(entry["store"], store, "{status}");
 
-    // The same revision again answers the same index, and no file of the
-    // layout or the record changed.
-    let before = (listing(&laptop.layout), listing(&laptop.record()));
+    // The same revision again answers the same index, and changes no
+    // file of the layout and no publish the keeper holds.
+    let before = (listing(&laptop.layout), laptop.recorded());
     assert!(!before.1.is_empty(), "the host recorded nothing");
     let (code, again) = laptop.publish();
     assert_eq!(code, Some(0), "{again}");
     assert_eq!(published(&again)["index"], index.as_str(), "{again}");
     assert_eq!(
-        (listing(&laptop.layout), listing(&laptop.record())),
+        (listing(&laptop.layout), laptop.recorded()),
         before,
-        "the repeat changed a file of the layout or the record"
+        "the repeat changed a file of the layout or a publish recorded"
     );
 
     // A second machine: a clone, a copy of the layout, and a bindings
     // file naming the copy and sluice and no key.
     let clone = laptop.scratch.clone_as("second");
+    crate::scratch::named_origin(&clone, &laptop.scratch.remote, "agentplot/laptop");
     let copied = laptop.scratch.path().join("layouts/copied");
     copy(&laptop.layout, &copied);
     let second = Host::new(&laptop.scratch, "second");
@@ -517,6 +543,7 @@ fn provenance_signers(version: &Value) -> BTreeSet<String> {
 #[test]
 fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_listed() {
     let scratch = Scratch::new();
+    scratch.named("agentplot/fresh");
     let host = Host::fresh(&scratch, "fresh");
     let data = host.data.clone().unwrap();
     let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
@@ -590,7 +617,7 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
     // beta's chain holds one promotion to the version's index, in the
     // drive's store, and no ref under refs/timber/ledger/ is written.
     let beta = ChannelId::new(None, ChannelName::new("beta"));
-    let chain = laptop_keeper(&repo.path).chain(&beta).unwrap();
+    let chain = host.keeper(&repo.path).chain(&beta).unwrap();
     let [promotion] = chain.claims.as_slice() else {
         panic!("beta's chain holds {} promotions", chain.claims.len())
     };
@@ -617,19 +644,4 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
         assert_eq!(provenance["made_by"], name.as_str(), "{provenance}");
         assert_eq!(provenance["counts"], true, "{provenance}");
     }
-}
-
-/// The keeper of the repository at `repo`'s records in the drive
-/// `local`'s store of the scratch home's state folder, as the binary's
-/// binding keeps them.
-fn laptop_keeper(repo: &std::path::Path) -> timber::profiles::ledger::drive::client::Client {
-    use timber::profiles::ledger::drive::{client::Client, open};
-    Client::of(
-        &crate::scratch::home().join("state/timber"),
-        &open::local(),
-        timber::bindings::repository_named(repo, Some("origin")),
-        &[],
-        None,
-        std::sync::Arc::new(|| panic!("a laptop's read started a serving process")),
-    )
 }

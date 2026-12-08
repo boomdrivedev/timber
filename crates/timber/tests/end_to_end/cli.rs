@@ -60,9 +60,13 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .to_string()
 }
 
+/// The address the scratch repository's `origin` names it by, git
+/// reading it from the bare shared history beside it.
+const NAMED: &str = "https://example.com/agentplot/site.git";
+
 /// A repository on `main` whose shared history is a bare one beside it,
-/// with the policy and one feature committed, and the fakes bound to
-/// publish its head.
+/// its remote's address naming `agentplot/site`, with the policy and one
+/// feature committed, and the fakes bound to publish its head.
 struct Host {
     _root: TempDir,
     repo: PathBuf,
@@ -88,7 +92,14 @@ impl Host {
             .clone(root.path().join("shared.git").to_str().unwrap(), &repo)
             .unwrap();
         cloned.set_head("refs/heads/main").unwrap();
+        cloned.remote_set_url("origin", NAMED).unwrap();
         let mut config = cloned.config().unwrap();
+        config
+            .set_str(
+                &format!("url.{}.insteadOf", root.path().join("shared.git").display()),
+                NAMED,
+            )
+            .unwrap();
         config.set_str("branch.main.remote", "origin").unwrap();
         config
             .set_str("branch.main.merge", "refs/heads/main")
@@ -547,6 +558,11 @@ fn status_in_a_directory_that_is_no_repository_exits_3_naming_it() {
 #[test]
 fn status_page_where_the_remote_names_no_owner_and_name_is_unreadable_and_names_nothing() {
     let host = Host::new();
+    let shared = host.root().join("shared.git");
+    git(
+        &host.repo,
+        &["remote", "set-url", "origin", shared.to_str().unwrap()],
+    );
     let out = host.binary(&["status", "--page", "--json"]);
     assert_eq!(out.status.code(), Some(3), "{out:?}");
     let json: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -665,7 +681,6 @@ fn the_built_binary_with_no_home_and_no_configuration_directory_answers_absent_n
     );
     assert_eq!(host.tags(), Vec::<String>::new());
     assert_eq!(host.changed(), Vec::<String>::new());
-    assert_eq!(publishes(&host), []);
     assert!(!data.exists(), "a layout or a key was made");
     assert!(!state.exists(), "a record or a lock was made");
     assert!(!host.bindings_file().exists());
@@ -1239,7 +1254,16 @@ fn record_publish(host: &Host, publish: timber_seams::Publish) {
         .expect("the publish is recorded");
 }
 
-/// Every publish the host's drive store holds, none where it holds none.
+/// Every publish the host's drive store holds, none where it holds none;
+/// where the checkout's remote names no repository, none, the drive's
+/// store not even made.
 fn publishes(host: &Host) -> Vec<timber_seams::Publish> {
+    if timber::bindings::repository_named(&host.repo, Some("origin")).is_err() {
+        assert!(
+            !host.root().join("state/timber/stores").exists(),
+            "a store was made for a checkout whose remote names no repository"
+        );
+        return Vec::new();
+    }
     timber_seams::Ledger::published(&drive_store(host), None).unwrap_or_default()
 }
