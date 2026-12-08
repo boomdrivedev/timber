@@ -6,16 +6,15 @@
 //! take one, and nothing moved by a publish alone.
 
 use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
-use timber_fakes::{FakeSigner, LedgerOp};
+use timber_fakes::LedgerOp;
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required,
-    RequiredClaim, Revision, SeamError, SeamResult, Seams, SignerId, Store, Why,
+    RequiredClaim, Revision, SeamError, SeamResult, SignerId, Store, Why,
 };
 
 use crate::core::check::{
-    artifacts, beta, each_version, named, offered_under, offered_with, provenance_from,
-    revision_of, signs as check_signs,
+    artifacts, beta, each_version, named, offered_under, offered_with, provenance_from, revision_of,
 };
 use crate::core::publish::version_of;
 use crate::world::{build_of, FakeWorld, Write, HOST};
@@ -265,16 +264,6 @@ fn a_prerelease_and_the_channels_that_follow(world: &FakeWorld) {
     );
 }
 
-/// The world's seams, a signer holding `id` bound first, so each move is
-/// signed as `id`, the host whose key it is.
-fn seams_as(world: &FakeWorld, id: &str) -> Seams {
-    let mut seams = world.seams();
-    let signer = FakeSigner::new();
-    signer.hold(&SignerId::new(id));
-    seams.signers.insert(0, Box::new(signer));
-    seams
-}
-
 /// `beta` follows each publish, requiring nothing of its own, `ci` its
 /// one promoter and `desk` its one approver.
 fn beta_promoted_by_ci(world: &FakeWorld) {
@@ -294,7 +283,7 @@ fn beta_promoted_by_ci(world: &FakeWorld) {
 fn followed_as(world: &FakeWorld, id: &str, published: &Published) -> SeamResult<PublishFollowed> {
     let (version, _) = version_of(published);
     follow_publish(
-        &seams_as(world, id),
+        &world.seams_signing_as(id),
         &world.history(),
         &FollowPublish {
             signer: SignerId::new(id),
@@ -357,8 +346,14 @@ fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
     let (_, index) = version_of(&published);
     let revision = revision_of(&published);
     let before = held(world, &published);
+    let signs = world.signs();
     let followed = ok(followed_as(world, CI, &published), "the policy's move");
     assert_eq!(&followed.index, index, "the move names another index");
+    assert_eq!(
+        world.signs(),
+        signs + 1,
+        "the move was signed other than once"
+    );
     let [(channel, Ok(After::Promoted(Promoted::Moved { claim, .. })))] =
         followed.channels.as_slice()
     else {
@@ -423,7 +418,7 @@ fn a_version_wanting_a_claim_each_version_requires(world: &FakeWorld) {
     });
     beta_promoted_by_ci(world);
     let before = held(world, &published);
-    let (writes, signs) = (world.writes().len(), check_signs(world));
+    let (writes, signs) = (world.writes().len(), world.signs());
     let followed = ok(followed_as(world, CI, &published), "the policy's move");
     let [(_, Err(SeamError::Refused(r)))] = followed.channels.as_slice() else {
         panic!("beta was not refused: {:?}", followed.channels)
@@ -440,7 +435,7 @@ fn a_version_wanting_a_claim_each_version_requires(world: &FakeWorld) {
         "the refusal does not name the first artifact: {r:?}"
     );
     assert_eq!(world.writes().len(), writes, "a refusal wrote to the store");
-    assert_eq!(check_signs(world), signs, "a refusal signed");
+    assert_eq!(world.signs(), signs, "a refusal signed");
     beta_unmoved(world);
     assert_eq!(
         held(world, &published),
@@ -479,7 +474,7 @@ fn a_build_hosts_key_runs_the_policys_move(world: &FakeWorld) {
     let published = offered_under(world, each_version());
     beta_promoted_by_ci(world);
     let before = held(world, &published);
-    let (writes, signs) = (world.writes().len(), check_signs(world));
+    let (writes, signs) = (world.writes().len(), world.signs());
     let followed = ok(followed_as(world, BOX, &published), "the policy's move");
     let [(_, Err(SeamError::Refused(r)))] = followed.channels.as_slice() else {
         panic!("beta was not refused: {:?}", followed.channels)
@@ -493,7 +488,7 @@ fn a_build_hosts_key_runs_the_policys_move(world: &FakeWorld) {
         }
     );
     assert_eq!(world.writes().len(), writes, "a refusal wrote to the store");
-    assert_eq!(check_signs(world), signs, "a refusal signed");
+    assert_eq!(world.signs(), signs, "a refusal signed");
     beta_unmoved(world);
     assert_eq!(
         held(world, &published),
@@ -523,9 +518,9 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
     );
     let (version, _) = version_of(&published);
     let before = held(world, &published);
-    let signs = check_signs(world);
+    let signs = world.signs();
     let answer = timber_core::promote(
-        &seams_as(world, BOX),
+        &world.seams_signing_as(BOX),
         &world.history(),
         &timber_core::PromoteAsk {
             signer: SignerId::new(BOX),
@@ -543,7 +538,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
             approvers: vec![SignerId::new("desk")],
         }
     );
-    assert_eq!(check_signs(world), signs, "a refusal signed");
+    assert_eq!(world.signs(), signs, "a refusal signed");
     assert!(
         !world.ledger_calls().contains(&LedgerOp::Append),
         "a chain was appended to"

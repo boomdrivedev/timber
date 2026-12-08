@@ -15,7 +15,7 @@
 
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::{Landed, Published};
-use timber_fakes::{FakeLanding, FakeSigner, FakeStore, SignerOp, StoreOp};
+use timber_fakes::{FakeLanding, FakeSigner, FakeStore, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim, ClaimKind,
     DeclaredChannel, Digest, Envelope, EnvironmentName, Held, Manifest, Moved, Moves, Name,
@@ -251,17 +251,6 @@ pub(crate) fn artifact_of(published: &Published, output: &str) -> Digest {
         .unwrap_or_else(|| panic!("no {output} was offered"))
 }
 
-/// How many claims the host's signer was asked to sign.
-pub(crate) fn signs(world: &FakeWorld) -> usize {
-    world
-        .fakes
-        .signer
-        .calls()
-        .iter()
-        .filter(|c| c.op == SignerOp::Sign)
-        .count()
-}
-
 /// The check of a move of `beta`, under `required`, to [`VERSION`],
 /// over `seams`, at the branch's landed head.
 fn checked_over(
@@ -432,7 +421,7 @@ fn one_artifact_wanting_refuses_the_version(world: &FakeWorld) {
             })
             .collect()
     });
-    let (written, signed) = (world.writes().len(), signs(world));
+    let (written, signed) = (world.writes().len(), world.signs());
     let (artifact, wanting, why) = wanting(checked(world, &beta_requiring(vec![])));
     assert_eq!(
         artifact,
@@ -446,7 +435,7 @@ fn one_artifact_wanting_refuses_the_version(world: &FakeWorld) {
         written,
         "part of the version was written"
     );
-    assert_eq!(signs(world), signed, "the check asked the signer to sign");
+    assert_eq!(world.signs(), signed, "the check asked the signer to sign");
 }
 
 fn the_claims_each_version_requires_come_before_the_channels(world: &FakeWorld) {
@@ -596,7 +585,7 @@ fn an_independent_rebuild(world: &FakeWorld) {
     };
     let published = offered_under(world, each_version());
     let beta = beta_requiring(vec![rebuild.clone()]);
-    let signed = signs(world);
+    let signed = world.signs();
 
     rebuild_by(world, &published, HOST, true);
     let (_, wanting_first, why) = wanting(checked(world, &beta));
@@ -613,7 +602,7 @@ fn an_independent_rebuild(world: &FakeWorld) {
 
     rebuild_by(world, &published, "verifier", true);
     counted(checked(world, &beta));
-    assert_eq!(signs(world), signed, "a check made a claim");
+    assert_eq!(world.signs(), signed, "a check made a claim");
 }
 
 /// `beta`, following each publish, its promoter `ci` and its one
@@ -806,7 +795,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         environment: None,
         signers: vec![SignerId::new("reviewer")],
     };
-    let signed = signs(world);
+    let signed = world.signs();
 
     // The policy's move.
     let followed = ok(
@@ -821,10 +810,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
     );
 
     // A person's move, signed by beta's one approver.
-    let mut seams = world.seams();
-    let desk = FakeSigner::new();
-    desk.hold(&SignerId::new("desk"));
-    seams.signers.insert(0, Box::new(desk));
+    let seams = world.seams_signing_as("desk");
     let (why, by_promote) = refusal_of(
         timber_core::promote(
             &seams,
@@ -841,7 +827,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         why, wanting,
         "the person's move was refused for another claim"
     );
-    assert_eq!(signs(world), signed, "a refused move signed");
+    assert_eq!(world.signs(), signed, "a refused move signed");
 
     // An apply of an environment on beta whose head names the version,
     // the policy's move made before the review was required.

@@ -12,7 +12,7 @@ use serde_json::json;
 use timber_core::{
     channel, follow, mirror, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
 };
-use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
+use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     Digest, Envelope, IndexMeta, Ledger, Manifest, Moved, Name, Promotion, Read, SeamError,
@@ -248,7 +248,7 @@ fn refused<T: std::fmt::Debug>(answer: SeamResult<T>, asked: &str) -> Why {
 }
 
 /// How many writes the store, appends the ledger and signatures every
-/// signer of the world's own were asked.
+/// signer the world bound were asked ([`FakeWorld::signs`]).
 fn written(world: &FakeWorld) -> (usize, usize, usize) {
     (
         world.writes().len(),
@@ -257,13 +257,7 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
             .iter()
             .filter(|op| **op == LedgerOp::Append)
             .count(),
-        world
-            .fakes
-            .signer
-            .calls()
-            .iter()
-            .filter(|c| c.op == SignerOp::Sign)
-            .count(),
+        world.signs(),
     )
 }
 
@@ -364,10 +358,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
     );
     let before = world.writes().len();
     let at = Rc::new(Cell::new(None));
-    let mut seams = world.seams();
-    let desk = timber_fakes::FakeSigner::new();
-    desk.hold(&SignerId::new(DESK));
-    seams.signers.insert(0, Box::new(desk));
+    let mut seams = world.seams_signing_as(DESK);
     seams.ledger = Box::new(Watching {
         inner: world.fakes.ledger.clone(),
         store: world.fakes.store.clone(),
@@ -717,10 +708,15 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
         store.is_err(),
         "the store answered {store:?} with its attach failing"
     );
-    let appends = written(world).1;
+    let (_, appends, signed) = written(world);
     let (claim, store) = moved(
         world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
         "the second",
+    );
+    assert_eq!(
+        written(world).2 - signed,
+        1,
+        "the promotion was signed other than once"
     );
     assert_eq!(
         store,

@@ -171,6 +171,9 @@ pub struct FakeWorld {
     /// The store and ledger bound once the repository moved, in place of
     /// the fakes' own.
     moved: RefCell<Option<(FakeStore, FakeLedger)>>,
+    /// Each signer a move was bound to sign with ahead of the host's, so
+    /// [`FakeWorld::signs`] counts what each was asked.
+    signing: RefCell<Vec<FakeSigner>>,
 }
 
 /// A move of the world's repository: the root it left, bound with the
@@ -326,6 +329,7 @@ impl FakeWorld {
             packs: Rc::new(RefCell::new(Vec::new())),
             seeded: RefCell::new(Vec::new()),
             moved: RefCell::new(None),
+            signing: RefCell::new(Vec::new()),
         }
     }
 
@@ -946,12 +950,14 @@ impl FakeWorld {
     }
 
     /// The fakes as the one binding, a signer of its own holding each of
-    /// `holding` bound after the host's.
+    /// `holding` bound after the host's, each kept so
+    /// [`FakeWorld::signs`] counts what it is asked.
     pub fn seams_holding(&self, holding: &[&str]) -> Seams {
         let mut seams = self.seams();
         for id in holding {
             let signer = FakeSigner::new();
             signer.hold(&SignerId::new(*id));
+            self.signing.borrow_mut().push(signer.clone());
             seams.signers.push(Box::new(signer));
         }
         seams
@@ -1041,14 +1047,33 @@ impl FakeWorld {
         }
     }
 
-    /// The fakes as the one binding with a signer holding the gate's
-    /// identity bound first, as on the one host that is the gate.
-    pub fn seams_as_gate(&self) -> Seams {
+    /// The fakes as the one binding with a signer holding `id` bound
+    /// first, so each move is signed as `id`, the host whose key it is;
+    /// the signer kept, so [`FakeWorld::signs`] counts what it is asked.
+    pub fn seams_signing_as(&self, id: &str) -> Seams {
         let mut seams = self.seams();
-        let gate = FakeSigner::new();
-        gate.hold(&SignerId::new(GATE));
-        seams.signers.insert(0, Box::new(gate));
+        let signer = FakeSigner::new();
+        signer.hold(&SignerId::new(id));
+        self.signing.borrow_mut().push(signer.clone());
+        seams.signers.insert(0, Box::new(signer));
         seams
+    }
+
+    /// The fakes as the one binding with a signer holding the gate's
+    /// identity bound first ([`FakeWorld::seams_signing_as`]).
+    pub fn seams_as_gate(&self) -> Seams {
+        self.seams_signing_as(GATE)
+    }
+
+    /// How many claims every signer the world bound was asked to sign:
+    /// the host's and each a move was bound to sign with
+    /// ([`FakeWorld::seams_signing_as`]).
+    pub fn signs(&self) -> usize {
+        std::iter::once(&self.fakes.signer)
+            .chain(self.signing.borrow().iter())
+            .flat_map(|signer| signer.calls())
+            .filter(|c| c.op == timber_fakes::SignerOp::Sign)
+            .count()
     }
 
     /// The promotion `ask` names, over [`FakeWorld::seams_as_gate`].

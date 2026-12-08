@@ -14,11 +14,11 @@ use timber_core::{
     apply, channel as chain, newest, Applied, ApplyAsk, Channel, Newest, Promoted, Published,
     Reported, To,
 };
-use timber_fakes::{FakeSigner, FakeTarget, SignerOp};
+use timber_fakes::{FakeTarget, SignerOp};
 use timber_seams::{
     Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, EnvironmentName, NamedSigner, Required, RequiredClaim, SeamError,
-    SeamResult, Seams, SignerId, TargetProfile, TargetTable, Version, Why,
+    SeamResult, SignerId, TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -357,16 +357,6 @@ fn the_newest_report_across_a_rollback(world: &FakeWorld) {
     );
 }
 
-/// The fakes as the one binding with a signer holding `id` bound first,
-/// as on a host that signs as `id`.
-fn seams_as(world: &FakeWorld, id: &str) -> Seams {
-    let mut seams = world.seams();
-    let signer = FakeSigner::new();
-    signer.hold(&SignerId::new(id));
-    seams.signers.insert(0, Box::new(signer));
-    seams
-}
-
 /// `first`'s channel moved `to`, asked by `desk`.
 fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
     let ask = timber_core::PromoteAsk {
@@ -374,7 +364,7 @@ fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
         ..world.promote_ask(FIRST, to)
     };
     moved(
-        timber_core::promote(&seams_as(world, DESK), &world.history(), &ask),
+        timber_core::promote(&world.seams_signing_as(DESK), &world.history(), &ask),
         step,
     );
 }

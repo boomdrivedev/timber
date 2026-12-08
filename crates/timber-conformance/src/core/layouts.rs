@@ -85,6 +85,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: the_given_where_neither_writes_one,
         },
         Scenario {
+            name: "the given admits what a counted move reached",
+            plays: None,
+            cites: &[47, 113],
+            run: the_given_admits_what_a_counted_move_reached,
+        },
+        Scenario {
             name: "a version refused naming its claim",
             plays: None,
             cites: &[47, 99],
@@ -590,6 +596,56 @@ fn the_given_where_neither_writes_one(world: &FakeWorld) {
         renders(world).last(),
         Some(&vec![]),
         "a version no signer the host trusts moved was rendered"
+    );
+}
+
+/// The given policy for layouts requiring a promotion by `ci`: a version
+/// a move by `ci` reached is held, and one carrying only an acceptance by
+/// `ci` is refused naming the promotion, the acceptance counting for
+/// nothing (a-given-layout-admits-what-a-counted-move-reached).
+fn the_given_admits_what_a_counted_move_reached(world: &FakeWorld) {
+    let revision = landed(world, None);
+    let ci = named("ci", &[ClaimKind::Promotion]);
+    let by_ci = RequiredClaim {
+        signers: vec![ci.clone()],
+        ..promotion()
+    };
+    given_at(world, &revision, vec![by_ci.clone()], vec![ci]);
+    let (moved, artifact) = site(world, "1.0.0", false);
+    world.attach(&moved, ClaimKind::Promotion, Value::Null, "ci");
+    let (accepted, _) = site(world, "1.1.0", false);
+    world.attach(&accepted, ClaimKind::Acceptance, Value::Null, "ci");
+    world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
+    let synced = synced(world, &revision, 1, &[]);
+    let layout = refreshed(&synced);
+
+    let held = pin(layout, "1.0.0");
+    assert!(
+        held.answer.is_ok(),
+        "the version a move by ci reached answered {:?}",
+        held.answer
+    );
+    assert_eq!(
+        held.policy,
+        Some(PolicyOf::Given {
+            revision: Some(revision.clone())
+        }),
+        "the version was judged under another policy than the consumer's given"
+    );
+    let (claim, checked) = wanting(pin(layout, "1.1.0"));
+    assert_eq!(
+        claim, by_ci,
+        "the version an acceptance alone reached was refused naming another claim"
+    );
+    assert_eq!(
+        checked,
+        [SignerId::new("ci")],
+        "the promotion was checked against another signer than ci"
+    );
+    assert_eq!(
+        renders(world),
+        [vec![artifact.digest]],
+        "the render was given other than the version a move reached"
     );
 }
 
