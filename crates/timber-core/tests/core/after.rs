@@ -246,7 +246,7 @@ fn newest_of_srv(world: &World) -> SeamResult<Newest> {
     newest(&world.fakes.seams(), &srv(), &lib(), &reporters()).map(|counted| counted.newest)
 }
 
-// Requirement: An environment's newest report
+// Requirement: An environment's newest report is its last counted apply's
 
 #[test]
 fn a_rolled_back_environments_newest_report_names_the_version_it_went_back_to() {
@@ -426,7 +426,7 @@ fn a_policy_letting_no_signer_report_is_absent_saying_so() {
     }
 }
 
-// Requirement: An environment's newest report: told newest first
+// Requirement: An environment's newest report is its last counted apply's: told newest first
 
 #[test]
 fn two_reports_at_one_moment_answer_the_later_recorded() {

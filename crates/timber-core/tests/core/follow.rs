@@ -249,15 +249,14 @@ fn report(
     }
 }
 
-/// The gate's move on `environment`'s reports, asked at `at`.
-fn followed(world: &World, environment: &str, at: u64) -> SeamResult<Follows> {
+/// The policy's move on the environments' reports, asked at `at`.
+fn followed(world: &World, at: u64) -> SeamResult<Follows> {
     follow(
         &world.fakes.seams(),
         &world.history(),
         &FollowAsk {
             branch: Branch::new("main"),
             component: Some(lib()),
-            environment: env(environment),
             signer: SignerId::new(GATE),
             at,
         },
@@ -335,12 +334,12 @@ fn second_follows_srv_forward_to_each_version_srv_last_reported() {
     after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
-    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let answer = only(followed(&world, AT + HOUR), "second");
     assert_eq!(moved_to(&answer), (Version::new("0.1.0"), first.clone()));
 
     move_to(&world, to("0.2.0"), AT + 2 * HOUR);
     report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 3 * HOUR);
-    let answer = only(followed(&world, "srv", AT + 3 * HOUR), "second");
+    let answer = only(followed(&world, AT + 3 * HOUR), "second");
     let Ok(After::Promoted(Promoted::Moved { to, from, .. })) = &answer else {
         panic!("answered {answer:?}, not moved")
     };
@@ -359,11 +358,11 @@ fn a_channel_at_what_its_environments_last_reported_is_there_and_nothing_is_appe
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     assert_eq!(
-        moved_to(&only(followed(&world, "srv", AT + HOUR), "second")).1,
+        moved_to(&only(followed(&world, AT + HOUR), "second")).1,
         first
     );
     let before = counts(&world);
-    let answer = only(followed(&world, "srv", AT + 2 * HOUR), "second");
+    let answer = only(followed(&world, AT + 2 * HOUR), "second");
     assert!(
         matches!(&answer, Ok(After::Promoted(Promoted::There { at, .. })) if at.index == first),
         "{answer:?}"
@@ -372,14 +371,13 @@ fn a_channel_at_what_its_environments_last_reported_is_there_and_nothing_is_appe
 }
 
 #[test]
-fn no_channel_after_the_environment_answers_none_and_reads_no_report() {
+fn no_channel_an_after_makes_answers_none_and_reads_no_report() {
     let Two { world, first, .. } = two();
-    after(&world, "second", &["eu"], bound(vec![], &[gate()], &[]));
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     let before = world.fakes.store.calls().len();
     assert_eq!(
-        followed(&world, "srv", AT + HOUR),
+        followed(&world, AT + HOUR),
         Ok(Follows { channels: vec![] })
     );
     assert!(
@@ -403,11 +401,11 @@ fn second_follows_srv_back_with_a_promotion_naming_its_predecessor() {
     move_to(&world, to("0.1.0"), AT);
     move_to(&world, to("0.2.0"), AT + HOUR);
     report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 2 * HOUR);
-    moved_to(&only(followed(&world, "srv", AT + 2 * HOUR), "second"));
+    moved_to(&only(followed(&world, AT + 2 * HOUR), "second"));
 
     move_to(&world, To::Back, AT + 3 * HOUR);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + 4 * HOUR);
-    let answer = only(followed(&world, "srv", AT + 4 * HOUR), "second");
+    let answer = only(followed(&world, AT + 4 * HOUR), "second");
     let Ok(After::Promoted(Promoted::Moved {
         to,
         from,
@@ -440,7 +438,7 @@ fn an_older_report_of_a_newer_version_never_carries_the_channel_ahead() {
     report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 2 * HOUR);
     move_to(&world, To::Back, AT + 3 * HOUR);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + 4 * HOUR);
-    let answer = only(followed(&world, "srv", AT + 4 * HOUR), "second");
+    let answer = only(followed(&world, AT + 4 * HOUR), "second");
     assert_eq!(moved_to(&answer), (Version::new("0.1.0"), first.clone()));
     let chain = chain_of(&world, &of("second"));
     assert!(
@@ -479,7 +477,7 @@ fn an_asked_move_of_second_ahead_of_srvs_newest_report_is_refused_and_nothing_is
     report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 2 * HOUR);
     move_to(&world, To::Back, AT + 3 * HOUR);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + 4 * HOUR);
-    moved_to(&only(followed(&world, "srv", AT + 4 * HOUR), "second"));
+    moved_to(&only(followed(&world, AT + 4 * HOUR), "second"));
 
     // 0.2.0's index carries srv's older report, the gate's acceptance and
     // the gate as second's promoter, so only the asking refuses it.
@@ -531,7 +529,7 @@ fn two_environments_that_disagree_hold_the_channel_naming_each_and_nothing_is_wr
     let us = report(&world, DEPLOYER, "us", ("0.2.0", &second), AT + 2 * HOUR);
     let asia = report(&world, DEPLOYER, "asia", ("0.1.0", &first), AT + 2 * HOUR);
     let before = counts(&world);
-    let answer = only(followed(&world, "us", AT + 3 * HOUR), "eu");
+    let answer = only(followed(&world, AT + 3 * HOUR), "eu");
     assert_eq!(
         answer,
         Ok(After::Held {
@@ -550,7 +548,7 @@ fn an_environment_with_no_report_holds_the_channel_naming_its_absent_answer() {
     after(&world, "eu", &["us", "asia"], bound(vec![], &[gate()], &[]));
     move_to(&world, to("0.2.0"), AT);
     let us = report(&world, DEPLOYER, "us", ("0.2.0", &second), AT + HOUR);
-    let answer = only(followed(&world, "us", AT + 2 * HOUR), "eu");
+    let answer = only(followed(&world, AT + 2 * HOUR), "eu");
     let Ok(After::Held { reports }) = answer else {
         panic!("answered {answer:?}, not held")
     };
@@ -576,7 +574,7 @@ fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_th
     world.fakes.ledger.unreachable("not connected");
     let before = counts(&world);
 
-    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let answer = only(followed(&world, AT + HOUR), "second");
     let Ok(After::Held { reports }) = answer else {
         panic!("answered {answer:?}, not held")
     };
@@ -601,7 +599,7 @@ fn a_report_by_a_signer_that_may_not_report_counts_for_nothing_and_holds_the_cha
     after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
     move_to(&world, to("0.1.0"), AT);
     report(&world, "desk", "srv", ("0.1.0", &first), AT + HOUR);
-    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let answer = only(followed(&world, AT + HOUR), "second");
     let Ok(After::Held { reports }) = answer else {
         panic!("answered {answer:?}, not held")
     };
@@ -623,7 +621,7 @@ fn a_claim_the_channels_line_wants_refuses_it_naming_the_claim_and_nothing_is_wr
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     let before = counts(&world);
     assert_eq!(
-        refused(only(followed(&world, "srv", AT + HOUR), "second")),
+        refused(only(followed(&world, AT + HOUR), "second")),
         Why::Wanting {
             kind: ClaimKind::Review,
             check: None,
@@ -648,7 +646,7 @@ fn the_gates_refused_move_on_reports_is_recorded_naming_the_policys_revision_and
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     let before = world.fakes.ledger.refusals_recorded().len();
-    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let answer = only(followed(&world, AT + HOUR), "second");
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
     let refusals = world.fakes.ledger.refusals_recorded();
@@ -682,7 +680,7 @@ fn a_host_that_is_not_a_promoter_is_refused_naming_both_and_reads_no_report() {
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     let before = (counts(&world), world.fakes.store.calls().len());
-    let why = refused(only(followed(&world, "srv", AT + HOUR), "second"));
+    let why = refused(only(followed(&world, AT + HOUR), "second"));
     assert_eq!(
         why,
         Why::NotPromoter {
@@ -717,10 +715,15 @@ fn the_move_names_the_hosts_signer_as_who_asked_whatever_approvers_and_counts_th
     );
     move_to(&world, to("0.1.0"), AT);
     let srv = report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
-    moved_to(&only(followed(&world, "srv", AT + 2 * HOUR), "second"));
+    moved_to(&only(followed(&world, AT + 2 * HOUR), "second"));
     let chain = chain_of(&world, &of("second"));
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].asked_by, SignerId::new(GATE));
+    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(
+        chain[0].cause,
+        Some(timber_seams::Cause::Reports(vec![srv.claim.clone()]))
+    );
     assert_eq!(chain[0].at, AT + 2 * HOUR);
     assert!(
         chain[0].policy.claims.contains(&srv.claim),
@@ -744,7 +747,7 @@ fn two_channels_after_srv_one_moves_and_the_other_is_refused_naming_the_review()
     );
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
-    let follows = followed(&world, "srv", AT + HOUR).unwrap();
+    let follows = followed(&world, AT + HOUR).unwrap();
     let channels: Vec<&ChannelId> = follows.channels.iter().map(|(c, _)| c).collect();
     assert_eq!(channels, [&of("second"), &of("third")]);
     assert_eq!(moved_to(&follows.channels[0].1).1, first);
@@ -770,7 +773,7 @@ fn each_channel_and_each_held_report_is_in_the_one_form_naming_it() {
     after(&world, "eu", &["us", "asia"], bound(vec![], &[gate()], &[]));
     move_to(&world, to("0.2.0"), AT);
     let us = report(&world, DEPLOYER, "us", ("0.2.0", &second), AT + HOUR);
-    let follows = followed(&world, "us", AT + HOUR).unwrap();
+    let follows = followed(&world, AT + HOUR).unwrap();
     let value = serde_json::to_value(&follows).unwrap();
     let channel = &value["channels"][0];
     assert_eq!(channel["channel"], json!(of("eu")));
@@ -792,7 +795,7 @@ fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
     move_to(&world, to("0.2.0"), AT + HOUR);
     report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 2 * HOUR);
     let before = world.fakes.store.calls().len();
-    let answer = only(followed(&world, "srv", AT + 2 * HOUR), "second");
+    let answer = only(followed(&world, AT + 2 * HOUR), "second");
     assert_eq!(moved_to(&answer), (Version::new("0.2.0"), second.clone()));
     assert!(
         !world.fakes.store.calls()[before..]

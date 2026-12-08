@@ -13,7 +13,7 @@
 //! attached beside its index (timber-records-a-report-before-it-attaches-it),
 //! so the keeper holds every report of an environment. Reading them
 //! ([`kept_reports`]) and counting them ([`newest_of`]) are apart, so the
-//! gate and apply read them from the keeper's source alone ([`newest`],
+//! policy's move and apply read them from the keeper's source alone ([`newest`],
 //! [`acted_reports`]) and status reads them as last read included, each
 //! counting alike. A report counts only through a signer the policy lets
 //! claim one ([`reporters`],
@@ -24,17 +24,19 @@
 //! counts is told. Reading writes nothing.
 //!
 //! A channel an `after` makes moves only where every environment it
-//! comes after last reported one index, and then by the one move a
-//! promotion makes, as the gate's own act: its policy judged, the host's
-//! signer one of its promoters, the ledger appended before the store is
-//! written
-//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
-//! a-promotion-is-appended-only-after-its-predecessor-is-the-head,
-//! the-asker-of-a-promotion-is-a-signer-the-gate-verified). Which
-//! channels come after an environment is learned through the policy seam
+//! comes after last reported one index, and then by the policy's move,
+//! `timber follow` with no version, the one move every move makes: the
+//! host's signer one of its promoters, its policy judged as every check
+//! judges, the claim naming `ci` and the reports it moved on, the ledger
+//! appended before the store is written
+//! (a-channel-move-is-signed-by-whoever-makes-it,
+//! an-after-channel-moves-only-to-what-every-environment-last-reported,
+//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+//! Which channels an `after` makes is learned through the policy seam
 //! alone, its channels answer (a-channel-is-its-component-and-its-name).
-//! Nothing here starts on its own: what calls an apply and then this is
-//! the host's binding of what tells its gate
+//! Nothing here starts on its own, and an apply moves no channel: main's
+//! CI job runs the move as a step of its own
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use serde::{Serialize, Serializer};
@@ -205,7 +207,7 @@ fn untold(reports: &Reports, attached: &ReportClaim, not: SeamError) -> SeamErro
 /// the one answer that lists every signer the policy names; none where it
 /// declares no policy for a layout
 /// (a-claim-counts-only-through-a-signer-the-policy-names). Apply, the
-/// gate's move on reports and status count an environment's reports
+/// policy's move on reports and status count an environment's reports
 /// through them alike
 /// (a-pushed-machines-report-is-a-claim-beside-its-version).
 pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>> {
@@ -266,7 +268,7 @@ pub fn kept_reports(
     ))
 }
 
-/// The reports the gate and apply count: the keeper's, read from its
+/// The reports the policy's move and apply count: the keeper's, read from its
 /// source alone, and unreadable naming the keeper with its words where it
 /// answers them as last read
 /// (nothing-acts-on-a-chain-read-as-last-read).
@@ -289,7 +291,7 @@ pub fn acted_reports(
     }
 }
 
-/// The gate's and apply's newest report of `environment` of `component`:
+/// The policy's move's and apply's newest report of `environment` of `component`:
 /// of the reports the keeper holds of it, read from its source
 /// ([`acted_reports`]), the newest that counts through `reporters`
 /// ([`newest_of`]) (nothing-acts-on-a-chain-read-as-last-read,
@@ -304,20 +306,18 @@ pub fn newest(
     newest_of(seams, reporters, &reports)
 }
 
-/// What the gate's move on reports is asked: the environment applied, of
-/// the one component named or the only one declared
+/// What the policy's move on reports is asked: the one component named or
+/// the only one declared
 /// (a-version-belongs-to-a-declared-component,
 /// a-channel-is-its-component-and-its-name), the branch whose landed
 /// head holds the policy, the identity of the host running it, which
-/// signs each move and is recorded as who asked
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified), and the
-/// moment of the act, in seconds since the Unix epoch, so the core reads
-/// no clock.
+/// signs each move as main's CI job and is recorded as who asked
+/// (a-channel-move-is-signed-by-whoever-makes-it), and the moment of the
+/// act, in seconds since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FollowAsk {
     pub branch: Branch,
     pub component: Option<ComponentName>,
-    pub environment: EnvironmentName,
     pub signer: SignerId,
     pub at: u64,
 }
@@ -343,9 +343,8 @@ pub enum After {
     },
 }
 
-/// The channels an `after` makes that come after the environment
-/// applied, in the order the channels answer lists them, each answered
-/// on its own: a refusal of one leaves the moves of the others standing
+/// The channels an `after` makes, in the order the channels answer lists
+/// them, each answered on its own: a refusal of one leaves the moves of the others standing
 /// (a-channel-moves-only-from-the-version-it-is-at).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Follows {
@@ -370,8 +369,8 @@ fn each_report<S: Serializer>(
 }
 
 /// Each channel's answer in the one form, naming its channel with its
-/// component (a-channel-is-its-component-and-its-name), as the gate
-/// names each channel it moves.
+/// component (a-channel-is-its-component-and-its-name), as the policy's
+/// move on a publish names each channel it moves.
 fn each_channel<S: Serializer>(
     channels: &[(ChannelId, SeamResult<After>)],
     serializer: S,
@@ -388,24 +387,26 @@ fn each_channel<S: Serializer>(
 }
 
 /// Each channel in force at the branch's landed head that an `after`
-/// makes and that comes after the environment `ask` names, moved to what
-/// the environments it comes after last reported, in this order: the
-/// newest report of each, the channel held where any is absent or
-/// unreadable or they name two indexes, and otherwise moved to the one
-/// index by the one move a promotion makes ([`moved`]), the host's
-/// signer recorded as who asked, whatever approvers the channel names
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified,
+/// makes, of the component `ask` names, moved to what the environments
+/// it comes after last reported, in this order: the newest report of
+/// each, the channel held where any is absent or unreadable or they name
+/// two indexes, and otherwise moved to the one index by the one move
+/// every move makes ([`moved`]), the policy's, naming `ci` and the
+/// reports' digests as its cause, the host's signer recorded as who
+/// asked, whatever approvers the channel names
+/// (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-channel-is-its-component-and-its-name,
-/// an-environment-that-waits-converges-only-by-a-promotion). A host
-/// whose signer is none of a channel's promoters is refused for that
-/// channel naming both, and reads none of its reports
-/// (offering-is-never-trusting). An empty list where no channel comes
-/// after the environment.
+/// an-after-channel-moves-only-to-what-every-environment-last-reported).
+/// A channel there already appends nothing, so a run with nothing new
+/// appends nothing. A host whose signer is none of a channel's promoters
+/// is refused for that channel naming both, and reads none of its
+/// reports (offering-is-never-trusting). An empty list where no channel
+/// an `after` makes is in force.
 pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
     // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), the component it
     // declares (a-version-belongs-to-a-declared-component), and the
-    // channels in force of it that come after the environment
+    // channels in force of it that an `after` makes
     // (a-channel-is-its-component-and-its-name).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
@@ -416,7 +417,7 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
             .into_iter()
             .filter(|c| c.channel.component_name() == component.name)
             .filter_map(|c| match &c.moves {
-                Moves::Bound { after, .. } if after.contains(&ask.environment) => {
+                Moves::Bound { after, .. } if !after.is_empty() => {
                     let after = after.clone();
                     Some((c, after))
                 }

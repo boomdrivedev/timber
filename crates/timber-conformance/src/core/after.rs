@@ -372,8 +372,8 @@ fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
     );
 }
 
-/// The gate's move on `first`'s report, the host asking at `at`; the
-/// one channel's answer, which must name `second`.
+/// The policy's move on the environments' reports, the host asking at
+/// `at`; the one channel's answer, which must name `second`.
 fn follows_first(world: &FakeWorld, at: u64, step: &str) -> SeamResult<After> {
     let follows = ok(
         follow(
@@ -382,7 +382,6 @@ fn follows_first(world: &FakeWorld, at: u64, step: &str) -> SeamResult<After> {
             &FollowAsk {
                 branch: world.main.clone(),
                 component: None,
-                environment: environment(FIRST),
                 signer: SignerId::new(HOST),
                 at,
             },
