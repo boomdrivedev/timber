@@ -30,11 +30,11 @@ use timber_core::{
 };
 use timber_fakes::{FakeBuild, FakeStore, PROFILE};
 use timber_seams::{
-    Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind, Contents,
-    Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest, Miss, Name, NamedSigner,
-    Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range, Rendered, Request,
-    Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult, Source,
-    Store, Verdict, Version, Why,
+    Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
+    Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest, Miss, Name,
+    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range,
+    Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError,
+    SeamResult, Source, Store, Verdict, Version, Why,
 };
 
 use crate::fixture::DATE;
@@ -1010,7 +1010,7 @@ fn channels_declared_or_not(world: &FakeWorld) {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
     let plain = ok(world.publish(&world.ask(&world.head)), "the publish");

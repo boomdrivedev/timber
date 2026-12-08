@@ -6,9 +6,11 @@ sidebar:
 ---
 
 A landing is the event by which a revision reaches a branch through the
-repository's own gate, sluice or its like, which is not timber's gate.
-timber publishes only landed revisions, and reads exactly one landing
-(92). The landing does not know timber exists.
+repository's own gate, sluice or its like; timber has no gate of its
+own. timber publishes only landed revisions, and reads exactly one
+landing (92). The landing does not know timber exists. A publish moves
+no channel: main's CI job runs `timber follow <version>` as a step of
+its own after `timber publish`, and that moves `beta`.
 
 ## The contract
 

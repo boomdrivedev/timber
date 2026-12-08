@@ -1,17 +1,17 @@
 //! The one host end to end, the built binary bound by a bindings file
-//! naming `[gate] publish = {}` over a scratch repository on a plain
-//! branch whose builds moon runs. Two landings, each followed by one
-//! `timber publish`, move `beta` twice in the drive's store and the layout, each
-//! acceptance saying one host offered and accepted; the same host with no
-//! `[gate]` does exactly the same, its file binding the host's publish as
-//! what tells its gate (the-host-binds-its-seams-in-one-file,
-//! the-core-starts-nothing-after-an-offer-or-a-landing). Where the policy
-//! names two publishers and no gate, the publish offers the version and
-//! the gate accepts nothing, refused in the policy's words, and no
-//! channel moves. The binary runs with its home, its configuration and
-//! its state in the scratch directory, and none of the `SLUICE_*` or `MOON_*`
-//! variables of a gate that may be running these tests. Needs moon, so it
-//! is in the tools layer.
+//! over a scratch repository on a plain branch whose builds moon runs.
+//! Two landings, each followed by one `timber publish`, which moves no
+//! channel, and one `timber follow`, as main's CI job runs it after its
+//! publish, move `beta` twice in the drive's store and the layout, each
+//! move signed by the host's key as `beta`'s promoter
+//! (a-channel-move-is-signed-by-whoever-makes-it,
+//! publish-offers-only-what-the-verdicts-name-and-moves-nothing). Where
+//! the policy names two publishers and no promoter, the publish offers
+//! the version, `timber follow` is refused naming `beta`'s promoters, and
+//! no channel moves. The binary runs with its home, its configuration and
+//! its state in the scratch directory, and none of the `SLUICE_*` or
+//! `MOON_*` variables of a gate that may be running these tests. Needs
+//! moon, so it is in the tools layer.
 
 use crate::scratch;
 
@@ -27,11 +27,9 @@ use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber::bindings::{self, For};
 use timber::profiles::store::layout::Layout;
 use timber_core::{channel, Channel};
-use timber_seams::{
-    channel_name, ChannelId, ChannelName, Claim, ClaimKind, Digest, Promotion, Store,
-};
+use timber_seams::{channel_name, Asker, ChannelId, ChannelName, Claim, Digest, Promotion, Store};
 
-/// The identity the one host signs as, and the gate's.
+/// The identity the one host signs as.
 const LAPTOP: &str = "laptop";
 
 fn beta() -> ChannelId {
@@ -39,11 +37,11 @@ fn beta() -> ChannelId {
 }
 
 /// The one host: a scratch repository on a plain branch with moon's
-/// task, a policy naming the host's key for provenance, acceptance and
-/// promotion and `beta` following each publish, its remote naming
+/// task, a policy naming the host's key for provenance and promotion and
+/// the given `beta` following each publish, its remote naming
 /// `agentplot/one-host`, and a home, a configuration directory binding a
-/// layout, the branch and the key, with `gate` as its `[gate]`, and a
-/// state directory of its own, which holds the drive's store.
+/// layout, the branch and the key, and a state directory of its own,
+/// which holds the drive's store.
 struct OneHost {
     scratch: Scratch,
     home: PathBuf,
@@ -52,13 +50,11 @@ struct OneHost {
 }
 
 impl OneHost {
-    fn new(gate: &str) -> OneHost {
-        OneHost::under(gate, |laptop| {
+    fn new() -> OneHost {
+        OneHost::under(|laptop| {
             format!(
-                "[signers.{LAPTOP}]\nssh = \"{laptop}\"\nkinds = [\"provenance\", \"acceptance\", \"promotion\"]\n\n\
-                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n\n\
-                 [channels.beta]\non_each_publish = true\n\
-                 require = [{{ kind = \"acceptance\", signers = [\"{LAPTOP}\"] }}]\n"
+                "[signers.{LAPTOP}]\nssh = \"{laptop}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
+                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n"
             )
         })
     }
@@ -66,7 +62,7 @@ impl OneHost {
     /// The one host as [`OneHost::new`] makes it, its policy's signers,
     /// audiences and channels the tables `policy` writes given the host
     /// key's public line.
-    fn under(gate: &str, policy: impl Fn(&str) -> String) -> OneHost {
+    fn under(policy: impl Fn(&str) -> String) -> OneHost {
         let scratch = Scratch::new();
         scratch.named("agentplot/one-host");
         let repo = &scratch.repo;
@@ -100,7 +96,7 @@ impl OneHost {
             format!(
                 "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
                  [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-                 [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n{gate}"
+                 [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n"
             ),
         )
         .unwrap();
@@ -130,9 +126,9 @@ impl OneHost {
         revision
     }
 
-    /// `timber publish <revision> --json` by the built binary in the
-    /// repository: its exit and the one JSON document it printed.
-    fn publish(&self, revision: &str) -> (Option<i32>, Value) {
+    /// `timber <args> --json` by the built binary in the repository: its
+    /// exit and the one JSON document it printed.
+    fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_timber"));
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy().to_string();
@@ -149,7 +145,8 @@ impl OneHost {
             };
         }
         let out = command
-            .args(["publish", revision, "--json"])
+            .args(args)
+            .arg("--json")
             .current_dir(&self.repo().path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
@@ -158,23 +155,12 @@ impl OneHost {
             .expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(
-                "timber publish printed no JSON document ({e}): {}{}",
+                "timber {args:?} printed no JSON document ({e}): {}{}",
                 String::from_utf8_lossy(&out.stdout),
                 String::from_utf8_lossy(&out.stderr)
             )
         });
         (out.status.code(), json)
-    }
-
-    /// Every acceptance claim on `index` the layout holds.
-    fn acceptances(&self, index: &Digest) -> Vec<Claim> {
-        self.layout()
-            .claims_of(index)
-            .unwrap()
-            .iter()
-            .filter_map(Claim::from_envelope)
-            .filter(|c| c.kind == ClaimKind::Acceptance)
-            .collect()
     }
 
     /// The host's binding for a verify, its keeper the drive `local`'s
@@ -209,29 +195,25 @@ impl OneHost {
     }
 }
 
-/// The one component's offered version in publish's answer: the version,
-/// its index and its `gate` member.
-fn offered(json: &Value) -> (String, Digest, Value) {
+/// The one component's offered version in publish's answer: the version
+/// and its index, the answer naming no gate.
+fn offered(json: &Value) -> (String, Digest) {
     assert_eq!(json["answer"], "ok", "{json}");
     let components = json["value"]["components"].as_array().unwrap();
     assert_eq!(components.len(), 1, "{json}");
     let component = &components[0];
     assert_eq!(component["answer"], "ok", "{json}");
     assert_eq!(component["value"]["published"], "version", "{json}");
+    assert!(component.get("gate").is_none(), "{json}");
     (
         component["value"]["version"].as_str().unwrap().to_string(),
         Digest::parse(component["value"]["index"].as_str().unwrap()).unwrap(),
-        component["gate"].clone(),
     )
 }
 
-/// Two landings on the one host whose file holds `gate`, each followed
-/// by one `timber publish`: each version accepted by the one host and
-/// `beta` moved to it in the same run, its chain holding both
-/// promotions, the second naming the first, and the layout's name for
-/// `beta` at the second.
-fn beta_follows_two_landings(gate: &str) {
-    let host = OneHost::new(gate);
+#[test]
+fn two_landings_on_the_one_host_each_published_and_followed_move_beta() {
+    let host = OneHost::new();
     let mut indexes = Vec::new();
     for (message, grows, version) in [
         ("feat: the site", "", "0.1.0"),
@@ -244,29 +226,29 @@ fn beta_follows_two_landings(gate: &str) {
             fs::write(&moon, text).unwrap();
         }
         let landed = host.land(message);
-        let (code, json) = host.publish(&landed);
+        let (code, json) = host.timber(&["publish", &landed]);
         assert_eq!(code, Some(0), "{json}");
-        let (offered_as, index, gate) = offered(&json);
+        let (offered_as, index) = offered(&json);
         assert_eq!(offered_as, version, "{json}");
-        assert_eq!(gate["told_by"], "publish", "{json}");
-        assert_eq!(gate["answer"], "ok", "{json}");
-        assert_eq!(gate["value"]["judged"], "accepted", "{json}");
-        assert_eq!(gate["value"]["one_host"], true, "{json}");
-        assert_eq!(gate["value"]["index"], index.as_str(), "{json}");
-        let channels = gate["value"]["channels"].as_array().unwrap();
+        let moved = channel(host.binding().seams.ledger.as_ref(), &beta())
+            .map(|c| matches!(c, Channel::At { head, .. } if head.to.index == index));
+        assert_ne!(moved, Ok(true), "the publish moved beta");
+
+        let (code, json) = host.timber(&["follow", version]);
+        assert_eq!(code, Some(0), "{json}");
+        let channels = json["value"]["channels"].as_array().unwrap();
         assert_eq!(channels.len(), 1, "{json}");
         assert_eq!(
             channels[0]["channel"],
             serde_json::json!({ "component": null, "name": "beta" }),
             "{json}"
         );
-        assert_eq!(channels[0]["value"]["moved"], "promoted", "{json}");
-        assert_eq!(channels[0]["value"]["to"], index.as_str(), "{json}");
-
-        let acceptances = host.acceptances(&index);
-        assert_eq!(acceptances.len(), 1, "{index}");
-        assert_eq!(acceptances[0].body["offered"]["one_host"], true);
-        assert_eq!(acceptances[0].revision.as_str(), landed);
+        assert_eq!(channels[0]["value"]["promoted"], "moved", "{json}");
+        assert_eq!(
+            channels[0]["value"]["to"]["index"],
+            index.as_str(),
+            "{json}"
+        );
         indexes.push(index);
     }
 
@@ -286,6 +268,11 @@ fn beta_follows_two_landings(gate: &str) {
     assert_eq!(then.predecessor.as_ref(), Some(first));
     assert_eq!(then.from.as_ref().map(|f| &f.index), Some(&indexes[0]));
     assert_eq!(head, *then);
+    for (_, promotion) in &chain {
+        assert_eq!(promotion.asked_by.as_str(), LAPTOP);
+        assert_eq!(promotion.asker, Some(Asker::Ci));
+    }
+    drop(binding);
     assert_eq!(
         host.ledger_refs(),
         (String::new(), String::new()),
@@ -309,24 +296,14 @@ fn beta_follows_two_landings(gate: &str) {
     assert_eq!(promoted, std::slice::from_ref(then));
 }
 
-#[test]
-fn two_landings_on_the_one_host_each_move_beta_in_the_same_run() {
-    beta_follows_two_landings("\n[gate]\npublish = {}\n");
-}
+// A policy file that names several publishers and no signer that may
+// claim a promotion names no promoter of `beta`, so no move of it counts.
 
 #[test]
-fn the_one_host_with_no_gate_table_moves_beta_on_each_landing_as_publish_does() {
-    beta_follows_two_landings("");
-}
-
-// A policy file that names several publishers and no gate is refused in
-// words: the gate accepts nothing.
-
-#[test]
-fn where_the_policy_names_two_publishers_and_no_gate_the_gate_accepts_nothing() {
+fn where_the_policy_names_two_publishers_and_no_promoter_follow_moves_nothing() {
     let desk = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
     let desk = desk.public_key().to_openssh().unwrap();
-    let host = OneHost::under("", |laptop| {
+    let host = OneHost::under(|laptop| {
         format!(
             "[signers.{LAPTOP}]\nssh = \"{laptop}\"\nkinds = [\"provenance\"]\n\n\
              [signers.desk]\nssh = \"{desk}\"\nkinds = [\"provenance\"]\n\n\
@@ -334,22 +311,33 @@ fn where_the_policy_names_two_publishers_and_no_gate_the_gate_accepts_nothing() 
         )
     });
     let landed = host.land("feat: the site");
-    let (code, json) = host.publish(&landed);
-    let (version, index, gate) = offered(&json);
+    let (code, json) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(0), "{json}");
+    let (version, index) = offered(&json);
     assert_eq!(version, "0.1.0", "{json}");
-    assert_eq!(gate["told_by"], "publish", "{json}");
-    assert_eq!(gate["answer"], "refused", "{json}");
+    let (code, json) = host.timber(&["follow", &version]);
+    let channels = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(channels.len(), 1, "{json}");
+    assert_eq!(channels[0]["answer"], "refused", "{json}");
     assert_eq!(
-        gate["refused"]["said"], "several publishers and no gate, name an accepting signer",
-        "{json}"
-    );
-    assert_eq!(
-        gate["refused"]["why"]["wanting"],
-        serde_json::json!({ "kind": "acceptance", "check": null, "signers": [] }),
+        channels[0]["refused"]["why"]["not_promoter"],
+        serde_json::json!({
+            "channel": { "component": null, "name": "beta" },
+            "signer": LAPTOP,
+            "promoters": [],
+        }),
         "{json}"
     );
     assert_eq!(code, Some(1), "{json}");
-    assert_eq!(host.acceptances(&index), [], "an acceptance was made");
+    let promoted = host
+        .layout()
+        .claims_of(&index)
+        .unwrap()
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .filter_map(|c| Promotion::of(&c))
+        .count();
+    assert_eq!(promoted, 0, "a promotion was attached");
     assert_eq!(
         host.ledger_refs(),
         (String::new(), String::new()),

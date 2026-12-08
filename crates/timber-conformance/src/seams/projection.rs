@@ -244,7 +244,7 @@ const ELSEWHERE: &str = "layouts/conformance-elsewhere";
 const BASE: &str = "http://127.0.0.1:7420/o/r/conformance";
 
 /// The words of the refusal the core answers a miss with.
-const WANTING: &str = "acceptance wanting";
+const WANTING: &str = "promotion wanting";
 
 /// The client's `GET` of `path` below a layout served under [`BASE`].
 fn get(path: String) -> Request {

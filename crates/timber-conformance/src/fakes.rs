@@ -13,8 +13,8 @@ use timber_fakes::{
     LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
+    Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
     EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Landing, Ledger, Left,
     Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Range, Report,
     Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
@@ -462,7 +462,7 @@ impl PolicyRig for FakePolicyRig {
                     claims: vec![],
                     bound_to: channel.bound_to().map(|c| c.name),
                     promoted_by: vec![],
-                    approvers: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
                 },
             );
             if let Moves::EachPublish { prereleases } = channel.moves {

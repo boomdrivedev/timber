@@ -3,5 +3,5 @@ source: crates/timber/src/bindings/tests.rs
 expression: bound_for_each_command(&text)
 input_file: crates/timber/src/bindings/wrong/a-registry-naming-no-repository.toml
 ---
-publish, verify, sync, push, push --left, rebuild, promote, status, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [store] registry; it said: "timber" is not a registry host followed by a root's path: it holds no /
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [store] registry; it said: "timber" is not a registry host followed by a root's path: it holds no /
 policy: answered

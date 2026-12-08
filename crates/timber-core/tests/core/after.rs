@@ -13,10 +13,10 @@ use serde_json::{json, Value};
 use timber_core::{newest, promote, Newest, PromoteAsk, Published, Reported, To};
 use timber_fakes::{FakeSigner, StoreOp};
 use timber_seams::{
-    AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
-    Envelope, EnvironmentName, EnvironmentReport, Ledger, Made, NamedSigner, Outcome, OutputName,
-    Record, Report, Required, RequiredClaim, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
-    Source, Store, Version, Why,
+    Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Digest, Envelope, EnvironmentName, EnvironmentReport, Ledger, Made, NamedSigner, Outcome,
+    OutputName, Record, Report, Required, RequiredClaim, Seam, SeamError, SeamResult, Seams,
+    Signer, SignerId, Source, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -130,16 +130,13 @@ fn two() -> Two {
     world.fakes.policy.require(
         Audience::Channel(stable()),
         Required::Channel {
-            claims: vec![
-                wanted(ClaimKind::Acceptance, vec![gate()]),
-                wanted(
-                    ClaimKind::Rebuild,
-                    vec![named(REBUILD, &[ClaimKind::Rebuild])],
-                ),
-            ],
+            claims: vec![wanted(
+                ClaimKind::Rebuild,
+                vec![named(REBUILD, &[ClaimKind::Rebuild])],
+            )],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     Two {
@@ -160,10 +157,17 @@ fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Va
     let theirs = FakeSigner::new();
     let id = SignerId::new(signer);
     theirs.hold(&id);
+    let revision = match world.fakes.store.read(index) {
+        Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) => meta
+            .revision()
+            .cloned()
+            .unwrap_or_else(|| world.head.clone()),
+        _ => world.head.clone(),
+    };
     let claim = Claim {
         subject: index.clone(),
         kind,
-        revision: world.head.clone(),
+        revision,
         build: None,
         body,
     };
@@ -246,7 +250,7 @@ fn newest_of_srv(world: &World) -> SeamResult<Newest> {
     newest(&world.fakes.seams(), &srv(), &lib(), &reporters()).map(|counted| counted.newest)
 }
 
-// Requirement: An environment's newest report
+// Requirement: An environment's newest report is its last counted apply's
 
 #[test]
 fn a_rolled_back_environments_newest_report_names_the_version_it_went_back_to() {
@@ -426,7 +430,7 @@ fn a_policy_letting_no_signer_report_is_absent_saying_so() {
     }
 }
 
-// Requirement: An environment's newest report: told newest first
+// Requirement: An environment's newest report is its last counted apply's: told newest first
 
 #[test]
 fn two_reports_at_one_moment_answer_the_later_recorded() {

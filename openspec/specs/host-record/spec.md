@@ -91,7 +91,7 @@ publish, the same a publish of it records (61 to 63).
 #### Scenario: S12, everything kept is deleted and rebuilt
 
 - **WHEN** two components' versions are published and promoted, an environment reports, the drive's store `timber_local` is deleted, and the record is rebuilt
-- **THEN** the keeper holds the same publishes, the notes' commits among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each environment following one saying its channel is empty; and once the gate promotes each channel again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and environments as before
+- **THEN** the keeper holds the same publishes, the notes' commits among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each environment following one saying its channel is empty; and once the next move of each channel, the policy's or a person's, moves it again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and environments as before
 
 #### Scenario: A claimed version with no index
 
@@ -224,7 +224,7 @@ syncs, whichever published the version.
 A rebuild SHALL, for each environment the policy declares at the landed
 revision, record each report attached beside an index of its component
 in the bound store that the keeper lacks, as signed. It SHALL append no
-promotion, since the gate alone appends
+promotion, since only a move appends one, the policy's or a person's
 (`the-ledger-is-a-signed-chain-held-behind-a-seam`).
 
 #### Scenario: Reports rebuilt, the chain not

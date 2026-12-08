@@ -25,9 +25,9 @@
 //! paths = ["crates/**"]
 //! prefix = "cli-v"
 //!
-//! [signers.gate]
-//! ssh = "ssh-ed25519 GGGG… gate@box"
-//! kinds = ["acceptance", "promotion"]
+//! [signers.main]                  # main's CI job's key
+//! ssh = "ssh-ed25519 MMMM… ci@main"
+//! kinds = ["promotion"]
 //!
 //! [signers.laptop]
 //! ssh = "ssh-ed25519 AAAA… host@laptop"
@@ -51,20 +51,20 @@
 //! [layout]
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
-//! # A line under web's given stable: a rebuild after the gate's
-//! # acceptance, stable still bound to beta, and only box may ask for it
-//! # to move.
+//! # A line under web's given stable: a rebuild after the claims each
+//! # version requires, stable still bound to beta, and only main may sign
+//! # a person's move of it.
 //! [channels.web.stable]
 //! require = [{ kind = "rebuild", signers = ["box"] }]
-//! approvers = ["box"]
+//! approvers = ["main"]
 //!
 //! # prod waits on a yes: its own channel, prod, bound to stable, which
-//! # only box may ask to move. Its target is named by its profile, the
+//! # only main may move by hand. Its target is named by its profile, the
 //! # one key of its target table, whose table is the target's own.
 //! [environments.web.prod]
 //! channel = "stable"
 //! policy = "manual"
-//! approvers = ["box"]
+//! approvers = ["main"]
 //!
 //! [environments.web.prod.target.pushed]
 //! at = "a place of the target's own"
@@ -79,15 +79,19 @@
 //! A signer's table names exactly one key besides `kinds` and `checks`,
 //! whose text is what its signer profile verifies it by, handed on whole so
 //! each signer profile reads its own
-//! (a-claim-counts-only-through-a-signer-the-policy-names). Each audience's
+//! (a-claim-counts-only-through-a-signer-the-policy-names). No signer
+//! claims an acceptance and no `require` names one: timber signs none, and
+//! each check of a move works out from a version's claims whether it
+//! carries what `[acceptance]` requires, so `acceptance` written in a
+//! `kinds` or as a `require` entry's `kind` is unreadable naming its table
+//! (a-channel-move-is-signed-by-whoever-makes-it). Each audience's
 //! `require` keeps its order, which fixes the first claim found wanting
 //! (absent-refused-and-unreadable-are-three-answers).
 //!
-//! Each claim `[acceptance]` or a channel requires, the given channels'
-//! acceptance among them, is answered with the artifacts it is asked of,
-//! read from its kind alone
+//! Each claim `[acceptance]` or a channel requires is answered with the
+//! artifacts it is asked of, read from its kind alone
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool): a provenance,
-//! an acceptance, a promotion and a report of every artifact, the
+//! a promotion and a report of every artifact, the
 //! publisher's word and the claims about the version as a whole, which a
 //! claim on the index satisfies; a verdict, a test, a review, a rebuild and
 //! a carried claim of a built artifact alone, since a rendered artifact has
@@ -146,51 +150,36 @@
 //! its approvers where it is manual, and its target or none. A revision
 //! with no file, or a file with no environment, answers an empty list.
 //!
-//! The policy for a given or made channel requires the gate's
-//! acceptance, by every signer `[signers]` lets claim acceptance, then
-//! its line's claims, and names those signers, the gate, as the ones whose
-//! promotion of it counts, whatever the line names
-//! (offering-is-never-trusting). A channel an `after` makes then requires a
-//! report of each environment it comes after, in `after`'s order, by every
-//! signer `[signers]` lets claim a report, and by no signer where it lets
-//! none, so no version is judged to carry one and the channel never moves
+//! The policy for a given or made channel requires its line's claims
+//! alone, the claims each version requires being asked by every check
+//! beside it, and names as its promoters, who may sign the policy's move
+//! of it, every signer `[signers]` lets claim a promotion, whatever the
+//! line names (a-channel-move-is-signed-by-whoever-makes-it,
+//! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
+//! an `after` makes then requires a report of each environment it comes
+//! after, in `after`'s order, by every signer `[signers]` lets claim a
+//! report, and by no signer where it lets none, so no version is judged to
+//! carry one and the channel never moves
 //! (a-claim-counts-only-through-a-signer-the-policy-names). A channel
 //! declared by hand is promoted by the signers its `require` names that may
 //! claim a promotion. A channel's table may name `approvers`, signers
-//! `[signers]` holds, the only ones that may then ask for it to move; where
-//! none is named any asker the gate verifies may
-//! (the-asker-of-a-promotion-is-a-signer-the-gate-verified). They never
-//! join who signs. A repository writes them on a manual environment for the
-//! channel it makes, which takes its environment's, and never under that
+//! `[signers]` holds that may claim a promotion, the only ones that may
+//! then sign a person's move of it; where none is named, every signer
+//! `[signers]` lets claim a promotion may, answered as no approvers named.
+//! An approver that may not claim a promotion is unreadable naming the
+//! table and the name. A repository writes them on a manual environment for
+//! the channel it makes, which takes its environment's, and never under
+//! that channel. A policy that lets no signer claim a promotion moves no
 //! channel.
 //!
-//! Where `[signers]` lets no signer claim acceptance and exactly one claim
-//! provenance, that signer may claim acceptance too in everything this
-//! profile answers but a layout's policy: the one host a policy may name
-//! both offerer and gate, the repository's gate for acceptance and the
-//! promoter of its given and made channels, its acceptance saying one host
-//! (the-host-binds-its-seams-in-one-file), and never a reporter: being the
-//! gate lets it claim no report
-//! (a-claim-counts-only-through-a-signer-the-policy-names). The gate reads
-//! this from the answer and decides nothing of it, and the file is never
-//! rewritten. A file that lets a signer claim acceptance, or none claim
-//! provenance, is answered as written. Where it lets several claim
-//! provenance and none acceptance, no host is both offerer and gate: the
-//! policy for acceptance, and for every given or made channel, is refused,
-//! wanting an acceptance no signer may make, in the words [`NO_GATE`], and
-//! `[layout]` and a channel declared by hand are answered as written
-//! (absent-refused-and-unreadable-are-three-answers).
-//!
 //! A file with no `[layout]` answers for a layout the given policy for one,
-//! marked as given, a version the gate accepted and no other: acceptance by
-//! every signer `[signers]` lets claim acceptance, in the file's order, and
-//! by no signer where it names none. The given names no signer of its own:
-//! its gate is read from the file alone
-//! (a-claim-counts-only-through-a-signer-the-policy-names), and the one
-//! host a policy may name both offerer and gate is for publishing, not
-//! reading, so a file naming no signer that may claim acceptance leaves its
-//! reader to read acceptance through its host's trusted signers
-//! (the-host-binds-its-seams-in-one-file). The mark lets a consumer stack
+//! marked as given, a version a counted move reached and no other: a
+//! promotion by every signer `[signers]` lets claim one, in the file's
+//! order, and by no signer where it names none, so its reader reads the
+//! promotion through its host's trusted signers
+//! (the-host-binds-its-seams-in-one-file). A promotion is attached to the
+//! index it moved a channel to, after the check of every claim the policy
+//! requires. The mark lets a consumer stack
 //! its publisher's layout policy above the given
 //! (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
 //! A `[layout]` written is answered as written, not marked, with nothing of
@@ -221,10 +210,10 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations,
-    DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves,
-    NamedSigner, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable, Why,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
+    Declarations, DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping,
+    Moves, NamedSigner, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision,
+    Seam, SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable,
 };
 use toml::Spanned;
 
@@ -237,10 +226,6 @@ mod tests;
 
 /// The policy file, at the root of the revision's tree.
 pub const POLICY_FILE: &str = ".config/timber.toml";
-
-/// The words a policy with several publishers and no gate is refused
-/// in.
-pub const NO_GATE: &str = "several publishers and no gate, name an accepting signer";
 
 /// The given channels shipped with timber, a fragment in the policy
 /// file's own form.
@@ -362,14 +347,11 @@ struct EnvironmentTable {
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// with the given gate among them and as written in the file's order,
-/// and whether they leave the repository with several publishers and no
-/// gate.
+/// and as written in the file's order.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
-    gateless: bool,
 }
 
 /// One claim an audience requires, its signers by their names in
@@ -569,31 +551,13 @@ impl AtRevision {
         }
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
-        let mut signers = by_name(&written);
-        let gateless = several_publishers_and_no_gate(&signers);
-        given_gate(&mut signers);
+        let signers = by_name(&written);
         at.read = Some(Read {
             file,
             signers,
             written,
-            gateless,
         });
         Ok(at)
-    }
-
-    /// Refused, wanting an acceptance no signer may make, in
-    /// [`NO_GATE`]'s words, where several may publish and none accept.
-    fn no_gate(&self) -> SeamError {
-        SeamError::refused(
-            &self.source,
-            Why::Wanting {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![],
-            },
-            Some(NO_GATE.into()),
-        )
     }
 
     /// Unreadable naming the file and the revision, with `said`.
@@ -957,28 +921,42 @@ fn moves_of(full: &str, keys: &ChannelTable) -> Result<Moves, String> {
 }
 
 /// The approvers the table `full` names, each one `[signers]` holds and
-/// the list never empty, since an empty one would read as naming no
-/// one; none where it names none (offering-is-never-trusting).
+/// lets claim a promotion, since an approver signs a person's move, and
+/// the list never empty, since an empty one would read as naming no one;
+/// none where it names none (a-channel-move-is-signed-by-whoever-makes-it).
 fn approvers_of(
     full: &str,
     approvers: &Option<Vec<SignerId>>,
     signers: &BTreeMap<Spanned<String>, toml::Table>,
 ) -> Result<Vec<SignerId>, String> {
-    match approvers {
-        None => Ok(Vec::new()),
-        Some(approvers) if approvers.is_empty() => Err(format!(
-            "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any asker the gate verifies (C.10)"
-        )),
-        Some(approvers) => match approvers
-            .iter()
-            .find(|a| !signers.keys().any(|k| k.get_ref() == a.as_str()))
-        {
-            Some(unknown) => Err(format!(
-                "{full} names the approver {unknown}, which [signers] does not name"
-            )),
-            None => Ok(approvers.clone()),
-        },
+    let Some(approvers) = approvers else {
+        return Ok(Vec::new());
+    };
+    if approvers.is_empty() {
+        return Err(format!(
+            "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any signer that may claim a promotion (C.10)"
+        ));
     }
+    for approver in approvers {
+        let Some((_, table)) = signers
+            .iter()
+            .find(|(k, _)| k.get_ref() == approver.as_str())
+        else {
+            return Err(format!(
+                "{full} names the approver {approver}, which [signers] does not name"
+            ));
+        };
+        let promotes = table
+            .get("kinds")
+            .and_then(toml::Value::as_array)
+            .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some("promotion")));
+        if !promotes {
+            return Err(format!(
+                "{full} names the approver {approver}, which [signers.{approver}] lets claim no promotion, and an approver signs a person's move (C.10)"
+            ));
+        }
+    }
+    Ok(approvers.clone())
 }
 
 /// Every channel of the table in force, by its identity, and every
@@ -1430,6 +1408,11 @@ fn claims_of(
 ) -> Result<Vec<RequiredClaim>, String> {
     let mut claims = Vec::new();
     for entry in entries {
+        if entry.kind == ClaimKind::Acceptance {
+            return Err(format!(
+                "{table} requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
+            ));
+        }
         if entry.kind == ClaimKind::Report {
             return Err(format!(
                 "{table} requires a report, and a report names its environment: it is required of the environments an after names, by the channel it makes (C.10)"
@@ -1491,36 +1474,6 @@ fn by_name(signers: &[NamedSigner]) -> BTreeMap<String, NamedSigner> {
         .collect()
 }
 
-/// The given gate (the-host-binds-its-seams-in-one-file). Where no
-/// signer of `signers` may claim acceptance and exactly one may claim
-/// provenance, that one may claim acceptance too, as the one host that
-/// offers and accepts; the signers are left as written otherwise.
-fn given_gate(signers: &mut BTreeMap<String, NamedSigner>) {
-    if signers
-        .values()
-        .any(|s| s.kinds.contains(&ClaimKind::Acceptance))
-    {
-        return;
-    }
-    let mut publishers = signers
-        .values_mut()
-        .filter(|s| s.kinds.contains(&ClaimKind::Provenance));
-    if let (Some(one), None) = (publishers.next(), publishers.next()) {
-        one.kinds.push(ClaimKind::Acceptance);
-    }
-}
-
-/// Whether no signer of `signers` may claim acceptance and several may
-/// claim provenance, so no host is the one that offers and accepts.
-fn several_publishers_and_no_gate(signers: &BTreeMap<String, NamedSigner>) -> bool {
-    let may = |kind| {
-        signers
-            .values()
-            .filter(move |s: &&NamedSigner| s.kinds.contains(&kind))
-    };
-    may(ClaimKind::Acceptance).next().is_none() && may(ClaimKind::Provenance).count() > 1
-}
-
 /// The signers that may claim `kind` among `signers`, once each, in the
 /// order first named (offering-is-never-trusting).
 fn may_claim<'a>(
@@ -1536,16 +1489,17 @@ fn may_claim<'a>(
     found
 }
 
-/// The policy for the channel `resolved`: for one given or made, the
-/// gate's acceptance by every signer that may claim acceptance, then
-/// its line's claims, promoted by those same signers, and for one an
-/// `after` makes, then a report of each environment it comes after, in
-/// `after`'s order, by every signer that may claim a report, none where
-/// none may (a-claim-counts-only-through-a-signer-the-policy-names);
-/// for one declared by hand, its table's claims, promoted by the
-/// signers they name that may claim a promotion; and for any, the
-/// approvers its table names, or for one made its environment's, each
-/// as `[signers]` names it (offering-is-never-trusting).
+/// The policy for the channel `resolved`: for one given or made, its
+/// line's claims, promoted by every signer that may claim a promotion,
+/// and for one an `after` makes, then a report of each environment it
+/// comes after, in `after`'s order, by every signer that may claim a
+/// report, none where none may
+/// (a-claim-counts-only-through-a-signer-the-policy-names); for one
+/// declared by hand, its table's claims, promoted by the signers they
+/// name that may claim a promotion; and for any, the approvers its table
+/// names, or for one made its environment's, each as `[signers]` names
+/// it, or, none named, every signer that may claim a promotion
+/// (a-channel-move-is-signed-by-whoever-makes-it).
 fn channel_policy(
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
@@ -1553,15 +1507,8 @@ fn channel_policy(
     let claims = claims_of(&resolved.table, &resolved.require, signers, asked_of)?;
     let (claims, promoted_by) = match resolved.origin {
         Origin::Given | Origin::Made => {
-            let gate = may_claim(signers.values(), ClaimKind::Acceptance);
-            let mut all = vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: gate.clone(),
-                asked_of: AskedOf::Every,
-            }];
-            all.extend(claims);
+            let promoters = may_claim(signers.values(), ClaimKind::Promotion);
+            let mut all = claims;
             if let Moves::Bound { after, .. } = &resolved.moves {
                 let reporters = may_claim(signers.values(), ClaimKind::Report);
                 all.extend(after.iter().map(|environment| RequiredClaim {
@@ -1572,7 +1519,7 @@ fn channel_policy(
                     asked_of: asked_of(ClaimKind::Report),
                 }));
             }
-            (all, gate)
+            (all, promoters)
         }
         Origin::Declared => {
             let promoters = may_claim(claims.iter().flat_map(|c| &c.signers), ClaimKind::Promotion);
@@ -1596,7 +1543,11 @@ fn channel_policy(
             Moves::EachPublish { .. } | Moves::Promotion => None,
         },
         promoted_by,
-        approvers,
+        approvers: if approvers.is_empty() {
+            Approvers::NoneNamed(may_claim(signers.values(), ClaimKind::Promotion))
+        } else {
+            Approvers::Named(approvers)
+        },
     })
 }
 
@@ -1626,10 +1577,16 @@ fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
     let verified_by = value
         .as_str()
         .ok_or_else(|| format!("[signers.{name}] {key} is not a string"))?;
+    let kinds: Vec<ClaimKind> = list(name, table, "kinds")?;
+    if kinds.contains(&ClaimKind::Acceptance) {
+        return Err(format!(
+            "[signers.{name}] names acceptance among its kinds, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
+        ));
+    }
     Ok(NamedSigner {
         id: SignerId::new(name),
         verified_by: verified_by.to_string(),
-        kinds: list(name, table, "kinds")?,
+        kinds,
         checks: list(name, table, "checks")?,
     })
 }
@@ -1650,20 +1607,19 @@ fn list<T: serde::de::DeserializeOwned>(
 }
 
 /// The given policy for a layout, standing in for a `[layout]` the file
-/// does not write: acceptance by the gate, every signer of `signers`, in
-/// the file's order, that may claim acceptance; no signer where none
-/// may, since the one host a policy may name both offerer and gate is
-/// for publishing, not reading, and a claim the file names no signer for
-/// is read through the reading host's trusted signers
+/// does not write: a promotion by every signer of `signers`, in the
+/// file's order, that may claim one, so a version a counted move reached
+/// is admitted; no signer where none may, a claim the file names no
+/// signer for being read through the reading host's trusted signers
 /// (the-host-binds-its-seams-in-one-file).
 fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
     vec![RequiredClaim {
-        kind: ClaimKind::Acceptance,
+        kind: ClaimKind::Promotion,
         check: None,
         environment: None,
         signers: signers
             .iter()
-            .filter(|s| s.kinds.contains(&ClaimKind::Acceptance))
+            .filter(|s| s.kinds.contains(&ClaimKind::Promotion))
             .cloned()
             .collect(),
         asked_of: AskedOf::Every,
@@ -1690,28 +1646,18 @@ impl AtRevision {
         };
         let unreadable = |said: String| self.unreadable(said);
         if let Audience::Channel(channel) = audience {
-            let (file, signers, gateless) = match &self.read {
-                Some(Read {
-                    file,
-                    signers,
-                    gateless,
-                    ..
-                }) => (file, signers, *gateless),
-                None => (&File::none(), &BTreeMap::new(), false),
+            let (file, signers) = match &self.read {
+                Some(Read { file, signers, .. }) => (file, signers),
+                None => (&File::none(), &BTreeMap::new()),
             };
             let resolved = resolve(&in_force(file, &self.givens)).map_err(unreadable)?;
             let entry = resolved.channels.get(channel).ok_or_else(absent)?;
-            let required = channel_policy(entry, signers).map_err(unreadable)?;
-            if gateless && entry.origin != Origin::Declared {
-                return Err(self.no_gate());
-            }
-            return Ok(required);
+            return channel_policy(entry, signers).map_err(unreadable);
         }
         let Some(Read {
             file,
             signers,
             written,
-            gateless,
         }) = &self.read
         else {
             return Err(absent());
@@ -1734,9 +1680,7 @@ impl AtRevision {
                     "{name} names bound_to, and only a channel is bound to another"
                 )))
             }
-            // A layout's claims name its signers as written: the given
-            // gate is for publishing, not reading
-            // (the-host-binds-its-seams-in-one-file).
+            // A layout's claims name its signers as written.
             Some(table) if *audience == Audience::Layout => Some(
                 claims_of(name, &table.require, &by_name(written), of_every).map_err(unreadable)?,
             ),
@@ -1745,9 +1689,6 @@ impl AtRevision {
             }
             None => None,
         };
-        if *gateless && *audience == Audience::Acceptance {
-            return Err(self.no_gate());
-        }
         Ok(match (audience, claims) {
             (Audience::Layout, Some(claims)) => Required::Layout {
                 claims,

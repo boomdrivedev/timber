@@ -76,8 +76,8 @@ and the record says so.
 The store is one registry with namespaces drawn along trust and retention,
 the direction being five: the cache, which any edge machine writes and
 which expires early; quarantine, where a push lands and from which nothing
-promotes itself; the artifacts, verified and immutable, which only the
-gate writes; the releases, the channel ledger; and config, the policies
+promotes itself; the artifacts, verified and immutable, which no edge
+machine writes; the releases, the channel ledger; and config, the policies
 and environment definitions packaged from git. A machine an agent runs on
 writes only to the cache and to quarantine. A poisoned upload sits in
 quarantine and goes nowhere.
@@ -93,8 +93,8 @@ own `cliff.toml` at that revision, or git-cliff's default where it keeps
 none, since timber imposes no template, and the notes are an artifact
 the index names, with one provenance of the publisher's.
 `timber publish`, `timber status` and `timber verify` show them
-beside the version. A publish accepts nothing and moves no channel;
-acceptance is the gate's. `timber verify` reads a version's
+beside the version. A publish moves no channel and tells nothing to move
+one. `timber verify` reads a version's
 attestations back and says which signer the policy names made each one,
 and counts none that another signer made, for anyone who wants to read
 the evidence.
@@ -107,13 +107,20 @@ line written, and where the repository declares components a channel
 is its component and its name, `channel/lib/stable` in the store and a
 chain of its own in timber's store for the drive, so two components'
 channels never share a chain (125). A landing
-on `main` makes a version, and the gate, once it accepts it, moves
-`beta`; `timber promote <version> --to stable` moves `stable` to a
-version `beta` has held, once the version's index carries the gate's
-acceptance and every claim `stable`'s policy requires, and the host's
-signer is one of the channel's promoters, the gate's for `stable`. Every promotion is a
-signed record that names the one before it: the version and its digest,
-the channel, who promoted it, when, and the policy evidence. The chain
+on `main` makes a version, and main's CI job, as a step of its own after
+its publish, runs `timber follow <version>`, the policy's move: it moves
+`beta` to the version once the version carries every claim each version
+requires and every claim `beta` requires, signed by a key the channel's
+policy names among its promoters. `timber promote <version> --to stable`
+is a person's move: it moves `stable` to a version `beta` has held, signed
+by the person's key, one the channel's approvers name. No gate accepts
+anything: each check of a move works out from the version's claims
+whether it carries what the policy requires, and every apply checks the
+move again, its signer for its kind, where it moves from and the claims
+its version carries. Every promotion is a signed record that names the
+one before it: the version and its digest, the channel, who moved it and
+the kind of move, the policy's with its cause or a person's, when, and
+the policy evidence. The chain
 is the ledger, ordered and tamper-evident, held as events of timber's
 store for the drive, made with weir as every tool's store is, and the
 same records sit in the registry beside the versions they moved; the ledger holds a move before
@@ -122,7 +129,7 @@ is the audit trail. `--from <version>` names where the asker expects the
 channel, and a channel that has moved since is refused naming where it
 is. A wrong move is undone by `timber promote --back --to stable`,
 one more promotion, to the version the channel moved from: the version
-left stays accepted and readable by its digest.
+left stays readable by its digest.
 
 **Where each channel is, and why.** On any machine, `timber status`
 shows each channel the policy declares at its version or empty, and
@@ -177,13 +184,17 @@ projection; a static site is synced by digest; a CloudFormation stack
 gets one stack operation with the environment's parameters; a function
 is pointed at the version's image. Where a pull tool already watches,
 timber adds nothing but a watcher: a Kubernetes cluster's Flux or Argo
-follows the channel's tag and verifies the gate's signature before it
+follows the channel's tag and verifies the move's signature before it
 applies; a Nix fleet's machines realise the release assigned to them from
 the cache. [The targets](/timber/guides/integrations/targets/) lists
 each.
 
-**Verify before apply.** A reconciler reads the version's bytes by digest
-and verifies the claims its policy requires before it applies anything.
+**Verify before apply.** A reconciler checks the move at its channel's
+head before it applies anything: its signer is one the channel's policy
+names for its kind of move, it moves from where the move before it left
+the channel, and the version, read by digest, carries every claim each
+version requires and every claim the channel requires. An apply moves no
+channel; a channel an `after` makes moves only at `timber follow`.
 It runs with the environment's own credentials in the environment's own
 place; timber holds no credential that reaches a target.
 
@@ -201,10 +212,10 @@ same convergence in reverse.
 | level | means | who writes it |
 |---|---|---|
 | a cache hit | someone built this | any machine an agent runs on |
-| an artifact | the merge queue built and signed it, and the gate accepted it | sluice, timber, then the gate |
-| a release | it was promoted, with proof | a promotion under the policy |
+| an artifact | the merge queue built and signed it | sluice, then timber |
+| a release | a move reached it, signed by whoever made it, checked at every apply | main's CI job, or a person, under the policy |
 
-The bytes that passed the gate are the bytes that run. Trust is
+The bytes each move was checked against are the bytes that run. Trust is
 centralized only as a thin layer: identity, policy and the signed ledger.
 Execution stays on the machines the agents run on.
 

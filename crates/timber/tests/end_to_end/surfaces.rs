@@ -9,7 +9,6 @@
 use clap::Parser;
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber::bindings::Teller;
 use timber::commands::serve::host::{name, Host};
 use timber::commands::serve::{address, respond_with};
 use timber::{run, Binding, Cli};
@@ -25,15 +24,10 @@ fn binding(world: &FakeWorld) -> Binding {
         seams: world.seams(),
         store: world.store(),
         signer: Some(world.host.clone()),
-        gate: Teller::Job(JOB.into()),
         trust: Vec::new(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
 }
-
-/// The job the binding names as what tells the gate, so the command
-/// line's publish asks it nothing.
-const JOB: &str = "the gate's job in another place";
 
 /// The drive the binding names, and its store, which a surface's
 /// document names beside the core's answer
@@ -105,18 +99,8 @@ impl Surface for CommandLine {
             // The record's part of status, every version the host
             // published.
             Question::Status => printed["value"]["published"].clone(),
-            // The other thing beside the core's answer: each offered
-            // version's job that tells the gate.
-            Question::Publish { .. } => {
-                if let Some(components) = printed["value"]["components"].as_array_mut() {
-                    for component in components {
-                        if let Some(gate) = component.as_object_mut().unwrap().remove("gate") {
-                            assert_eq!(gate, json!({ "told_by": "job", "job": JOB }));
-                        }
-                    }
-                }
-                printed
-            }
+            // A publish's answer is the core's alone: it moves no channel
+            // and names no gate beside it.
             _ => printed,
         }
     }

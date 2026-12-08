@@ -25,8 +25,10 @@ versions, packages, signs and pushes what the build left as OCI artifacts
 into a registry you own: ECR, GHCR, Harbor, zot, or a file-based OCI layout
 on disk. To each artifact's digest it attaches attestations as OCI
 referrers: the build's provenance, sluice's signed check verdicts for the
-landed commit, and the test results. The bytes that passed the gate are the
-bytes that run. Your artifacts, in your account.
+landed commit, and the test results. Main's CI job moves `beta` by
+`timber follow`, a person's key moves `stable`, and every apply checks the
+move it runs: the bytes each move was checked against are the bytes that
+run. Your artifacts, in your account.
 
 [The roadmap](/timber/roadmap/) orders the work of building it.
 

@@ -54,6 +54,8 @@ fn moved(channel: &ChannelId, to: u32, predecessor: Option<Digest>, at: u64) -> 
         from: (to > 1).then(|| index(to - 1)),
         predecessor,
         asked_by: SignerId::new(GATE),
+        asker: None,
+        cause: None,
         policy: Satisfied {
             revision: Revision::new(format!("{to:040x}")),
             claims: vec![],

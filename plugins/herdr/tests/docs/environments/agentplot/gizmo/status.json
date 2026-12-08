@@ -34,7 +34,8 @@
                     "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
                   },
                   "predecessor": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
-                  "asked_by": "gate",
+                  "asked_by": "ci",
+                  "asker": "ci",
                   "policy": {
                     "revision": "2222222222222222222222222222222222222222",
                     "claims": [
@@ -55,7 +56,8 @@
                       },
                       "from": null,
                       "predecessor": null,
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "2222222222222222222222222222222222222222",
                         "claims": [
@@ -79,7 +81,8 @@
                         "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
                       },
                       "predecessor": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "2222222222222222222222222222222222222222",
                         "claims": [
@@ -134,7 +137,8 @@
                   },
                   "from": null,
                   "predecessor": null,
-                  "asked_by": "gate",
+                  "asked_by": "ci",
+                  "asker": "ci",
                   "policy": {
                     "revision": "2222222222222222222222222222222222222222",
                     "claims": [
@@ -155,7 +159,8 @@
                       },
                       "from": null,
                       "predecessor": null,
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "2222222222222222222222222222222222222222",
                         "claims": [

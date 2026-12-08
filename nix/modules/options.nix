@@ -13,7 +13,9 @@
 # one profile, that `kms` stands alone, and every given binding are
 # timber's, refused or given at its read, naming the table. A `ledger`
 # fails evaluation naming it: each chain is kept in timber's store for the
-# drive, which the file does not bind. A signing key
+# drive, which the file does not bind. A `gate` fails evaluation naming it:
+# no gate accepts a version, and main's CI job runs `timber follow` as a
+# step of its own after its publish. A signing key
 # and a credential are named by their paths outside the store, since the
 # file is in the store, which every user reads: one in the store, one that
 # is no path, or a Nix path value, fails evaluation saying so, and the
@@ -125,6 +127,14 @@ let
     assertion = false;
     message = "services.timber.settings.ledger binds nothing: each chain is kept in timber's store for the drive, which the bindings file does not bind; remove it";
   };
+
+  # `gate`, which the file does not bind: no gate accepts a version, and
+  # each channel move is signed by whoever makes it
+  # (a-channel-move-is-signed-by-whoever-makes-it).
+  gateSet = lib.optional (cfg.settings ? gate) {
+    assertion = false;
+    message = "services.timber.settings.gate binds nothing: no gate accepts a version, and main's CI job runs `timber follow` as a step of its own after its publish; remove it";
+  };
 in
 {
   options.services.timber = {
@@ -164,16 +174,7 @@ in
               key = unset onHost "The path of the signer's SSH private key on this host, absolute or under `~/`, outside the Nix store, which every user reads (C.8).";
               kms = unset types.str "A key in AWS KMS by its key ARN, alone in the table: the signer's name is the ARN. The credential is the host's AWS chain, found at each signature and kept nowhere (C.7, 64).";
             })
-            "`[signing]`: the host's signer, `signer` and its `key`, or a key in AWS KMS, `kms`, alone. Where unset, for a publish, a promote or an apply, the host key at `timber/host/signing.key` under the user's data directory, made by the first claim it signs (118, C.8).";
-        gate =
-          unset
-            (table {
-              publish =
-                unset (table { })
-                  "`publish = { }`: this host's own publish tells its gate of each version it offered, in the same run (130).";
-              job = unset types.str "The words naming a job outside timber that a forge's or a store's event wakes; timber runs nothing for it, and a publish says the gate is told by those words (130, C.16).";
-            })
-            "`[gate]`: what tells the host's gate of a version a publish offered, by one key, `publish` or `job`. Where unset, the host's own publish (118, 130, C.16).";
+            "`[signing]`: the host's signer, `signer` and its `key`, or a key in AWS KMS, `kms`, alone. Where unset, for a publish, a promote, a follow or an apply, the host key at `timber/host/signing.key` under the user's data directory, made by the first claim it signs (118, C.8).";
         trust = unset (types.attrsOf (types.attrsOf types.str)) "`[trust.<signer>]`: each signer the host trusts, by its name, a table of the one key its profile verifies it by, such as `ssh`, a public key and never a credential (118, C.10). Where unset, the host trusts its own signer alone.";
         credentials = unset (types.attrsOf onHost) "`[credentials]`: each credential by its name, as an environment's target table names it, the path of a file on the host that holds that credential alone, absolute or under `~/`, outside the Nix store, which every user reads. timber hands the path to the target's own tool, which alone reads it; the module reads and copies no credential (118; record 0033). Where unset, the host names no credential.";
       };
@@ -191,6 +192,6 @@ in
 
   config = lib.mkMerge [
     { services.timber.text = render (prune cfg.settings); }
-    (lib.mkIf cfg.enable { assertions = keyOutside ++ credentialsOutside ++ ledgerSet; })
+    (lib.mkIf cfg.enable { assertions = keyOutside ++ credentialsOutside ++ ledgerSet ++ gateSet; })
   ];
 }

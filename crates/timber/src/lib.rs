@@ -106,6 +106,12 @@ pub enum Command {
     /// channel's policy and held by the ledger before the store follows,
     /// or back to the version it moved from.
     Promote(commands::promote::PromoteArgs),
+    /// The policy's move, which main's CI job runs after its publish: each
+    /// channel that follows each publish moved to the version given, or,
+    /// with none, each channel an `after` makes moved to what its
+    /// environments last reported, each signed by the host's signer as
+    /// one of its promoters.
+    Follow(commands::follow::FollowArgs),
     /// Converge one environment on its channel's head, the claims the
     /// channel's policy requires of it judged before its target is handed
     /// the version.
@@ -131,6 +137,7 @@ impl Command {
         match self {
             Command::Publish(args) => args.drive.as_deref(),
             Command::Promote(args) => args.drive.as_deref(),
+            Command::Follow(args) => args.drive.as_deref(),
             Command::Apply(args) => args.drive.as_deref(),
             Command::Rebuild(args) => args.drive.as_deref(),
             Command::Status(args) => args.drive.as_deref(),
@@ -153,6 +160,7 @@ impl Command {
             Command::Push(_) => For::Push,
             Command::Rebuild(_) => For::Rebuild,
             Command::Promote(_) => For::Promote,
+            Command::Follow(_) => For::Follow,
             Command::Apply(_) => For::Apply,
             Command::Status(_) => For::Status,
             Command::Policy(_) => For::Policy,
@@ -173,10 +181,7 @@ impl Command {
 /// keeps of each version; the identity of the party running timber,
 /// which signs what it observed
 /// (timber-signs-only-what-its-own-party-observed), `None` on a host
-/// that binds no key and only verifies; what tells the host's gate of a
-/// version a publish offered, which only publish reads
-/// (the-core-starts-nothing-after-an-offer-or-a-landing); and the
-/// signers the host trusts for reading, its own signer for a sync and
+/// that binds no key and only verifies; and the signers the host trusts for reading, its own signer for a sync and
 /// those `[trust]` names, through whom a consumer reads every claim its
 /// policy file names no signer for.
 pub struct Binding {
@@ -187,7 +192,6 @@ pub struct Binding {
     pub drive: weir_resident::store::DriveId,
     pub store: Source,
     pub signer: Option<SignerId>,
-    pub gate: bindings::Teller,
     pub trust: Vec<NamedSigner>,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it
@@ -225,6 +229,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Push(args) => commands::push::run(args, binding, at, out),
         Command::Rebuild(args) => commands::rebuild::run(args, binding, at, out),
         Command::Promote(args) => commands::promote::run(args, binding, at, out),
+        Command::Follow(args) => commands::follow::run(args, binding, at, out),
         Command::Apply(args) => commands::apply::run(args, binding, at, out),
         Command::Policy(args) => commands::policy::run(args, binding, at, out),
         Command::Prune(args) => commands::prune::run(args, binding, at, out),

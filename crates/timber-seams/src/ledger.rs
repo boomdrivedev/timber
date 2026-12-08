@@ -39,14 +39,57 @@ pub struct Satisfied {
     pub claims: Vec<Digest>,
 }
 
+/// The kind of move a promotion is, which says the list of the
+/// channel's policy its signer counts through
+/// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause,
+/// a-channel-move-is-signed-by-whoever-makes-it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Asker {
+    /// The policy's move, which main's CI job makes, signed by one of the
+    /// channel's promoters.
+    Ci,
+    /// A move a person asks for, signed by one of the channel's approvers.
+    Person,
+}
+
+impl Asker {
+    pub fn name(self) -> &'static str {
+        match self {
+            Asker::Ci => "ci",
+            Asker::Person => "person",
+        }
+    }
+}
+
+impl std::fmt::Display for Asker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// What the policy's move moved on: the publish it follows, by its
+/// revision and the index its version resolved to, or the environments'
+/// reports, by their envelopes' digests in the order read
+/// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cause {
+    Publish { revision: Revision, index: Digest },
+    Reports(Vec<Digest>),
+}
+
 /// The body of every promotion claim: the channel and the component,
 /// the version and index moved to, the version and index moved from or
 /// none for the channel's first, the digest of the promotion it follows
-/// or none, who asked, the policy it was judged under, and when, in
-/// seconds since the Unix epoch
+/// or none, who asked and its kind, what the policy's move moved on, the
+/// policy it was judged under, and when, in seconds since the Unix epoch
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
-/// a-promotion-is-appended-only-after-its-predecessor-is-the-head). It
-/// is defined with the seam because a ledger profile walks by it.
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+/// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+/// A body that names no asker's kind is a host's move made before the
+/// kinds were named, and is written back with none. It is defined with
+/// the seam because a ledger profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -55,6 +98,10 @@ pub struct Promotion {
     pub from: Option<Moved>,
     pub predecessor: Option<Digest>,
     pub asked_by: SignerId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asker: Option<Asker>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<Cause>,
     pub policy: Satisfied,
     pub at: u64,
 }
@@ -185,8 +232,10 @@ pub struct EnvironmentReport {
     pub envelope: Envelope,
 }
 
-/// The act a refusal answered: a publish, the gate's judgment of a
-/// version, a promotion or an apply.
+/// The act a refusal answered: a publish, a promotion, which is a
+/// person's move or the policy's (a-channel-move-is-signed-by-whoever-makes-it),
+/// or an apply. `Accept` is kept for the refusals the gate recorded before
+/// timber signed no acceptance, and no act records it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {
@@ -390,10 +439,12 @@ mod tests {
                 index: Digest::of(b"0.1.0's index"),
             }),
             predecessor: Some(Digest::of(b"the claim before")),
-            asked_by: SignerId::new("gate"),
+            asked_by: SignerId::new("main"),
+            asker: Some(Asker::Person),
+            cause: None,
             policy: Satisfied {
                 revision: Revision::new("4f2a9c1"),
-                claims: vec![Digest::of(b"acceptance"), Digest::of(b"rebuild")],
+                claims: vec![Digest::of(b"verdict"), Digest::of(b"rebuild")],
             },
             at: 1_793_000_000,
         }
@@ -404,7 +455,7 @@ mod tests {
             IN_TOTO,
             claim.payload(),
             Signature {
-                signer: SignerId::new("gate"),
+                signer: SignerId::new("main"),
                 keyid: String::new(),
                 sig: vec![1, 2, 3],
             },
@@ -451,6 +502,118 @@ mod tests {
             ..promotion().claim(Revision::new("77b0e3d"))
         };
         assert_eq!(Promotion::of(&other_subject), None);
+    }
+
+    /// The promotion claim's body as each kind of move writes it.
+    mod claim {
+        use serde_json::{json, Value};
+
+        use super::*;
+
+        fn read_back(made: &Promotion) -> Promotion {
+            let claim = made.claim(Revision::new("77b0e3d"));
+            Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap()).unwrap()
+        }
+
+        fn written(made: &Promotion) -> Value {
+            serde_json::to_value(made).unwrap()
+        }
+
+        #[test]
+        fn the_policys_move_on_a_publish_reads_back_naming_ci_its_revision_and_index() {
+            let made = Promotion {
+                asker: Some(Asker::Ci),
+                cause: Some(Cause::Publish {
+                    revision: Revision::new("4f2a9c1"),
+                    index: Digest::of(b"0.2.0's index"),
+                }),
+                ..promotion()
+            };
+            assert_eq!(read_back(&made), made);
+            let body = written(&made);
+            assert_eq!(body["asker"], "ci", "{body}");
+            assert_eq!(
+                body["cause"],
+                json!({"publish": {
+                    "revision": "4f2a9c1",
+                    "index": Digest::of(b"0.2.0's index"),
+                }}),
+                "{body}"
+            );
+            round_trip(made);
+        }
+
+        #[test]
+        fn the_policys_move_on_reports_reads_back_naming_both_digests_in_order() {
+            let reports = vec![
+                Digest::of(b"second's report"),
+                Digest::of(b"first's report"),
+            ];
+            let made = Promotion {
+                asker: Some(Asker::Ci),
+                cause: Some(Cause::Reports(reports.clone())),
+                ..promotion()
+            };
+            let back = read_back(&made);
+            assert_eq!(back, made);
+            assert_eq!(back.cause, Some(Cause::Reports(reports.clone())));
+            assert_eq!(written(&made)["cause"], json!({ "reports": reports }));
+            round_trip(made);
+        }
+
+        #[test]
+        fn a_persons_move_reads_back_naming_person_and_no_cause() {
+            let made = promotion();
+            let back = read_back(&made);
+            assert_eq!(back, made);
+            assert_eq!(back.asker, Some(Asker::Person));
+            assert_eq!(back.cause, None);
+            let body = written(&made);
+            assert_eq!(body["asker"], "person", "{body}");
+            assert!(body.get("cause").is_none(), "{body}");
+        }
+
+        #[test]
+        fn a_body_written_before_reads_as_a_hosts_move_and_writes_back_the_same() {
+            let mut before = written(&promotion());
+            let fields = before.as_object_mut().unwrap();
+            fields.remove("asker");
+            fields.remove("cause");
+            let read: Promotion = serde_json::from_value(before.clone()).unwrap();
+            assert_eq!(read.asker, None);
+            assert_eq!(read.cause, None);
+            assert_eq!(written(&read), before);
+            let claim = Claim {
+                body: before,
+                ..promotion().claim(Revision::new("77b0e3d"))
+            };
+            assert_eq!(Promotion::of(&claim), Some(read));
+        }
+
+        #[test]
+        fn an_acceptances_envelope_reads_as_no_promotion() {
+            let acceptance = Claim {
+                kind: ClaimKind::Acceptance,
+                body: json!({}),
+                ..promotion().claim(Revision::new("77b0e3d"))
+            };
+            let back = Claim::from_envelope(&sealed(&acceptance)).unwrap();
+            assert_eq!(back.kind, ClaimKind::Acceptance);
+            assert_eq!(Promotion::of(&back), None);
+        }
+
+        #[test]
+        fn each_kind_and_cause_round_trips_through_json() {
+            round_trip(Asker::Ci);
+            round_trip(Asker::Person);
+            round_trip(Cause::Reports(vec![]));
+            round_trip(Cause::Publish {
+                revision: Revision::new("4f2a9c1"),
+                index: Digest::of(b"index"),
+            });
+            assert_eq!(serde_json::to_value(Asker::Ci).unwrap(), "ci");
+            assert_eq!(Asker::Person.to_string(), "person");
+        }
     }
 
     #[test]

@@ -10,7 +10,7 @@ use serde_json::json;
 use timber_core::{verify, Published, Told, Verified, VerifiedNotes, VerifyAsk, NOTES};
 use timber_fakes::{Fault, LandingOp, PolicyOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, Envelope, Held, IndexMeta, Manifest, Name, NamedSigner, Outcome,
     Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
     SignerId, Store, Version, Why,
@@ -300,7 +300,7 @@ fn a_channel_named_alone_is_the_versions_components() {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
     let verified = verified(
@@ -731,4 +731,87 @@ fn a_verify_puts_attaches_names_signs_and_records_nothing() {
         "verify recorded through the keeper"
     );
     assert_eq!(world.repo.tags(None), tags);
+}
+
+// Requirement: An acceptance a store holds is named as made and counts
+// for no check
+
+/// An acceptance about `index` signed as `signer`, attached to it.
+fn acceptance_by(
+    world: &World,
+    index: &timber_seams::Digest,
+    signer: &str,
+) -> timber_seams::Digest {
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    let claim = Claim {
+        subject: index.clone(),
+        kind: ClaimKind::Acceptance,
+        revision: world.head.clone(),
+        build: None,
+        body: serde_json::json!({}),
+    };
+    let envelope = timber_seams::Signer::sign(&theirs, &claim, &SignerId::new(signer)).unwrap();
+    timber_seams::Store::attach(&world.fakes.store, index, &envelope).unwrap();
+    envelope.digest()
+}
+
+#[test]
+fn an_old_acceptance_by_a_signer_the_policy_names_is_named_and_counts_for_nothing() {
+    let (world, published) = published();
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    let mut policy = acceptance();
+    if let Required::Acceptance { claims } = &mut policy {
+        claims.push(RequiredClaim {
+            kind: ClaimKind::Promotion,
+            check: None,
+            environment: None,
+            signers: vec![named(
+                "ci",
+                &[ClaimKind::Provenance, ClaimKind::Promotion],
+                &[],
+            )],
+            asked_of: AskedOf::Every,
+        });
+    }
+    world.fakes.policy.require(Audience::Acceptance, policy);
+    let made = acceptance_by(&world, index, "ci");
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    let told: Vec<&Told> = verified
+        .claims
+        .iter()
+        .filter(|t| t.envelope == made)
+        .collect();
+    assert_eq!(told.len(), 1, "{:?}", verified.claims);
+    assert_eq!(told[0].kind, Some(ClaimKind::Acceptance));
+    assert_eq!(told[0].made_by, Some(SignerId::new("ci")));
+    assert!(!told[0].counts, "an acceptance counted");
+    assert!(world
+        .fakes
+        .store
+        .claims_of(index)
+        .unwrap()
+        .iter()
+        .any(|e| e.digest() == made));
+}
+
+#[test]
+fn an_old_acceptance_by_a_signer_the_policy_no_longer_names_is_made_by_no_named_signer() {
+    let (world, published) = published();
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    let made = acceptance_by(&world, index, "gate");
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    let told = verified
+        .claims
+        .iter()
+        .find(|t| t.envelope == made)
+        .expect("the acceptance is listed");
+    assert_eq!(told.kind, Some(ClaimKind::Acceptance));
+    assert_eq!(told.made_by, None);
+    assert!(!told.counts);
+    assert_eq!(told.checked, [SignerId::new(HOST), SignerId::new(LANDING)]);
 }

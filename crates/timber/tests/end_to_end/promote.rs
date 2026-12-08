@@ -3,8 +3,8 @@
 //! clones of it in a scratch directory, each with a bindings file of its
 //! own and one state directory between them, which holds the drive's
 //! store. Checkout A lands on a plain branch, holds an OCI layout and a
-//! host key the policy file names as the gate, and promotes through
-//! `timber::run`; checkout B, bound to an empty layout, reads the channel
+//! host key the policy file lets claim a promotion, a person's, and
+//! promotes through `timber::run`, each move recorded as a person's; checkout B, bound to an empty layout, reads the channel
 //! from the drive's store alone. And a promote from the command line with
 //! no signing written: a host whose file names a layout alone promotes
 //! with the given host key, as the host's name, into the drive's store,
@@ -25,14 +25,15 @@ use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
 use timber_core::{channel, Channel};
 use timber_seams::{
-    channel_name, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, IndexMeta,
-    Manifest, Name, Promotion, Read, Revision, SeamError, SeamResult, SignerId, Store, Version,
+    channel_name, Asker, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
+    IndexMeta, Manifest, Name, Promotion, Read, Revision, SeamError, SeamResult, SignerId, Store,
+    Version,
 };
 
-const GATE: &str = "gate";
+const DESK: &str = "desk";
 
 /// A channel declared by hand, moving by a promotion alone, which the
-/// gate promotes as its `require` lets it.
+/// person at the desk promotes as its `require` lets it.
 fn rc() -> ChannelId {
     ChannelId::new(None, ChannelName::new("rc"))
 }
@@ -52,7 +53,7 @@ struct Machine {
 
 impl Machine {
     /// `repo`, bound to a layout made empty in `dir`, a plain branch
-    /// landing on `origin`, and the gate's key, held where `key` is given,
+    /// landing on `origin`, and the desk's key, held where `key` is given,
     /// its drive's store in the state directory `state`.
     fn new(repo: Repo, dir: PathBuf, key: Option<&PrivateKey>, state: PathBuf) -> Machine {
         let machine = Machine { repo, dir, state };
@@ -63,7 +64,7 @@ impl Machine {
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 key.write_openssh_file(&file, LineEnding::LF).unwrap();
                 fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-                format!("\n[signing]\nsigner = \"{GATE}\"\nkey = \"~/.config/timber/signing\"\n")
+                format!("\n[signing]\nsigner = \"{DESK}\"\nkey = \"~/.config/timber/signing\"\n")
             }
             None => String::new(),
         };
@@ -147,8 +148,8 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 
 /// The scratch remote, machine A with two versions of the repository's
 /// one component landed, tagged and put in its layout, each index
-/// carrying the gate's acceptance, and machine B, a second clone with an
-/// empty layout and no key; the policy file naming the gate with `kinds`
+/// carrying the desk's provenance, and machine B, a second clone with an
+/// empty layout and no key; the policy file naming the desk with `kinds`
 /// and holding `channels`.
 struct Two {
     scratch: Scratch,
@@ -159,9 +160,9 @@ struct Two {
 
 fn two() -> Two {
     two_with(
-        "[\"acceptance\", \"promotion\"]",
+        "[\"provenance\", \"promotion\"]",
         &format!(
-            "[channels.rc]\nrequire = [{{ kind = \"acceptance\", signers = [\"{GATE}\"] }}]\n"
+            "[channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n"
         ),
     )
 }
@@ -175,7 +176,7 @@ fn two_with(kinds: &str, channels: &str) -> Two {
         POLICY_FILE,
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-             [signers.{GATE}]\nssh = \"{}\"\nkinds = {kinds}\n\n{channels}",
+             [signers.{DESK}]\nssh = \"{}\"\nkinds = {kinds}\n\n{channels}",
             key.public_key().to_openssh().unwrap()
         ),
     );
@@ -203,16 +204,16 @@ fn two_with(kinds: &str, channels: &str) -> Two {
         store
             .name(&Name::new(format!("v{version}")), &index, None)
             .unwrap();
-        let acceptance = Claim {
+        let provenance = Claim {
             subject: index.clone(),
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Provenance,
             revision: revision.clone(),
             build: None,
             body: serde_json::json!({ "version": version }),
         };
         let envelope = binding.seams.signers[0]
-            .sign(&acceptance, &SignerId::new(GATE))
-            .expect("the gate's key signs");
+            .sign(&provenance, &SignerId::new(DESK))
+            .expect("the desk's key signs");
         store.attach(&index, &envelope).unwrap();
         indexes.push(index);
     }
@@ -332,14 +333,14 @@ fn a_promotion_found_wanting_on_real_profiles_writes_nothing() {
 }
 
 #[test]
-fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
-    // The gate may claim acceptance alone, and the file writes no channel.
+fn a_given_stable_is_promoted_by_a_person_with_no_channels_written() {
+    // The desk may claim a promotion alone, and the file writes no channel.
     let Two {
         scratch: _kept,
         a,
         indexes: [first, _],
         ..
-    } = two_with("[\"acceptance\"]", "");
+    } = two_with("[\"promotion\"]", "");
     let binding = a.bind(For::Promote);
     let (code, printed) = a.run(&binding, &["promote", "0.1.0", "--to", "stable"]);
     assert_eq!(code, 1, "{printed}");
@@ -356,7 +357,8 @@ fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
         &stable(),
     ));
     assert_eq!(head.to.index, first);
-    assert_eq!(head.asked_by, SignerId::new(GATE));
+    assert_eq!(head.asked_by, SignerId::new(DESK));
+    assert_eq!(head.asker, Some(Asker::Person));
     assert_eq!(chain.len(), 1);
     let claim = binding
         .as_ref()
@@ -367,7 +369,7 @@ fn a_given_stable_is_promoted_by_the_gate_with_no_channels_written() {
         .unwrap()
         .claims[0]
         .clone();
-    assert_eq!(claim.sole().unwrap().signer, SignerId::new(GATE));
+    assert_eq!(claim.sole().unwrap().signer, SignerId::new(DESK));
     let made = Promotion::of(&Claim::from_envelope(&claim).unwrap()).unwrap();
     assert_eq!(made.channel, ChannelName::new("stable"));
     assert_eq!(
@@ -415,7 +417,7 @@ fn a_promote_naming_no_signing_or_landing_signs_as_the_host_into_the_drives_stor
     let host = binding.signer.clone().expect("a promote signs");
     let first = Claim {
         subject: Digest::of(b"a first claim"),
-        kind: ClaimKind::Acceptance,
+        kind: ClaimKind::Provenance,
         revision: Revision::new(repo.head()),
         build: None,
         body: serde_json::json!({}),
@@ -426,13 +428,13 @@ fn a_promote_naming_no_signing_or_landing_signs_as_the_host_into_the_drives_stor
     let public = fs::read_to_string(data.join("timber/host/signing.key.pub")).unwrap();
     assert!(public.trim_end().ends_with(&format!(" {host}")), "{public}");
 
-    // The policy lists the host as the gate and writes no channel; one
+    // The policy lets the host claim a promotion and writes no channel; one
     // version is landed, tagged and accepted.
     repo.write(
         POLICY_FILE,
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-             [signers.{host}]\nssh = \"{}\"\nkinds = [\"acceptance\"]\n",
+             [signers.{host}]\nssh = \"{}\"\nkinds = [\"promotion\"]\n",
             public.trim()
         ),
     );
@@ -449,15 +451,6 @@ fn a_promote_naming_no_signing_or_landing_signs_as_the_host_into_the_drives_stor
     .unwrap();
     let index = store.put_artifact(&Manifest::Index(meta)).unwrap().digest;
     store.name(&Name::new("v0.1.0"), &index, None).unwrap();
-    let acceptance = Claim {
-        subject: index.clone(),
-        kind: ClaimKind::Acceptance,
-        revision,
-        build: None,
-        body: serde_json::json!({ "version": "0.1.0" }),
-    };
-    let envelope = binding.seams.signers[0].sign(&acceptance, &host).unwrap();
-    store.attach(&index, &envelope).unwrap();
     drop(binding);
 
     let promote = bind();
@@ -472,6 +465,8 @@ fn a_promote_naming_no_signing_or_landing_signs_as_the_host_into_the_drives_stor
         .unwrap();
     assert_eq!(chain.claims.len(), 1);
     assert_eq!(chain.claims[0].sole().unwrap().signer, host);
+    let made = Promotion::of(&Claim::from_envelope(&chain.claims[0]).unwrap()).unwrap();
+    assert_eq!(made.asker, Some(Asker::Person));
     assert!(
         machine.state.join("timber/stores/timber_local").is_dir(),
         "the chain is not in the drive's store"
@@ -490,12 +485,13 @@ fn a_promote_naming_no_signing_or_landing_signs_as_the_host_into_the_drives_stor
     }
 }
 
-/// `[channels.rc]`, promoted by the gate, naming `approvers` as who may
-/// ask for it, beside a signer `ci` that may only ask.
+/// `[channels.rc]`, promoted by the desk, naming `approvers` as who may
+/// sign a person's move of it, beside a signer `ci` that may claim a
+/// promotion and is named in no `require`.
 fn rc_asked_by(approvers: &str) -> String {
     format!(
-        "[signers.ci]\nssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv ci@desk\"\nkinds = []\n\n\
-         [channels.rc]\nrequire = [{{ kind = \"acceptance\", signers = [\"{GATE}\"] }}]\n\
+        "[signers.ci]\nssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv ci@desk\"\nkinds = [\"promotion\"]\n\n\
+         [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\
          approvers = {approvers}\n"
     )
 }
@@ -504,12 +500,12 @@ fn rc_asked_by(approvers: &str) -> String {
 fn an_asker_the_approvers_do_not_name_is_refused_naming_both_and_nothing_is_appended() {
     let Two {
         scratch: _kept, a, ..
-    } = two_with("[\"acceptance\", \"promotion\"]", &rc_asked_by("[\"ci\"]"));
+    } = two_with("[\"provenance\", \"promotion\"]", &rc_asked_by("[\"ci\"]"));
     let binding = a.bind(For::Promote);
     let (code, printed) = a.run(&binding, &["promote", "0.1.0", "--to", "rc"]);
     assert_eq!(code, 1, "{printed}");
     assert!(
-        printed.contains(&format!("{GATE} may not ask for rc; ask one of ci")),
+        printed.contains(&format!("{DESK} may not ask for rc; ask one of ci")),
         "{printed}"
     );
     assert_eq!(
@@ -532,8 +528,8 @@ fn an_approvers_asking_moves_the_channel() {
         indexes: [first, _],
         ..
     } = two_with(
-        "[\"acceptance\", \"promotion\"]",
-        &rc_asked_by(&format!("[\"ci\", \"{GATE}\"]")),
+        "[\"provenance\", \"promotion\"]",
+        &rc_asked_by(&format!("[\"ci\", \"{DESK}\"]")),
     );
     let binding = a.bind(For::Promote);
     let (code, printed) = a.run(&binding, &["promote", "0.1.0", "--to", "rc"]);
@@ -543,5 +539,6 @@ fn an_approvers_asking_moves_the_channel() {
         &rc(),
     ));
     assert_eq!(head.to.index, first);
-    assert_eq!(head.asked_by, SignerId::new(GATE));
+    assert_eq!(head.asked_by, SignerId::new(DESK));
+    assert_eq!(head.asker, Some(Asker::Person));
 }

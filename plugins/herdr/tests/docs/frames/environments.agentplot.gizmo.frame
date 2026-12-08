@@ -1,8 +1,8 @@
 agentplot/gizmo · main at 111111111111, as of 2026-10-26T07:35:00Z
 
 beta 0.2.0 sha256:111111111111
-  ← 0.2.0 from 0.1.0, asked by gate at 2026-10-26T07:33:21Z, claim sha256:666666666666
-  ← 0.1.0, the first, asked by gate at 2026-10-26T07:33:20Z, claim sha256:333333333333
+  ← 0.2.0 from 0.1.0, asked by ci at 2026-10-26T07:33:21Z, claim sha256:666666666666
+  ← 0.1.0, the first, asked by ci at 2026-10-26T07:33:20Z, claim sha256:333333333333
   notes of 0.2.0 sha256:111111111111:
     ## [0.2.0] - 2026-01-01
     
@@ -20,7 +20,7 @@ beta 0.2.0 sha256:111111111111
     
     - The repository
 desk 0.1.0 sha256:222222222222, bound to beta
-  ← 0.1.0, the first, asked by gate at 2026-10-26T07:33:20Z, claim sha256:777777777777
+  ← 0.1.0, the first, asked by ci at 2026-10-26T07:33:20Z, claim sha256:777777777777
   notes of 0.1.0 sha256:222222222222:
     ## [0.1.0] - 2026-01-01
     

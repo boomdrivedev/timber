@@ -12,7 +12,7 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredChannel, HeldChannel,
+    Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel, HeldChannel,
     Moves, NamedSigner, Policy, Required, Revision, Seam, SeamError, Source,
 };
 
@@ -44,21 +44,26 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 /// The policy file declaring what each of `policies` requires: every
-/// signer they name under `[signers]`, verified by the text each is
-/// named with, each audience's table, and a channel one of them is bound
-/// to and `policies` names no policy for, requiring nothing, since the
-/// file binds a channel only to one it declares
-/// (a-channel-is-its-component-and-its-name). Where the signers they
-/// name hold one that may claim provenance and none that may claim
-/// acceptance, the file also lists a gate no audience names, so it
-/// answers those signers as `policies` scripts them and not as the
-/// profile's given gate (the-host-binds-its-seams-in-one-file).
+/// signer they name, as a claim's signer or as one that may sign a
+/// person's move, under `[signers]`, verified by the text and claiming
+/// the kinds each is named with; each audience's table, a channel's
+/// naming its approvers where it names any; and a channel one of them is
+/// bound to and `policies` names no policy for, requiring nothing, since
+/// the file binds a channel only to one it declares
+/// (a-channel-is-its-component-and-its-name). The file names no
+/// promoters: it answers them from the signers and the channel's origin.
 fn policy_file(policies: &[(Audience, Required)]) -> String {
     let mut signers: BTreeMap<String, &NamedSigner> = BTreeMap::new();
     for named in policies
         .iter()
         .flat_map(|(_, required)| required.claims())
         .flat_map(|claim| &claim.signers)
+        .chain(
+            policies
+                .iter()
+                .filter_map(|(_, required)| required.approvers())
+                .flat_map(Approvers::signers),
+        )
     {
         let held = signers.entry(named.id.to_string()).or_insert(named);
         assert_eq!(
@@ -75,21 +80,6 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
             list(named.checks.iter().map(|c| c.as_str())),
         ));
     }
-    let may = |kind| {
-        signers
-            .values()
-            .filter(move |s| s.kinds.contains(&kind))
-            .count()
-    };
-    if may(ClaimKind::Acceptance) == 0 && may(ClaimKind::Provenance) == 1 {
-        let gate = (0..)
-            .map(|n| format!("unnamed-gate-{n}"))
-            .find(|id| !signers.contains_key(id))
-            .unwrap();
-        text.push_str(&format!(
-            "[signers.{gate}]\nkey = \"a gate no audience names\"\nkinds = [\"acceptance\"]\n\n"
-        ));
-    }
     for (audience, required) in policies {
         let table = match audience {
             Audience::Acceptance => "acceptance".to_string(),
@@ -102,6 +92,12 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
         text.push_str(&format!("[{table}]\n"));
         if let Some(bound_to) = required.bound_to() {
             text.push_str(&format!("bound_to = {}\n", quoted(bound_to.as_str())));
+        }
+        if let Some(approvers) = required.approvers().and_then(Approvers::named) {
+            text.push_str(&format!(
+                "approvers = {}\n",
+                list(approvers.iter().map(|s| s.id.as_str()))
+            ));
         }
         text.push_str("require = [\n");
         for claim in required.claims() {
@@ -175,7 +171,8 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 /// The policy file declaring `environments`, no component declared:
 /// each environment's table naming its channel, and where it waits
 /// `policy = "manual"` and its signers as approvers, each under
-/// `[signers]`; its target under its profile's one key, the target's
+/// `[signers]` as one that may claim a promotion, since an approver signs
+/// a person's move; its target under its profile's one key, the target's
 /// settings as an inline table; and each channel one of them names that
 /// is not among `given`, declared moving by a promotion alone.
 fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> String {
@@ -189,7 +186,7 @@ fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> St
     approvers.dedup();
     for id in approvers {
         text.push_str(&format!(
-            "[signers.{id}]\nkey = {}\n\n",
+            "[signers.{id}]\nkey = {}\nkinds = [\"promotion\"]\n\n",
             quoted(&format!("{id}'s key"))
         ));
     }
@@ -468,7 +465,7 @@ fn the_file_is_read_with_git_at_the_revision_alone() {
             policy.policy_for(&none, &Audience::Acceptance),
             Err(SeamError::Absent(_))
         ),
-        "a revision with no file answers no acceptance"
+        "a revision with no file answers no policy for acceptance"
     );
     assert_eq!(policy.environments(&none), Ok(vec![]));
 

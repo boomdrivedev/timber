@@ -19,12 +19,12 @@ use timber_fakes::{
     LedgerOp, StoreOp, TargetOp,
 };
 use timber_seams::{
-    Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem, EcosystemName,
-    Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name, NamedSigner,
-    Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Report,
-    Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer, SignerId, Source,
-    Store, TargetProfile, Verdict, Version,
+    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
+    Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
+    EcosystemName, Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name,
+    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
+    Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer,
+    SignerId, Source, Store, TargetProfile, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -171,6 +171,9 @@ pub struct FakeWorld {
     /// The store and ledger bound once the repository moved, in place of
     /// the fakes' own.
     moved: RefCell<Option<(FakeStore, FakeLedger)>>,
+    /// Each signer a move was bound to sign with ahead of the host's, so
+    /// [`FakeWorld::signs`] counts what each was asked.
+    signing: RefCell<Vec<FakeSigner>>,
 }
 
 /// A move of the world's repository: the root it left, bound with the
@@ -326,6 +329,7 @@ impl FakeWorld {
             packs: Rc::new(RefCell::new(Vec::new())),
             seeded: RefCell::new(Vec::new()),
             moved: RefCell::new(None),
+            signing: RefCell::new(Vec::new()),
         }
     }
 
@@ -910,7 +914,7 @@ impl Projection for Watched {
 /// the host's.
 pub const GATE: &str = "gate";
 
-/// The moment the world's gate judges at, in seconds since the Unix
+/// The moment the world's moves are made at, in seconds since the Unix
 /// epoch.
 pub const WHEN: u64 = 1_767_225_600;
 
@@ -924,44 +928,39 @@ impl FakeWorld {
         revision
     }
 
-    /// What the gate is asked of `version` on `main`, told of it by
-    /// `told`, signing as `gate`.
-    pub fn gate_ask(
-        &self,
-        version: &str,
-        told: timber_core::ToldBy,
-        gate: &str,
-    ) -> timber_core::AcceptAsk {
-        timber_core::AcceptAsk {
+    /// What the policy's move on a publish is asked of `version` of
+    /// `component`, or of the one component, on `main`, signing as the
+    /// host, whose key stands for main's CI job.
+    pub fn follow_ask(&self, version: &str, component: Option<&str>) -> timber_core::FollowPublish {
+        timber_core::FollowPublish {
             branch: self.main.clone(),
-            component: None,
+            component: component.map(ComponentName::new),
             version: Version::new(version),
-            told,
-            gate: SignerId::new(gate),
-            when: WHEN,
+            signer: self.host.clone(),
+            at: WHEN,
         }
     }
 
+    /// The policy's move on a publish `ask` names, over the world's seams.
+    pub fn follow(
+        &self,
+        ask: &timber_core::FollowPublish,
+    ) -> SeamResult<timber_core::PublishFollowed> {
+        timber_core::follow_publish(&self.seams(), &self.history(), ask)
+    }
+
     /// The fakes as the one binding, a signer of its own holding each of
-    /// `holding` bound after the host's.
+    /// `holding` bound after the host's, each kept so
+    /// [`FakeWorld::signs`] counts what it is asked.
     pub fn seams_holding(&self, holding: &[&str]) -> Seams {
         let mut seams = self.seams();
         for id in holding {
             let signer = FakeSigner::new();
             signer.hold(&SignerId::new(*id));
+            self.signing.borrow_mut().push(signer.clone());
             seams.signers.push(Box::new(signer));
         }
         seams
-    }
-
-    /// The gate's judgment of `ask`, each of `holding` at hand beside the
-    /// host's identity.
-    pub fn judge(
-        &self,
-        ask: &timber_core::AcceptAsk,
-        holding: &[&str],
-    ) -> SeamResult<timber_core::Judged> {
-        timber_core::accept(&self.seams_holding(holding), &self.history(), ask)
     }
 }
 
@@ -999,12 +998,12 @@ impl FakeWorld {
         envelope.digest()
     }
 
-    /// The fake policy for `channel`, of the one component: the gate's
-    /// acceptance required and, where `rebuild`, a rebuild by
-    /// [`REBUILDER`], the gate named for acceptance and promotion and the
-    /// rebuild signer for rebuilds; bound to `bound_to` where it names a
-    /// channel; and the gate its one promoter
-    /// (offering-is-never-trusting).
+    /// The fake policy for `channel`, of the one component: where
+    /// `rebuild`, a rebuild by [`REBUILDER`] required, the rebuild signer
+    /// named for rebuilds; bound to `bound_to` where it names a channel;
+    /// and the signer [`GATE`] names, which the policy lets claim a
+    /// promotion, its one promoter and, naming no approvers, who may sign a
+    /// person's move of it (a-channel-move-is-signed-by-whoever-makes-it).
     pub fn channel_policy(&self, channel: &str, rebuild: bool, bound_to: Option<&str>) {
         let named = |id: &str, kinds: &[ClaimKind]| timber_seams::NamedSigner {
             id: SignerId::new(id),
@@ -1012,14 +1011,8 @@ impl FakeWorld {
             kinds: kinds.to_vec(),
             checks: vec![],
         };
-        let gate = named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion]);
-        let mut claims = vec![timber_seams::RequiredClaim {
-            kind: ClaimKind::Acceptance,
-            check: None,
-            environment: None,
-            signers: vec![gate.clone()],
-            asked_of: timber_seams::AskedOf::Every,
-        }];
+        let gate = named(GATE, &[ClaimKind::Promotion]);
+        let mut claims = Vec::new();
         if rebuild {
             claims.push(timber_seams::RequiredClaim {
                 kind: ClaimKind::Rebuild,
@@ -1034,8 +1027,8 @@ impl FakeWorld {
             timber_seams::Required::Channel {
                 claims,
                 bound_to: bound_to.map(ChannelName::new),
-                promoted_by: vec![gate],
-                approvers: vec![],
+                promoted_by: vec![gate.clone()],
+                approvers: Approvers::NoneNamed(vec![gate]),
             },
         );
     }
@@ -1054,14 +1047,33 @@ impl FakeWorld {
         }
     }
 
-    /// The fakes as the one binding with a signer holding the gate's
-    /// identity bound first, as on the one host that is the gate.
-    pub fn seams_as_gate(&self) -> Seams {
+    /// The fakes as the one binding with a signer holding `id` bound
+    /// first, so each move is signed as `id`, the host whose key it is;
+    /// the signer kept, so [`FakeWorld::signs`] counts what it is asked.
+    pub fn seams_signing_as(&self, id: &str) -> Seams {
         let mut seams = self.seams();
-        let gate = FakeSigner::new();
-        gate.hold(&SignerId::new(GATE));
-        seams.signers.insert(0, Box::new(gate));
+        let signer = FakeSigner::new();
+        signer.hold(&SignerId::new(id));
+        self.signing.borrow_mut().push(signer.clone());
+        seams.signers.insert(0, Box::new(signer));
         seams
+    }
+
+    /// The fakes as the one binding with a signer holding the gate's
+    /// identity bound first ([`FakeWorld::seams_signing_as`]).
+    pub fn seams_as_gate(&self) -> Seams {
+        self.seams_signing_as(GATE)
+    }
+
+    /// How many claims every signer the world bound was asked to sign:
+    /// the host's and each a move was bound to sign with
+    /// ([`FakeWorld::seams_signing_as`]).
+    pub fn signs(&self) -> usize {
+        std::iter::once(&self.fakes.signer)
+            .chain(self.signing.borrow().iter())
+            .flat_map(|signer| signer.calls())
+            .filter(|c| c.op == timber_fakes::SignerOp::Sign)
+            .count()
     }
 
     /// The promotion `ask` names, over [`FakeWorld::seams_as_gate`].
@@ -1089,7 +1101,7 @@ impl FakeWorld {
                     claims: vec![],
                     bound_to: bound_to.map(ChannelName::new),
                     promoted_by: vec![],
-                    approvers: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
                 },
             );
         }
@@ -1126,6 +1138,8 @@ impl FakeWorld {
             from,
             predecessor: predecessor.clone(),
             asked_by: SignerId::new(GATE),
+            asker: None,
+            cause: None,
             policy: timber_seams::Satisfied {
                 revision: self.head.clone(),
                 claims: vec![],

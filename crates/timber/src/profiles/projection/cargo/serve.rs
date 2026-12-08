@@ -469,7 +469,7 @@ mod tests {
         let rig = Rig::new();
         let (one, _) = rig.held("fam-a", "1.0.0");
         let layout = rig.render(&[one]);
-        let words = "acceptance wanting";
+        let words = "promotion wanting";
         let asked = Asked::new(|_| {
             Err(SeamError::refused(
                 &Source::new(Seam::Policy, "consumer"),

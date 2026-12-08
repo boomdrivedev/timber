@@ -10,7 +10,6 @@ use std::process::Command;
 use clap::Parser;
 use serde_json::Value;
 use tempfile::TempDir;
-use timber::bindings::Teller;
 use timber::commands::serve::host::{self as serving, Host as ServingHost};
 use timber::commands::sync::{run_on as sync_on, SyncArgs};
 use timber::profiles::policy::file::PolicyFile;
@@ -18,20 +17,16 @@ use timber::{run, Binding, Cli};
 use timber_core::{answer_json, artifact_name, in_force, History, InForceAsk, RepositoryName};
 use timber_fakes::{FakeSharedHistory, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner, OutputName,
-    Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SeamResult,
-    SharedHistory, Signer, SignerId, Source, Store, Version,
+    Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner,
+    OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
+    SeamResult, SharedHistory, Signer, SignerId, Source, Store, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
 fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
 }
-
-/// The job the host's bindings name as what tells the gate, so no
-/// publish here asks it.
-const JOB: &str = "the gate's job in another place";
 
 /// The one component of the repository, its one output packed in `eco`.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"eco\"\n";
@@ -141,7 +136,6 @@ impl Host {
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
-            gate: Teller::Job(JOB.into()),
             trust: Vec::new(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
@@ -291,10 +285,14 @@ fn policy_declared() -> timber_seams::Declarations {
 
 // Requirement: Sync fills the checkout's cache from a landed revision
 
+/// The signer whose move of a channel the policy for layouts counts.
+const PROMOTER: &str = "ci";
+
 /// `version` of `name` in `eco` put in the host's store with its index,
-/// the name a pin resolves through moved to it, and, where `accepted`,
-/// the gate's acceptance attached to the index.
-fn published(host: &Host, name: &str, version: &str, accepted: bool) {
+/// the name a pin resolves through moved to it, and, where `promoted`,
+/// the promotion of `beta` to it by [`PROMOTER`] attached to the index,
+/// as a move of the channel attaches it.
+fn published(host: &Host, name: &str, version: &str, promoted: bool) {
     let store = &host.fakes.store;
     let meta = ArtifactMeta::new(
         Ecosystem::new("eco"),
@@ -329,27 +327,39 @@ fn published(host: &Host, name: &str, version: &str, accepted: bool) {
         &Version::new(version),
     );
     store.name(&pointer, &index, None).unwrap();
-    if accepted {
-        let gate = SignerId::new("gate");
+    if promoted {
+        let promoter = SignerId::new(PROMOTER);
         let theirs = timber_fakes::FakeSigner::new();
-        theirs.hold(&gate);
-        let claim = Claim {
-            subject: index.clone(),
-            kind: ClaimKind::Acceptance,
-            revision: Revision::new("p1b11s4"),
-            build: None,
-            body: Value::Null,
+        theirs.hold(&promoter);
+        let promotion = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new(name),
+            to: timber_seams::Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: promoter.clone(),
+            asker: Some(Asker::Ci),
+            cause: None,
+            policy: timber_seams::Satisfied {
+                revision: Revision::new("p1b11s4"),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
         };
+        let claim = promotion.claim(Revision::new("p1b11s4"));
         store
-            .attach(&index, &theirs.sign(&claim, &gate).unwrap())
+            .attach(&index, &theirs.sign(&claim, &promoter).unwrap())
             .unwrap();
     }
 }
 
-/// The host's checkout pinning `pkg 1.1.0`, which the gate accepted,
-/// `lib 2.0.0`, which it did not, and `left-pad 1.3.0`, which the store
-/// does not name, under a policy for layouts requiring the gate's
-/// acceptance.
+/// The host's checkout pinning `pkg 1.1.0`, which a move of `beta`
+/// reached, `lib 2.0.0`, which none did, and `left-pad 1.3.0`, which the
+/// store does not name, under a policy for layouts requiring a promotion
+/// by [`PROMOTER`].
 fn pinning_one_of_each(host: &Host) {
     pinning_one_of_each_served(host);
     // The fake stands for a projection whose clients read files, so the
@@ -380,13 +390,13 @@ fn pinning_one_of_each_served(host: &Host) {
         Audience::Layout,
         Required::Layout {
             claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Promotion,
                 check: None,
                 environment: None,
                 signers: vec![NamedSigner {
-                    id: SignerId::new("gate"),
-                    verified_by: "the gate's key".into(),
-                    kinds: vec![ClaimKind::Acceptance],
+                    id: SignerId::new(PROMOTER),
+                    verified_by: "ci's key".into(),
+                    kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
                 }],
                 asked_of: AskedOf::Every,
@@ -476,15 +486,13 @@ fn the_built_binary_answers_status_from_the_hosts_record() {
 
 // Requirement: Verify lists reports as it lists every claim
 
-// Requirement: The apply's host tells its own gate of a report
-
 // Requirement: Status shows each version's notes from git
 
 // Requirement: An unbound host answers absent
-/// The digest `chained` names as the claim that satisfied the policy for
-/// `version`'s promotion.
-fn acceptance(version: &str) -> Digest {
-    Digest::of(format!("{version}'s acceptance").as_bytes())
+/// The digest a promotion of `version` names as the claim that satisfied
+/// the policy it was judged under: the version's provenance.
+fn provenance(version: &str) -> Digest {
+    Digest::of(format!("{version}'s provenance").as_bytes())
 }
 
 // Requirement: The environments on the command line
@@ -735,9 +743,11 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
         from: None,
         predecessor: None,
         asked_by: SignerId::new("host"),
+        asker: None,
+        cause: None,
         policy: timber_seams::Satisfied {
             revision: host.head.clone(),
-            claims: vec![acceptance("0.1.0")],
+            claims: vec![provenance("0.1.0")],
         },
         at: 1_793_000_000,
     };
@@ -892,7 +902,6 @@ fn over_the_file(host: &Host) -> Binding {
         seams,
         store: store(),
         signer: None,
-        gate: Teller::Job(JOB.into()),
         trust: Vec::new(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
@@ -904,10 +913,11 @@ fn policy_through_the_command_line_prints_the_givens_beside_a_line_value_for_val
     fs::write(
         host.repo.join(".config/timber.toml"),
         format!(
-            "{POLICY}\n[signers.gate]\nssh = \"ssh-ed25519 GGGG\"\nkinds = [\"acceptance\"]\n\n\
+            "{POLICY}\n[signers.ci]\nssh = \"ssh-ed25519 CCCC\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
              [signers.verifier]\nssh = \"ssh-ed25519 VVVV\"\nkinds = [\"rebuild\"]\n\n\
              [acceptance]\nrequire = []\n\n\
-             [channels.stable]\nrequire = [{{ kind = \"rebuild\", signers = [\"verifier\"] }}]\n"
+             [channels.stable]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"ci\"] }},\n  \
+             {{ kind = \"rebuild\", signers = [\"verifier\"] }},\n]\n"
         ),
     )
     .unwrap();
@@ -945,7 +955,9 @@ fn policy_through_the_command_line_prints_the_givens_beside_a_line_value_for_val
     );
     let policy = &stable["policy"]["value"]["channel"];
     assert_eq!(policy["bound_to"], "beta");
-    assert_eq!(policy["promoted_by"][0]["id"], "gate");
+    // A given channel is promoted by every signer the file lets claim a
+    // promotion, and its line's claims are its policy's alone.
+    assert_eq!(policy["promoted_by"][0]["id"], "ci");
     let claims = &policy["claims"];
     let kinds: Vec<&str> = claims
         .as_array()
@@ -953,8 +965,8 @@ fn policy_through_the_command_line_prints_the_givens_beside_a_line_value_for_val
         .iter()
         .map(|c| c["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["acceptance", "rebuild"]);
-    assert_eq!(claims[0]["signers"][0]["id"], "gate");
+    assert_eq!(kinds, ["provenance", "rebuild"]);
+    assert_eq!(claims[0]["signers"][0]["id"], "ci");
     assert!(claims[0].get("asked_of").is_none(), "{claims}");
     assert_eq!(claims[1]["asked_of"], "built", "{claims}");
     assert_eq!(channels.len(), 2, "{printed}");
@@ -1154,9 +1166,9 @@ fn a_signer_no_bound_profile_reads_makes_verify_unreadable() {
         host.repo.join(".config/timber.toml"),
         format!(
             "{POLICY}\n[signers.laptop]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n\
-             [signers.x]\nkey = \"hello\"\nkinds = [\"acceptance\"]\n\n\
+             [signers.x]\nkey = \"hello\"\nkinds = [\"review\"]\n\n\
              [acceptance]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"laptop\"] }},\n  \
-             {{ kind = \"acceptance\", signers = [\"x\"] }},\n]\n",
+             {{ kind = \"review\", signers = [\"x\"] }},\n]\n",
             key.public_key().to_openssh().unwrap()
         ),
     )

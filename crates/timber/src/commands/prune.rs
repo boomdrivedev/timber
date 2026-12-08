@@ -8,8 +8,7 @@
 //! nothing and keeps nothing, and removes nothing but cache entries.
 //! timber never starts it: what runs it is the operator's, a scheduled
 //! workflow of the repository's own, a host's own schedule, or a person
-//! (the-core-starts-nothing-after-an-offer-or-a-landing,
-//! the-host-names-what-tells-its-gate).
+//! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use std::io::{self, Write};
 use std::path::Path;

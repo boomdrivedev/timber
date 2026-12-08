@@ -175,8 +175,6 @@ fn the_modules_files_are_read_as_written() {
             key: host.home().join(".config/timber/signing"),
         })
     );
-    assert_eq!(Teller::of(laptop.gate.as_ref()), Ok(Teller::Publish));
-    assert!(laptop.gate.is_some(), "the laptop's [gate] read as absent");
     assert_eq!(
         laptop.trust,
         [NamedSigner {
@@ -205,10 +203,6 @@ fn the_modules_files_are_read_as_written() {
         Some(Signing::Kms(
             profiles::signer::kms::KeyArn::parse(ARN).unwrap()
         ))
-    );
-    assert_eq!(
-        Teller::of(fleet.gate.as_ref()),
-        Ok(Teller::Job("the release job a push to main wakes".into()))
     );
     assert_eq!(fleet.trust, []);
 }
@@ -240,7 +234,6 @@ fn no_file_reads_as_an_empty_file() {
         file: host.file(),
         store: None,
         landing: None,
-        gate: None,
         signing: None,
         trust: Vec::new(),
         credentials: Credentials {
@@ -668,6 +661,47 @@ fn an_apply_signs_as_the_signer_signing_names_and_binds_every_other_verify_only(
             other => panic!("a signer after the host's answered {other:?}"),
         }
     }
+}
+
+// Requirement: `timber follow` binds as promote does
+
+#[test]
+fn follow_binds_as_promote_does_its_signer_the_one_signing_names_every_other_verify_only() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let promote = bound(&host, &layout, true, For::Promote).unwrap();
+    let follow = bound(&host, &layout, true, For::Follow).unwrap();
+    assert_eq!(follow.signer, Some(SignerId::new("laptop")));
+    assert_eq!(follow.signer, promote.signer);
+    assert_eq!(follow.store, promote.store);
+    assert_eq!(follow.drive, promote.drive);
+    assert_eq!(
+        follow.seams.signers.len(),
+        promote.seams.signers.len(),
+        "a follow binds other signers than a promote"
+    );
+    assert_eq!(
+        follow.seams.projections.len(),
+        promote.seams.projections.len()
+    );
+    for signer in &follow.seams.signers[1..] {
+        match signer.sign(&claim(), &SignerId::new("laptop")) {
+            Err(SeamError::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
+            other => panic!("a signer after the host's answered {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_follow_with_no_file_signs_as_the_given_host_key() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    let follow = host
+        .bind(&repo, For::Follow)
+        .unwrap_or_else(|not| panic!("follow bound nothing: {not}"));
+    assert_eq!(follow.signer, Some(given_signer(&host)));
 }
 
 #[test]
@@ -1144,55 +1178,33 @@ fn a_push_before_a_landing_on_a_file_naming_a_landing_binds_it() {
     );
 }
 
-/// A file binding the layout at `layout`, a branch with no remote, the
-/// signer `laptop` and `gate` as its `[gate]` where it is not empty; and
-/// the binding it makes for `command`.
-fn bound_telling(host: &Host, layout: &Path, gate: &str, command: For) -> SeamResult<Binding> {
-    let gate = if gate.is_empty() {
-        String::new()
-    } else {
-        format!("\n[gate]\n{gate}\n")
-    };
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n{gate}",
-        layout.display()
-    ));
-    host.bind(host.dir.path(), command)
-}
+// Requirement: A file that writes `[gate]` is unreadable
 
 #[test]
-fn the_hosts_publish_tells_its_own_gate() {
+fn a_file_that_writes_gate_is_unreadable_naming_it_and_binds_nothing() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
-    let binding = bound_telling(&host, &layout, "publish = {}", For::Publish).unwrap();
-    assert_eq!(binding.gate, Teller::Publish);
-}
-
-#[test]
-fn a_job_tells_a_separated_gate_in_its_words_as_written() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    let words = "the release job a push to main wakes";
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    for command in [For::Publish, For::Verify] {
-        let binding =
-            bound_telling(&host, &layout, &format!("job = \"{words}\""), command).unwrap();
-        assert_eq!(binding.gate, Teller::Job(words.to_string()));
+    for gate in [
+        "publish = {}",
+        "job = \"the release job a push to main wakes\"",
+    ] {
+        host.write(&format!(
+            "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n[gate]\n{gate}\n",
+            layout.display()
+        ));
+        for command in [For::Publish, For::Follow, For::Status] {
+            match host.bind(host.dir.path(), command) {
+                Err(SeamError::Unreadable(u)) => {
+                    assert!(u.what.contains("[gate]"), "{gate}: {u:?}");
+                    let said = u.said.as_deref().unwrap_or_default();
+                    assert!(said.contains("timber follow"), "{gate}: {said}");
+                }
+                Err(other) => panic!("{gate} answered {other:?}"),
+                Ok(_) => panic!("{gate} bound {command:?}"),
+            }
+        }
     }
-}
-
-#[test]
-fn a_file_naming_no_gate_binds_as_before_and_the_hosts_publish_tells_its_gate() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    let binding = bound_telling(&host, &layout, "", For::Publish).unwrap();
-    assert_eq!(binding.signer, Some(SignerId::new("laptop")));
-    binding.seams.store.put_bytes(b"abc").unwrap();
-    assert!(profiles::store::layout::Layout::open(&layout).is_ok());
-    assert_eq!(binding.gate, Teller::Publish);
-    let named = bound_telling(&host, &layout, "publish = {}", For::Publish).unwrap();
-    assert_eq!(binding.gate, named.gate);
+    assert!(!layout.exists(), "a refused file made {}", layout.display());
 }
 
 // Requirement: Status needs only what it asks
@@ -1761,7 +1773,6 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
     );
     unnamed_keeper(binding);
     assert_eq!(binding.seams.signers.len(), 2);
-    assert_eq!(binding.gate, Teller::Publish);
 }
 
 /// That `binding`'s keeper, in a checkout whose remote names no
@@ -1825,7 +1836,6 @@ fn status_with_no_file_binds_the_given_landing_and_the_drives_store_and_makes_no
     assert_eq!(binding.signer, None);
     assert_eq!(binding.seams.signers.len(), 2);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
-    assert_eq!(binding.gate, Teller::Publish);
     assert_eq!(files(host.dir.path()), before, "binding status made a file");
 }
 
@@ -1849,7 +1859,6 @@ fn a_registry_alone_binds_it_and_the_given_rest() {
     );
     unnamed_keeper(&binding);
     assert_eq!(binding.signer, Some(given_signer(&host)));
-    assert_eq!(binding.gate, Teller::Publish);
     assert!(
         !host.data().exists(),
         "a registry host made the given layout"
@@ -2160,7 +2169,7 @@ fn prune_binds_no_ledger_and_reaches_no_signer() {
 // unreadable, naming it, and binds nothing given in its place
 
 /// Every command a binding is made for, as the command line names it.
-const COMMANDS: [(&str, For); 11] = [
+const COMMANDS: [(&str, For); 12] = [
     ("publish", For::Publish),
     ("verify", For::Verify),
     ("sync", For::Sync),
@@ -2168,6 +2177,7 @@ const COMMANDS: [(&str, For); 11] = [
     ("push --left", For::Left),
     ("rebuild", For::Rebuild),
     ("promote", For::Promote),
+    ("follow", For::Follow),
     ("status", For::Status),
     ("policy", For::Policy),
     ("apply", For::Apply),

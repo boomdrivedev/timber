@@ -257,8 +257,9 @@ The binding SHALL bind both signer profiles on every host: the one
 `[signing]` names first, signing as its signer, and the other verify-only,
 so a claim made by either kind of signer is told on any host whatever it
 signs with (80, 92). A host whose file names no `[signing]` SHALL bind
-the given host key first, signing as the host's name, for publish and
-promote, and both profiles verify-only for every other command.
+the given host key first, signing as the host's name, for publish,
+promote and follow, and both profiles verify-only for every other
+command.
 
 #### Scenario: A host key host
 
@@ -274,6 +275,11 @@ promote, and both profiles verify-only for every other command.
 
 - **WHEN** a host whose file names no `[signing]` is bound for publish
 - **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, and then the key service signer, verify-only, and no key is read or made in binding them
+
+#### Scenario: A host that names no signer, following
+
+- **WHEN** a host whose file names no `[signing]` is bound for follow
+- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, and then the key service signer, verify-only
 
 #### Scenario: A host that signs nothing
 
@@ -328,73 +334,20 @@ and the keeper of the drive's store; it SHALL need no `[signing]` (60,
 - **WHEN** status is bound by a file whose `[store]` names a layout that is not there
 - **THEN** the binding is made, the channels are read from the drive's store, and the store answers every operation unreadable naming the layout
 
-### Requirement: The file names what tells the gate
-
-The bindings file SHALL name what tells the host's gate of an offered
-version in a `[gate]` table, by one key, in the form every other table
-of the file takes (118, 130, C.16): `publish = {}`, the host's own
-publish step tells the host's own gate; or `job = "<words>"`, a job
-outside timber, woken by a store's or a forge's event, tells a gate
-elsewhere, and the words say which. The core SHALL name neither (130).
-timber SHALL run nothing for `job`, and SHALL carry its words as
-written.
-
-#### Scenario: The host's publish tells its own gate
-
-- **WHEN** the bindings file holds `[gate]` with `publish = {}`
-- **THEN** the binding says the host's publish step tells the host's gate
-
-#### Scenario: A job tells a separated gate
-
-- **WHEN** the bindings file holds `[gate]` with `job = "the release job a push to main wakes"`
-- **THEN** the binding says a job tells the gate, carrying those words as written, and nothing of timber starts or reaches that job
-
-#### Scenario: Two tellers
-
-- **WHEN** `[gate]` holds both `publish = {}` and `job = "…"`
-- **THEN** publish and verify answer unreadable naming `[gate]` and both keys, and the layout the file names is not made
-
-#### Scenario: A teller the file does not know
-
-- **WHEN** `[gate]` holds `webhook = "…"`
-- **THEN** the answer is unreadable naming `[gate]`, `webhook`, and the keys the table reads, `publish` and `job`
-
-#### Scenario: A publish teller with options
-
-- **WHEN** `[gate]` holds `publish = { now = true }`
-- **THEN** the answer is unreadable naming `[gate] publish`, which takes no options
-
-#### Scenario: A job with no words
-
-- **WHEN** `[gate]` holds `job = ""`
-- **THEN** the answer is unreadable naming `[gate] job`
-
-### Requirement: A file naming no teller binds the host's own publish to tell its gate
-
-A bindings file with no `[gate]` table SHALL bind the host's default
-teller: the host's own publish step tells the host's own gate, as
-`[gate] publish = {}` does (118, 130). Every command SHALL bind
-otherwise as it does without one.
-
-#### Scenario: No gate table
-
-- **WHEN** the bindings file names a store, a landing and a signer and holds no `[gate]`
-- **THEN** the binding binds them as before and says the host's publish step tells the host's gate, the same binding `[gate] publish = {}` makes
-
 ### Requirement: A host with no bindings file is bound to the given profiles
 
 A host with no bindings file SHALL be bound, for every command that
 reads one, status among them, as if its file were empty: the store, the
-landing, the signer and what tells the gate each bound to its given
-binding, the keeper to timber's store for the command's drive, and
-nothing answered absent for the file or any table of it (118). A host
-where neither `XDG_CONFIG_HOME` nor `HOME` is set SHALL still answer
-absent naming both, since no given path can be placed.
+landing and the signer each bound to its given binding, the keeper to
+timber's store for the command's drive, and nothing answered absent for
+the file or any table of it (118). A host where neither
+`XDG_CONFIG_HOME` nor `HOME` is set SHALL still answer absent naming
+both, since no given path can be placed.
 
 #### Scenario: Publish with nothing written
 
 - **WHEN** `timber publish <revision>` runs on a host with no bindings file, in a repository whose branch has landed the revision
-- **THEN** the version is offered into the given layout, signed by the given host key, the publish recorded in `timber_local` names the store as `layout <path>` with the given layout's full path, and the same run tells the host's own gate of the version, the gate signing as the host's name
+- **THEN** the version is offered into the given layout, signed by the given host key, the publish recorded in `timber_local` names the store as `layout <path>` with the given layout's full path, and no channel moves
 
 #### Scenario: Status with nothing written
 
@@ -403,7 +356,7 @@ absent naming both, since no given path can be placed.
 
 #### Scenario: Two machines of one repository with nothing written
 
-- **WHEN** one checkout on a host with no bindings file publishes a version its policy accepts as one host, and a second checkout of the same repository on that host, which never published, runs `timber status`
+- **WHEN** one checkout on a host with no bindings file publishes a version and moves `beta` to it with `timber follow`, and a second checkout of the same repository on that host, which never published, runs `timber status`
 - **THEN** the second checkout shows `beta` at the version the first moved it to, with the same chain
 
 #### Scenario: An empty file
@@ -418,17 +371,16 @@ absent naming both, since no given path can be placed.
 
 ### Requirement: A table the file leaves out is bound to its given profile
 
-Each of `[store]`, `[landing]`, `[signing]` and `[gate]` the file names
-SHALL bind what it names, exactly as written; each it leaves out SHALL
-bind its given binding (118): the store the given layout (C.2); the
-signer the given host key at `timber/host/signing.key` under that
-layout's data directory (C.8); the gate told by the host's own publish
-(130).
+Each of `[store]`, `[landing]` and `[signing]` the file names SHALL bind
+what it names, exactly as written; each it leaves out SHALL bind its
+given binding (118): the store the given layout (C.2); the signer the
+given host key at `timber/host/signing.key` under that layout's data
+directory (C.8).
 
 #### Scenario: A registry and nothing else
 
 - **WHEN** the file names `[store] registry` and no other table
-- **THEN** publish writes into that registry, reads the landing the repository is set up for, signs with the given host key, tells the host's own gate, and the gate's promotions are appended to the chains in the drive's store
+- **THEN** publish writes into that registry, reads the landing the repository is set up for and signs with the given host key, and `timber follow`'s promotions are appended to the chains in the drive's store
 
 #### Scenario: A key service and nothing else
 
@@ -519,31 +471,6 @@ same remote (114).
 - **WHEN** the checkout's remotes are `github` and `gitlab` and the file names no `[landing]`
 - **THEN** publish, verify and status exit 3, naming both remotes and `[landing]` in the bindings file, and no layout or key is made
 
-### Requirement: A laptop with nothing written publishes and moves beta
-
-The built binary, on a host with no bindings file, SHALL publish a
-landed revision into the given layout with a host key it makes. Once
-the policy lists the key's `signing.key.pub` line for provenance only and
-writes no channel, a later landing's publish SHALL be accepted as one
-host and move the given `beta` through the drive's store in the same
-run, and verify SHALL count its provenance (S1, 80, 95, 108, 118,
-C.10).
-
-#### Scenario: The first publish on a fresh laptop
-
-- **WHEN** a host with a home and no bindings file, no layout and no key publishes a revision sluice landed, in a repository whose policy does not yet list the host
-- **THEN** the given layout and the key are made, the answer names the version and its index, each provenance is signed as the host's name, and the gate's answer beside it says the version is not accepted, naming why
-
-#### Scenario: beta moves on the next landing
-
-- **WHEN** the repository's policy then lists the host's name with the line `signing.key.pub` holds, for provenance only, names no other signer and writes no channel, a later revision that changes the component lands, and the built binary runs `timber publish` on the same host
-- **THEN** the same run accepts that version, the acceptance saying one host offered and accepted, `beta`'s chain in `timber_local` holds one promotion to its index, no ref under `refs/timber/ledger/` is written, and the exit code is 0
-
-#### Scenario: Verify after listing the made key
-
-- **WHEN** the built binary then runs `timber verify <that version> --json` on the same host
-- **THEN** every provenance is made by the host's name and counts under the acceptance policy, read at that version's revision
-
 ### Requirement: A push before the landing binds with a store alone
 
 `timber push --left` SHALL bind from the host's file with `[store]`
@@ -569,9 +496,9 @@ file names none.
 `timber apply` SHALL bind the host's signer to sign, the one `[signing]`
 names or the given host key where the file names none, as publish and
 promote bind it (118, C.8). It SHALL sign only the report of an apply
-that converged and, where the host's own steps tell its gate, the
-gate's moves on that report (11, 64). Every other signer profile SHALL
-be bound verify-only.
+that converged, and never a move of a channel (11, 64,
+an-after-channel-moves-only-to-what-every-environment-last-reported).
+Every other signer profile SHALL be bound verify-only.
 
 #### Scenario: A host with no bindings file applies
 
@@ -583,19 +510,10 @@ be bound verify-only.
 - **WHEN** apply is refused before the target is asked
 - **THEN** nothing is signed
 
-### Requirement: The gate table names what tells the gate after an apply
+#### Scenario: A channel that comes after the environment
 
-`[gate]` SHALL name what tells the host's gate after an apply's report,
-as it names what tells it after a publish (130, C.16). `publish = {}`,
-or no `[gate]`, SHALL bind this host's own steps to tell its own gate,
-the apply's among them. `job = "<words>"` SHALL bind a job outside
-timber, and timber SHALL run nothing for it. No key of the table SHALL
-be added for apply.
-
-#### Scenario: No gate table, and an apply
-
-- **WHEN** the bindings file holds no `[gate]`, and an apply signs a report
-- **THEN** the binding says this host's own apply tells its gate
+- **WHEN** a host applies `first`, which converges, and `second` comes after `first`
+- **THEN** the report alone is signed, and `second`'s chain holds no new promotion
 
 ### Requirement: The file names the credentials a target's tool reads
 
@@ -727,19 +645,6 @@ are read and each environment is answered from its copy (61).
 - **WHEN** status is bound by a file whose `[store]` names a layout that is not there, and the host's copy holds an environment's reports
 - **THEN** that environment is answered from the copy, and the channels are read
 
-### Requirement: A gate table timber cannot read is unreadable
-
-A `[gate]` naming no key, two keys, a key other than these, a `publish`
-that is not an empty table, or a `job` that is not a string with words
-in it SHALL be unreadable naming the file and the table, and SHALL
-leave nothing written for every command that reads the file (58, 59,
-core.19).
-
-#### Scenario: A gate table naming no key
-
-- **WHEN** `[gate]` holds no key
-- **THEN** publish and verify answer unreadable naming the file and `[gate]`, and nothing is written
-
 ### Requirement: The given store is the layout in the data directory
 
 Where the file leaves out `[store]`, the store SHALL be the layout at
@@ -851,3 +756,85 @@ the drive's store, as it does for any file it cannot read
 
 - **WHEN** the bindings file names `[ledger]` and `timber status` runs
 - **THEN** its channels' part is unreadable naming `[ledger]`, and its record's part and the store's sync are answered from the drive's store
+
+### Requirement: A file that writes `[gate]` is unreadable
+
+A `[gate]` table SHALL be unreadable naming it, saying that no gate is
+told and that main's CI job runs `timber follow`, and every command
+bound by the file SHALL answer so before anything it binds is read or
+written, binding nothing given in its place. Status
+SHALL still answer its record's part and the store's sync from the
+drive's store, as it does for any file it cannot read
+(every-record-is-readable-with-no-timber-process-running,
+a-channel-move-is-signed-by-whoever-makes-it).
+
+#### Scenario: A file that still names the host's own publish
+
+- **WHEN** the bindings file names `[gate] publish = {}`
+- **THEN** every command bound by the file answers unreadable naming `[gate]` and saying main's CI job runs `timber follow`, nothing is read or written, and the layout the file names is not made
+
+#### Scenario: A file that still names a job
+
+- **WHEN** the bindings file names `[gate] job = "the release job a push to main wakes"`
+- **THEN** every command bound by the file answers unreadable naming `[gate]`, and nothing of timber starts or reaches that job
+
+#### Scenario: A gate table naming no key
+
+- **WHEN** the bindings file names `[gate]` holding no key
+- **THEN** publish and verify answer unreadable naming the file and `[gate]`, and nothing is written
+
+#### Scenario: Status with a gate table
+
+- **WHEN** the bindings file names `[gate]` and `timber status` runs
+- **THEN** its channels' part is unreadable naming `[gate]`, and its record's part and the store's sync are answered from the drive's store
+
+### Requirement: `timber follow` binds as promote does
+
+`timber follow` SHALL be bound as `timber promote` is: the landing and
+the policy as the file names them or as given, the store opened and
+never made, the keeper of the drive's store, and the host's signer to
+sign each move, the one `[signing]` names or else the given host key,
+every other signer profile verify-only (118, C.8,
+a-channel-move-is-signed-by-whoever-makes-it). Where the binding holds
+no signer, follow SHALL answer absent naming `[signing]` before
+anything is read.
+
+#### Scenario: A host with no bindings file follows a publish
+
+- **WHEN** `timber follow <version>` runs on a host with no bindings file, `beta` following each publish and the policy letting the host's name claim a promotion
+- **THEN** `beta`'s move is signed by the given host key as the host's name and appended to its chain in the drive's store, and no layout is made
+
+#### Scenario: A key service signs the moves
+
+- **WHEN** the file's `[signing]` names `kms` with a key ARN, and `timber follow` moves a channel
+- **THEN** the promotion is signed as that ARN through the key service signer, and the host key is bound verify-only
+
+#### Scenario: No signer bound
+
+- **WHEN** `timber follow` runs with a binding that holds no signer
+- **THEN** it answers absent naming `[signing]`, and nothing is read, signed or appended
+
+### Requirement: A laptop with nothing written publishes and moves no channel
+
+The built binary, on a host with no bindings file, SHALL publish a
+landed revision into the given layout with a host key it makes, and the
+publish SHALL move no channel. Once the policy lists the key's
+`signing.key.pub` line for provenance only and writes no channel, a
+later landing's publish SHALL still move no channel, and verify SHALL
+count its provenance (S1, 80, 118, C.10,
+publish-offers-only-what-the-verdicts-name-and-moves-nothing).
+
+#### Scenario: The first publish on a fresh laptop
+
+- **WHEN** a host with a home and no bindings file, no layout and no key publishes a revision sluice landed, in a repository whose policy does not yet list the host
+- **THEN** the given layout and the key are made, the answer names the version and its index and no gate, each provenance is signed as the host's name, and no channel's chain in `timber_local` holds a promotion
+
+#### Scenario: The next landing moves no channel
+
+- **WHEN** the repository's policy then lists the host's name with the line `signing.key.pub` holds, for provenance only, names no other signer and writes no channel, a later revision that changes the component lands, and the built binary runs `timber publish` on the same host
+- **THEN** the version is offered, `beta`'s chain in `timber_local` holds no promotion, no ref under `refs/timber/ledger/` is written, and the exit code is 0
+
+#### Scenario: Verify after listing the made key
+
+- **WHEN** the built binary then runs `timber verify <that version> --json` on the same host
+- **THEN** every provenance is made by the host's name and counts under the acceptance policy, read at that version's revision

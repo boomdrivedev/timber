@@ -8,17 +8,16 @@ use std::rc::Rc;
 
 use crate::world::{build_of, version_of, World};
 use serde_json::json;
-use timber_core::ledger::judge;
 use timber_core::{
     answer_json, channel, mirror, promote, Channel, Followed, Mirrored, PromoteAsk, Promoted,
     Published, Reported, To,
 };
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Act, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner, Outcome,
-    OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam, SeamError,
-    SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
+    channel_name, Act, Approvers, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner,
+    Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam,
+    SeamError, SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -50,25 +49,24 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
     }
 }
 
+/// The host's signer, which signs as `gate`, a signer the policy lets
+/// claim a promotion.
 fn gate() -> NamedSigner {
-    named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])
+    named(GATE, &[ClaimKind::Promotion])
 }
 
-/// `stable` requires the gate's acceptance and a rebuild by the second
-/// signer, is bound to `bound_to` where it names one, and is promoted by
-/// the gate.
+/// `stable` requires a rebuild by the second signer, is bound to
+/// `bound_to` where it names one, and is promoted and asked for by the
+/// signer the policy lets claim a promotion.
 fn stable_policy(bound_to: Option<&str>) -> Required {
     Required::Channel {
-        claims: vec![
-            wanted(ClaimKind::Acceptance, vec![gate()]),
-            wanted(
-                ClaimKind::Rebuild,
-                vec![named(REBUILD, &[ClaimKind::Rebuild])],
-            ),
-        ],
+        claims: vec![wanted(
+            ClaimKind::Rebuild,
+            vec![named(REBUILD, &[ClaimKind::Rebuild])],
+        )],
         bound_to: bound_to.map(ChannelName::new),
         promoted_by: vec![gate()],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![gate()]),
     }
 }
 
@@ -144,16 +142,23 @@ fn index_of(published: &Published, version: &str) -> Digest {
     index.clone()
 }
 
-/// A claim of `kind` about `index` by `signer`, attached to it, and its
-/// envelope's digest.
+/// A claim of `kind` about `index` by `signer`, for the revision the
+/// index names, attached to it.
 fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: serde_json::Value) {
     let theirs = FakeSigner::new();
     let id = SignerId::new(signer);
     theirs.hold(&id);
+    let revision = match world.fakes.store.read(index) {
+        Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) => meta
+            .revision()
+            .cloned()
+            .unwrap_or_else(|| world.head.clone()),
+        _ => world.head.clone(),
+    };
     let claim = Claim {
         subject: index.clone(),
         kind,
-        revision: world.head.clone(),
+        revision,
         build: None,
         body,
     };
@@ -281,8 +286,7 @@ fn a_version_with_every_claim_the_channel_requires_moves_it_naming_the_claims_th
     else {
         panic!("the promotion answered {answer:?}")
     };
-    let mut satisfied = claims_of(&world, &second, ClaimKind::Acceptance);
-    satisfied.extend(claims_of(&world, &second, ClaimKind::Rebuild));
+    let satisfied = claims_of(&world, &second, ClaimKind::Rebuild);
     assert_eq!(policy.claims, satisfied, "the claims that satisfied it");
     assert_eq!(policy.revision, world.head);
     assert_eq!((from, predecessor), (None, None), "stable's first move");
@@ -330,10 +334,10 @@ fn an_undeclared_components_version_is_promoted_by_its_bare_tag() {
     world.fakes.policy.require(
         Audience::Channel(stable.clone()),
         Required::Channel {
-            claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
+            claims: vec![],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     world.fakes.signer.hold(&SignerId::new(GATE));
@@ -448,8 +452,7 @@ fn the_claim_read_back_names_every_field_of_the_move() {
         "a promotion names no build (rule core.9)"
     );
     assert_eq!(claim.revision, world.head, "the revision lib-v0.2.0 names");
-    let mut satisfied = claims_of(&world, &second, ClaimKind::Acceptance);
-    satisfied.extend(claims_of(&world, &second, ClaimKind::Rebuild));
+    let satisfied = claims_of(&world, &second, ClaimKind::Rebuild);
     assert_eq!(
         Promotion::of(&claim),
         Some(Promotion {
@@ -465,6 +468,8 @@ fn the_claim_read_back_names_every_field_of_the_move() {
             }),
             predecessor: Some(one),
             asked_by: SignerId::new(GATE),
+            asker: Some(timber_seams::Asker::Person),
+            cause: None,
             policy: Satisfied {
                 revision: world.head.clone(),
                 claims: satisfied,
@@ -476,21 +481,24 @@ fn the_claim_read_back_names_every_field_of_the_move() {
 }
 
 #[test]
-fn a_version_not_accepted_is_refused_naming_acceptance_and_nothing_is_written() {
+fn an_acceptance_attached_counts_for_no_claim_and_stays_attached() {
     let world = World::new();
     let index = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
-    attach(
-        &world,
-        &index,
-        REBUILD,
-        ClaimKind::Rebuild,
-        json!({ "matched": true }),
-    );
+    attach(&world, &index, GATE, ClaimKind::Acceptance, json!({}));
     world.fakes.signer.hold(&SignerId::new(GATE));
-    world
-        .fakes
-        .policy
-        .require(Audience::Channel(stable()), stable_policy(None));
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![wanted(
+                ClaimKind::Acceptance,
+                vec![named(GATE, &[ClaimKind::Acceptance])],
+            )],
+            bound_to: None,
+            promoted_by: vec![gate()],
+            approvers: Approvers::NoneNamed(vec![gate()]),
+        },
+    );
+    let held = world.fakes.store.claims_of(&index).unwrap();
     let before = counts(&world);
     assert_eq!(
         refused(promoted(&world, &ask(to("0.2.0")))),
@@ -502,32 +510,16 @@ fn a_version_not_accepted_is_refused_naming_acceptance_and_nothing_is_written() 
         }
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    assert_eq!(world.fakes.store.claims_of(&index).unwrap(), held);
 }
 
 #[test]
-fn an_acceptance_by_a_signer_the_channel_does_not_name_is_not_counted() {
-    let world = World::new();
-    let index = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
-    attach(&world, &index, "thief", ClaimKind::Acceptance, json!({}));
-    attach(
-        &world,
-        &index,
-        REBUILD,
-        ClaimKind::Rebuild,
-        json!({ "matched": true }),
-    );
-    world.fakes.signer.hold(&SignerId::new(GATE));
-    world
-        .fakes
-        .policy
-        .require(Audience::Channel(stable()), stable_policy(None));
-    assert!(matches!(
-        refused(promoted(&world, &ask(to("0.2.0")))),
-        Why::Wanting {
-            kind: ClaimKind::Acceptance,
-            ..
-        }
-    ));
+fn a_persons_move_names_person_as_its_asker_and_no_cause() {
+    let Two { world, .. } = two();
+    promoted(&world, &ask(to("0.2.0"))).unwrap();
+    let chain = chain_of(&world, &stable());
+    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Person));
+    assert_eq!(chain[0].cause, None);
 }
 
 #[test]
@@ -569,7 +561,7 @@ fn a_version_never_published_is_absent_and_nothing_is_written() {
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
 }
 
-// Requirement: Only the gate's signer makes a promotion
+// Requirement: A promotion is a person's move
 
 #[test]
 fn a_host_the_policy_does_not_let_promote_is_refused_before_anything_is_signed() {
@@ -577,46 +569,40 @@ fn a_host_the_policy_does_not_let_promote_is_refused_before_anything_is_signed()
     world.fakes.policy.require(
         Audience::Channel(stable()),
         Required::Channel {
-            claims: vec![wanted(
-                ClaimKind::Acceptance,
-                vec![named(GATE, &[ClaimKind::Acceptance])],
-            )],
+            claims: vec![],
             bound_to: None,
             promoted_by: vec![named("approver", &[ClaimKind::Promotion])],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![named("approver", &[ClaimKind::Promotion])]),
         },
     );
     let before = counts(&world);
     assert_eq!(
         refused(promoted(&world, &ask(to("0.2.0")))),
-        Why::Wanting {
-            kind: ClaimKind::Promotion,
-            check: None,
-            environment: None,
-            signers: vec![SignerId::new("approver")],
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new(GATE),
+            approvers: vec![SignerId::new("approver")],
         }
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
 }
 
-/// `stable` as the policy gives it with no line written: the gate's
-/// acceptance required, and the gate, named for acceptance alone, its one
-/// promoter (offering-is-never-trusting); with `line` after the
-/// acceptance where one is.
+/// `stable` as the policy gives it with no line written: promoted by the
+/// one signer the policy lets claim a promotion, who may sign a person's
+/// move of it as no approver is named (offering-is-never-trusting); with
+/// `line` where one is.
 fn given_stable(line: Vec<RequiredClaim>) -> Required {
-    let gate = named(GATE, &[ClaimKind::Acceptance]);
-    let mut claims = vec![wanted(ClaimKind::Acceptance, vec![gate.clone()])];
-    claims.extend(line);
+    let gate = named(GATE, &[ClaimKind::Promotion]);
     Required::Channel {
-        claims,
+        claims: line,
         bound_to: None,
-        promoted_by: vec![gate],
-        approvers: vec![],
+        promoted_by: vec![gate.clone()],
+        approvers: Approvers::NoneNamed(vec![gate]),
     }
 }
 
 #[test]
-fn a_given_stable_is_promoted_by_a_signer_named_only_for_acceptance() {
+fn a_given_stable_is_promoted_by_the_signer_the_policy_lets_claim_a_promotion() {
     let Two { world, second, .. } = two();
     world
         .fakes
@@ -624,7 +610,7 @@ fn a_given_stable_is_promoted_by_a_signer_named_only_for_acceptance() {
         .require(Audience::Channel(stable()), given_stable(vec![]));
     let answer = promoted(&world, &ask(to("0.2.0")));
     let Ok(Promoted::Moved { to, .. }) = &answer else {
-        panic!("the gate did not promote a given stable: {answer:?}")
+        panic!("the promoter did not promote a given stable: {answer:?}")
     };
     assert_eq!(to.index, second);
     let chain = chain_of(&world, &stable());
@@ -638,10 +624,7 @@ fn a_lines_promotion_signer_is_refused_and_nothing_is_appended() {
     let laptop = named("laptop", &[ClaimKind::Promotion]);
     world.fakes.policy.require(
         Audience::Channel(stable()),
-        given_stable(vec![wanted(
-            ClaimKind::Acceptance,
-            vec![named(GATE, &[ClaimKind::Acceptance]), laptop],
-        )]),
+        given_stable(vec![wanted(ClaimKind::Promotion, vec![laptop])]),
     );
     world.fakes.signer.hold(&SignerId::new("laptop"));
     let before = counts(&world);
@@ -654,11 +637,10 @@ fn a_lines_promotion_signer_is_refused_and_nothing_is_appended() {
     );
     assert_eq!(
         refused(answer),
-        Why::Wanting {
-            kind: ClaimKind::Promotion,
-            check: None,
-            environment: None,
-            signers: vec![SignerId::new(GATE)],
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new("laptop"),
+            approvers: vec![SignerId::new(GATE)],
         }
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
@@ -671,7 +653,7 @@ fn a_lines_promotion_signer_is_refused_and_nothing_is_appended() {
 // Requirement: Only an approver asks for a channel that names approvers
 
 /// `stable` as the policy gives it, who may ask for it named by
-/// `approvers`, none meaning any asker the gate verifies
+/// `approvers`, none meaning any signer that may claim a promotion
 /// (offering-is-never-trusting).
 fn stable_asked_by(world: &World, approvers: &[&str]) {
     let required = match given_stable(vec![]) {
@@ -683,8 +665,12 @@ fn stable_asked_by(world: &World, approvers: &[&str]) {
         } => Required::Channel {
             claims,
             bound_to,
+            approvers: if approvers.is_empty() {
+                Approvers::NoneNamed(promoted_by.clone())
+            } else {
+                Approvers::Named(approvers.iter().map(|a| named(a, &[])).collect())
+            },
             promoted_by,
-            approvers: approvers.iter().map(|a| named(a, &[])).collect(),
         },
         other => other,
     };
@@ -721,7 +707,7 @@ fn an_asker_the_approvers_do_not_name_is_refused_naming_both_and_nothing_is_sign
 }
 
 #[test]
-fn a_channel_naming_no_approvers_is_promoted_by_the_gates_signer_asking() {
+fn a_channel_naming_no_approvers_is_promoted_by_its_promoter_asking() {
     let Two { world, second, .. } = two();
     stable_asked_by(&world, &[]);
     let answer = promoted(&world, &ask(to("0.2.0")));
@@ -936,18 +922,11 @@ fn another_promotion_got_there_first_and_the_ledgers_refusal_is_the_answer() {
     );
 }
 
-/// `lib` published as 0.2.0 with the second signer's rebuild and no
-/// acceptance, the policy for `stable` requiring both.
+/// `lib` published as 0.2.0 with no rebuild, the policy for `stable`
+/// requiring the second signer's.
 fn unaccepted() -> World {
     let world = World::new();
-    let index = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
-    attach(
-        &world,
-        &index,
-        REBUILD,
-        ClaimKind::Rebuild,
-        json!({ "matched": true }),
-    );
+    world.publish_one(&world.ask_for("lib")).unwrap();
     world.fakes.signer.hold(&SignerId::new(GATE));
     world
         .fakes
@@ -992,7 +971,7 @@ fn a_refusal_the_keeper_cannot_record_is_answered_as_it_is_with_the_keepers_word
             assert!(matches!(
                 r.why,
                 Why::Wanting {
-                    kind: ClaimKind::Acceptance,
+                    kind: ClaimKind::Rebuild,
                     ..
                 }
             ));
@@ -1161,10 +1140,10 @@ fn bound() -> Two {
     two.world.fakes.policy.require(
         Audience::Channel(beta()),
         Required::Channel {
-            claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
+            claims: vec![],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     two.world
@@ -1525,7 +1504,6 @@ fn report_on(world: &World, index: &Digest, signer: &str, environment: &str) -> 
 fn after_first(reporters: Vec<NamedSigner>) -> Required {
     Required::Channel {
         claims: vec![
-            wanted(ClaimKind::Acceptance, vec![gate()]),
             wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]),
             RequiredClaim {
                 kind: ClaimKind::Report,
@@ -1537,7 +1515,7 @@ fn after_first(reporters: Vec<NamedSigner>) -> Required {
         ],
         bound_to: Some(ChannelName::new("stable")),
         promoted_by: vec![gate()],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![gate()]),
     }
 }
 
@@ -1556,6 +1534,39 @@ fn no_report_of_first(signers: &[&str]) -> Why {
 }
 
 /// `second`'s index under review by `desk`, as the policy requires.
+/// The one check of a move judging `required` of 0.2.0 at `index`, as
+/// read from a chain, with no name resolved: the claims that satisfied it.
+fn judged_at(world: &World, required: &Required, index: &Digest) -> SeamResult<Vec<Digest>> {
+    let seams = world.fakes.seams();
+    let history = world.history();
+    let at_head = timber_core::Landed::check(seams.landing.as_ref(), &world.main, &world.head)?;
+    let component = world
+        .declared
+        .components
+        .iter()
+        .find(|c| c.name.as_str() == "lib")
+        .cloned()
+        .expect("lib is declared");
+    let subject = timber_core::check::Subject::At(Moved {
+        version: Version::new("0.2.0"),
+        index: index.clone(),
+    });
+    timber_core::check::judge(
+        &seams,
+        &history,
+        &timber_core::check::Asked {
+            branch: &world.main,
+            at_head: &at_head,
+            component: &component,
+            subject: &subject,
+            counted: &[],
+        },
+        required,
+    )?
+    .1
+    .counted()
+}
+
 fn reviewed() -> Two {
     let two = two();
     attach(
@@ -1572,13 +1583,8 @@ fn reviewed() -> Two {
 fn a_report_of_the_environment_required_by_a_signer_that_may_report_counts() {
     let Two { world, second, .. } = reviewed();
     let report = report_on(&world, &second, DEPLOYER, "first");
-    let satisfied = judge(
-        &world.fakes.seams(),
-        &after_first(vec![deployer()]),
-        &second,
-    )
-    .unwrap();
-    assert_eq!(satisfied.len(), 3, "{satisfied:?}");
+    let satisfied = judged_at(&world, &after_first(vec![deployer()]), &second).unwrap();
+    assert_eq!(satisfied.len(), 2, "{satisfied:?}");
     assert_eq!(satisfied.last(), Some(&report));
     assert_eq!(claims_of(&world, &second, ClaimKind::Report), [report]);
 }
@@ -1588,11 +1594,7 @@ fn a_report_of_another_environment_is_refused_naming_the_environment_required() 
     let Two { world, second, .. } = reviewed();
     report_on(&world, &second, DEPLOYER, "second");
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![deployer()]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![deployer()]), &second)),
         no_report_of_first(&[DEPLOYER])
     );
 }
@@ -1606,11 +1608,7 @@ fn a_report_on_another_index_than_the_one_judged_does_not_count() {
     } = reviewed();
     report_on(&world, &first, DEPLOYER, "first");
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![deployer()]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![deployer()]), &second)),
         no_report_of_first(&[DEPLOYER])
     );
 }
@@ -1620,20 +1618,12 @@ fn a_report_by_a_signer_that_may_not_report_stays_attached_and_counts_for_nothin
     let Two { world, second, .. } = reviewed();
     let theirs = report_on(&world, &second, "desk", "first");
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![deployer()]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![deployer()]), &second)),
         no_report_of_first(&[DEPLOYER])
     );
     let listed = named("desk", &[ClaimKind::Review]);
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![listed]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![listed]), &second)),
         no_report_of_first(&["desk"]),
         "a signer listed for a report whose kinds lack it counted"
     );
@@ -1644,12 +1634,12 @@ fn a_report_by_a_signer_that_may_not_report_stays_attached_and_counts_for_nothin
 fn a_report_requirement_naming_no_signer_is_refused_naming_it_whatever_is_attached() {
     let Two { world, second, .. } = reviewed();
     report_on(&world, &second, DEPLOYER, "first");
-    let why = refused(judge(&world.fakes.seams(), &after_first(vec![]), &second));
+    let why = refused(judged_at(&world, &after_first(vec![]), &second));
     assert_eq!(why, no_report_of_first(&[]));
     assert!(why.to_string().contains("no report of first"), "{why}");
 }
 
-// Requirement: The gate brings a chain the store lacks before its first append
+// Requirement: A move brings a chain the store lacks before its first append
 
 /// `stable`'s promotion to `to` from `from`, after `predecessor`, signed
 /// by `signer` holding `as`, as a gate before the drive's store made it.
@@ -1672,6 +1662,8 @@ fn attached_promotion(
         from: from.map(moved),
         predecessor,
         asked_by: SignerId::new(as_),
+        asker: None,
+        cause: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -1684,7 +1676,7 @@ fn attached_promotion(
 }
 
 #[test]
-fn a_chain_from_before_the_drives_store_is_brought_before_the_gates_first_append() {
+fn a_chain_from_before_the_drives_store_is_brought_before_a_moves_first_append() {
     let Two {
         world,
         first,

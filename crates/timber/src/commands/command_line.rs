@@ -8,7 +8,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::bindings::Teller;
 use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 use clap::Parser;
@@ -21,8 +20,8 @@ use timber_core::{
 };
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
-    Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
+    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName,
+    Check, Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
     EnvironmentName, Held, IndexMeta, Ledger, Left, Manifest, Moves, NamedSigner, Outcome, Output,
     OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
     SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
@@ -32,10 +31,6 @@ use timber_seams::{
 fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
 }
-
-/// The job the host's bindings name as what tells the gate, so no
-/// publish here asks it.
-const JOB: &str = "the gate's job in another place";
 
 /// The one component of the repository, its one output packed in `eco`.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"eco\"\n";
@@ -109,7 +104,6 @@ impl Host {
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
-            gate: Teller::Job(JOB.into()),
             trust: Vec::new(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
@@ -240,15 +234,12 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
     let (code, printed) = host.run(&["publish", "HEAD", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let mut printed: Value = serde_json::from_str(&printed).unwrap();
-    // The one thing beside the core's answer: the job that tells the
-    // gate.
-    let gate = printed["value"]["components"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("gate")
-        .expect("the offered version names what tells the gate");
-    assert_eq!(gate, serde_json::json!({ "told_by": "job", "job": JOB }));
-    // And the drive whose store the publish recorded in.
+    assert!(
+        printed["value"]["components"][0].get("gate").is_none(),
+        "the publish names a gate: {printed}"
+    );
+    // The one thing beside the core's answer: the drive whose store the
+    // publish recorded in.
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
 
     let history = host.history();
@@ -332,7 +323,10 @@ fn publish_prints_the_notes_beneath_the_versions_line_and_names_them_in_its_json
         .collect();
     let end = at + 2 + shown.len();
     assert_eq!(lines[at + 2..end], shown, "{printed}");
-    assert!(lines[end].starts_with("  gate: "), "{printed}");
+    assert!(
+        printed.lines().all(|l| !l.starts_with("  gate")),
+        "{printed}"
+    );
 
     let artifact = &json["value"]["components"][0]["value"]["artifacts"][0];
     let store_name = artifact["store_name"].as_str().expect("the store name");
@@ -460,9 +454,10 @@ fn sync_on_a_branch_the_repository_lacks_is_absent_and_one_that_did_not_land_it_
 }
 
 /// `version` of `name` in `eco` put in the host's store with its index,
-/// the name a pin resolves through moved to it, and, where `accepted`,
-/// the gate's acceptance attached to the index.
-fn published(host: &Host, name: &str, version: &str, accepted: bool) {
+/// the name a pin resolves through moved to it, and, where `promoted`,
+/// a promotion by `ci` attached to the index, as a counted move leaves
+/// one.
+fn published(host: &Host, name: &str, version: &str, promoted: bool) {
     let store = &host.fakes.store;
     let meta = ArtifactMeta::new(
         Ecosystem::new("eco"),
@@ -497,27 +492,27 @@ fn published(host: &Host, name: &str, version: &str, accepted: bool) {
         &Version::new(version),
     );
     store.name(&pointer, &index, None).unwrap();
-    if accepted {
-        let gate = SignerId::new("gate");
+    if promoted {
+        let ci = SignerId::new("ci");
         let theirs = timber_fakes::FakeSigner::new();
-        theirs.hold(&gate);
+        theirs.hold(&ci);
         let claim = Claim {
             subject: index.clone(),
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Promotion,
             revision: Revision::new("p1b11s4"),
             build: None,
             body: Value::Null,
         };
         store
-            .attach(&index, &theirs.sign(&claim, &gate).unwrap())
+            .attach(&index, &theirs.sign(&claim, &ci).unwrap())
             .unwrap();
     }
 }
 
-/// The host's checkout pinning `pkg 1.1.0`, which the gate accepted,
+/// The host's checkout pinning `pkg 1.1.0`, which `ci` promoted,
 /// `lib 2.0.0`, which it did not, and `left-pad 1.3.0`, which the store
-/// does not name, under a policy for layouts requiring the gate's
-/// acceptance.
+/// does not name, under a policy for layouts requiring a promotion by
+/// `ci`.
 fn pinning_one_of_each(host: &Host) {
     pinning_one_of_each_served(host);
     // The fake stands for a projection whose clients read files, so the
@@ -548,13 +543,13 @@ fn pinning_one_of_each_served(host: &Host) {
         Audience::Layout,
         Required::Layout {
             claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Promotion,
                 check: None,
                 environment: None,
                 signers: vec![NamedSigner {
-                    id: SignerId::new("gate"),
-                    verified_by: "the gate's key".into(),
-                    kinds: vec![ClaimKind::Acceptance],
+                    id: SignerId::new("ci"),
+                    verified_by: "ci's key".into(),
+                    kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
                 }],
                 asked_of: AskedOf::Every,
@@ -587,8 +582,8 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
     );
     let wanting = &pins[1]["refused"]["why"]["version_wanting"];
     assert_eq!(wanting["version"]["version"], "2.0.0");
-    assert_eq!(wanting["wanting"]["kind"], "acceptance");
-    assert_eq!(wanting["checked"], serde_json::json!(["gate"]));
+    assert_eq!(wanting["wanting"]["kind"], "promotion");
+    assert_eq!(wanting["checked"], serde_json::json!(["ci"]));
 
     let history = host.history();
     let when = layout["value"]["refreshed"]["rendered_at"]
@@ -624,7 +619,7 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
         "{printed}"
     );
     assert!(lines[3].starts_with("  lib 2.0.0: "), "{printed}");
-    assert!(lines[3].contains("acceptance"), "{printed}");
+    assert!(lines[3].contains("promotion"), "{printed}");
     assert_eq!(lines[4], "  1 pin the store does not name", "{printed}");
 }
 
@@ -1024,18 +1019,19 @@ fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
     );
 }
 
-// Requirement: The apply's host tells its own gate of a report
+// Requirement: Apply's answer carries the report and moves no channel
 
 /// When the fake target's apply converges.
 const CONVERGED: &str = "2026-11-06T09:00:00Z";
 
-/// The host as the policy names it: it may accept, promote and report.
+/// The host as the policy names it: it may claim provenance, promote and
+/// report.
 fn host_signer() -> NamedSigner {
     NamedSigner {
         id: SignerId::new("host"),
         verified_by: "the host's key".into(),
         kinds: vec![
-            ClaimKind::Acceptance,
+            ClaimKind::Provenance,
             ClaimKind::Promotion,
             ClaimKind::Report,
         ],
@@ -1043,12 +1039,12 @@ fn host_signer() -> NamedSigner {
     }
 }
 
-/// A channel's policy requiring the host's acceptance and promoted by
-/// the host, bound to `bound_to` where given.
+/// A channel's policy requiring the host's provenance, which its publish
+/// signs, and promoted by the host, bound to `bound_to` where given.
 fn by_the_host(bound_to: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![RequiredClaim {
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Provenance,
             check: None,
             environment: None,
             signers: vec![host_signer()],
@@ -1056,7 +1052,18 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
         }],
         bound_to: bound_to.map(ChannelName::new),
         promoted_by: vec![host_signer()],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![host_signer()]),
+    }
+}
+
+/// A channel's policy requiring no claim of its own, the host its one
+/// promoter, bound to `bound_to` where given.
+fn moved_by_the_host(bound_to: Option<&str>) -> Required {
+    Required::Channel {
+        claims: vec![],
+        bound_to: bound_to.map(ChannelName::new),
+        promoted_by: vec![host_signer()],
+        approvers: Approvers::NoneNamed(vec![host_signer()]),
     }
 }
 
@@ -1064,8 +1071,9 @@ fn second() -> ChannelId {
     ChannelId::new(None, ChannelName::new("second"))
 }
 
-/// The host's head published as 0.1.0, its index carrying the host's
-/// acceptance; `stable` promoted to it by the host; each of `declared`
+/// The host's head published as 0.1.0, its artifact carrying the host's
+/// provenance; `stable` promoted to it by the host, a person's move it
+/// may sign; each of `declared`
 /// declared on `stable`, `srv` with the fake target, converging at
 /// [`CONVERGED`]; and `second`, which comes after `after`, bound to
 /// `stable`. The index and the fake target.
@@ -1079,19 +1087,6 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
             .expect("the index"),
     )
     .unwrap();
-    let acceptance = Claim {
-        subject: index.clone(),
-        kind: ClaimKind::Acceptance,
-        revision: host.head.clone(),
-        build: None,
-        body: serde_json::json!({}),
-    };
-    let envelope = host
-        .fakes
-        .signer
-        .sign(&acceptance, &SignerId::new("host"))
-        .unwrap();
-    host.fakes.store.attach(&index, &envelope).unwrap();
     host.fakes
         .policy
         .require(Audience::Channel(stable()), by_the_host(None));
@@ -1129,21 +1124,21 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
         &second(),
         &after,
         &[host_signer()],
-        by_the_host(Some("stable")),
+        moved_by_the_host(Some("stable")),
     );
     let target = host.fakes.target(&TargetProfile::new("fake"));
     target.at(CONVERGED);
     (index, target)
 }
 
-/// The host's binding with its own steps telling its gate
-/// (the-host-binds-its-seams-in-one-file).
-fn own_gate(host: &Host) -> Binding {
-    Binding {
-        drive: crate::profiles::ledger::drive::open::local(),
-        gate: Teller::Publish,
-        ..host.binding()
-    }
+/// How many times the policy was asked for the channels since its
+/// `before`th call: once by an apply, to check the head's move against
+/// the channel's policy, and never again for a move after its report.
+fn channels_asked(host: &Host, before: usize) -> usize {
+    host.fakes.policy.calls()[before..]
+        .iter()
+        .filter(|c| c.op == PolicyOp::Channels)
+        .count()
 }
 
 /// The promotions `channel`'s chain holds, none where it holds none.
@@ -1159,77 +1154,41 @@ fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
 }
 
 #[test]
-fn srv_applied_on_a_host_that_is_its_gate_moves_the_channel_after_it_and_exits_0() {
-    let mut host = Host::new();
-    let (index, _target) = applicable(&mut host, &["srv"], &["srv"]);
-    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv", "--json"]);
-    assert_eq!(code, 0, "{printed}");
-    let printed: Value = serde_json::from_str(&printed).unwrap();
-    let value = &printed["value"];
-    assert_eq!(value["report"]["answer"], "ok", "{printed}");
-    let after = &value["after"];
-    assert_eq!(after["told_by"], "apply", "{printed}");
-    assert_eq!(after["answer"], "ok", "{printed}");
-    let channels = after["value"]["channels"].as_array().expect("the channels");
-    assert_eq!(channels.len(), 1, "{printed}");
-    assert_eq!(channels[0]["channel"], serde_json::json!(second()));
-    assert_eq!(channels[0]["answer"], "ok", "{printed}");
-    assert_eq!(channels[0]["value"]["after"], "promoted", "{printed}");
-    assert_eq!(channels[0]["value"]["promoted"], "moved", "{printed}");
-    assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
-
-    let chain = promotions(&host.fakes, &second());
-    assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].to.index, index);
-    assert_eq!(chain[0].asked_by, SignerId::new("host"));
-    let report = Digest::parse(value["report"]["value"].as_str().unwrap()).unwrap();
-    assert!(chain[0].policy.claims.contains(&report), "{chain:?}");
-}
-
-#[test]
-fn srv_applied_where_a_job_tells_the_gate_carries_the_jobs_words_and_moves_nothing() {
+fn srv_applied_moves_no_channel_after_it_and_names_no_move() {
     let mut host = Host::new();
     applicable(&mut host, &["srv"], &["srv"]);
     let before = host.fakes.policy.calls().len();
-    let (code, printed) = host.run(&["apply", "srv", "--json"]);
+    let (code, printed) = run_over(&host, host.binding(), &["apply", "srv", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["value"]["report"]["answer"], "ok", "{printed}");
-    assert_eq!(
-        printed["value"]["after"],
-        serde_json::json!({ "told_by": "job", "job": JOB })
-    );
+    assert!(printed["value"].get("after").is_none(), "{printed}");
     assert!(
         promotions(&host.fakes, &second()).is_empty(),
         "second moved"
     );
-    assert!(
-        host.fakes.policy.calls()[before..]
-            .iter()
-            .all(|c| c.op != PolicyOp::Channels),
-        "the channels were asked for a move"
+    assert_eq!(
+        channels_asked(&host, before),
+        1,
+        "the channels were asked beyond the head's check, for a move"
     );
-
     let (code, printed) = host.run(&["apply", "srv"]);
     assert_eq!(code, 0, "{printed}");
-    let lines: Vec<&str> = printed.lines().collect();
-    assert_eq!(
-        lines[lines.len() - 2..],
-        [
-            format!("  after: the gate is told by \"{JOB}\", and no channel moved").as_str(),
-            "drive local"
-        ],
+    assert!(
+        printed.lines().all(|l| !l.starts_with("  after")),
         "{printed}"
     );
 }
 
+// Requirement: Apply's exit is the worst of its parts
+
 #[test]
-fn a_report_the_target_answers_unread_asks_no_gate_and_exits_as_unreadable() {
+fn a_report_the_target_answers_unread_moves_no_channel_and_exits_as_unreadable() {
     let mut host = Host::new();
     let (_, target) = applicable(&mut host, &["srv"], &["srv"]);
     target.holds_no_marker();
     let before = host.fakes.policy.calls().len();
-    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv", "--json"]);
+    let (code, printed) = run_over(&host, host.binding(), &["apply", "srv", "--json"]);
     assert_eq!(code, 3, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["answer"], "ok", "{printed}");
@@ -1242,11 +1201,179 @@ fn a_report_the_target_answers_unread_asks_no_gate_and_exits_as_unreadable() {
         promotions(&host.fakes, &second()).is_empty(),
         "second moved"
     );
+    assert_eq!(
+        channels_asked(&host, before),
+        1,
+        "the channels were asked beyond the head's check, for a move"
+    );
+}
+
+// Requirement: Follow takes a version, or none for the reports
+
+/// `channel` follows each publish, requiring nothing of its own, promoted
+/// by `promoters`.
+fn following(host: &Host, channel: &str, promoters: Vec<NamedSigner>) {
+    let id = ChannelId::new(None, ChannelName::new(channel));
+    host.fakes.policy.require(
+        Audience::Channel(id.clone()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            approvers: Approvers::NoneNamed(promoters.clone()),
+            promoted_by: promoters,
+        },
+    );
+    host.fakes.policy.follows(&id, false);
+}
+
+/// The host's head published as 0.1.0; its index.
+fn published_head(host: &Host) -> Digest {
+    let (code, published) = host.run(&["publish", "HEAD", "--json"]);
+    assert_eq!(code, 0, "{published}");
+    let published: Value = serde_json::from_str(&published).unwrap();
+    Digest::parse(
+        published["value"]["components"][0]["value"]["index"]
+            .as_str()
+            .expect("the index"),
+    )
+    .unwrap()
+}
+
+#[test]
+fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    let index = published_head(&host);
+    let (code, printed) = host.run(&["follow", "0.1.0", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let mut printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
+    assert_eq!(printed["answer"], "ok", "{printed}");
+    let value = &printed["value"];
+    assert_eq!(value["index"], index.as_str(), "{printed}");
+    let channels = value["channels"].as_array().expect("the channels");
+    assert_eq!(channels.len(), 1, "{printed}");
+    assert_eq!(
+        channels[0]["channel"],
+        json!(ChannelId::new(None, ChannelName::new("beta")))
+    );
+    assert_eq!(channels[0]["value"]["after"], "promoted", "{printed}");
+    assert_eq!(channels[0]["value"]["promoted"], "moved", "{printed}");
+    assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
+    let chain = promotions(&host.fakes, &ChannelId::new(None, ChannelName::new("beta")));
+    assert_eq!(chain.len(), 1);
+    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(chain[0].asked_by, SignerId::new("host"));
+
+    // Again: beta is there, nothing is appended, and the exit is 0.
+    let (code, printed) = host.run(&["follow", "0.1.0"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("beta is at 0.1.0"), "{printed}");
+    assert_eq!(
+        promotions(&host.fakes, &ChannelId::new(None, ChannelName::new("beta"))).len(),
+        1
+    );
+    assert!(printed.ends_with("drive local\n"), "{printed}");
+}
+
+#[test]
+fn follow_prints_a_line_for_each_channel_and_exits_1_where_one_is_refused() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    let release = NamedSigner {
+        id: SignerId::new("release"),
+        ..host_signer()
+    };
+    following(&host, "edge", vec![release]);
+    published_head(&host);
+    let (code, printed) = host.run(&["follow", "0.1.0"]);
+    assert_eq!(code, 1, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
     assert!(
-        host.fakes.policy.calls()[before..]
-            .iter()
-            .all(|c| c.op != PolicyOp::Channels),
-        "the channels were asked for a move"
+        lines.iter().any(|l| l.starts_with("  beta moved to 0.1.0")),
+        "{printed}"
+    );
+    let edge = lines.iter().position(|l| *l == "  edge:").expect(&printed);
+    assert!(
+        lines[edge + 1].contains("host may not promote edge; its promoters are release"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn follow_of_a_version_never_published_exits_4_naming_it() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    published_head(&host);
+    let (code, printed) = host.run(&["follow", "0.9.0", "--json"]);
+    assert_eq!(code, 4, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["answer"], "absent", "{printed}");
+    assert!(printed["absent"]["what"]
+        .as_str()
+        .is_some_and(|w| w.contains("v0.9.0")));
+}
+
+#[test]
+fn follow_takes_no_channel() {
+    let parsed = Cli::try_parse_from(["timber", "follow", "0.2.0", "--to", "beta"]);
+    let Err(not) = parsed else {
+        panic!("follow took a channel")
+    };
+    assert_eq!(not.kind(), clap::error::ErrorKind::UnknownArgument);
+    assert_eq!(not.exit_code(), 2);
+}
+
+#[test]
+fn follow_on_the_reports_moves_second_after_srvs_report_naming_it() {
+    let mut host = Host::new();
+    let (index, _target) = applicable(&mut host, &["srv"], &["srv"]);
+    let (code, printed) = host.run(&["apply", "srv", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let applied: Value = serde_json::from_str(&printed).unwrap();
+    let report = Digest::parse(applied["value"]["report"]["value"].as_str().unwrap()).unwrap();
+    assert!(
+        promotions(&host.fakes, &second()).is_empty(),
+        "the apply moved second"
+    );
+
+    let (code, printed) = host.run(&["follow", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let channels = printed["value"]["channels"].as_array().expect("channels");
+    assert_eq!(channels.len(), 1, "{printed}");
+    assert_eq!(channels[0]["channel"], json!(second()));
+    assert_eq!(channels[0]["value"]["promoted"], "moved", "{printed}");
+    assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
+    let chain = promotions(&host.fakes, &second());
+    assert_eq!(chain.len(), 1);
+    assert_eq!(
+        chain[0].cause,
+        Some(timber_seams::Cause::Reports(vec![report.clone()]))
+    );
+    assert!(chain[0].policy.claims.contains(&report), "{chain:?}");
+}
+
+#[test]
+fn follow_holds_a_channel_whose_environments_disagree_naming_each_and_exits_0() {
+    let mut host = Host::new();
+    let (index, _target) = applicable(&mut host, &["srv", "eu"], &["srv", "eu"]);
+    let (code, printed) = host.run(&["apply", "srv"]);
+    assert_eq!(code, 0, "{printed}");
+    let (code, printed) = host.run(&["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    let line = printed
+        .lines()
+        .find(|l| l.starts_with("  second held"))
+        .unwrap_or_else(|| panic!("no held line: {printed}"));
+    assert!(
+        line.contains(&format!("srv last reported 0.1.0 ({index})")),
+        "{line}"
+    );
+    assert!(line.contains("eu: "), "{line}");
+    assert!(
+        promotions(&host.fakes, &second()).is_empty(),
+        "second moved"
     );
 }
 
@@ -1258,7 +1385,7 @@ fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_environments() 
     assert_eq!(code, 1, "{printed}");
     assert!(
         printed.contains(
-            "second comes after srv, and the gate moves it on their reports; no asker may move it"
+            "second comes after srv, and the policy's move moves it on their reports; no person's move may move it"
         ),
         "{printed}"
     );
@@ -1269,36 +1396,6 @@ fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_environments() 
     assert_eq!(
         printed["refused"]["why"]["moves_on_reports"]["after"],
         serde_json::json!(["srv"]),
-        "{printed}"
-    );
-    assert!(
-        promotions(&host.fakes, &second()).is_empty(),
-        "second moved"
-    );
-}
-
-#[test]
-fn a_channel_held_for_an_environment_that_has_not_reported_prints_each_and_exits_as_refused() {
-    let mut host = Host::new();
-    let (index, _target) = applicable(&mut host, &["srv", "eu"], &["srv", "eu"]);
-    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv"]);
-    assert_eq!(code, 1, "{printed}");
-    let lines: Vec<&str> = printed.lines().collect();
-    let at = lines
-        .iter()
-        .position(|l| *l == "  after:")
-        .unwrap_or_else(|| panic!("no after part: {printed}"));
-    assert_eq!(
-        lines[at + 1],
-        "    second held, its environments not at one index:"
-    );
-    assert_eq!(
-        lines[at + 2],
-        format!("      srv last reported 0.1.0 ({index})")
-    );
-    assert_eq!(lines[at + 3], "      eu:");
-    assert!(
-        lines[at + 4].contains("a counted report of environment eu"),
         "{printed}"
     );
     assert!(
@@ -1356,7 +1453,7 @@ fn declared(fakes: &Fakes, channel: &str) {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
 }
@@ -1380,6 +1477,8 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             from: i.checked_sub(1).map(|j| moved(versions[j])),
             predecessor: predecessor.clone(),
             asked_by: SignerId::new("host"),
+            asker: None,
+            cause: None,
             policy: timber_seams::Satisfied {
                 revision: host.head.clone(),
                 claims: vec![acceptance(version)],
@@ -1993,9 +2092,10 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
     }
 }
 
-/// `channel`'s policy scripted on the host's fake policy: the gate's
-/// acceptance, bound to `bound_to` where it names a channel, promoted by
-/// `promoters` and asked for by `approvers`.
+/// `channel`'s policy scripted on the host's fake policy: no claim of its
+/// own, bound to `bound_to` where it names a channel, promoted by
+/// `promoters`, and a person's move of it signed by `approvers`, or by
+/// the promoters where it names none.
 fn channel_policy(
     host: &Host,
     channel: &str,
@@ -2004,22 +2104,18 @@ fn channel_policy(
     approvers: &[&str],
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
+    let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
     host.fakes.policy.require(
         Audience::Channel(id.clone()),
         Required::Channel {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![signer("gate", &[ClaimKind::Acceptance], &[])],
-                asked_of: AskedOf::Every,
-            }],
+            claims: vec![],
             bound_to: bound_to.map(ChannelName::new),
-            promoted_by: promoters
-                .iter()
-                .map(|p| signer(p, &[ClaimKind::Acceptance], &[]))
-                .collect(),
-            approvers: approvers.iter().map(|a| signer(a, &[], &[])).collect(),
+            promoted_by: promoters.iter().map(promoting).collect(),
+            approvers: if approvers.is_empty() {
+                Approvers::NoneNamed(promoters.iter().map(promoting).collect())
+            } else {
+                Approvers::Named(approvers.iter().map(promoting).collect())
+            },
         },
     );
     id
@@ -2092,9 +2188,9 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
 #[test]
 fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
     let host = Host::new();
-    let beta = channel_policy(&host, "beta", None, &["gate"], &[]);
+    let beta = channel_policy(&host, "beta", None, &["main"], &[]);
     host.fakes.policy.follows(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["gate"], &[]);
+    channel_policy(&host, "stable", Some("beta"), &["main"], &[]);
     host.fakes.policy.holds(
         &ChannelId::new(None, ChannelName::new("canary")),
         Moves::EachPublish { prereleases: true },
@@ -2150,11 +2246,11 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
 #[test]
 fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value() {
     let host = Host::new();
-    let alpha = channel_policy(&host, "alpha", None, &["gate"], &[]);
+    let alpha = channel_policy(&host, "alpha", None, &["main", "desk"], &[]);
     host.fakes.policy.follows(&alpha, true);
-    let beta = channel_policy(&host, "beta", None, &["gate"], &[]);
+    let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
     host.fakes.policy.follows(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["ci", "gate"], &["ci"]);
+    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["ci"]);
 
     let (lines, json) = policy_lines(&host);
     let printed = lines.join("\n");
@@ -2167,12 +2263,21 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     let alpha = at("  alpha, each publish, prereleases too");
     assert_eq!(
         lines[alpha + 3],
-        "    may be asked for by any asker",
+        "    signed for a person by any signer that may claim a promotion",
         "{printed}"
     );
     let stable = at("  stable, bound to beta");
-    assert_eq!(lines[stable + 2], "    promoted by ci, gate", "{printed}");
-    assert_eq!(lines[stable + 3], "    may be asked for by ci", "{printed}");
+    assert_eq!(lines[stable + 2], "    promoted by ci, main", "{printed}");
+    assert_eq!(lines[alpha + 2], "    promoted by main, desk", "{printed}");
+    assert!(
+        lines.iter().all(|l| !l.contains("gate")),
+        "the policy names a gate: {printed}"
+    );
+    assert_eq!(
+        lines[stable + 3],
+        "    signed for a person by ci",
+        "{printed}"
+    );
 
     let channels = json["value"]["channels"]["value"]["in_force"]
         .as_array()
@@ -2186,7 +2291,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
     assert_eq!(
-        stable["policy"]["value"]["channel"]["approvers"][0]["id"],
+        stable["policy"]["value"]["channel"]["approvers"]["named"][0]["id"],
         "ci"
     );
 }
@@ -2220,9 +2325,9 @@ fn grown(host: &Host) -> Revision {
 }
 
 /// Over `fakes`, the host's head published as 0.1.0 and `second`, landed
-/// and built, as 0.2.0, each index carrying the host's acceptance, and
-/// the policy for `stable` requiring it of the host, which it names for
-/// acceptance and promotion.
+/// and built, as 0.2.0, each artifact carrying the provenance the host's
+/// publish signs, and the policy for `stable` requiring it of the host,
+/// which it names for provenance and promotion.
 fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes.landing.land(&Branch::new("main"), second);
     fakes.build.made(
@@ -2250,41 +2355,29 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
             },
         )
         .unwrap();
-        let Ok(timber_core::Published::Version { index, .. }) = &published.components[0].1 else {
+        let Ok(timber_core::Published::Version { .. }) = &published.components[0].1 else {
             panic!("nothing was published: {published:?}")
         };
-        let acceptance = Claim {
-            subject: index.clone(),
-            kind: ClaimKind::Acceptance,
-            revision: revision.clone(),
-            build: None,
-            body: serde_json::json!({}),
-        };
-        let envelope = fakes
-            .signer
-            .sign(&acceptance, &SignerId::new("host"))
-            .unwrap();
-        timber_seams::Store::attach(&fakes.store, index, &envelope).unwrap();
     }
     let host_signer = NamedSigner {
         id: SignerId::new("host"),
         verified_by: "the host's key".into(),
-        kinds: vec![ClaimKind::Acceptance, ClaimKind::Promotion],
+        kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
     };
     fakes.policy.require(
         Audience::Channel(stable()),
         Required::Channel {
             claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Provenance,
                 check: None,
                 environment: None,
                 signers: vec![host_signer.clone()],
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![host_signer],
-            approvers: vec![],
+            promoted_by: vec![host_signer.clone()],
+            approvers: Approvers::NoneNamed(vec![host_signer]),
         },
     );
 }
@@ -2375,7 +2468,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
             claims: vec![],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
     let (code, printed) = host.run(&["policy"]);
@@ -2408,7 +2501,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     );
     assert_eq!(
         lines[channels + 8],
-        "    may be asked for by any asker",
+        "    signed for a person by any signer that may claim a promotion",
         "{printed}"
     );
     assert!(

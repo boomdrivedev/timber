@@ -10,17 +10,11 @@
 //! repository with none is absent before the core is asked
 //! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
-//! After the core's publish has answered, the command tells the host's
-//! gate of each version it offered where the bindings file names this
-//! host's publish as what tells it, or names no `[gate]`
-//! (the-host-binds-its-seams-in-one-file), in the same run, and prints
-//! the gate's answer beside the version's; where the file names a job,
-//! it says so and asks the gate nothing
-//! (the-core-starts-nothing-after-an-offer-or-a-landing). The core's
-//! publish reaches nothing of the gate: this step, the host's binding
-//! of what tells it, calls one and then the other. It reads the moment
-//! of the gate's act from the clock and hands it to the core, which
-//! reads none.
+//! A publish offers and does nothing more: it moves no channel and tells
+//! nothing to move one. Main's CI job runs `timber follow` as a step of
+//! its own after it (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+//! the-core-starts-nothing-after-an-offer-or-a-landing,
+//! a-channel-move-is-signed-by-whoever-makes-it).
 //!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
@@ -30,15 +24,10 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use serde_json::{json, Value};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
-use timber_core::{
-    accept, answer_json, publish, AcceptAsk, Ask, Judged, Moved, Publish, Published, ToldBy,
-    WhyWanting, LOCAL,
-};
-use timber_seams::{Branch, ComponentName, RequiredClaim, SeamError, SeamResult, Source};
+use timber_core::{answer_json, publish, Ask, Publish, Published, LOCAL};
+use timber_seams::{Branch, ComponentName, SeamError, SeamResult, Source};
 
-use crate::bindings::Teller;
 use crate::commands::now;
 use crate::{render, unsigned, Binding};
 
@@ -62,54 +51,6 @@ pub struct PublishArgs {
     pub json: bool,
 }
 
-/// The core's publish answer and, for each component in its order, what
-/// tells the gate of the version it offered, none where it offered none.
-struct Offered {
-    publish: Publish,
-    gate: Vec<Option<Gate>>,
-}
-
-/// What became of telling the gate of one version a publish offered.
-#[derive(Clone, Debug, PartialEq)]
-enum Gate {
-    /// This host's publish told its own gate, and this is its answer.
-    Told(SeamResult<Judged>),
-    /// A job outside timber tells the gate, in the file's words; the
-    /// gate was not asked.
-    Job(String),
-}
-
-impl Gate {
-    /// The version's `gate` member, in the core's one form.
-    fn json(&self) -> Value {
-        match self {
-            Gate::Told(answer) => {
-                let mut value = answer_json(answer);
-                value["told_by"] = json!("publish");
-                value
-            }
-            Gate::Job(words) => json!({ "told_by": "job", "job": words }),
-        }
-    }
-
-    /// The exit code the gate's part adds: a refusal or a channel held
-    /// counts as refused, and a channel's own answer by its kind; a job
-    /// adds none, the publish having done what it was asked.
-    fn code(&self) -> i32 {
-        match self {
-            Gate::Told(Err(not)) => render::code(not),
-            Gate::Told(Ok(Judged::Refused { .. })) => render::REFUSED,
-            Gate::Told(Ok(Judged::Accepted { channels, .. })) => {
-                render::worst(channels.iter().map(|(_, moved)| match moved {
-                    Ok(Moved::Held { .. }) => render::REFUSED,
-                    other => render::exit(other),
-                }))
-            }
-            Gate::Job(_) => render::OK,
-        }
-    }
-}
-
 pub fn run(
     args: &PublishArgs,
     binding: &SeamResult<Binding>,
@@ -124,19 +65,12 @@ pub fn run(
         text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
-        Ok(offered) => render::worst(
-            offered
-                .publish
-                .components
-                .iter()
-                .map(|(_, a)| render::exit(a))
-                .chain(offered.gate.iter().flatten().map(Gate::code)),
-        ),
+        Ok(publish) => render::worst(publish.components.iter().map(|(_, a)| render::exit(a))),
         Err(not) => render::code(not),
     }
 }
 
-fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Offered> {
+fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Publish> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let signer = binding.signer.clone().ok_or_else(unsigned)?;
     let history = binding.history(at)?;
@@ -158,136 +92,19 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         tree: tree.display().to_string(),
         at: now(),
     };
-    let publish = publish(&binding.seams, &history, &ask)?;
-    // Only once the publish has answered: the gate, told of each version
-    // it offered, where this host's publish is what tells it
-    // (the-core-starts-nothing-after-an-offer-or-a-landing).
-    let gate = publish
-        .components
-        .iter()
-        .map(|(component, answer)| {
-            let Ok(Published::Version { version, index, .. }) = answer else {
-                return None;
-            };
-            Some(match &binding.gate {
-                Teller::Publish => Gate::Told(accept(
-                    &binding.seams,
-                    &history,
-                    &AcceptAsk {
-                        branch: ask.branch.clone(),
-                        component: Some(component.clone()),
-                        version: version.clone(),
-                        told: ToldBy::Publish {
-                            index: index.clone(),
-                        },
-                        gate: ask.signer.clone(),
-                        when: now(),
-                    },
-                )),
-                Teller::Job(words) => Gate::Job(words.clone()),
-            })
-        })
-        .collect();
-    Ok(Offered { publish, gate })
+    publish(&binding.seams, &history, &ask)
 }
 
 /// The answer as one JSON document: the publish's, in the core's one
-/// form, each offered version's entry with its `gate` member.
+/// form.
 fn json(
     out: &mut dyn Write,
-    answer: &SeamResult<Offered>,
+    answer: &SeamResult<Publish>,
     drive: Option<&weir_resident::store::DriveId>,
 ) -> io::Result<()> {
-    let mut value = match answer {
-        Ok(offered) => {
-            let mut value = answer_json::<&Publish>(&Ok(&offered.publish));
-            for (i, gate) in offered.gate.iter().enumerate() {
-                if let Some(gate) = gate {
-                    value["value"]["components"][i]["gate"] = gate.json();
-                }
-            }
-            value
-        }
-        Err(not) => answer_json::<()>(&Err(not.clone())),
-    };
+    let mut value = answer_json(answer);
     render::in_drive(&mut value, drive);
     render::document(out, &value)
-}
-
-/// A required claim as a person names it: its kind and its check.
-fn wanting(wanting: &RequiredClaim, why: &WhyWanting) -> String {
-    timber_core::wanting_words(wanting, why)
-}
-
-/// The gate's part of one offered version, below the version's lines.
-fn gate(out: &mut dyn Write, version: &str, gate: &Gate) -> io::Result<()> {
-    match gate {
-        Gate::Told(Err(not)) => {
-            writeln!(out, "  gate:")?;
-            render::not(out, "    ", not)
-        }
-        Gate::Told(Ok(Judged::Refused {
-            artifact,
-            wanting: claim,
-            why,
-            ..
-        })) => writeln!(
-            out,
-            "  gate: refused, {version} stays offered: {artifact} lacks {}",
-            wanting(claim, why)
-        ),
-        Gate::Told(Ok(Judged::Accepted {
-            acceptance,
-            already,
-            one_host,
-            channels,
-            ..
-        })) => {
-            write!(out, "  gate: accepted, acceptance {acceptance}")?;
-            if *one_host {
-                write!(out, ", one host offered and accepted")?;
-            }
-            if *already {
-                write!(out, ", accepted already")?;
-            }
-            writeln!(out)?;
-            for (channel, moved) in channels {
-                match moved {
-                    Ok(Moved::Promoted {
-                        from,
-                        to,
-                        promotion,
-                        ..
-                    }) => writeln!(
-                        out,
-                        "    {channel} promoted from {} to {to}: claim {promotion}",
-                        from.as_ref()
-                            .map_or_else(|| "nothing".to_string(), ToString::to_string)
-                    )?,
-                    Ok(Moved::There { at }) => writeln!(out, "    {channel} at {at} already")?,
-                    Ok(Moved::Held {
-                        artifact,
-                        wanting: claim,
-                        why,
-                        ..
-                    }) => writeln!(
-                        out,
-                        "    {channel} held: {artifact} lacks {}",
-                        wanting(claim, why)
-                    )?,
-                    Err(not) => {
-                        writeln!(out, "    {channel}:")?;
-                        render::not(out, "      ", not)?;
-                    }
-                }
-            }
-            Ok(())
-        }
-        Gate::Job(words) => writeln!(
-            out,
-            "  gate: {version} is offered, and the gate is told by \"{words}\""
-        ),
-    }
 }
 
 /// The root a publish recorded, or the history it carried, before its
@@ -331,19 +148,18 @@ fn root(out: &mut dyn Write, rooted: &Rooted) -> io::Result<()> {
     Ok(())
 }
 
-fn text(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
-    let offered = match answer {
-        Ok(offered) => offered,
+fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
+    let publish = match answer {
+        Ok(publish) => publish,
         Err(not) => return render::not(out, "", not),
     };
-    let publish = &offered.publish;
     if let Some(rooted) = &publish.rooted {
         root(out, rooted)?;
     }
     if publish.components.is_empty() {
         writeln!(out, "no component was touched since its last release")?;
     }
-    for ((component, answer), told) in publish.components.iter().zip(&offered.gate) {
+    for (component, answer) in &publish.components {
         match answer {
             Ok(Published::Version {
                 version,
@@ -390,9 +206,6 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
                         writeln!(out, "{}", format!("    {line}").trim_end())?;
                     }
                 }
-                if let Some(told) = told {
-                    gate(out, version.as_str(), told)?;
-                }
             }
             Ok(Published::Unchanged { last, .. }) => match last {
                 Some(last) => writeln!(out, "{component} unchanged since {last}")?,
@@ -422,15 +235,12 @@ mod tests {
     }
 
     fn printed(rooted: Rooted) -> String {
-        let offered = Offered {
-            publish: Publish {
-                rooted: Some(rooted),
-                components: vec![],
-            },
-            gate: vec![],
+        let publish = Publish {
+            rooted: Some(rooted),
+            components: vec![],
         };
         let mut out = Vec::new();
-        text(&mut out, &Ok(offered)).unwrap();
+        text(&mut out, &Ok(publish)).unwrap();
         String::from_utf8(out).unwrap()
     }
 

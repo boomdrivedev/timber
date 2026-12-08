@@ -120,8 +120,8 @@ fn store(out: &mut dyn Write, store: &SeamResult<Mirrored>) -> io::Result<()> {
     writeln!(out)
 }
 
-/// A promotion's answer as a person reads it, the gate's move on reports
-/// among them.
+/// A promotion's answer as a person reads it, the policy's move that
+/// `timber follow` makes among them.
 pub(crate) fn text(out: &mut dyn Write, answer: &SeamResult<Promoted>) -> io::Result<()> {
     match answer {
         Err(not) => render::not(out, "", not),

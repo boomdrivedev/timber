@@ -1,0 +1,11 @@
+# A channel's approver that [signers] lets claim provenance alone.
+[signers.laptop]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop"
+kinds = ["provenance"]
+
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[channels.stable]
+approvers = ["laptop"]

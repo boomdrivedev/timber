@@ -7,9 +7,10 @@ use crate::world::World;
 use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForce, InForceAsk};
 use timber_fakes::{FakePolicy, LandingOp, PolicyOp, PROFILE};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, HeldChannel, Keeping, Moves, Policy, PolicyChannels, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source, TargetProfile, Why,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredChannel, DeclaredEnvironment, HeldChannel, Keeping, Moves, Policy, PolicyChannels,
+    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source, TargetProfile,
+    Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -35,7 +36,7 @@ fn channel_policy(bound_to: Option<&str>) -> Required {
         claims: vec![],
         bound_to: bound_to.map(ChannelName::new),
         promoted_by: vec![],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![]),
     }
 }
 

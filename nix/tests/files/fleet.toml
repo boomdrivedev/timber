@@ -1,8 +1,5 @@
 # Written by timber's flake module from services.timber.settings; a change goes there.
 
-[gate]
-job = "the release job a push to main wakes"
-
 [landing.sluice]
 remote = "origin"
 

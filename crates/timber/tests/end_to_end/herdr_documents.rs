@@ -32,8 +32,8 @@ use timber::{run, Cli};
 use timber_core::{Reported, RepositoryName};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    ChannelId, ChannelName, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest, Moved,
-    Promotion, Revision, Satisfied, Signer, SignerId, Store, Version,
+    Asker, ChannelId, ChannelName, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest,
+    Moved, Promotion, Revision, Satisfied, Signer, SignerId, Store, Version,
 };
 
 /// Where the plugin's tests read the documents of `scene`.
@@ -115,8 +115,8 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
     let channel = ChannelId::new(None, ChannelName::new(channel));
     let binding = host.bind(at).expect("the host binds");
     let ledger = &binding.seams.ledger;
-    let gate = FakeSigner::new();
-    gate.hold(&SignerId::new("gate"));
+    let ci = FakeSigner::new();
+    ci.hold(&SignerId::new("ci"));
     let mut head = timber_core::channel(ledger.as_ref(), &channel).unwrap();
     for (n, to) in moves.iter().enumerate() {
         let (from, predecessor) = match &head {
@@ -131,17 +131,19 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
             to: to.clone(),
             from,
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new("gate"),
+            asked_by: SignerId::new("ci"),
+            asker: Some(Asker::Ci),
+            cause: None,
             policy: Satisfied {
                 revision: policy.clone(),
                 claims: vec![Digest::of(
-                    format!("{}'s acceptance", to.version).as_bytes(),
+                    format!("{}'s provenance", to.version).as_bytes(),
                 )],
             },
             at: 1_793_000_000 + n as u64,
         };
-        let envelope = gate
-            .sign(&promotion.claim(policy.clone()), &SignerId::new("gate"))
+        let envelope = ci
+            .sign(&promotion.claim(policy.clone()), &SignerId::new("ci"))
             .unwrap();
         ledger
             .append(&channel, &envelope, predecessor.as_ref())
@@ -494,7 +496,7 @@ fn the_environments_the_plugin_renders_are_the_binarys_own() {
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
              [signers.deployer]\nssh = \"{}\"\nkinds = [\"report\"]\n\n\
-             [signers.ops]\nssh = \"{}\"\nkinds = [\"review\"]\n\n\
+             [signers.ops]\nssh = \"{}\"\nkinds = [\"promotion\"]\n\n\
              [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n\n\
              [environments.srv]\nchannel = \"beta\"\n\n\
              [environments.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"ops\"]\n\n\

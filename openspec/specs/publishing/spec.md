@@ -287,13 +287,21 @@ their claim and their text (19, 57, 134, 138).
 ### Requirement: A publish offers and does nothing more
 
 A publish SHALL never accept, promote, move a channel or reach a target,
-and SHALL move no name in the store but its version's and its
-artifacts' names (20, 138, core.10, I2).
+SHALL tell nothing of what it offered, and SHALL move no name in the
+store but its version's and its artifacts' names (20, 138, core.10,
+I2). A channel that follows each publish moves only at the policy's
+move, a step of its own after the publish
+(publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 
 #### Scenario: No channel moved
 
 - **WHEN** a version of two artifacts is published with a target and a keeper bound
 - **THEN** the fake keeper and the fake target record no call, and the fake store records three names made, the two artifacts' and the version's
+
+#### Scenario: A following channel stays where it was
+
+- **WHEN** a version is published in a repository where `beta` follows each publish
+- **THEN** `beta`'s chain holds no new promotion, the store's name `beta` is not moved, and no claim but the publish's own is attached to the index
 
 ### Requirement: The index carries the publisher's layout policy
 
@@ -309,7 +317,7 @@ core.8, core.9).
 - **THEN** the index carries one layout-policy claim by the publishing host naming the revision and the claims that policy requires, attached before the first artifact's name was made
 
 #### Scenario: A publish with no layout line
-- **WHEN** a revision whose policy file names a gate signer and no `[layout]` is published
+- **WHEN** a revision whose policy file lists a signer that may claim a promotion and no `[layout]` is published
 - **THEN** the index carries no layout-policy claim, and the given is left for a consumer to lay beneath itself
 
 #### Scenario: A publish with no policy file
@@ -386,14 +394,14 @@ name no repository, and the publish SHALL go on.
 
 A publish of a declared component SHALL make the version's store name
 `<component>:<tag>`, and a publish of a repository that declares none
-the bare tag, as it did before; the gate's acceptance, a promotion, the
-host's record and verify SHALL resolve a version by the same name (22,
-125, C.1, core.4).
+the bare tag, as it did before; the policy's move, a person's
+promotion, the host's record and verify SHALL resolve a version by the
+same name (22, 125, C.1, core.4).
 
 #### Scenario: A declared component published and accepted
 
-- **WHEN** the component `lib` with prefix `lib-v` is published at 1.2.0, and the gate is asked to accept `lib` 1.2.0
-- **THEN** the fake store's name `lib:lib-v1.2.0` resolves to the index, the store holds no name `lib-v1.2.0`, and the gate resolves `lib:lib-v1.2.0` to that index
+- **WHEN** the component `lib` with prefix `lib-v` is published at 1.2.0, and the policy's move, `timber follow`, is asked of `lib` 1.2.0
+- **THEN** the fake store's name `lib:lib-v1.2.0` resolves to the index, the store holds no name `lib-v1.2.0`, and the policy's move resolves `lib:lib-v1.2.0` to that index
 
 #### Scenario: A version held under its bare tag
 
@@ -541,12 +549,12 @@ cache entry SHALL be carried.
 
 #### Scenario: A move carried
 
-- **WHEN** a repository that published `v1.2.0` and moved `beta` to it under `acme/app` publishes from a checkout whose remote now names `acme/site`
-- **THEN** `acme/app` holds the mark naming `acme/site`, `acme/site` holds `v1.2.0` with its acceptance and promotion and `beta` at its index, and the record's last root is `acme/site`, each before the new version is claimed
+- **WHEN** a repository that published `v1.2.0`, whose index carries an acceptance as an older timber attached it, and moved `beta` to it under `acme/app` publishes from a checkout whose remote now names `acme/site`
+- **THEN** `acme/app` holds the mark naming `acme/site`, `acme/site` holds `v1.2.0` with every claim on it, the acceptance as it was made and the promotion among them, and `beta` at its index, and the record's last root is `acme/site`, each before the new version is claimed
 
 #### Scenario: A version published before the move promoted after it
 
-- **WHEN** after the carry the gate promotes `v1.2.0` to `stable` at `acme/site`, `stable` being at `v1.1.0` under `acme/app`
+- **WHEN** after the carry a person promotes `v1.2.0` to `stable` at `acme/site` with `timber promote`, `stable` being at `v1.1.0` under `acme/app`
 - **THEN** the promotion is appended after the head `stable` had under `acme/app`
 
 #### Scenario: Cache entries stay
@@ -627,7 +635,7 @@ it reads any chain, and SHALL append nothing to the ledger (105, 120,
 
 #### Scenario: A move read across its roots
 
-- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, through a keeper the host's bindings bind for `acme/site` with no roots, and the gate then promotes `beta` again
+- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, through a keeper the host's bindings bind for `acme/site` with no roots, and the policy's move then moves `beta` again
 - **THEN** the carry appends no promotion, and `beta`'s chain answers the promotion appended under `acme/app` and then the one under `acme/site`, which names it as its predecessor
 
 ### Requirement: A refused publish is recorded

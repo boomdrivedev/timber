@@ -11,11 +11,13 @@ the gate and the ledger read them.
 ### Requirement: Each channel says how it moves
 
 The policy SHALL answer, of every channel it lists, exactly one of
-three ways it moves: on each accepted publish, as the gate's own act
-(95); by a promotion alone; or bound, naming the channel of the same
-component it is bound to (37, 83, 125, 131). A channel that moves on
-each publish SHALL never be bound, and SHALL say whether it takes
-prereleases as well as releases (C.10).
+three ways it moves: on each publish, by the policy's move
+(`timber follow`) once the version carries every claim the policy
+requires (`a-channel-move-is-signed-by-whoever-makes-it`); by a
+promotion alone; or bound, naming the channel of the same component it
+is bound to (37, 83, 125, 131). A channel that moves on each publish
+SHALL never be bound, and SHALL say whether it takes prereleases as
+well as releases (C.10).
 
 #### Scenario: Three channels, three ways
 
@@ -68,8 +70,8 @@ names.
 
 #### Scenario: A given's policy with no line written
 
-- **WHEN** the policy file writes no channel and names `gate` as a signer that may claim acceptance, and the policy for `beta` and for `stable` is asked
-- **THEN** each answers the gate's acceptance with `gate` as its promoter, `stable` naming `beta` as the channel it is bound to, and neither is absent
+- **WHEN** the policy file writes no channel and names `main` as a signer that may claim a promotion, and the policy for `beta` and for `stable` is asked
+- **THEN** each answers no claim of its own, with `main` as its promoter, `stable` naming `beta` as the channel it is bound to, and neither is absent
 
 #### Scenario: A repository with no policy file
 
@@ -79,7 +81,7 @@ names.
 #### Scenario: Another fragment
 
 - **WHEN** the profile is given, in place of the shipped fragment, one holding only `edge` moving on each publish, and the revision holds no policy file
-- **THEN** the channels answer is `edge` alone, and the gate moves `edge` on an accepted publish with nothing else changed
+- **THEN** the channels answer is `edge` alone, and the policy's move moves `edge` on a publish with nothing else changed
 
 ### Requirement: One line switches a held given on
 
@@ -95,7 +97,7 @@ binding or environment.
 #### Scenario: alpha switched on
 
 - **WHEN** the file declares no component and holds `[channels.alpha]` and nothing under it
-- **THEN** the channels answer lists `alpha` moving on each publish with prereleases beside `beta` and `stable`, and the policy for `alpha` names the gate as its promoter
+- **THEN** the channels answer lists `alpha` moving on each publish with prereleases beside `beta` and `stable`, and the policy for `alpha` names the signers `[signers]` lets claim a promotion as its promoters
 
 #### Scenario: lts of one component
 
@@ -142,15 +144,15 @@ amended at boomdrivedev/blueprints b1267d7, 131 as amended at 1ae1cc5).
 A key the repository writes in a given channel's table SHALL replace
 the fragment's key: `on_each_publish` or `bound_to` SHALL replace how
 the channel moves, both keys together; `prereleases` SHALL replace
-whether a following channel takes prereleases; `require` SHALL add the
-claims its versions must carry after the gate's acceptance; and
-`approvers` SHALL narrow who may ask for it (C.10). No line SHALL widen
-who signs a given's promotion (32, C.10).
+whether a following channel takes prereleases; `require` SHALL add
+claims, asked after those each version requires; and `approvers` SHALL
+narrow who may sign a person's move of it (C.10). No line SHALL widen
+who signs (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 
 #### Scenario: A line that adds a claim
 
 - **WHEN** `[channels.stable]` requires a rebuild claim from `verifier`
-- **THEN** the policy for `stable` requires the gate's acceptance and then the rebuild, and `stable` is still bound to `beta`
+- **THEN** the policy for `stable` requires the rebuild alone, which a check of a move asks after the claims each version requires, and `stable` is still bound to `beta`
 
 #### Scenario: stable bound to alpha
 
@@ -172,48 +174,30 @@ who signs a given's promotion (32, C.10).
 - **WHEN** `[channels.beta]` names `bound_to = "stable"` while `stable` is bound to `beta`
 - **THEN** the channels are unreadable naming a table of the cycle
 
-### Requirement: The gate's signer promotes a given channel
-
-The policy for a channel the givens hold and the table in force lists
-SHALL require the gate's acceptance and SHALL name as the signers that
-may sign its promotion the signers the policy lets claim acceptance,
-the gate (32), whatever a line under the channel names; any other signer's promotion of it SHALL be refused
-naming the promotion and those signers (9, 116).
-
-#### Scenario: The gate promotes stable
-
-- **WHEN** the policy file names `gate` with kinds `acceptance` alone, writes no channel, and the host signing as `gate` promotes an accepted version `beta` has held to `stable`
-- **THEN** `stable` moves, and the promotion claim is made by `gate`
-
-#### Scenario: A line naming another promoter
-
-- **WHEN** `[channels.stable]` requires an acceptance from `gate` and names `laptop`, kinds `promotion`, among its signers, and the host signing as `laptop` promotes to `stable`
-- **THEN** the promotion is refused naming the promotion and `gate`, and nothing is appended
-
 ### Requirement: Who may ask for a channel
 
 A channel moved by an asking, one that moves by a promotion alone, is
-bound, or is made by a manual environment, SHALL be moved at the asking
-of any asker the gate verifies, the host's own signer while no identity
-provider stands (129), unless its table names `approvers`, signers the
-policy names, and then only at the asking of one of them (32, C.10).
-The same key under a given SHALL narrow who may ask for it, and SHALL
-never widen who signs.
+bound, or is made by a manual environment, SHALL be moved by a person's
+move signed by any signer `[signers]` lets claim a promotion, a key
+standing for the person, unless its table names `approvers`, signers
+the policy names, and then only by one of them (C.10). The same key
+under a given SHALL narrow who may ask for it, and SHALL never widen
+who signs (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 
 #### Scenario: stable narrowed to one asker
 
-- **WHEN** `[signers.ci]` and `[signers.desk]` may both claim acceptance, `[channels.stable]` names `approvers = ["ci"]`, and the host signing as `desk` promotes to `stable` a version `beta` has held
-- **THEN** the promotion is refused naming `desk` as the asker and `ci` as who may ask, and nothing is signed or appended
+- **WHEN** `[signers.ops]` and `[signers.desk]` may both claim a promotion, `[channels.stable]` names `approvers = ["ops"]`, and the host signing as `desk` promotes to `stable` a version `beta` has held
+- **THEN** the promotion is refused naming `desk` as the asker and `ops` as who may ask, and nothing is signed or appended
 
 #### Scenario: The approver asks
 
-- **WHEN** the same policy, and the host signing as `ci` promotes to `stable` a version `beta` has held
-- **THEN** `stable` moves, its claim made by `ci` and naming `ci` as who asked
+- **WHEN** the same policy, and the host signing as `ops` promotes to `stable` a version `beta` has held
+- **THEN** `stable` moves, its claim made by `ops`, naming `ops` as who asked and `person` as its asker's kind
 
 #### Scenario: lts moves only at an asking
 
-- **WHEN** `[channels.lts]` is written, and the gate accepts a version a publish told it of
-- **THEN** `beta` moves and `lts` does not, and `lts` moves only when a promotion of it is asked for
+- **WHEN** `[channels.lts]` is written, and `timber follow` runs on a published version
+- **THEN** `beta` moves and `lts` does not, and `lts` moves only at a person's move of it
 
 ### Requirement: A manual environment has a channel of its own
 
@@ -259,17 +243,23 @@ through `after` SHALL make the channels unreadable naming the table.
 
 ### Requirement: An environment's channel is read as any channel
 
-A channel an environment's words make SHALL be listed, judged and
-promoted like a given channel: its policy requires the gate's
-acceptance and its promotion is signed by the gate's signer (131,
-C.10). A line under it SHALL add claims after the gate's acceptance;
-one naming another way it moves SHALL be unreadable naming its table,
-since the environment's words say how it moves (C.10).
+A channel an environment's words make SHALL be listed, judged and moved
+like a given channel: its policy requires the claims its line adds,
+then, for one an `after` makes, a report of each environment it comes
+after, and its promoters are the signers `[signers]` lets claim a
+promotion (131, C.10). A line under it naming another way it moves
+SHALL be unreadable naming its table, since the environment's words say
+how it moves (C.10).
 
 #### Scenario: Promoting prod
 
-- **WHEN** `prod` is made by a manual environment bound to `stable`, and the gate's signer promotes to `prod` a version `stable` has held
+- **WHEN** `prod` is made by a manual environment bound to `stable`, and the host signing as a signer `[signers]` lets claim a promotion promotes to `prod` a version `stable` has held
 - **THEN** `prod` moves, and its chain holds the promotion
+
+#### Scenario: The policy of a channel an after makes
+
+- **WHEN** `us` names `stable` with `policy = "manual"`, `eu` names `stable` with `after = ["us"]`, and the policy for `eu` is asked
+- **THEN** it requires a report of `us` and no acceptance, and names the signers `[signers]` lets claim a promotion as its promoters
 
 #### Scenario: A line under prod that rebinds it
 
@@ -285,25 +275,13 @@ the core SHALL know only the three ways a channel moves (C.10, 131).
 
 #### Scenario: Channels of no given name
 
-- **WHEN** the fake policy lists only `edge`, moving on each publish, and `next`, bound to `edge`, both promoted by the gate's signer, and the gate accepts a version a publish told it of
-- **THEN** `edge` moves, and the gate's signer's promotion moves `next` to that version, as `beta` and `stable` would move
+- **WHEN** the fake policy lists only `edge`, moving on each publish, and `next`, bound to `edge`, and the policy's move runs on a published version
+- **THEN** `edge` moves, and a person's move moves `next` to that version, as `beta` and `stable` would move
 
 #### Scenario: A fragment of other names
 
 - **WHEN** the policy file profile is given a fragment holding `nightly` moving on each publish and `release` bound to it, and a file holding `[channels.release]` with a `require`
-- **THEN** the channels answer `nightly` and `release` as the fragment and the line say, and the policy for `release` names the gate as its promoter
-
-### Requirement: The gate and the ledger learn a channel through the answer
-
-The gate SHALL find the channels that follow each publish, and the
-ledger's promotion the channel, its binding and who may sign it, only
-through the policy seam's channels answer and policy for each channel,
-reading no key of the policy file themselves (131, core.1, core.2).
-
-#### Scenario: A gate over a fake policy
-
-- **WHEN** the gate accepts a version it was told of by a publish, over a fake policy that lists `edge` moving on each publish and a repository whose history holds no policy file
-- **THEN** `edge` moves, and nothing of the repository's history but its landed head and its tags is read
+- **THEN** the channels answer `nightly` and `release` as the fragment and the line say, and the policy for `release` names the signers `[signers]` lets claim a promotion as its promoters
 
 ### Requirement: The given channels the fragment holds
 
@@ -339,7 +317,7 @@ ruled at boomdrivedev/blueprints b64d367).
 
 #### Scenario: A repository that declares no channel publishes
 
-- **WHEN** a repository whose policy file writes no channel line publishes a version the gate accepts
+- **WHEN** a repository whose policy file writes no channel line publishes a version that carries every claim each version requires
 - **THEN** the version is offered and accepted as 102 says, and `beta` and `stable` of its component are listed
 
 ### Requirement: A given switched on joins the channels in force
@@ -376,3 +354,35 @@ it is written on the environment (C.10).
 
 - **WHEN** `[channels.prod]` names `approvers = ["ci"]` while the manual environment `prod` names `stable`
 - **THEN** the channels are unreadable naming `[channels.prod]`
+
+### Requirement: A given channel's promoters sign the policy's moves of it
+
+The policy for a channel the givens hold and the table in force lists
+SHALL name as its promoters, who sign the policy's moves of it, the
+signers `[signers]` lets claim a promotion, a key among them standing
+for main's CI job (`a-channel-move-is-signed-by-whoever-makes-it`),
+whatever a line under the channel names; a policy's move of it signed by
+any other signer SHALL be refused naming the promotion and those signers
+(9, 116).
+
+#### Scenario: Main's CI job moves beta
+
+- **WHEN** the policy file names `main` with kinds `promotion` alone and writes no channel, and `timber follow` signing as `main` runs on a published version
+- **THEN** `beta` moves, and its promotion claim is made by `main`, naming `ci` as its asker's kind
+
+#### Scenario: A line naming another signer
+
+- **WHEN** `[signers]` lets `main` alone claim a promotion, `[channels.beta]` requires a verdict signed by `laptop`, and `timber follow` signing as `laptop` runs on a published version
+- **THEN** `beta`'s move is refused naming the promotion and `main`, and nothing is appended
+
+### Requirement: The policy's move and the ledger learn a channel through the answer
+
+The policy's move SHALL find the channels that follow each publish, and
+each move the channel, its binding and who may sign it, only through
+the policy seam's channels answer and policy for each channel, reading
+no key of the policy file themselves (131, core.1, core.2).
+
+#### Scenario: The policy's move over a fake policy
+
+- **WHEN** `timber follow` runs on a published version over a fake policy that lists `edge` moving on each publish, and a repository whose history holds no policy file
+- **THEN** `edge` moves, and nothing of the repository's history but its landed head and its tags is read

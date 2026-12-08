@@ -10,8 +10,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ArtifactMeta, Branch, BuildId, ChannelId, Check, ClaimKind, ComponentName, Digest,
-    EnvironmentName, Moved, Outcome, OutputName, RepositoryName, RequiredClaim, Revision, SignerId,
+    ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
+    EnvironmentName, Moved, Moves, Outcome, OutputName, RepositoryName, RequiredClaim, Revision,
+    SignerId,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -365,22 +366,42 @@ pub enum Why {
         asker: SignerId,
         approvers: Vec<SignerId>,
     },
-    /// `signer`, the host's, would move `channel` as the gate's own act,
-    /// and the channel's policy names only `promoters` as the signers
-    /// whose promotion of it counts (offering-is-never-trusting).
+    /// `signer` signed the policy's move of `channel`, or a host's move
+    /// that names no asker's kind, and the channel's policy names only
+    /// `promoters` as the signers that may sign it
+    /// (a-channel-move-is-signed-by-whoever-makes-it,
+    /// offering-is-never-trusting).
     NotPromoter {
         channel: ChannelId,
         signer: SignerId,
         promoters: Vec<SignerId>,
     },
-    /// `channel` comes after `after`, so the gate alone moves it, on
-    /// those environments' newest reports, and no asker may ask it to
-    /// move
-    /// (an-after-channel-moves-only-to-what-every-environment-last-reported,
+    /// `channel` comes after `after`, so the policy's move alone moves
+    /// it, on those environments' newest reports, and no person's move
+    /// may (an-after-channel-moves-only-to-what-every-environment-last-reported,
     /// a-channel-is-its-component-and-its-name).
     MovesOnReports {
         channel: ChannelId,
         after: Vec<EnvironmentName>,
+    },
+    /// The move at the head of `channel`'s chain moves from `names`, none
+    /// where it names none, and the claim before it moved the channel to
+    /// `should`, none where the move is the chain's first
+    /// (a-channel-moves-only-from-the-version-it-is-at).
+    MovesFrom {
+        channel: ChannelId,
+        should: Option<Digest>,
+        names: Option<Digest>,
+    },
+    /// The policy's move of `channel` names `cause`, none where it names
+    /// none, which does not fit how the channel moves, `moves`: a publish
+    /// fits a channel that follows each publish, and reports one an
+    /// `after` makes
+    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    CauseUnfit {
+        channel: ChannelId,
+        cause: Option<Cause>,
+        moves: Moves,
     },
     /// `version`, whose index is `index`, lacks `wanting`, the first
     /// claim in the policy's order that no claim attached to the index
@@ -610,9 +631,51 @@ impl fmt::Display for Why {
             ),
             Why::MovesOnReports { channel, after } => write!(
                 f,
-                "{channel} comes after {}, and the gate moves it on their reports; no asker may move it",
+                "{channel} comes after {}, and the policy's move moves it on their reports; no person's move may move it",
                 list(after)
             ),
+            Why::MovesFrom {
+                channel,
+                should,
+                names,
+            } => {
+                let at = |index: &Option<Digest>| {
+                    index
+                        .as_ref()
+                        .map_or_else(|| "nothing".to_string(), ToString::to_string)
+                };
+                write!(
+                    f,
+                    "the move at the head of {channel} should move from {}, and it names {}",
+                    at(should),
+                    at(names)
+                )
+            }
+            Why::CauseUnfit {
+                channel,
+                cause,
+                moves,
+            } => {
+                let how = match moves {
+                    Moves::EachPublish { .. } => "follows each publish".to_string(),
+                    Moves::Promotion => "follows no publish and moves by a promotion alone".into(),
+                    Moves::Bound { to, after } if after.is_empty() => {
+                        format!("follows no publish and is bound to {to}")
+                    }
+                    Moves::Bound { after, .. } => format!("comes after {}", list(after)),
+                };
+                let cause = match cause {
+                    Some(Cause::Publish { revision, index }) => {
+                        format!("the publish of {index} at {revision}")
+                    }
+                    Some(Cause::Reports(reports)) => format!("the reports {}", list(reports)),
+                    None => "no cause".to_string(),
+                };
+                write!(
+                    f,
+                    "the policy's move of {channel} names {cause}, and {channel} {how}"
+                )
+            }
             Why::VersionWanting {
                 version,
                 index,
@@ -1286,7 +1349,66 @@ mod tests {
                     channel: lib("second"),
                     after: vec![EnvironmentName::new("us"), EnvironmentName::new("asia")],
                 },
-                "lib/second comes after us, asia, and the gate moves it on their reports; no asker may move it".into(),
+                "lib/second comes after us, asia, and the policy's move moves it on their reports; no person's move may move it".into(),
+            ),
+            (
+                Why::MovesFrom {
+                    channel: lib("stable"),
+                    should: Some(Digest::of(b"0.1.0")),
+                    names: Some(Digest::of(b"0.3.0")),
+                },
+                format!(
+                    "the move at the head of lib/stable should move from {}, and it names {}",
+                    Digest::of(b"0.1.0"),
+                    Digest::of(b"0.3.0")
+                ),
+            ),
+            (
+                Why::MovesFrom {
+                    channel: lib("stable"),
+                    should: None,
+                    names: Some(Digest::of(b"0.1.0")),
+                },
+                format!(
+                    "the move at the head of lib/stable should move from nothing, and it names {}",
+                    Digest::of(b"0.1.0")
+                ),
+            ),
+            (
+                Why::CauseUnfit {
+                    channel: lib("stable"),
+                    cause: Some(Cause::Publish {
+                        revision: Revision::new("4f2a9c1"),
+                        index: Digest::of(b"index"),
+                    }),
+                    moves: Moves::Promotion,
+                },
+                format!(
+                    "the policy's move of lib/stable names the publish of {} at 4f2a9c1, and lib/stable follows no publish",
+                    Digest::of(b"index")
+                ),
+            ),
+            (
+                Why::CauseUnfit {
+                    channel: lib("beta"),
+                    cause: Some(Cause::Reports(vec![Digest::of(b"report")])),
+                    moves: Moves::EachPublish { prereleases: false },
+                },
+                format!(
+                    "the policy's move of lib/beta names the reports {}, and lib/beta follows each publish",
+                    Digest::of(b"report")
+                ),
+            ),
+            (
+                Why::CauseUnfit {
+                    channel: lib("second"),
+                    cause: None,
+                    moves: Moves::Bound {
+                        to: crate::ChannelName::new("first"),
+                        after: vec![EnvironmentName::new("first")],
+                    },
+                },
+                "the policy's move of lib/second names no cause, and lib/second comes after first".into(),
             ),
         ];
         for (why, names) in cases {

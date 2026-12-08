@@ -432,23 +432,25 @@ mod tests {
 
     use super::*;
 
-    const GATE: &str = "gate";
+    /// The signer whose moves of a channel the consumer's policy counts.
+    const CI: &str = "ci";
     const LANDED: &str = "4f2a9c1";
 
     fn eco() -> Ecosystem {
         Ecosystem::new("eco")
     }
 
-    /// Acceptance by the gate's signer.
-    fn acceptance() -> RequiredClaim {
+    /// A promotion by [`CI`], which a counted move attaches to the index
+    /// it moved a channel to.
+    fn promotion() -> RequiredClaim {
         RequiredClaim {
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Promotion,
             check: None,
             environment: None,
             signers: vec![NamedSigner {
-                id: SignerId::new(GATE),
-                verified_by: format!("{GATE}'s key"),
-                kinds: vec![ClaimKind::Acceptance],
+                id: SignerId::new(CI),
+                verified_by: format!("{CI}'s key"),
+                kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
             }],
             asked_of: AskedOf::Every,
@@ -456,8 +458,8 @@ mod tests {
     }
 
     /// `site` at `version` published to `fakes`' store and named, its
-    /// index accepted by the gate where `accepted`.
-    fn publish(fakes: &Fakes, version: &str, accepted: bool) {
+    /// index carrying a promotion by [`CI`] where `promoted`.
+    fn publish(fakes: &Fakes, version: &str, promoted: bool) {
         let (name, version) = (EcosystemName::new("site"), Version::new(version));
         let meta = ArtifactMeta::new(eco(), name.clone(), version.clone()).unwrap();
         let store = &fakes.store;
@@ -480,32 +482,32 @@ mod tests {
         store
             .name(&artifact_name(&eco(), &name, &version), &index, None)
             .unwrap();
-        if accepted {
-            let gate = SignerId::new(GATE);
+        if promoted {
+            let ci = SignerId::new(CI);
             let signer = FakeSigner::new();
-            signer.hold(&gate);
+            signer.hold(&ci);
             let claim = Claim {
                 subject: index.clone(),
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Promotion,
                 revision: Revision::new("p1b11s4"),
                 build: None,
                 body: json!(null),
             };
             store
-                .attach(&index, &signer.sign(&claim, &gate).unwrap())
+                .attach(&index, &signer.sign(&claim, &ci).unwrap())
                 .unwrap();
         }
     }
 
     /// A sync over the fakes of a checkout whose manifest declares `site`
     /// by the range `1`, the store naming each of `published` and the
-    /// consumer's policy requiring acceptance by the gate, those accepted
+    /// consumer's policy requiring a promotion by [`CI`], those promoted
     /// admitted: its answer, its text and its exit.
     fn synced(published: &[(&str, bool)]) -> (SeamResult<CheckoutSynced>, String, i32) {
         let mut fakes = Fakes::new();
         fakes.projection(&eco());
-        for (version, accepted) in published {
-            publish(&fakes, version, *accepted);
+        for (version, promoted) in published {
+            publish(&fakes, version, *promoted);
         }
         let dir = TempDir::new().unwrap();
         let refreshed = timber_core::render::render(
@@ -519,7 +521,7 @@ mod tests {
                 })],
                 own: Some(Own {
                     revision: Revision::new(LANDED),
-                    claims: vec![acceptance()],
+                    claims: vec![promotion()],
                     given: false,
                     signers: vec![],
                 }),

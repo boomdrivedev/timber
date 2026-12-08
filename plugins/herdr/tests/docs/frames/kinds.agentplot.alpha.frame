@@ -3,8 +3,8 @@ landing: as last fetched 2026-10-26T07:34:00Z
   fatal: unable to access 'https://example.com/agentplot/alpha.git/': Could not resolve host: example.com
 
 beta (app) 1.2.0 sha256:aaaaaaaaaaaa, prereleases too
-  ← 1.2.0 from 1.1.0, asked by gate at 2026-10-26T07:33:21Z, claim sha256:666666666666
-  ← 1.1.0, the first, asked by gate at 2026-10-26T07:33:20Z, claim sha256:555555555555
+  ← 1.2.0 from 1.1.0, asked by ci at 2026-10-26T07:33:21Z, claim sha256:666666666666
+  ← 1.1.0, the first, asked by ci at 2026-10-26T07:33:20Z, claim sha256:555555555555
   notes of 1.2.0 sha256:aaaaaaaaaaaa:
     ## 1.2.0
     

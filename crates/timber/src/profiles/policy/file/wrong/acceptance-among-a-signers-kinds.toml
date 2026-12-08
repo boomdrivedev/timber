@@ -1,0 +1,11 @@
+# A signer whose kinds name acceptance, which timber signs none of.
+[signers.laptop]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop"
+kinds = ["provenance"]
+
+[signers.gate]
+ssh = "ssh-ed25519 GGGG"
+kinds = ["acceptance", "promotion"]
+
+[acceptance]
+require = [{ kind = "provenance", signers = ["laptop"] }]

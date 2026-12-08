@@ -1,7 +1,7 @@
 # A report required by a table, which names no environment for it.
-[signers.gate]
-ssh = "ssh-ed25519 GGGG"
-kinds = ["acceptance"]
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
 
 [signers.deployer]
 ssh = "ssh-ed25519 DDDD"

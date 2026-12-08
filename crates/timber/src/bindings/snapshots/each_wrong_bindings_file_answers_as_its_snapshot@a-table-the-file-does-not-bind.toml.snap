@@ -3,4 +3,4 @@ source: crates/timber/src/bindings/tests.rs
 expression: bound_for_each_command(&text)
 input_file: crates/timber/src/bindings/wrong/a-table-the-file-does-not-bind.toml
 ---
-publish, verify, sync, push, push --left, rebuild, promote, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [deploy]; it said: [deploy] is no table of the bindings file, which binds [store], [landing], [signing], [gate], [trust] and [credentials]
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [deploy]; it said: [deploy] is no table of the bindings file, which binds [store], [landing], [signing], [trust] and [credentials]

@@ -55,9 +55,11 @@ otherwise:
   writes only the cache and quarantine and never promotes.
 - Keyless signing bound to an identity from the user's own provider; on a
   developer's machine the agent signs as the developer, delegated.
-- A gate that promotes from quarantine to the artifacts by copying the
-  same digest and writing a signed promotion record; an independent
-  rebuild and two signatures before `stable` moves.
+- No gate: each channel move is signed by whoever makes it, main's CI job
+  for the policy's move (`timber follow` after its publish) and a
+  person's key for a person's move, and every apply checks the move, its
+  signer for its kind, where it moves from and the claims its version
+  carries; an independent rebuild before `stable` moves.
 - Policies and environment definitions edited in git and packaged on
   landing; promotions as signed events, never edits.
 - No reconciler for Kubernetes, where Flux and Argo consume the channel

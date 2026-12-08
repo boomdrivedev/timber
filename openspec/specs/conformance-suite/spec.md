@@ -27,25 +27,6 @@ does not assert is not cited (core.33).
 - **WHEN** the publish group is listed
 - **THEN** the scenario playing S1 says it plays S1 and cites, among others, 17, 19 and 20
 
-### Requirement: Scenarios sit in groups that later units only add to
-
-The suite SHALL hold its scenarios in groups: one per seam of Part B,
-one for the binding, and one per part of the core (version, publish,
-verify, status, surfaces, gate, ledger, cache, record, layouts). Each
-group SHALL end at a marker, and a later unit SHALL add its scenarios
-below its group's marker and change no scenario above it. A group with
-nothing yet SHALL exist with its marker.
-
-#### Scenario: The gate's group waits for its unit
-
-- **WHEN** the gate's group is listed once bolt 4's gate unit has landed
-- **THEN** its marker is in place and below it are that unit's scenarios, among them those playing S3, S5 and S9, and they cite 25 to 30, 94 to 96, 107 and 108, none of which the register still names
-
-#### Scenario: Every seam has a group
-
-- **WHEN** the suite's groups are listed
-- **THEN** there is one for each of the store, the build, the landing, the signer, the policy, a projection, a target and the keeper
-
 ### Requirement: A seam's group runs over any profile of that seam
 
 A seam's group SHALL run over a rig that the caller supplies, made new
@@ -258,17 +239,22 @@ identity told as expired.
 The policy's group SHALL hold a policy to 82, 83 and 131: for each
 audience, the claims required with the signers that may make each and
 the kinds and checks each may claim, binding no signer by output or
-ecosystem (116); an audience no policy declares, as "The policy's group
-asks an absence of a channel" says; and the channels, as "The policy's
-group holds the channels a policy declares" says.
+ecosystem (116), acceptance answering the claims each version requires;
+an audience no policy declares, as "The policy's group asks an absence
+of a channel" says; and the channels, as "The policy's group holds the
+channels a policy declares" says.
 
 #### Scenario: The claims an audience requires
-- **WHEN** the policy for acceptance is asked at a revision whose policy requires a provenance from one signer and a verdict for one check from another
+- **WHEN** the policy for acceptance, the claims each version requires, is asked at a revision whose policy requires a provenance from one signer and a verdict for one check from another
 - **THEN** it answers both requirements, each with its signers and what each may claim
 
 #### Scenario: Acceptance names no channel
 - **WHEN** the policy for acceptance and for a channel bound to another are asked
 - **THEN** acceptance answers no channel, and the bound channel's answer names the channel it is bound to
+
+#### Scenario: No channel asks an acceptance
+- **WHEN** the policy for each channel the profile gives is asked at a revision that declares acceptance
+- **THEN** none of the claims it answers is of the kind acceptance
 
 #### Scenario: No policy for an audience
 - **WHEN** the policy for the channel `nightly` is asked where no policy declares it
@@ -776,16 +762,20 @@ register in the commit whose scenario first cites them.
 - **THEN** the version is judged under the publisher's policy, and where the index carries none, under the consumer's given
 
 #### Scenario: A consumer's file reads under its own signers alone over the fakes
-- **WHEN** the fake policy answers a given policy for layouts whose file names `gate` for acceptance and `curator` for layout policies, the host trusts `box`, and three pinned versions carry an acceptance by `box`, an acceptance by `gate` with a layout-policy claim by `box`, and a layout-policy claim by `curator` requiring provenance by the host or `box` with a provenance by the host
-- **THEN** the first is refused naming acceptance checked against `gate` alone, the second is held under the consumer's given, and the third is judged under the publisher's policy and refused naming provenance checked against `box` alone
+- **WHEN** the fake policy answers a given policy for layouts whose file lets `ci` claim a promotion and `curator` a layout policy, the host trusts `box`, and three pinned versions carry a promotion by `box`, a promotion by `ci` with a layout-policy claim by `box`, and a layout-policy claim by `curator` requiring provenance by the host or `box` with a provenance by the host
+- **THEN** the first is refused naming the promotion checked against `ci` alone, the second is held under the consumer's given, and the third is judged under the publisher's policy and refused naming provenance checked against `box` alone
 
 #### Scenario: A claim the file names no signer for read through the host's trust over the fakes
-- **WHEN** the fake policy answers a given policy requiring acceptance naming no signer, whose file names `laptop` for provenance alone, the host trusts its own signer and `gate`, and one pinned version carries an acceptance by `laptop` and another an acceptance by the host's own signer
-- **THEN** the first is refused naming acceptance checked against the host's own signer and `gate`, never `laptop`, and the second is held under the consumer's given
+- **WHEN** the fake policy answers a given policy requiring a promotion naming no signer, whose file lets no signer claim a promotion and names `laptop` for provenance alone, the host trusts its own signer and `ci`, and one pinned version carries a promotion by `laptop` and another a promotion by the host's own signer
+- **THEN** the first is refused naming the promotion checked against the host's own signer and `ci`, never `laptop`, and the second is held under the consumer's given
+
+#### Scenario: The given admits what a counted move reached over the fakes
+- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and one pinned version's index carries a promotion by `ci` and another only an acceptance by `ci`
+- **THEN** the first is held under the consumer's given, and the second is refused naming the promotion, its acceptance counting for nothing
 
 #### Scenario: A version refused over the fakes
-- **WHEN** a pinned version's index lacks the acceptance claim the consumer's policy requires
-- **THEN** the answer names the version and acceptance as the claim found wanting, and the render was not given it
+- **WHEN** a pinned version's index lacks the promotion claim the consumer's given policy requires
+- **THEN** the answer names the version and the promotion as the claim found wanting, and the render was not given it
 
 #### Scenario: The store unreachable over the fakes
 - **WHEN** a layout was rendered and the fake store's resolve is then unreadable for a second sync
@@ -829,16 +819,17 @@ none scenario to one that has one.
 ### Requirement: Promotion over the fakes
 
 The ledger's group SHALL hold the core's promotion over the fakes: S6 as
-far as the ledger goes, an approver promoting a version whose policy
-for `stable` requires the gate's acceptance and a rebuild by a second
-signer, the move in the ledger before the store, the claim attached to
-the index and `stable`'s name at it (33, 39, 101); S7 (35, 105); and S8
-(34, 38). Each scenario SHALL cite the clauses it exercises.
+far as the ledger goes, a person's move of `stable` signed by an
+approver to a version carrying the claims each version requires and a
+rebuild by a second signer the policy for `stable` requires, the move
+in the ledger before the store, the claim attached to the index and
+`stable`'s name at it (33, 39, 101); S7 (35, 105); and S8 (34, 38). Each
+scenario SHALL cite the clauses it exercises.
 
 #### Scenario: S6 over the fakes
 
-- **WHEN** an approver promotes an accepted version whose index carries a second signer's rebuild claim the policy for `stable` requires
-- **THEN** the ledger's append comes before every store write, the promotion claim is attached to the index, and `stable`'s name resolves to it
+- **WHEN** a host signing as `desk`, the one approver the policy for `stable` names, promotes `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires
+- **THEN** the ledger's append comes before every store write, the promotion claim is signed by `desk`, names its asker `person` and no cause, and is attached to the index, and `stable`'s name resolves to it
 
 #### Scenario: S7 over the fakes
 
@@ -869,35 +860,6 @@ the moment each asked.
 
 - **WHEN** status is asked through each surface with JSON output over the fakes, with a channel promoted
 - **THEN** each answer equals the core's status answer over the same binding, value for value but for the moment asked, which lies between the moments before and after the asking
-
-### Requirement: The given channels over the fakes
-
-The gate's and the ledger's groups SHALL hold the core to the channels
-the policy gives and makes: the gate moving every channel the channels
-answer says moves on each publish, of the component published and no
-other, and no channel it reads from the policy file (95, 125, 131), a
-prerelease moving only those that take prereleases (95, 131). Each
-scenario SHALL cite the clauses it exercises.
-
-#### Scenario: beta of one component
-
-- **WHEN** the fake policy lists `beta` of `lib` and of `web`, both moving on each publish, and the gate accepts a version of `lib` a publish told it of
-- **THEN** `beta` of `lib` moves and `beta` of `web` does not, and the ledger holds one chain
-
-#### Scenario: stable promoted by the gate's signer
-
-- **WHEN** the policy for `stable` names `gate` as the signer of its promotion, and in one world a host signing as `gate` and in another one signing as `laptop` promotes a version `beta` has held
-- **THEN** the first moves `stable`, and the second is refused naming the promotion and `gate` with nothing appended
-
-#### Scenario: A prerelease and the channels that follow
-
-- **WHEN** the fake policy lists `edge` moving on each publish with prereleases and `nightly` moving on each publish with releases alone, and the gate accepts a prerelease a publish told it of
-- **THEN** `edge` moves and `nightly` does not, and the version is accepted
-
-#### Scenario: An asker the approvers do not name
-
-- **WHEN** the policy for `next` names `gate` as its promoter and `ci` as the one signer that may ask, and a host signing as `gate` promotes a version
-- **THEN** the promotion is refused naming `gate` as the asker and `ci`, with nothing signed or appended
 
 ### Requirement: A landing read as last fetched
 
@@ -952,31 +914,6 @@ and with the remote's words (36, 60, 77).
 
 - **WHEN** the fake landing answers the branch's head landed from its copy, and status is asked
 - **THEN** every channel the policy declares is shown as in a world alike whose landing answers from itself, and the channels' part names the copy's time and the remote's words verbatim
-
-### Requirement: The gate told by a publish's answer over the fakes
-
-The gate's group SHALL hold a scenario in which the core's publish
-offers a version and answers, with nothing accepted and nothing asked
-of the ledger, and the gate, told of that answer with the index it
-names, accepts that index and moves each channel that follows each
-publish; and a scenario in which the told index is not what the
-version's name resolves to, answered unreadable with nothing written
-(95, 130).
-
-#### Scenario: The core starts nothing after an offer
-
-- **WHEN** the suite publishes a version over the fakes and then tells the gate of the publish's answer
-- **THEN** the fake keeper and the fake store record no acceptance, no promotion and no append before the gate is told, and after it the acceptance is attached to the index the publish's answer named and `beta`'s chain holds the promotion
-
-#### Scenario: A told index the name does not resolve to
-
-- **WHEN** the suite tells the gate of a publish's answer whose index differs from the one the version's name resolves to
-- **THEN** the gate's answer is unreadable naming both digests, and the fake store and the fake keeper record no write
-
-#### Scenario: 130 cited and not registered
-
-- **WHEN** the coverage check runs
-- **THEN** 130 is cited by the gate's group and is not in the register
 
 ### Requirement: Store naming over the fakes
 A store-naming group SHALL hold the core to 138 over the fakes, below
@@ -1039,8 +976,8 @@ refusal the core answers is carried in the response in its own words
 - **THEN** the core was asked once for that version's ecosystem name and version, and the response answers it
 
 #### Scenario: A refusal in the response
-- **WHEN** a projection that serves is asked for a version it lacks and the core answers it refused with the words `acceptance wanting`
-- **THEN** the response is no answer of the version and carries `acceptance wanting` verbatim
+- **WHEN** a projection that serves is asked for a version it lacks and the core answers it refused with the words `promotion wanting`
+- **THEN** the response is no answer of the version and carries `promotion wanting` verbatim
 
 #### Scenario: One base, two places
 - **WHEN** one set of artifacts is rendered at two places and the same request is served from each under one base
@@ -1143,22 +1080,32 @@ cites it (rule core.33).
 ### Requirement: Apply over the fakes
 
 A core group, apply, SHALL run the core's apply over the fakes, a
-scenario for each requirement of `environment-apply`: the head applied
-once its claims are judged, a wanting claim, an empty channel, an
-unbound profile, an environment already at the head. They SHALL cite
-31, 40, 42, 88, 90 and 136 as each exercises them, and 42 SHALL leave
-the register in the commit whose scenario first cites it (rules
-core.29, core.33).
+scenario for each requirement of `environment-apply`: the head's move
+checked, its signer, where it moves from and its claims, before the
+target is asked anything; each check that fails; an empty channel; an
+unbound profile; an environment already at the head. They SHALL cite
+9, 31, 35, 40, 42, 88, 90 and 136 as each exercises them
+(`a-reconciler-verifies-before-every-apply`; rules core.29, core.33).
 
 #### Scenario: The head applied after its claims are judged
 
-- **WHEN** an environment follows `beta`, whose head's index carries every claim the policy for `beta` requires, and the fake target runs another digest
-- **THEN** the fake target records one apply of that index and version, after the claims were read, and the answer names them
+- **WHEN** an environment follows `beta`, whose head was signed by one of `beta`'s promoters asking `ci` for a publish, moves from where its predecessor moved to, and names an index carrying every claim each version requires and every claim the policy for `beta` requires, and the fake target runs another digest
+- **THEN** the fake target records one apply of that index and version, after the claims were read, the answer names them, and no chain is appended to
 
 #### Scenario: A wanting claim stops the apply
 
-- **WHEN** the policy for the channel requires a claim the head's index lacks
-- **THEN** the apply is refused naming that claim, and the fake target records no apply
+- **WHEN** the policy for the channel requires a claim the head's index lacks, and in another world the head's index lacks a claim each version requires
+- **THEN** each apply is refused naming that claim, and the fake target records no apply
+
+#### Scenario: S9, a stolen build key's move stops the apply
+
+- **WHEN** the head of `beta`'s chain is a promotion asking `ci` signed by `box`, a build host's key the policy lets claim provenance alone
+- **THEN** the apply is refused naming `box` and `beta`'s promoters, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
+
+#### Scenario: A head that moves from elsewhere stops the apply
+
+- **WHEN** the head of `beta`'s chain names an index it moves from other than the one its predecessor moved to
+- **THEN** the apply is refused naming the index the head should move from and the one it names, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
 
 ### Requirement: The register after the Nix cache target
 
@@ -1194,14 +1141,25 @@ and the first SHALL also cite 11 (rule core.33).
 The `after` group SHALL play S16 over the fakes, with `first` a manual
 environment on `stable` whose `approvers` name `desk`, and `second`
 after `first`. An asking by `desk` moves `first`'s channel and not
-`second`'s; `first` is applied and reports, and `second`'s channel
-follows; `first` is moved back, applied and reports, and `second`'s
-channel follows back. It SHALL cite 37, 41, 43, 83, 91 and 97.
+`second`'s; `first` is applied and reports, moving no channel, and
+`timber follow` with no version moves `second`'s channel; `first` is
+moved back, applied and reports, and `timber follow` moves `second`'s
+channel back. It SHALL cite 37, 41, 43, 83, 91 and 97.
 
 #### Scenario: S16 passes over the fakes
 
 - **WHEN** the `after` group runs over the fakes
-- **THEN** S16 passes, `second`'s chain holding two moves, each after a report of `first`
+- **THEN** S16 passes, `second`'s chain holding two moves, each after a report of `first`, each signed by one of `second`'s promoters, naming its asker `ci` and its cause the reports by their digests
+
+#### Scenario: An apply moves no channel
+
+- **WHEN** `first` is applied and reports, and no `timber follow` is run
+- **THEN** `second`'s chain and every other chain are as they were
+
+#### Scenario: The policy's move on reports run again
+
+- **WHEN** `timber follow` with no version runs again after it moved `second`, with no new report of `first`
+- **THEN** it appends nothing, and `second`'s chain is as it was
 
 ### Requirement: S16 checks that second is never ahead
 
@@ -1211,7 +1169,7 @@ C.10).
 
 #### Scenario: A move ahead fails the scenario
 
-- **WHEN** the fakes are scripted so the gate would move `second` to a version `first` has not reported
+- **WHEN** the fakes are scripted so `timber follow` would move `second` to a version `first` has not reported
 - **THEN** S16 fails naming the step and the two indexes
 
 ### Requirement: The clan push profile runs the target group
@@ -1417,16 +1375,22 @@ applicable to the other.
 
 The ledger's group SHALL also hold over the fakes a bound channel taking
 a version its bound channel held and since left, and refusing one it
-never held (37, 83); a version found wanting, one not accepted, and a
-host the policy does not let promote, each refused naming the claim and
-writing nothing (9, 31, 32, 58); a forked chain refusing the promotion
-(105); the store rewritten from the ledger (106); and a channel read
-from the ledger alone, the store asked nothing (101, 60).
+never held (37, 83); a version wanting a claim each version or the
+channel requires, and a signer the policy does not let move it, each
+refused naming it and writing nothing (9, 31, 32, 58); a forked chain
+refusing the promotion (105); the store rewritten from the ledger
+(106); and a channel read from the ledger alone, the store asked
+nothing (101, 60).
 
 #### Scenario: A bound channel over the fakes
 
 - **WHEN** `stable`, bound to `beta`, is promoted over the fakes to a version `beta` held and has since left, and then to one `beta` never held
 - **THEN** the first moves `stable`, and the second is refused naming `beta`, with nothing written
+
+#### Scenario: A claim each version requires wanting over the fakes
+
+- **WHEN** `stable` is promoted over the fakes to a version that carries every claim the policy for `stable` requires and lacks one claim each version requires
+- **THEN** the promotion is refused naming that claim, nothing is signed, appended or written, and the fake keeper records a refusal of the act `promote` naming `stable`
 
 #### Scenario: A forked chain over the fakes
 
@@ -1435,26 +1399,16 @@ from the ledger alone, the store asked nothing (101, 60).
 
 ### Requirement: Who may promote a given channel, over the fakes
 
-The ledger's group SHALL hold a promotion of a channel whose policy
-names the gate's signer as its promoter, refusing any other signer (32,
-9), and a promotion asked by a signer the channel's approvers do not
-name refused (32, 33). Each scenario SHALL cite the clauses it
-exercises.
+The ledger's group SHALL hold a person's move of a given channel that
+names no approvers counted only where its signer is one the policy lets
+claim a promotion, refusing any other signer (32, 9), and a person's
+move signed by a signer the channel's approvers do not name refused
+(32, 33). Each scenario SHALL cite the clauses it exercises.
 
 #### Scenario: A host that is not the promoter
 
-- **WHEN** the policy for `stable` names `gate` as its promoter, and a host signing as `desk` promotes a version `beta` held
-- **THEN** the promotion is refused naming the promotion and `gate`, with nothing appended
-
-### Requirement: The told gate's scenarios cite 95 and 130
-
-Each of the gate's scenarios of a told publish SHALL cite 95 and 130,
-and 130 SHALL leave the register in the commit that cites it (core.33).
-
-#### Scenario: The citations of the told scenarios
-
-- **WHEN** the suite's scenarios of the gate's group are listed with the clauses they cite
-- **THEN** both scenarios of a told publish cite 95 and 130
+- **WHEN** the policy for `stable` names no approvers and lets `ci` alone claim its promotion, and a host signing as `desk` promotes a version `beta` held
+- **THEN** the promotion is refused naming `desk` and `ci`, with nothing signed or appended
 
 ### Requirement: Serve is not applicable where the clients read files
 
@@ -1535,8 +1489,8 @@ its store for a build profile, the registry's for `moon` (rule core.33).
 The core's cache group SHALL hold, below its line, scenarios citing
 145, 22, 34 and 54: an entry past its time removed and one within kept;
 an entry with no moment removed; the keeping time read from the policy
-at the landed revision; and a version published, accepted and promoted
-read back whole after its entries are removed.
+at the landed revision; and a version published and promoted read back
+whole after its entries are removed.
 
 #### Scenario: The cache group over the fakes
 
@@ -1579,3 +1533,184 @@ with the key store's words.
 
 - **WHEN** the keeper's group's scenarios of a keeper that cannot be reached run over the store `timber_d1`, attached through a `host.toml` whose account keeps no key
 - **THEN** each passes, a chain read before answered as last read with the words of the store's sync
+
+### Requirement: The policy's move on a publish over the fakes
+
+The policy's move's group, `follow`, SHALL hold the core's `timber
+follow` of a version over the fakes, below its marker: a publish that
+moves nothing, then the move of `beta` by one of its promoters, playing
+S3 (32, 33, 39, 125, 131); and a version wanting a claim each version
+requires, which moves nothing and is recorded, playing S5 (9, 28)
+(`publish-offers-only-what-the-verdicts-name-and-moves-nothing`).
+
+#### Scenario: Nothing moves before the policy's move
+
+- **WHEN** the suite publishes a version over the fakes and runs no `timber follow`
+- **THEN** the fake keeper and the fake store record no promotion, no acceptance and no append, and `beta` is empty (`the-core-starts-nothing-after-an-offer-or-a-landing`)
+
+#### Scenario: S3, a version a publish offered moves beta
+
+- **WHEN** the suite publishes a version whose index carries every claim each version requires and every claim the policy for `beta` requires, then runs `timber follow` of it on a host signing as `ci`, one of `beta`'s promoters
+- **THEN** the ledger's append comes before every store write, `beta`'s chain holds one promotion signed by `ci`, naming its asker `ci` and its cause the publish, the version's revision and the index its name resolved to, the claim is attached to that index and `beta`'s name resolves to it, every digest is as the publish answered, and no acceptance is attached anywhere
+
+#### Scenario: S5, a version wanting a claim each version requires
+
+- **WHEN** a version whose carried verdict was signed by a signer the policy does not name is published, and `timber follow` of it is run by one of `beta`'s promoters
+- **THEN** `beta` does not move, the answer refuses `beta` naming the required verdict and the first artifact, the fake keeper records a refusal of the act `promote` naming `beta`, nothing is signed, appended or attached, and the version reads back by digest as it was offered
+
+### Requirement: S9 over the fakes
+
+The policy's move's group SHALL play S9 over the fakes: a build host's
+key that offers a version moves no channel, by its publish, by `timber
+follow` or by `timber promote`, each move refused naming who may sign
+before anything is signed, and what it offered stays readable by digest
+(9, 20, 32, `offering-is-never-trusting`). The apply group SHALL play
+its part at an apply.
+
+#### Scenario: A publish alone
+
+- **WHEN** a build host publishes a version over the fakes
+- **THEN** the answer offers the version, names no gate and moves no channel, and the fake keeper records no append
+
+#### Scenario: A build host's key runs the policy's move
+
+- **WHEN** a host signing as `box`, the build host's key and none of `beta`'s promoters, runs `timber follow` of a version it offered
+- **THEN** `beta` is refused naming `box` and `beta`'s promoters, nothing is signed, appended or attached, and the fake keeper records a refusal of the act `promote` naming `beta`
+
+#### Scenario: A build host's key asks a person's move
+
+- **WHEN** a host signing as `box` promotes `stable`, whose policy names `desk` as its one approver, to the version `box` offered
+- **THEN** the promotion is refused naming `box` and `desk`, nothing is signed or appended, and the version reads back by digest as `box` offered it
+
+### Requirement: The one judgment over the fakes
+
+The checks' group, `check`, SHALL hold over the fakes, below its marker,
+the one judgment that `timber follow`, `timber promote` and apply each
+call: the policy read at the landed head (107); the claims, the landing
+and the policy alone (29); a version counted or refused whole (28);
+each artifact judged by its making against the claims each version
+requires, then the channel's (28, 134); and a rebuild counted, never
+made (30).
+
+#### Scenario: The policy at the landed head
+
+- **WHEN** a version is published, the branch then lands a policy whose claims each version requires add a review the version lacks, and a move of `beta` to the version is checked
+- **THEN** it is refused naming the review and the later revision as the one it read, and every ask of the fake policy after the publish is at that revision
+
+#### Scenario: Judged by the claims, the landing and the policy alone
+
+- **WHEN** a move of `beta` to a version is checked
+- **THEN** the fake store is asked for the index and the claims on each digest and never for an artifact's bytes, and no seam but the landing, the policy, the store and the signer is asked
+
+#### Scenario: One artifact wanting refuses the version
+
+- **WHEN** a version names two artifacts, the second lacking a claim each version requires, and a move to it is checked
+- **THEN** it is refused naming the second artifact and that claim, and nothing is signed, appended or attached
+
+#### Scenario: The claims each version requires come before the channel's
+
+- **WHEN** a version lacks one claim each version requires and one the policy for `beta` requires, and a move of `beta` to it is checked, then checked again once the first claim is attached
+- **THEN** the first check is refused naming the claim each version requires, and the second naming the claim `beta` requires
+
+#### Scenario: Each artifact by its making
+
+- **WHEN** the claims each version requires ask the landing's verdict of built artifacts alone and the publisher's provenance of every artifact, a version's notes carry that provenance and no verdict, and a move to the version is checked, then checked again over a store that answers no claim of the notes' provenance
+- **THEN** the first check counts the version, and the second is refused naming the notes and the publisher's provenance
+
+#### Scenario: An independent rebuild
+
+- **WHEN** the policy for `beta` requires a rebuild by a signer other than the offering one, and a move of `beta` is checked with the offering host's rebuild attached, then again once a second signer's matching rebuild is attached
+- **THEN** the first check is refused naming the rebuild, the second counts the version, and no check made a rebuild
+
+#### Scenario: One judgment for three callers
+
+- **WHEN** a version lacks one claim the policy for `beta` requires, `beta` is moved to it by `timber follow` and by `timber promote`, and an environment on `beta` is applied with its chain's head naming the version
+- **THEN** each is refused naming the same artifact and the same claim, and nothing is signed, appended or applied
+
+### Requirement: A move's signer and where it moves from over the fakes
+
+The checks' group SHALL hold over the fakes each move's signer to the
+list its kind names: a `ci` move to the channel's promoters with a cause
+that fits how the channel moves; a `person` move to its approvers, or
+where it names none to the signers the policy lets claim a promotion;
+a move naming no asker to its promoters; and each move to start where
+its predecessor moved to (9, 32, 35, 105,
+`a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
+
+#### Scenario: Each kind counted through its own list
+
+- **WHEN** the policy for `beta`, which follows each publish, names `ci` as its promoter and `desk` as its approver, and five heads of `beta` are each checked: signed by `ci` asking `ci` for a publish, by `desk` asking `person`, by `ci` naming no asker, by `ci` asking `person`, and by `desk` asking `ci` for a publish
+- **THEN** the first three count, and the last two are each refused naming the signer and the list its kind names
+
+#### Scenario: A move that does not fit how the channel moves
+
+- **WHEN** a head of `beta`, which follows each publish, is signed by `ci` asking `ci` for the reports, and a head of `second`, which an `after` makes, is signed by one of its promoters asking `person`
+- **THEN** the first is refused naming its cause and how `beta` moves, and the second naming its signer and `second`
+
+#### Scenario: Where a move moves from
+
+- **WHEN** a head of `stable` names an index it moves from other than the one its predecessor moved to, and the first move of another chain names an index it moves from
+- **THEN** each is refused naming the index it should move from, or none, and the one it names
+
+### Requirement: The register after the policy's move
+
+No scenario SHALL cite 25, 26, 27, 94, 95, 96, 108 or 130, which the
+gate's scenarios cited and no move exercises
+(`a-channel-move-is-signed-by-whoever-makes-it`). Each SHALL be in the
+register, pending, naming that claim and why no scenario exercises it,
+in the commit that takes the gate's group away, and 28, 29, 30, 107 and
+134 SHALL be cited by the checks' group (rule core.33).
+
+#### Scenario: The coverage check after this change
+
+- **WHEN** `moon run conformance:coverage` runs
+- **THEN** 25, 26, 27, 94, 95, 96, 108 and 130 are cited by no scenario, the policy's group included, and are pending, each naming `a-channel-move-is-signed-by-whoever-makes-it` with its reason; 28, 29, 30, 107 and 134 are cited by the checks' group; no group is named `gate`; and the check passes
+
+### Requirement: The suite's groups each end at a marker
+
+The suite SHALL hold its scenarios in groups: one per seam of Part B,
+one for the binding, and one per part of the core (version, publish,
+verify, status, surfaces, follow, check, ledger, cache, record,
+layouts). Each group SHALL end at a marker, and a later unit SHALL add
+its scenarios below its group's marker and change no scenario above it.
+A group with nothing yet SHALL exist with its marker.
+
+#### Scenario: The policy's move's group and the checks' group
+
+- **WHEN** the groups `follow` and `check` are listed
+- **THEN** each has its marker in place, below `follow`'s are the scenarios playing S3, S5 and S9, below `check`'s are the one judgment's, between them they cite 28, 29, 30, 107 and 134, and none cites 25, 26, 27, 94, 95, 96, 108 or 130
+
+#### Scenario: Every seam has a group
+
+- **WHEN** the suite's groups are listed
+- **THEN** there is one for each of the store, the build, the landing, the signer, the policy, a projection, a target and the keeper
+
+### Requirement: The channels the policy gives and makes, over the fakes
+
+The policy's move's and the ledger's groups SHALL hold the core to the
+channels the policy gives and makes: `timber follow` moving every
+channel the channels answer says moves on each publish, of the
+component published and no other, and no channel it reads from the
+policy file (125, 131), a prerelease moving only those that take
+prereleases (131); and a person's move counted through the approvers,
+or with none named the signers that may claim a promotion (32, 33).
+
+#### Scenario: beta of one component
+
+- **WHEN** the fake policy lists `beta` of `lib` and of `web`, both moving on each publish, and `timber follow` is run for a version of `lib` a publish offered
+- **THEN** `beta` of `lib` moves and `beta` of `web` does not, and the ledger holds one chain
+
+#### Scenario: stable promoted by a signer the policy lets claim a promotion
+
+- **WHEN** the policy for `stable` names no approvers and lets `desk` alone claim its promotion, and in one world a host signing as `desk` and in another one signing as `laptop` promotes a version `beta` has held
+- **THEN** the first moves `stable` with a claim naming its asker `person`, and the second is refused naming `laptop` and `desk` with nothing appended
+
+#### Scenario: A prerelease and the channels that follow
+
+- **WHEN** the fake policy lists `edge` moving on each publish with prereleases and `nightly` moving on each publish with releases alone, and `timber follow` is run for a prerelease a publish offered
+- **THEN** `edge` moves and `nightly` does not, and no acceptance is attached to the version
+
+#### Scenario: An asker the approvers do not name
+
+- **WHEN** the policy for `next` names `ci` as its promoter and `desk` as its one approver, and a host signing as `ci` promotes a version
+- **THEN** the promotion is refused naming `ci` as the signer and `desk`, with nothing signed or appended

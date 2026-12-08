@@ -18,17 +18,17 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, EnvironmentName,
-    IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request, Required,
-    RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source, Store as _,
-    Version,
+    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
+    EnvironmentName, IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion,
+    Request, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId,
+    Source, Store as _, Version,
 };
 
 use super::host::{name, Host, REPOSITORIES};
 use super::page::escape;
 use super::{respond_with, Response};
-use crate::bindings::{For, Teller};
+use crate::bindings::For;
 use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 
@@ -128,7 +128,7 @@ impl World {
                     claims: vec![],
                     bound_to: bound_to.map(ChannelName::new),
                     promoted_by: vec![],
-                    approvers: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
                 },
             );
         }
@@ -179,7 +179,6 @@ impl World {
             seams: self.fakes.seams(),
             store: Source::new(Seam::Store, "fake"),
             signer: None,
-            gate: Teller::Job("the gate's job".into()),
             trust: vec![],
             shared: std::sync::Arc::new(FakeSharedHistory),
         }
@@ -273,6 +272,8 @@ impl World {
                 from,
                 predecessor: predecessor.clone(),
                 asked_by: SignerId::new("gate"),
+                asker: None,
+                cause: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![acceptance(to.version.as_str())],
@@ -1003,16 +1004,17 @@ fn pinned(version: &str) -> Pinned {
     }
 }
 
-/// Acceptance by the gate's signer, `gate`.
-fn accepted_by_the_gate() -> RequiredClaim {
+/// A promotion by `ci`, which a counted move attaches to the index it
+/// moved a channel to.
+fn promoted_by_ci() -> RequiredClaim {
     RequiredClaim {
-        kind: ClaimKind::Acceptance,
+        kind: ClaimKind::Promotion,
         check: None,
         environment: None,
         signers: vec![NamedSigner {
-            id: SignerId::new("gate"),
-            verified_by: "gate's key".into(),
-            kinds: vec![ClaimKind::Acceptance],
+            id: SignerId::new("ci"),
+            verified_by: "ci's key".into(),
+            kinds: vec![ClaimKind::Promotion],
             checks: vec![],
         }],
         asked_of: AskedOf::Every,
@@ -1020,8 +1022,8 @@ fn accepted_by_the_gate() -> RequiredClaim {
 }
 
 /// `version` of `pkg` published to `store` with its index named where a
-/// pin resolves, accepted by the gate where `accepted`.
-fn publish(store: &FakeStore, version: &str, accepted: bool) {
+/// pin resolves, carrying a promotion by `ci` where `promoted`.
+fn publish(store: &FakeStore, version: &str, promoted: bool) {
     let meta = ArtifactMeta::new(eco(), EcosystemName::new("pkg"), Version::new(version)).unwrap();
     let layer = store
         .put_bytes(format!("pkg {version}").as_bytes())
@@ -1045,28 +1047,28 @@ fn publish(store: &FakeStore, version: &str, accepted: bool) {
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let name = artifact_name(&eco(), &EcosystemName::new("pkg"), &Version::new(version));
     store.name(&name, &index, None).unwrap();
-    if accepted {
-        let gate = SignerId::new("gate");
+    if promoted {
+        let ci = SignerId::new("ci");
         let signer = FakeSigner::new();
-        signer.hold(&gate);
+        signer.hold(&ci);
         let claim = Claim {
             subject: index.clone(),
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Promotion,
             revision: Revision::new("p1b11s4"),
             build: None,
             body: Value::Null,
         };
         store
-            .attach(&index, &signer.sign(&claim, &gate).unwrap())
+            .attach(&index, &signer.sign(&claim, &ci).unwrap())
             .unwrap();
     }
 }
 
 /// A checkout of `agentplot/consumer` named to the host, over the
 /// world's fakes binding the ecosystem's fake projection, whose policy
-/// for layouts requires acceptance at its landed head; `pkg 1.2.0` and
-/// `1.1.0` published and accepted and `1.0.0` published unaccepted; the
-/// layout synced from a lockfile pinning `1.2.0`.
+/// for layouts requires a promotion by `ci` at its landed head; `pkg
+/// 1.2.0` and `1.1.0` published and promoted and `1.0.0` published and
+/// promoted by no one; the layout synced from a lockfile pinning `1.2.0`.
 struct Consumer {
     world: World,
     projection: FakeProjection,
@@ -1083,7 +1085,7 @@ impl Consumer {
             &world.head,
             Audience::Layout,
             Required::Layout {
-                claims: vec![accepted_by_the_gate()],
+                claims: vec![promoted_by_ci()],
                 given: false,
                 signers: vec![],
             },
@@ -1226,7 +1228,7 @@ fn a_version_the_policy_refuses_is_the_projections_refusal_and_the_layout_is_unc
     assert_eq!(response.status, 403, "{}", text(&response));
     let words = text(&response);
     assert!(words.contains("pkg 1.0.0"), "{words}");
-    assert!(words.contains("acceptance"), "{words}");
+    assert!(words.contains("a claim of promotion"), "{words}");
     assert_eq!(consumer.held(), ["1.2.0"]);
     assert_eq!(consumer.projection.renders().len(), 1, "rendered again");
 }

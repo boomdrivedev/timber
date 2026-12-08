@@ -67,6 +67,7 @@ herdr plugin action invoke agentplot.timber.setup
 ## What it never does
 
 The plugin never publishes, never changes a policy, and never moves a
-channel on its own. A rule that follows each publish is the gate's; the
-key is a person's. It reads no store itself and derives nothing from a tag
+channel on its own. A channel that follows each publish is moved by main's
+CI job running `timber follow`; one that moves at an asking, by a person's
+key. It reads no store itself and derives nothing from a tag
 listing: everything it shows is timber's answer.

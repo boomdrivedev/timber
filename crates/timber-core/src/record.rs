@@ -26,7 +26,7 @@
 //! every-act-resolves-a-name-to-a-digest-first,
 //! nothing-acts-on-a-chain-read-as-last-read). The store is asked only to
 //! resolve and read; nothing is signed, no promotion is appended, since
-//! the gate alone appends
+//! only a move appends
 //! (the-ledger-is-a-signed-chain-held-behind-a-seam), and a refusal is
 //! kept in the store alone. A record the keeper holds already is left as
 //! it is, held or refused, and nothing is removed.

@@ -14,15 +14,15 @@ use timber_core::{
     apply, channel as chain, newest, Applied, ApplyAsk, Channel, Newest, Promoted, Published,
     Reported, To,
 };
-use timber_fakes::{FakeSigner, FakeTarget, SignerOp};
+use timber_fakes::{FakeTarget, SignerOp};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, EnvironmentName, NamedSigner, Required, RequiredClaim, SeamError,
-    SeamResult, Seams, SignerId, TargetProfile, TargetTable, Version, Why,
+    SeamResult, SignerId, TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, GATE, HOST, STABLE, TARGET, WHEN};
+use crate::world::{FakeWorld, Write, HOST, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "after";
@@ -104,23 +104,39 @@ fn reporter() -> NamedSigner {
     named(HOST, &[ClaimKind::Report])
 }
 
-/// A channel's policy: the gate's acceptance, bound to `bound_to`,
-/// promoted by `promoters` and asked by `approvers`.
-fn bound(bound_to: &str, promoters: &[&str], approvers: &[&str]) -> Required {
+/// A channel's policy: `claims`, bound to `bound_to`, promoted by
+/// `promoters` and asked by `approvers`.
+fn bound(
+    claims: Vec<RequiredClaim>,
+    bound_to: &str,
+    promoters: &[&str],
+    approvers: &[&str],
+) -> Required {
     Required::Channel {
-        claims: vec![RequiredClaim {
-            kind: ClaimKind::Acceptance,
-            check: None,
-            environment: None,
-            signers: vec![named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])],
-            asked_of: AskedOf::Every,
-        }],
+        claims,
         bound_to: Some(ChannelName::new(bound_to)),
         promoted_by: promoters
             .iter()
             .map(|p| named(p, &[ClaimKind::Promotion]))
             .collect(),
-        approvers: approvers.iter().map(|a| named(a, &[])).collect(),
+        approvers: if approvers.is_empty() {
+            Approvers::NoneNamed(
+                promoters
+                    .iter()
+                    .map(|p| named(p, &[ClaimKind::Promotion]))
+                    .collect(),
+            )
+        } else {
+            Approvers::Named(approvers.iter().map(|a| named(a, &[])).collect())
+        },
+    }
+}
+
+/// How many moves `name`'s chain holds.
+fn chain_len(world: &FakeWorld, name: &str) -> usize {
+    match chain(&world.fakes.ledger, &channel(name)) {
+        Ok(Channel::At { chain, .. }) => chain.len(),
+        _ => 0,
     }
 }
 
@@ -155,9 +171,9 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, appr
 }
 
 /// The world's one component published at `start` as 0.1.0 and at
-/// `head` as 0.2.0, each index carrying the gate's acceptance;
-/// `stable`'s policy requiring it, and `stable` promoted by the gate to
-/// 0.1.0 and then 0.2.0; the fake target converging at [`CONVERGED`].
+/// `head` as 0.2.0, and `stable` promoted by its one promoter's person's
+/// move to 0.1.0 and then 0.2.0; the fake target converging at
+/// [`CONVERGED`].
 /// The two indexes.
 fn published(world: &FakeWorld) -> (Digest, Digest) {
     let mut indexes = Vec::new();
@@ -167,7 +183,6 @@ fn published(world: &FakeWorld) -> (Digest, Digest) {
         let Published::Version { index, .. } = published else {
             panic!("{revision} was not published: {published:?}")
         };
-        world.attach_as(GATE, &index, ClaimKind::Acceptance, revision, json!({}));
         indexes.push(index);
     }
     world.channel_policy(STABLE, false, None);
@@ -341,16 +356,6 @@ fn the_newest_report_across_a_rollback(world: &FakeWorld) {
     );
 }
 
-/// The fakes as the one binding with a signer holding `id` bound first,
-/// as on a host that signs as `id`.
-fn seams_as(world: &FakeWorld, id: &str) -> Seams {
-    let mut seams = world.seams();
-    let signer = FakeSigner::new();
-    signer.hold(&SignerId::new(id));
-    seams.signers.insert(0, Box::new(signer));
-    seams
-}
-
 /// `first`'s channel moved `to`, asked by `desk`.
 fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
     let ask = timber_core::PromoteAsk {
@@ -358,13 +363,13 @@ fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
         ..world.promote_ask(FIRST, to)
     };
     moved(
-        timber_core::promote(&seams_as(world, DESK), &world.history(), &ask),
+        timber_core::promote(&world.seams_signing_as(DESK), &world.history(), &ask),
         step,
     );
 }
 
-/// The gate's move on `first`'s report, the host asking at `at`; the
-/// one channel's answer, which must name `second`.
+/// The policy's move on the environments' reports, the host asking at
+/// `at`; the one channel's answer, which must name `second`.
 fn follows_first(world: &FakeWorld, at: u64, step: &str) -> SeamResult<After> {
     let follows = ok(
         follow(
@@ -373,7 +378,6 @@ fn follows_first(world: &FakeWorld, at: u64, step: &str) -> SeamResult<After> {
             &FollowAsk {
                 branch: world.main.clone(),
                 component: None,
-                environment: environment(FIRST),
                 signer: SignerId::new(HOST),
                 at,
             },
@@ -415,13 +419,13 @@ fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
     let indexes = published(world);
     world.fakes.policy.require(
         Audience::Channel(channel(FIRST)),
-        bound(STABLE, &[DESK], &[DESK]),
+        bound(vec![], STABLE, &[DESK], &[DESK]),
     );
     world.fakes.policy.after(
         &channel(SECOND),
         &[environment(FIRST)],
         &[reporter()],
-        bound(FIRST, &[HOST], &[]),
+        bound(vec![], FIRST, &[HOST], &[]),
     );
     declared(world, FIRST, channel(FIRST), true, &[DESK]);
     declares(world, SECOND, channel(SECOND));
@@ -451,13 +455,19 @@ fn s16(world: &FakeWorld) {
     );
     never_ahead(world, "step 1");
 
-    // 2: first is applied and reports 0.2.0, and second follows.
+    // 2: first is applied and reports 0.2.0, which moves no channel, and
+    // second follows at the policy's move.
     let reported = ok(
         applied(world, FIRST, WHEN + 60),
         "step 2, the apply of first",
     );
     let report = ok(reported.report, "step 2, first's report");
-    let answer = follows_first(world, WHEN + 60, "step 2, the gate's move");
+    assert_eq!(
+        head_of(world, SECOND),
+        None,
+        "step 2: the apply of first moved second"
+    );
+    let answer = follows_first(world, WHEN + 60, "step 2, the policy's move");
     let Ok(After::Promoted(Promoted::Moved { to, .. })) = &answer else {
         panic!("step 2: second answered {answer:?}, not moved")
     };
@@ -470,7 +480,25 @@ fn s16(world: &FakeWorld) {
     assert_eq!(
         head.asked_by,
         SignerId::new(HOST),
-        "step 2: second's move names another asker than the gate's own signer"
+        "step 2: second's move is signed by another than its promoter"
+    );
+    assert_eq!(
+        (head.asker, head.cause.clone()),
+        (
+            Some(timber_seams::Asker::Ci),
+            Some(timber_seams::Cause::Reports(vec![report.clone()]))
+        ),
+        "step 2: second's move names another kind or cause than the policy's on first's report"
+    );
+    let again = follows_first(world, WHEN + 90, "step 2, the policy's move again");
+    assert!(
+        matches!(again, Ok(After::Promoted(Promoted::There { .. }))),
+        "step 2: the policy's move run again answered {again:?}"
+    );
+    assert_eq!(
+        chain_len(world, SECOND),
+        1,
+        "step 2: the policy's move run again appended"
     );
     assert!(
         head.policy.claims.contains(&report),
@@ -486,7 +514,7 @@ fn s16(world: &FakeWorld) {
         applied(world, FIRST, WHEN + 120),
         "step 3, the apply of first",
     );
-    let answer = follows_first(world, WHEN + 120, "step 3, the gate's move");
+    let answer = follows_first(world, WHEN + 120, "step 3, the policy's move");
     let Ok(After::Promoted(Promoted::Moved { to, from, .. })) = &answer else {
         panic!("step 3: second answered {answer:?}, not moved")
     };
@@ -508,7 +536,7 @@ fn s16(world: &FakeWorld) {
 
     // 4: the host, second's own promoter, asks for second to move to
     // 0.2.0, whose index carries first's older report, and is refused:
-    // the gate alone moves second, on first's reports
+    // the policy's move alone moves second, on first's reports
     // (an-after-channel-moves-only-to-what-every-environment-last-reported).
     let writes = world.writes().len();
     let signs = sign_calls(world);
