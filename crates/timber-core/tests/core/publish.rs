@@ -1960,6 +1960,7 @@ fn a_publish_applies_no_environment_whatever_runs_it() {
             target: Some(timber_seams::TargetTable {
                 profile: TargetProfile::new("fake"),
                 settings: serde_json::json!({}),
+                definition: None,
             }),
             applied_by: Some(AppliedBy::Kind("timber/apply".into())),
         },

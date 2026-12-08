@@ -1,0 +1,5 @@
+# A setting written as its value.
+apply = [["flyctl", "deploy", "--app", "{{app}}"]]
+
+[settings]
+app = "acme-web"

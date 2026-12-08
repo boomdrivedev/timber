@@ -1,0 +1,7 @@
+# A read naming the version, which it never knows.
+apply = [["tool", "deploy"]]
+
+[read]
+run = [["tool", "status", "{{files}}", "{{index}}", "{{version}}", "{{tag}}", "{{at}}"]]
+index = "/index"
+at = "/at"

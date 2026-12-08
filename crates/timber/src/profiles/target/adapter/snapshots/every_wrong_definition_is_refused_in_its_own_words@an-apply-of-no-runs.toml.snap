@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/an-apply-of-no-runs.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names apply = [], and apply is a list of one run or more

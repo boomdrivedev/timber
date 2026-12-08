@@ -110,6 +110,8 @@ in
 
   "A host's credentials" = rendersAs "credentials";
 
+  "A host's adapter" = rendersAs "adapters";
+
   "A table set empty" =
     let
       given = {

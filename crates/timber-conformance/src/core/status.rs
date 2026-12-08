@@ -862,6 +862,7 @@ pub(crate) fn declares(
             target: Some(TargetTable {
                 profile: TargetProfile::new(TARGET),
                 settings: json!({}),
+                definition: None,
             }),
             applied_by: None,
         },

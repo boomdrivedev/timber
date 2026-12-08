@@ -523,6 +523,7 @@ fn target(profile: &str, settings: serde_json::Value) -> Option<TargetTable> {
     Some(TargetTable {
         profile: TargetProfile::new(profile),
         settings,
+        definition: None,
     })
 }
 

@@ -1032,6 +1032,7 @@ fn environment(
         target: target.map(|(profile, settings)| TargetTable {
             profile: TargetProfile::new(profile),
             settings,
+            definition: None,
         }),
         applied_by: None,
     }
@@ -1154,6 +1155,82 @@ fn a_targets_settings_are_carried_as_written() {
             &[],
             Some(("pushed", settings))
         )])
+    );
+}
+
+// Requirement: The repository defines adapters under `[adapters.<name>]`
+
+/// `[environments.web.production]` of `web` following `stable`, its
+/// target `fly` with `app`, beside `adapters`, the file's `[adapters]`
+/// tables as written.
+fn fly_production(adapters: &str) -> String {
+    format!(
+        "{}{adapters}\n[environments.web.production]\nchannel = \"stable\"\n\
+         target.fly = {{ app = \"acme-web\" }}\n",
+        component("web")
+    )
+}
+
+/// The one environment the file at `at` declares.
+fn the_one(repo: &Repo, at: &Revision) -> DeclaredEnvironment {
+    let environments = repo.policy().environments(at).unwrap();
+    let [one] = environments.as_slice() else {
+        panic!("the file declares {environments:?}")
+    };
+    one.clone()
+}
+
+#[test]
+fn an_environment_carries_the_repositorys_definition_of_its_adapter() {
+    let repo = Repo::new();
+    let at = repo.at(&fly_production(
+        "[adapters.fly]\ncredentials = \"value\"\n\
+         apply = [[\"flyctl\", \"deploy\", \"--app\", \"{{app}}\"]]\n\n\
+         [adapters.fly.settings]\napp = {}\n\n\
+         [adapters.other]\napply = [[\"other\"]]\n",
+    ));
+    let target = the_one(&repo, &at)
+        .target
+        .expect("production names a target");
+    assert_eq!(target.profile, TargetProfile::new("fly"));
+    assert_eq!(target.settings, serde_json::json!({ "app": "acme-web" }));
+    assert_eq!(
+        target.definition,
+        Some(serde_json::json!({
+            "credentials": "value",
+            "apply": [["flyctl", "deploy", "--app", "{{app}}"]],
+            "settings": { "app": {} },
+        }))
+    );
+}
+
+#[test]
+fn an_environment_carries_no_definition_the_file_does_not_write() {
+    let repo = Repo::new();
+    let at = repo.at(&fly_production(
+        "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
+    ));
+    let target = the_one(&repo, &at)
+        .target
+        .expect("production names a target");
+    assert_eq!(target.profile, TargetProfile::new("fly"));
+    assert_eq!(target.definition, None);
+    let at = repo.at(&fly_production(""));
+    assert_eq!(the_one(&repo, &at).target.unwrap().definition, None);
+}
+
+#[test]
+fn a_definition_is_carried_unjudged() {
+    let repo = Repo::new();
+    let at = repo.at(&fly_production(
+        "[adapters.fly]\ncommand = \"flyctl deploy\"\n",
+    ));
+    let target = the_one(&repo, &at)
+        .target
+        .expect("production names a target");
+    assert_eq!(
+        target.definition,
+        Some(serde_json::json!({ "command": "flyctl deploy" }))
     );
 }
 
