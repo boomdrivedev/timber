@@ -1,13 +1,22 @@
 # Verify: timbers-records-live-in-its-store-for-each-drive
 
 Verified on 2026-12-07 against
-`change/timbers-records-live-in-its-store-for-each-drive` at `794d27eb`,
-which sits on main's tip `af8d57b0` (#3). Every task is done and the
-change is valid under `--strict`. Read against its specs, the work meets
-every requirement and scenario. The change is not archived, because the
-whole checks fail: `root:compile-server` fails on the host's settings,
-and moon then cancelled the Rust lints, typechecks and tests, `nix:test`,
-`site:build` and the binary tier. No test of this change's code ran.
+`change/timbers-records-live-in-its-store-for-each-drive` at `8cd1caaa`.
+The whole checks pass, every task is done and the change is valid under
+`--strict`. The work falls short of its specs in three places, so the
+change is not archived:
+
+1. channel-status's "Everything kept deleted answers the same" says the
+   environments answer the same right after the rebuild; the build, the
+   conformance suite and host-record's S12 answer them empty until the
+   gate brings each chain.
+2. A rebuild over a keeper answered as last read records every publish
+   where the policy declares no environment, where host-record says it
+   is unreadable and records nothing.
+3. A publish from a moved repository reads the bound chain before the
+   keeper is handed its roots, so through the bindings the carry is
+   refused as a fork, where publishing says it carries and appends
+   nothing.
 
 ## The whole checks
 
@@ -18,121 +27,150 @@ The three layers that CLAUDE.md names ran once, in one moon run, inside
 devenv shell -- moon run ':#check-static' ':#check-fast' ':#check-tools' --summary
 ```
 
-The run exited 1. moon reported one failure:
+The run exited 0: 57 actions completed, 4 skipped (moon's setup of the
+toolchain and its dependencies), none failed and none replayed from the
+cache. `root:compile-server` passed against the places' server.
 
-```
-check-compile-server: a session's shell sets RUSTC_WRAPPER to
-/nix/store/6yl7z7656y4bnpsvpsm3pbsca5dlsbjk-boomdrive-sccache-places, and
-the host's compile server declares
-/nix/store/p30yvdhbsc0gcjsanh268r5imgc2y12x-sccache-0.15.0/bin/sccache
-
-  × Task root:compile-server failed to run.
-  ╰─▶ Process sh failed: exit code 1
-```
-
-The failure is not in this change. `check-compile-server.sh`,
-`devenv.nix` and `devenv.lock` are as they are on main. The session's
-shell exports the places' compile server: `RUSTC_WRAPPER` is
-`boomdrive-sccache-places`, a shared `flock` around the same sccache,
-with `SCCACHE_SERVER_UDS` at `sccache-places.sock` and
-`SCCACHE_LOCAL_RW_MODE=READ_ONLY`. The host's
-`~/.config/sluice/config.toml`, a link into the store last written on
-2026-12-07 at 15:35, declares in its `[[caches]]` entry the bare sccache
-at `sccache-queue.sock`, `READ_WRITE`. The check requires a session's
-shell to carry the host's declared server exactly. Either the host's
-settings or the check must accept the places' server. That decision
-belongs to the host's owner or the family's design, not to this change's
-code.
-
-When the task failed, moon cancelled every task still running and
-started none after it. Of the 44 tasks of the three layers (moon's run
-report, `.moon/cache/runReport.json`):
-
-| outcome | tasks |
+| task | tests |
 |---|---|
-| failed | `root:compile-server` |
-| passed | `root:lint-biome` (2 infos), `root:lint-actionlint`, `nix:lint`, `site:toolchain` |
-| replayed from the cache | `plugin-herdr:manifest`, `plugin-claude-code:validate`, `plugin-claude-code:hooks` |
-| started, then cancelled before an answer | `root:format`, `root:lint-shellcheck`, `root:changes`, `root:changes-cases`, `root:release`, `seams:test`, `nix:test`, `nix:typecheck`, `plugin-herdr:test-sh`, `plugin-herdr:test-dash` |
-| never started | `cli:lint`, `cli:schema-generated`, `cli:test`, `cli:tools`, `cli:typecheck`, `conformance:coverage`, `conformance:lint`, `conformance:test`, `conformance:typecheck`, `core:lint`, `core:test`, `core:typecheck`, `fakes:lint`, `fakes:test`, `fakes:typecheck`, `root:hooks`, `root:marketplace`, `root:next-version`, `root:specs`, `root:targets`, `root:targets-cases`, `root:toolchain`, `root:versions`, `seams:lint`, `seams:typecheck`, `site:build` |
+| `cli:test` | 870 unit, 29 seam, passed |
+| `cli:tools` | 190 passed, the 13 of `live::` skipped as the task names them |
+| `core:test` | 535 and 24 passed |
+| `conformance:test` | 37 and 35 passed |
+| `seams:test` | 104 passed |
+| `fakes:test` | 2 passed |
 
-So this run says nothing about whether the Rust crates lint, typecheck
-or pass their unit, seam or binary tests, whether the generated schema
-Rust matches `schema/v1`, whether the flake module's tests pass, or
-whether the site builds.
+Every format, lint and typecheck task passed, with `cli:schema-generated`,
+`conformance:coverage`, `root:changes`, `root:changes-cases`,
+`root:specs`, `nix:test`, `nix:typecheck`, `plugin-herdr:test-sh`,
+`plugin-herdr:test-dash` and `site:build` among them.
+`root:lint-biome` reported 2 infos, and `plugin-claude-code:validate`
+warned that the plugin has no icon (`ICON_MISSING`); neither fails its
+task.
 
 ## OpenSpec
 
 - `openspec instructions apply --change timbers-records-live-in-its-store-for-each-drive --json`:
-  `state: all_done`, 46 of 46 tasks done.
+  `state: all_done`, 50 of 50 tasks done.
 - `openspec validate timbers-records-live-in-its-store-for-each-drive --strict`:
   "Change 'timbers-records-live-in-its-store-for-each-drive' is valid".
 - `root:changes`, which archives each open change to a scratch copy of
-  the specs and validates what it writes, was cancelled in the run
-  above, so whether the archive would refuse is unknown.
+  the specs and validates what it writes, passed in the run above.
 
 ## The work against the specs
 
 Each requirement and scenario of the 18 delta specs was traced to the
-code and tests of `af8d57b0..794d27eb` by reading them. No test ran for
-this trace, and the cancelled run above cannot stand for one. Every
-requirement and scenario is met by what was read. These were read
-closely:
+code and tests at `8cd1caaa` by reading them. The three findings below
+were read in the code by this stage; none of them is exercised by a test,
+which is why the passing checks do not show them.
 
-- **promotion, the gate brings a chain the store lacks:** `kept`
-  (`crates/timber-core/src/ledger.rs`) walks and counts the attached
-  chain, and `Kept::bring` appends it only once the gate's own
-  promotion is to be appended, or the channel is at the index already.
-  `timber promote` (`ledger::moved`), the gate's move of a channel that
-  follows each publish (`Judging::promote`,
-  `crates/timber-core/src/gate.rs`) and the move on reports all read
-  the chain through `kept`. Tests:
-  `the_gates_own_promotion_of_a_following_channel_brings_its_attached_chain_first`,
-  `an_attached_claim_no_promoter_made_holds_the_gates_move_and_brings_nothing`,
-  `a_following_channel_whose_attached_chain_is_at_the_version_is_there_and_brought`,
-  `a_promotion_refused_or_absent_after_the_walk_brings_nothing_into_the_keeper`
-  and
-  `a_promotion_to_where_the_attached_chain_is_answers_there_and_brings_the_chain`.
-  An attached claim counts through a signer the policy names among the
-  channel's promoters, as `may_promote` counts the gate's own, and the
-  design says so.
-- **promotion, a refused promotion is recorded:** `promote` records the
-  component it resolved. The gate's refusals of a following channel name
-  the branch, the policy's revision (the branch's landed head) and the
-  index. The gate's refused moves on reports are recorded through
-  `recorded` in `after::follow`.
-- **drive-store, publishing and environment-apply, a refusal's branch
-  and index:** `v1.Refused` and `schema/v1/Refused.schema.json` carry
-  `branch` and `index`, each or none. A refused publish names its
-  branch, and a refused apply its version and index, each asserted on
-  the fake keeper's refusal.
-- **seam-contracts, the keeper answers the refusals it holds, and
-  conformance-suite, the keeper's group:** `Ledger::refusals` answers
-  them in the order recorded, absent where none is held. The drive's
-  keeper reads the `refusals` table across its roots by `seq`.
-  `a_publish_a_report_and_a_refusal_held_and_read_back` reads the
-  refusal back as given.
-- **seam-fakes, a record scripted unreadable:** the fake keeper faults
-  a record by its act (`Recording`), and a refusal recorded meanwhile
-  is held.
-- **host-bindings and drive-store, a landing with no remote:** the
-  keeper is unreadable naming the landing's remote, and
-  `status_bound_by_a_landing_alone_reads_each_chain_from_the_drives_store`
-  binds status by a `[landing]` whose remote names the repository.
-- **host-record, S12:** `s12_the_environments_answered_again_from_the_keepers_reports`
-  plays the environments through the rebuild, each promoted channel
-  empty, and then through the gate's bring.
-- **environment-reports, the gate on a chain as last read:**
-  `reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_the_keeper`.
-- **command-line:** status's text ends with its drive's line, and
-  rebuild answers `recorded` in its JSON as in its text. The installed
-  binary's status carries the landing's refusal in the channels' part
-  and the environments' part alike.
+### Not met
 
-### Stale words outside the specs
+**channel-status, "Everything kept deleted answers the same"**
+(`specs/channel-status/spec.md:3-18`). The requirement says "status
+SHALL answer the same record and environments once rebuilt from the
+store and git", and its scenario "The reports' copy deleted" says that
+after `timber_local` is deleted and the record rebuilt, "the
+environments' part of both answers is equal". The rebuild appends no
+promotion, so each promoted channel is empty, and each environment
+following it answers absent saying its channel is empty
+(`crates/timber-core/src/status.rs`, `runs` and `empty`). The conformance
+test `s12_the_environments_answered_again_from_the_keepers_reports`
+(`crates/timber-conformance/src/core/status.rs:1508-1560`) asserts exactly
+that, and the environments equal only once the gate promotes `stable`
+again. host-record's S12 (`specs/host-record/spec.md:84-87`), amended by
+task 7.2, says the same. channel-status was not amended with it, so the
+two delta specs contradict each other and channel-status contradicts the
+build. The requirement and its scenario need the words of host-record's
+S12: the record the same once rebuilt, the channels and environments the
+same once the gate has brought each chain.
 
+**host-record, "A rebuild records the reports the store holds", scenario
+"A keeper as last read"** (`specs/host-record/spec.md:190-193`): "the
+keeper answers as last read and the record is rebuilt → the rebuild is
+unreadable with the keeper's words, and nothing is recorded". `rebuild`
+(`crates/timber-core/src/record.rs:113-241`) learns how the keeper was
+read only through `acted_reports`, which it calls once per environment
+the policy declares (`record.rs:181-185`). `Ledger::published` carries no
+`Read`, and the drive keeper's `published` never asks how the store was
+read (`crates/timber/src/profiles/ledger/drive/keeper.rs:545-568`). So
+where the policy declares no environment, a rebuild over a keeper as last
+read (a synced store cut off, or opened alone with no serving process)
+records every publish it finds. The one test,
+`a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothing`,
+declares an environment, so it never reaches this case.
+
+**publishing, "A moved repository's chains are read across its roots",
+scenario "A move read across its roots"** (`specs/publishing/spec.md:3-13`).
+The keeper is bound with no roots
+(`crates/timber/src/bindings/mod.rs:980-987`, `Client::of(..., &[], ...)`),
+so it reads the bound root alone. The publish's carry
+(`crates/timber-core/src/carry.rs`, `root`) runs `self::history` before
+it hands the keeper its roots (`seams.ledger.across(&roots)` comes after,
+at the end of `root`), and `publish` calls no `hand_roots` before it.
+`carry_channel` reads the bound chain through `from_source(to.ledger, …)`
+and refuses as a fork unless that chain holds the head the left root
+holds. With the head appended under `acme/app` and the bound keeper
+reading `acme/site` alone, a publish after a move refuses every channel
+with a chain as a fork, where the spec says the carry appends nothing and
+the gate's next promotion names that head as its predecessor. The tests
+hide it: the fakes copy the chains into the bound ledger
+(`crates/timber-conformance/src/world.rs:340-360`, `chains_copied`), the
+fake keeper ignores its roots, and the binary tier's `carried_between`
+builds its `Client` with both roots handed
+(`crates/timber/tests/end_to_end/registry/mod.rs:860-867`). Handing the
+keeper the recorded roots before the carry reads a chain would meet the
+words; a test through the bindings would show it.
+
+### Partly met
+
+- **promotion, "A refused promotion is recorded"**
+  (`specs/promotion/spec.md:117-122`, "naming the channel, its component,
+  the version"): `promote` sets the refusal's version to none for
+  `To::Back` (`crates/timber-core/src/ledger.rs:221-232`), and `moved`
+  resolves the version from the chain without handing it to the
+  `Refusing`, so a refused `--back` is recorded with no version. No test
+  covers it.
+- **channel-status, "Status answers the drive and its store's sync"**
+  (`specs/channel-status/spec.md:81-91`, "Status SHALL name the drive it
+  read and its store"): with a bindings file that cannot be read, status
+  still reads the record and the sync through the keeper it binds alone
+  (`crates/timber/src/commands/status.rs:186-195`), but names the drive
+  only from the binding (`status.rs:99`), so its text has no drive line
+  and its JSON no `drive` or `store`. command-line's "where its binding
+  was made" allows this; channel-status has no such words.
+- **drive-store, "A read says whether it was read from the source"**
+  (`specs/drive-store/spec.md:245-251`): `Keeper::published` and
+  `Keeper::refusals` (`keeper.rs:545-614`) never call `read()`, so a
+  synced store cut off and never read from the source answers its
+  publishes and refusals absent, not unreadable with the sync's words.
+  The same cause as the rebuild finding above.
+
+### Scenarios no test exercises as written
+
+- command-line's "A drive from the environment" and "A drive named on
+  the command line": no test runs status with `TIMBER_DRIVE` or with
+  `--drive d1` beside another `TIMBER_DRIVE` and checks it read
+  `timber_d1`; precedence is tested in `open.rs`, the JSON members with a
+  hand-set binding.
+- drive-store's "A promotion's event" and "The events of a publish and a
+  promotion": no test compares a `Promoted` event's envelope with the
+  attached claim byte for byte.
+- serving-process's "An event waiting at the idle time": only
+  `Leading::waiting()` is tested, not `serve_with` past its idle time.
+- host-bindings' "Status with a ledger table": the nearby test uses a
+  malformed file, not `[ledger]`.
+- environment-reports' "Apply on a chain as last read": tested at
+  `newest()` only, not through apply.
+
+### Words outside the specs
+
+- `crates/timber/src/commands/status.rs` (its module doc and the
+  environment's doc) and the `Runs` doc of timber-core's `status.rs`
+  still speak of the host's copy and reports in the store.
+- `crates/timber/tests/end_to_end/cli.rs:707-708` says the promotion is
+  on origin's ledger refs; the test appends it to the drive's store.
 - `plugins/herdr/tests/docs/kinds/agentplot/alpha/status.json:357` and
-  `plugins/herdr/tests/docs/kinds/agentplot/gamma/status.json:42` still
-  give status's `published` value a `record` field naming
-  `/srv/<repo>/.git/timber/published`. Status's `Status` no longer has
-  that field. The herdr plugin reads no `record`, so no frame changes.
+  `.../gamma/status.json:42` give status's `published` a `record` field
+  naming `/srv/<repo>/.git/timber/published`, which `Status` no longer
+  has; the plugin reads no `record`, so no frame changes.
