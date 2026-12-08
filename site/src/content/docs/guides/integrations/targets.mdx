@@ -1,6 +1,6 @@
 ---
 title: Targets
-description: The target seam, adapters defined in TOML, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
+description: The target seam, adapters defined in TOML, an Alchemy program's stage, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
 sidebar:
   order: 7
 ---
@@ -57,6 +57,7 @@ credential has nowhere in the repository's file to sit (45).
 | a Nix fleet, via Clan, pulled | pull: each machine verifies and applies the release assigned to it, realising store paths from the cache | designed |
 | a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
+| a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the environment names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
 | a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; see below | built, `github_release` |
 
 A target's credential is the environment's, reached at the moment of
@@ -210,6 +211,83 @@ where its read finds it; an apply hands it `TIMBER_INDEX` and
 A definition with no `read` holds no marker: current and report answer
 unread, saying the adapter reads nothing of what runs, and every apply
 runs its runs again (119).
+
+## An Alchemy program's stage
+
+`alchemy` is an adapter timber ships, a definition read and bound as any
+other: each stage of an [Alchemy](https://alchemy.run) program is an
+environment that names `alchemy` and its stage. A host's or a
+repository's `[adapters.alchemy]` stands over it.
+
+```toml
+[environments.control-plane.production]
+channel = "stable"
+policy = "manual"
+
+[environments.control-plane.production.target.alchemy]
+stage = "production"
+folder = "workers/control-plane"
+credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = "cf-account" }
+```
+
+| key | what |
+|---|---|
+| `stage` | required: the stage the apply deploys and the read reads |
+| `stack` | the stack's name, as the program gives it to `Alchemy.Stack`; the environment's component by default |
+| `folder` | the program's folder in the checkout; the checkout's root, `.`, by default |
+| `program` | the program's file in `folder`; `alchemy.run.ts` by default |
+| `credentials` | each variable the program reads a credential in, such as `CLOUDFLARE_API_TOKEN`, mapped to the name the host's `[credentials]` gives the credential's file |
+
+So an environment of the component `control-plane` that names `stage`
+alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
+`control-plane`.
+
+### Apply
+
+The apply runs `alchemy deploy <program> --stage <stage> --yes`, once, in
+the program's folder. The signed move is the yes: each apply checks the
+move and the claims the channel requires before it runs anything (42).
+The program is the repository's own source, so the definition names
+`at_revision = true`: the apply runs only in a checkout at the revision
+the version's index names, with no change to a tracked file, and is
+refused otherwise, naming both revisions or the checkout. What runs the
+apply checks the version's revision out first.
+
+`alchemy` is found on `PATH`, as `gh` and `clan` are: `timber apply`
+runs in the repository's shell, which pins the Alchemy the program is
+tested with. Each credential is read from its file at the moment of the
+operation and handed by value, in the variable the environment names, to
+that operation's runs alone.
+
+### What the program sees
+
+No run reads the host's own Alchemy or Cloudflare settings: every
+variable of the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is dropped,
+`ALCHEMY_HOME` is the operation's own empty folder, so no profile of the
+host's is read, and `ALCHEMY_TELEMETRY_DISABLED` is `1`. The credentials
+the environment names are set after, then the version's `TIMBER_INDEX`,
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`.
+
+### What the stage runs
+
+Alchemy keeps a stack's output in its state once a deploy succeeds.
+The program records what it runs by returning `timber` among its
+stack's outputs:
+
+```ts
+return {
+  url: worker.url,
+  timber: { index: process.env.TIMBER_INDEX, at: process.env.TIMBER_AT },
+};
+```
+
+`current` and `report` run `alchemy state read <stack>/<stage>/output
+--config <program>`, in the program's folder, and take the index from
+`/timber/index` and the time from `/timber/at` (89, 91). The read answers
+the version of the last deploy that finished. A stage never deployed is
+unread in Alchemy's own words, and the apply deploys it. A program that
+returns no `timber` holds no marker: current is unread naming
+`/timber/index`, never a guess, and every apply deploys again.
 
 ## The Nix binary cache
 
