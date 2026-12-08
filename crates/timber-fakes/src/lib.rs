@@ -13,6 +13,7 @@
 //! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the environments each bound channel comes after, and the environments each revision declares |
 //! | a projection | [`FakeProjection`] | its ecosystem, the name each output takes, whether it packs cache entries, the build identities it holds no archive for, each checkout's pins, each render of artifacts |
 //! | a target | [`FakeTarget`] | per environment, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
+//! | the maker of targets from definitions | [`FakeAdapters`] | per adapter's name, the fake target it makes or the words it refuses with, and each name and definition handed |
 //! | the ledger | [`FakeLedger`] | per channel and its component, a chain of promotion claims |
 //!
 //! Beside them, [`FakeRoots`] answers the binding's roots: the root a
@@ -77,6 +78,7 @@ pub struct Fakes {
     pub ledger: FakeLedger,
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
+    pub adapters: FakeAdapters,
     pub roots: FakeRoots,
 }
 
@@ -88,7 +90,7 @@ impl Default for Fakes {
 
 impl Fakes {
     /// One fake of each seam holding nothing, with no projection, no
-    /// target and no root bound.
+    /// target and no root bound, and a maker that makes no adapter.
     pub fn new() -> Self {
         Fakes {
             store: FakeStore::new(),
@@ -99,6 +101,7 @@ impl Fakes {
             ledger: FakeLedger::new(),
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
+            adapters: FakeAdapters::new(),
             roots: FakeRoots::new(),
         }
     }
@@ -136,6 +139,7 @@ impl Fakes {
                 .iter()
                 .map(|(p, t)| (p.clone(), Box::new(t.clone()) as _))
                 .collect(),
+            adapters: Box::new(self.adapters.clone()),
             roots: Box::new(self.roots.clone()),
         }
     }

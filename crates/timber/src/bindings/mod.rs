@@ -154,9 +154,10 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held, IsLanded,
-    Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam,
-    SeamError, SeamResult, Seams, SignerId, Source, Store, Verdicts, Version,
+    Adapters, Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held,
+    IsLanded, Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target, TargetProfile, Verdicts,
+    Version,
 };
 
 use crate::profiles::signer::Signing;
@@ -736,6 +737,40 @@ impl Landing for NoLanding {
     }
 }
 
+/// The maker of targets from definitions of every command but apply, which
+/// binds no adapter: every definition answered unreadable, saying so
+/// (timber-meets-each-system-through-an-adapter).
+struct NoAdapters(For);
+
+impl Adapters for NoAdapters {
+    fn defined(&self, name: &TargetProfile, _: &serde_json::Value) -> SeamResult<Box<dyn Target>> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::Target, "unbound"),
+            format!("[adapters.{name}]"),
+            Some(format!("timber {} binds no adapter", self.0.word())),
+        ))
+    }
+}
+
+impl For {
+    /// The command's word, as the command line names it.
+    fn word(self) -> &'static str {
+        match self {
+            For::Publish => "publish",
+            For::Verify => "verify",
+            For::Sync => "sync",
+            For::Push => "push",
+            For::Left => "push --left",
+            For::Rebuild => "rebuild",
+            For::Promote => "promote",
+            For::Status => "status",
+            For::Policy => "policy",
+            For::Apply => "apply",
+            For::Prune => "prune",
+        }
+    }
+}
+
 /// The ledger of prune, which asks none: every operation absent naming
 /// the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
@@ -946,6 +981,7 @@ pub fn bind(
             },
             projections,
             targets,
+            adapters: Box::new(NoAdapters(command)),
             roots: Box::new(HostRoots {
                 store: store.clone(),
                 repository: named_repository.clone(),
