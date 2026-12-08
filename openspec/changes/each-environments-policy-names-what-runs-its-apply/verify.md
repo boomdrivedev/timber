@@ -2,8 +2,8 @@
 
 Verified on 2026-12-08 against
 `change/each-environments-policy-names-what-runs-its-apply` at
-`b82d5c88`, which sits on `bolt/timber-meets-each-system-through-an-adapter`'s
-tip `4674af74`. The whole checks pass, every task is done, the change is
+`f585ec42`, which holds `bolt/timber-meets-each-system-through-an-adapter`'s
+tip `a9024cce`. The whole checks pass, every task is done, the change is
 valid under `--strict`, and the work holds each scenario of its specs.
 The change is archived with
 `openspec archive each-environments-policy-names-what-runs-its-apply --yes`.
@@ -14,9 +14,9 @@ Each layer ran once, as CLAUDE.md names it, inside `devenv shell`.
 
 | layer | command | outcome |
 |---|---|---|
-| `check-static` | `devenv shell -- moon run ':#check-static'` | passes, exit 0: 16 tasks, 4 replayed from moon's cache, 1m 10s |
-| `check-fast` | `devenv shell -- moon run ':#check-fast'` | passes, exit 0: 44 tasks, 4 replayed from moon's cache, 1m 6s |
-| `check-tools` | `devenv shell -- moon run ':#check-tools'` | passes, exit 0: `cli:tools`, 202 passed, 13 `live::` tests skipped by the task's own `--skip live::`, 1m 40s |
+| `check-static` | `devenv shell -- moon run ':#check-static'` | passes, exit 0: 16 tasks, 4 replayed from moon's cache, 25s |
+| `check-fast` | `devenv shell -- moon run ':#check-fast'` | passes, exit 0: 44 tasks, 4 replayed from moon's cache, 30s |
+| `check-tools` | `devenv shell -- moon run ':#check-tools'` | passes, exit 0: `cli:tools`, 203 passed, 13 `live::` tests skipped by the task's own `--skip live::`, 1m 26s |
 
 `check-static` ran fresh the format, lint and typecheck of `seams`,
 `fakes`, `core`, `conformance` and `cli`, `root:format` and
@@ -24,22 +24,44 @@ Each layer ran once, as CLAUDE.md names it, inside `devenv shell`.
 `root:lint-shellcheck` and `root:lint-biome` linters replayed.
 
 In `check-fast`, every task but those four linters ran fresh.
-`seams:test` passed 104, `core:test` 521, `conformance:test` 37 and 35,
-and `cli:test` 858 and 29. `site:build`, `conformance:coverage`,
-`root:specs`, `root:release`, `root:toolchain`, `root:hooks`,
-`root:targets` and `root:changes-cases` passed. `root:changes` said
-"changes: 1 open, each valid under openspec validate --strict and
-archiving to specs that are" valid.
+`seams:test` passed 104, `fakes:test` 0, `core:test` 523 and 24,
+`conformance:test` 37 and 36, and `cli:test` 903 and 29. `site:build`,
+`conformance:coverage`, `root:specs`, `root:release`, `root:toolchain`,
+`root:hooks`, `root:targets` and `root:changes-cases` passed.
+`root:changes` said "changes: 1 open, each valid under openspec validate
+--strict and archiving to specs that are" valid.
 
 ## OpenSpec
 
 - `openspec instructions apply --change each-environments-policy-names-what-runs-its-apply --json`:
-  `state: all_done`, 11 of 11 tasks done.
+  `state: all_done`, 12 of 12 tasks done.
 - `openspec validate each-environments-policy-names-what-runs-its-apply --strict`:
   "Change 'each-environments-policy-names-what-runs-its-apply' is
   valid", exit 0.
 - `root:changes` passes, so each spec that the archive writes passes
   `openspec validate --strict`.
+
+## The bolt taken in (task 4.3)
+
+`a9024cce`, the bolt's tip, is an ancestor of `f585ec42`, and
+`openspec/specs/` at `f585ec42` is the bolt's, byte for byte. Against
+the bolt, the branch's code adds this change's work and drops nothing
+of the bolt's: its only removed lines are doc comments reworded to name
+both sides and `use` lists reflowed to take `AppliedBy`. The bolt's
+`definition` and this change's `applied_by` stand side by side; the
+makers each side added take the other's field (`applied_by: None` in
+`crates/timber-seams/src/policy.rs`, `definition: None` in
+`crates/timber-core/tests/core/publish.rs`), and the bolt's scenarios
+and tests stand before this change's below each marker.
+
+The deltas apply over the bolt's specs as written. The bolt changed
+`policy-file`'s "An environment's target is one adapter's table" and
+added the `[adapters]` requirements, neither of which this change
+modifies; the two `policy-file` requirements it modifies, "The
+environments' words are read" and "An environment's words outside C.10
+are unreadable", are at the bolt as the deltas take them, with each of
+their scenarios kept. `seam-contracts` and `environment-apply`, which
+the bolt changed, take only added requirements, none there already.
 
 ## The work against the specs
 
@@ -79,7 +101,7 @@ passed in this run.
   as the binding" (`runs.host`) takes the unknown-key path that
   `runs.workflow` holds. "A workflow named beside the environment's
   words" takes the other-key refusal that
-  `a-targets-key-on-an-environment.toml` holds, whose snapshot now names
+  `a-targets-key-on-an-environment.toml` holds, whose snapshot names
   `runs` among an environment's words; the refusal of another key comes
   before `runs` is read.
 - **conformance-suite.** The policy group's "environments declared"
@@ -94,16 +116,18 @@ passed in this run.
   group's "an environment applied by CI" asserts the target's calls
   (desired, current, apply, report), the head's version handed to it and
   the same answer and report as for `cache` naming nothing. Outside the
-  policy file profile, the seam, status and the CLI's status line, no
-  source under `crates/` reads `applied_by`, so apply reads nothing of
-  it. "No command starts what runs an apply":
-  `a_publish_applies_no_environment_whatever_runs_it`; no command and no
-  core crate starts a job, offers a launch or holds a timer.
+  policy file profile, the seam, status and the CLI's status line, every
+  mention of `applied_by` under `crates/` is a maker passing
+  `applied_by: None`, so apply reads nothing of it. "No command starts
+  what runs an apply": `a_publish_applies_no_environment_whatever_runs_it`;
+  no command and no core crate starts a job, offers a launch or holds a
+  timer.
 - **environment-status.** `EnvironmentStatus::applied_by` is copied from
   the declared environment alone. `status_carries_what_runs_each_environments_apply`
   holds both scenarios of "Status shows what runs each environment's
   apply": `srv` by `Ci("github-actions")`, `desk` by none, no target
-  asked. `what_runs_an_environments_apply_prints_on_its_line_and_in_its_json`
+  asked; `the_core_answers_status_over_the_fakes` passed with it.
+  `what_runs_an_environments_apply_prints_on_its_line_and_in_its_json`
   holds "Two environments, as text and JSON": `srv`'s line ends with
   `; applied by kind timber/apply`, `desk`'s carries none, and the JSON
   carries `{ "kind": "timber/apply" }` for `srv` and no `applied_by` for
