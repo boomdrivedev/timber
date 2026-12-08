@@ -1305,17 +1305,31 @@ fn head_moved_in(
     world: &World,
     signer: &str,
     run: Option<&Branch>,
+    kind: (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    from: Option<(&str, &Digest)>,
+    to: (&str, &Digest),
+) {
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    if let Some(branch) = run {
+        theirs.in_run(&SignerId::new(signer), Some(branch));
+    }
+    head_moved_by(world, &theirs, signer, kind, from, to);
+}
+
+/// [`head_moved`], signed by `theirs` as `signer` and appended at the
+/// head as it is, as a host holding the ledger's credential appends it,
+/// with no check of it.
+fn head_moved_by(
+    world: &World,
+    theirs: &timber_fakes::FakeSigner,
+    signer: &str,
     (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
     from: Option<(&str, &Digest)>,
     to: (&str, &Digest),
 ) {
     let chain = world.fakes.ledger.chain(&stable()).unwrap().claims;
     let predecessor = chain.last().map(Envelope::digest);
-    let theirs = timber_fakes::FakeSigner::new();
-    theirs.hold(&SignerId::new(signer));
-    if let Some(branch) = run {
-        theirs.in_run(&SignerId::new(signer), Some(branch));
-    }
     let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
         version: Version::new(version),
         index: index.clone(),
@@ -1610,6 +1624,46 @@ fn a_policys_head_signed_with_a_promoters_key_is_refused_and_the_target_asked_no
         }
     );
     assert!(why.to_string().contains("made in no run"), "{why}");
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+// Requirement: S9, a stolen build credential moves no channel
+
+/// A promoter's key away from main's workflow: a host holding a key that
+/// no listing of main's CI job names signs a `ci` move of `stable` naming
+/// itself that promoter, in no run, and it is appended at the head as a
+/// stolen credential appends it. The move counts through no listing, so
+/// the apply is refused naming the move's signer and `stable`'s
+/// promoters, before its run is asked, and the target is asked nothing.
+#[test]
+fn a_promoters_key_away_from_mains_workflow_at_the_head_is_refused_naming_the_promoters() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    stable_follows_publishes(&world);
+    let thief = timber_fakes::FakeSigner::new();
+    thief.hold(&SignerId::new(crate::world::HOST));
+    thief.stray(&SignerId::new(crate::world::HOST));
+    head_moved_by(
+        &world,
+        &thief,
+        crate::world::HOST,
+        policys(&world.start, &first),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    assert_eq!(
+        refused(applied(&world)),
+        Why::NotPromoter {
+            channel: stable(),
+            signer: SignerId::new(crate::world::HOST),
+            promoters: vec![SignerId::new(GATE), SignerId::new(crate::world::HOST)],
+        }
+    );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
     recorded_as_apply(&world);
 }
