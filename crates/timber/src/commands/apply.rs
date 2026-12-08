@@ -49,6 +49,10 @@ pub struct ApplyArgs {
     /// environment.
     #[arg(long, default_value = "main")]
     pub branch: String,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -105,10 +109,11 @@ impl Gate {
 
 pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
     let _ = if args.json {
-        json(out, &answer)
+        json(out, &answer, drive)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(converged) => render::worst(
@@ -154,8 +159,12 @@ fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
 
 /// The answer as one JSON document: the apply's, in the core's one form,
 /// with its `after` member where the gate was told.
-fn json(out: &mut dyn Write, answer: &SeamResult<Converged>) -> io::Result<()> {
-    let value = match answer {
+fn json(
+    out: &mut dyn Write,
+    answer: &SeamResult<Converged>,
+    drive: Option<&weir_resident::store::DriveId>,
+) -> io::Result<()> {
+    let mut value = match answer {
         Ok(converged) => {
             let mut value = answer_json::<&Applied>(&Ok(&converged.applied));
             if let Some(gate) = &converged.after {
@@ -165,8 +174,8 @@ fn json(out: &mut dyn Write, answer: &SeamResult<Converged>) -> io::Result<()> {
         }
         Err(not) => answer_json::<()>(&Err(not.clone())),
     };
-    serde_json::to_writer_pretty(&mut *out, &value)?;
-    writeln!(out)
+    render::in_drive(&mut value, drive);
+    render::document(out, &value)
 }
 
 /// One part of the answer under its label: its value, or its own answer
@@ -640,6 +649,7 @@ mod tests {
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
                 "  after: the gate is told by \"the gate's job\", and no channel moved".into(),
+                "drive local".into(),
             ],
             "{printed}"
         );
@@ -669,6 +679,9 @@ mod tests {
             .remove("after")
             .expect("the apply names what tells the gate");
         assert_eq!(after, json!({ "told_by": "job", "job": "the gate's job" }));
+        // And the drive whose store the apply recorded its report in.
+        let drive = printed.as_object_mut().unwrap().remove("drive");
+        assert_eq!(drive, Some(json!("local")));
         let core: SeamResult<Applied> = Ok(Applied {
             environment: EnvironmentName::new("cache"),
             component: ComponentName::new(COMPONENT),
@@ -710,6 +723,7 @@ mod tests {
                 "  report:".to_string(),
                 "    the target (fake) could not read what cache runs".to_string(),
                 NO_MARKER.to_string(),
+                "drive local".to_string(),
             ],
             "{printed}"
         );
@@ -770,7 +784,8 @@ mod tests {
         assert_eq!(
             printed,
             format!(
-                "the policy (bound) holds no environment nowhere of swancloud-srv at {}\n",
+                "the policy (bound) holds no environment nowhere of swancloud-srv at {}\n\
+                 drive local\n",
                 s.head
             )
         );

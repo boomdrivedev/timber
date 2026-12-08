@@ -53,6 +53,10 @@ pub struct PublishArgs {
     /// touched.
     #[arg(long)]
     pub component: Option<String>,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -113,10 +117,11 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
     let _ = if args.json {
-        json(out, &answer)
+        json(out, &answer, drive)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(offered) => render::worst(
@@ -188,8 +193,12 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
 
 /// The answer as one JSON document: the publish's, in the core's one
 /// form, each offered version's entry with its `gate` member.
-fn json(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
-    let value = match answer {
+fn json(
+    out: &mut dyn Write,
+    answer: &SeamResult<Offered>,
+    drive: Option<&weir_resident::store::DriveId>,
+) -> io::Result<()> {
+    let mut value = match answer {
         Ok(offered) => {
             let mut value = answer_json::<&Publish>(&Ok(&offered.publish));
             for (i, gate) in offered.gate.iter().enumerate() {
@@ -201,8 +210,8 @@ fn json(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
         }
         Err(not) => answer_json::<()>(&Err(not.clone())),
     };
-    serde_json::to_writer_pretty(&mut *out, &value)?;
-    writeln!(out)
+    render::in_drive(&mut value, drive);
+    render::document(out, &value)
 }
 
 /// A required claim as a person names it: its kind and its check.

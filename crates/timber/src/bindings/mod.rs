@@ -1148,11 +1148,13 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
 /// The binding for `command` in the repository at `repository`, from the
 /// bindings file this process's `XDG_CONFIG_HOME` or `HOME` places, the
 /// given layout under its `XDG_DATA_HOME` or `HOME`, and the keeper the
-/// store of the drive `TIMBER_DRIVE` names, or `local`, in the state
+/// store of the drive `drive` names, else `TIMBER_DRIVE`, else `local`,
+/// refused naming a drive of no drive's form before anything is read, in
+/// the state
 /// folder its `XDG_STATE_HOME` or `HOME` places
 /// (timber-takes-its-drive-from-drive-timber-drive-or-local); absent
 /// naming both variables where neither is set.
-pub fn load(repository: &Path, command: For) -> SeamResult<Binding> {
+pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<Binding> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
@@ -1170,7 +1172,7 @@ pub fn load(repository: &Path, command: For) -> SeamResult<Binding> {
         data.as_deref(),
         repository,
         command,
-        &crate::profiles::ledger::drive::open::command_drive(None)?,
+        &crate::profiles::ledger::drive::open::command_drive(drive)?,
         &KeeperPlace::of(&file, home.as_deref())?,
     )
 }

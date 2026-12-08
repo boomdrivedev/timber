@@ -23,6 +23,10 @@ pub struct RebuildArgs {
     /// The branch that landed it.
     #[arg(long, default_value = "main")]
     pub branch: String,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -35,10 +39,11 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
     let _ = if args.json {
-        render::json(out, &answer)
+        render::json_in(out, &answer, drive)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(rebuilt) => render::worst(

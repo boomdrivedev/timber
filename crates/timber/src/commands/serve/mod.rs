@@ -445,12 +445,18 @@ pub fn respond_with(
             };
             match last {
                 "status.json" => {
-                    let answer = overview_of(host, bind, &repository);
-                    Response::json(status_of(&answer), &answer_json(&answer))
+                    let (answer, drive) = overview_of(host, bind, &repository);
+                    Response::json(
+                        status_of(&answer),
+                        &crate::commands::status::document(&answer, drive.as_ref()),
+                    )
                 }
                 "status" => {
-                    let answer = overview_of(host, bind, &repository);
-                    Response::html(status_of(&answer), page::repository(&repository, &answer))
+                    let (answer, drive) = overview_of(host, bind, &repository);
+                    Response::html(
+                        status_of(&answer),
+                        page::repository(&repository, &answer, drive.as_ref()),
+                    )
                 }
                 _ => not_found(path),
             }
@@ -568,10 +574,21 @@ fn not_found(path: &str) -> Response {
 }
 
 /// The status answer in the checkout that last named `repository`, as
-/// `timber status --json` makes it there.
-fn overview_of(host: &Host, bind: Bind<'_>, repository: &RepositoryName) -> SeamResult<Overview> {
-    let checkout = host::checkout_of(host, repository)?;
-    overview_in(&bind(&checkout, For::Status), &checkout, "main", None, None)
+/// `timber status --json` makes it there, and the drive whose store its
+/// binding read, none where no checkout names it or its binding failed
+/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+fn overview_of(
+    host: &Host,
+    bind: Bind<'_>,
+    repository: &RepositoryName,
+) -> (SeamResult<Overview>, Option<weir_resident::store::DriveId>) {
+    let checkout = match host::checkout_of(host, repository) {
+        Ok(checkout) => checkout,
+        Err(not) => return (Err(not), None),
+    };
+    let binding = bind(&checkout, For::Status);
+    let drive = binding.as_ref().ok().map(|b| b.drive.clone());
+    (overview_in(&binding, &checkout, "main", None, None), drive)
 }
 
 /// Every repository the host's file names, in turn, each row made by the

@@ -471,6 +471,48 @@ fn the_page_names_every_channel_version_and_promotion_and_escapes_the_words() {
 }
 
 #[test]
+fn the_page_and_its_json_name_the_drive_its_store_and_the_stores_sync() {
+    let world = World::new();
+    let repository = world.named();
+    world.promote("stable", &["0.1.0"]);
+    let (_, json) = world.json(&format!("{}/status.json", repository.path()));
+    assert_eq!(json["drive"], "local", "{json}");
+    assert_eq!(json["store"], "timber_local", "{json}");
+    assert_eq!(
+        json["value"]["sync"]["value"]["sync"], "no_backend",
+        "{json}"
+    );
+    let (_, page) = world.get(&format!("{}/status", repository.path()));
+    assert!(
+        page.contains("<h2>Store</h2>\n<p>drive local, store timber_local: no backend</p>"),
+        "{page}"
+    );
+
+    world
+        .fakes
+        .ledger
+        .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
+            connected: true,
+            waiting: 2,
+            last_error: None,
+            token_refusal: None,
+            push_refusal: Some(timber_seams::PushRefusal {
+                event: "v1.Refused".into(),
+                reason: "<the event is too large>".into(),
+                since: 1_767_225_600,
+            }),
+        }));
+    let (_, page) = world.get(&format!("{}/status", repository.path()));
+    for shown in [
+        "drive local, store timber_local: connected, 2 events waiting to go",
+        "the cloud refuses a push of <code>v1.Refused</code>, since 2026-01-01T00:00:00Z",
+        "<pre>&lt;the event is too large&gt;</pre>",
+    ] {
+        assert!(page.contains(shown), "{shown}: {page}");
+    }
+}
+
+#[test]
 fn the_page_and_its_json_say_the_landing_was_read_as_last_fetched_as_the_command_line_does() {
     let world = World::new();
     let repository = world.named();
@@ -771,6 +813,17 @@ fn srv_behind(world: &World) -> Revision {
     let envelope = signer
         .sign(&report.claim(world.head.clone()), &deployer)
         .unwrap();
+    timber_seams::Ledger::record(
+        &world.fakes.ledger,
+        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: runs.clone(),
+            envelope: envelope.clone(),
+        }),
+    )
+    .unwrap();
     world.fakes.store.attach(runs, &envelope).unwrap();
     second
 }

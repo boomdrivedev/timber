@@ -12,7 +12,7 @@ use crate::bindings::Teller;
 use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 use clap::Parser;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_core::{
     answer_json, artifact_name, in_force, promote, publish, push, push_left, sync_checkout, write,
@@ -248,6 +248,8 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
         .remove("gate")
         .expect("the offered version names what tells the gate");
     assert_eq!(gate, serde_json::json!({ "told_by": "job", "job": JOB }));
+    // And the drive whose store the publish recorded in.
+    assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
 
     let history = host.history();
     let core = publish(
@@ -868,7 +870,10 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
     assert_eq!(code, 0, "{printed}");
     assert_eq!(
         printed.trim_end(),
-        format!("repository 0.1.0 (v0.1.0) from {}: held", host.head)
+        format!(
+            "repository 0.1.0 (v0.1.0) from {}: held\ndrive local",
+            host.head
+        )
     );
 }
 
@@ -1207,9 +1212,13 @@ fn srv_applied_where_a_job_tells_the_gate_carries_the_jobs_words_and_moves_nothi
 
     let (code, printed) = host.run(&["apply", "srv"]);
     assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
     assert_eq!(
-        printed.lines().last(),
-        Some(format!("  after: the gate is told by \"{JOB}\", and no channel moved").as_str()),
+        lines[lines.len() - 2..],
+        [
+            format!("  after: the gate is told by \"{JOB}\", and no channel moved").as_str(),
+            "drive local"
+        ],
         "{printed}"
     );
 }
@@ -1407,7 +1416,12 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
     chained(&host, "stable", &["0.1.0", "0.2.0"]);
     let (code, printed) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{printed}");
-    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let mut printed: Value = serde_json::from_str(&printed).unwrap();
+    // Beside the core's answer: the drive status read, and its store.
+    assert_eq!(
+        kept_in(&mut printed),
+        [Some(json!("local")), Some(json!("timber_local"))]
+    );
     let asked_at = printed["value"]["asked_at"].as_u64().expect("asked_at");
     assert_eq!(asked_at, MOMENT, "{printed}");
 
@@ -1525,13 +1539,21 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
 // Requirement: The environments on the command line
 
 /// The fake store's index of `version`, which the fake chains move to.
+/// The members `drive` and `store` of a command's JSON document, taken
+/// out of it, so what remains is the core's answer.
+fn kept_in(printed: &mut Value) -> [Option<Value>; 2] {
+    let document = printed.as_object_mut().expect("a JSON document");
+    [document.remove("drive"), document.remove("store")]
+}
+
 fn index_of(version: &str) -> Digest {
     Digest::of(format!("{version}'s index").as_bytes())
 }
 
 /// The fakes' report of `srv`, which follows `stable`, running `version`,
-/// converged at `converged_at`, from an apply at `at`, signed by the host
-/// and attached to the version's index.
+/// converged at `converged_at`, from an apply at `at`, signed by the host,
+/// recorded through the keeper and attached to the version's index, as an
+/// apply makes it.
 fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
     let index = index_of(version);
     let report = Reported {
@@ -1549,6 +1571,17 @@ fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
         .signer
         .sign(&report.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
+    timber_seams::Ledger::record(
+        &host.fakes.ledger,
+        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: index.clone(),
+            envelope: envelope.clone(),
+        }),
+    )
+    .unwrap();
     host.fakes.store.attach(&index, &envelope).unwrap();
 }
 
@@ -1728,25 +1761,21 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
     assert_eq!(lines[beneath], "", "{printed}");
 }
 
-// Requirement: The copy answers where the store does not
+// Requirement: The keeper answers the reports as it last read them
 
 #[test]
-fn the_store_unreachable_after_a_fetch_prints_what_each_environment_ran_as_last_fetched() {
+fn the_keeper_cut_off_after_a_read_prints_what_each_environment_ran_as_last_read() {
     let host = Host::new();
     srv_behind(&host);
     let (code, first) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{first}");
     let first: Value = serde_json::from_str(&first).unwrap();
-    let fetched = first["value"]["asked_at"].as_u64().unwrap();
+    let fetched = timber_fakes::NOW;
     let srv = &first["value"]["environments"]["value"]["environments"][0];
     assert_eq!(srv["runs"]["value"]["read"], "source", "{first}");
 
     const WORDS: &str = "dial tcp 10.0.0.1:443: connect: connection refused";
-    host.fakes.store.fault(
-        StoreOp::ClaimsOf,
-        Fault::Unreadable(WORDS.into()),
-        Times::UntilHealed,
-    );
+    host.fakes.ledger.unreachable(WORDS);
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
@@ -1775,7 +1804,7 @@ fn the_store_unreachable_after_a_fetch_prints_what_each_environment_ran_as_last_
     );
     assert!(
         lines[srv].ends_with(&format!(
-            "; reports as last fetched {}",
+            "; reports as last read {}",
             crate::render::utc(fetched)
         )),
         "{printed}"
@@ -2264,7 +2293,8 @@ fn promote_through_the_command_line_prints_the_cores_answer_value_for_value() {
     promotable(&host, &host.fakes, &second);
     let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable", "--json"]);
     assert_eq!(code, 0, "{printed}");
-    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let mut printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
 
     let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
     let head = chain.claims.last().unwrap();
@@ -2462,4 +2492,125 @@ fn each_wrong_command_line_answers_as_its_snapshot() {
             insta::assert_snapshot!(parsed(&case));
         });
     });
+}
+
+// Requirement: Each command that records or reads takes its drive
+
+#[test]
+fn each_command_that_records_or_reads_takes_drive_and_names_its_drive() {
+    for args in [
+        &["publish", "HEAD", "--drive", "d1"][..],
+        &["promote", "0.1.0", "--to", "stable", "--drive", "d1"],
+        &["apply", "srv", "--drive", "d1"],
+        &["rebuild", "--drive", "d1"],
+        &["status", "--drive", "d1"],
+    ] {
+        let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
+            .unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        assert_eq!(cli.command.drive(), Some("d1"), "{args:?}");
+    }
+    let cli = Cli::try_parse_from(["timber", "verify", "0.1.0"]).unwrap();
+    assert_eq!(cli.command.drive(), None);
+}
+
+#[test]
+fn a_drive_of_no_drives_form_is_refused_naming_it_before_anything_is_read() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let cli = Cli::try_parse_from(["timber", "status", "--drive", "a b"]).unwrap();
+    match cli.command.binding(dir.path()) {
+        Err(timber_seams::SeamError::Refused(r)) => {
+            assert!(
+                r.said.as_deref().is_some_and(|s| s.contains("a b")),
+                "{r:?}"
+            );
+        }
+        Err(other) => panic!("a drive of no drive's form answered {other:?}"),
+        Ok(_) => panic!("a drive of no drive's form was bound"),
+    }
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        0,
+        "the refusal wrote in the checkout"
+    );
+}
+
+#[test]
+fn status_names_the_drive_its_store_and_the_stores_sync_as_text_and_json() {
+    let host = Host::new();
+    let mut d1 = host.binding();
+    d1.drive = crate::profiles::ledger::drive::open::drive(Some("d1"), None).unwrap();
+    let (code, json) = run_over(&host, d1, &["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        (&json["drive"], &json["store"]),
+        (&json!("d1"), &json!("timber_d1"))
+    );
+    assert_eq!(
+        json["value"]["sync"]["value"]["sync"], "no_backend",
+        "{json}"
+    );
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(
+        printed
+            .lines()
+            .any(|line| line == "drive local, store timber_local: no backend"),
+        "{printed}"
+    );
+
+    host.fakes
+        .ledger
+        .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
+            connected: false,
+            waiting: 1,
+            last_error: Some(timber_seams::SyncFailure {
+                words: "connection refused".into(),
+                at: 1_767_225_600,
+            }),
+            token_refusal: None,
+            push_refusal: None,
+        }));
+    let (_, printed) = host.run(&["status"]);
+    let lines: Vec<&str> = printed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("drive local, store timber_local:"))
+        .unwrap_or_else(|| panic!("{printed}"));
+    assert_eq!(
+        lines[at..at + 3],
+        [
+            "drive local, store timber_local: not connected, 1 event waiting to go",
+            "  last failed 2026-01-01T00:00:00Z",
+            "connection refused",
+        ],
+        "{printed}"
+    );
+
+    host.fakes.ledger.fault(
+        timber_fakes::LedgerOp::Sync,
+        timber_fakes::Fault::Unreadable("database disk image is malformed".into()),
+        timber_fakes::Times::Once,
+    );
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(
+        code, 0,
+        "a sync that cannot be read took status down: {printed}"
+    );
+    assert!(
+        printed.contains("database disk image is malformed"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn every_command_that_records_names_its_drive_last_and_in_its_json() {
+    let host = Host::new();
+    let (code, printed) = host.run(&["publish", "HEAD"]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(printed.lines().last(), Some("drive local"), "{printed}");
+    let (_, json) = host.run(&["rebuild", "--json"]);
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["drive"], "local", "{json}");
 }
