@@ -44,8 +44,11 @@ describe("faults", () => {
   });
 
   test("the old address is an address", () => {
-    const body = "<p>See boomdrivedev.github.io/timber for more.</p>";
-    expect(kinds(faults("index.html", page({ body })))).toEqual(["address"]);
+    // In two parts, so that a search of the repository for the old address
+    // finds only the files that still name it.
+    const old = ["boomdrivedev.github.io", "timber"].join("/");
+    const found = faults("index.html", page({ body: `<p>See ${old}/roadmap/ for more.</p>` }));
+    expect(found).toEqual([{ kind: "address", message: `index.html: the old address, ${old}` }]);
   });
 
   test("a header without Pricing is a header", () => {

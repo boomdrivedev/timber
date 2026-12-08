@@ -14,7 +14,7 @@
 import { pricing, signUp } from "../src/app.ts";
 
 const root = "https://timber.dev/";
-const old = "boomdrivedev.github.io/timber";
+const old = /boomdrivedev\.github\.io\/timber/;
 const money = /[$€£]\d+(?:[.,]\d+)*/g;
 // Text whose characters are code or markup, not the page's words.
 const notWords = "code, pre, script, style";
@@ -101,7 +101,8 @@ export function faults(path, html) {
     })
     .transform(html);
 
-  if (html.includes(old)) fault("address", `the old address, ${old}`);
+  const oldAddress = html.match(old);
+  if (oldAddress) fault("address", `the old address, ${oldAddress[0]}`);
   if (!headerCount) fault("header", "no header");
   else if (!leads(headers)) {
     fault("header", `a header without Pricing to ${pricing}, then Sign up to ${signUp}`);
