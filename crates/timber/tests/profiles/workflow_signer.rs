@@ -429,6 +429,38 @@ fn a_listing_that_names_no_ref_is_unreadable_naming_main() {
 }
 
 #[test]
+fn a_keys_envelope_against_a_listing_that_names_no_ref_is_unreadable_naming_main() {
+    let stand_in = StandIn::start();
+    let envelope = Envelope::signed(
+        IN_TOTO,
+        provenance("published").payload(),
+        timber_seams::Signature {
+            signer: main(),
+            keyid: String::new(),
+            sig: vec![1, 2, 3],
+            material: None,
+        },
+    );
+    let answer = bound(&stand_in).verify(
+        &envelope,
+        &[listed(
+            "main",
+            "https://github.com/acme/shop/.github/workflows/ci.yml",
+        )],
+    );
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("a key's envelope against a listing naming no ref answered {answer:?}")
+    };
+    assert!(u.what.contains("signer main"), "{}", u.what);
+    let said = u.said.unwrap_or_default();
+    assert!(
+        said.contains("https://github.com/acme/shop/.github/workflows/ci.yml names no ref"),
+        "{said}"
+    );
+    assert_eq!(stand_in.connections(), 0);
+}
+
+#[test]
 fn a_certificate_another_issuer_issued_is_refused_naming_github_actions_issuer() {
     let stand_in = StandIn::start();
     stand_in.issuing_for("https://token.ci.example.com");

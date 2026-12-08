@@ -390,11 +390,14 @@ impl Signer for Workflow {
     /// the envelope gives its signer decides nothing (core.7). It is never
     /// told expired, and it names the run the certificate names: its
     /// branch, where its source ref is `refs/heads/<branch>`, and its
-    /// revision (13, 81). Nothing is reached. Refused, reaching nothing,
-    /// for an envelope with no signature carrying a certificate and a log
-    /// entry, as a key's, and naming the signers checked and the identity
-    /// the certificate names where none of them made it (80); unreadable
-    /// naming the signer where a listing of this form does not parse.
+    /// revision (13, 81). Nothing is reached. Each listing of this form
+    /// is parsed before the envelope is read, so one that does not parse
+    /// is unreadable naming its signer whatever the envelope carries
+    /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). Then
+    /// refused, reaching nothing, for an envelope with no signature
+    /// carrying a certificate and a log entry, as a key's, and naming the
+    /// signers checked and the identity the certificate names where none
+    /// of them made it (80).
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
         let source = Workflow::source();
         let refused = |said: String| {
@@ -406,6 +409,12 @@ impl Signer for Workflow {
                 Some(said),
             )
         };
+        let mut identities = Vec::new();
+        for named in signers {
+            if let Some(identity) = listed(named)? {
+                identities.push((named, identity));
+            }
+        }
         let carried: Vec<&Signature> = attestation
             .signatures
             .iter()
@@ -415,12 +424,6 @@ impl Signer for Workflow {
             return Err(refused(
                 "the envelope holds no signature carrying a certificate and a log entry".into(),
             ));
-        }
-        let mut identities = Vec::new();
-        for named in signers {
-            if let Some(identity) = listed(named)? {
-                identities.push((named, identity));
-            }
         }
         if identities.is_empty() {
             return Err(refused(
