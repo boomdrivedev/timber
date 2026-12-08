@@ -142,7 +142,7 @@ answered `403`, and npm prints the version and the claim found wanting
 after its status line:
 
 ```text
-npm error 403 403 Forbidden - GET http://127.0.0.1:7420/agentplot/consumer/npm/@family/widget/-/widget-1.5.0.tgz - … refused: npm @family/widget 1.5.0 at sha256:… wants a claim of acceptance …
+npm error 403 403 Forbidden - GET http://127.0.0.1:7420/agentplot/consumer/npm/@family/widget/-/widget-1.5.0.tgz - … refused: npm @family/widget 1.5.0 at sha256:… wants a claim of promotion …
 ```
 
 A version the store does not name is answered `404` the same way, and
@@ -262,7 +262,10 @@ layout-policy claim the publish attached to the version's index, which a
 publish attaches only where the publisher's own file writes a
 `[layout]`. Where the index carries no such claim that counts, the
 version is judged under the given policy for a layout, which admits a
-version the gate accepted and no other (C.10). Every version thus has a
+version a counted move reached and no other: a promotion by a signer
+the file lets claim one, attached to the index the move moved a channel
+to, after the check of every claim the policy requires (C.10). An
+acceptance a store still holds counts for nothing. Every version thus has a
 policy, and the answer and the record name the one that judged it: the
 consumer's own line, the publisher's at the revision its claim names, or
 the given.
@@ -271,8 +274,8 @@ Every claim a consumer reads, the publisher's layout-policy claim and
 each claim a policy requires among them, counts through a signer the
 consumer trusts for it (C.10). A repository whose file names signers
 reads under its file alone: a claim counts through the signers its
-`[signers]` lets make it, and the given's gate is the signers it lets
-claim acceptance. Only for a claim its file names no signer for, and
+`[signers]` lets make it, and the given's promotion counts through the
+signers it lets claim a promotion. Only for a claim its file names no signer for, and
 for every claim where it has no policy file, does it read through the
 host's trusted signers: the host's own signer, the one `[signing]`
 names, by the public half beside its key (`signing.pub` beside
@@ -280,15 +283,15 @@ names, by the public half beside its key (`signing.pub` beside
 the key the signer is verified by:
 
 ```toml
-[trust.gate]
-ssh = "ssh-ed25519 AAAA… gate@box"
+[trust.ci]
+ssh = "ssh-ed25519 AAAA… ci@box"
 ```
 
-So a laptop consumes what it published itself, its own acceptance
-counting with nothing written. The one host that stands as the gate of a
-repository whose file names no accepting signer does so for publishing,
-not for reading: a consumer's given never counts acceptance by its
-file's one publisher, only by the host's trusted signers. A publisher's
+So a laptop consumes what it published and moved itself, its own
+promotion counting with nothing written. A signer the file lets claim
+provenance alone reads no promotion: a consumer's given counts a
+promotion only through a signer the file lets claim one, or, where it
+names none, the host's trusted signers. A publisher's
 policy that requires a claim counts it only through a signer it names
 that the consumer trusts for that claim, verified by the key the
 consumer trusts it by.
