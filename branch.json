@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-site-serves-at-timber-dev",
+  "log": "sluice/log@1",
+  "base": "b9de7cca79be422cb69c55892f34c4378f04eee3",
+  "verified": true,
+  "covered_by": {
+    "at": "b9de7cca79be422cb69c55892f34c4378f04eee3",
+    "result": "passed",
+    "ran": 16,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "b9de7cca79be422cb69c55892f34c4378f04eee3",
+  "kept": "2026-12-08T04:43:45Z"
+}

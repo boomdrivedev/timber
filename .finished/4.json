@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 4,
+  "branch": "bolt/timbers-site-serves-at-timber-dev",
+  "head": "4674af749129252dd0253b62d6efd854c42b8c82",
+  "from": {
+    "agent": "boomdrive-planner",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-08T04:33:30Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a23c8096194924b970c4815e3bd022b99eb62301",
+    "on": "af8d57b018af2d9a85fb1e7bfe855e6e9528934b",
+    "submissions": [
+      4
+    ]
+  },
+  "result": "passed",
+  "landed_as": "916bfd80ce2fbc491c6cccd1c020bdb4ede08681",
+  "trace": "00-a70471cd5ee18a6da2fb3ab90d50bc7c-20ace3b568baaa37-01",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 24000
+}

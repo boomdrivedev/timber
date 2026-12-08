@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 5,
+  "branch": "bolt/timbers-site-serves-at-timber-dev",
+  "head": "c94749fcb15770e8247c8c32410ba968f9dfecef",
+  "from": {
+    "agent": "change/timbers-site-serves-at-timber-dev-and-links-to-its-pricing",
+    "worktree": "change/timbers-site-serves-at-timber-dev-and-links-to-its-pricing",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-site-serves-at-timber-dev-and-links-to-its-pricing",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-08T04:41:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c566b77cef71ad8cc787aa490b9ca896e2ff6051",
+    "on": "916bfd80ce2fbc491c6cccd1c020bdb4ede08681",
+    "submissions": [
+      5
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b9de7cca79be422cb69c55892f34c4378f04eee3",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 88000
+}
