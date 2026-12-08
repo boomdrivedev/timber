@@ -1,8 +1,12 @@
 // The check of the site's built pages: `faults` on small pages written
 // here, with the cloud's addresses written out rather than read from
-// src/app.ts, so a wrong address there fails too.
+// src/app.ts, so a wrong address there fails too; then on every page that
+// `moon run site:build` wrote to dist/, which each test reads itself, so
+// the tests of `faults` alone need no build.
 
 import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { faults } from "./pages.mjs";
 
 const pricing = '<a href="https://app.timber.dev/pricing">Pricing</a>';
@@ -109,5 +113,41 @@ describe("faults", () => {
   test("a dollar sign with no digit after it is no price", () => {
     const body = "<p>Set $HOME, then read $PATH.</p>";
     expect(faults("index.html", page({ body }))).toEqual([]);
+  });
+});
+
+const dist = resolve(import.meta.dir, "../dist");
+
+// Every file under dist/, by its path relative to dist/.
+const built = () => readdirSync(dist, { recursive: true }).map(String);
+
+// The faults of the given kind across every page under dist/.
+const builtFaults = (kind) =>
+  built()
+    .filter((path) => path.endsWith(".html"))
+    .flatMap((path) => faults(path, readFileSync(join(dist, path), "utf8")))
+    .filter((f) => f.kind === kind)
+    .map((f) => f.message);
+
+describe("the built site", () => {
+  test("holds a start page and no CNAME", () => {
+    expect(existsSync(join(dist, "index.html"))).toBe(true);
+    expect(built().filter((path) => basename(path) === "CNAME")).toEqual([]);
+  });
+
+  test("is at the root of timber.dev", () => {
+    expect(builtFaults("address")).toEqual([]);
+  });
+
+  test("links Pricing and Sign up in every header", () => {
+    expect(builtFaults("header")).toEqual([]);
+  });
+
+  test("links Pricing and Sign up in the start page's hero", () => {
+    expect(builtFaults("hero")).toEqual([]);
+  });
+
+  test("holds no amount of money", () => {
+    expect(builtFaults("price")).toEqual([]);
   });
 });
