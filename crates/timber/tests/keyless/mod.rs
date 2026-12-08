@@ -9,6 +9,14 @@
 //! (no-credential-in-the-repository). It speaks as much of each service as
 //! sigstore-rust's clients ask, and checks nothing a real instance would
 //! refuse but the job's bearer.
+//!
+//! Beside it, [`public_good`] reads an envelope that a GitHub Actions job
+//! signed under Sigstore's public-good instance:
+//! `public_good_attestation.sigstore.json`, sigstore-verify 0.18's own test
+//! bundle `test_data/bundles/conda-attestation.sigstore.json`
+//! (sigstore/sigstore-rust, Apache-2.0), kept as it is. It holds no
+//! credential: its certificate lived ten minutes in 2025, and its entry is
+//! in the public log for good.
 
 #![allow(dead_code)]
 
@@ -30,6 +38,7 @@ use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 use timber::profiles::signer::workflow::{Instance, Job, ISSUER, TOKEN_BEARER, TOKEN_URL};
+use timber_seams::{Envelope, SignerId};
 use x509_cert::der::asn1::{BitString, Ia5String, OctetString, UtcTime, Utf8StringRef};
 use x509_cert::der::{Decode, Encode};
 use x509_cert::ext::pkix::name::GeneralName;
@@ -80,6 +89,8 @@ pub struct Run {
 /// What the stand-in holds and has been asked.
 struct State {
     run: Run,
+    /// The token issuer the job's tokens and the certificates name.
+    issuer: String,
     /// How far back the stand-in dates what it issues and logs.
     ago: Duration,
     /// Whether it answers at all; a stopped instance takes each
@@ -254,9 +265,10 @@ fn ca_certificate(ca: &SigningKey) -> Vec<u8> {
 }
 
 /// The leaf a signature's key is certified by: the token's workflow as
-/// its subject, GitHub Actions' token issuer, the run's ref and revision,
-/// and the certificate log's timestamp of it embedded.
-fn leaf(keys: &Keys, public: &[u8], run: &Run, at: Duration) -> Vec<u8> {
+/// its subject, the token's issuer, GitHub Actions' unless a test names
+/// another, the run's ref and revision, and the certificate log's
+/// timestamp of it embedded.
+fn leaf(keys: &Keys, public: &[u8], run: &Run, issuer: &str, at: Duration) -> Vec<u8> {
     let identity = format!("https://github.com/{WORKFLOW}@{}", run.reference);
     let mut tbs = TbsCertificate {
         version: Version::V3,
@@ -293,7 +305,7 @@ fn leaf(keys: &Keys, public: &[u8], run: &Run, at: Duration) -> Vec<u8> {
                 .to_der()
                 .unwrap(),
             ),
-            extension(ISSUER_V2, false, utf8(ISSUER)),
+            extension(ISSUER_V2, false, utf8(issuer)),
             extension(BUILD_SIGNER_URI, false, utf8(&identity)),
             extension(SOURCE_DIGEST, false, utf8(&run.sha)),
             extension(SOURCE_REF, false, utf8(&run.reference)),
@@ -398,6 +410,7 @@ impl StandIn {
                 reference: "refs/heads/main".into(),
                 sha: "4f2a9c1".into(),
             },
+            issuer: ISSUER.into(),
             ago: Duration::ZERO,
             stopped: false,
             token_given: true,
@@ -433,6 +446,32 @@ impl StandIn {
         let signing = self.folder.path().join("signing_config_elsewhere.json");
         std::fs::write(&signing, signing_config(&self.address, log).to_string()).unwrap();
         Instance::read(&self.root, &signing).unwrap()
+    }
+
+    /// The instance under a trusted root that keeps the stand-in's log and
+    /// certificate log and names another certificate authority, one with
+    /// a key of its own made now, in the stand-in's place: a signature the
+    /// stand-in's log holds, certified by an authority this root does not
+    /// name. Written beside the stand-in's own root.
+    pub fn instance_under_another_authority(&self) -> Instance {
+        let mut root: Value =
+            serde_json::from_str(&std::fs::read_to_string(&self.root).unwrap()).unwrap();
+        let another = ca_certificate(&key());
+        root["certificateAuthorities"][0]["certChain"]["certificates"][0]["rawBytes"] =
+            json!(STANDARD.encode(&another));
+        root["certificateAuthorities"][0]["subject"]["commonName"] = json!("another authority");
+        let path = self
+            .folder
+            .path()
+            .join("trusted_root_another_authority.json");
+        std::fs::write(&path, root.to_string()).unwrap();
+        Instance::read(&path, &self.signing).unwrap()
+    }
+
+    /// The job's tokens and the certificates the stand-in issues name
+    /// `issuer` as their issuer from now.
+    pub fn issuing_for(&self, issuer: &str) {
+        self.state.lock().unwrap().issuer = issuer.into();
     }
 
     /// The job's settings for asking its ID token, given while the
@@ -652,7 +691,7 @@ fn token(target: &str, headers: &BTreeMap<String, String>, state: &Mutex<State>)
     let at = now().saturating_sub(s.ago).as_secs();
     let run = &s.run;
     let claims = json!({
-        "iss": ISSUER,
+        "iss": s.issuer,
         "sub": format!("repo:{REPOSITORY}:ref:{}", run.reference),
         "aud": "sigstore",
         "exp": now().as_secs() + 300,
@@ -676,11 +715,11 @@ fn certify(body: &[u8], keys: &Keys, state: &Mutex<State>) -> (u16, Value) {
     let Some(public) = request["publicKeyRequest"]["publicKey"]["content"].as_str() else {
         return (400, json!({ "message": "no public key" }));
     };
-    let run = {
+    let (run, issuer, at) = {
         let s = state.lock().unwrap();
-        (s.run.clone(), now().saturating_sub(s.ago))
+        (s.run.clone(), s.issuer.clone(), now().saturating_sub(s.ago))
     };
-    let leaf = leaf(keys, &unpem(public), &run.0, run.1);
+    let leaf = leaf(keys, &unpem(public), &run, &issuer, at);
     (
         201,
         json!({
@@ -766,5 +805,32 @@ fn log(body: &[u8], keys: &Keys, state: &Mutex<State>, address: &str) -> (u16, V
                 },
             }
         }),
+    )
+}
+
+/// The envelope a GitHub Actions job signed under Sigstore's public-good
+/// instance, as timber carries it, from the bundle the module names: the
+/// bundle's DSSE payload and type under its one signature, carrying the
+/// bundle's verification material, its signer named `signer`; and the
+/// identity of the workflow that signed it, and the run's revision.
+pub fn public_good(signer: &str) -> (Envelope, &'static str, &'static str) {
+    let bundle: Value =
+        serde_json::from_str(include_str!("public_good_attestation.sigstore.json")).unwrap();
+    let dsse = &bundle["dsseEnvelope"];
+    let decode = |field: &Value| STANDARD.decode(field.as_str().unwrap()).unwrap();
+    let envelope = Envelope::signed(
+        dsse["payloadType"].as_str().unwrap(),
+        decode(&dsse["payload"]),
+        timber_seams::Signature {
+            signer: SignerId::new(signer),
+            keyid: String::new(),
+            sig: decode(&dsse["signatures"][0]["sig"]),
+            material: Some(bundle["verificationMaterial"].clone()),
+        },
+    );
+    (
+        envelope,
+        "https://github.com/prefix-dev/sigstore-example/.github/workflows/action.yaml@refs/heads/main",
+        "193b5bd7d3985809503963ae400594ea16df31cf",
     )
 }

@@ -300,15 +300,21 @@ fn a_run_of_a_tag_is_a_run_on_no_branch() {
 
 // Requirement: verify checks the certificate and the log under the root
 
+/// The root keeps the stand-in's log and certificate log, so the log's
+/// entry and its time are told as the stand-in's, and names another
+/// authority, so the certificate's chain alone is what refuses it.
 #[test]
-fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words() {
-    let (stand_in, other) = (StandIn::start(), StandIn::start());
+fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words_on_the_chain() {
+    let stand_in = StandIn::start();
     let envelope = signed_then_stopped(&stand_in);
-    let (checked, said) =
-        refused(Workflow::verifying(other.instance()).verify(&envelope, &[main_listed()]));
+    let (checked, said) = refused(
+        Workflow::verifying(stand_in.instance_under_another_authority())
+            .verify(&envelope, &[main_listed()]),
+    );
     assert_eq!(checked, [main()]);
     assert!(said.contains("for main: "), "{said}");
     assert!(said.contains(&stand_in.identity()), "{said}");
+    assert!(said.to_lowercase().contains("chain"), "{said}");
 }
 
 #[test]
@@ -422,6 +428,20 @@ fn a_listing_that_names_no_ref_is_unreadable_naming_main() {
     assert!(u.said.unwrap_or_default().contains("names no ref"));
 }
 
+#[test]
+fn a_certificate_another_issuer_issued_is_refused_naming_github_actions_issuer() {
+    let stand_in = StandIn::start();
+    stand_in.issuing_for("https://token.ci.example.com");
+    let envelope = signed_then_stopped(&stand_in);
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+    assert!(
+        said.contains(timber::profiles::signer::workflow::ISSUER),
+        "{said}"
+    );
+    assert!(said.contains("https://token.ci.example.com"), "{said}");
+}
+
 // Requirement: The profile can be bound to verify only
 
 #[test]
@@ -452,6 +472,34 @@ fn the_given_instance_and_another_stand_in_refuse_the_stand_ins_signature() {
     let (checked, _) =
         refused(Workflow::verifying(other.instance()).verify(&envelope, &[main_listed()]));
     assert_eq!(checked, [main()]);
+}
+
+/// An envelope a GitHub Actions job signed under the public-good
+/// instance counts under the given root, which reaches no service to tell
+/// it, naming the run; and the stand-in's root, which names none of the
+/// public-good instance's authority or logs, refuses it.
+#[test]
+fn an_envelope_a_job_signed_under_the_public_good_instance_is_refused_under_the_stand_ins_root() {
+    let (envelope, identity, revision) = crate::keyless::public_good("ci");
+    let ci = listed("ci", identity);
+    let given = Workflow::verifying(timber::profiles::signer::workflow::Instance::public_good());
+    let made = given.verify(&envelope, std::slice::from_ref(&ci)).unwrap();
+    assert_eq!(
+        made,
+        timber_seams::Made {
+            signer: SignerId::new("ci"),
+            expired: false,
+            ran: Some(timber_seams::Ran {
+                branch: Some(timber_seams::Branch::new("main")),
+                revision: Revision::new(revision),
+            }),
+        }
+    );
+    let stand_in = StandIn::start();
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[ci]));
+    assert_eq!(checked, [SignerId::new("ci")]);
+    assert!(said.contains(identity), "{said}");
+    assert_eq!(stand_in.connections(), 0);
 }
 
 // Requirement: The signer group passes against a stand-in instance and in
