@@ -1,13 +1,13 @@
 //! Channel status in two checkouts on one drive with one answer: a
 //! checkout that never published answers as the one that promoted; the
 //! drive's store deleted, the record rebuilt and each chain brought back
-//! by the gate's next act; and the landing from the host's copy once cut
-//! off from the remote; and status on a host with nothing written; over
-//! real profiles: a bare remote, its address naming `agentplot/site`;
-//! machine A, a clone bound by a file of its own to a plain branch
-//! landing, an OCI layout and a host key, which promotes through
-//! `timber::run`; and machine B, a second clone on a host with no
-//! bindings file, bound to the givens
+//! by its next move; and the landing from the host's copy once cut off
+//! from the remote; and status on a host with nothing written; over real
+//! profiles: a bare remote, its address naming `agentplot/site`; machine
+//! A, a clone bound by a file of its own to a plain branch landing, an
+//! OCI layout and a host key the policy lets claim a promotion, which
+//! promotes through `timber::run` as a person's move; and machine B, a
+//! second clone on a host with no bindings file, bound to the givens
 //! (a-host-with-no-bindings-file-is-bound-to-the-givens); both keeping
 //! their records in the one drive's store of a state directory between
 //! them; and machine B cut off from that remote, its landing read from
@@ -39,7 +39,8 @@ use timber_seams::{
     Name, Revision, SeamResult, SignerId, Version,
 };
 
-const GATE: &str = "gate";
+/// The identity machine A signs as: a person's key at the desk.
+const DESK: &str = "desk";
 
 /// `args` asked through `timber::run` in the repository at `at` over
 /// `binding`: the exit and what it printed.
@@ -99,11 +100,12 @@ fn files(dir: &Path, git: bool) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 /// The scratch remote; machine A, which put two versions of the one
-/// component in its layout, each index carrying the gate's acceptance,
+/// component in its layout, each index carrying the desk's provenance,
 /// and promoted `rc`, which moves by a promotion alone, to the first,
-/// then the second, `beta` and `stable` left empty; and machine B, a
-/// clone of the remote with no bindings file and an empty home; and the
-/// state directory whose drive's store both keep their records in.
+/// then the second, each a person's move, `beta` and `stable` left
+/// empty; and machine B, a clone of the remote with no bindings file and
+/// an empty home; and the state directory whose drive's store both keep
+/// their records in.
 struct Two {
     scratch: Scratch,
     a: Repo,
@@ -117,11 +119,12 @@ struct Two {
 
 impl Two {
     fn new() -> Two {
-        Two::with("\"acceptance\", \"promotion\"", "")
+        Two::with("\"provenance\", \"promotion\"", "")
     }
 
-    /// The same, the gate's `kinds` the policy's `kinds`, and the policy
-    /// declaring `environments` after its channels.
+    /// The same, the desk's `kinds` the policy's `kinds`, each channel
+    /// requiring the desk's provenance, and the policy declaring
+    /// `environments` after its channels.
     fn with(kinds: &str, environments: &str) -> Two {
         let scratch = Scratch::new();
         scratch.named("agentplot/site");
@@ -131,10 +134,10 @@ impl Two {
             POLICY_FILE,
             &format!(
                 "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-                 [signers.{GATE}]\nssh = \"{}\"\nkinds = [{kinds}]\n\n\
-                 [channels.beta]\nrequire = [{{ kind = \"acceptance\", signers = [\"{GATE}\"] }}]\n\n\
-                 [channels.stable]\nrequire = [{{ kind = \"acceptance\", signers = [\"{GATE}\"] }}]\n\n\
-                 [channels.rc]\nrequire = [{{ kind = \"acceptance\", signers = [\"{GATE}\"] }}]\n\n\
+                 [signers.{DESK}]\nssh = \"{}\"\nkinds = [{kinds}]\n\n\
+                 [channels.beta]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
+                 [channels.stable]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
+                 [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  {environments}",
                 key.public_key().to_openssh().unwrap()
             ),
@@ -161,7 +164,7 @@ impl Two {
             &a_binding,
             format!(
                 "[store]\nlayout = {:?}\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-                 [signing]\nsigner = \"{GATE}\"\nkey = \"~/.config/timber/signing\"\n",
+                 [signing]\nsigner = \"{DESK}\"\nkey = \"~/.config/timber/signing\"\n",
                 layout.display().to_string()
             ),
         )
@@ -193,16 +196,16 @@ impl Two {
             store
                 .name(&Name::new(format!("v{version}")), &index, None)
                 .unwrap();
-            let acceptance = Claim {
+            let provenance = Claim {
                 subject: index.clone(),
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Provenance,
                 revision: revision.clone(),
                 build: None,
                 body: serde_json::json!({ "version": version }),
             };
             let envelope = binding.seams.signers[0]
-                .sign(&acceptance, &SignerId::new(GATE))
-                .expect("the gate's key signs");
+                .sign(&provenance, &SignerId::new(DESK))
+                .expect("the desk's key signs");
             store.attach(&index, &envelope).unwrap();
         }
         let promote = Ok(binding);
@@ -422,8 +425,7 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
 }
 
 #[test]
-fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_at_the_gates_next_act(
-) {
+fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_at_its_next_move() {
     let two = Two::new();
     let (code, printed) = ask(&two.bind_a(For::Rebuild), &two.a.path, &["rebuild"]);
     assert_eq!(code, 0, "{printed}");
@@ -450,8 +452,8 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
     assert_eq!(rebuilt["value"]["published"], ours["value"]["published"]);
     assert_eq!(channel(&rebuilt, "rc")["at"]["value"]["state"], "empty");
 
-    // The gate's next act on rc brings back its chain from the claims
-    // attached in the store, then appends after it.
+    // The next move of rc, a person's promote, brings back its chain from
+    // the claims attached in the store, then appends after it.
     let (code, printed) = ask(
         &two.bind_a(For::Promote),
         &two.a.path,
@@ -465,7 +467,7 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
         .unwrap_or_else(|| panic!("{after}"));
     assert_eq!(chain.len(), 3, "{after}");
     // The chain is answered oldest first: the two it held before, then
-    // the gate's new promotion.
+    // the new promotion.
     assert_eq!(serde_json::json!(chain[..2]), held, "{after}");
 }
 
@@ -540,7 +542,7 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
 
 /// Environment status, one drive's store read from two checkouts:
 /// machine A reports `srv` running 0.1.0 while `rc`, which it follows, is
-/// at 0.2.0, the report signed by the gate's key, which the policy lets
+/// at 0.2.0, the report signed by the desk's key, which the policy lets
 /// claim a report, recorded through the keeper and attached to 0.1.0's
 /// index in A's layout, as an apply makes it. Machine B, which never
 /// published, its bindings file naming that layout and nothing else,
@@ -552,7 +554,7 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
 #[test]
 fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     let two = Two::with(
-        "\"acceptance\", \"promotion\", \"report\"",
+        "\"provenance\", \"promotion\", \"report\"",
         "[environments.srv]\nchannel = \"rc\"\n",
     );
     let first = status(&two.bind_a(For::Status), &two.a.path);
@@ -574,8 +576,8 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     let revision = Revision::new(two.a.git(&["rev-parse", "v0.1.0^{commit}"]));
     let a = two.bind_a(For::Promote).expect("machine A binds");
     let envelope = a.seams.signers[0]
-        .sign(&report.claim(revision), &SignerId::new(GATE))
-        .expect("the gate's key signs");
+        .sign(&report.claim(revision), &SignerId::new(DESK))
+        .expect("the desk's key signs");
     a.seams
         .ledger
         .record(&timber_seams::Record::Report(
@@ -595,7 +597,7 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     let srv = &ours["value"]["environments"]["value"]["environments"][0];
     assert_eq!(srv["state"]["value"], "behind", "{ours}");
     assert_eq!(srv["runs"]["value"]["version"], "0.1.0", "{ours}");
-    assert_eq!(srv["runs"]["value"]["signer"], GATE, "{ours}");
+    assert_eq!(srv["runs"]["value"]["signer"], DESK, "{ours}");
     assert_eq!(srv["runs"]["value"]["read"], "source", "{ours}");
     assert_eq!(srv["should"]["value"]["version"], "0.2.0", "{ours}");
     let versions = &srv["between"]["value"]["versions"];

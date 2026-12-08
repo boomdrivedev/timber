@@ -34,10 +34,11 @@ use timber_core::{
 };
 use timber_fakes::{FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
-    Contents, Ecosystem, EcosystemName, IndexMeta, Layout, Manifest, Miss, NamedSigner, Output,
-    PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request, Required, RequiredClaim,
-    Requirement, Revision, Seam, SeamResult, Signer, SignerId, Source, Store, Version,
+    Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, ChannelName, ClaimKind,
+    ComponentName, Contents, Ecosystem, EcosystemName, IndexMeta, Layout, Manifest, Miss, Moved,
+    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Promotion, Range, Rendered,
+    Request, Required, RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamResult, Signer,
+    SignerId, Source, Store, Version,
 };
 
 const MAIN: &str = "main";
@@ -372,8 +373,13 @@ fn eco() -> Ecosystem {
     Ecosystem::new(ECO)
 }
 
+/// The signer whose move of a channel the consumer's policy for layouts
+/// counts.
+const PROMOTER: &str = "ci";
+
 /// `pkg 1.2.0` published to `store` with its index named where a pin
-/// resolves, accepted by the gate.
+/// resolves, and the promotion of `beta` to it by [`PROMOTER`] attached
+/// to the index, as a move of the channel attaches it.
 fn publish(store: &FakeStore) {
     let version = Version::new("1.2.0");
     let meta = ArtifactMeta::new(eco(), EcosystemName::new("pkg"), version.clone()).unwrap();
@@ -392,25 +398,37 @@ fn publish(store: &FakeStore) {
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let name = artifact_name(&eco(), &EcosystemName::new("pkg"), &version);
     store.name(&name, &index, None).unwrap();
-    let gate = SignerId::new("gate");
+    let promoter = SignerId::new(PROMOTER);
     let signer = FakeSigner::new();
-    signer.hold(&gate);
-    let claim = Claim {
-        subject: index.clone(),
-        kind: ClaimKind::Acceptance,
-        revision: Revision::new("p1b11s4"),
-        build: None,
-        body: Value::Null,
+    signer.hold(&promoter);
+    let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        component: ComponentName::new("pkg"),
+        to: Moved {
+            version,
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: promoter.clone(),
+        asker: Some(Asker::Ci),
+        cause: None,
+        policy: Satisfied {
+            revision: Revision::new("p1b11s4"),
+            claims: vec![],
+        },
+        at: 1_793_000_000,
     };
+    let claim = promotion.claim(Revision::new("p1b11s4"));
     store
-        .attach(&index, &signer.sign(&claim, &gate).unwrap())
+        .attach(&index, &signer.sign(&claim, &promoter).unwrap())
         .unwrap();
 }
 
 /// A checkout of `agentplot/consumer` made in the test's own process and
 /// named to a host of its own, its layout of the ecosystem synced over
-/// fakes from a lockfile pinning `pkg 1.2.0`, accepted as its policy for
-/// layouts requires.
+/// fakes from a lockfile pinning `pkg 1.2.0`, which a move of `beta`
+/// reached, as its policy for layouts requires.
 struct Consumer {
     _dir: TempDir,
     host: Host,
@@ -464,13 +482,13 @@ impl Consumer {
             Audience::Layout,
             Required::Layout {
                 claims: vec![RequiredClaim {
-                    kind: ClaimKind::Acceptance,
+                    kind: ClaimKind::Promotion,
                     check: None,
                     environment: None,
                     signers: vec![NamedSigner {
-                        id: SignerId::new("gate"),
-                        verified_by: "gate's key".into(),
-                        kinds: vec![ClaimKind::Acceptance],
+                        id: SignerId::new(PROMOTER),
+                        verified_by: "ci's key".into(),
+                        kinds: vec![ClaimKind::Promotion],
                         checks: vec![],
                     }],
                     asked_of: AskedOf::Every,

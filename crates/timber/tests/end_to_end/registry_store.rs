@@ -523,8 +523,8 @@ fn a_pins_claims_are_read_from_its_artifacts_repository_by_a_store_of_another_re
         &Version::new("1.3.0"),
     );
     publisher.name(&name, &index, None).unwrap();
-    let acceptance = attestation(&index, "it was accepted");
-    assert!(!publisher.attach(&index, &acceptance).unwrap().held_already);
+    let promoted = attestation(&index, "a move reached it");
+    assert!(!publisher.attach(&index, &promoted).unwrap().held_already);
 
     let proxy = Proxy::before(&server);
     let reader = proxy.store_for(&server.root(), "acme", "app");
@@ -537,7 +537,7 @@ fn a_pins_claims_are_read_from_its_artifacts_repository_by_a_store_of_another_re
     assert_eq!(reader.read(&artifact), publisher.read(&artifact));
     let on_index = reader.claims_of(&index).unwrap();
     assert_eq!(on_index.len(), 2, "{on_index:?}");
-    assert!(on_index.contains(&acceptance));
+    assert!(on_index.contains(&promoted));
     assert_eq!(Ok(on_index), publisher.claims_of(&index));
     let on_artifact = reader.claims_of(&artifact).unwrap();
     assert_eq!(on_artifact.len(), 1);
@@ -1199,8 +1199,9 @@ fn a_registry_behind_a_credential_helper(kind: Kind) {
 }
 
 /// A version of two artifacts published into `store` as `layout_store.rs`
-/// builds one, a provenance on each artifact and an acceptance on the
-/// index, and named `web-v1.3.0`; its name, its index and its artifacts.
+/// builds one, an attestation on each artifact as its provenance is and
+/// one on the index as a move's promotion is, and named `web-v1.3.0`; its
+/// name, its index and its artifacts.
 fn published(store: &dyn Store) -> (Name, Digest, Vec<Digest>) {
     let mut artifacts = Vec::new();
     for name in ["site", "server"] {
@@ -1224,7 +1225,7 @@ fn published(store: &dyn Store) -> (Name, Digest, Vec<Digest>) {
         .unwrap()
         .digest;
     store
-        .attach(&index, &attestation(&index, "it was accepted"))
+        .attach(&index, &attestation(&index, "a move reached it"))
         .unwrap();
     let name = Name::new("web-v1.3.0");
     store.name(&name, &index, None).unwrap();
@@ -1321,7 +1322,7 @@ fn a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger(kind: Kind) {
         }
         .payload(),
         Signature {
-            signer: SignerId::new("gate"),
+            signer: SignerId::new("desk"),
             keyid: String::new(),
             sig: vec![9],
         },
@@ -1452,7 +1453,7 @@ fn a_prune_removes_an_entry_past_its_time_and_leaves_a_released_version(kind: Ki
         publish.name(name, &index, None).unwrap();
     }
     publish
-        .attach(&index, &attestation(&index, "accepted"))
+        .attach(&index, &attestation(&index, "a move reached it"))
         .unwrap();
     let claims = publish.claims_of(&index).unwrap();
     assert_eq!(claims.len(), 2, "{claims:?}");

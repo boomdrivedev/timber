@@ -685,10 +685,10 @@ fn ids(signers: &[NamedSigner]) -> Vec<&str> {
     ids
 }
 
-/// The policy for a channel names its promoters, who may sign the
-/// policy's move of it, and who may sign a person's move: the approvers
-/// it names, or, where it names none, each signer the policy lets claim a
-/// promotion, which it answers as no approvers named
+/// The policy for a channel declared by hand names its promoters, who
+/// may sign the policy's move of it, and who may sign a person's move:
+/// the approvers it names, or, where it names none, each signer the
+/// policy lets claim a promotion, which it answers as no approvers named
 /// (a-channel-move-is-signed-by-whoever-makes-it).
 fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     let main = named("main", &[ClaimKind::Promotion], &[]);
@@ -700,13 +700,13 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
         signers: vec![main.clone()],
         asked_of: AskedOf::Every,
     };
-    let (stable, beta) = (
-        ChannelId::new(None, ChannelName::new("stable")),
-        ChannelId::new(None, ChannelName::new("beta")),
+    let (rc, edge) = (
+        ChannelId::new(None, ChannelName::new("rc")),
+        ChannelId::new(None, ChannelName::new("edge")),
     );
     let at = rig.at(&[
         (
-            Audience::Channel(stable.clone()),
+            Audience::Channel(rc.clone()),
             Required::Channel {
                 claims: vec![promotion.clone()],
                 bound_to: None,
@@ -715,7 +715,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
             },
         ),
         (
-            Audience::Channel(beta.clone()),
+            Audience::Channel(edge.clone()),
             Required::Channel {
                 claims: vec![promotion],
                 bound_to: None,
@@ -724,31 +724,31 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
             },
         ),
     ]);
-    let stable = ok(
-        rig.policy().policy_for(&at, &Audience::Channel(stable)),
+    let rc = ok(
+        rig.policy().policy_for(&at, &Audience::Channel(rc)),
         "policy-for a channel naming its approvers",
     );
     assert_eq!(
-        ids(stable.promoted_by()),
+        ids(rc.promoted_by()),
         ["main"],
-        "stable's promoters are other signers than its policy names"
+        "rc's promoters are other signers than its policy names"
     );
     assert_eq!(
-        stable.approvers().and_then(Approvers::named).map(ids),
+        rc.approvers().and_then(Approvers::named).map(ids),
         Some(vec!["desk"]),
-        "stable names desk as its one approver"
+        "rc names desk as its one approver"
     );
-    let beta = ok(
-        rig.policy().policy_for(&at, &Audience::Channel(beta)),
+    let edge = ok(
+        rig.policy().policy_for(&at, &Audience::Channel(edge)),
         "policy-for a channel naming no approvers",
     );
-    let approvers = beta
+    let approvers = edge
         .approvers()
         .expect("a channel's policy answers its approvers");
     assert_eq!(
         approvers.named(),
         None,
-        "beta names no approvers, and its policy answered some"
+        "edge names no approvers, and its policy answered some"
     );
     assert_eq!(
         ids(approvers.signers()),
