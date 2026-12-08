@@ -105,6 +105,18 @@ fn a_revision_the_branch_has_not_landed_is_refused_and_nothing_is_read() {
     assert_eq!(world.fakes.signer.calls(), []);
     assert_eq!(world.fakes.store.calls(), []);
     no_pack(&world);
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, timber_seams::Act::Publish);
+    assert_eq!(refusal.branch, Some(Branch::new("release")));
+    assert_eq!(refusal.revision, Some(world.head.clone()));
+    assert_eq!(refusal.source.seam, Seam::Landing);
+    assert_eq!(
+        refusal.words,
+        SeamError::Refused(r).to_string(),
+        "the refusal's words are not the answer's"
+    );
 }
 
 #[test]

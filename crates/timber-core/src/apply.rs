@@ -190,11 +190,13 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<(Version, Digest
 /// made (absent-refused-and-unreadable-are-three-answers).
 ///
 /// A refusal is recorded through the keeper as a refusal of the act
-/// `apply`, naming the environment, its component, the channel it follows
-/// and the version where the apply learned them, after the answer is made
+/// `apply`, naming the branch, the environment, its component, the channel
+/// it follows and the version and index it was to apply where the apply
+/// learned them, after the answer is made
 /// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
 pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<Applied> {
     let mut refusing = Refusing {
+        branch: Some(ask.branch.clone()),
         revision: history.head(&ask.branch).ok(),
         component: ask.component.clone(),
         environment: Some(ask.environment.clone()),
@@ -266,6 +268,7 @@ fn applying(
     crate::carry::hand_roots(seams, history, &at_head)?;
     let (version, index) = head_of(seams, &environment.channel)?;
     refusing.version = Some(version.clone());
+    refusing.index = Some(index.clone());
 
     // 4: what the target says the environment should run, handed the
     // head, which it must answer

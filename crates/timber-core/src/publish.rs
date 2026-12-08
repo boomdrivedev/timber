@@ -207,6 +207,7 @@ fn bound(seam: Seam) -> Source {
 pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish> {
     let answer = publishing(seams, history, ask);
     let refusing = Refusing {
+        branch: Some(ask.branch.clone()),
         revision: Some(ask.revision.clone()),
         component: ask.component.clone(),
         ..Refusing::of(Act::Publish, ask.at)
@@ -262,6 +263,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
             ),
             Derived::Versioned(versioned) => {
                 let refusing = Refusing {
+                    branch: Some(ask.branch.clone()),
                     revision: Some(ask.revision.clone()),
                     component: Some(versioned.component.clone()),
                     version: Some(versioned.version.clone()),

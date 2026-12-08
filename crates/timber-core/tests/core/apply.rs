@@ -1197,8 +1197,8 @@ fn a_keeper_that_cannot_record_the_report_leaves_it_unattached_with_its_words() 
 }
 
 #[test]
-fn a_refused_apply_is_recorded_naming_the_environment_and_the_version() {
-    let Applying { world, .. } = applying();
+fn a_refused_apply_is_recorded_naming_the_environment_the_version_and_the_index() {
+    let Applying { world, second, .. } = applying();
     world
         .fakes
         .policy
@@ -1214,6 +1214,12 @@ fn a_refused_apply_is_recorded_naming_the_environment_and_the_version() {
     assert_eq!(refusal.component, Some(ComponentName::new("lib")));
     assert_eq!(refusal.channel, Some(ChannelName::new("stable")));
     assert_eq!(refusal.version, Some(Version::new("0.2.0")));
+    assert_eq!(
+        refusal.index,
+        Some(second),
+        "the refusal does not name the index the apply was to apply"
+    );
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
     assert_eq!(refusal.words, words);
     assert_eq!(refusal.at, APPLIED_AT);
 }
