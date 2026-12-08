@@ -74,6 +74,7 @@ x509-cert = "0.2"
 coset = "=0.4.2"
 passkey-types = "=0.6.1"
 passkey-authenticator = "=0.6.1"
+passkey-crypto = "=0.1.2"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
 tar = "0.4"
 tempfile = "3"

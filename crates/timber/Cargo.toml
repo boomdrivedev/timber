@@ -82,8 +82,10 @@ http.workspace = true
 insta.workspace = true
 tempfile.workspace = true
 x509-cert.workspace = true
-# The stand-in member's device: a passkey in software.
+# The stand-in member's device: a passkey in software, on passkey-rs's
+# own cryptography.
 passkey-authenticator.workspace = true
+passkey-crypto.workspace = true
 
 [lib]
 doctest = false
