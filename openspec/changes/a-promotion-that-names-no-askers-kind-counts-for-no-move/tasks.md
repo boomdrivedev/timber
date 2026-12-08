@@ -34,7 +34,7 @@ compile in its own commit.
 
 ## 5. Boom
 
-- [ ] 5.1 Propose to Boom, through the proposing-claims skill with this change's design as its provenance, one decision that a promotion naming no asker's kind reads as written and each check refuses it before it tells its signature, a move from such a head naming its own kind and counting on its own while the walk of an attached chain refuses it, resting on `offering-is-never-trusting@54abecb2a71c` and `a-channel-move-is-signed-by-whoever-makes-it@ca6fc90fd943` (design 1, 3, 4). Check: `boom show <name>` answers it as proposed.
+- [x] 5.1 Propose to Boom, through the proposing-claims skill with this change's design as its provenance, one decision that a promotion naming no asker's kind reads as written and each check refuses it before it tells its signature, a move from such a head naming its own kind and counting on its own while the walk of an attached chain refuses it, resting on `offering-is-never-trusting@54abecb2a71c` and `a-channel-move-is-signed-by-whoever-makes-it@ca6fc90fd943` (design 1, 3, 4). Check: `boom show <name>` answers it as proposed.
 
 ## Workflow follow-up
 
