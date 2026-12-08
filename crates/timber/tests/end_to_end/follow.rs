@@ -5,10 +5,15 @@
 //! stand-in GitHub Actions job whose `[signing]` names main's workflow
 //! identity and whose `[sigstore]` names a stand-in Sigstore instance,
 //! the follow moves the given `beta` to the version, its promotion
-//! carrying a certificate for the job's identity and recorded as asked by
-//! `ci`, and verify names `main` for each provenance
+//! carrying a certificate for the job's identity and the log's entry of
+//! its own signature, recorded as asked by `ci`; verify names `main` for
+//! each provenance; and an apply of `srv`, an environment on `beta`,
+//! hands its target the version and signs its report as `main` through
+//! the workflow identity
 //! (a-channel-move-is-signed-by-whoever-makes-it,
-//! publish-offers-only-what-the-verdicts-name-and-moves-nothing). A host
+//! publish-offers-only-what-the-verdicts-name-and-moves-nothing). The
+//! same workflow following in a run on `dev` moves nothing, its move
+//! refused once signed naming `main` and `beta`'s promoters. A host
 //! key that the policy names among `beta`'s promoters moves nothing, its
 //! move made in no run, refused naming the first artifact's build record;
 //! one the policy lets claim provenance alone moves nothing, refused
@@ -25,15 +30,22 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use clap::Parser;
 use scratch::{git_command, moon_workspace, policy_file, Repo, Scratch, Task};
 use serde_json::{json, Value};
+use sha2::{Digest as _, Sha256};
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber::bindings::{self, For};
+use timber::profiles::signer::workflow::Workflow;
 use timber::profiles::store::layout::Layout;
 use timber_core::{channel, Channel};
+use timber_fakes::{FakeTarget, TargetOp};
 use timber_seams::{
-    Asker, ChannelId, ChannelName, Claim, Digest, Promotion, SeamError, SignerId, Store,
+    Asker, ChannelId, ChannelName, Claim, ClaimKind, Digest, Envelope, NamedSigner, Promotion,
+    SeamError, SignerId, Store, Target, TargetProfile,
 };
 
 /// The identity the host signs as with its key.
@@ -42,8 +54,12 @@ const LAPTOP: &str = "laptop";
 /// The identity main's CI job signs as by its workflow identity.
 const MAIN: &str = "main";
 
+/// The profile of `srv`'s target, a fake one a test binds for an apply.
+const STAND_IN_TARGET: &str = "stand-in";
+
 /// What the host signs with: a host key the policy lists for the kinds
-/// given, or main's workflow identity through a stand-in instance.
+/// given, or main's workflow identity through a stand-in instance, which
+/// may also claim `srv`'s reports.
 enum Signs {
     Key(&'static str),
     Workflow(StandIn),
@@ -101,7 +117,7 @@ impl Host {
             Signs::Workflow(stand_in) => (
                 MAIN,
                 format!("workflow = \"{}\"", StandIn::identity_on("refs/heads/main")),
-                "[\"provenance\", \"promotion\"]",
+                "[\"provenance\", \"promotion\", \"report\"]",
                 format!(
                     "[signing]\nsigner = \"{MAIN}\"\nworkflow = \"github-actions\"\n\n\
                      [sigstore]\nroot = \"{}\"\nsigning = \"{}\"\n",
@@ -117,7 +133,9 @@ impl Host {
             &format!(
                 "\n[projections]\nsite = \"file\"\n\n\
                  [signers.{signer}]\n{listing}\nkinds = {kinds}\n\n\
-                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{signer}\"] }}]\n"
+                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{signer}\"] }}]\n\n\
+                 [environments.srv]\nchannel = \"beta\"\n\n\
+                 [environments.srv.target.{STAND_IN_TARGET}]\n"
             ),
         );
 
@@ -241,6 +259,62 @@ impl Host {
         .unwrap_or_else(|not| panic!("the host binds: {not}"))
     }
 
+    /// `timber apply srv --json` as main's CI job runs it, through
+    /// `timber::run` over the host's binding for an apply: `srv`'s target a
+    /// fake bound for its profile, and the signer `[signing]` binds first,
+    /// the workflow identity, asking the stand-in job's ID token, as the
+    /// binary asks it of the job's settings. Its exit, the JSON document
+    /// it printed, and the target.
+    fn applied(&self) -> (i32, Value, FakeTarget) {
+        let stand_in = self.stand_in.as_ref().expect("a stand-in job");
+        let mut binding = bindings::bind_in(
+            &self.config.join("timber/config.toml"),
+            Some(&self.home),
+            None,
+            &self.repo().path,
+            For::Apply,
+            &timber::profiles::ledger::drive::open::local(),
+            &bindings::KeeperPlace {
+                state: self.state.join("timber"),
+                accounts: None,
+                start: std::sync::Arc::new(|| panic!("a test's apply started a serving process")),
+            },
+        )
+        .unwrap_or_else(|not| panic!("the host binds for an apply: {not}"));
+        assert_eq!(binding.signer, Some(SignerId::new(MAIN)));
+        let listing = NamedSigner {
+            id: SignerId::new(MAIN),
+            verified_by: StandIn::identity_on("refs/heads/main"),
+            kinds: vec![],
+            checks: vec![],
+        };
+        assert!(
+            binding.seams.signers[0].reads(&listing),
+            "the signer bound first is not the workflow identity"
+        );
+        binding.seams.signers[0] = Box::new(
+            Workflow::new(SignerId::new(MAIN), stand_in.instance()).asking(stand_in.job()),
+        );
+        let target = FakeTarget::new();
+        binding.seams.targets = [(
+            TargetProfile::new(STAND_IN_TARGET),
+            Box::new(target.clone()) as Box<dyn Target>,
+        )]
+        .into_iter()
+        .collect();
+        let cli = timber::Cli::try_parse_from(["timber", "apply", "srv", "--json"])
+            .expect("the arguments parse");
+        let mut out = Vec::new();
+        let code = timber::run(&cli, &Ok(binding), &self.repo().path, &mut out);
+        let json = serde_json::from_slice(&out).unwrap_or_else(|e| {
+            panic!(
+                "timber apply printed no JSON document ({e}): {}",
+                String::from_utf8_lossy(&out)
+            )
+        });
+        (code, json, target)
+    }
+
     /// Whether `beta`'s chain holds no promotion.
     fn beta_unmoved(&self) -> bool {
         matches!(
@@ -248,6 +322,51 @@ impl Host {
             Err(SeamError::Absent(_))
         )
     }
+}
+
+/// The identity the certificate `envelope`'s one signature carries names.
+fn certified(envelope: &Envelope) -> String {
+    let material = envelope.sole().unwrap().material.clone().expect("material");
+    let raw = material["certificate"]["rawBytes"].as_str().unwrap();
+    let der = STANDARD.decode(raw).unwrap();
+    let certificate = <x509_cert::Certificate as x509_cert::der::Decode>::from_der(&der).unwrap();
+    let names = certificate
+        .tbs_certificate
+        .get::<x509_cert::ext::pkix::SubjectAltName>()
+        .unwrap()
+        .unwrap()
+        .1;
+    format!("{:?}", names.0)
+}
+
+/// The one log entry `envelope`'s one signature carries describes that
+/// signature: a DSSE entry whose payload hash is the envelope's payload's
+/// and whose signature is the envelope's, with its inclusion proof.
+fn logged(envelope: &Envelope) {
+    let signature = envelope.sole().unwrap();
+    let material = signature.material.clone().expect("material");
+    let entries = material["tlogEntries"].as_array().expect("log entries");
+    let [entry] = &entries[..] else {
+        panic!("{} log entries in {material}", entries.len())
+    };
+    assert_eq!(entry["kindVersion"]["kind"], "dsse", "{entry}");
+    assert!(entry["inclusionProof"]["checkpoint"].is_object(), "{entry}");
+    let body: Value = serde_json::from_slice(
+        &STANDARD
+            .decode(entry["canonicalizedBody"].as_str().unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    let payload: String = Sha256::digest(&envelope.payload)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(body["spec"]["payloadHash"]["value"], payload, "{body}");
+    assert_eq!(
+        body["spec"]["signatures"][0]["signature"],
+        STANDARD.encode(&signature.sig),
+        "{body}"
+    );
 }
 
 #[test]
@@ -306,21 +425,12 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
     assert_eq!(head.asked_by, SignerId::new(MAIN));
     assert_eq!(head.asker, Some(Asker::Ci));
     let envelope = binding.seams.ledger.chain(&beta()).unwrap().claims[0].clone();
-    let material = envelope.sole().unwrap().material.clone().expect("material");
-    let raw = material["certificate"]["rawBytes"].as_str().unwrap();
-    let der = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, raw).unwrap();
-    let certificate = <x509_cert::Certificate as x509_cert::der::Decode>::from_der(&der).unwrap();
-    let names = certificate
-        .tbs_certificate
-        .get::<x509_cert::ext::pkix::SubjectAltName>()
-        .unwrap()
-        .unwrap()
-        .1;
+    let identity = certified(&envelope);
     assert!(
-        format!("{:?}", names.0).contains(&StandIn::identity_on("refs/heads/main")),
-        "{:?}",
-        names.0
+        identity.contains(&StandIn::identity_on("refs/heads/main")),
+        "{identity}"
     );
+    logged(&envelope);
     drop(binding);
 
     // verify names main for each provenance.
@@ -337,6 +447,70 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
         assert_eq!(provenance["made_by"], MAIN, "{provenance}");
         assert_eq!(provenance["counts"], true, "{provenance}");
     }
+
+    // An apply of srv, on beta, counts the move: its target is handed the
+    // version, and its report is signed as main through the workflow
+    // identity, carrying a certificate for the job's identity.
+    let (code, json, target) = host.applied();
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["answer"], "ok", "{json}");
+    assert_eq!(json["value"]["version"], version, "{json}");
+    assert_eq!(json["value"]["index"], json!(index), "{json}");
+    assert_eq!(json["value"]["applied"], true, "{json}");
+    let ops: Vec<TargetOp> = target.calls().iter().map(|c| c.op).collect();
+    assert!(ops.contains(&TargetOp::Apply), "{ops:?}");
+    let reports: Vec<Envelope> = host
+        .layout()
+        .claims_of(&index)
+        .unwrap()
+        .into_iter()
+        .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Report))
+        .collect();
+    let [report] = &reports[..] else {
+        panic!("{} reports beside the index", reports.len())
+    };
+    assert_eq!(report.sole().unwrap().signer, SignerId::new(MAIN));
+    let identity = certified(report);
+    assert!(
+        identity.contains(&StandIn::identity_on("refs/heads/main")),
+        "{identity}"
+    );
+    logged(report);
+}
+
+#[test]
+fn mains_workflow_following_in_a_run_on_dev_moves_nothing_naming_betas_promoters() {
+    let host = Host::new(Signs::Workflow(StandIn::start()));
+    let (version, index) = host.published("feat: the site");
+    let stand_in = host.stand_in.as_ref().unwrap();
+    // The same workflow's run on dev, at the revision main landed.
+    stand_in.run_on("refs/heads/dev", &stand_in.run().sha);
+    let tokens = stand_in.tokens();
+
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(1), "{json}");
+    let channels = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(channels.len(), 1, "{json}");
+    assert_eq!(channels[0]["channel"], json!(beta()), "{json}");
+    assert_eq!(channels[0]["answer"], "refused", "{json}");
+    assert_eq!(
+        channels[0]["refused"]["why"]["not_promoter"],
+        json!({ "channel": beta(), "signer": MAIN, "promoters": [MAIN] }),
+        "{json}"
+    );
+    // Refused once signed: the move asked the job's token once, and
+    // nothing is appended or attached.
+    assert_eq!(stand_in.tokens(), tokens + 1);
+    assert!(host.beta_unmoved(), "beta's chain holds a promotion");
+    let promoted = host
+        .layout()
+        .claims_of(&index)
+        .unwrap()
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .filter_map(|c| Promotion::of(&c))
+        .count();
+    assert_eq!(promoted, 0, "a promotion was attached");
 }
 
 #[test]
