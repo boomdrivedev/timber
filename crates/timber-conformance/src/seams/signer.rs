@@ -156,7 +156,8 @@ fn signed_and_verified(rig: &dyn SignerRig) {
         made,
         Made {
             signer: identity,
-            expired: false
+            expired: false,
+            ran: None,
         },
         "verify named another signer"
     );
@@ -225,7 +226,8 @@ fn an_expired_identity(rig: &dyn SignerRig) {
         made,
         Made {
             signer: identity,
-            expired: true
+            expired: true,
+            ran: None,
         },
         "an expired identity was not told as expired"
     );

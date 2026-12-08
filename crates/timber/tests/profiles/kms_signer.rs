@@ -444,7 +444,8 @@ fn verified_on_a_host_bound_to_no_key() {
             .verify(&envelope, &[listed("fleet", &world.key)]),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: false
+            expired: false,
+            ran: None,
         })
     );
 }
@@ -460,7 +461,8 @@ fn the_name_the_envelope_gives_decides_nothing() {
         world.verifying().verify(&envelope, &signers),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: false
+            expired: false,
+            ran: None,
         })
     );
 }
@@ -565,7 +567,8 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
         world.verifying().verify(&envelope, &signers),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: true
+            expired: true,
+            ran: None,
         })
     );
     world.stand_in.set_state(&world.key, "Enabled");
@@ -573,7 +576,8 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
         world.verifying().verify(&envelope, &signers),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: false
+            expired: false,
+            ran: None,
         })
     );
 }

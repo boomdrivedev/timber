@@ -656,6 +656,7 @@ fn made(id: &str, expired: bool) -> SeamResult<Made> {
     Ok(Made {
         signer: SignerId::new(id),
         expired,
+        ran: None,
     })
 }
 
