@@ -683,14 +683,13 @@ fn refusal(answer: SeamResult<()>) -> Why {
 fn each_kind_counted_through_its_own_list(_: &FakeWorld) {
     let (beta, policy) = beta_of_ci_and_desk();
     let publish = a_publish();
-    let sign = |signer: &str, asker: Option<Asker>, cause: Option<&Cause>| {
+    let sign = |signer: &str, asker: Asker, cause: Option<&Cause>| {
         check::may_sign(&beta, &policy, &SignerId::new(signer), asker, cause)
     };
-    assert_eq!(sign("ci", Some(Asker::Ci), Some(&publish)), Ok(()));
-    assert_eq!(sign("desk", Some(Asker::Person), None), Ok(()));
-    assert_eq!(sign("ci", None, None), Ok(()));
+    assert_eq!(sign("ci", Asker::Ci, Some(&publish)), Ok(()));
+    assert_eq!(sign("desk", Asker::Person, None), Ok(()));
     assert_eq!(
-        refusal(sign("ci", Some(Asker::Person), None)),
+        refusal(sign("ci", Asker::Person, None)),
         Why::NotApprover {
             channel: beta.channel.clone(),
             asker: SignerId::new("ci"),
@@ -698,7 +697,7 @@ fn each_kind_counted_through_its_own_list(_: &FakeWorld) {
         }
     );
     assert_eq!(
-        refusal(sign("desk", Some(Asker::Ci), Some(&publish))),
+        refusal(sign("desk", Asker::Ci, Some(&publish))),
         Why::NotPromoter {
             channel: beta.channel.clone(),
             signer: SignerId::new("desk"),
@@ -715,7 +714,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
             &beta,
             &policy,
             &SignerId::new("ci"),
-            Some(Asker::Ci),
+            Asker::Ci,
             Some(&reports)
         )),
         Why::CauseUnfit {
@@ -732,13 +731,9 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
             after: vec![EnvironmentName::new("first")],
         },
     };
-    let Err(SeamError::Refused(r)) = check::may_sign(
-        &second,
-        &policy,
-        &SignerId::new("ci"),
-        Some(Asker::Person),
-        None,
-    ) else {
+    let Err(SeamError::Refused(r)) =
+        check::may_sign(&second, &policy, &SignerId::new("ci"), Asker::Person, None)
+    else {
         panic!("a person's move of a channel an after makes counted")
     };
     assert_eq!(
