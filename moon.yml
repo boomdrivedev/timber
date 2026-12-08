@@ -146,14 +146,26 @@ tasks:
     inputs: ['/check-changes.sh', '/check-changes-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # rustc compiles through the compile server the host's sluice settings
-  # declare, in a run and in a session's shell alike, and unwrapped where
-  # the host declares none (check-compile-server.sh). It reads the shell it
-  # runs in and the host's settings, so it never replays.
+  # rustc compiles through a compile server that the host declares, and
+  # unwrapped where the host declares none (check-compile-server.sh): in a
+  # run, the server of the host's sluice settings, and in a session's shell,
+  # that server or the places' server, which the Boomdrive set's login
+  # lines give and which only reads the compiler cache
+  # (the-set-keeps-the-hosts-check-caches). It reads the shell it runs in,
+  # the host's settings and its login lines, so it never replays.
   compile-server:
     command: 'sh check-compile-server.sh'
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, cache: false}
+  # check-compile-server.sh's cases, each in a scratch host of its own
+  # whose sluice settings declare the queue's server and whose login lines
+  # declare the places' server (check-compile-server-cases.sh). node makes
+  # their sockets, and taplo and jq are devenv's.
+  compile-server-cases:
+    command: 'sh check-compile-server-cases.sh'
+    inputs: ['/check-compile-server.sh', '/check-compile-server-cases.sh', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # A merge made outside the shell, as a take is, passes the commit hooks
   # devenv.nix installs (check-hooks.sh). It installs the hooks the shell
   # it runs in builds, so it never replays.
