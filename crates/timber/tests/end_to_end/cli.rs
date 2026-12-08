@@ -532,6 +532,25 @@ fn a_broken_bindings_file_is_the_channels_answer_and_the_record_still_answers() 
         "{json}"
     );
     assert_eq!(json["value"]["published"]["answer"], "ok", "{json}");
+    assert_eq!(
+        (&json["drive"], &json["store"]),
+        (
+            &serde_json::json!("local"),
+            &serde_json::json!("timber_local")
+        ),
+        "{json}"
+    );
+
+    let out = host.binary(&["status"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        printed
+            .lines()
+            .any(|line| line.starts_with("drive local, store timber_local")),
+        "{printed}"
+    );
+    assert_eq!(printed.lines().last(), Some("drive local"), "{printed}");
 }
 
 #[test]

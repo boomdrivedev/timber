@@ -95,8 +95,8 @@ pub fn run(
         };
         return render::exit(&answer);
     }
-    let answer = ask(args, binding, at);
-    let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let (answer, drive) = ask(args, binding, at);
+    let drive = drive.as_ref();
     let _ = match (&answer, args.json) {
         (_, true) => render::document(out, &document(&answer, drive)),
         (Ok(overview), false) => text(out, overview, drive),
@@ -107,8 +107,9 @@ pub fn run(
 
 /// Status's answer as one JSON document, in the core's one form, with the
 /// drive it read as its member `drive` and that drive's store as its
-/// member `store`, where its binding was made: what `timber status
-/// --json` prints and the serving process serves
+/// member `store`, where its binding was made or, the binding failing, a
+/// keeper was bound alone: what `timber status --json` prints and the
+/// serving process serves
 /// (every-surface-renders-the-one-cores-answer,
 /// timber-takes-its-drive-from-drive-timber-drive-or-local).
 pub(crate) fn document(answer: &SeamResult<Overview>, drive: Option<&DriveId>) -> Value {
@@ -183,18 +184,28 @@ pub(crate) fn synced(cloud: &CloudSync) -> String {
     }
 }
 
-fn ask(args: &StatusArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Overview> {
+/// Status's answer over `binding`, and the drive whose store it read: the
+/// binding's, or, where the binding failed, the drive of the keeper bound
+/// alone, none where none was bound.
+fn ask(
+    args: &StatusArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+) -> (SeamResult<Overview>, Option<DriveId>) {
     // Where the binding failed, the keeper bound alone still answers the
-    // record and the store's sync
+    // record and the store's sync, and status names its drive
     // (every-record-is-readable-with-no-timber-process-running).
-    let alone = match binding {
-        Ok(_) => None,
-        Err(_) => {
-            let drive = open::command_drive(args.drive.as_deref())?;
-            crate::bindings::keeper_alone(at, &drive).ok()
-        }
+    let (alone, drive) = match binding {
+        Ok(binding) => (None, Some(binding.drive.clone())),
+        Err(_) => match open::command_drive(args.drive.as_deref()) {
+            Ok(drive) => match crate::bindings::keeper_alone(at, &drive) {
+                Ok(keeper) => (Some(keeper), Some(drive)),
+                Err(_) => (None, None),
+            },
+            Err(not) => return (Err(not), None),
+        },
     };
-    overview_in(
+    let answer = overview_in(
         binding,
         at,
         &args.branch,
@@ -203,7 +214,8 @@ fn ask(args: &StatusArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
         alone
             .as_ref()
             .map(|keeper| keeper as &dyn timber_seams::Ledger),
-    )
+    );
+    (answer, drive)
 }
 
 /// The whole of status in the repository at `at` over `binding`, or,

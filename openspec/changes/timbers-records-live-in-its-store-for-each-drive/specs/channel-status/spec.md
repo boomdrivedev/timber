@@ -92,3 +92,8 @@ stand.
 
 - **WHEN** status is asked with no drive named
 - **THEN** its answer names the drive `local`, the store `timber_local`, and a sync of no backend
+
+#### Scenario: A bindings file that cannot be read
+
+- **WHEN** the host's bindings file cannot be read and status is asked with no drive named
+- **THEN** the channels' part is unreadable naming the file, and the answer still names the drive `local` and the store `timber_local`, as text and in its JSON
