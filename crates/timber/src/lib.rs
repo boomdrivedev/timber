@@ -181,10 +181,7 @@ impl Command {
 /// keeps of each version; the identity of the party running timber,
 /// which signs what it observed
 /// (timber-signs-only-what-its-own-party-observed), `None` on a host
-/// that binds no key and only verifies; what tells the host's gate of a
-/// version a publish offered, which only publish reads
-/// (the-core-starts-nothing-after-an-offer-or-a-landing); and the
-/// signers the host trusts for reading, its own signer for a sync and
+/// that binds no key and only verifies; and the signers the host trusts for reading, its own signer for a sync and
 /// those `[trust]` names, through whom a consumer reads every claim its
 /// policy file names no signer for.
 pub struct Binding {
@@ -195,7 +192,6 @@ pub struct Binding {
     pub drive: weir_resident::store::DriveId,
     pub store: Source,
     pub signer: Option<SignerId>,
-    pub gate: bindings::Teller,
     pub trust: Vec<NamedSigner>,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it

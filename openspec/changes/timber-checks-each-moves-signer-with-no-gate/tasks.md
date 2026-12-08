@@ -43,7 +43,7 @@ module of `crates/timber/tests/end_to_end`, built in `target/tools` as
 
 ## 6. The bindings name no gate
 
-- [ ] 6.1 Remove `Teller`, `Binding.gate` and `[gate]` from the bindings; make a file that writes `[gate]` unreadable naming it, as `[ledger]` is, in the bindings' table of wrong inputs; bind a laptop with nothing written as one whose publish moves no channel (host-bindings delta: A file that writes `[gate]` is unreadable; A laptop with nothing written publishes and moves no channel; A host with no bindings file is bound to the given profiles; design 7). Check: `devenv shell -- cargo test -p timber --lib bindings::`.
+- [x] 6.1 Remove `Teller`, `Binding.gate` and `[gate]` from the bindings; make a file that writes `[gate]` unreadable naming it, as `[ledger]` is, in the bindings' table of wrong inputs; bind a laptop with nothing written as one whose publish moves no channel (host-bindings delta: A file that writes `[gate]` is unreadable; A laptop with nothing written publishes and moves no channel; A host with no bindings file is bound to the given profiles; design 7). Check: `devenv shell -- cargo test -p timber --lib bindings::`.
 - [ ] 6.2 Remove the flake module's `gate` options, its `[gate.publish]` rendering and their settings in `nix/tests`, an evaluation that sets `services.timber.settings.gate` failing naming it (host-bindings-module delta). Check: `devenv shell -- moon run nix:typecheck` and `devenv shell -- moon run nix:test`.
 - [ ] 6.3 Write the self-hosting guide, `guides/self-hosting.mdx`, and the landings' and stores' pages with no `[gate]`: main's CI job runs `timber follow` after `timber publish`. Check: `devenv shell -- moon run site:build`.
 

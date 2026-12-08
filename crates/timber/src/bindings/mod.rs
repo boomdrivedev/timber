@@ -18,12 +18,8 @@
 //! signer = "laptop"
 //! key = "~/.config/timber/signing"
 //!
-//! [gate]
-//! publish = {}                     # this host's publish tells its own gate
-//! # job = "the release job a push to main wakes"   # a gate told elsewhere
-//!
-//! [trust.gate]
-//! ssh = "ssh-ed25519 AAAA… gate@box"
+//! [trust.ci]
+//! ssh = "ssh-ed25519 AAAA… ci@box"
 //!
 //! [credentials]
 //! dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
@@ -33,14 +29,12 @@
 //! a later profile is a new key and not a new shape;
 //! `[signing]` names the host's signer and its key file, in the
 //! landing's own `[signing]` shape, or a key in a key service by the
-//! key's own name. `[gate]` names what tells the host's gate of a version
-//! a publish offered, by one key in the same form
-//! (the-core-starts-nothing-after-an-offer-or-a-landing,
-//! the-host-names-what-tells-its-gate): `publish`, this host's own
-//! publish step, or `job`, the operator's words for a job outside timber,
-//! which timber carries and never runs. A file with no `[gate]` binds
-//! `publish`, the host's default (the-host-binds-its-seams-in-one-file):
-//! the publish's own host tells its gate. `[trust.<signer>]` names a
+//! key's own name. The file binds no gate: no act accepts a version, a
+//! publish moves nothing, and main's CI job runs `timber follow` as a step
+//! of its own after its publish
+//! (a-channel-move-is-signed-by-whoever-makes-it,
+//! the-core-starts-nothing-after-an-offer-or-a-landing). A `[gate]` table
+//! is unreadable naming it, as a `[ledger]` table is. `[trust.<signer>]` names a
 //! signer the host trusts, one table each, by its one key, whose text is
 //! what the signer's profile verifies it by, as the policy file's
 //! `[signers]` names one but with no `kinds` or `checks`: a public key,
@@ -71,11 +65,10 @@
 //! gives in its place (the-host-binds-its-seams-in-one-file): the store a
 //! layout at `timber/layout` under the user's data directory; the landing
 //! the repository's `HEAD` commit is set up for, over the checkout's
-//! `origin` or its one remote; for a publish, a promote or an apply, the host key
-//! at `timber/host/signing.key` under the same data directory, made on
-//! its first sign and signing as the host's name; and the host's own
-//! publish as what tells its gate
-//! (the-core-starts-nothing-after-an-offer-or-a-landing). A file that is
+//! `origin` or its one remote; for a publish, a promote, a follow or an
+//! apply, the host key at `timber/host/signing.key` under the same data
+//! directory, made on its first sign and signing as the host's name. A
+//! laptop with nothing written publishes and moves no channel. A file that is
 //! there is never guessed past: a broken one is unreadable naming the
 //! file and the table or key, with the parser's words where it has them
 //! (absent-refused-and-unreadable-are-three-answers), and binds nothing
@@ -113,12 +106,11 @@
 //! policy file picks among (the-host-binds-its-seams-in-one-file); the
 //! moon cache reads cache entries through a second binding of the store,
 //! and Cargo's projection crates and npm's tarballs through a third and a
-//! fourth, each opened and never made. What tells the gate is bound for
-//! every command. Every target profile built is bound for an apply, each
+//! fourth, each opened and never made. Every target profile built is bound for an apply, each
 //! reading through a store binding of its own, opened and never made, the
 //! repository's environments picking among them; no other command binds a
 //! target. An apply binds the host's signer to sign its report, as a
-//! promote binds it, and every other signer profile verify-only
+//! promote and a follow bind it to sign their moves, and every other signer profile verify-only
 //! (timber-signs-only-what-its-own-party-observed). Only a publish and
 //! the two pushes make the layout, the given one with its parents, at the
 //! first operation asked of the store and never in binding it, so a
@@ -144,10 +136,10 @@
 //! nothing written reads the given landing and the drive's store and
 //! makes nothing. The policy command is bound with no store whether
 //! or not the file names one, every operation of it absent naming the
-//! binding. Apply binds the host's signer to sign its report and the
-//! gate's moves on it, every other profile verify-only, with the store
-//! opened and never made, since it judges the claims attached to the
-//! head's index, and the targets beside
+//! binding. Apply binds the host's signer to sign its report, every other
+//! profile verify-only, with the store opened and never made, since it
+//! checks the move at the channel's head and the claims attached to its
+//! index, and the targets beside
 //! (timber-signs-only-what-its-own-party-observed,
 //! a-reconciler-verifies-before-every-apply).
 
@@ -196,8 +188,8 @@ pub fn data(xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBu
     }
 }
 
-/// What the bindings file names: the store's table, the landing's and
-/// the gate's, where it holds them, the host's signer, the
+/// What the bindings file names: the store's table and the landing's,
+/// where it holds them, the host's signer, the
 /// other signers it trusts, each with no claim of its own to make, and
 /// the credentials a target's tool reads.
 #[derive(Clone, Debug, PartialEq)]
@@ -205,7 +197,6 @@ pub struct Bindings {
     pub file: PathBuf,
     pub store: Option<Table>,
     pub landing: Option<Table>,
-    pub gate: Option<Table>,
     pub signing: Option<Signing>,
     pub trust: Vec<NamedSigner>,
     pub credentials: Credentials,
@@ -233,47 +224,6 @@ impl Credentials {
     /// bindings file names it.
     pub fn path(&self, name: &str) -> Option<&Path> {
         self.paths.get(name).map(PathBuf::as_path)
-    }
-}
-
-/// What tells this host's gate of a version a publish offered
-/// (the-core-starts-nothing-after-an-offer-or-a-landing,
-/// the-host-names-what-tells-its-gate): the one key of `[gate]`, or the
-/// host's own publish where the file holds none
-/// (the-host-binds-its-seams-in-one-file).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Teller {
-    /// `[gate] publish = {}`, or no `[gate]`
-    /// (the-host-binds-its-seams-in-one-file): this host's publish
-    /// tells its own gate.
-    Publish,
-    /// `[gate] job = "<words>"`: a job outside timber tells it, the
-    /// words as written; timber runs nothing for it.
-    Job(String),
-}
-
-impl Teller {
-    /// The teller `gate`, the file's `[gate]`, names: `publish` an empty
-    /// table, `job` a string with words in it, and any other key
-    /// unreadable naming the two the table reads; the host's publish
-    /// where the file holds no `[gate]`
-    /// (the-host-binds-its-seams-in-one-file).
-    pub fn of(gate: Option<&Table>) -> SeamResult<Teller> {
-        let Some(table) = gate else {
-            return Ok(Teller::Publish);
-        };
-        match table.key() {
-            "publish" => match table.value().as_table() {
-                Some(options) if options.is_empty() => Ok(Teller::Publish),
-                _ => Err(table.unreadable("[gate] publish takes no options: publish = {}")),
-            },
-            "job" => match table.value().as_str() {
-                Some(words) if !words.trim().is_empty() => Ok(Teller::Job(words.to_string())),
-                Some(_) => Err(table.unreadable("[gate] job holds no words naming the job")),
-                None => Err(table.unreadable("[gate] job is not the job's words in a string")),
-            },
-            _ => Err(table.unknown(&["publish", "job"])),
-        }
     }
 }
 
@@ -440,7 +390,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
         file: file.to_path_buf(),
         store: None,
         landing: None,
-        gate: None,
         signing: None,
         trust: Vec::new(),
         credentials: Credentials {
@@ -456,7 +405,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 Some(&name),
                 format!(
                     "{name} is not a table; the file binds [store], [landing], [signing], \
-                     [gate], [trust] and [credentials]"
+                     [trust] and [credentials]"
                 ),
             ));
         };
@@ -473,7 +422,17 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     ),
                 ))
             }
-            "gate" => bindings.gate = Some(seam(file, home, "gate", table)?),
+            "gate" => {
+                return Err(unreadable(
+                    file,
+                    Some(&at),
+                    format!(
+                        "{at} binds nothing: no gate accepts a version, and main's CI job \
+                         runs `timber follow` as a step of its own after its publish; \
+                         remove {at}"
+                    ),
+                ))
+            }
             "signing" => bindings.signing = Some(profiles::signer::read(file, home, table)?),
             "trust" => {
                 for (id, value) in table {
@@ -502,7 +461,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     Some(&at),
                     format!(
                         "{at} is no table of the bindings file, which binds [store], \
-                         [landing], [signing], [gate], [trust] and [credentials]"
+                         [landing], [signing], [trust] and [credentials]"
                     ),
                 ))
             }
@@ -512,7 +471,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
 }
 
 /// A table naming its profile by one key: a seam's, `[store]` or
-/// `[landing]`, or `[gate]`, naming what tells the gate.
+/// `[landing]`.
 fn seam(
     file: &Path,
     home: Option<&Path>,
@@ -829,7 +788,7 @@ impl Ledger for NoLedger {
 /// verifies it read before the store is bound. An apply binds every target
 /// profile built beside the store, each through a store binding of its own, and
 /// each handed the credentials `[credentials]` names. Every table is read,
-/// `[gate]` among them, and nothing is made: a publish or a push makes the
+/// and nothing is made: a publish or a push makes the
 /// layout at its store's first operation, so path with `~/` expanded, so the
 /// record names a directory a reader finds whoever's home it was written under.
 /// Every store is bound for the repository [`repository_named`] answers for the
@@ -922,7 +881,6 @@ pub fn bind_in(
     place: &KeeperPlace,
 ) -> SeamResult<Binding> {
     let bindings = read(file, home)?;
-    let gate = Teller::of(bindings.gate.as_ref())?;
     let given_signing;
     let signing = match (&bindings.signing, command) {
         (_, For::Status | For::Policy | For::Prune) => None,
@@ -1068,7 +1026,6 @@ pub fn bind_in(
         },
         store: named,
         signer: signing.map(Signing::signer),
-        gate,
         trust,
         shared: std::sync::Arc::new(timber_core::GitCommand),
     })

@@ -8,7 +8,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::bindings::Teller;
 use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 use clap::Parser;
@@ -32,10 +31,6 @@ use timber_seams::{
 fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
 }
-
-/// The job the host's bindings name as what tells the gate, so no
-/// publish here asks it.
-const JOB: &str = "the gate's job in another place";
 
 /// The one component of the repository, its one output packed in `eco`.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"eco\"\n";
@@ -109,7 +104,6 @@ impl Host {
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
-            gate: Teller::Job(JOB.into()),
             trust: Vec::new(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
@@ -1147,16 +1141,6 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
     (index, target)
 }
 
-/// The host's binding with its own steps telling its gate
-/// (the-host-binds-its-seams-in-one-file).
-fn own_gate(host: &Host) -> Binding {
-    Binding {
-        drive: crate::profiles::ledger::drive::open::local(),
-        gate: Teller::Publish,
-        ..host.binding()
-    }
-}
-
 /// The promotions `channel`'s chain holds, none where it holds none.
 fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
     match fakes.ledger.chain(channel) {
@@ -1174,7 +1158,7 @@ fn srv_applied_moves_no_channel_after_it_and_names_no_move() {
     let mut host = Host::new();
     applicable(&mut host, &["srv"], &["srv"]);
     let before = host.fakes.policy.calls().len();
-    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv", "--json"]);
+    let (code, printed) = run_over(&host, host.binding(), &["apply", "srv", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["value"]["report"]["answer"], "ok", "{printed}");
@@ -1203,7 +1187,7 @@ fn a_report_the_target_answers_unread_asks_no_gate_and_exits_as_unreadable() {
     let (_, target) = applicable(&mut host, &["srv"], &["srv"]);
     target.holds_no_marker();
     let before = host.fakes.policy.calls().len();
-    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv", "--json"]);
+    let (code, printed) = run_over(&host, host.binding(), &["apply", "srv", "--json"]);
     assert_eq!(code, 3, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["answer"], "ok", "{printed}");

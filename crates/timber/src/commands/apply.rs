@@ -152,7 +152,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::bindings::{self, For, Teller};
+    use crate::bindings::{self, For};
     use crate::commands::MOMENT;
     use crate::{profiles, Cli};
 
@@ -429,7 +429,6 @@ mod tests {
                 seams: self.fakes.seams(),
                 store: Source::new(Seam::Store, "layout /srv/timber/layout"),
                 signer: Some(SignerId::new(HOST)),
-                gate: Teller::Job("the gate's job".into()),
                 trust: vec![],
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             }

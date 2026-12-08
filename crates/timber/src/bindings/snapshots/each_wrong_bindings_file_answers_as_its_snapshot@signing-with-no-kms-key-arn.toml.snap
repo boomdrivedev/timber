@@ -3,4 +3,4 @@ source: crates/timber/src/bindings/tests.rs
 expression: bound_for_each_command(&text)
 input_file: crates/timber/src/bindings/wrong/signing-with-no-kms-key-arn.toml
 ---
-publish, verify, sync, push, push --left, rebuild, promote, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [signing] kms; it said: alias/fleet is no KMS key ARN; a key is named by its key ARN, arn:<partition>:kms:<region>:<account>:key/<key id>
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [signing] kms; it said: alias/fleet is no KMS key ARN; a key is named by its key ARN, arn:<partition>:kms:<region>:<account>:key/<key id>

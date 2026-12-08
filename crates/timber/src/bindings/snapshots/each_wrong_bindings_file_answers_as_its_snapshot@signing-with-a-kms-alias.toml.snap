@@ -3,4 +3,4 @@ source: crates/timber/src/bindings/tests.rs
 expression: bound_for_each_command(&text)
 input_file: crates/timber/src/bindings/wrong/signing-with-a-kms-alias.toml
 ---
-publish, verify, sync, push, push --left, rebuild, promote, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [signing] kms; it said: arn:aws:kms:us-west-2:111122223333:alias/fleet names the alias fleet, and an alias can be moved to another key; a key is named by its key ARN, arn:<partition>:kms:<region>:<account>:key/<key id>
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [signing] kms; it said: arn:aws:kms:us-west-2:111122223333:alias/fleet names the alias fleet, and an alias can be moved to another key; a key is named by its key ARN, arn:<partition>:kms:<region>:<account>:key/<key id>

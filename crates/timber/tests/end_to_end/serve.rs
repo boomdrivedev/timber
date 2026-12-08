@@ -25,7 +25,6 @@ use crate::scratch::{Scratch, POLICY_FILE};
 use git2::{IndexAddOption, Repository, RepositoryInitOptions, Signature};
 use serde_json::Value;
 use tempfile::TempDir;
-use timber::bindings::Teller;
 use timber::commands::serve::host::{checkout_of, find_or_start, name, Host, SERVING};
 use timber::commands::serve::{serve_on, serve_with, Binder, Served};
 use timber::commands::status::page;
@@ -531,7 +530,6 @@ fn binding(seams: timber_seams::Seams) -> Binding {
         seams,
         store: Source::new(Seam::Store, "fake"),
         signer: None,
-        gate: Teller::Job("the gate's job".into()),
         trust: vec![],
         shared: Arc::new(FakeSharedHistory),
     }

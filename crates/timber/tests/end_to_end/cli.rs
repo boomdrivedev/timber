@@ -10,7 +10,6 @@ use std::process::Command;
 use clap::Parser;
 use serde_json::Value;
 use tempfile::TempDir;
-use timber::bindings::Teller;
 use timber::commands::serve::host::{self as serving, Host as ServingHost};
 use timber::commands::sync::{run_on as sync_on, SyncArgs};
 use timber::profiles::policy::file::PolicyFile;
@@ -28,10 +27,6 @@ use timber_seams::{
 fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
 }
-
-/// The job the host's bindings name as what tells the gate, so no
-/// publish here asks it.
-const JOB: &str = "the gate's job in another place";
 
 /// The one component of the repository, its one output packed in `eco`.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"eco\"\n";
@@ -141,7 +136,6 @@ impl Host {
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
-            gate: Teller::Job(JOB.into()),
             trust: Vec::new(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
@@ -894,7 +888,6 @@ fn over_the_file(host: &Host) -> Binding {
         seams,
         store: store(),
         signer: None,
-        gate: Teller::Job(JOB.into()),
         trust: Vec::new(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }

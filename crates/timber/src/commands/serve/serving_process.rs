@@ -28,7 +28,7 @@ use timber_seams::{
 use super::host::{name, Host, REPOSITORIES};
 use super::page::escape;
 use super::{respond_with, Response};
-use crate::bindings::{For, Teller};
+use crate::bindings::For;
 use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 
@@ -179,7 +179,6 @@ impl World {
             seams: self.fakes.seams(),
             store: Source::new(Seam::Store, "fake"),
             signer: None,
-            gate: Teller::Job("the gate's job".into()),
             trust: vec![],
             shared: std::sync::Arc::new(FakeSharedHistory),
         }

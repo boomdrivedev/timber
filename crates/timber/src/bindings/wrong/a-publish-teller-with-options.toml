@@ -1,9 +1,0 @@
-# The host's publish as what tells the gate, with options it does not take.
-[store]
-registry = "registry.example.com/timber"
-
-[landing]
-branch = {}
-
-[gate]
-publish = { now = true }

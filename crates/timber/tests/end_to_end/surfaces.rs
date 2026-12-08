@@ -9,7 +9,6 @@
 use clap::Parser;
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber::bindings::Teller;
 use timber::commands::serve::host::{name, Host};
 use timber::commands::serve::{address, respond_with};
 use timber::{run, Binding, Cli};
@@ -25,7 +24,6 @@ fn binding(world: &FakeWorld) -> Binding {
         seams: world.seams(),
         store: world.store(),
         signer: Some(world.host.clone()),
-        gate: Teller::Job(JOB.into()),
         trust: Vec::new(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }

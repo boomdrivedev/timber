@@ -1,9 +1,0 @@
-# A job as what tells the gate, named by a number.
-[store]
-registry = "registry.example.com/timber"
-
-[landing]
-branch = {}
-
-[gate]
-job = 7
