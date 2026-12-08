@@ -1,8 +1,11 @@
 //! `timber apply`: one environment converged on the version its
-//! channel's chain names, the claims the channel's policy requires of it
-//! judged before the target is handed anything
+//! channel's chain names, the head's move checked as every check of a move
+//! checks it, a bound channel's version one its bound channel's chain
+//! held among them, and the claims the channel's policy requires of it
+//! judged, before the target is handed anything
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-reconciler-verifies-before-every-apply,
+//! a-channel-is-its-component-and-its-name,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-channels-head-is-read-from-its-chain).
 //!
@@ -192,10 +195,12 @@ struct Head {
 /// (a-channels-head-is-read-from-its-chain); the head's move checked as
 /// every move is, before the target is asked anything: its signer one the
 /// channel's policy names for its kind, its move from where the claim
-/// before it left the channel, and its version judged against the claims
+/// before it left the channel, for a bound channel its version one the
+/// bound channel's chain held, and its version judged against the claims
 /// each version requires and the channel's own
 /// (a-channel-move-is-signed-by-whoever-makes-it,
-/// a-reconciler-verifies-before-every-apply); the target's desired, which
+/// a-reconciler-verifies-before-every-apply,
+/// a-channel-is-its-component-and-its-name); the target's desired, which
 /// must be that head (a-channel-moves-only-from-the-version-it-is-at),
 /// and its current, where nothing is applied if it answers the head
 /// already; and only then the verified version handed to the target, its report read
@@ -294,13 +299,15 @@ fn applying(
     // asked anything: its signer one the channel's policy at the landed
     // head names for its kind of move, made in the run its kind asks, the
     // policy's in a run on the governed branch and a person's in none, the
-    // move from where the claim before it moved the channel to, for the
-    // policy's move its version's build record, and the version judged
+    // move from where the claim before it moved the channel to, for a
+    // bound channel the version one its bound channel's chain held, for
+    // the policy's move its version's build record, and the version judged
     // against the claims each version requires and the channel's own, a
     // claim the move counted counting though its signer has since expired
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // a-reconciler-verifies-before-every-apply,
     // a-channel-moves-only-from-the-version-it-is-at,
+    // a-channel-is-its-component-and-its-name,
     // a-lapsed-signers-signature-is-made-and-expired).
     let listed = listed(seams, &at_head, &environment.channel.name, &component.name)?;
     let audience = Audience::Channel(environment.channel.clone());
@@ -323,6 +330,7 @@ fn applying(
         head_move.before.as_ref(),
         &head_move.promotion,
     )?;
+    check::held_by(seams.ledger.as_ref(), &listed, &index)?;
     let moved = Moved {
         version: version.clone(),
         index: index.clone(),
