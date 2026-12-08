@@ -280,6 +280,7 @@ fn promoting(
             },
             at: ask.at,
         },
+        refusing,
     )
 }
 
@@ -337,8 +338,15 @@ pub(crate) struct Move<'a> {
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
 /// refusal at any step is the answer, nothing after it is done, and
 /// nothing is retried
-/// (a-name-moves-only-from-the-digest-it-is-expected-at).
-pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResult<Promoted> {
+/// (a-name-moves-only-from-the-digest-it-is-expected-at). `refusing`
+/// names the version once it is known, a move back's as the chain names
+/// it among them, so a refusal after is recorded naming it.
+pub(crate) fn moved(
+    seams: &Seams,
+    history: &History,
+    m: &Move<'_>,
+    refusing: &mut Refusing,
+) -> SeamResult<Promoted> {
     let channel = &m.listed.channel;
     let component = m.component;
     let head = m.at_head.revision();
@@ -392,6 +400,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
             })?,
         Asked::Gate { to, .. } => to.version.clone(),
     };
+    refusing.version = Some(version.clone());
     let tag = format!("{}{}", component.prefix, version);
     let index = seams.store.resolve(&version_name(&component.name, &tag))?;
     if let Asked::Gate { to: reported, .. } = &m.asked {

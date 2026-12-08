@@ -1116,6 +1116,27 @@ fn s8_back_moves_to_the_version_the_head_moved_from_and_the_version_left_stays_r
 }
 
 #[test]
+fn a_refused_promotion_back_is_recorded_naming_the_version_it_was_to_move_back_to() {
+    let Two { world, .. } = two();
+    claim_of(promoted(&world, &ask(to("0.1.0"))));
+    claim_of(promoted(&world, &ask(to("0.2.0"))));
+    let back = PromoteAsk {
+        from: Some(Version::new("0.1.0")),
+        ..ask(To::Back)
+    };
+    assert!(matches!(
+        refused(promoted(&world, &back)),
+        Why::ChannelAt { .. }
+    ));
+    let recorded = world.fakes.ledger.refusals_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Promote);
+    assert_eq!(recorded[0].channel, Some(ChannelName::new("stable")));
+    assert_eq!(recorded[0].component, Some(ComponentName::new("lib")));
+    assert_eq!(recorded[0].version, Some(Version::new("0.1.0")));
+}
+
+#[test]
 fn back_from_an_empty_chain_or_a_first_move_is_absent_and_nothing_is_written() {
     let Two { world, .. } = two();
     let before = counts(&world);

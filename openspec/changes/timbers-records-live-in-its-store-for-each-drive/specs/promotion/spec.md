@@ -122,6 +122,11 @@ component, the version, the revision of the policy, the refusing source
 and its words verbatim. A keeper that cannot record it SHALL leave the
 promotion's answer as it is, with the keeper's words beside it.
 
+#### Scenario: A refused move back
+
+- **WHEN** `stable` moved to `0.1.0` and then `0.2.0`, and `timber promote stable --back --from 0.1.0` is refused naming where `stable` is
+- **THEN** the keeper records the refusal naming `stable`, its component and `0.1.0`, the version it was to move back to
+
 #### Scenario: A refusal the keeper cannot record
 
 - **WHEN** a promotion is refused naming acceptance, and the keeper's record is faulted unreadable with the words `disk full`
