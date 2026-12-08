@@ -86,9 +86,9 @@ default `main`) for the channels, `--component` to narrow both parts,
 ### Requirement: A host with no bindings file is bound to the defaults
 
 A host with no bindings file SHALL be bound as 118 binds it, to the
-given store, landing and its remote, signer and teller, and the keeper
-of the drive's store (host-bindings), for `publish`, `verify`, `sync`,
-`push`, `rebuild`, `promote` and `status` alike. Where the file is
+given store, landing and its remote, and signer, and the keeper of the
+drive's store (host-bindings), for `publish`, `verify`, `sync`, `push`,
+`rebuild`, `promote`, `follow` and `status` alike. Where the file is
 there, each command SHALL be bound to the seams it names and the given
 ones for the tables it leaves out, and render a broken file's
 unreadable answer in its own form, as text or with `--json` (58, 59).
@@ -245,16 +245,16 @@ address and the system's words where the port cannot be bound (114).
 
 `timber policy` SHALL take `--branch` (by default `main`) and
 `--json`, and SHALL print, at the branch's landed head, the policy for
-acceptance and for a layout and every channel the channels answer
-lists, the givens beside the repository's own, each with its component,
-how it moves, whether a following channel takes prereleases, the claims
-its policy requires, its promoters and who may ask for it (C.10, 131,
-82).
+acceptance, the claims each version requires, and the policy for a
+layout, and every channel the channels answer lists, the givens beside
+the repository's own, each with its component, how it moves, whether a
+following channel takes prereleases, the claims its policy requires,
+its promoters and who may sign a person's move of it (C.10, 131, 82).
 
 #### Scenario: The givens beside a line
 
 - **WHEN** `timber policy --json` runs in a repository whose landed head holds a policy file with `[acceptance]` and `[channels.stable]` requiring a rebuild
-- **THEN** the printed JSON is the core's answer value for value, listing `beta` moving on each publish with releases alone and `stable` bound to `beta` requiring the gate's acceptance and then the rebuild, and the exit is 0
+- **THEN** the printed JSON is the core's answer value for value, listing `beta` moving on each publish with releases alone and `stable` bound to `beta` requiring the rebuild, and the exit is 0
 
 #### Scenario: The givens held off, beneath the table
 
@@ -271,6 +271,11 @@ its policy requires, its promoters and who may ask for it (C.10, 131,
 - **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` and `[channels.stable]` naming `approvers = ["ci"]`
 - **THEN** it shows `alpha` moving on each publish with prereleases, and `stable` with `ci` as who may ask
 
+#### Scenario: A channel that names no approvers shown
+
+- **WHEN** `timber policy` runs at a head whose file lets `main` and `desk` claim a promotion and names no `approvers`
+- **THEN** it shows `beta` and `stable` each promoted by `main` and `desk`, and signed for a person by any signer that may claim a promotion, and names no gate
+
 #### Scenario: No layout policy
 
 - **WHEN** `timber policy` runs at a head whose file holds no `[layout]`
@@ -280,73 +285,6 @@ its policy requires, its promoters and who may ask for it (C.10, 131,
 
 - **WHEN** the landing answers that the branch has not landed its head
 - **THEN** it exits 1 naming the branch and the revision, and the policy is not asked
-
-### Requirement: Publish tells the host's gate where the host binds it to
-
-Where the bindings file binds `[gate] publish = {}`, or holds no
-`[gate]` and so binds the host's default (118), `timber publish`
-SHALL, after the core's publish has answered, tell the gate of each
-version the answer offered, in the same run: the component, the version
-and the index digest the answer names, told by a publish, the gate
-signing as the host's `[signing]` signer (95, 108, 130).
-
-#### Scenario: One host, beta moves in the same run
-
-- **WHEN** the policy lets the host's signer claim both provenance and acceptance, `beta` follows each publish and requires acceptance from that signer, the file binds `[gate] publish = {}`, and `timber publish` offers version 0.2.0
-- **THEN** the same run prints 0.2.0 accepted by the host, the acceptance saying the host accepted what it offered, and `beta` promoted to 0.2.0's index; the drive's chain for `beta` holds the promotion; and the exit code is 0
-
-#### Scenario: A file with no gate table tells the gate the same way
-
-- **WHEN** the policy and the file are as in the scenario above, except that the file holds no `[gate]`
-- **THEN** the run's answer, its exit code, the acceptance attached and `beta`'s chain are the same as with `[gate] publish = {}`
-
-#### Scenario: Two landings, beta follows both
-
-- **WHEN** two revisions land one after the other and `timber publish` runs after each on that one host
-- **THEN** `beta` is at the second version, its chain holds two promotions, the second naming the first as its predecessor, and no other process ran
-
-#### Scenario: The gate refuses what the host offered
-
-- **WHEN** the file binds `[gate] publish = {}` and the policy does not let the host's signer claim acceptance
-- **THEN** the version is offered, the gate's answer refuses it naming the first artifact and the claim found wanting, nothing is attached, `beta` does not move, the drive's store holds the refusal, and the exit code is that of a refusal
-
-#### Scenario: A channel held
-
-- **WHEN** the gate accepts the version and `beta`'s own policy requires a claim the version does not carry
-- **THEN** the version is accepted, the answer for `beta` is held naming the claim, and the exit code is that of a refusal
-
-#### Scenario: Accepted with no ledger bound
-
-- **WHEN** the file binds `[gate] publish = {}` and no `[ledger]`, and `beta` follows each publish
-- **THEN** the version is accepted and `beta` is promoted to its index, its chain held in the drive's store
-
-#### Scenario: Unchanged is not told
-
-- **WHEN** the publish answers a component unchanged since its last release
-- **THEN** the gate is not asked, and that component's answer carries no gate answer
-
-#### Scenario: The JSON answer carries the gate's
-
-- **WHEN** `timber publish --json` tells the gate of 0.2.0 and the gate accepts it
-- **THEN** the component's entry holds the publish's answer as before and a `gate` member holding the gate's answer, value for value as the core's gate answers it
-
-### Requirement: Publish says when a job tells the gate
-
-Where the bindings file binds `[gate] job`, `timber publish` SHALL
-offer as it does today and SHALL say, for each version it offered, that
-the gate is told by the job the file names, carrying its words as
-written, and SHALL ask the gate nothing; the version stays offered (20,
-130, C.16). It SHALL NOT change the exit code.
-
-#### Scenario: A job tells the gate
-
-- **WHEN** the file binds `[gate] job = "the release job a push to main wakes"` and `timber publish` offers 0.2.0
-- **THEN** the answer says 0.2.0 is offered and the gate is told by "the release job a push to main wakes"; no acceptance is attached, the ledger is not asked, and the exit code is 0
-
-#### Scenario: The JSON answer says so
-
-- **WHEN** `timber publish --json` offers 0.2.0 on a host whose file binds `[gate] job = "the release job a push to main wakes"`
-- **THEN** the component's `gate` member says it is told by a job and carries those words as written
 
 ### Requirement: Policy shows which artifacts a claim is asked of
 
@@ -449,30 +387,15 @@ them (92), and SHALL keep no credential (rule core.21).
 - **WHEN** `timber apply` runs in a repository whose environment names `target.nix_cache`
 - **THEN** the Nix cache target is reached, with no credential read or written by timber
 
-### Requirement: Apply's answer carries the report and the moves after it
-
-`timber apply`'s answer SHALL carry, beside what the core's apply
-answers, the report claim's digest or the answer given in its place.
-Where the host's own steps tell its gate, it SHALL carry each channel
-that comes after the environment with the gate's answer for it; where
-a job tells the gate, the job's words as written. Each part SHALL be in
-the core's one form in the JSON answer (57).
-
-#### Scenario: srv applied on a deployer that is its gate
-
-- **WHEN** `timber apply srv --json` converges `srv`, and one channel comes after `srv`
-- **THEN** the JSON names the report claim's digest and that channel's move, and the exit is 0
-
 ### Requirement: Apply's exit is the worst of its parts
 
-The exit code SHALL be the worst of the apply's answer, the report's,
-and each channel's, a channel held for reports that disagree counting
-as refused (58).
+The exit code SHALL be the worst of the apply's answer and the
+report's (58).
 
 #### Scenario: A report the target answers unread
 
 - **WHEN** the update converges but the target's report is unread
-- **THEN** the answer carries the unread report in place of the claim, no channel is asked to move, and the exit is the unreadable exit
+- **THEN** the answer carries the unread report in place of the claim, no channel is moved, and the exit is the unreadable exit
 
 ### Requirement: The binary names its revision and its build
 
@@ -589,29 +512,6 @@ branch's head cannot be resolved or has not landed.
 - **WHEN** `timber policy` runs on a host whose bindings file names a store and a signer
 - **THEN** it asks neither, writes nothing, and exits 0
 
-### Requirement: The core's publish reaches nothing of the gate
-
-The core's publish SHALL reach nothing of the gate: the command calls
-the gate after the publish has answered (130, core.10).
-
-#### Scenario: The gate asked after the publish answers
-
-- **WHEN** `timber publish` runs over the fakes on a host whose file binds `[gate] publish = {}`
-- **THEN** the core's publish answers before the gate is asked anything, and asks nothing of the gate itself
-
-### Requirement: The gate's answer is printed beside the publish's, and counts in the exit
-
-The gate's answer for each version SHALL be printed beside that
-version's, and in the JSON answer SHALL be the version's `gate`, in the
-core's one form (57). The exit code SHALL be the worst of each
-component's publish answer and of the gate's, a version the gate
-refused or a following channel it held counting as refused.
-
-#### Scenario: The gate refuses one of two components
-
-- **WHEN** `timber publish` offers `lib` and `web`, and the gate accepts `lib` and refuses `web`
-- **THEN** each gate answer is printed beside its version, and the exit code is that of a refusal
-
 ### Requirement: A remote that names no owner and name is answered beside the layouts
 
 Where the checkout's landing remote names no owner and name, `timber
@@ -623,16 +523,6 @@ answer as it counts a layout's (57).
 
 - **WHEN** `timber sync` renders an npm layout in a checkout whose landing remote is `/srv/consumer.git`, and no process answers at the core's address
 - **THEN** the host's file is unchanged, and no process is started
-
-### Requirement: A component the publish did not offer tells the gate nothing
-
-A component the publish left unchanged, or answered with absent,
-refused or unreadable, SHALL tell the gate nothing (95, 130).
-
-#### Scenario: A refused component is not told
-
-- **WHEN** `timber publish` offers `lib` and answers `web` refused, on a host whose file binds `[gate] publish = {}`
-- **THEN** the gate is told of `lib` alone, and `web`'s answer carries no gate answer
 
 ### Requirement: Prune takes a landed revision and removes what has passed its time
 
@@ -677,10 +567,10 @@ verifier no signer profile the host binds reads, and SHALL exit 3
 
 ### Requirement: Each command that records or reads takes its drive
 
-`publish`, `promote`, `apply`, `rebuild` and `status` SHALL each take
-their drive from `--drive`, else `TIMBER_DRIVE`, else `local`, and each
-other command that the keeper binds SHALL take its drive from
-`TIMBER_DRIVE`, else `local`. Each of the five SHALL answer which drive
+`publish`, `promote`, `follow`, `apply`, `rebuild` and `status` SHALL
+each take their drive from `--drive`, else `TIMBER_DRIVE`, else `local`,
+and each other command that the keeper binds SHALL take its drive from
+`TIMBER_DRIVE`, else `local`. Each of the six SHALL answer which drive
 it read or recorded in where its binding was made: last in its text, and
 with `--json` as a member `drive` of its document.
 
@@ -693,3 +583,129 @@ with `--json` as a member `drive` of its document.
 
 - **WHEN** `timber status --drive d1 --json` runs with `TIMBER_DRIVE` naming another drive
 - **THEN** its answer's `drive` is `d1`, and its member `store` is `timber_d1`
+
+#### Scenario: Follow records in the drive it names
+
+- **WHEN** `timber follow 0.2.0 --drive d1 --json` runs with `TIMBER_DRIVE` naming another drive, and moves `beta`
+- **THEN** `beta`'s promotion is appended to the chain in the store `timber_d1`, and its answer's `drive` is `d1`
+
+### Requirement: Follow takes a version, or none for the reports
+
+`timber follow <version>` SHALL take the version, bare of its
+component's prefix, `--component` (needed only where more than one is
+declared), `--branch` (by default `main`), `--drive` and `--json`, and
+ask the core for the policy's move on that version's publish. With no version
+it SHALL ask for the policy's move on the reports, `--component`
+narrowing it to one component's channels. It SHALL take no channel, and
+compute no channel, signer or version of its own (56, core.31).
+
+#### Scenario: A move on a publish as JSON
+
+- **WHEN** `timber follow 0.2.0 --json` runs over the fakes after 0.2.0 is published, `beta` following each publish and the host's signer among its promoters
+- **THEN** the printed JSON is the core's answer value for value, naming `beta` moved to 0.2.0's index and the promotion claim's digest, and the exit is 0
+
+#### Scenario: A move on reports as JSON
+
+- **WHEN** `timber follow --json` runs over the fakes, `second` coming after `first` and `first`'s newest report naming 0.4.0's index
+- **THEN** the printed JSON is the core's answer value for value, naming `second` moved to 0.4.0's index, and the exit is 0
+
+#### Scenario: A channel named to follow
+
+- **WHEN** `timber follow 0.2.0 --to beta` is run
+- **THEN** it exits 2 naming the argument it cannot read, and the core is not asked
+
+### Requirement: Follow prints one line for each channel
+
+`timber follow` SHALL print one line for each channel the core's answer
+names, in its order: moved, naming the version and index it moved from
+and to and the promotion claim's digest; there already; held, naming
+each environment it comes after and what that one last reported; or
+refused, absent or unreadable, naming why with the source's words
+verbatim (57, 58). An answer made before any channel SHALL be printed
+whole in their place.
+
+#### Scenario: Two channels follow a release
+
+- **WHEN** `timber follow 1.3.0` runs, and `alpha` and `beta` follow each publish of the component
+- **THEN** it prints one line for `alpha` and one for `beta`, each naming the version and index it moved from and to and its claim's digest
+
+#### Scenario: A channel whose environments disagree
+
+- **WHEN** `timber follow` runs, and `eu` comes after `us` and `asia`, which last reported 0.4.0 and 0.3.0
+- **THEN** `eu`'s line says it is held, naming `us` at 0.4.0 and `asia` at 0.3.0
+
+#### Scenario: A signer that may not move the channel
+
+- **WHEN** `timber follow 0.2.0` runs on a host whose signer is not among `beta`'s promoters
+- **THEN** `beta`'s line is refused naming the host's signer and `beta`'s promoters, and nothing is appended
+
+### Requirement: Follow exits 0 where every channel moved, was there or was held
+
+`timber follow` SHALL exit 0 where every channel its answer names moved,
+was there already or was held, and otherwise with the worst of the
+channels' answers, a refusal 1, unreadable 3 and absent 4, as promote
+and apply exit (58). An answer made before any channel, as for a
+version whose name resolves to nothing, SHALL exit with its own code.
+
+#### Scenario: Every channel there already
+
+- **WHEN** `timber follow 0.2.0` runs a second time
+- **THEN** each channel's line says it is there already, nothing is appended, and the exit is 0
+
+#### Scenario: A channel held
+
+- **WHEN** `timber follow` holds `eu`, whose environments disagree, and answers no other channel
+- **THEN** the exit is 0
+
+#### Scenario: One of two channels refused
+
+- **WHEN** two channels follow each publish, and the host's signer is among the promoters of the first alone
+- **THEN** the first moves, the second's line is refused, and the exit is 1
+
+#### Scenario: A version never published
+
+- **WHEN** `timber follow 0.9.0` runs, and the version's name resolves to nothing
+- **THEN** it exits 4 naming the name, and no channel is answered
+
+#### Scenario: No channel takes the prerelease
+
+- **WHEN** `timber follow 1.3.0-pre.2` runs, and no channel of the component takes prereleases
+- **THEN** it answers no channel, and the exit is 0
+
+### Requirement: Publish's answer names no gate
+
+`timber publish` SHALL print each component's answer, and with `--json`
+the core's publish answer value for value, with no `gate` member and no
+`gate:` line, since a publish tells nothing of what it offered and moves
+no channel. Its exit SHALL be the worst of the components' answers (57,
+58, `publish-offers-only-what-the-verdicts-name-and-moves-nothing`).
+
+#### Scenario: A publish where beta follows each publish
+
+- **WHEN** `timber publish --json` offers 0.2.0 in a repository where `beta` follows each publish
+- **THEN** the component's entry holds the publish's answer and no `gate` member, `beta`'s chain in the drive's store holds no new promotion, and the exit is 0
+
+#### Scenario: One of two components refused
+
+- **WHEN** `timber publish` offers `lib` and answers `web` refused
+- **THEN** `lib`'s lines and `web`'s refusal are printed with no `gate:` line, and the exit code is that of a refusal
+
+### Requirement: Apply's answer carries the report and moves no channel
+
+`timber apply`'s answer SHALL carry, beside what the core's apply
+answers, the report claim's digest or the answer given in its place, in
+the core's one form in the JSON answer (57). It SHALL carry no `after`
+member and no `after:` line: apply moves no channel and tells nothing
+after its report, and a channel an `after` makes moves only at
+`timber follow`
+(`an-after-channel-moves-only-to-what-every-environment-last-reported`).
+
+#### Scenario: srv applied with a channel after it
+
+- **WHEN** `timber apply srv --json` converges `srv`, and one channel comes after `srv`
+- **THEN** the JSON names the report claim's digest and holds no `after` member, that channel's chain holds no new promotion, and the exit is 0
+
+#### Scenario: The text of an apply
+
+- **WHEN** `timber apply srv` converges `srv`
+- **THEN** it prints the report claim's digest, and no `after:` line
