@@ -425,7 +425,7 @@ mod tests {
     use timber_core::{artifact_name, Own, RenderAsk};
     use timber_fakes::{FakeSigner, Fakes};
     use timber_seams::{
-        Artifact, ArtifactMeta, AskedOf, Claim, ClaimKind, ComponentName, EcosystemName, IndexMeta,
+        Artifact, ArtifactMeta, AskedOf, ClaimKind, ComponentName, EcosystemName, IndexMeta,
         Manifest, NamedSigner, Pin, Range, RequiredClaim, Requirement, Revision, Signer, SignerId,
         Store, Version,
     };
@@ -458,7 +458,8 @@ mod tests {
     }
 
     /// `site` at `version` published to `fakes`' store and named, its
-    /// index carrying a promotion by [`CI`] where `promoted`.
+    /// index carrying a promotion by [`CI`] where `promoted`, the policy's
+    /// move about the index naming its asker's kind, `ci`.
     fn publish(fakes: &Fakes, version: &str, promoted: bool) {
         let (name, version) = (EcosystemName::new("site"), Version::new(version));
         let meta = ArtifactMeta::new(eco(), name.clone(), version.clone()).unwrap();
@@ -486,13 +487,28 @@ mod tests {
             let ci = SignerId::new(CI);
             let signer = FakeSigner::new();
             signer.hold(&ci);
-            let claim = Claim {
-                subject: index.clone(),
-                kind: ClaimKind::Promotion,
-                revision: Revision::new("p1b11s4"),
-                build: None,
-                body: json!(null),
-            };
+            let claim = timber_seams::Promotion {
+                channel: timber_seams::ChannelName::new("beta"),
+                component: ComponentName::new("site"),
+                to: timber_seams::Moved {
+                    version: version.clone(),
+                    index: index.clone(),
+                },
+                from: None,
+                predecessor: None,
+                asked_by: ci.clone(),
+                asker: Some(timber_seams::Asker::Ci),
+                cause: Some(timber_seams::Cause::Publish {
+                    revision: Revision::new("p1b11s4"),
+                    index: index.clone(),
+                }),
+                policy: timber_seams::Satisfied {
+                    revision: Revision::new("p1b11s4"),
+                    claims: vec![],
+                },
+                at: 1_793_000_000,
+            }
+            .claim(Revision::new("p1b11s4"));
             store
                 .attach(&index, &signer.sign(&claim, &ci).unwrap())
                 .unwrap();

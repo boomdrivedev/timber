@@ -25,7 +25,7 @@ compile in its own commit.
 ## 3. A layout's admission
 
 - [x] 3.1 In `crates/timber-core/src/render.rs`'s `judge`, read each attached claim of the promotion's kind as a promotion about the index and its kind by `check::kind` before it is told, counting toward a required promotion none whose body is no promotion's or names no kind, and where the required promotion is then wanting, name each promotion that named no kind in the words of its `Why::VersionWanting` refusal; bring `tests/core/render.rs`'s promotions to a body about the index naming `ci`, and add tests that a promotion by `ci` naming no kind, and a claim of the promotion's kind whose body is no promotion's, each leave the version refused naming the promotion, the first with words naming its claim (consumer-layouts delta: A promotion that names no asker's kind admits no version; design 5). Check: `devenv shell -- cargo test -p timber-core --test core render::`.
-- [ ] 3.2 Bring the promoted fixtures of `crates/timber/src/commands/sync.rs`'s and `crates/timber/src/commands/serve/serving_process.rs`'s tests to a promotion body about the index naming `ci`, in place of a `null` body (design 6). Check: `devenv shell -- cargo test -p timber --lib commands::sync` and `devenv shell -- cargo test -p timber --lib commands::serve`.
+- [x] 3.2 Bring the promoted fixtures of `crates/timber/src/commands/sync.rs`'s and `crates/timber/src/commands/serve/serving_process.rs`'s tests to a promotion body about the index naming `ci`, in place of a `null` body (design 6). Check: `devenv shell -- cargo test -p timber --lib commands::sync` and `devenv shell -- cargo test -p timber --lib commands::serve`.
 
 ## 4. The conformance suite
 
