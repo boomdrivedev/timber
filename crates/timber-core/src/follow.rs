@@ -118,12 +118,35 @@ pub fn following(
 /// channel, the version and the revision its policy was read at, the
 /// keeper's words beside it where the record fails
 /// (timbers-records-are-events-of-its-store-for-each-drive). A name that
-/// names nothing, a revision not landed and a channels answer that
-/// cannot be read move nothing and are the answer.
+/// names nothing, a revision not landed, several components and none
+/// named, and a channels answer that cannot be read move nothing and are
+/// the answer; a refusal of these, of the whole act, is recorded as a
+/// refusal of the act `promote` naming the branch, its head and the
+/// version, and no channel ([`recorded`]).
 pub fn follow_publish(
     seams: &Seams,
     history: &History,
     ask: &FollowPublish,
+) -> SeamResult<PublishFollowed> {
+    let mut refusing = Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: history.head(&ask.branch).ok(),
+        component: ask.component.clone(),
+        version: Some(ask.version.clone()),
+        ..Refusing::of(Act::Promote, ask.at)
+    };
+    let answer = publish_followed(seams, history, ask, &mut refusing);
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The policy's move `ask` names, its refusals of the whole act
+/// unrecorded, `refusing` naming the component and the index it resolved;
+/// each channel's refusal recorded on its own.
+fn publish_followed(
+    seams: &Seams,
+    history: &History,
+    ask: &FollowPublish,
+    refusing: &mut Refusing,
 ) -> SeamResult<PublishFollowed> {
     // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
@@ -132,6 +155,7 @@ pub fn follow_publish(
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
+    refusing.component = Some(component.name.clone());
 
     // The version's name resolved, and its tag's revision landed, before
     // anything else of it is read (every-act-resolves-a-name-to-a-digest-first).
@@ -146,6 +170,7 @@ pub fn follow_publish(
             counted: &[],
         },
     )?;
+    refusing.index = Some(judging.index.clone());
     let to = Moved {
         version: judging.version.clone(),
         index: judging.index.clone(),

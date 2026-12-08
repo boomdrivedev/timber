@@ -267,6 +267,25 @@ it.
 - **WHEN** `timber follow 0.2.0` is refused for `beta` naming a review, and the keeper's record is faulted unreadable with the words `disk full`
 - **THEN** the answer for `beta` is its refusal naming the review, with `disk full` beside it
 
+### Requirement: A refusal of the policy's whole move is recorded
+
+A refusal that `timber follow` answers for its whole act, the branch's
+head or the version's tag revision not landed, or several components
+and none named, SHALL be recorded through the keeper as one refusal of
+the act `promote`, naming the branch, its head and the version where
+the act names one, and no channel. A name that names nothing SHALL
+record none.
+
+#### Scenario: A version whose revision did not land
+
+- **WHEN** `timber follow 0.2.0` is run where the revision `0.2.0`'s tag names did not land on the branch
+- **THEN** the answer is refused naming the branch and the revision, nothing is signed or appended, and the keeper records one refusal of the act `promote` naming `0.2.0` and no channel
+
+#### Scenario: Several components and none named
+
+- **WHEN** `timber follow 0.2.0` is run with no `--component` in a repository that declares `lib` and `web`
+- **THEN** the answer is refused naming both, and the keeper records one refusal of the act `promote` naming `0.2.0` and no component or channel
+
 ### Requirement: A move the policy has made already appends nothing
 
 Where a channel's head already moved it to the index the policy's move

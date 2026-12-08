@@ -401,8 +401,31 @@ fn each_channel<S: Serializer>(
 /// appends nothing. A host whose signer is none of a channel's promoters
 /// is refused for that channel naming both, and reads none of its
 /// reports (offering-is-never-trusting). An empty list where no channel
-/// an `after` makes is in force.
+/// an `after` makes is in force. A refusal of the whole act, the branch's
+/// head not landed or several components and none named, is recorded as
+/// a refusal of the act `promote` naming the branch and its head, and no
+/// channel ([`recorded`];
+/// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
+    let mut refusing = Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: history.head(&ask.branch).ok(),
+        component: ask.component.clone(),
+        ..Refusing::of(Act::Promote, ask.at)
+    };
+    let answer = reports_followed(seams, history, ask, &mut refusing);
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The move on reports `ask` names, its refusals of the whole act
+/// unrecorded, `refusing` naming the component it resolved; each
+/// channel's refusal recorded on its own.
+fn reports_followed(
+    seams: &Seams,
+    history: &History,
+    ask: &FollowAsk,
+    refusing: &mut Refusing,
+) -> SeamResult<Follows> {
     // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), the component it
     // declares (a-version-belongs-to-a-declared-component), and the
@@ -412,6 +435,7 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
+    refusing.component = Some(component.name.clone());
     let after: Vec<(DeclaredChannel, Vec<EnvironmentName>)> =
         channels_at(seams.policy.as_ref(), &at_head)?
             .into_iter()
