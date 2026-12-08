@@ -2,9 +2,10 @@
 //! over a scratch repository on a plain branch whose builds moon runs.
 //! Two landings, each followed by one `timber publish`, which moves no
 //! channel, and one `timber follow`, as main's CI job runs it after its
-//! publish, move `beta` twice in the drive's store and the layout, each
-//! move signed by the host's key as `beta`'s promoter
-//! (a-channel-move-is-signed-by-whoever-makes-it,
+//! publish, move nothing: the host's key, `beta`'s promoter, signs in no
+//! run of main's workflow, so each move is refused naming the first
+//! artifact's build record, and nothing is appended
+//! (a-channel-move-is-signed-by-whoever-makes-it, offering-is-never-trusting,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing). Where
 //! the policy names two publishers and no promoter, the publish offers
 //! the version, `timber follow` is refused naming `beta`'s promoters, and
@@ -27,7 +28,7 @@ use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber::bindings::{self, For};
 use timber::profiles::store::layout::Layout;
 use timber_core::{channel, Channel};
-use timber_seams::{channel_name, Asker, ChannelId, ChannelName, Claim, Digest, Promotion, Store};
+use timber_seams::{channel_name, ChannelId, ChannelName, Claim, Digest, Promotion, Store};
 
 /// The identity the one host signs as.
 const LAPTOP: &str = "laptop";
@@ -212,9 +213,8 @@ fn offered(json: &Value) -> (String, Digest) {
 }
 
 #[test]
-fn two_landings_on_the_one_host_each_published_and_followed_move_beta() {
+fn two_landings_on_the_one_host_each_published_and_followed_move_nothing() {
     let host = OneHost::new();
-    let mut indexes = Vec::new();
     for (message, grows, version) in [
         ("feat: the site", "", "0.1.0"),
         ("feat: the site grows", "# it grows\n", "0.2.0"),
@@ -230,12 +230,10 @@ fn two_landings_on_the_one_host_each_published_and_followed_move_beta() {
         assert_eq!(code, Some(0), "{json}");
         let (offered_as, index) = offered(&json);
         assert_eq!(offered_as, version, "{json}");
-        let moved = channel(host.binding().seams.ledger.as_ref(), &beta())
-            .map(|c| matches!(c, Channel::At { head, .. } if head.to.index == index));
-        assert_ne!(moved, Ok(true), "the publish moved beta");
+        let first = json["value"]["components"][0]["value"]["artifacts"][0]["digest"].clone();
 
         let (code, json) = host.timber(&["follow", version]);
-        assert_eq!(code, Some(0), "{json}");
+        assert_eq!(code, Some(1), "{json}");
         let channels = json["value"]["channels"].as_array().unwrap();
         assert_eq!(channels.len(), 1, "{json}");
         assert_eq!(
@@ -243,57 +241,43 @@ fn two_landings_on_the_one_host_each_published_and_followed_move_beta() {
             serde_json::json!({ "component": null, "name": "beta" }),
             "{json}"
         );
-        assert_eq!(channels[0]["value"]["promoted"], "moved", "{json}");
+        assert_eq!(channels[0]["answer"], "refused", "{json}");
         assert_eq!(
-            channels[0]["value"]["to"]["index"],
-            index.as_str(),
+            channels[0]["refused"]["why"]["build_record"],
+            serde_json::json!({
+                "artifact": first,
+                "branch": "main",
+                "revision": landed,
+                "why": { "no_run": { "signer": LAPTOP } },
+            }),
             "{json}"
         );
-        indexes.push(index);
+        let promoted = host
+            .layout()
+            .claims_of(&index)
+            .unwrap()
+            .iter()
+            .filter_map(Claim::from_envelope)
+            .filter_map(|c| Promotion::of(&c))
+            .count();
+        assert_eq!(promoted, 0, "a promotion was attached");
     }
-
-    // beta's chain holds both promotions, the second naming the first,
-    // read from the drive's store in the host's state directory.
-    let binding = host.binding();
-    let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.ledger.as_ref(), &beta())
-    else {
-        panic!("beta's chain does not read")
-    };
-    let [(first, made), (_, then)] = chain.as_slice() else {
-        panic!("beta's chain holds {} promotions", chain.len())
-    };
-    assert_eq!(made.to.index, indexes[0]);
-    assert_eq!(made.predecessor, None);
-    assert_eq!(then.to.index, indexes[1]);
-    assert_eq!(then.predecessor.as_ref(), Some(first));
-    assert_eq!(then.from.as_ref().map(|f| &f.index), Some(&indexes[0]));
-    assert_eq!(head, *then);
-    for (_, promotion) in &chain {
-        assert_eq!(promotion.asked_by.as_str(), LAPTOP);
-        assert_eq!(promotion.asker, Some(Asker::Ci));
-    }
-    drop(binding);
+    assert!(
+        matches!(
+            channel(host.binding().seams.ledger.as_ref(), &beta()),
+            Ok(Channel::Empty { .. })
+        ),
+        "beta's chain holds a promotion"
+    );
     assert_eq!(
         host.ledger_refs(),
         (String::new(), String::new()),
         "a ledger ref was written"
     );
-
-    // The layout's name for beta is at the second index, and the
-    // promotion on it is the chain's head.
-    let layout = host.layout();
-    assert_eq!(
-        layout.resolve(&channel_name(&beta())),
-        Ok(indexes[1].clone())
+    assert!(
+        host.layout().resolve(&channel_name(&beta())).is_err(),
+        "the layout names beta"
     );
-    let promoted: Vec<Promotion> = layout
-        .claims_of(&indexes[1])
-        .unwrap()
-        .iter()
-        .filter_map(Claim::from_envelope)
-        .filter_map(|c| Promotion::of(&c))
-        .collect();
-    assert_eq!(promoted, std::slice::from_ref(then));
 }
 
 // A policy file that names several publishers and no signer that may

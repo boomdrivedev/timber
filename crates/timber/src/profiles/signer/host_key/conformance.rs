@@ -109,6 +109,10 @@ impl SignerRig for HostKeyRig {
         self.listed(identity, &self.key)
     }
 
+    fn ran(&self) -> Option<timber_seams::Ran> {
+        None
+    }
+
     fn stranger(&self) -> NamedSigner {
         self.listed(&SignerId::new("a stranger"), &self.stranger)
     }
@@ -124,6 +128,9 @@ impl SignerRig for HostKeyRig {
     fn unreachable(&self) -> String {
         not_applicable(UNREACHABLE)
     }
+
+    /// A host key's verify reads the listing alone and reaches nothing.
+    fn offline(&self) {}
 }
 
 #[test]

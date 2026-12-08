@@ -61,9 +61,13 @@ your account.
   approvers name, appended to its chain in timber's store for the
   drive; a rollback is a promotion back.
 - **apply.** Converges one environment on its channel's head, checking
-  the move first, its signer, where it moves from and the claims the
-  version carries: a Nix binary cache through attic, or one machine of
-  a clan fleet, whose report is a claim beside the version. It moves no
+  the move first, its signer, the run it was made in, where it moves
+  from and the claims the version carries: a policy's move counts only
+  where main's workflow signed it in a run on the governed branch and
+  built each artifact of the version there, a person's move never comes
+  from a CI job, and each move was told so before it was appended. It
+  converges a Nix binary cache through attic, or one machine of a clan
+  fleet, whose report is a claim beside the version. It moves no
   channel.
 - **status.** Where each channel is and the chain that put it there,
   and what each environment runs and should run, read on any machine.

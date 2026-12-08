@@ -337,8 +337,9 @@ pub(crate) struct Move<'a> {
 /// and, where bound, only to a version its bound channel held
 /// (a-channel-is-its-component-and-its-name), the asker one the
 /// channel's approvers admit where an asker asks
-/// (offering-is-never-trusting), judged, the host's signer one of the
-/// channel's promoters, signed, and appended naming the head as
+/// (offering-is-never-trusting), for the policy's move its build record
+/// counted, judged, the host's signer one of the channel's promoters,
+/// signed, told as every check tells it, and appended naming the head as
 /// predecessor before anything is written to the store
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved), the
 /// store brought to the ledger last
@@ -382,7 +383,7 @@ pub(crate) fn moved(
     // brought into the keeper first
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
-    let kept = kept(seams, m.listed, m.required)?;
+    let kept = kept(seams, m.branch, m.listed, m.required)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
@@ -473,6 +474,15 @@ pub(crate) fn moved(
         }
     }
 
+    // For the policy's move, the version's build record: each artifact
+    // built by one of the channel's promoters in a run on the governed
+    // branch at the version's revision ([`Judging::built`])
+    // (a-channel-move-is-signed-by-whoever-makes-it,
+    // offering-is-never-trusting).
+    if let Asked::Policy { .. } = &m.asked {
+        judging.built(seams, m.branch, m.required.promoted_by())?;
+    }
+
     // The version judged artifact by artifact against the claims each
     // version requires and then the channel's own, as every check judges
     // it ([`check::judge`]); the claim names the kind of move and, for the
@@ -509,6 +519,16 @@ pub(crate) fn moved(
         .first()
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&promotion.claim(revision), asked_by)?;
+
+    // The move told as every check of it tells it, before the ledger is
+    // asked to append it: its signature by one the list its kind names
+    // ([`check::signed`]), made in the run its kind asks
+    // ([`check::ran`]), so no move is appended that no apply would count.
+    // A host can name in `[signing]` a signer whose listing its key or
+    // identity does not match, and a move's run is known only once it is
+    // signed (a-channel-move-is-signed-by-whoever-makes-it).
+    let made = check::signed(seams, m.listed, m.required, &envelope, &promotion, None)?;
+    check::ran(m.branch, &promotion, &made)?;
 
     // Held by the ledger before the store is written, after the chain
     // the store's claims project where the keeper held none of it, never
@@ -567,7 +587,8 @@ impl Kept {
 /// names an index, the chain the claims attached there project, walked
 /// back ([`attached::walk`]) and each claim counted through the signers
 /// the channel's policy, `required`, names for its kind of move
-/// ([`check::signers_for`]): a claim that does not count refuses the move
+/// ([`check::signers_for`]), made in the run its kind asks on `branch`
+/// ([`check::ran`]): a claim that does not count refuses the move
 /// naming it and its signer, and a fork among them naming both; nothing is
 /// appended either way, and the walk is appended only with the move's own
 /// promotion ([`Kept::bring`])
@@ -576,6 +597,7 @@ impl Kept {
 /// a-claim-counts-only-through-a-signer-the-policy-names).
 pub(crate) fn kept(
     seams: &Seams,
+    branch: &Branch,
     listed: &DeclaredChannel,
     required: &Required,
 ) -> SeamResult<Kept> {
@@ -594,7 +616,7 @@ pub(crate) fn kept(
         });
     };
     for link in &attached {
-        check::signed(
+        let made = check::signed(
             seams,
             listed,
             required,
@@ -606,6 +628,7 @@ pub(crate) fn kept(
                 link.promotion.to.index
             )),
         )?;
+        check::ran(branch, &link.promotion, &made)?;
     }
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),

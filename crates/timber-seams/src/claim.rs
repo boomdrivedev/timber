@@ -217,13 +217,24 @@ pub struct Envelope {
 
 /// One signer's signature, as its signer profile makes and reads it: the
 /// identity it was found under, the key id as its maker wrote it, empty
-/// when the maker named none, and the signature's bytes.
+/// when the maker named none, the signature's bytes, and the material its
+/// profile verifies it by where the policy's listing alone does not hold
+/// it (10, 142).
+///
+/// A workflow identity's signature carries its certificate and the log's
+/// entry in `material`, as Sigstore's bundle writes its verification
+/// material. The core reads none of it: only the profile that made it
+/// does. A signature that carries none writes no `material`, so a host
+/// key's or a key service's envelope keeps the bytes and the digest it
+/// had before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signature {
     pub signer: SignerId,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub keyid: String,
     pub sig: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<Value>,
 }
 
 impl Envelope {
@@ -292,6 +303,7 @@ mod tests {
             signer: SignerId::new(signer),
             keyid: keyid.into(),
             sig: sig.to_vec(),
+            material: None,
         }
     }
 
@@ -528,6 +540,40 @@ mod tests {
         assert!(written.get("keyid").is_none(), "{written}");
         let back: Signature = serde_json::from_value(written).unwrap();
         assert_eq!(back.keyid, "");
+    }
+
+    #[test]
+    fn a_workflow_identitys_signature_reads_back_with_its_material() {
+        let material = json!({
+            "certificate": {"rawBytes": "MIIC…"},
+            "tlogEntries": [{"logIndex": "25", "inclusionProof": {"checkpoint": {"envelope": "log\n25\n"}}}],
+        });
+        let signed = Envelope::signed(
+            IN_TOTO,
+            claim(None).payload(),
+            Signature {
+                material: Some(material.clone()),
+                ..signature("main", "", &[1, 2, 3])
+            },
+        );
+        let back: Envelope = serde_json::from_slice(&canonical(&signed)).unwrap();
+        assert_eq!(back, signed);
+        assert_eq!(back.sole().unwrap().material, Some(material));
+        assert_eq!(back.digest(), signed.digest());
+        round_trip(signed);
+    }
+
+    #[test]
+    fn a_signature_with_no_material_is_written_as_before() {
+        let e = Envelope::signed("t", b"p".to_vec(), signature("host", "", &[1, 2]));
+        assert_eq!(
+            String::from_utf8(canonical(&e)).unwrap(),
+            r#"{"payload_type":"t","payload":[112],"signatures":[{"signer":"host","sig":[1,2]}]}"#
+        );
+        let written = serde_json::to_value(e.sole().unwrap()).unwrap();
+        assert!(written.get("material").is_none(), "{written}");
+        let back: Signature = serde_json::from_value(written).unwrap();
+        assert_eq!(back.material, None);
     }
 
     #[test]

@@ -36,6 +36,11 @@ signer's profile verifies by, `kinds` the claim kinds it may make, and
 - **WHEN** a `[signers.<name>]` table holds two keys besides `kinds` and `checks`
 - **THEN** the answer is unreadable, naming the file, the revision and the table
 
+#### Scenario: A workflow identity listed
+
+- **WHEN** the file holds `[signers.main]` with `workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"` and `kinds = ["provenance", "promotion"]`
+- **THEN** `beta`'s promoters name a signer whose id is `main`, verified by that identity, who may claim provenance and a promotion and no check
+
 ### Requirement: Each audience lists the claims it requires, in order
 
 `[acceptance]` and `[layout]` SHALL each hold `require`, a list of

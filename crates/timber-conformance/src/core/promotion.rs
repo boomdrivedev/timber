@@ -669,6 +669,7 @@ fn a_forked_chain_refuses_a_promotion(world: &FakeWorld) {
                 signer: SignerId::new(GATE),
                 keyid: String::new(),
                 sig: vec![1],
+                material: None,
             },
         )
     };

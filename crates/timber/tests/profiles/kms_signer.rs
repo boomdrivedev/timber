@@ -119,6 +119,10 @@ impl SignerRig for StandInRig {
         listed(identity.as_str(), identity.as_str())
     }
 
+    fn ran(&self) -> Option<timber_seams::Ran> {
+        None
+    }
+
     fn stranger(&self) -> NamedSigner {
         listed("a stranger", &self.world.second)
     }
@@ -136,6 +140,10 @@ impl SignerRig for StandInRig {
         self.signer.swap(kms);
         words
     }
+
+    fn offline(&self) {
+        timber_conformance::not_applicable(kms::OFFLINE)
+    }
 }
 
 #[test]
@@ -146,7 +154,16 @@ fn the_kms_key_keeps_the_signers_contract() {
     report.assert();
     assert_eq!(report.profile, "KMS key");
     assert_eq!(report.ran, signer::scenarios().len());
-    assert_eq!(report.not_applicable, [], "{report}");
+    let not_applicable: Vec<(&str, &str)> = report
+        .not_applicable
+        .iter()
+        .map(|n| (n.scenario, n.why.as_str()))
+        .collect();
+    assert_eq!(
+        not_applicable,
+        [("verified with no service reached", kms::OFFLINE)],
+        "{report}"
+    );
 }
 
 #[test]
@@ -444,7 +461,8 @@ fn verified_on_a_host_bound_to_no_key() {
             .verify(&envelope, &[listed("fleet", &world.key)]),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: false
+            expired: false,
+            ran: None,
         })
     );
 }
@@ -460,7 +478,8 @@ fn the_name_the_envelope_gives_decides_nothing() {
         world.verifying().verify(&envelope, &signers),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: false
+            expired: false,
+            ran: None,
         })
     );
 }
@@ -565,7 +584,8 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
         world.verifying().verify(&envelope, &signers),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: true
+            expired: true,
+            ran: None,
         })
     );
     world.stand_in.set_state(&world.key, "Enabled");
@@ -573,7 +593,8 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
         world.verifying().verify(&envelope, &signers),
         Ok(Made {
             signer: SignerId::new("fleet"),
-            expired: false
+            expired: false,
+            ran: None,
         })
     );
 }

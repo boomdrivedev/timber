@@ -16,8 +16,8 @@ use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
     EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Landing, Ledger, Left,
-    Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Range, Report,
-    Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
+    Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Ran, Range,
+    Report, Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
     TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
 
@@ -268,6 +268,7 @@ fn signed(revision: &Revision, recorded: &Recorded) -> Verdict {
                 signer: recorded.signer.clone(),
                 keyid: String::new(),
                 sig,
+                material: None,
             },
         ),
         found: format!(
@@ -326,8 +327,9 @@ impl LandingRig for FakeLandingRig {
     }
 }
 
-/// The fake signer, holding the host's identity and reading every
-/// listing but `hello`, which no profile's form is.
+/// The fake signer, holding the host's identity, scripted as a CI job's
+/// signing in a run on `main`, and reading every listing but `hello`,
+/// which no profile's form is.
 pub struct FakeSignerRig {
     pub fakes: Fakes,
 }
@@ -336,9 +338,15 @@ impl FakeSignerRig {
     /// The identity the rig's signer holds.
     pub const HOST: &'static str = "host";
 
+    /// The branch the rig's identity signs in a run on.
+    pub const BRANCH: &'static str = "main";
+
     pub fn new() -> Self {
         let fakes = Fakes::new();
         fakes.signer.hold(&SignerId::new(Self::HOST));
+        fakes
+            .signer
+            .in_run(&SignerId::new(Self::HOST), Some(&Branch::new(Self::BRANCH)));
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
         FakeSignerRig { fakes }
     }
@@ -388,6 +396,13 @@ impl SignerRig for FakeSignerRig {
         named(identity)
     }
 
+    fn ran(&self) -> Option<Ran> {
+        Some(Ran {
+            branch: Some(Branch::new(Self::BRANCH)),
+            revision: Revision::new(crate::seams::signer::REVISION),
+        })
+    }
+
     fn stranger(&self) -> NamedSigner {
         named(&SignerId::new("a stranger"))
     }
@@ -408,6 +423,12 @@ impl SignerRig for FakeSignerRig {
             |op, f, t| signer.fault(op, f, t),
             &[SignerOp::Sign, SignerOp::Verify],
         )
+    }
+
+    /// Signing taken away: the fake's verify reaches nothing.
+    fn offline(&self) {
+        let signer = &self.fakes.signer;
+        unreachable(|op, f, t| signer.fault(op, f, t), &[SignerOp::Sign]);
     }
 }
 

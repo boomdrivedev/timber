@@ -778,6 +778,7 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
                 signer: SignerId::new("gate"),
                 keyid: String::new(),
                 sig: vec![sig],
+                material: None,
             },
         )
     };

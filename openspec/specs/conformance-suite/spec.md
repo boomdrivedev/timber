@@ -206,13 +206,15 @@ recorded them SHALL be not applicable.
 
 The signer's group SHALL hold a signer to 79 to 81: a claim signed in
 the identity at hand and about one digest (7), verify naming which
-named signer made an attestation or that none did, and an expired
-identity told as expired.
+named signer made an attestation, and the run it was made in where it
+was made in one, or that none did, an expired identity told as
+expired, and an attestation verified with no service reached where its
+profile verifies under a root it is given (142).
 
 #### Scenario: Signed and verified
 
 - **WHEN** a claim about one digest is signed and the envelope verified against signers naming the signing identity
-- **THEN** verify names that signer, and the envelope holds one signature about that one digest
+- **THEN** verify names that signer and the run the rig says its identity signs in, or none, and the envelope holds one signature about that one digest
 
 #### Scenario: No identity at hand
 
@@ -233,6 +235,11 @@ identity told as expired.
 
 - **WHEN** an envelope signed by an identity the rig then expires is verified
 - **THEN** verify names that signer and says it has expired, never valid and never absent
+
+#### Scenario: Verified with no service reached
+
+- **WHEN** an envelope is signed, every service the rig's signer reaches is then taken away, and the envelope verified against signers naming the signing identity
+- **THEN** verify names that signer, or the rig names the scenario not applicable where its profile reaches a service to verify, saying which
 
 ### Requirement: The policy's contract
 
@@ -1550,7 +1557,7 @@ requires, which moves nothing and is recorded, playing S5 (9, 28)
 
 #### Scenario: S3, a version a publish offered moves beta
 
-- **WHEN** the suite publishes a version whose index carries every claim each version requires and every claim the policy for `beta` requires, then runs `timber follow` of it on a host signing as `ci`, one of `beta`'s promoters
+- **WHEN** the suite publishes a version whose index carries every claim each version requires and every claim the policy for `beta` requires, each artifact's provenance made by `ci` in a run on the governed branch at the version's revision, then runs `timber follow` of it on a host signing as `ci`, one of `beta`'s promoters, in a run on that branch
 - **THEN** the ledger's append comes before every store write, `beta`'s chain holds one promotion signed by `ci`, naming its asker `ci` and its cause the publish, the version's revision and the index its name resolved to, the claim is attached to that index and `beta`'s name resolves to it, every digest is as the publish answered, and no acceptance is attached anywhere
 
 #### Scenario: S5, a version wanting a claim each version requires
@@ -1714,3 +1721,45 @@ or with none named the signers that may claim a promotion (32, 33).
 
 - **WHEN** the policy for `next` names `ci` as its promoter and `desk` as its one approver, and a host signing as `ci` promotes a version
 - **THEN** the promotion is refused naming `ci` as the signer and `desk`, with nothing signed or appended
+
+### Requirement: A move's run and the version's build record over the fakes
+
+The checks' group SHALL hold over the fakes, below its marker, a `ci`
+move counted only where it was made in a run on the governed branch and
+each artifact carries a promoter's provenance made in such a run at the
+version's revision, a `person` move made in a run refused, and a move
+told before it is appended, nothing appended for one refused (9, 13,
+32, `a-channel-move-is-signed-by-whoever-makes-it`).
+
+#### Scenario: A policy's move by a key, or on another branch
+
+- **WHEN** the fake signer scripts `ci` as signing in no run, and a `ci` head of `beta` it signed is checked, then scripts it as signing in a run on `dev` and a second head is checked
+- **THEN** each is refused naming `ci`, the governed branch and where the move was made, and nothing is applied
+
+#### Scenario: A version built elsewhere
+
+- **WHEN** `ci` signs in a run on the governed branch, and a version whose notes carry provenance from `box`, a key, is moved by `timber follow`, then a version whose provenance `ci` made at another revision
+- **THEN** each move is refused naming the first artifact wanting and why, and nothing is signed or appended
+
+#### Scenario: A person's move by main's CI job
+
+- **WHEN** `stable` names no approvers, `ci` may claim a promotion and signs in a run on the governed branch, and a `person` head of `stable` signed by `ci` is checked
+- **THEN** it is refused naming `ci` and the run
+
+#### Scenario: Told before it is appended
+
+- **WHEN** a host signing as `ci` runs `timber follow`, and the fake signer tells the move's own signature as made in a run on `dev`
+- **THEN** `beta` is refused once the move is signed, the fake keeper records no append and a refusal of the act `promote`, and the store's name `beta` is not moved
+
+### Requirement: The register after the workflow identity
+
+142 SHALL be cited by the signer's group and SHALL leave the register in
+the commit that adds its scenario. 143 SHALL stay in the register,
+pending, naming the unit `a-members-passkey-yes-is-the-channels-move`
+and why: a policy naming the account's Boomdrive root as a signer comes
+with a member's passkey (rule core.33).
+
+#### Scenario: The coverage check after this change
+
+- **WHEN** `moon run conformance:coverage` runs
+- **THEN** 142 is cited by the signer's group and is not in the register, 143 is pending naming `a-members-passkey-yes-is-the-channels-move` with its reason, and the check passes

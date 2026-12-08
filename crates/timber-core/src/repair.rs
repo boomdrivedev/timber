@@ -148,6 +148,7 @@ mod tests {
                 signer: SignerId::new("gate"),
                 keyid: String::new(),
                 sig: vec![9],
+                material: None,
             },
         )
     }

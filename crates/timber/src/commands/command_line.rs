@@ -1071,13 +1071,30 @@ fn second() -> ChannelId {
     ChannelId::new(None, ChannelName::new("second"))
 }
 
-/// The host's head published as 0.1.0, its artifact carrying the host's
-/// provenance; `stable` promoted to it by the host, a person's move it
-/// may sign; each of `declared`
+/// The host signing from now as main's CI job does, in a run on `main`,
+/// so a move it makes for the policy counts and the provenance it signs
+/// is a build record of the revision it is at.
+fn in_mains_job(host: &Host) {
+    host.fakes
+        .signer
+        .in_run(&SignerId::new("host"), Some(&Branch::new("main")));
+}
+
+/// The host signing from now in no run, as a person's key does.
+fn in_no_job(host: &Host) {
+    host.fakes.signer.in_no_run(&SignerId::new("host"));
+}
+
+/// The host's head published as 0.1.0 in main's CI job, its artifact
+/// carrying the host's provenance made in a run on `main`; `stable`
+/// promoted to it by the host in no run, a person's move it may sign;
+/// each of `declared`
 /// declared on `stable`, `srv` with the fake target, converging at
 /// [`CONVERGED`]; and `second`, which comes after `after`, bound to
-/// `stable`. The index and the fake target.
+/// `stable`. The host signs in no run after. The index and the fake
+/// target.
 fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, FakeTarget) {
+    in_mains_job(host);
     let (code, published) = host.run(&["publish", "HEAD", "--json"]);
     assert_eq!(code, 0, "{published}");
     let published: Value = serde_json::from_str(&published).unwrap();
@@ -1090,6 +1107,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
     host.fakes
         .policy
         .require(Audience::Channel(stable()), by_the_host(None));
+    in_no_job(host);
     let promoted = promote(
         &host.fakes.seams(),
         &host.history(),
@@ -1243,6 +1261,7 @@ fn published_head(host: &Host) -> Digest {
 fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0() {
     let host = Host::new();
     following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
     let index = published_head(&host);
     let (code, printed) = host.run(&["follow", "0.1.0", "--json"]);
     assert_eq!(code, 0, "{printed}");
@@ -1285,6 +1304,7 @@ fn follow_prints_a_line_for_each_channel_and_exits_1_where_one_is_refused() {
         ..host_signer()
     };
     following(&host, "edge", vec![release]);
+    in_mains_job(&host);
     published_head(&host);
     let (code, printed) = host.run(&["follow", "0.1.0"]);
     assert_eq!(code, 1, "{printed}");
@@ -1337,6 +1357,7 @@ fn follow_on_the_reports_moves_second_after_srvs_report_naming_it() {
         "the apply moved second"
     );
 
+    in_mains_job(&host);
     let (code, printed) = host.run(&["follow", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();

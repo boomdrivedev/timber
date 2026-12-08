@@ -153,6 +153,21 @@ tasks:
     inputs: ['$TIMBER_TOOLS_KMS_KEY', '$TIMBER_TOOLS_KMS_STRANGER']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/kms'}
     tags: [check-kms]
+  # The workflow identity signer's group against Sigstore's public-good
+  # instance, signing as the job's own workflow identity with the job's
+  # own ID token, behind the `tools` feature; it refuses to run, naming
+  # ACTIONS_ID_TOKEN_REQUEST_URL, where the job gives no ID token. Only a
+  # GitHub Actions job holding the `id-token: write` permission gives one,
+  # so it runs outside the gate under a tag of its own, in
+  # .github/workflows/keyless.yml, which a person dispatches
+  # (no-gate-check-needs-a-persons-sign-in). Each run logs timber's own
+  # workflow identity in Sigstore's public log.
+  keyless:
+    extends: 'end-to-end'
+    script: 'cargo test -p timber --features tools --test end_to_end live::keyless_instance::'
+    inputs: ['$ACTIONS_ID_TOKEN_REQUEST_URL', '$GITHUB_WORKFLOW_REF', '$GITHUB_REF', '$GITHUB_SHA']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/keyless'}
+    tags: [check-keyless]
   # The clan push profile's target group, and an apply of two versions
   # and a move back, against the throwaway machine of the clan fleet the
   # host names in devenv.local.nix (env.TIMBER_TOOLS_FLEET, as

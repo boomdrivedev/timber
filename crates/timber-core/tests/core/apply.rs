@@ -1292,14 +1292,44 @@ fn promote_to(world: &World, to: To, at: u64) {
 fn head_moved(
     world: &World,
     signer: &str,
+    kind: (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    from: Option<(&str, &Digest)>,
+    to: (&str, &Digest),
+) {
+    head_moved_in(world, signer, None, kind, from, to);
+}
+
+/// [`head_moved`], signed in a CI job's run on `run` where given, and in
+/// no run otherwise.
+fn head_moved_in(
+    world: &World,
+    signer: &str,
+    run: Option<&Branch>,
+    kind: (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    from: Option<(&str, &Digest)>,
+    to: (&str, &Digest),
+) {
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    if let Some(branch) = run {
+        theirs.in_run(&SignerId::new(signer), Some(branch));
+    }
+    head_moved_by(world, &theirs, signer, kind, from, to);
+}
+
+/// [`head_moved`], signed by `theirs` as `signer` and appended at the
+/// head as it is, as a host holding the ledger's credential appends it,
+/// with no check of it.
+fn head_moved_by(
+    world: &World,
+    theirs: &timber_fakes::FakeSigner,
+    signer: &str,
     (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
     from: Option<(&str, &Digest)>,
     to: (&str, &Digest),
 ) {
     let chain = world.fakes.ledger.chain(&stable()).unwrap().claims;
     let predecessor = chain.last().map(Envelope::digest);
-    let theirs = timber_fakes::FakeSigner::new();
-    theirs.hold(&SignerId::new(signer));
     let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
         version: Version::new(version),
         index: index.clone(),
@@ -1502,4 +1532,253 @@ fn a_move_made_before_the_kinds_counts_through_the_promoters_and_is_applied() {
         [TargetOp::Desired, TargetOp::Current],
         "the move was not handed to the target"
     );
+}
+
+// Requirement: Apply checks a policy's move's run and the version's build
+// record; Apply refuses a person's move made in a CI job's run
+
+/// `stable` following each publish, promoted by the gate and the host,
+/// main's CI job, which built both versions in a run on `main`; asked
+/// for by the gate.
+fn stable_follows_publishes(world: &World) {
+    let Required::Channel { claims, .. } = stable_policy(REBUILD) else {
+        unreachable!("stable's policy is a channel's")
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to: None,
+            promoted_by: vec![
+                gate(),
+                named(
+                    crate::world::HOST,
+                    &[ClaimKind::Provenance, ClaimKind::Promotion],
+                ),
+            ],
+            approvers: Approvers::NoneNamed(vec![gate()]),
+        },
+    );
+    world.fakes.policy.follows(&stable(), false);
+}
+
+/// The policy's move naming the publish of `index` at `revision`.
+fn policys(
+    revision: &timber_seams::Revision,
+    index: &Digest,
+) -> (Option<timber_seams::Asker>, Option<timber_seams::Cause>) {
+    (
+        Some(timber_seams::Asker::Ci),
+        Some(timber_seams::Cause::Publish {
+            revision: revision.clone(),
+            index: index.clone(),
+        }),
+    )
+}
+
+#[test]
+fn a_head_mains_workflow_signed_for_a_version_it_built_is_handed_the_target() {
+    let Applying {
+        world,
+        first,
+        second,
+        ..
+    } = applying();
+    stable_follows_publishes(&world);
+    head_moved_in(
+        &world,
+        crate::world::HOST,
+        Some(&world.main),
+        policys(&world.start, &first),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, first);
+}
+
+#[test]
+fn a_policys_head_signed_with_a_promoters_key_is_refused_and_the_target_asked_nothing() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    stable_follows_publishes(&world);
+    head_moved_in(
+        &world,
+        crate::world::HOST,
+        None,
+        policys(&world.start, &first),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    let why = refused(applied(&world));
+    assert_eq!(
+        why,
+        Why::MoveRun {
+            signer: SignerId::new(crate::world::HOST),
+            branch: Branch::new("main"),
+            ran: None,
+        }
+    );
+    assert!(why.to_string().contains("made in no run"), "{why}");
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+// Requirement: S9, a stolen build credential moves no channel
+
+/// A promoter's key away from main's workflow: a host holding a key that
+/// no listing of main's CI job names signs a `ci` move of `stable` naming
+/// itself that promoter, in no run, and it is appended at the head as a
+/// stolen credential appends it. The move counts through no listing, so
+/// the apply is refused naming the move's signer and `stable`'s
+/// promoters, before its run is asked, and the target is asked nothing.
+#[test]
+fn a_promoters_key_away_from_mains_workflow_at_the_head_is_refused_naming_the_promoters() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    stable_follows_publishes(&world);
+    let thief = timber_fakes::FakeSigner::new();
+    thief.hold(&SignerId::new(crate::world::HOST));
+    thief.stray(&SignerId::new(crate::world::HOST));
+    head_moved_by(
+        &world,
+        &thief,
+        crate::world::HOST,
+        policys(&world.start, &first),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    assert_eq!(
+        refused(applied(&world)),
+        Why::NotPromoter {
+            channel: stable(),
+            signer: SignerId::new(crate::world::HOST),
+            promoters: vec![SignerId::new(GATE), SignerId::new(crate::world::HOST)],
+        }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+#[test]
+fn a_policys_head_whose_versions_notes_were_built_elsewhere_is_refused_naming_them() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    stable_follows_publishes(&world);
+    // The gate alone promotes, and builds each output of 0.1.0 in a run
+    // on `main`; the notes carry the host's provenance alone.
+    let Required::Channel { claims, .. } = stable_policy(REBUILD) else {
+        unreachable!("stable's policy is a channel's")
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to: None,
+            promoted_by: vec![gate()],
+            approvers: Approvers::NoneNamed(vec![gate()]),
+        },
+    );
+    let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) =
+        world.fakes.store.read(&first)
+    else {
+        panic!("0.1.0's index is not held")
+    };
+    let (notes, outputs) = meta.artifacts().split_last().expect("artifacts");
+    let gate_signer = timber_fakes::FakeSigner::new();
+    gate_signer.hold(&SignerId::new(GATE));
+    gate_signer.in_run(&SignerId::new(GATE), Some(&world.main));
+    for artifact in outputs {
+        let provenance = world
+            .fakes
+            .store
+            .claims_of(&artifact.digest)
+            .unwrap()
+            .iter()
+            .filter_map(Claim::from_envelope)
+            .find(|c| c.kind == ClaimKind::Provenance)
+            .expect("a provenance");
+        let envelope = gate_signer.sign(&provenance, &SignerId::new(GATE)).unwrap();
+        world
+            .fakes
+            .store
+            .attach(&artifact.digest, &envelope)
+            .unwrap();
+    }
+    let notes_provenance = world
+        .fakes
+        .store
+        .claims_of(&notes.digest)
+        .unwrap()
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .find(|c| c.kind == ClaimKind::Provenance)
+        .expect("the notes' provenance");
+    assert_eq!(
+        notes_provenance.build, None,
+        "the last artifact is no notes"
+    );
+    head_moved_in(
+        &world,
+        GATE,
+        Some(&world.main),
+        policys(&world.start, &first),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    let why = refused(applied(&world));
+    assert_eq!(
+        why,
+        Why::BuildRecord {
+            artifact: notes.digest.clone(),
+            branch: Branch::new("main"),
+            revision: world.start.clone(),
+            why: timber_seams::Unbuilt::NoProvenance,
+        }
+    );
+    assert!(why.to_string().contains("no build record"), "{why}");
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+#[test]
+fn a_persons_head_main_signed_in_a_ci_jobs_run_is_refused_naming_the_run() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    head_moved_in(
+        &world,
+        GATE,
+        Some(&world.main),
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    assert_eq!(
+        refused(applied(&world)),
+        Why::PersonInRun {
+            signer: SignerId::new(GATE),
+            ran: timber_seams::Ran {
+                branch: Some(Branch::new("main")),
+                revision: world.start.clone(),
+            },
+        }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
 }

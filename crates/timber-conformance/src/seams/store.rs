@@ -199,6 +199,7 @@ fn attestation(subject: &Digest, says: &str) -> Envelope {
             signer: SignerId::new("a tester"),
             keyid: String::new(),
             sig,
+            material: None,
         },
     )
 }
@@ -470,6 +471,7 @@ fn promotion(subject: &Digest) -> Envelope {
             signer: SignerId::new("a gate"),
             keyid: String::new(),
             sig,
+            material: None,
         },
     )
 }

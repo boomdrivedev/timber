@@ -92,6 +92,30 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[28, 42],
             run: one_judgment_for_three_callers,
         },
+        Scenario {
+            name: "a policy's move by a key, or on another branch",
+            plays: None,
+            cites: &[9, 32],
+            run: a_policys_move_by_a_key_or_on_another_branch,
+        },
+        Scenario {
+            name: "a version built elsewhere",
+            plays: None,
+            cites: &[13, 32],
+            run: a_version_built_elsewhere,
+        },
+        Scenario {
+            name: "a person's move by main's CI job",
+            plays: None,
+            cites: &[9, 32],
+            run: a_persons_move_by_mains_ci_job,
+        },
+        Scenario {
+            name: "told before it is appended",
+            plays: None,
+            cites: &[32, 35],
+            run: told_before_it_is_appended,
+        },
     ]
 }
 
@@ -173,6 +197,18 @@ pub(crate) fn offered_with(
     each_version: Vec<RequiredClaim>,
     verdicts: impl Fn(&Revision) -> Vec<timber_seams::Verdict>,
 ) -> Published {
+    offered_by(world, HOST, each_version, verdicts)
+}
+
+/// [`offered_with`], the version published by `by`, which signs as
+/// main's CI job in a run on `main` ([`FakeWorld::in_run`]); the host's
+/// signer holds the host's identity again after.
+pub(crate) fn offered_by(
+    world: &FakeWorld,
+    by: &str,
+    each_version: Vec<RequiredClaim>,
+    verdicts: impl Fn(&Revision) -> Vec<timber_seams::Verdict>,
+) -> Published {
     let revision = world.land_policy(POLICY);
     let verdicts = verdicts(&revision);
     world.land(&revision, &verdicts);
@@ -190,7 +226,15 @@ pub(crate) fn offered_with(
     );
     policy.require(Audience::Channel(beta()), beta_requiring(vec![]));
     policy.follows(&beta(), false);
-    ok(one(world.publish(&world.ask(&revision))), "the publish")
+    world.in_run(by);
+    world.fakes.signer.hold(&SignerId::new(by));
+    let ask = timber_core::Ask {
+        signer: SignerId::new(by),
+        ..world.ask(&revision)
+    };
+    let published = ok(one(world.publish(&ask)), "the publish");
+    world.fakes.signer.hold(&world.host);
+    published
 }
 
 /// The version offered under `each_version`, the landing's passing
@@ -912,4 +956,369 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         (&by_apply, &by_apply),
         "the three callers' refusals differ"
     );
+}
+
+/// The key, or main's CI job's identity, that promotes `beta` here.
+const CI: &str = "ci";
+
+/// A build host's key, which the policy lets claim provenance alone.
+const BOX: &str = "box";
+
+/// The claims each version requires where `ci` or `box` publishes:
+/// either's provenance, and the landing's verdict of `test`.
+fn built_by_ci_or_box() -> Vec<RequiredClaim> {
+    vec![
+        RequiredClaim {
+            signers: vec![
+                named(CI, &[ClaimKind::Provenance], &[]),
+                named(BOX, &[ClaimKind::Provenance], &[]),
+            ],
+            ..provenance_from(named(CI, &[ClaimKind::Provenance], &[]))
+        },
+        test_from_the_landing(),
+    ]
+}
+
+/// The version `by` published, the landing's passing verdicts of `test`
+/// on each output's build, `ci` signing as main's CI job in a run on
+/// `main`; `channel` promoted by `ci` alone, following each publish where
+/// `follows`, naming no approvers.
+fn offered_for_ci(world: &FakeWorld, by: &str, channel: &ChannelId, follows: bool) -> Published {
+    let published = offered_by(world, by, built_by_ci_or_box(), |revision| {
+        ["site", "server"]
+            .iter()
+            .map(|o| {
+                world.verdict(
+                    revision,
+                    "test",
+                    &build_of(o, revision),
+                    Outcome::Pass,
+                    LANDING,
+                )
+            })
+            .collect()
+    });
+    world.in_run(CI);
+    let ci = named(CI, &[ClaimKind::Promotion], &[]);
+    world.fakes.policy.require(
+        Audience::Channel(channel.clone()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![ci.clone()],
+            approvers: Approvers::NoneNamed(vec![ci]),
+        },
+    );
+    if follows {
+        world.fakes.policy.follows(channel, false);
+    }
+    published
+}
+
+/// A move of `channel` to `published`'s version, of `asker`'s kind,
+/// after `predecessor`, signed by the host's signer holding `ci`, as the
+/// fake signer scripts it, and appended at the head of its chain; its
+/// envelope.
+fn ci_head(
+    world: &FakeWorld,
+    channel: &ChannelId,
+    published: &Published,
+    asker: Asker,
+    predecessor: Option<(&Envelope, &Promotion)>,
+) -> (Envelope, Promotion) {
+    let (version, index) = version_of(published);
+    let revision = revision_of(published);
+    let to = Moved {
+        version: version.clone(),
+        index: index.clone(),
+    };
+    let promotion = Promotion {
+        channel: channel.name.clone(),
+        component: timber_seams::ComponentName::new("repository"),
+        to: to.clone(),
+        from: predecessor.map(|(_, p)| p.to.clone()),
+        predecessor: predecessor.map(|(e, _)| e.digest()),
+        asked_by: SignerId::new(CI),
+        asker: Some(asker),
+        cause: (asker == Asker::Ci).then(|| Cause::Publish {
+            revision: revision.clone(),
+            index: index.clone(),
+        }),
+        policy: Satisfied {
+            revision: revision.clone(),
+            claims: vec![],
+        },
+        at: crate::world::WHEN,
+    };
+    world.fakes.signer.hold(&SignerId::new(CI));
+    let envelope = ok(
+        world
+            .fakes
+            .signer
+            .sign(&promotion.claim(revision), &SignerId::new(CI)),
+        "the head's sign",
+    );
+    world.fakes.signer.hold(&world.host);
+    ok(
+        timber_seams::Ledger::append(
+            &world.fakes.ledger,
+            channel,
+            &envelope,
+            promotion.predecessor.as_ref(),
+        ),
+        "the head's append",
+    );
+    (envelope, promotion)
+}
+
+/// An apply of `cache`, an environment on `channel` declared at main's
+/// head, over the world's seams; what it answered and whether the target
+/// was asked anything.
+fn applied_on(world: &FakeWorld, channel: &ChannelId) -> (SeamResult<timber_core::Applied>, bool) {
+    let head = ok(world.history().head(&world.main), "main's head");
+    world.fakes.policy.declares_at(
+        &head,
+        timber_seams::DeclaredEnvironment {
+            name: EnvironmentName::new("cache"),
+            channel: channel.clone(),
+            waits: false,
+            approvers: vec![],
+            target: Some(timber_seams::TargetTable {
+                profile: timber_seams::TargetProfile::new(crate::world::TARGET),
+                settings: serde_json::json!({}),
+            }),
+        },
+    );
+    let target =
+        world.fakes.targets[&timber_seams::TargetProfile::new(crate::world::TARGET)].clone();
+    let answer = timber_core::apply(
+        &world.seams(),
+        &world.history(),
+        &timber_core::ApplyAsk {
+            branch: world.main.clone(),
+            component: None,
+            environment: EnvironmentName::new("cache"),
+            signer: world.host.clone(),
+            at: crate::world::WHEN,
+        },
+    );
+    (answer, !target.calls().is_empty())
+}
+
+fn a_policys_move_by_a_key_or_on_another_branch(world: &FakeWorld) {
+    let published = offered_for_ci(world, CI, &beta(), true);
+    let ci = SignerId::new(CI);
+
+    world.fakes.signer.in_no_run(&ci);
+    let first = ci_head(world, &beta(), &published, Asker::Ci, None);
+    let (answer, asked) = applied_on(world, &beta());
+    assert_eq!(
+        refusal_of(answer, "the apply of a head a key signed").0,
+        Why::MoveRun {
+            signer: ci.clone(),
+            branch: world.main.clone(),
+            ran: None,
+        },
+        "a policy's move made in no run was refused for another reason"
+    );
+    assert!(!asked, "the target was asked of a head a key signed");
+
+    let dev = timber_seams::Branch::new("dev");
+    world.fakes.signer.in_run(&ci, Some(&dev));
+    ci_head(
+        world,
+        &beta(),
+        &published,
+        Asker::Ci,
+        Some((&first.0, &first.1)),
+    );
+    let (answer, asked) = applied_on(world, &beta());
+    let (why, _) = refusal_of(answer, "the apply of a head made on another branch");
+    let Why::MoveRun {
+        signer,
+        branch,
+        ran: Some(ran),
+    } = why
+    else {
+        panic!("a policy's move made on another branch was refused as {why:?}")
+    };
+    assert_eq!(
+        (signer, branch, ran.branch),
+        (ci, world.main.clone(), Some(dev))
+    );
+    assert!(
+        !asked,
+        "the target was asked of a head made on another branch"
+    );
+}
+
+/// `published`'s outputs each carrying `ci`'s provenance of the version
+/// made in a run on `main` at `at`, and its notes too where `notes`.
+fn built_by_ci(world: &FakeWorld, published: &Published, at: &Revision, notes: bool) {
+    let mut subjects: Vec<Digest> = artifacts(published).into_iter().map(|(d, _)| d).collect();
+    if notes {
+        subjects.push(notes_of(published).0);
+    }
+    let ci = FakeSigner::new();
+    ci.hold(&SignerId::new(CI));
+    for subject in subjects {
+        let provenance = ok(world.fakes.store.claims_of(&subject), "claims-of")
+            .iter()
+            .filter_map(Claim::from_envelope)
+            .find(|c| c.kind == ClaimKind::Provenance)
+            .expect("the publisher's provenance");
+        let envelope = ok(ci.sign(&provenance, &SignerId::new(CI)), "ci's sign");
+        let ran = timber_seams::Ran {
+            branch: Some(world.main.clone()),
+            revision: at.clone(),
+        };
+        let envelope = FakeSigner::forge_run(&envelope, Some(&ran));
+        ok(world.fakes.store.attach(&subject, &envelope), "the attach");
+    }
+}
+
+/// `timber follow` of `published`'s version on a host signing as `ci`:
+/// `beta`'s refusal, once it is refused, and the signs and appends it
+/// made.
+fn followed_by_ci(world: &FakeWorld, published: &Published) -> (Why, usize, usize) {
+    let (version, _) = version_of(published);
+    let (signs, appends) = (world.signs(), world.ledger_calls().len());
+    let followed = ok(
+        timber_core::follow_publish(
+            &world.seams_signing_as(CI),
+            &world.history(),
+            &timber_core::FollowPublish {
+                signer: SignerId::new(CI),
+                ..world.follow_ask(version.as_str(), None)
+            },
+        ),
+        "the policy's move",
+    );
+    let [(_, answer)] = <[_; 1]>::try_from(followed.channels).expect("beta alone follows");
+    let (why, _) = refusal_of(answer, "beta's move");
+    let appended = world.ledger_calls()[appends..]
+        .iter()
+        .filter(|op| **op == timber_fakes::LedgerOp::Append)
+        .count();
+    (why, world.signs() - signs, appended)
+}
+
+fn a_version_built_elsewhere(world: &FakeWorld) {
+    let published = offered_for_ci(world, BOX, &beta(), true);
+    let revision = revision_of(&published);
+    built_by_ci(world, &published, &revision, false);
+    let (why, signed, appended) = followed_by_ci(world, &published);
+    assert_eq!(
+        why,
+        Why::BuildRecord {
+            artifact: notes_of(&published).0,
+            branch: world.main.clone(),
+            revision: revision.clone(),
+            why: timber_seams::Unbuilt::NoProvenance,
+        },
+        "a version whose notes box built was refused for another reason"
+    );
+    assert_eq!(
+        (signed, appended),
+        (0, 0),
+        "a refused move signed or appended"
+    );
+
+    let other = FakeWorld::new();
+    let published = offered_for_ci(&other, BOX, &beta(), true);
+    let revision = revision_of(&published);
+    built_by_ci(&other, &published, &other.start, true);
+    let (why, signed, appended) = followed_by_ci(&other, &published);
+    assert_eq!(
+        why,
+        Why::BuildRecord {
+            artifact: artifacts(&published)[0].0.clone(),
+            branch: other.main.clone(),
+            revision,
+            why: timber_seams::Unbuilt::OtherRevision {
+                signer: SignerId::new(CI),
+                ran: timber_seams::Ran {
+                    branch: Some(other.main.clone()),
+                    revision: other.start.clone(),
+                },
+            },
+        },
+        "a version ci built at another revision was refused for another reason"
+    );
+    assert_eq!(
+        (signed, appended),
+        (0, 0),
+        "a refused move signed or appended"
+    );
+}
+
+fn a_persons_move_by_mains_ci_job(world: &FakeWorld) {
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    let published = offered_for_ci(world, CI, &stable, false);
+    ci_head(world, &stable, &published, Asker::Person, None);
+    let (answer, asked) = applied_on(world, &stable);
+    let (why, _) = refusal_of(answer, "the apply of a person's head main's CI job signed");
+    let Why::PersonInRun { signer, ran } = why else {
+        panic!("a person's move main's CI job signed was refused as {why:?}")
+    };
+    assert_eq!(
+        (signer, ran.branch),
+        (SignerId::new(CI), Some(world.main.clone()))
+    );
+    assert!(
+        !asked,
+        "the target was asked of a person's head made in a run"
+    );
+}
+
+fn told_before_it_is_appended(world: &FakeWorld) {
+    let published = offered_for_ci(world, CI, &beta(), true);
+    let (version, _) = version_of(&published);
+    let ci = SignerId::new(CI);
+    world.fakes.signer.hold(&ci);
+    world
+        .fakes
+        .signer
+        .in_run(&ci, Some(&timber_seams::Branch::new("dev")));
+    let (signs, calls) = (world.signs(), world.ledger_calls().len());
+    let followed = ok(
+        world.follow(&timber_core::FollowPublish {
+            signer: ci.clone(),
+            ..world.follow_ask(version.as_str(), None)
+        }),
+        "the policy's move",
+    );
+    let [(_, answer)] = <[_; 1]>::try_from(followed.channels).expect("beta alone follows");
+    let (why, _) = refusal_of(answer, "beta's move signed on another branch");
+    assert!(
+        matches!(&why, Why::MoveRun { signer, ran: Some(_), .. } if *signer == ci),
+        "beta's move signed on another branch was refused as {why:?}"
+    );
+    assert_eq!(world.signs(), signs + 1, "the move was not signed once");
+    assert!(
+        !world.ledger_calls()[calls..].contains(&timber_fakes::LedgerOp::Append),
+        "the keeper was asked to append a move told refused"
+    );
+    assert!(
+        world
+            .fakes
+            .store
+            .resolve(&crate::core::check::beta_name())
+            .is_err(),
+        "the store's name beta moved"
+    );
+    let refusals = ok(
+        timber_seams::Ledger::refusals(&world.fakes.ledger),
+        "the refusals",
+    );
+    assert!(
+        refusals.iter().any(|r| r.act == timber_seams::Act::Promote
+            && r.channel.as_ref().is_some_and(|c| c.as_str() == BETA)),
+        "the keeper recorded no refusal of beta's move: {refusals:?}"
+    );
+}
+
+/// `beta`'s name in the store.
+pub(crate) fn beta_name() -> Name {
+    timber_seams::channel_name(&beta())
 }

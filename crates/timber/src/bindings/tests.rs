@@ -205,6 +205,26 @@ fn the_modules_files_are_read_as_written() {
         ))
     );
     assert_eq!(fleet.trust, []);
+
+    host.write(include_str!("../../../../nix/tests/files/workflow.toml"));
+    let workflow = host.read().unwrap();
+    assert_eq!(
+        workflow.signing,
+        Some(Signing::Workflow {
+            signer: SignerId::new("main"),
+        })
+    );
+    assert_eq!(
+        workflow.sigstore,
+        Some(profiles::signer::Sigstore {
+            root: host
+                .home()
+                .join(".config/timber/sigstore/trusted_root.json"),
+            signing: host
+                .home()
+                .join(".config/timber/sigstore/signing_config.json"),
+        })
+    );
 }
 
 #[test]
@@ -235,6 +255,7 @@ fn no_file_reads_as_an_empty_file() {
         store: None,
         landing: None,
         signing: None,
+        sigstore: None,
         trust: Vec::new(),
         credentials: Credentials {
             file: host.file(),
@@ -546,7 +567,7 @@ fn with_no_signing_the_host_only_verifies() {
     profiles::store::layout::Layout::create(&layout).unwrap();
     let binding = bound(&host, &layout, false, For::Verify).unwrap();
     assert_eq!(binding.signer, None);
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
     for signer in &binding.seams.signers {
         match signer.sign(&claim(), &SignerId::new("laptop")) {
             Err(SeamError::Absent(a)) => {
@@ -766,6 +787,7 @@ fn p256_signed() -> Envelope {
             signer: SignerId::new(ARN),
             keyid: ARN.into(),
             sig: sig.to_der().as_bytes().to_vec(),
+            material: None,
         },
     )
 }
@@ -781,7 +803,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         .bind(&repo, For::Status)
         .unwrap_or_else(|not| panic!("status bound nothing: {not}"));
     assert_eq!(binding.signer, None, "status names a signer");
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
     for signer in &binding.seams.signers {
         for identity in [ARN, "laptop"] {
             match signer.sign(&claim(), &SignerId::new(identity)) {
@@ -1772,7 +1794,7 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
         branch()
     );
     unnamed_keeper(binding);
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
 }
 
 /// That `binding`'s keeper, in a checkout whose remote names no
@@ -1834,7 +1856,7 @@ fn status_with_no_file_binds_the_given_landing_and_the_drives_store_and_makes_no
     // every operation with the opening's words, and none is made.
     answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
     assert_eq!(binding.signer, None);
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
     assert_eq!(files(host.dir.path()), before, "binding status made a file");
 }
@@ -2187,9 +2209,19 @@ const COMMANDS: [(&str, For); 12] = [
 /// The binding the bindings file `text` makes for each command, in a
 /// checkout that is not there, the scratch directory named `<scratch>`.
 /// A file the reader reads names `[landing]`, so no binding asks git
-/// which landing a checkout is set up for.
+/// which landing a checkout is set up for. The home holds a trusted root
+/// that parses, the public-good instance's, at
+/// `~/.config/timber/sigstore/trusted_root.json`, so a case can name it
+/// beside a signing configuration that does not.
 fn bound_for_each_command(text: &str) -> String {
     let host = Host::new();
+    let sigstore = host.home().join(".config/timber/sigstore");
+    fs::create_dir_all(&sigstore).unwrap();
+    fs::write(
+        sigstore.join("trusted_root.json"),
+        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
+    )
+    .unwrap();
     host.write(text);
     assert!(
         host.read().map_or(true, |read| read.landing.is_some()),
@@ -2212,4 +2244,73 @@ fn each_wrong_bindings_file_answers_as_its_snapshot() {
             insta::assert_snapshot!(bound_for_each_command(&text));
         });
     });
+}
+
+// Requirement: promote binds no workflow identity; A host signing as a
+// workflow identity trusts it only through `[trust]`
+
+/// main's workflow identity, as `[trust.main]` and a policy list it.
+const MAIN_WORKFLOW: &str = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main";
+
+/// A host whose `[signing]` names `main` and a workflow identity, its
+/// store a layout made at `layout`, `[trust.main]` naming main's workflow
+/// where `trusted`.
+fn a_ci_jobs_host(host: &Host, layout: &Path, trusted: bool) {
+    if !layout.exists() {
+        profiles::store::layout::Layout::create(layout).unwrap();
+    }
+    let trust = if trusted {
+        format!("\n[trust.main]\nworkflow = \"{MAIN_WORKFLOW}\"\n")
+    } else {
+        String::new()
+    };
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [signing]\nsigner = \"main\"\nworkflow = \"github-actions\"\n{trust}",
+        layout.display()
+    ));
+}
+
+#[test]
+fn a_ci_jobs_host_is_refused_a_promote_naming_signing_before_anything_is_read() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    a_ci_jobs_host(&host, &layout, false);
+    match host.bind(host.dir.path(), For::Promote) {
+        Err(SeamError::Refused(r)) => {
+            let said = r.said.unwrap_or_default();
+            assert!(said.contains("[signing]"), "{said}");
+            assert!(
+                said.contains("a person's move is never signed by a CI job's identity"),
+                "{said}"
+            );
+        }
+        other => panic!("a CI job's promote was bound: {:?}", other.err()),
+    }
+    let follow = host.bind(host.dir.path(), For::Follow).unwrap();
+    assert_eq!(follow.signer, Some(SignerId::new("main")));
+    assert_eq!(follow.seams.signers.len(), 3);
+}
+
+#[test]
+fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    a_ci_jobs_host(&host, &layout, false);
+    let binding = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(binding.trust, [], "a workflow-bound host trusted its own");
+    a_ci_jobs_host(&host, &layout, true);
+    let binding = host.bind(host.dir.path(), For::Sync).unwrap();
+    assert_eq!(
+        binding.trust,
+        [NamedSigner {
+            id: SignerId::new("main"),
+            verified_by: MAIN_WORKFLOW.into(),
+            kinds: vec![],
+            checks: vec![],
+        }]
+    );
+    let status = host.bind(host.dir.path(), For::Status).unwrap();
+    assert_eq!(status.signer, None);
+    assert_eq!(status.seams.signers.len(), 3);
 }

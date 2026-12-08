@@ -109,6 +109,8 @@ in
 
   "A fleet's file" = rendersAs "fleet";
 
+  "A workflow identity's file" = rendersAs "workflow";
+
   "A host's credentials" = rendersAs "credentials";
 
   "A table set empty" =

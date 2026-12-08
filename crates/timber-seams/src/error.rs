@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
-    EnvironmentName, Moved, Moves, Outcome, OutputName, RepositoryName, RequiredClaim, Revision,
-    SignerId,
+    EnvironmentName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName, RequiredClaim,
+    Revision, SignerId,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -436,8 +436,67 @@ pub enum Why {
         from: RepositoryName,
         to: RepositoryName,
     },
+    /// `signer` signed the policy's move, and the signer seam tells its
+    /// signature as made in `ran`, none where it was made in no run, as a
+    /// key's is, and not in a run on `branch`, the branch whose landed
+    /// head holds the policy
+    /// (a-channel-move-is-signed-by-whoever-makes-it,
+    /// offering-is-never-trusting).
+    MoveRun {
+        signer: SignerId,
+        branch: Branch,
+        ran: Option<Ran>,
+    },
+    /// `artifact`, the first of a version's index found wanting, carries
+    /// no provenance of the version's `revision` made by one of the
+    /// channel's promoters in a run on `branch` at that revision, for
+    /// `why` (a-channel-move-is-signed-by-whoever-makes-it,
+    /// offering-is-never-trusting).
+    BuildRecord {
+        artifact: Digest,
+        branch: Branch,
+        revision: Revision,
+        why: Unbuilt,
+    },
+    /// `signer` signed a person's move in `ran`, a CI job's run, and a
+    /// CI job never signs a move that waits on a person
+    /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
+    PersonInRun { signer: SignerId, ran: Ran },
     /// A refusal that names nothing beyond the source's own words.
     Said,
+}
+
+/// Why an artifact's build record is wanting
+/// ([`Why::BuildRecord`]): the first provenance that came nearest, by
+/// the promoter that made it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unbuilt {
+    /// No provenance of the version's revision attached to it counts
+    /// through a promoter.
+    NoProvenance,
+    /// `signer`'s provenance was made in no run, as a key's is.
+    NoRun { signer: SignerId },
+    /// `signer`'s provenance was made in `ran`, a run on another branch
+    /// or on none.
+    OtherBranch { signer: SignerId, ran: Ran },
+    /// `signer`'s provenance was made in `ran`, a run on the branch at
+    /// another revision.
+    OtherRevision { signer: SignerId, ran: Ran },
+}
+
+impl fmt::Display for Unbuilt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Unbuilt::NoProvenance => {
+                write!(f, "no promoter's provenance made in a run is found")
+            }
+            Unbuilt::NoRun { signer } => write!(f, "{signer}'s provenance was made in no run"),
+            Unbuilt::OtherBranch { signer, ran } | Unbuilt::OtherRevision { signer, ran } => {
+                write!(f, "{signer}'s provenance was made in {ran}")
+            }
+        }
+    }
 }
 
 impl fmt::Display for Seam {
@@ -711,6 +770,33 @@ impl fmt::Display for Why {
                 "the target answers {desired} for {channel}, whose chain's head is at {head}"
             ),
             Why::RootMoved { from, to } => write!(f, "{from}'s history moved to {to}"),
+            Why::MoveRun {
+                signer,
+                branch,
+                ran,
+            } => {
+                match ran {
+                    Some(ran) => write!(f, "{signer}'s move was made in {ran}")?,
+                    None => write!(f, "{signer}'s move was made in no run")?,
+                }
+                write!(
+                    f,
+                    ", and the policy's move counts only made in a run on {branch}"
+                )
+            }
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why,
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record made in a run on {branch} at {revision}: {why}"
+            ),
+            Why::PersonInRun { signer, ran } => write!(
+                f,
+                "{signer} signed a person's move in {ran}, and a CI job never signs a person's move"
+            ),
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1423,6 +1509,110 @@ mod tests {
             };
             assert_eq!(r.said.unwrap().as_bytes(), WORDS.as_bytes());
         }
+    }
+
+    fn ran(branch: Option<&str>) -> Ran {
+        Ran {
+            branch: branch.map(Branch::new),
+            revision: Revision::new("4f2a9c1"),
+        }
+    }
+
+    #[test]
+    fn the_refusals_of_a_moves_run_and_a_versions_build_record_read_back() {
+        let artifact = Digest::of(b"notes");
+        let cases = [
+            (
+                Why::MoveRun {
+                    signer: SignerId::new("main"),
+                    branch: Branch::new("main"),
+                    ran: None,
+                },
+                "main's move was made in no run, and the policy's move counts only made in a run on main".to_string(),
+            ),
+            (
+                Why::MoveRun {
+                    signer: SignerId::new("dev-ci"),
+                    branch: Branch::new("main"),
+                    ran: Some(ran(Some("dev"))),
+                },
+                "dev-ci's move was made in a run on dev at 4f2a9c1, and the policy's move counts only made in a run on main".into(),
+            ),
+            (
+                Why::MoveRun {
+                    signer: SignerId::new("main"),
+                    branch: Branch::new("main"),
+                    ran: Some(ran(None)),
+                },
+                "main's move was made in a run on no branch at 4f2a9c1".into(),
+            ),
+            (
+                Why::BuildRecord {
+                    artifact: artifact.clone(),
+                    branch: Branch::new("main"),
+                    revision: Revision::new("9e0b2d4"),
+                    why: Unbuilt::NoProvenance,
+                },
+                format!("the artifact {artifact} has no build record made in a run on main at 9e0b2d4: no promoter's provenance made in a run is found"),
+            ),
+            (
+                Why::BuildRecord {
+                    artifact: artifact.clone(),
+                    branch: Branch::new("main"),
+                    revision: Revision::new("9e0b2d4"),
+                    why: Unbuilt::NoRun {
+                        signer: SignerId::new("laptop"),
+                    },
+                },
+                "laptop's provenance was made in no run".into(),
+            ),
+            (
+                Why::BuildRecord {
+                    artifact: artifact.clone(),
+                    branch: Branch::new("main"),
+                    revision: Revision::new("9e0b2d4"),
+                    why: Unbuilt::OtherBranch {
+                        signer: SignerId::new("main"),
+                        ran: ran(Some("dev")),
+                    },
+                },
+                "main's provenance was made in a run on dev at 4f2a9c1".into(),
+            ),
+            (
+                Why::BuildRecord {
+                    artifact: artifact.clone(),
+                    branch: Branch::new("main"),
+                    revision: Revision::new("9e0b2d4"),
+                    why: Unbuilt::OtherRevision {
+                        signer: SignerId::new("main"),
+                        ran: ran(Some("main")),
+                    },
+                },
+                "main's provenance was made in a run on main at 4f2a9c1".into(),
+            ),
+            (
+                Why::PersonInRun {
+                    signer: SignerId::new("main"),
+                    ran: ran(Some("main")),
+                },
+                "main signed a person's move in a run on main at 4f2a9c1, and a CI job never signs a person's move".into(),
+            ),
+        ];
+        for (why, names) in cases {
+            let text = why.to_string();
+            assert!(text.contains(&names), "{text} does not name {names}");
+            crate::round_trip(why.clone());
+            let not =
+                SeamError::refused(&Source::new(Seam::Policy, "fake"), why, Some(WORDS.into()));
+            assert_eq!(round_trip(&not), not);
+        }
+        let json = serde_json::to_value(Why::MoveRun {
+            signer: SignerId::new("main"),
+            branch: Branch::new("main"),
+            ran: None,
+        })
+        .unwrap();
+        assert_eq!(json["move_run"]["ran"], serde_json::Value::Null, "{json}");
     }
 
     #[test]

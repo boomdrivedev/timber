@@ -1,0 +1,11 @@
+# A Sigstore instance whose trusted root parses, the one each case's home
+# holds, and whose signing configuration is no signing configuration.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[sigstore]
+root = "~/.config/timber/sigstore/trusted_root.json"
+signing = "/dev/null"

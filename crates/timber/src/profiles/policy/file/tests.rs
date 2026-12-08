@@ -2308,3 +2308,22 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
         });
     });
 }
+
+// Requirement: Signers are named with their verifier and their reach
+
+#[test]
+fn a_workflow_identity_listed_promotes_beta_verified_by_that_identity() {
+    let identity = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main";
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "[signers.main]\nworkflow = \"{identity}\"\nkinds = [\"provenance\", \"promotion\"]\n"
+    ));
+    let main = NamedSigner {
+        id: SignerId::new("main"),
+        verified_by: identity.into(),
+        kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
+        checks: vec![],
+    };
+    let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
+    assert_eq!(beta.promoted_by(), [main]);
+}

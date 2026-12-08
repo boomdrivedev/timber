@@ -228,6 +228,7 @@ impl Signer for Kms {
                 signer: SignerId::new(key.as_str()),
                 keyid: key.to_string(),
                 sig: sig.as_ref().to_vec(),
+                material: None,
             },
         ))
     }
@@ -361,6 +362,7 @@ impl Signer for Kms {
             return Ok(Made {
                 signer: named.id.clone(),
                 expired,
+                ran: None,
             });
         }
         Err(refused(not_made(attestation, &sigs)))

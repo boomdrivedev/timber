@@ -656,6 +656,7 @@ fn made(id: &str, expired: bool) -> SeamResult<Made> {
     Ok(Made {
         signer: SignerId::new(id),
         expired,
+        ran: None,
     })
 }
 
@@ -735,6 +736,7 @@ fn another_profiles_envelope_is_refused_never_unreadable() {
             signer: SignerId::new("host"),
             keyid: String::new(),
             sig: vec![0xff, 0xfe, 0x00],
+            material: None,
         }],
         ..envelope
     };
@@ -758,6 +760,7 @@ fn a_signature_in_another_namespace_is_refused_naming_it() {
             signer: SignerId::new("host"),
             keyid: String::new(),
             sig: sig.into_bytes(),
+            material: None,
         },
     );
     let said = none_of(

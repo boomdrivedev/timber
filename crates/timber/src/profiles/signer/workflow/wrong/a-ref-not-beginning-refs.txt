@@ -1,0 +1,1 @@
+https://github.com/acme/shop/.github/workflows/ci.yml@main

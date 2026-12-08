@@ -1,0 +1,9 @@
+# Written by timber's flake module from services.timber.settings; a change goes there.
+
+[signing]
+signer = "main"
+workflow = "github-actions"
+
+[sigstore]
+root = "~/.config/timber/sigstore/trusted_root.json"
+signing = "~/.config/timber/sigstore/signing_config.json"
