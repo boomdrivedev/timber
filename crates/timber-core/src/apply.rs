@@ -307,7 +307,7 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    check::signed(
+    let made = check::signed(
         seams,
         &listed,
         &required,
@@ -315,6 +315,7 @@ fn applying(
         &head_move.promotion,
         None,
     )?;
+    check::ran(&ask.branch, &head_move.promotion, &made)?;
     check::moves_from(
         &environment.channel,
         head_move.before.as_ref(),

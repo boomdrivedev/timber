@@ -382,7 +382,7 @@ pub(crate) fn moved(
     // brought into the keeper first
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
-    let kept = kept(seams, m.listed, m.required)?;
+    let kept = kept(seams, m.branch, m.listed, m.required)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
@@ -567,7 +567,8 @@ impl Kept {
 /// names an index, the chain the claims attached there project, walked
 /// back ([`attached::walk`]) and each claim counted through the signers
 /// the channel's policy, `required`, names for its kind of move
-/// ([`check::signers_for`]): a claim that does not count refuses the move
+/// ([`check::signers_for`]), made in the run its kind asks on `branch`
+/// ([`check::ran`]): a claim that does not count refuses the move
 /// naming it and its signer, and a fork among them naming both; nothing is
 /// appended either way, and the walk is appended only with the move's own
 /// promotion ([`Kept::bring`])
@@ -576,6 +577,7 @@ impl Kept {
 /// a-claim-counts-only-through-a-signer-the-policy-names).
 pub(crate) fn kept(
     seams: &Seams,
+    branch: &Branch,
     listed: &DeclaredChannel,
     required: &Required,
 ) -> SeamResult<Kept> {
@@ -594,7 +596,7 @@ pub(crate) fn kept(
         });
     };
     for link in &attached {
-        check::signed(
+        let made = check::signed(
             seams,
             listed,
             required,
@@ -606,6 +608,7 @@ pub(crate) fn kept(
                 link.promotion.to.index
             )),
         )?;
+        check::ran(branch, &link.promotion, &made)?;
     }
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),
