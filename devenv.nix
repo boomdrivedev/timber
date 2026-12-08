@@ -442,7 +442,8 @@ in
     # The tools layer's npm: the npm projection's pack scenarios
     # (crates/timber/tests/end_to_end/npm_projection.rs) and npm install against a
     # served layout (crates/timber/tests/end_to_end/npm_served.rs) run the npm this
-    # Node.js carries.
+    # Node.js carries. check-compile-server-cases.sh makes its sockets with
+    # this node.
     pkgs.nodejs
     # The tools layer's Nix binary cache: the Nix cache target's proof
     # (crates/timber/tests/end_to_end/nix_cache.rs) starts atticd, mints its tokens
@@ -554,12 +555,15 @@ in
   # run on the cores sluice handed the run (SLUICE_JOBS, sluice 0.37.0); a
   # session's own shell has no SLUICE_JOBS, and cargo takes every core.
   #
-  # rustc compiles through the compile server and cache the host's sluice
-  # settings declare, and this shell sets nothing of its own for them: sluice
-  # hands a run the server's variables (sluice 0.43.0), none to a run holding
-  # a check the policy marks cold, and a session's own shell inherits the
-  # same from the host, which exports them into every shell. Where the host
-  # declares none, rustc runs unwrapped
+  # rustc compiles through a compile server and cache that the host
+  # declares, and this shell sets nothing of its own for them. sluice gives
+  # a run the variables of the server in the host's sluice settings (sluice
+  # 0.43.0), and gives none to a run that holds a check the policy marks
+  # cold. A session's own shell gets its variables from the host's login:
+  # on a host that the Boomdrive set configures, the places' server, which
+  # only reads the compiler cache (the-set-keeps-the-hosts-check-caches),
+  # and on another host, what the host exports into every shell. Where the
+  # host declares no server, rustc runs unwrapped
   # (timber-carries-no-compilation-cache-between-hosts;
   # check-compile-server.sh).
   #
