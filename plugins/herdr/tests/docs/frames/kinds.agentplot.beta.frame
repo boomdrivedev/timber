@@ -3,6 +3,10 @@ agentplot/beta · main, as of 2026-10-26T07:35:00Z
 channels: refused — the landing (branch, origin) refused: not landed as fetched: branch main, revision eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, fetched 2026-10-26T07:34:10Z
   ssh: connect to host example.com port 22: Connection refused
 
+drive local, store timber_local
+  unreadable — the ledger (drive, timber_local) could not read the sync of timber_local
+    database disk image is malformed
+
 environments: absent — the target (unread) holds no environment of agentplot/beta
 
 published on this host: refused — the host (/srv/beta/.git/timber/published) refused: kept other: path app/1.0.0.json

@@ -20,6 +20,17 @@
         "said": "ssh: connect to host example.com port 22: Connection refused"
       }
     },
+    "sync": {
+      "answer": "unreadable",
+      "unreadable": {
+        "source": {
+          "seam": "ledger",
+          "profile": "drive, timber_local"
+        },
+        "what": "the sync of timber_local",
+        "said": "database disk image is malformed"
+      }
+    },
     "environments": {
       "answer": "absent",
       "absent": {
@@ -45,5 +56,7 @@
         "said": null
       }
     }
-  }
+  },
+  "drive": "local",
+  "store": "timber_local"
 }

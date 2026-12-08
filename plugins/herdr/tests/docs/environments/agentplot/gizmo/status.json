@@ -201,6 +201,12 @@
         ]
       }
     },
+    "sync": {
+      "answer": "ok",
+      "value": {
+        "sync": "no_backend"
+      }
+    },
     "environments": {
       "answer": "ok",
       "value": {
@@ -349,5 +355,7 @@
         "what": "version it published"
       }
     }
-  }
+  },
+  "drive": "local",
+  "store": "timber_local"
 }
