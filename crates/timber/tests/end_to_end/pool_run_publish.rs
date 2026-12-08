@@ -24,7 +24,7 @@ use std::process::Command;
 
 use scratch::gate::Gate;
 use scratch::recorder::Recorder;
-use scratch::{git_command, moon_exec, policy_file, ssh_keygen, Repo, Scratch};
+use scratch::{git_command, moon_exec, named_origin, policy_file, ssh_keygen, Repo, Scratch};
 use serde_json::Value;
 use timber::profiles::store::layout::Layout;
 use timber_seams::{Digest, Held, Manifest, Store};
@@ -209,13 +209,16 @@ impl Pool {
         host.timber(job, &["push", "--left", "--json"])
     }
 
-    /// A fresh clone, bound to the layout, sluice on `origin`, a key of
-    /// its own and the job that tells the gate, since the policy lets the
-    /// publisher offer and names no acceptance
-    /// (the-core-starts-nothing-after-an-offer-or-a-landing), publishing
-    /// `landed`; the clone, and the publish's exit and answer.
+    /// A fresh clone, its `origin` named `agentplot/pool` so the keeper
+    /// keeps its records by that name
+    /// (timbers-records-are-events-of-its-store-for-each-drive), bound to
+    /// the layout, sluice on `origin`, a key of its own and the job that
+    /// tells the gate, since the policy lets the publisher offer and names
+    /// no acceptance (the-core-starts-nothing-after-an-offer-or-a-landing),
+    /// publishing `landed`; the clone, and the publish's exit and answer.
     fn publish(&self, landed: &str) -> (Repo, Option<i32>, Value) {
         let clone = self.scratch.clone_as("publisher");
+        named_origin(&clone, &self.scratch.remote, "agentplot/pool");
         let host = Host::new(&self.scratch, PUBLISHER);
         keygen(&host.home.join(".config/timber/signing"), "host@publisher");
         host.bind(&format!(
