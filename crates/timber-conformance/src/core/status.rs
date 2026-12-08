@@ -34,10 +34,10 @@ use timber_core::{
 };
 use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, ClaimKind,
-    ComponentName, DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves,
-    Name, NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId,
-    Store, TargetProfile, TargetTable, Version, Why,
+    channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
+    NamedSigner, Read, Required, Revision, Seam, SeamError, Signer, SignerId, Store, TargetProfile,
+    TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing, TAG, VERSION};
@@ -1222,16 +1222,10 @@ fn an_environment_after_another(world: &FakeWorld) {
         &[environment(FIRST)],
         &[reporter()],
         Required::Channel {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![named(GATE, &[ClaimKind::Acceptance])],
-                asked_of: AskedOf::Every,
-            }],
+            claims: vec![],
             bound_to: Some(ChannelName::new(FIRST)),
-            promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![]),
+            promoted_by: vec![named(GATE, &[ClaimKind::Promotion])],
+            approvers: Approvers::NoneNamed(vec![named(GATE, &[ClaimKind::Promotion])]),
         },
     );
     declares(world, FIRST, FIRST, true, &[OPS]);

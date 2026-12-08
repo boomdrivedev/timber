@@ -86,6 +86,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[35, 105],
             run: where_a_move_moves_from,
         },
+        Scenario {
+            name: "one judgment for three callers",
+            plays: None,
+            cites: &[28, 42],
+            run: one_judgment_for_three_callers,
+        },
     ]
 }
 
@@ -769,5 +775,155 @@ fn where_a_move_moves_from(_: &FakeWorld) {
     assert_eq!(
         check::moves_from(&stable, Some(&first), &a_move(Some("0.1.0"), "0.2.0")),
         Ok(())
+    );
+}
+
+/// The refusal `answer` is, its why and its words.
+fn refusal_of<T: std::fmt::Debug>(answer: SeamResult<T>, asked: &str) -> (Why, String) {
+    match answer {
+        Err(SeamError::Refused(r)) => (r.why, r.said.unwrap_or_default()),
+        other => panic!("{asked} answered {other:?}, not refused"),
+    }
+}
+
+fn one_judgment_for_three_callers(world: &FakeWorld) {
+    let published = offered_under(world, each_version());
+    let (_, index) = version_of(&published);
+    let revision = revision_of(&published);
+    let host = named(HOST, &[ClaimKind::Provenance, ClaimKind::Promotion], &[]);
+    world.fakes.policy.require(
+        Audience::Channel(beta()),
+        Required::Channel {
+            claims: vec![review()],
+            bound_to: None,
+            promoted_by: vec![host],
+            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+        },
+    );
+    let wanting = Why::Wanting {
+        kind: ClaimKind::Review,
+        check: None,
+        environment: None,
+        signers: vec![SignerId::new("reviewer")],
+    };
+    let signed = signs(world);
+
+    // The policy's move.
+    let followed = ok(
+        world.follow(&world.follow_ask(VERSION, None)),
+        "the policy's move",
+    );
+    let [(_, followed)] = <[_; 1]>::try_from(followed.channels).expect("beta alone follows");
+    let (why, by_follow) = refusal_of(followed, "the policy's move of beta");
+    assert_eq!(
+        why, wanting,
+        "the policy's move was refused for another claim"
+    );
+
+    // A person's move, signed by beta's one approver.
+    let mut seams = world.seams();
+    let desk = FakeSigner::new();
+    desk.hold(&SignerId::new("desk"));
+    seams.signers.insert(0, Box::new(desk));
+    let (why, by_promote) = refusal_of(
+        timber_core::promote(
+            &seams,
+            &world.history(),
+            &timber_core::PromoteAsk {
+                channel: ChannelName::new(BETA),
+                signer: SignerId::new("desk"),
+                ..world.promote_ask(BETA, timber_core::To::Version(Version::new(VERSION)))
+            },
+        ),
+        "a person's move of beta",
+    );
+    assert_eq!(
+        why, wanting,
+        "the person's move was refused for another claim"
+    );
+    assert_eq!(signs(world), signed, "a refused move signed");
+
+    // An apply of an environment on beta whose head names the version,
+    // the policy's move made before the review was required.
+    let promotion = Promotion {
+        channel: ChannelName::new(BETA),
+        component: timber_seams::ComponentName::new("repository"),
+        to: Moved {
+            version: Version::new(VERSION),
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: SignerId::new(HOST),
+        asker: Some(Asker::Ci),
+        cause: Some(Cause::Publish {
+            revision: revision.clone(),
+            index: index.clone(),
+        }),
+        policy: Satisfied {
+            revision: revision.clone(),
+            claims: vec![],
+        },
+        at: crate::world::WHEN,
+    };
+    let envelope = ok(
+        world
+            .fakes
+            .signer
+            .sign(&promotion.claim(revision.clone()), &SignerId::new(HOST)),
+        "the head's sign",
+    );
+    ok(
+        timber_seams::Ledger::append(&world.fakes.ledger, &beta(), &envelope, None),
+        "the head's append",
+    );
+    let head = ok(world.history().head(&world.main), "main's head");
+    world.fakes.policy.declares_at(
+        &head,
+        timber_seams::DeclaredEnvironment {
+            name: EnvironmentName::new("cache"),
+            channel: beta(),
+            waits: false,
+            approvers: vec![],
+            target: Some(timber_seams::TargetTable {
+                profile: timber_seams::TargetProfile::new(crate::world::TARGET),
+                settings: serde_json::json!({}),
+            }),
+        },
+    );
+    let target =
+        world.fakes.targets[&timber_seams::TargetProfile::new(crate::world::TARGET)].clone();
+    let (why, by_apply) = refusal_of(
+        timber_core::apply(
+            &world.seams(),
+            &world.history(),
+            &timber_core::ApplyAsk {
+                branch: world.main.clone(),
+                component: None,
+                environment: EnvironmentName::new("cache"),
+                signer: SignerId::new(HOST),
+                at: crate::world::WHEN,
+            },
+        ),
+        "the apply of beta's head",
+    );
+    assert_eq!(why, wanting, "the apply was refused for another claim");
+    assert!(target.calls().is_empty(), "the target was asked");
+
+    let first = &artifacts(&published)[0].0;
+    for (caller, words) in [
+        ("the policy's move", &by_follow),
+        ("the person's move", &by_promote),
+        ("the apply", &by_apply),
+    ] {
+        assert!(
+            words.contains(first.as_str()),
+            "{caller}'s refusal names another artifact: {words}"
+        );
+    }
+    assert_eq!(
+        (&by_follow, &by_promote),
+        (&by_apply, &by_apply),
+        "the three callers' refusals differ"
     );
 }
