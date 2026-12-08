@@ -134,7 +134,7 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
         Scenario {
             name: "each way a channel moves",
             plays: None,
-            cites: &[131, 37, 83, 95],
+            cites: &[131, 37, 83],
             run: each_way_a_channel_moves,
         },
         Scenario {

@@ -32,6 +32,7 @@ const KEYLESS: &str = "phase 2 · keyless signing";
 const REBUILD: &str = "phase 2 · the verifier's rebuild";
 const LINK: &str = "phase 2 · a publish's link";
 const PHASE_2: &str = "phase 2";
+const NO_GATE: &str = "a-channel-move-is-signed-by-whoever-makes-it";
 
 // One entry per line, as the module says, wider than the formatter's
 // width.
@@ -51,6 +52,14 @@ pub const PENDING: &[Pending] = &[
     Pending { clause: 127, unit: PHASE_2, why: "A channel declared by a pattern over branch names, which no unit of phase 1 carves." },
     Pending { clause: 128, unit: PHASE_2, why: "Several promotions in one act, which no unit of phase 1 carves." },
     Pending { clause: 129, unit: PHASE_2, why: "The asker named by an identity the owner's identity provider issued, and phase 1 binds none." },
+    Pending { clause: 25, unit: NO_GATE, why: "No act accepts a version: each check of a move works out from the version's claims whether it carries every claim the policy requires, and no claim records it." },
+    Pending { clause: 26, unit: NO_GATE, why: "No acceptance claim is attached to an index, so no scenario holds what an acceptance changes; a move attaches its own promotion alone." },
+    Pending { clause: 27, unit: NO_GATE, why: "No gate offers or accepts: a host's key counts for a move only through the list its kind names, which the check group and S9 play." },
+    Pending { clause: 94, unit: NO_GATE, why: "Nothing is accepted, so nothing accepted is un-accepted: each move is checked again under the policy at the landed head." },
+    Pending { clause: 95, unit: NO_GATE, why: "No gate is told of a publish: a publish moves nothing, and main's CI job runs `timber follow` as a step of its own." },
+    Pending { clause: 96, unit: NO_GATE, why: "No host holds a gate's key: the policy's move is signed by one of the channel's promoters, and a person's by an approver." },
+    Pending { clause: 108, unit: NO_GATE, why: "No host offers and accepts, since nothing accepts; one host's key that offers and moves counts through the lists the policy names." },
+    Pending { clause: 130, unit: NO_GATE, why: "No index is told to a gate, so none is judged as told: the policy's move resolves the version's name itself." },
 ];
 
 /// A part of a clause a scenario cites that waits: the part, the unit
