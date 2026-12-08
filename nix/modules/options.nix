@@ -11,7 +11,9 @@
 # key the module does not declare passes to the file, and timber, which
 # refuses a table it does not bind, judges it. That a seam's table names
 # one profile, that `kms` stands alone, and every given binding are
-# timber's, refused or given at its read, naming the table. A signing key
+# timber's, refused or given at its read, naming the table. A `ledger`
+# fails evaluation naming it: each chain is kept in timber's store for the
+# drive, which the file does not bind. A signing key
 # and a credential are named by their paths outside the store, since the
 # file is in the store, which every user reads: one in the store, one that
 # is no path, or a Nix path value, fails evaluation saying so, and the
@@ -116,6 +118,13 @@ let
   );
 
   remote = unset types.str "The remote the landing reads, by its name in the checkout. Where unset, the repository's own refs.";
+
+  # `ledger`, which the file does not bind: each chain is kept in timber's
+  # store for the drive (timbers-records-are-events-of-its-store-for-each-drive).
+  ledgerSet = lib.optional (cfg.settings ? ledger) {
+    assertion = false;
+    message = "services.timber.settings.ledger binds nothing: each chain is kept in timber's store for the drive, which the bindings file does not bind; remove it";
+  };
 in
 {
   options.services.timber = {
@@ -148,20 +157,6 @@ in
               }) "`branch = { }`: a plain branch's landing, its refs read from `remote` (C.6).";
             })
             "`[landing]`: what says a revision landed, named by its one key, `sluice` or `branch`. Where unset, sluice where the repository's `HEAD` commit holds `.config/sluice.toml`, and a plain branch otherwise, over the checkout's `origin` or its one remote (118, C.5, C.6).";
-        ledger =
-          unset
-            (table {
-              git_ref =
-                unset
-                  (table {
-                    remote = unset types.str "The remote the chain is pushed to and fetched from, with the host's own git credentials. Where unset, the repository's own refs.";
-                  })
-                  "`git_ref = { }`: each channel's chain in the repository's refs, `refs/timber/ledger/<channel>` (C.13).";
-              store =
-                unset (table { })
-                  "`store = { }`: each channel's chain held as the promotion claims in the store `[store]` names (C.14).";
-            })
-            "`[ledger]`: where each channel's chain is held, named by its one key, `git_ref` or `store`. Where unset, the git ref on the landing's remote, or the repository's own refs where the landing has none (118, C.13).";
         signing =
           unset
             (table {
@@ -196,6 +191,6 @@ in
 
   config = lib.mkMerge [
     { services.timber.text = render (prune cfg.settings); }
-    (lib.mkIf cfg.enable { assertions = keyOutside ++ credentialsOutside; })
+    (lib.mkIf cfg.enable { assertions = keyOutside ++ credentialsOutside ++ ledgerSet; })
   ];
 }
