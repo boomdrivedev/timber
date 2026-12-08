@@ -29,7 +29,7 @@ environments and record (S10).
 #### Scenario: The store unreachable
 
 - **WHEN** every operation of the bound store is unreadable and status is asked
-- **THEN** status answers the same channels, chains, environments and record it answered before, nothing is refused, and the signers and targets record no call
+- **THEN** status answers the same channels, chains, environments and record it answered before, nothing is refused, no signer signs anything, and the targets record no call
 
 #### Scenario: Nothing written but the copy
 

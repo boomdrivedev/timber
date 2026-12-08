@@ -138,7 +138,7 @@ C.10).
 #### Scenario: beta moves on the next landing
 
 - **WHEN** the repository's policy then lists the host's name with the line `signing.key.pub` holds, for provenance only, names no other signer and writes no channel, a later revision that changes the component lands, and the built binary runs `timber publish` on the same host
-- **THEN** the same run accepts that version, the acceptance saying one host offered and accepted, `beta`'s chain in `timber_local` holds one promotion to its index, no ref under `refs/timber/` is written, and the exit code is 0
+- **THEN** the same run accepts that version, the acceptance saying one host offered and accepted, `beta`'s chain in `timber_local` holds one promotion to its index, no ref under `refs/timber/ledger/` is written, and the exit code is 0
 
 #### Scenario: Verify after listing the made key
 

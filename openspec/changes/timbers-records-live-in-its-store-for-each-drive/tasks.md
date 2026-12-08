@@ -53,4 +53,4 @@ Every command runs inside the devenv shell, as written.
 
 ## 7. The specs
 
-- [ ] 7.1 Keep each delta spec true to what was built, and amend any requirement the build showed wrong. Check: `devenv shell -- openspec validate timbers-records-live-in-its-store-for-each-drive --strict` and `devenv shell -- moon run root:changes`.
+- [x] 7.1 Keep each delta spec true to what was built, and amend any requirement the build showed wrong. Check: `devenv shell -- openspec validate timbers-records-live-in-its-store-for-each-drive --strict` and `devenv shell -- moon run root:changes`.

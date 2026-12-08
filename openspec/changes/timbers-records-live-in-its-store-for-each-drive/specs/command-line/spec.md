@@ -169,11 +169,18 @@ signing as the host's `[signing]` signer (95, 108, 130).
 ### Requirement: Each command that records or reads takes its drive
 
 `publish`, `promote`, `apply`, `rebuild` and `status` SHALL each take
-`--drive`, and each other command that the keeper binds SHALL take its
-drive as they do, else `TIMBER_DRIVE`, else `local`, and answer which
-drive it read or recorded in, with `--json` as a member `drive`.
+their drive from `--drive`, else `TIMBER_DRIVE`, else `local`, and each
+other command that the keeper binds SHALL take its drive from
+`TIMBER_DRIVE`, else `local`. Each of the five SHALL answer which drive
+it read or recorded in where its binding was made: last in its text, and
+with `--json` as a member `drive` of its document.
 
 #### Scenario: A drive from the environment
 
 - **WHEN** `TIMBER_DRIVE=d1 timber status --json` runs
 - **THEN** its answer's `drive` is `d1`, read from the store `timber_d1`
+
+#### Scenario: A drive named on the command line
+
+- **WHEN** `timber status --drive d1 --json` runs with `TIMBER_DRIVE` naming another drive
+- **THEN** its answer's `drive` is `d1`, and its member `store` is `timber_d1`
