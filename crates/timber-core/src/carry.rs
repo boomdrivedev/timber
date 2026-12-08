@@ -40,8 +40,10 @@ pub enum Rooted {
 /// empty, the bound root recorded; its last root the bound one, compared
 /// lowercased, nothing; another, the history carried from that root,
 /// every version each declared component's tags reach at the landed
-/// revision and every channel in force or followed by an environment, and
-/// the bound root recorded only after the carry answers.
+/// revision and every channel in force or followed by an environment,
+/// the keeper handed the record's roots and the bound one before the
+/// carry reads a chain, and the bound root recorded only after the carry
+/// answers.
 pub fn root(
     seams: &Seams,
     history: &History,
@@ -73,6 +75,8 @@ pub fn root(
     let left = seams.roots.left(&last)?;
     let versions = versions_of(history, landed, declared)?;
     let channels = channels_of(seams, landed)?;
+    let mut roots = recorded;
+    roots.push(bound.clone());
     let carried = self::history(
         Root {
             repository: &last,
@@ -86,13 +90,11 @@ pub fn root(
             source: &source,
             ledger: seams.ledger.as_ref(),
         },
+        &roots,
         &versions,
         &channels,
     )?;
     history.record_root(landed, &bound)?;
-    let mut roots = recorded;
-    roots.push(bound);
-    seams.ledger.across(&roots);
     Ok(Some(Rooted::Carried(carried)))
 }
 
@@ -264,7 +266,12 @@ pub enum ChannelCarried {
 /// `versions`, the names the record claims, and `channels`, each the
 /// policy answers, in order
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). The
-/// mark is written into the root left first, `moved` from nothing at bytes
+/// bound ledger is handed `roots` first, oldest first, the record's and
+/// the bound one last, so it reads each chain across them as the keeper
+/// of a moved repository does before any chain is read; a keeper bound
+/// with no roots, as the host's bindings bind it, reads the head left
+/// then (a-root-left-refuses-every-write-of-history). The
+/// mark is written into the root left next, `moved` from nothing at bytes
 /// naming `to`; one naming another root refuses the carry naming it. Each
 /// version is then copied, one the root left does not hold passed over;
 /// and each channel's chain read from the root left's ledger, as its
@@ -274,9 +281,11 @@ pub enum ChannelCarried {
 pub fn history(
     from: Root,
     to: Root,
+    roots: &[RepositoryName],
     versions: &[Name],
     channels: &[ChannelId],
 ) -> SeamResult<Carried> {
+    to.ledger.across(roots);
     let mark = mark(from, to)?;
 
     let mut carried_versions = Vec::new();

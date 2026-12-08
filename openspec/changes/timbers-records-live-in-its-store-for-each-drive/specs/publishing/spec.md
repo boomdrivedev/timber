@@ -5,11 +5,13 @@
 The keeper SHALL read a channel's chain across the roots the record of
 claimed versions names, oldest first, each root's promotions in the
 order they were appended, and SHALL append under the bound root alone.
-A carry SHALL append nothing to the ledger (105, 120, 121).
+A carry SHALL hand the keeper those roots, the bound one last, before
+it reads any chain, and SHALL append nothing to the ledger (105, 120,
+121).
 
 #### Scenario: A move read across its roots
 
-- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, and the gate then promotes `beta` again
+- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, through a keeper the host's bindings bind for `acme/site` with no roots, and the gate then promotes `beta` again
 - **THEN** the carry appends no promotion, and `beta`'s chain answers the promotion appended under `acme/app` and then the one under `acme/site`, which names it as its predecessor
 
 ### Requirement: A refused publish is recorded

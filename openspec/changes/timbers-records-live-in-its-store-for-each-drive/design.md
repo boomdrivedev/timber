@@ -376,8 +376,12 @@ the git ref ledger.
 
 ### 12. A moved repository's chains are read across its roots
 
-The binding hands the keeper the repository's roots as the record of
-claimed versions names them, oldest first. The keeper reads a channel's
+The host's bindings bind the keeper for the bound root with no roots,
+and the core hands it the repository's roots as the record of claimed
+versions names them, oldest first, before it reads a chain: a publish's
+carry hands the record's roots and the bound one last, before it reads
+the chain at either root, and a promotion, apply and status hand the
+record's. The keeper reads a channel's
 chain across them, each root's `Promoted` events in commit order, and
 appends under the bound root alone; a root left refuses every write of
 history (`a-root-left-refuses-every-write-of-history`). A carry copies

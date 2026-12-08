@@ -858,11 +858,13 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
     );
     // The gate's promotion under `from`: appended in the drive's store,
     // its claim attached beside the index and the channel named at it.
+    // The keeper is bound for `to` with no roots, as the host's bindings
+    // bind it; the carry hands it the roots before it reads a chain.
     let keeper = Client::new(
         kept.path(),
         &open::local(),
         &to,
-        &[from.clone(), to.clone()],
+        &[],
         None,
         std::sync::Arc::new(|| panic!("the carry started a serving process")),
     );
@@ -891,6 +893,7 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
             source: &bound_source,
             ledger: &bound_ledger,
         },
+        &[from.clone(), to.clone()],
         std::slice::from_ref(&version),
         std::slice::from_ref(&beta),
     )
