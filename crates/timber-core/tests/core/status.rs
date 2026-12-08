@@ -15,8 +15,8 @@ use timber_core::{
 };
 use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times, NOW};
 use timber_seams::{
-    Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held, Ledger,
-    Manifest, Moved, Moves, Outcome, Promotion, Read, Required, Revision, Satisfied, Seam,
+    AppliedBy, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held,
+    Ledger, Manifest, Moved, Moves, Outcome, Promotion, Read, Required, Revision, Satisfied, Seam,
     SeamError, Signer, SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
@@ -1264,7 +1264,8 @@ fn lets_report(world: &World) {
 }
 
 /// `name` declared at `main`'s head, following `channel`, waiting on
-/// `approvers` where `waits`, with no target.
+/// `approvers` where `waits`, with no target and nothing that runs its
+/// apply.
 fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approvers: &[&str]) {
     world.fakes.policy.declares_at(
         &world.history().head(&world.main).unwrap(),
@@ -1275,6 +1276,22 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
             approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
             target: None,
             applied_by: None,
+        },
+    );
+}
+
+/// `name` declared at `main`'s head, following `channel` on its own,
+/// with no target, its apply run by `applied_by`.
+fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_by: AppliedBy) {
+    world.fakes.policy.declares_at(
+        &world.history().head(&world.main).unwrap(),
+        timber_seams::DeclaredEnvironment {
+            name: env(name),
+            channel: channel.clone(),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: Some(applied_by),
         },
     );
 }
@@ -1373,6 +1390,38 @@ fn two_environments_of_one_component_are_named_with_their_channels_and_whom_they
     let desk = &environments["value"]["environments"][0];
     assert_eq!(desk["moves_on"]["by"], "asking", "{json}");
     assert_eq!(desk["moves_on"]["at"]["value"]["state"], "empty", "{json}");
+}
+
+#[test]
+fn status_carries_what_runs_each_environments_apply() {
+    let mut world = World::new();
+    let production = world.fakes.target(&TargetProfile::new("fake"));
+    declare(&world, &stable(), None);
+    let ci = AppliedBy::Ci("github-actions".into());
+    declares_applied_by(&world, "srv", &stable(), ci.clone());
+    declares(&world, "desk", &stable(), false, &[]);
+
+    let answer = asked(&world, &ask(&world));
+    assert_eq!(one(&answer, "srv").applied_by, Some(ci));
+    assert_eq!(one(&answer, "desk").applied_by, None);
+    assert!(production.calls().is_empty(), "status asked the target");
+    let json = serde_json::to_value(&answer).unwrap();
+    let environments = &json["environments"]["value"]["environments"];
+    let named = |name: &str| {
+        environments
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["environment"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {json}"))
+            .clone()
+    };
+    assert_eq!(
+        named("srv")["applied_by"],
+        serde_json::json!({ "ci": "github-actions" }),
+        "{json}"
+    );
+    assert!(named("desk").get("applied_by").is_none(), "{json}");
 }
 
 #[test]
