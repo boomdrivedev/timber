@@ -1,48 +1,55 @@
-//! `timber rebuild`: the host's record of the versions it published,
-//! rebuilt from what the store and git hold, so everything kept but the
-//! record of claimed versions can be deleted and given back to the same
-//! state (every-record-is-readable-with-no-timber-process-running). The
-//! tags carrying each component's prefix are the record of claimed
-//! versions
+//! `timber rebuild`: the drive's record of the versions published and of
+//! the environments' reports, rebuilt into the keeper from what the store
+//! and git hold, so a host's copy of the drive's store that was lost is
+//! given back to the same state
+//! (every-record-is-readable-with-no-timber-process-running,
+//! timbers-records-are-events-of-its-store-for-each-drive). The tags
+//! carrying each component's prefix are the record of claimed versions
 //! (the-version-is-derived-and-claimed-before-anything-is-packed); a tag
 //! whose revision the branch landed and whose name the store resolves to
-//! that component's index at that version is one entry, the same file a
-//! publish of it writes. Where that index names notes, the entry's
-//! commits are those the version rule derives the version from again at
-//! the tag's revision, under the policy there
+//! that component's index at that version is one publish, the same a
+//! publish of it records. Where that index names notes, its commits are
+//! those the version rule derives the version from again at the tag's
+//! revision, under the policy there
 //! (the-version-is-derived-from-history-after-the-landing,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). A tag whose
-//! name the store does not hold gets no entry, as a publish that stopped
-//! before its index keeps none.
+//! name the store does not hold gets no publish, as a publish that
+//! stopped before its index records none. Each report attached in the
+//! store beside such an index, of an environment the policy declares for
+//! the component, that the keeper lacks is recorded as signed.
 //!
-//! Every read comes before any write: the landing first, then the policy
-//! file, the tags and the store, and an answer that cannot be read, a
-//! name at anything but its index among them, is the whole answer, with
-//! the source's own words and nothing written
-//! (absent-refused-and-unreadable-are-three-answers,
-//! every-act-resolves-a-name-to-a-digest-first). The store is asked only
-//! to resolve and read; nothing is signed, and nothing but the record is
-//! written. An entry the record holds already is left as it is, held or
-//! refused, and nothing is deleted
-//! (every-record-is-readable-with-no-timber-process-running).
-//!
-//! What a rebuilt record holds is a function of the store and git alone:
-//! every version the store holds an index for under a tag the branch
-//! landed. On a host that is the store's only publisher that is what it
-//! kept; where several hosts publish to one store, it holds what the
-//! others published too, since the store keeps no word of which host
-//! offered an index
-//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//! Every read comes before any record: the landing first, then the
+//! policy file, the tags, the store and the keeper, read from its source
+//! alone, and an answer that cannot be read, a name at anything but its
+//! index among them, is the whole answer, with the source's own words and
+//! nothing recorded (absent-refused-and-unreadable-are-three-answers,
+//! every-act-resolves-a-name-to-a-digest-first,
+//! nothing-acts-on-a-chain-read-as-last-read). The store is asked only to
+//! resolve and read; nothing is signed, no promotion is appended, since
+//! the gate alone appends
+//! (the-ledger-is-a-signed-chain-held-behind-a-seam), and a refusal is
+//! kept in the store alone. A record the keeper holds already is left as
+//! it is, held or refused, and nothing is removed.
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    version_name, Branch, ComponentName, Digest, Held, IndexMeta, Manifest, Revision, SeamError,
-    SeamResult, Seams, Source, Version, Why,
+    utc, version_name, Branch, Claim, ComponentName, Digest, EnvironmentReport, Held, IndexMeta,
+    Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source, Version,
+    Why,
 };
 
 use crate::notes::noted;
-use crate::{answer_json, declared, Entry, History, Kept, Landed, Tag, Written, NOTES};
+use crate::{acted_reports, answer_json, declared, History, Landed, Reported, Tag, NOTES};
+
+/// What a rebuild's record of one publish or report did: recorded it, or
+/// found it held already and left it as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordedAs {
+    Recorded,
+    Held,
+}
 
 /// What a rebuild is asked: the landed revision whose policy declares
 /// the components, the branch that landed it, and the store as the
@@ -55,15 +62,14 @@ pub struct RebuildAsk {
     pub store: Source,
 }
 
-/// What a rebuild answers: the record it wrote, and each entry the
-/// store and git give with what writing it answered.
+/// What a rebuild answers: each publish the store and git give, in the
+/// order the policy declares the components and by the version rules,
+/// and each report the store holds beside their indexes, each with what
+/// recording it answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rebuilt {
-    pub record: String,
-    /// Each entry the store and git give, in the order the policy
-    /// declares the components and by the version rules, with what
-    /// writing it answered.
-    pub entries: Vec<(Entry, SeamResult<Written>)>,
+    pub entries: Vec<(Publish, SeamResult<RecordedAs>)>,
+    pub reports: Vec<(EnvironmentReport, SeamResult<RecordedAs>)>,
 }
 
 impl Serialize for Rebuilt {
@@ -77,27 +83,41 @@ impl Serialize for Rebuilt {
                 value
             })
             .collect();
-        json!({ "record": self.record, "entries": entries }).serialize(serializer)
+        let reports: Vec<Value> = self
+            .reports
+            .iter()
+            .map(|(report, answer)| {
+                let mut value = answer_json(answer);
+                value["report"] = json!({
+                    "environment": report.environment,
+                    "component": report.component,
+                    "channel": report.channel,
+                    "index": report.index,
+                    "claim": report.envelope.digest(),
+                });
+                value
+            })
+            .collect();
+        json!({ "entries": entries, "reports": reports }).serialize(serializer)
     }
 }
 
-/// The record `kept` rebuilt from the store and the history at
-/// `ask.revision`
+/// The drive's record rebuilt into the keeper from the store and the
+/// history at `ask.revision`
 /// (every-record-is-readable-with-no-timber-process-running). The
 /// landing is asked first, and a revision its branch has not landed is
 /// refused before anything else is read. A tag whose revision the branch
 /// did not land, or whose name the store does not hold, or whose index
-/// it does not hold, is passed over; every other answer that is not an
-/// entry is the whole answer, and nothing is written.
-pub fn rebuild(
-    seams: &Seams,
-    history: &History,
-    kept: &Kept,
-    ask: &RebuildAsk,
-) -> SeamResult<Rebuilt> {
+/// it does not hold, is passed over; every other answer that is not a
+/// record is the whole answer, and nothing is recorded. The keeper read
+/// as last read is unreadable with its words, whatever environments the
+/// policy declares.
+pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
+    let environments = seams.policy.environments(landed.revision())?;
     let mut entries = Vec::new();
+    let mut reports = Vec::new();
     for component in &declared.components {
         let mut tags = history.tags(&landed, &component.prefix)?;
         tags.sort_by(|a, b| {
@@ -105,6 +125,7 @@ pub fn rebuild(
                 .cmp_precedence(&b.version)
                 .then_with(|| a.version.cmp(&b.version))
         });
+        let mut indexes = Vec::new();
         for tag in tags {
             let at = match Landed::check(seams.landing.as_ref(), &ask.branch, &tag.revision) {
                 Ok(at) => at,
@@ -143,7 +164,8 @@ pub fn rebuild(
             } else {
                 None
             };
-            entries.push(Entry {
+            indexes.push(index.clone());
+            entries.push(Publish {
                 component: component.name.clone(),
                 version,
                 tag: tag.name,
@@ -154,18 +176,117 @@ pub fn rebuild(
                 notes,
             });
         }
+
+        // Each report attached beside those indexes, of an environment the
+        // policy declares for the component, that the keeper, read from
+        // its source, lacks (timber-records-a-report-before-it-attaches-it).
+        for environment in environments
+            .iter()
+            .filter(|e| e.channel.component_name() == component.name)
+        {
+            let kept = acted_reports(seams.ledger.as_ref(), &environment.name, &component.name)?;
+            for index in &indexes {
+                for envelope in seams.store.claims_of(index)? {
+                    let Some(report) = Claim::from_envelope(&envelope)
+                        .as_ref()
+                        .and_then(Reported::of)
+                        .filter(|r| {
+                            r.environment == environment.name && r.component == component.name
+                        })
+                    else {
+                        continue;
+                    };
+                    let held = kept.attached.iter().any(|r| r.envelope == envelope);
+                    reports.push((
+                        EnvironmentReport {
+                            environment: environment.name.clone(),
+                            component: component.name.clone(),
+                            channel: report.channel,
+                            index: index.clone(),
+                            envelope,
+                        },
+                        held,
+                    ));
+                }
+            }
+        }
     }
+
+    // The keeper read from its source alone, the last read before any
+    // record: one answering as last read is unreadable with its words,
+    // whether or not the policy declares an environment whose reports
+    // said so (nothing-acts-on-a-chain-read-as-last-read).
+    if let Read::Kept { at, said } = seams.ledger.read()? {
+        return Err(SeamError::unreadable(
+            &Source::new(Seam::Ledger, crate::BOUND),
+            format!(
+                "the keeper's record, which it answers as last read at {}",
+                utc(at)
+            ),
+            Some(said),
+        ));
+    }
+
+    // The records, each recorded once every read has answered: a publish
+    // held already left as it is, held with the same content and refused
+    // naming it with other.
+    let held = match seams.ledger.published(None) {
+        Ok(held) => held,
+        Err(SeamError::Absent(_)) => Vec::new(),
+        Err(not) => return Err(not),
+    };
     let entries = entries
         .into_iter()
         .map(|entry| {
-            let written = kept.write(&entry);
+            let written = recorded_publish(seams, &held, &entry);
             (entry, written)
         })
         .collect();
-    Ok(Rebuilt {
-        record: kept.dir().display().to_string(),
-        entries,
-    })
+    let reports = reports
+        .into_iter()
+        .map(|(report, held)| {
+            let written = if held {
+                Ok(RecordedAs::Held)
+            } else {
+                seams
+                    .ledger
+                    .record(&Record::Report(report.clone()))
+                    .map(|()| RecordedAs::Recorded)
+            };
+            (report, written)
+        })
+        .collect();
+    Ok(Rebuilt { entries, reports })
+}
+
+/// `entry` recorded through the keeper where the keeper holds no publish
+/// of its component and version among `held`; held where it holds one of
+/// the same content, and refused naming its component and version where
+/// it holds one of other, which is left as it is.
+fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamResult<RecordedAs> {
+    match held
+        .iter()
+        .find(|p| p.component == entry.component && p.version == entry.version)
+    {
+        Some(same) if same == entry => Ok(RecordedAs::Held),
+        Some(other) => Err(SeamError::refused(
+            &Source::new(Seam::Ledger, crate::BOUND),
+            Why::Said,
+            Some(format!(
+                "the keeper holds {} {} published from {} at {}, not {} at {}",
+                other.component,
+                other.version,
+                other.revision,
+                other.index,
+                entry.revision,
+                entry.index
+            )),
+        )),
+        None => seams
+            .ledger
+            .record(&Record::Publish(entry.clone()))
+            .map(|()| RecordedAs::Recorded),
+    }
 }
 
 /// Whether `held`, what the digest `tag`'s name resolves to holds, is

@@ -1,16 +1,16 @@
-//! `timber rebuild [revision]`: the host's record of the versions it
-//! published, rebuilt from what the store and git hold, for the
-//! components the policy file declares at a landed revision; by default
-//! the local branch's head
-//! (every-record-is-readable-with-no-timber-process-running). It writes
-//! nothing but the record, and never rewrites or deletes an entry the
-//! record holds.
+//! `timber rebuild [revision]`: the drive's record of the versions
+//! published and of the environments' reports, rebuilt into the keeper
+//! from what the store and git hold, for the components the policy file
+//! declares at a landed revision; by default the local branch's head
+//! (every-record-is-readable-with-no-timber-process-running). It records
+//! nothing but publishes and reports, appends no promotion, and never
+//! rewrites what the keeper holds.
 
 use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use timber_core::{rebuild, Kept, RebuildAsk, Rebuilt, Written};
+use timber_core::{rebuild, RebuildAsk, Rebuilt, RecordedAs};
 use timber_seams::{Branch, SeamError, SeamResult};
 
 use crate::{render, Binding};
@@ -23,6 +23,10 @@ pub struct RebuildArgs {
     /// The branch that landed it.
     #[arg(long, default_value = "main")]
     pub branch: String,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -35,13 +39,20 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
     let _ = if args.json {
-        render::json(out, &answer)
+        render::json_in(out, &answer, drive)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
-        Ok(rebuilt) => render::worst(rebuilt.entries.iter().map(|(_, a)| render::exit(a))),
+        Ok(rebuilt) => render::worst(
+            rebuilt
+                .entries
+                .iter()
+                .map(|(_, a)| render::exit(a))
+                .chain(rebuilt.reports.iter().map(|(_, a)| render::exit(a))),
+        ),
         Err(not) => render::code(not),
     }
 }
@@ -59,7 +70,7 @@ fn ask(args: &RebuildArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         revision,
         store: binding.store.clone(),
     };
-    rebuild(&binding.seams, &history, &Kept::at(&history), &ask)
+    rebuild(&binding.seams, &history, &ask)
 }
 
 fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
@@ -68,11 +79,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
         Err(not) => return render::not(out, "", not),
     };
     if rebuilt.entries.is_empty() {
-        writeln!(
-            out,
-            "the store and git hold no version for {}",
-            rebuilt.record
-        )?;
+        writeln!(out, "the store and git hold no version to record")?;
     }
     for (entry, written) in &rebuilt.entries {
         let line = format!(
@@ -80,8 +87,22 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
             entry.component, entry.version, entry.tag, entry.revision
         );
         match written {
-            Ok(Written::Wrote) => writeln!(out, "{line}: written")?,
-            Ok(Written::Held) => writeln!(out, "{line}: held")?,
+            Ok(RecordedAs::Recorded) => writeln!(out, "{line}: recorded")?,
+            Ok(RecordedAs::Held) => writeln!(out, "{line}: held")?,
+            Err(not) => {
+                writeln!(out, "{line}:")?;
+                render::not(out, "  ", not)?;
+            }
+        }
+    }
+    for (report, written) in &rebuilt.reports {
+        let line = format!(
+            "report of {} of {} on {}",
+            report.environment, report.component, report.index
+        );
+        match written {
+            Ok(RecordedAs::Recorded) => writeln!(out, "{line}: recorded")?,
+            Ok(RecordedAs::Held) => writeln!(out, "{line}: held")?,
             Err(not) => {
                 writeln!(out, "{line}:")?;
                 render::not(out, "  ", not)?;

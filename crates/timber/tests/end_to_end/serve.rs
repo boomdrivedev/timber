@@ -2,7 +2,8 @@
 //! temporary directories and `serve_on` or `serve_with` on a port of the
 //! test's own, never the core's: the process naming itself, the page
 //! named and the process started where none answers, over a scratch
-//! remote bound to a plain branch landing and the git ref ledger; an
+//! remote bound to a plain branch landing, its records in the drive's
+//! store the process leads; an
 //! asker finding a socket bound and not yet listening; the lock that
 //! keeps it one, the built binary's `timber serve` ending where it finds
 //! the lock held, two askers, and its idle endings, which wait while a
@@ -184,7 +185,7 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     fs::create_dir_all(host.config.parent().unwrap()).unwrap();
     fs::write(
         &host.config,
-        "[landing]\nbranch = { remote = \"origin\" }\n\n[ledger]\ngit_ref = { remote = \"origin\" }\n",
+        "[landing]\nbranch = { remote = \"origin\" }\n",
     )
     .unwrap();
     // The remote's address names the repository; git reads it from the
@@ -198,10 +199,16 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     ]);
     let address = free();
     let started = host.clone();
-    let answered = page(&repo.path, &host, address, move || {
-        thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
-        Ok(())
-    });
+    let answered = page(
+        &repo.path,
+        &host,
+        &timber::profiles::ledger::drive::open::local(),
+        address,
+        move || {
+            thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
+            Ok(())
+        },
+    );
     assert_eq!(answered, Ok(format!("http://{address}/o/r/status")));
     let named = RepositoryName {
         owner: "o".into(),
@@ -216,7 +223,13 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     );
 
     // Asked again, the process answers and nothing is started.
-    let again = page(&repo.path, &host, address, || panic!("started a second"));
+    let again = page(
+        &repo.path,
+        &host,
+        &timber::profiles::ledger::drive::open::local(),
+        address,
+        || panic!("started a second"),
+    );
     assert_eq!(again, Ok(format!("http://{address}/o/r/status")));
 }
 
@@ -335,17 +348,10 @@ fn an_idle_process_ends_and_lets_the_lock_go() {
     assert_eq!(get(address, "/serving.json").0, 200);
     assert_eq!(server.join().unwrap(), Ok(Served::Idle));
     assert!(asked.elapsed() >= Duration::from_secs(1));
+    // Let go even where a git another test spawned at that moment holds
+    // a copy of the lock's descriptor until it runs.
     let lock = fs::File::open(bare.host.state.join(SERVING)).unwrap();
-    // A git another test spawns at that moment may hold a copy of the
-    // lock's descriptor until it runs, a few milliseconds.
-    let ended = Instant::now();
-    while lock.try_lock().is_err() {
-        assert!(
-            ended.elapsed() < Duration::from_secs(2),
-            "the lock was not let go"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    lock.try_lock().expect("the lock was let go");
     drop(lock);
 
     // The next asker starts one again.
@@ -442,7 +448,13 @@ impl Consumer {
             owner: "agentplot".into(),
             name: "consumer".into(),
         };
-        name(&host, &repository, &repo).unwrap();
+        name(
+            &host,
+            &repository,
+            &repo,
+            &timber::profiles::ledger::drive::open::local(),
+        )
+        .unwrap();
 
         let mut fakes = Fakes::new();
         let projection = fakes.projection(&eco());
@@ -515,6 +527,7 @@ impl Consumer {
 /// `seams` as the one binding a checkout is bound to.
 fn binding(seams: timber_seams::Seams) -> Binding {
     Binding {
+        drive: timber::profiles::ledger::drive::open::local(),
         seams,
         store: Source::new(Seam::Store, "fake"),
         signer: None,

@@ -281,6 +281,11 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
         "the target was handed the version before its claims were read"
     );
     assert!(!read(&store[at..]), "the claims were read after the apply");
+    assert_eq!(
+        world.files_beside_git(),
+        Vec::<std::path::PathBuf>::new(),
+        "a record or copy file was written beside git"
+    );
 }
 
 fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {

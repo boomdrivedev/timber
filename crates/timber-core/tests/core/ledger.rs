@@ -15,7 +15,7 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim, ClaimKind,
+    channel_name, Act, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner, Outcome,
     OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam, SeamError,
     SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
@@ -307,9 +307,11 @@ fn a_declared_components_version_is_promoted_by_its_component_and_tag() {
     let before = world.fakes.store.calls().len();
     let (_, store) = moved(promoted(&world, &ask(to("0.2.0"))));
     assert!(store.is_ok(), "{store:?}");
+    // The channel's name, where the keeper holds none of its chain, then
+    // the version's (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     assert_eq!(
-        world::resolved_since(&world.fakes.store, before)[0],
-        "lib:lib-v0.2.0"
+        world::resolved_since(&world.fakes.store, before)[..2],
+        ["channel/lib/stable", "lib:lib-v0.2.0"]
     );
     assert_eq!(
         world.fakes.store.resolve(&channel_name(&stable())),
@@ -346,8 +348,8 @@ fn an_undeclared_components_version_is_promoted_by_its_bare_tag() {
     let (_, store) = moved(answer);
     assert!(store.is_ok(), "{store:?}");
     assert_eq!(
-        world::resolved_since(&world.fakes.store, before)[0],
-        "v0.1.0"
+        world::resolved_since(&world.fakes.store, before)[..2],
+        ["channel/stable", "v0.1.0"]
     );
     assert_eq!(world.fakes.store.resolve(&channel_name(&stable)), Ok(index));
 }
@@ -365,6 +367,32 @@ fn the_ledgers_append_comes_before_every_store_write() {
         }
         fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
             self.0.chain(c)
+        }
+        fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+            self.0.record(r)
+        }
+        fn published(
+            &self,
+            c: Option<&timber_seams::ComponentName>,
+        ) -> SeamResult<Vec<timber_seams::Publish>> {
+            self.0.published(c)
+        }
+        fn reports(
+            &self,
+            e: &timber_seams::EnvironmentName,
+            c: &timber_seams::ComponentName,
+        ) -> SeamResult<timber_seams::HeldReports> {
+            self.0.reports(e, c)
+        }
+        fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+            self.0.refusals()
+        }
+        fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+            self.0.sync()
+        }
+
+        fn read(&self) -> SeamResult<timber_seams::Read> {
+            self.0.read()
         }
     }
     let mut seams = world.fakes.seams();
@@ -829,6 +857,32 @@ impl Ledger for Raced {
         }
         answer
     }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.inner.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.inner.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.inner.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.inner.sync()
+    }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.inner.read()
+    }
 }
 
 /// An envelope in another form than a claim's, holding `words`.
@@ -870,6 +924,102 @@ fn another_promotion_got_there_first_and_the_ledgers_refusal_is_the_answer() {
             .iter()
             .any(|c| matches!(c.op, StoreOp::Attach | StoreOp::Name)),
         "the store was written"
+    );
+    let recorded = world.fakes.ledger.refusals_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Promote);
+    assert_eq!(recorded[0].source.seam, Seam::Ledger);
+    assert!(
+        recorded[0].words.contains(&rival.digest().to_string()),
+        "{:?}",
+        recorded[0].words
+    );
+}
+
+/// `lib` published as 0.2.0 with the second signer's rebuild and no
+/// acceptance, the policy for `stable` requiring both.
+fn unaccepted() -> World {
+    let world = World::new();
+    let index = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
+    attach(
+        &world,
+        &index,
+        REBUILD,
+        ClaimKind::Rebuild,
+        json!({ "matched": true }),
+    );
+    world.fakes.signer.hold(&SignerId::new(GATE));
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_policy(None));
+    world
+}
+
+#[test]
+fn a_refused_promotion_is_recorded_through_the_keeper_naming_what_it_names() {
+    let world = unaccepted();
+    let answer = promoted(&world, &ask(to("0.2.0")));
+    let words = answer.as_ref().unwrap_err().to_string();
+    assert!(matches!(refused(answer), Why::Wanting { .. }));
+    let recorded = world.fakes.ledger.refusals_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let refusal = &recorded[0];
+    assert_eq!(refusal.act, Act::Promote);
+    assert_eq!(refusal.channel, Some(ChannelName::new("stable")));
+    assert_eq!(refusal.component, Some(ComponentName::new("lib")));
+    assert_eq!(refusal.version, Some(Version::new("0.2.0")));
+    assert_eq!(
+        refusal.revision,
+        Some(world.history().head(&world.main).unwrap())
+    );
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(refusal.source.seam, Seam::Policy);
+    assert_eq!(refusal.words, words);
+    assert_eq!(refusal.at, AT);
+}
+
+#[test]
+fn a_refusal_the_keeper_cannot_record_is_answered_as_it_is_with_the_keepers_words_beside() {
+    let world = unaccepted();
+    world.fakes.ledger.fault(
+        LedgerOp::Record,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    match promoted(&world, &ask(to("0.2.0"))) {
+        Err(SeamError::Refused(r)) => {
+            assert!(matches!(
+                r.why,
+                Why::Wanting {
+                    kind: ClaimKind::Acceptance,
+                    ..
+                }
+            ));
+            let beside = r.unrecorded.expect("the keeper's words beside the refusal");
+            assert!(beside.contains("disk full"), "{beside}");
+        }
+        other => panic!("the promotion answered {other:?}"),
+    }
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
+}
+
+#[test]
+fn an_absent_promotion_records_no_refusal() {
+    let Two { world, .. } = two();
+    assert!(matches!(
+        promoted(&world, &ask(to("9.9.9"))),
+        Err(SeamError::Absent(_))
+    ));
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
+    assert!(
+        !world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .any(|c| c.op == LedgerOp::Record && c.given["record"]["record"] == "refusal"),
+        "an absent answer was recorded"
     );
 }
 
@@ -966,6 +1116,27 @@ fn s8_back_moves_to_the_version_the_head_moved_from_and_the_version_left_stays_r
 }
 
 #[test]
+fn a_refused_promotion_back_is_recorded_naming_the_version_it_was_to_move_back_to() {
+    let Two { world, .. } = two();
+    claim_of(promoted(&world, &ask(to("0.1.0"))));
+    claim_of(promoted(&world, &ask(to("0.2.0"))));
+    let back = PromoteAsk {
+        from: Some(Version::new("0.1.0")),
+        ..ask(To::Back)
+    };
+    assert!(matches!(
+        refused(promoted(&world, &back)),
+        Why::ChannelAt { .. }
+    ));
+    let recorded = world.fakes.ledger.refusals_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Promote);
+    assert_eq!(recorded[0].channel, Some(ChannelName::new("stable")));
+    assert_eq!(recorded[0].component, Some(ComponentName::new("lib")));
+    assert_eq!(recorded[0].version, Some(Version::new("0.1.0")));
+}
+
+#[test]
 fn back_from_an_empty_chain_or_a_first_move_is_absent_and_nothing_is_written() {
     let Two { world, .. } = two();
     let before = counts(&world);
@@ -1050,6 +1221,32 @@ impl Ledger for BetaKept {
         } else {
             chain
         })
+    }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.0.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.0.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.0.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.0.refusals()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.0.sync()
+    }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.0.read()
     }
 }
 
@@ -1450,4 +1647,257 @@ fn a_report_requirement_naming_no_signer_is_refused_naming_it_whatever_is_attach
     let why = refused(judge(&world.fakes.seams(), &after_first(vec![]), &second));
     assert_eq!(why, no_report_of_first(&[]));
     assert!(why.to_string().contains("no report of first"), "{why}");
+}
+
+// Requirement: The gate brings a chain the store lacks before its first append
+
+/// `stable`'s promotion to `to` from `from`, after `predecessor`, signed
+/// by `signer` holding `as`, as a gate before the drive's store made it.
+fn attached_promotion(
+    world: &World,
+    signer: &FakeSigner,
+    as_: &str,
+    to: (&str, &Digest),
+    from: Option<(&str, &Digest)>,
+    predecessor: Option<Digest>,
+) -> Envelope {
+    let moved = |(version, index): (&str, &Digest)| Moved {
+        version: Version::new(version),
+        index: index.clone(),
+    };
+    let promotion = Promotion {
+        channel: stable().name,
+        component: ComponentName::new("lib"),
+        to: moved(to),
+        from: from.map(moved),
+        predecessor,
+        asked_by: SignerId::new(as_),
+        policy: Satisfied {
+            revision: world.head.clone(),
+            claims: vec![],
+        },
+        at: AT - 100,
+    };
+    signer
+        .sign(&promotion.claim(world.start.clone()), &SignerId::new(as_))
+        .unwrap()
+}
+
+#[test]
+fn a_chain_from_before_the_drives_store_is_brought_before_the_gates_first_append() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two();
+    let attached = attached_promotion(
+        &world,
+        &world.fakes.signer,
+        GATE,
+        ("0.1.0", &first),
+        None,
+        None,
+    );
+    world.fakes.store.attach(&first, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), &first, None)
+        .unwrap();
+    assert!(matches!(
+        world.fakes.ledger.chain(&stable()),
+        Err(SeamError::Absent(_))
+    ));
+    let claim = claim_of(promoted(&world, &ask(to("0.2.0"))));
+    let chain = world.fakes.ledger.chain(&stable()).unwrap().claims;
+    assert_eq!(chain.len(), 2, "{chain:?}");
+    assert_eq!(
+        chain[0], attached,
+        "the attached claim was not brought as signed"
+    );
+    assert_eq!(chain[1].digest(), claim);
+    let head = Promotion::of(&Claim::from_envelope(&chain[1]).unwrap()).unwrap();
+    assert_eq!(head.predecessor, Some(attached.digest()));
+    assert_eq!(head.from.map(|m| m.index), Some(first));
+    assert_eq!(head.to.index, second);
+}
+
+#[test]
+fn an_attached_claim_no_promoter_made_refuses_the_promotion_naming_it_and_appends_nothing() {
+    let Two { world, first, .. } = two();
+    let laptop = FakeSigner::new();
+    laptop.hold(&SignerId::new("laptop"));
+    let attached = attached_promotion(&world, &laptop, "laptop", ("0.1.0", &first), None, None);
+    world.fakes.store.attach(&first, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), &first, None)
+        .unwrap();
+    match promoted(&world, &ask(to("0.2.0"))) {
+        Err(SeamError::Refused(r)) => {
+            let Why::NotPromoter {
+                channel, signer, ..
+            } = &r.why
+            else {
+                panic!("refused for {:?}", r.why)
+            };
+            assert_eq!(*channel, stable());
+            assert_eq!(*signer, SignerId::new("laptop"));
+            assert!(
+                r.said
+                    .as_deref()
+                    .is_some_and(|s| s.contains(attached.digest().as_str())),
+                "{:?}",
+                r.said
+            );
+        }
+        other => panic!("the promotion answered {other:?}"),
+    }
+    assert!(
+        !world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .any(|c| c.op == LedgerOp::Append),
+        "the keeper was appended to"
+    );
+}
+
+#[test]
+fn a_fork_among_the_attached_claims_refuses_the_promotion_naming_both() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two();
+    let root = attached_promotion(
+        &world,
+        &world.fakes.signer,
+        GATE,
+        ("0.1.0", &first),
+        None,
+        None,
+    );
+    world.fakes.store.attach(&first, &root).unwrap();
+    let [a, b] = [AT - 50, AT - 40].map(|at| {
+        let promotion = Promotion {
+            at,
+            ..Promotion::of(
+                &Claim::from_envelope(&attached_promotion(
+                    &world,
+                    &world.fakes.signer,
+                    GATE,
+                    ("0.2.0", &second),
+                    Some(("0.1.0", &first)),
+                    Some(root.digest()),
+                ))
+                .unwrap(),
+            )
+            .unwrap()
+        };
+        world
+            .fakes
+            .signer
+            .sign(&promotion.claim(world.start.clone()), &SignerId::new(GATE))
+            .unwrap()
+    });
+    for claim in [&a, &b] {
+        world.fakes.store.attach(&second, claim).unwrap();
+    }
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), &second, None)
+        .unwrap();
+    match refused(promoted(&world, &ask(to("0.2.0")))) {
+        Why::Fork { claims, .. } => {
+            assert!(
+                claims.contains(&a.digest()) && claims.contains(&b.digest()),
+                "{claims:?}"
+            );
+        }
+        why => panic!("refused for {why:?}"),
+    }
+    assert!(!world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .any(|c| c.op == LedgerOp::Append));
+}
+
+/// `stable`'s name in the store at `first`, which carries the gate's
+/// promotion to 0.1.0 as attached before the drive's store, the keeper
+/// holding none of `stable`: that promotion.
+fn attached_at_first(world: &World, first: &Digest) -> Envelope {
+    let attached = attached_promotion(
+        world,
+        &world.fakes.signer,
+        GATE,
+        ("0.1.0", first),
+        None,
+        None,
+    );
+    world.fakes.store.attach(first, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), first, None)
+        .unwrap();
+    attached
+}
+
+fn appended(world: &World) -> usize {
+    world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .filter(|c| c.op == LedgerOp::Append)
+        .count()
+}
+
+#[test]
+fn a_promotion_refused_or_absent_after_the_walk_brings_nothing_into_the_keeper() {
+    let Two { world, first, .. } = two();
+    attached_at_first(&world, &first);
+
+    let stale = PromoteAsk {
+        from: Some(Version::new("0.3.0")),
+        ..ask(to("0.2.0"))
+    };
+    assert!(
+        matches!(refused(promoted(&world, &stale)), Why::ChannelAt { .. }),
+        "a stale start was not refused naming where stable is"
+    );
+    assert!(
+        matches!(
+            promoted(&world, &ask(to("0.9.0"))),
+            Err(SeamError::Absent(_))
+        ),
+        "a version never published was not answered absent"
+    );
+    assert_eq!(appended(&world), 0, "the keeper was appended to");
+    assert!(matches!(
+        world.fakes.ledger.chain(&stable()),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
+fn a_promotion_to_where_the_attached_chain_is_answers_there_and_brings_the_chain() {
+    let Two { world, first, .. } = two();
+    let attached = attached_at_first(&world, &first);
+    let answer = promoted(&world, &ask(to("0.1.0")));
+    let Ok(Promoted::There { at, .. }) = &answer else {
+        panic!("a promotion to where stable is answered {answer:?}")
+    };
+    assert_eq!(at.index, first);
+    assert_eq!(
+        world.fakes.ledger.chain(&stable()).unwrap().claims,
+        [attached],
+        "the keeper does not hold the chain the store's claims project"
+    );
 }

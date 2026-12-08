@@ -285,61 +285,21 @@ promote, and both profiles verify-only for every other command.
 - **WHEN** a host whose `[signing]` names a KMS key ARN is bound for status
 - **THEN** both signer profiles are bound verify-only, the key service profile reaching no service, and the binding names no signer
 
-### Requirement: The file names the ledger
-
-The file SHALL bind the ledger for the host with `[ledger]`, naming its
-profile by its one key (92, 118): `git_ref`, with an optional `remote`
-holding the refs, the repository the command runs in holding them where
-none is named (C.13); or `store`, holding the chain in the store the
-host binds, through a binding of its own that never makes the store
-(C.14). `[ledger]` naming no profile, two, or an option its profile does
-not read SHALL be unreadable naming the table.
-
-#### Scenario: A git ref ledger with a remote
-
-- **WHEN** the file names `[ledger] git_ref = { remote = "origin" }`
-- **THEN** a promotion pushes its claim to `refs/timber/ledger/<channel>` on `origin`, and the file names no credential
-
-#### Scenario: A store ledger
-
-- **WHEN** the file names `[store] layout` and `[ledger] store = {}`
-- **THEN** a promotion's chain is walked from the channel's name in that layout, and the layout is not made by the ledger's binding
-
-#### Scenario: A store ledger over the given layout
-
-- **WHEN** the file names `[ledger] store = {}` and no `[store]`
-- **THEN** the chain is held in the given layout, and the ledger's binding does not make it
-
-#### Scenario: A ledger table naming two profiles
-
-- **WHEN** `[ledger]` names both `git_ref` and `store`
-- **THEN** every command bound by the file answers unreadable naming `[ledger]`, and nothing is read or written
-
-#### Scenario: No ledger table
-
-- **WHEN** the file names no `[ledger]` and `timber promote` runs, the landing bound to the remote `origin`
-- **THEN** the promotion is pushed to `refs/timber/ledger/<channel>` on `origin`, after the chain is fetched from it
-
-#### Scenario: Targets named in the host's file
-
-- **WHEN** the bindings file holds a `[targets]` table
-- **THEN** every command bound by the file answers unreadable naming `[targets]`, since the targets are the repository's to bind
-
 ### Requirement: Status is bound with nothing written
 
 Where the host holds no bindings file, status SHALL be bound as 118
 binds such a host, of what status asks: the landing, sluice where the
 repository's own tree holds `.config/sluice.toml` and the plain branch
-otherwise, and the git ref ledger, each with the remote `origin` where
-the repository has one and no remote where it has none; the policy from
-the repository; the given layout as the store; and the signer profiles
-verify-only, reaching no service (60, 92, 118,
-C.5, C.6, C.13).
+otherwise, with the remote `origin` where the repository has one and no
+remote where it has none; the keeper to timber's store for the drive;
+the policy from the repository; the given layout as the store; and the
+signer profiles verify-only, reaching no service (60, 92, 118, C.5,
+C.6).
 
 #### Scenario: A clone with no bindings file
 
 - **WHEN** status is bound on a host with no bindings file, in a clone with a remote `origin`
-- **THEN** the landing is the plain branch read from `origin`, the ledger the git ref fetched from `origin`, and no file or directory is made
+- **THEN** the landing is the plain branch read from `origin`, the keeper the drive's store, and no layout or key is made
 
 #### Scenario: A repository set up for sluice
 
@@ -354,22 +314,19 @@ C.5, C.6, C.13).
 ### Requirement: Status needs only what it asks
 
 Where the host's bindings file is there, status SHALL be bound to its
-`[landing]`, its `[store]` or the given layout, opened for the
-environments' reports and for a store ledger and never made, and, where
-named, its `[ledger]`; it SHALL need no `[signing]`, and a file naming
-no `[ledger]` SHALL bind a ledger whose every chain is absent naming
-`[ledger]` in the file, so each channel is shown absent naming it (60,
+`[landing]`, its `[store]` or the given layout, opened and never made,
+and the keeper of the drive's store; it SHALL need no `[signing]` (60,
 118).
 
 #### Scenario: A file naming a landing and no ledger
 
-- **WHEN** status is bound by a file naming `[landing]` and no `[ledger]`, `[store]` or `[signing]`
-- **THEN** the binding is made, and each channel's chain is absent naming `[ledger]` in the file
+- **WHEN** status is bound by a file naming a `[landing]` whose remote names the repository, and no `[store]` or `[signing]`
+- **THEN** the binding is made, and each channel's chain is read from the drive's store
 
 #### Scenario: A store that cannot be opened
 
-- **WHEN** status is bound by a file whose `[store]` names a layout that is not there and whose `[ledger]` is the git ref
-- **THEN** the binding is made, the channels are read from the git ref, and the store answers every operation unreadable naming the layout
+- **WHEN** status is bound by a file whose `[store]` names a layout that is not there
+- **THEN** the binding is made, the channels are read from the drive's store, and the store answers every operation unreadable naming the layout
 
 ### Requirement: The file names what tells the gate
 
@@ -428,26 +385,26 @@ otherwise as it does without one.
 
 A host with no bindings file SHALL be bound, for every command that
 reads one, status among them, as if its file were empty: the store, the
-landing, the ledger, the signer and what tells the gate each bound to
-its given binding, and nothing answered absent for the file or any table
-of it (118). A host where neither `XDG_CONFIG_HOME` nor `HOME` is set
-SHALL still answer absent naming both, since no given path can be
-placed.
+landing, the signer and what tells the gate each bound to its given
+binding, the keeper to timber's store for the command's drive, and
+nothing answered absent for the file or any table of it (118). A host
+where neither `XDG_CONFIG_HOME` nor `HOME` is set SHALL still answer
+absent naming both, since no given path can be placed.
 
 #### Scenario: Publish with nothing written
 
 - **WHEN** `timber publish <revision>` runs on a host with no bindings file, in a repository whose branch has landed the revision
-- **THEN** the version is offered into the given layout, signed by the given host key, the host's record names the store as `layout <path>` with the given layout's full path, and the same run tells the host's own gate of the version, the gate signing as the host's name
+- **THEN** the version is offered into the given layout, signed by the given host key, the publish recorded in `timber_local` names the store as `layout <path>` with the given layout's full path, and the same run tells the host's own gate of the version, the gate signing as the host's name
 
 #### Scenario: Status with nothing written
 
 - **WHEN** `timber status` runs on a host with no bindings file
-- **THEN** it reads the landing the repository is set up for, over the given landing remote, and each channel's chain from `refs/timber/ledger/...` fetched from that same remote into the repository's copy, and makes no layout, no key and no file, writing nothing but the fetched refs
+- **THEN** it reads the landing the repository is set up for, over the given landing remote, and each channel's chain from the drive's store, and makes no layout and no key
 
 #### Scenario: Two machines of one repository with nothing written
 
-- **WHEN** one machine with no bindings file, in a clone whose one remote is `origin`, publishes a version its policy accepts as one host, and a second machine with no bindings file, in another clone of `origin` that never published, runs `timber status`
-- **THEN** the second machine shows `beta` at the version the first moved it to, with the same chain
+- **WHEN** one checkout on a host with no bindings file publishes a version its policy accepts as one host, and a second checkout of the same repository on that host, which never published, runs `timber status`
+- **THEN** the second checkout shows `beta` at the version the first moved it to, with the same chain
 
 #### Scenario: An empty file
 
@@ -461,19 +418,17 @@ placed.
 
 ### Requirement: A table the file leaves out is bound to its given profile
 
-Each of `[store]`, `[landing]`, `[ledger]`, `[signing]` and `[gate]` the
-file names SHALL bind what it names, exactly as written; each it leaves
-out SHALL bind its given binding (118): the store the given layout
-(C.2); the ledger the git ref on the
-landing's remote, written or given, or the repository's own refs where
-it has none (C.13); the signer the given host key at
-`timber/host/signing.key` under that layout's data directory (C.8); the gate
-told by the host's own publish (130).
+Each of `[store]`, `[landing]`, `[signing]` and `[gate]` the file names
+SHALL bind what it names, exactly as written; each it leaves out SHALL
+bind its given binding (118): the store the given layout (C.2); the
+signer the given host key at `timber/host/signing.key` under that
+layout's data directory (C.8); the gate told by the host's own publish
+(130).
 
 #### Scenario: A registry and nothing else
 
 - **WHEN** the file names `[store] registry` and no other table
-- **THEN** publish writes into that registry, reads the landing the repository is set up for, signs with the given host key, tells the host's own gate, and the gate's promotions are appended to `refs/timber/ledger/...` on the given landing remote
+- **THEN** publish writes into that registry, reads the landing the repository is set up for, signs with the given host key, tells the host's own gate, and the gate's promotions are appended to the chains in the drive's store
 
 #### Scenario: A key service and nothing else
 
@@ -488,22 +443,22 @@ told by the host's own publish (130).
 #### Scenario: A promote with no ledger table
 
 - **WHEN** the file names no `[ledger]` and `timber promote` runs in a checkout whose one remote is `origin`
-- **THEN** the channel's chain is fetched from `origin` and the promotion is pushed to the channel's git ref there, fast-forward only
+- **THEN** the promotion is appended to the channel's chain in the drive's store, and nothing is fetched from or pushed to `origin` for it
 
 #### Scenario: A checkout with no remote and no ledger table
 
 - **WHEN** the file names no `[ledger]` and `timber promote` runs in a checkout with no remote
-- **THEN** the promotion is appended to the channel's git ref in the repository the command runs in, and nothing is pushed
+- **THEN** the promotion is unreadable naming the landing's remote, since every event of the drive's store names its repository by it, and nothing is appended or pushed
 
 #### Scenario: A written landing with no remote
 
 - **WHEN** the file names `[landing] branch = {}` and no `[ledger]`, in a checkout whose remote is `origin`
-- **THEN** the landing reads the repository's own branches, the ledger is the repository's own refs, and `origin` is not read
+- **THEN** the landing reads the repository's own branches, `origin` is not read, and the keeper answers each operation unreadable naming the landing's remote, which names no repository
 
 #### Scenario: A written landing's remote carries the given ledger
 
 - **WHEN** the file names a `[landing]` whose `remote` is `upstream`, and no `[ledger]`
-- **THEN** each channel's chain is fetched from and pushed to `upstream`, never `origin`
+- **THEN** each channel's chain is read from and appended to the drive's store, and no ref is fetched from or pushed to `upstream` or `origin` for it
 
 ### Requirement: The given landing is sluice where the repository is set up for it
 
@@ -570,9 +525,9 @@ The built binary, on a host with no bindings file, SHALL publish a
 landed revision into the given layout with a host key it makes. Once
 the policy lists the key's `signing.key.pub` line for provenance only and
 writes no channel, a later landing's publish SHALL be accepted as one
-host and move the given `beta` through the given ledger, on the
-repository's remote, in the same run, and verify SHALL count its
-provenance (S1, 80, 95, 108, 118, C.10).
+host and move the given `beta` through the drive's store in the same
+run, and verify SHALL count its provenance (S1, 80, 95, 108, 118,
+C.10).
 
 #### Scenario: The first publish on a fresh laptop
 
@@ -582,7 +537,7 @@ provenance (S1, 80, 95, 108, 118, C.10).
 #### Scenario: beta moves on the next landing
 
 - **WHEN** the repository's policy then lists the host's name with the line `signing.key.pub` holds, for provenance only, names no other signer and writes no channel, a later revision that changes the component lands, and the built binary runs `timber publish` on the same host
-- **THEN** the same run accepts that version, the acceptance saying one host offered and accepted, `beta`'s chain in `refs/timber/ledger/` holds one promotion to its index, the repository's remote holds the same chain, and the exit code is 0
+- **THEN** the same run accepts that version, the acceptance saying one host offered and accepted, `beta`'s chain in `timber_local` holds one promotion to its index, no ref under `refs/timber/ledger/` is written, and the exit code is 0
 
 #### Scenario: Verify after listing the made key
 
@@ -733,17 +688,6 @@ since status reaches no signer (60).
 - **WHEN** a host whose `[signing]` names a host key is bound for status
 - **THEN** both signer profiles are bound verify-only, and the binding names no signer
 
-### Requirement: A file with no ledger table binds the git ref on the landing's remote
-
-A file that names no `[ledger]` SHALL bind the git ref on the remote the
-landing is bound to, written or given, or with no remote where the
-landing has none (118).
-
-#### Scenario: No ledger table, the landing on upstream
-
-- **WHEN** the file names no `[ledger]`, and its `[landing]` names the remote `upstream`
-- **THEN** the ledger is the git ref on `upstream`
-
 ### Requirement: The targets are not the host's file's to name
 
 A `[targets]` table, or any table naming a target, SHALL be unreadable
@@ -753,6 +697,11 @@ naming it, since the targets are the repository's to bind (92).
 
 - **WHEN** the bindings file holds a table naming the target profile `nix_cache`
 - **THEN** every command bound by the file answers unreadable naming that table
+
+#### Scenario: Targets named in the host's file
+
+- **WHEN** the bindings file holds a `[targets]` table
+- **THEN** every command bound by the file answers unreadable naming `[targets]`, since the targets are the repository's to bind
 
 ### Requirement: Status's given layout is opened and never made
 
@@ -852,20 +801,19 @@ none, since a layout places no name by repository (C.1, C.2).
 
 Asked for a root the repository left, a binding to a registry SHALL
 bind a registry store for it under the same registry and root, reading
-past a mark naming the bound repository, and the ledger the file names
-over it: the git ref ledger as bound, and the store ledger over the
-root left's store with its chains kept apart from the bound root's,
-under `timber/left/<owner>/<name>` in the common git directory (61, 62).
+past a mark naming the bound repository, and the keeper of the drive's
+store for the root left's repository, whose chains are its own apart
+from the bound root's (61, 62).
 
 #### Scenario: A root left with the store ledger
 
-- **WHEN** a host whose file names `[ledger] store` binds the root left `acme/app`
-- **THEN** its store reads `<root>/acme/app`, and a chain read through its ledger is kept under `timber/left/acme/app`, leaving the bound root's kept chains as they were
+- **WHEN** a host binds the root left `acme/app` while bound to `acme/site`
+- **THEN** its store reads `<root>/acme/app`, and its keeper reads the chains of `acme/app` in the drive's store, leaving `acme/site`'s as they were
 
 #### Scenario: A root left with the git ref ledger
 
 - **WHEN** a host whose file names no `[ledger]` binds the root left `acme/app`
-- **THEN** its ledger reads the repository's own ledger refs
+- **THEN** its keeper reads the chains of `acme/app` in the drive's store, and no ledger ref of the repository is read
 
 ### Requirement: Prune binds the landing, the policy and the store's cache alone
 
@@ -884,3 +832,22 @@ absent naming the binding, and no signer reached (145, 135).
 
 - **WHEN** a host whose given store is a layout that does not exist is bound for prune
 - **THEN** no layout is made, and the store's answers say the layout is not there
+
+### Requirement: A ledger table is unreadable
+
+A `[ledger]` table SHALL be unreadable naming it, saying that each
+chain is kept in timber's store for the drive, and every command bound
+by the file SHALL answer so before anything it binds is read or written.
+Status SHALL still answer its record's part and the store's sync from
+the drive's store, as it does for any file it cannot read
+(every-record-is-readable-with-no-timber-process-running).
+
+#### Scenario: A file that still names a git ref ledger
+
+- **WHEN** the bindings file names `[ledger] git_ref = { remote = "origin" }`
+- **THEN** every command bound by the file answers unreadable naming `[ledger]`, and no ref, remote or bound store is read or written
+
+#### Scenario: Status with a ledger table
+
+- **WHEN** the bindings file names `[ledger]` and `timber status` runs
+- **THEN** its channels' part is unreadable naming `[ledger]`, and its record's part and the store's sync are answered from the drive's store

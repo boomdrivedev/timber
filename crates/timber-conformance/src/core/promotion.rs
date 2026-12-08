@@ -305,6 +305,32 @@ impl Ledger for Watching {
     fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
         self.inner.chain(c)
     }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.inner.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.inner.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.inner.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.inner.sync()
+    }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.inner.read()
+    }
 }
 
 fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
@@ -538,6 +564,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             "approver",
         ),
     ];
+    let asked = cases.len();
     for (claims, promoted_by, kind, signer) in cases {
         world.fakes.policy.require(
             timber_seams::Audience::Channel(stable()),
@@ -567,6 +594,21 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             before,
             "a promotion found wanting wrote or signed"
         );
+    }
+    // Each refusal is recorded naming the one component the promotion
+    // resolved, though the ask names none, and the revision of the policy.
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), asked, "{refusals:?}");
+    let head = world.history().head(&world.main).expect("main's head");
+    for refusal in &refusals {
+        assert_eq!(refusal.act, timber_seams::Act::Promote);
+        assert_eq!(
+            refusal.component,
+            Some(timber_seams::ComponentName::new("repository")),
+            "a refusal does not name the component the promotion resolved"
+        );
+        assert_eq!(refusal.revision.as_ref(), Some(&head));
+        assert_eq!(refusal.branch.as_ref(), Some(&world.main));
     }
 }
 

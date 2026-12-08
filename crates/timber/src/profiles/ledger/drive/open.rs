@@ -1,0 +1,608 @@
+//! The opening of timber's store for a drive: the drive a command names,
+//! the store's folder in timber's state, the account whose `host.toml`
+//! names the drive, and the store's tables, opened through weir-resident
+//! as every tool of the family opens its store
+//! (a-tool-opens-its-store-for-a-drive-through-weir-resident,
+//! a-store-of-a-drive-is-named-by-its-store-and-its-drive,
+//! a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+use livestore_schema::query_builder::{OnConflict, QueryBuilderError, SqlQuery};
+use livestore_schema::{Column, MaterializeContext, MaterializeError, Schema, SqlStatement, Table};
+use serde_json::{json, Value};
+use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
+use weir_resident::check::Spoken;
+use weir_resident::store::{DriveId, OpenError, OpenStore, Opening, STORES};
+use weir_resident::sync::{Attached, AttachedTokens};
+
+use super::events::{self, v1};
+use super::{MAKERS, SPOKEN};
+
+/// The store's name: a drive's store is `timber_<drive>`.
+pub const STORE: &str = "timber";
+
+/// The drive whose store never syncs, and the one a command uses where it
+/// names none (timber-takes-its-drive-from-drive-timber-drive-or-local).
+pub const LOCAL: &str = weir_resident::store::LOCAL;
+
+/// The variable that names a command's drive where `--drive` does not.
+pub const TIMBER_DRIVE: &str = "TIMBER_DRIVE";
+
+/// The file of each account's folder that attaches the host to it, as
+/// flume writes it.
+pub const HOST_TOML: &str = "host.toml";
+
+/// The first word of each call the host signs to the cloud, as flume's
+/// attach names it.
+const HOST_CALLS_WORD: &str = "boomdrive";
+
+/// The scheme of the header of each call the host signs to the cloud.
+const HOST_CALLS_SCHEME: &str = "BoomdriveHost";
+
+/// The source a drive that is no drive's id is refused as.
+fn drive_source() -> Source {
+    Source::new(Seam::Host, "drive")
+}
+
+/// The drive a command names: `named`, its `--drive`, else `variable`,
+/// `TIMBER_DRIVE`, else `local`, each empty one passed over, as boom takes
+/// its own (boom-takes-its-drive-from-drive-boom-drive-or-local). A drive
+/// that is no drive's id, letters, digits, `-` and `_`, is refused naming
+/// it before anything is read.
+pub fn drive(named: Option<&str>, variable: Option<&str>) -> SeamResult<DriveId> {
+    let drive = named
+        .filter(|drive| !drive.is_empty())
+        .or(variable.filter(|drive| !drive.is_empty()))
+        .unwrap_or(LOCAL);
+    DriveId::new(drive)
+        .map_err(|error| SeamError::refused(&drive_source(), Why::Said, Some(error.to_string())))
+}
+
+/// The drive a command names with `named`, its `--drive`, else
+/// `TIMBER_DRIVE` as this process's environment sets it, else `local`
+/// ([`drive`]).
+pub fn command_drive(named: Option<&str>) -> SeamResult<DriveId> {
+    drive(named, std::env::var(TIMBER_DRIVE).ok().as_deref())
+}
+
+/// The drive `local`.
+pub fn local() -> DriveId {
+    DriveId::new(LOCAL).expect("local is a drive")
+}
+
+/// The folder of the drive's store in timber's state folder `state`:
+/// `stores/timber_<drive>/`.
+pub fn folder(state: &Path, drive: &DriveId) -> PathBuf {
+    state.join(STORES).join(store_id(drive))
+}
+
+/// The store's id, `timber_<drive>`.
+pub fn store_id(drive: &DriveId) -> String {
+    format!("{STORE}_{}", drive.as_str())
+}
+
+/// timber's store as the cloud speaks it, given beside its schema at each
+/// opening, so weir checks each event of a commit as the cloud would check
+/// its push: the versions [`SPOKEN`] lists, the generated check, and
+/// [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
+pub fn spoken() -> Spoken {
+    Spoken {
+        versions: SPOKEN,
+        check: events::check,
+        makers: MAKERS,
+    }
+}
+
+/// The host's credential store, reached at each ask for a sync token and
+/// at no other time, so no opening, and no store with no backend, reads
+/// it.
+struct HostCredentials;
+
+impl KeyStore for HostCredentials {
+    fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
+        weir_attach::credential_store()?.keep(name, key)
+    }
+
+    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+        weir_attach::credential_store()?.read(name)
+    }
+}
+
+/// Where the host's attachments lie, as sluice, flume and boom find them:
+/// flume's accounts folder, each account's `host.toml` in a folder of its
+/// own (a-hosts-attachment-lies-in-flumes-configuration-folder), with the
+/// store of the host's key.
+#[derive(Clone)]
+pub struct Accounts {
+    folder: PathBuf,
+    keys: Arc<dyn KeyStore + Send + Sync>,
+}
+
+impl Accounts {
+    /// The accounts of the folder `folder`, with the host's credential
+    /// store.
+    pub fn at(folder: &Path) -> Accounts {
+        Accounts {
+            folder: folder.to_path_buf(),
+            keys: Arc::new(HostCredentials),
+        }
+    }
+
+    /// The accounts of the folder `folder`, whose host's key `keys` keeps:
+    /// a test's own, which reaches no credential store of the host.
+    pub fn with_keys(folder: &Path, keys: Arc<dyn KeyStore + Send + Sync>) -> Accounts {
+        Accounts {
+            folder: folder.to_path_buf(),
+            keys,
+        }
+    }
+
+    /// The accounts folder.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The `host.toml` that names `drive`: the first of the accounts, in
+    /// the order of their folders' ids, that reads and names it; none for
+    /// the drive `local`, or where none names it.
+    pub fn naming(&self, drive: &DriveId) -> Option<PathBuf> {
+        if drive.is_local() {
+            return None;
+        }
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
+            .ok()?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        folders.sort();
+        folders
+            .into_iter()
+            .map(|folder| folder.join(HOST_TOML))
+            .find(|path| {
+                matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
+                    if attachment.drives.iter().any(|named| named.id == drive.as_str()))
+            })
+    }
+
+    /// What attaches `drive`'s store to its object, where a `host.toml`
+    /// names it: none otherwise, and the store has no backend.
+    pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
+        let host_toml = self.naming(drive)?;
+        let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
+            .expect("the host's calls' labels are labels");
+        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), labels);
+        Some(Attached {
+            host_toml,
+            tokens: Arc::new(tokens),
+        })
+    }
+}
+
+/// The accounts folder of flume's configuration: `flume/accounts/` under
+/// `xdg_config_home`, else under `home`'s `.config`.
+pub fn accounts_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    let config = xdg_config_home
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(|home| home.join(".config")))?;
+    Some(config.join("flume").join("accounts"))
+}
+
+/// Each publish, by the sequence of its event.
+pub static PUBLISHES: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("publishes")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("component"))
+        .column(Column::text("version"))
+        .column(Column::text("tag"))
+        .column(Column::text("revision"))
+        .column(Column::text("branch"))
+        .column(Column::text("index"))
+        .column(Column::text("store"))
+        .column(Column::json("notes").nullable())
+        .column(Column::text("at"))
+});
+
+/// Each promotion, by the sequence of its event: a row for every
+/// `Promoted` event, never a head alone, so a chain reads every entry
+/// appended to it (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
+pub static PROMOTIONS: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("promotions")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("component"))
+        .column(Column::text("channel"))
+        .column(Column::text("index"))
+        .column(Column::text("digest"))
+        .column(Column::text("predecessor").nullable())
+        .column(Column::text("envelope"))
+});
+
+/// Each report, by the sequence of its event.
+pub static REPORTS: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("reports")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("component"))
+        .column(Column::text("environment"))
+        .column(Column::text("channel"))
+        .column(Column::text("index"))
+        .column(Column::text("digest"))
+        .column(Column::text("envelope"))
+});
+
+/// Each refusal, by the sequence of its event.
+pub static REFUSALS: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("refusals")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("act"))
+        .column(Column::text("branch").nullable())
+        .column(Column::text("revision").nullable())
+        .column(Column::text("component").nullable())
+        .column(Column::text("version").nullable())
+        .column(Column::text("channel").nullable())
+        .column(Column::text("environment").nullable())
+        .column(Column::text("index").nullable())
+        .column(Column::json("source"))
+        .column(Column::text("words"))
+        .column(Column::text("at"))
+});
+
+/// The sequence of the event a materializer is given, its place in the
+/// store's log.
+fn seq(context: &MaterializeContext<'_>) -> Value {
+    json!(context.event.seq_num.global)
+}
+
+/// The store's LiveStore schema: its four tables, and the materializer of
+/// each event, which writes the event's row by its sequence, so an event
+/// read again leaves one row, and every event is a row
+/// (timbers-records-are-events-of-its-store-for-each-drive).
+pub fn schema() -> Arc<Schema> {
+    let (publishes, promotions, reports, refusals) =
+        (&*PUBLISHES, &*PROMOTIONS, &*REPORTS, &*REFUSALS);
+    Schema::builder()
+        .table(publishes.clone())
+        .table(promotions.clone())
+        .table(reports.clone())
+        .table(refusals.clone())
+        .materialize::<v1::Published, _>(move |e, context| {
+            row(
+                publishes,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("component", json!(e.component.0)),
+                    ("version", json!(e.version.0)),
+                    ("tag", json!(e.tag)),
+                    ("revision", json!(e.revision.0)),
+                    ("branch", json!(e.branch)),
+                    ("index", json!(e.index.0)),
+                    ("store", json!(e.store)),
+                    ("notes", json!(e.notes)),
+                    ("at", json!(e.at)),
+                ],
+            )
+        })
+        .materialize::<v1::Promoted, _>(move |e, context| {
+            row(
+                promotions,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("component", json!(e.component.0)),
+                    ("channel", json!(e.channel.0)),
+                    ("index", json!(e.index.0)),
+                    ("digest", json!(e.digest.0)),
+                    ("predecessor", json!(e.predecessor)),
+                    ("envelope", json!(e.envelope.0)),
+                ],
+            )
+        })
+        .materialize::<v1::Reported, _>(move |e, context| {
+            row(
+                reports,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("component", json!(e.component.0)),
+                    ("environment", json!(e.environment.0)),
+                    ("channel", json!(e.channel.0)),
+                    ("index", json!(e.index.0)),
+                    ("digest", json!(e.digest.0)),
+                    ("envelope", json!(e.envelope.0)),
+                ],
+            )
+        })
+        .materialize::<v1::Refused, _>(move |e, context| {
+            row(
+                refusals,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("act", json!(e.act)),
+                    ("branch", json!(e.branch)),
+                    ("revision", json!(e.revision)),
+                    ("component", json!(e.component)),
+                    ("version", json!(e.version)),
+                    ("channel", json!(e.channel)),
+                    ("environment", json!(e.environment)),
+                    ("index", json!(e.index)),
+                    ("source", json!(e.source)),
+                    ("words", json!(e.words)),
+                    ("at", json!(e.at)),
+                ],
+            )
+        })
+        .build()
+}
+
+/// The statement that writes `values` as `table`'s row under its
+/// sequence, replacing the row it finds there.
+fn row<const N: usize>(
+    table: &Table,
+    values: [(&str, Value); N],
+) -> Result<SqlStatement, MaterializeError> {
+    sql(table
+        .query()
+        .insert(values)
+        .on_conflict(&["seq"], OnConflict::Replace)
+        .as_sql())
+}
+
+fn sql(query: Result<SqlQuery, QueryBuilderError>) -> Result<SqlStatement, MaterializeError> {
+    query
+        .map(SqlStatement::from)
+        .map_err(|e| MaterializeError::Other(e.to_string()))
+}
+
+/// Opens the drive's store, `stores/timber_<drive>/` of `state`, through
+/// weir-resident on the current runtime, with [`spoken`] and [`schema`],
+/// attached through `attached` where a `host.toml` names the drive, and
+/// with no backend otherwise. Its end runs on `tasks`, when `stop` is
+/// cancelled or the store is shut.
+pub async fn open(
+    state: &Path,
+    drive: &DriveId,
+    attached: Option<Attached>,
+    tasks: &TaskTracker,
+    stop: CancellationToken,
+) -> Result<OpenStore, OpenError> {
+    let mut opening = Opening::new(state, STORE, drive.as_str(), schema(), spoken());
+    opening.attached = attached;
+    weir_resident::store::open(opening, tasks, stop).await
+}
+
+#[cfg(test)]
+mod tests {
+    use livestore_schema::EventInput;
+    use weir_resident::health::SyncHealth;
+    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::sync::Backend;
+
+    use super::*;
+    use crate::profiles::ledger::drive::events::Event;
+
+    fn local() -> DriveId {
+        DriveId::new(LOCAL).unwrap()
+    }
+
+    async fn opened(kit: &Kit, drive: &DriveId, attached: Option<Attached>) -> OpenStore {
+        open(
+            kit.state(),
+            drive,
+            attached,
+            kit.tasks().tracker(),
+            kit.tasks().token().child_token(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("the store did not open: {error}"))
+    }
+
+    fn published() -> v1::Published {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Published.schema.json");
+        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        serde_json::from_value(file["examples"][0].clone()).unwrap()
+    }
+
+    fn rows(store: &OpenStore, table: &str) -> Vec<Value> {
+        store
+            .leader()
+            .expect("the store is open")
+            .query(&format!("select * from \"{table}\""))
+            .unwrap()
+            .into_iter()
+            .map(Value::Object)
+            .collect()
+    }
+
+    /// Writes the account `account`'s `host.toml` in `accounts`, attaching
+    /// the host to the cloud at an origin that refuses every connection for
+    /// `drives`.
+    fn attach(accounts: &Path, account: &str, drives: &[&str]) {
+        let folder = accounts.join(account);
+        std::fs::create_dir_all(&folder).unwrap();
+        let attachment = weir_attach::Attachment {
+            host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+            account_id: account.into(),
+            cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9").unwrap(),
+            drives: drives
+                .iter()
+                .map(|id| weir_attach::Drive {
+                    id: (*id).to_string(),
+                    name: None,
+                })
+                .collect(),
+            tools: Default::default(),
+        };
+        weir_attach::write_attachment(&folder.join(HOST_TOML), &attachment).unwrap();
+    }
+
+    #[test]
+    fn the_store_of_a_drive_is_its_folder_of_timbers_state() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            assert_eq!(store.id(), "timber_local");
+            assert_eq!(store.folder(), kit.state().join("stores/timber_local"));
+            assert_eq!(store.folder(), folder(kit.state(), &local()));
+            let d1 = DriveId::new("d1").unwrap();
+            assert_eq!(
+                folder(kit.state(), &d1),
+                kit.state().join("stores/timber_d1")
+            );
+        });
+    }
+
+    #[test]
+    fn a_store_opened_again_keeps_its_events() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            let input: EventInput = Event::Published(published()).input().unwrap();
+            store.commit(vec![input]).await.unwrap();
+            assert_eq!(rows(&store, "publishes").len(), 1);
+            store.shut().await.unwrap();
+            drop(store);
+
+            let again = opened(&kit, &local(), None).await;
+            let kept = rows(&again, "publishes");
+            assert_eq!(kept.len(), 1, "{kept:?}");
+            assert_eq!(kept[0]["version"], "0.2.0");
+            assert_eq!(kept[0]["component"], "lib");
+            assert_eq!(kept[0]["seq"], 1);
+        });
+    }
+
+    #[test]
+    fn the_drive_local_has_no_backend_whatever_an_account_names() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = Accounts::at(&kit.state().join("accounts"));
+            attach(accounts.folder(), "acc-a", &[LOCAL, "d1"]);
+            assert_eq!(accounts.naming(&local()), None);
+            let store = opened(&kit, &local(), accounts.attached(&local())).await;
+            assert!(matches!(store.backend(), Backend::None));
+            assert_eq!(store.health(), SyncHealth::NoBackend);
+        });
+    }
+
+    #[test]
+    fn a_drive_syncs_through_the_first_account_that_names_it() {
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = Accounts::at(&kit.state().join("accounts"));
+            let (d1, d2) = (DriveId::new("d1").unwrap(), DriveId::new("d2").unwrap());
+            assert_eq!(accounts.naming(&d1), None, "no account is attached yet");
+            attach(accounts.folder(), "acc-c", &["d1", "d2"]);
+            attach(accounts.folder(), "acc-b", &["d2"]);
+            attach(accounts.folder(), "acc-a", &["d3"]);
+            std::fs::create_dir_all(accounts.folder().join("acc-0")).unwrap();
+            std::fs::write(
+                accounts.folder().join("acc-0").join(HOST_TOML),
+                "not toml [",
+            )
+            .unwrap();
+            assert_eq!(
+                accounts.naming(&d1),
+                Some(accounts.folder().join("acc-c").join(HOST_TOML))
+            );
+            assert_eq!(
+                accounts.naming(&d2),
+                Some(accounts.folder().join("acc-b").join(HOST_TOML))
+            );
+            assert_eq!(accounts.naming(&DriveId::new("d4").unwrap()), None);
+            let attached = accounts.attached(&d2).expect("acc-b attaches d2");
+            assert_eq!(
+                attached.host_toml,
+                accounts.folder().join("acc-b").join(HOST_TOML)
+            );
+            let none = opened(
+                &kit,
+                &DriveId::new("d4").unwrap(),
+                accounts.attached(&DriveId::new("d4").unwrap()),
+            )
+            .await;
+            assert_eq!(none.health(), SyncHealth::NoBackend);
+        });
+    }
+
+    #[test]
+    fn a_drive_of_no_drives_form_is_refused_naming_it() {
+        for named in ["a b", "d/1", "über"] {
+            match drive(Some(named), None) {
+                Err(SeamError::Refused(refusal)) => {
+                    assert_eq!(refusal.source, drive_source());
+                    let said = refusal.said.unwrap_or_default();
+                    assert!(said.contains(named), "{said}");
+                }
+                other => panic!("the drive {named:?} answered {other:?}"),
+            }
+        }
+        assert_eq!(drive(None, None).unwrap().as_str(), LOCAL);
+        assert_eq!(drive(Some(""), Some("")).unwrap().as_str(), LOCAL);
+        assert_eq!(drive(None, Some("d2")).unwrap().as_str(), "d2");
+        assert_eq!(drive(Some("d1"), Some("d2")).unwrap().as_str(), "d1");
+    }
+
+    #[test]
+    fn the_tables_write_a_row_for_each_event_by_its_sequence() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            let example = |event: &str, n: usize| -> Value {
+                let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join(format!("../../schema/v1/{event}.schema.json"));
+                let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+                file["examples"][n].clone()
+            };
+            let events = [
+                ("v1.Published", example("Published", 0)),
+                ("v1.Promoted", example("Promoted", 0)),
+                ("v1.Promoted", example("Promoted", 1)),
+                ("v1.Reported", example("Reported", 0)),
+                ("v1.Refused", example("Refused", 0)),
+                ("v1.Refused", example("Refused", 1)),
+            ];
+            let inputs = events
+                .iter()
+                .map(|(name, args)| Event::read(name, args.clone()).unwrap().input().unwrap())
+                .collect();
+            store.commit(inputs).await.unwrap();
+            for (table, count) in [
+                ("publishes", 1),
+                ("promotions", 2),
+                ("reports", 1),
+                ("refusals", 2),
+            ] {
+                assert_eq!(rows(&store, table).len(), count, "{table}");
+            }
+            let promotions = rows(&store, "promotions");
+            assert_eq!(promotions[0]["seq"], 2);
+            assert_eq!(promotions[1]["seq"], 3);
+            assert_eq!(promotions[1]["predecessor"], Value::Null);
+        });
+    }
+
+    #[test]
+    fn an_event_its_check_refuses_is_refused_whole() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            let good = Event::Published(published()).input().unwrap();
+            let path =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Refused.schema.json");
+            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let mut refused: v1::Refused =
+                serde_json::from_value(file["examples"][0].clone()).unwrap();
+            refused.words = String::new();
+            let bad = EventInput::from(refused);
+            let answer = store.commit(vec![good, bad]).await;
+            let words = answer.expect_err("the commit was taken").to_string();
+            assert!(words.contains("v1.Refused"), "{words}");
+            assert_eq!(rows(&store, "publishes").len(), 0);
+        });
+    }
+}

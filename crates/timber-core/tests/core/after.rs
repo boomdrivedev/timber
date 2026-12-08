@@ -1,5 +1,5 @@
-//! An environment's newest report read across its channel's chain over
-//! the fakes, two versions of `lib` published in the test, each carrying
+//! An environment's newest report read from the reports the keeper holds
+//! over the fakes, two versions of `lib` published in the test, each carrying
 //! the gate's acceptance and a second signer's rebuild, and `stable`
 //! promoted between them
 //! (a-pushed-machines-report-is-a-claim-beside-its-version), its reports
@@ -11,12 +11,12 @@ use std::rc::Rc;
 use crate::world::{build_of, version_of, World};
 use serde_json::{json, Value};
 use timber_core::{newest, promote, Newest, PromoteAsk, Published, Reported, To};
-use timber_fakes::{FakeSigner, Fault, StoreOp, Times};
+use timber_fakes::{FakeSigner, StoreOp};
 use timber_seams::{
     AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
-    Envelope, EnvironmentName, Made, NamedSigner, Outcome, OutputName, Report, Required,
-    RequiredClaim, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Source, Store, Version,
-    Why,
+    Envelope, EnvironmentName, EnvironmentReport, Ledger, Made, NamedSigner, Outcome, OutputName,
+    Record, Report, Required, RequiredClaim, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
+    Source, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -218,21 +218,32 @@ fn report(
         at,
     };
     let envelope = theirs.sign(&report.claim(world.head.clone()), &id).unwrap();
-    world.fakes.store.attach(index, &envelope).unwrap();
+    kept(world, &report, &envelope);
     Newest {
         claim: envelope.digest(),
         report,
     }
 }
 
+/// `report`, signed as `envelope`, recorded through the keeper and then
+/// attached to its index, as an apply makes it.
+fn kept(world: &World, report: &Reported, envelope: &Envelope) {
+    world
+        .fakes
+        .ledger
+        .record(&Record::Report(EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: report.index.clone(),
+            envelope: envelope.clone(),
+        }))
+        .unwrap();
+    world.fakes.store.attach(&report.index, envelope).unwrap();
+}
+
 fn newest_of_srv(world: &World) -> SeamResult<Newest> {
-    newest(
-        &world.fakes.seams(),
-        &srv(),
-        &lib(),
-        &stable(),
-        &reporters(),
-    )
+    newest(&world.fakes.seams(), &srv(), &lib(), &reporters()).map(|counted| counted.newest)
 }
 
 // Requirement: An environment's newest report
@@ -287,24 +298,17 @@ fn the_newest_index_of_the_chain_carrying_a_stale_report_does_not_make_it_newest
 }
 
 #[test]
-fn each_index_the_chain_moved_to_is_asked_its_claims_once() {
-    let Two {
-        world,
-        first,
-        second,
-    } = two();
+fn the_newest_report_is_read_from_the_keeper_and_the_store_is_asked_no_claim() {
+    let Two { world, first, .. } = two();
     move_to(&world, to("0.1.0"), AT);
-    move_to(&world, to("0.2.0"), AT + HOUR);
-    move_to(&world, To::Back, AT + 2 * HOUR);
-    report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
+    let made = report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
     let before = world.fakes.store.calls().len();
-    assert!(newest_of_srv(&world).is_ok());
-    let asked: Vec<Value> = world.fakes.store.calls()[before..]
+    assert_eq!(newest_of_srv(&world), Ok(made));
+    let asked: Vec<StoreOp> = world.fakes.store.calls()[before..]
         .iter()
-        .filter(|c| c.op == StoreOp::ClaimsOf)
-        .map(|c| c.given["digest"].clone())
+        .map(|c| c.op)
         .collect();
-    assert_eq!(asked, [json!(first), json!(second)]);
+    assert!(!asked.contains(&StoreOp::ClaimsOf), "{asked:?}");
 }
 
 // Requirement: No newest report is absent or unreadable, never a guess
@@ -364,13 +368,7 @@ fn a_report_by_a_signer_that_may_not_report_counts_for_nothing_and_stays_attache
     assert_eq!(newest_of_srv(&world), Ok(counted));
     let listed_without_report = vec![named("desk", &[ClaimKind::Review])];
     assert!(matches!(
-        newest(
-            &world.fakes.seams(),
-            &srv(),
-            &lib(),
-            &stable(),
-            &listed_without_report
-        ),
+        newest(&world.fakes.seams(), &srv(), &lib(), &listed_without_report),
         Err(SeamError::Absent(_))
     ));
     let held = world.fakes.store.claims_of(&second).unwrap();
@@ -378,19 +376,16 @@ fn a_report_by_a_signer_that_may_not_report_counts_for_nothing_and_stays_attache
 }
 
 #[test]
-fn claims_the_store_cannot_read_are_unreadable_naming_the_index_in_its_own_words() {
+fn reports_the_keeper_answers_as_last_read_are_unreadable_naming_the_store_in_its_words() {
     let Two { world, first, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
-    world.fakes.store.fault(
-        StoreOp::ClaimsOf,
-        Fault::Unreadable(WORDS.into()),
-        Times::Once,
-    );
+    assert!(newest_of_srv(&world).is_ok());
+    world.fakes.ledger.unreachable(WORDS);
     match newest_of_srv(&world) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Store);
-            assert!(u.what.contains(first.as_str()), "{}", u.what);
+            assert_eq!(u.source.seam, Seam::Ledger);
+            assert!(u.what.contains("as last read"), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
         }
         other => panic!("answered {other:?}, not unreadable"),
@@ -398,7 +393,7 @@ fn claims_the_store_cannot_read_are_unreadable_naming_the_index_in_its_own_words
 }
 
 #[test]
-fn a_chain_the_ledger_cannot_read_is_unreadable_naming_it() {
+fn reports_the_keeper_cannot_read_are_unreadable_naming_them() {
     let Two { world, first, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
@@ -406,7 +401,7 @@ fn a_chain_the_ledger_cannot_read_is_unreadable_naming_it() {
     match newest_of_srv(&world) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Ledger);
-            assert!(u.what.contains("lib/stable"), "{}", u.what);
+            assert!(u.what.contains("srv of lib"), "{}", u.what);
             assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
         }
         other => panic!("answered {other:?}, not unreadable"),
@@ -418,7 +413,7 @@ fn a_policy_letting_no_signer_report_is_absent_saying_so() {
     let Two { world, first, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
-    match newest(&world.fakes.seams(), &srv(), &lib(), &stable(), &[]) {
+    match newest(&world.fakes.seams(), &srv(), &lib(), &[]) {
         Err(SeamError::Absent(a)) => {
             assert!(a.what.contains("environment srv of lib"), "{}", a.what);
             assert!(
@@ -434,7 +429,7 @@ fn a_policy_letting_no_signer_report_is_absent_saying_so() {
 // Requirement: An environment's newest report: told newest first
 
 #[test]
-fn two_reports_at_one_moment_answer_the_later_in_chain_order() {
+fn two_reports_at_one_moment_answer_the_later_recorded() {
     let Two {
         world,
         first,
@@ -541,7 +536,7 @@ fn report_under_key(world: &World, (version, index): (&str, &Digest), at: u64) -
         signature.keyid = KEY.into();
         signature.sig = b"a P-256 signature".to_vec();
     }
-    world.fakes.store.attach(index, &envelope).unwrap();
+    kept(world, &report, &envelope);
     Newest {
         claim: envelope.digest(),
         report,
@@ -578,7 +573,7 @@ fn an_older_report_whose_signer_cannot_be_told_is_never_told() {
     );
     let (seams, asked) = with_key_service(&world);
     assert_eq!(
-        newest(&seams, &srv(), &lib(), &stable(), &with_kms()),
+        newest(&seams, &srv(), &lib(), &with_kms()).map(|counted| counted.newest),
         Ok(newer)
     );
     assert_eq!(asked.get(), 0, "the older report was told");
@@ -596,7 +591,7 @@ fn a_newer_report_whose_signer_cannot_be_told_is_unreadable_naming_it_and_the_ke
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
     let newer = report_under_key(&world, ("0.2.0", &second), AT + HOUR);
     let (seams, asked) = with_key_service(&world);
-    match newest(&seams, &srv(), &lib(), &stable(), &with_kms()) {
+    match newest(&seams, &srv(), &lib(), &with_kms()) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Signer, "kms"));
             assert!(u.what.contains(newer.claim.as_str()), "{}", u.what);

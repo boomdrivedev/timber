@@ -10,7 +10,7 @@ use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{promote, Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
-    AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Act, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, EnvironmentName, Ledger, NamedSigner, Promotion, Required,
     RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
@@ -200,7 +200,8 @@ fn to(version: &str) -> To {
 }
 
 /// A report of `environment` of `lib` running `version` at `index`, from
-/// an apply at `at`, signed by `signer` and attached to the index.
+/// an apply at `at`, signed by `signer`, recorded through the keeper and
+/// attached to the index, as an apply makes it.
 fn report(
     world: &World,
     signer: &str,
@@ -222,6 +223,17 @@ fn report(
         at,
     };
     let envelope = theirs.sign(&report.claim(world.head.clone()), &id).unwrap();
+    timber_seams::Ledger::record(
+        &world.fakes.ledger,
+        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: index.clone(),
+            envelope: envelope.clone(),
+        }),
+    )
+    .unwrap();
     world.fakes.store.attach(index, &envelope).unwrap();
     Newest {
         claim: envelope.digest(),
@@ -544,6 +556,35 @@ fn an_environment_with_no_report_holds_the_channel_naming_its_absent_answer() {
     assert!(chain_of(&world, &of("eu")).is_empty());
 }
 
+#[test]
+fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_the_keeper() {
+    let Two { world, first, .. } = two();
+    after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
+    // The keeper answered srv's reports once; then its source stops
+    // answering, and it answers them as last read.
+    world.fakes.ledger.reports(&env("srv"), &lib()).unwrap();
+    world.fakes.ledger.unreachable("not connected");
+    let before = counts(&world);
+
+    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let Ok(After::Held { reports }) = answer else {
+        panic!("answered {answer:?}, not held")
+    };
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports[0].0, env("srv"));
+    match &reports[0].1 {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, timber_seams::Seam::Ledger, "{u:?}");
+            assert_eq!(u.said.as_deref(), Some("not connected"));
+            assert!(u.what.contains("as last read"), "{}", u.what);
+        }
+        other => panic!("srv's newest report answered {other:?}"),
+    }
+    assert_eq!(written_since(&world, before), (0, 0));
+}
+
 // Requirement: The move is judged under the channel's own policy
 
 #[test]
@@ -584,6 +625,39 @@ fn a_claim_the_channels_line_wants_refuses_it_naming_the_claim_and_nothing_is_wr
     );
     assert_eq!(written_since(&world, before), (0, 0));
     assert!(chain_of(&world, &of("second")).is_empty());
+}
+
+#[test]
+fn the_gates_refused_move_on_reports_is_recorded_naming_the_policys_revision_and_the_index() {
+    let Two { world, first, .. } = two();
+    let review = wanted(ClaimKind::Review, vec![named("desk", &[ClaimKind::Review])]);
+    after(
+        &world,
+        "second",
+        &["srv"],
+        bound(vec![review], &[gate()], &[]),
+    );
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
+    let before = world.fakes.ledger.refusals_recorded().len();
+    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let words = answer.as_ref().unwrap_err().to_string();
+    refused(answer);
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), before + 1, "{refusals:?}");
+    let refusal = refusals.last().unwrap();
+    assert_eq!(refusal.act, Act::Promote);
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(
+        refusal.revision,
+        Some(world.history().head(&world.main).unwrap()),
+        "the refusal does not name the revision the policy was read at"
+    );
+    assert_eq!(refusal.component, Some(lib()));
+    assert_eq!(refusal.channel, Some(ChannelName::new("second")));
+    assert_eq!(refusal.version, Some(Version::new("0.1.0")));
+    assert_eq!(refusal.index, Some(first));
+    assert_eq!(refusal.words, words);
 }
 
 // Requirement: The move is signed by one of the channel's promoters

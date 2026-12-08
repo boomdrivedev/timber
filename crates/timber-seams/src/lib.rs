@@ -240,6 +240,24 @@ mod tests {
         fn chain(&self, _: &ChannelId) -> SeamResult<Chain> {
             nothing(Seam::Ledger, "chain")
         }
+        fn record(&self, _: &Record) -> SeamResult<()> {
+            nothing(Seam::Ledger, "record")
+        }
+        fn published(&self, _: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
+            nothing(Seam::Ledger, "published")
+        }
+        fn reports(&self, _: &EnvironmentName, _: &ComponentName) -> SeamResult<HeldReports> {
+            nothing(Seam::Ledger, "reports")
+        }
+        fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
+            nothing(Seam::Ledger, "refusals")
+        }
+        fn sync(&self) -> SeamResult<StoreSync> {
+            nothing(Seam::Ledger, "sync")
+        }
+        fn read(&self) -> SeamResult<Read> {
+            nothing(Seam::Ledger, "read")
+        }
     }
 
     fn asked<T>(answer: SeamResult<T>) -> (Seam, String) {
@@ -371,6 +389,18 @@ mod tests {
             asked(target.report(&environment)),
             asked(ledger.append(&stable, &envelope, None)),
             asked(ledger.chain(&stable)),
+            asked(ledger.record(&Record::Report(EnvironmentReport {
+                environment: environment.name.clone(),
+                component: component.name.clone(),
+                channel: stable.name.clone(),
+                index: d.clone(),
+                envelope: envelope.clone(),
+            }))),
+            asked(ledger.published(Some(&component.name))),
+            asked(ledger.reports(&environment.name, &component.name)),
+            asked(ledger.refusals()),
+            asked(ledger.sync()),
+            asked(ledger.read()),
         ];
         let named = |seam| {
             operations
@@ -427,7 +457,19 @@ mod tests {
             named(Seam::Target),
             ["desired", "current", "apply", "report"]
         );
-        assert_eq!(named(Seam::Ledger), ["append", "chain"]);
+        assert_eq!(
+            named(Seam::Ledger),
+            [
+                "append",
+                "chain",
+                "record",
+                "published",
+                "reports",
+                "refusals",
+                "sync",
+                "read"
+            ]
+        );
     }
 
     /// A target answering every operation absent in its profile's name,

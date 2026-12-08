@@ -4,7 +4,7 @@
 // own account, where its attestations hang off its digest as referrers. The
 // gate reads the policy, in the repo, and stamps the offered artifact
 // accepted; the channels point at accepted versions and move only by a
-// promotion, each written to the ledger first. Two paths leave the store:
+// promotion, each written to the ledger, in timber's store, first. Two paths leave the store:
 // consumers read, through sync and serve, into a laptop's and a build's
 // layouts under the policy; environments converge, each following a
 // channel through a reconciler, pushed to or pulling, now or after an
@@ -90,7 +90,7 @@ const style = `
 
 const title = "timber: from a landing, through the gate, to the environments";
 const desc =
-  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. The gate reads the policy, which lives in the repo, and stamps the offered artifact accepted. Two channels point at accepted versions, beta at 1.4.2 and stable at 1.4.1; only a promotion moves a channel, and every move is written to the ledger first: stable 1.4.0 to 1.4.1 by an approver, beta 1.4.1 to 1.4.2 by the gate. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Environments converge: from each channel, reconcilers carry the version to the environments that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and verifies before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes that passed the gate are the bytes that run; your hands are on the policy and the promotions.";
+  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. The gate reads the policy, which lives in the repo, and stamps the offered artifact accepted. Two channels point at accepted versions, beta at 1.4.2 and stable at 1.4.1; only a promotion moves a channel, and every move is written first to the ledger, an event of timber's store for your drive: stable 1.4.0 to 1.4.1 by an approver, beta 1.4.1 to 1.4.2 by the gate. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Environments converge: from each channel, reconcilers carry the version to the environments that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and verifies before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes that passed the gate are the bytes that run; your hands are on the policy and the promotions.";
 
 const envs: Array<{ name: string; channel: string; how: string; runs: string; should: string }> = [
   { name: "laptop", channel: "beta", how: "push · auto", runs: "1.4.2", should: "1.4.2" },
@@ -184,7 +184,7 @@ function wide(): string {
   for (const [i, s] of ledger.entries()) o.push(text(368, 311 + i * 16, "xxs mono", s));
   o.push(text(632, 311, "xxs m", "ledger", "end"));
   o.push(text(356, 356, "xxs m", "only a promotion moves a channel;"));
-  o.push(text(356, 370, "xxs m", "every move is in the ledger first"));
+  o.push(text(356, 370, "xxs m", "every move is in timber's store first"));
   o.push(path("M660,93 H677") + head(684, 93, "r"));
 
   // The consumer path: sync and serve, to a laptop and a build, under the policy.
@@ -283,7 +283,7 @@ function tall(): string {
   for (const [i, s] of ledger.entries()) o.push(text(x + 28, 453 + i * 16, "xxs mono", s));
   o.push(text(x + 258, 469, "xxs m", "ledger", "end"));
   o.push(text(x + 16, 498, "xxs m", "only a promotion moves a channel;"));
-  o.push(text(x + 16, 512, "xxs m", "every move is in the ledger first"));
+  o.push(text(x + 16, 512, "xxs m", "every move is in timber's store first"));
   o.push(path(`M${x + 135},522 V535`) + head(x + 135, 542, "d"));
   o.push(text(x + 145, 536, "xxs m", "sync · serve"));
 

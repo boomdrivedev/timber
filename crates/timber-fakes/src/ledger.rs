@@ -1,23 +1,53 @@
-//! The fake ledger: per channel and its component
+//! The fake keeper: per channel and its component
 //! (a-channel-is-its-component-and-its-name), a chain of promotion
 //! claims, each held with the predecessor it named, and the chain as it
 //! last answered it, which it answers as last read once made
-//! unreachable.
+//! unreachable; and beside the chains, each publish, report and refusal
+//! it is given, in memory, and the sync a test sets, no backend where it
+//! sets none (timbers-records-are-events-of-its-store-for-each-drive).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Chain, ChannelId, Digest, Envelope, Ledger, Read, Seam, SeamError, SeamResult, Why,
+    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName,
+    EnvironmentReport, HeldReport, HeldReports, Ledger, Publish, Read, Record, RepositoryName,
+    Seam, SeamError, SeamResult, StoreSync, Why,
 };
 
-use crate::{Fake, NOW};
+use crate::{Fake, Fault, Times, NOW};
 
 /// The fake ledger's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LedgerOp {
     Append,
     Chain,
+    Record,
+    Published,
+    Reports,
+    Refusals,
+    Sync,
+    Read,
+    Across,
+}
+
+/// The act of a record, which a test faults apart from the others: a
+/// publish, a report or a refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recording {
+    Publish,
+    Report,
+    Refusal,
+}
+
+impl Recording {
+    fn of(record: &Record) -> Recording {
+        match record {
+            Record::Publish(_) => Recording::Publish,
+            Record::Report(_) => Recording::Report,
+            Record::Refusal(_) => Recording::Refusal,
+        }
+    }
 }
 
 /// A promotion claim held, and the predecessor it named.
@@ -28,13 +58,61 @@ struct Link {
 }
 
 /// Each channel's chain, in the order held; per channel, the claims it
-/// last answered and when, by the fakes' clock, [`NOW`]; and the words
-/// it answers with once unreachable.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// last answered and when, by the fakes' clock, [`NOW`]; each publish,
+/// report and refusal recorded, in order; per environment and component,
+/// the reports it last answered and when; when its own read last answered
+/// from the source; the sync it answers; and the words it answers with
+/// once unreachable.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LedgerState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
+    publishes: Vec<Publish>,
+    reports: Vec<EnvironmentReport>,
+    refusals: Vec<ActRefused>,
+    reported: BTreeMap<(EnvironmentName, ComponentName), (Vec<HeldReport>, u64)>,
+    read: Option<u64>,
+    sync: StoreSync,
     unreachable: Option<String>,
+    recording: Vec<(Recording, Fault, Times)>,
+}
+
+impl LedgerState {
+    /// The latest moment the keeper answered from the source: its read,
+    /// a chain or reports.
+    fn last_read(&self) -> Option<u64> {
+        self.read
+            .into_iter()
+            .chain(self.answered.values().map(|(_, at)| *at))
+            .chain(self.reported.values().map(|(_, at)| *at))
+            .max()
+    }
+
+    /// The source's words where it cannot be reached and the keeper never
+    /// answered from it, which its read, its publishes and its refusals
+    /// answer unreadable with.
+    fn never_read(&self) -> Option<&String> {
+        self.unreachable
+            .as_ref()
+            .filter(|_| self.last_read().is_none())
+    }
+}
+
+impl Default for LedgerState {
+    fn default() -> Self {
+        LedgerState {
+            chains: BTreeMap::new(),
+            answered: BTreeMap::new(),
+            publishes: Vec::new(),
+            reports: Vec::new(),
+            refusals: Vec::new(),
+            reported: BTreeMap::new(),
+            read: None,
+            sync: StoreSync::NoBackend,
+            unreachable: None,
+            recording: Vec::new(),
+        }
+    }
 }
 
 /// A ledger in memory.
@@ -100,10 +178,55 @@ impl FakeLedger {
     /// own: a chain answered before is answered as then, [`Read::Kept`]
     /// with the time of that answer and the words, one answered holding
     /// none as a chain of no claims; one never answered, and every append,
-    /// unreadable with them
+    /// unreadable with them; and the keeper's read as last read at the
+    /// latest of those answers, and its read, its publishes and its
+    /// refusals unreadable with them where none was answered
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
+    }
+
+    /// A record of `act` answers `fault`, holding nothing, from its next
+    /// asking, for as long as `times` says, while a record of another act
+    /// is held as ever; [`FakeLedger::heal_recording`] lifts it.
+    pub fn fault_recording(&self, act: Recording, fault: Fault, times: Times) {
+        self.state().recording.push((act, fault, times));
+    }
+
+    /// Every fault set on a record of `act` lifted.
+    pub fn heal_recording(&self, act: Recording) {
+        self.state().recording.retain(|(a, _, _)| *a != act);
+    }
+
+    /// The keeper answers `sync` as its store's sync from now.
+    pub fn set_sync(&self, sync: StoreSync) {
+        self.state().sync = sync;
+    }
+
+    /// The store holding the keeper deleted: every chain, publish, report
+    /// and refusal gone, as a host's lost copy of the drive `local` leaves
+    /// it.
+    pub fn deleted(&self) {
+        let sync = self.state().sync.clone();
+        *self.state() = LedgerState {
+            sync,
+            ..LedgerState::default()
+        };
+    }
+
+    /// Every refusal recorded, in the order recorded, read with no call.
+    pub fn refusals_recorded(&self) -> Vec<ActRefused> {
+        self.state().refusals.clone()
+    }
+
+    /// Every report recorded, in the order recorded.
+    pub fn reports_recorded(&self) -> Vec<EnvironmentReport> {
+        self.state().reports.clone()
+    }
+
+    /// Every publish recorded, in the order recorded, read with no call.
+    pub fn publishes_recorded(&self) -> Vec<Publish> {
+        self.state().publishes.clone()
     }
 }
 
@@ -183,5 +306,268 @@ impl Ledger for FakeLedger {
                 })
             },
         )
+    }
+
+    fn record(&self, record: &Record) -> SeamResult<()> {
+        let given = json!({ "record": record });
+        self.ask(LedgerOp::Record, given, "the record", |s, source| {
+            let act = Recording::of(record);
+            if let Some(i) = s.recording.iter().position(|(a, _, _)| *a == act) {
+                let fault = match s.recording[i].2 {
+                    Times::Once => s.recording.remove(i).1,
+                    Times::UntilHealed => s.recording[i].1.clone(),
+                };
+                return Err(match fault {
+                    Fault::Refused(words) => SeamError::refused(source, Why::Said, Some(words)),
+                    Fault::Unreadable(words) => {
+                        SeamError::unreadable(source, "the record", Some(words))
+                    }
+                });
+            }
+            match record {
+                Record::Publish(publish) => {
+                    let held = s
+                        .publishes
+                        .iter()
+                        .any(|p| p.component == publish.component && p.version == publish.version);
+                    if !held {
+                        s.publishes.push(publish.clone());
+                    }
+                }
+                Record::Report(report) => {
+                    let digest = report.envelope.digest();
+                    if !s.reports.iter().any(|r| r.envelope.digest() == digest) {
+                        s.reports.push(report.clone());
+                    }
+                }
+                Record::Refusal(refused) => s.refusals.push(refused.clone()),
+            }
+            Ok(())
+        })
+    }
+
+    fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
+        let given = json!({ "component": component });
+        self.ask(LedgerOp::Published, given, "the publishes", |s, source| {
+            let of = component.map_or("any component".to_string(), |c| c.to_string());
+            if let Some(words) = s.never_read() {
+                let what = format!("the publishes of {of}");
+                return Err(SeamError::unreadable(source, what, Some(words.clone())));
+            }
+            let publishes: Vec<Publish> = s
+                .publishes
+                .iter()
+                .filter(|p| component.is_none_or(|c| *c == p.component))
+                .cloned()
+                .collect();
+            if publishes.is_empty() {
+                return Err(SeamError::absent(source, format!("publishes of {of}")));
+            }
+            Ok(publishes)
+        })
+    }
+
+    fn reports(
+        &self,
+        environment: &EnvironmentName,
+        component: &ComponentName,
+    ) -> SeamResult<HeldReports> {
+        let given = json!({ "environment": environment, "component": component });
+        let what = format!("the reports of {environment} of {component}");
+        self.ask(LedgerOp::Reports, given, what.clone(), |s, source| {
+            let key = (environment.clone(), component.clone());
+            if let Some(words) = &s.unreachable {
+                return match s.reported.get(&key) {
+                    Some((reports, at)) => Ok(HeldReports {
+                        reports: reports.clone(),
+                        read: Read::Kept {
+                            at: *at,
+                            said: words.clone(),
+                        },
+                    }),
+                    None => Err(SeamError::unreadable(source, what, Some(words.clone()))),
+                };
+            }
+            let reports: Vec<HeldReport> = s
+                .reports
+                .iter()
+                .filter(|r| r.environment == *environment && r.component == *component)
+                .map(|r| HeldReport {
+                    index: r.index.clone(),
+                    envelope: r.envelope.clone(),
+                })
+                .collect();
+            s.reported.insert(key, (reports.clone(), NOW));
+            if reports.is_empty() {
+                return Err(SeamError::absent(
+                    source,
+                    format!("reports of {environment} of {component}"),
+                ));
+            }
+            Ok(HeldReports {
+                reports,
+                read: Read::Source,
+            })
+        })
+    }
+
+    fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
+        self.ask(
+            LedgerOp::Refusals,
+            json!({}),
+            "the refusals",
+            |s, source| {
+                if let Some(words) = s.never_read() {
+                    return Err(SeamError::unreadable(
+                        source,
+                        "the refusals",
+                        Some(words.clone()),
+                    ));
+                }
+                if s.refusals.is_empty() {
+                    return Err(SeamError::absent(source, "refusals"));
+                }
+                Ok(s.refusals.clone())
+            },
+        )
+    }
+
+    fn sync(&self) -> SeamResult<StoreSync> {
+        self.ask(LedgerOp::Sync, json!({}), "the sync", |s, _| {
+            Ok(s.sync.clone())
+        })
+    }
+
+    /// From the source where reachable, the moment kept; once
+    /// unreachable, as last read at the latest moment it answered from
+    /// the source, a chain, reports or its read, and unreadable with the
+    /// words where it answered none.
+    fn read(&self) -> SeamResult<Read> {
+        self.ask(LedgerOp::Read, json!({}), "the read", |s, source| {
+            let Some(words) = &s.unreachable else {
+                s.read = Some(NOW);
+                return Ok(Read::Source);
+            };
+            match s.last_read() {
+                Some(at) => Ok(Read::Kept {
+                    at,
+                    said: words.clone(),
+                }),
+                None => Err(SeamError::unreadable(
+                    source,
+                    "the store, never read from its source",
+                    Some(words.clone()),
+                )),
+            }
+        })
+    }
+
+    /// Records the roots handed, and reads every chain as one root's: the
+    /// fake keeps one repository's records.
+    fn across(&self, roots: &[RepositoryName]) {
+        let _ = self.ask(
+            LedgerOp::Across,
+            json!({ "roots": roots }),
+            "the roots",
+            |_, _| Ok(()),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use timber_seams::{Act, Branch, Revision, Source, Version};
+
+    fn publish() -> Publish {
+        Publish {
+            component: ComponentName::new("lib"),
+            version: Version::new("0.2.0"),
+            tag: "lib/v0.2.0".into(),
+            revision: Revision::new("4f2a9c1"),
+            branch: Branch::new("main"),
+            index: Digest::of(b"0.2.0's index"),
+            store: Source::new(Seam::Store, "fake"),
+            notes: None,
+        }
+    }
+
+    fn refusal() -> ActRefused {
+        ActRefused {
+            act: Act::Publish,
+            branch: Some(Branch::new("main")),
+            revision: Some(Revision::new("4f2a9c1")),
+            component: None,
+            version: None,
+            channel: None,
+            environment: None,
+            index: None,
+            source: Source::new(Seam::Landing, "fake"),
+            words: "refused: not landed".into(),
+            at: NOW,
+        }
+    }
+
+    #[test]
+    fn a_publishs_record_scripted_unreadable_holds_no_publish_and_a_refusal_goes_through() {
+        let keeper = FakeLedger::new();
+        keeper.fault_recording(
+            Recording::Publish,
+            Fault::Unreadable("disk full".into()),
+            Times::UntilHealed,
+        );
+        match keeper.record(&Record::Publish(publish())) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
+            }
+            other => panic!("a faulted publish's record answered {other:?}"),
+        }
+        assert_eq!(keeper.publishes_recorded(), []);
+        keeper.record(&Record::Refusal(refusal())).unwrap();
+        assert_eq!(keeper.refusals_recorded(), [refusal()]);
+
+        keeper.heal_recording(Recording::Publish);
+        keeper.record(&Record::Publish(publish())).unwrap();
+        assert_eq!(keeper.publishes_recorded(), [publish()]);
+    }
+
+    #[test]
+    fn a_record_faulted_once_is_held_when_given_again() {
+        let keeper = FakeLedger::new();
+        keeper.fault_recording(
+            Recording::Refusal,
+            Fault::Refused("no room".into()),
+            Times::Once,
+        );
+        assert!(matches!(
+            keeper.record(&Record::Refusal(refusal())),
+            Err(SeamError::Refused(_))
+        ));
+        assert!(matches!(keeper.refusals(), Err(SeamError::Absent(_))));
+        keeper.record(&Record::Refusal(refusal())).unwrap();
+        assert_eq!(keeper.refusals().unwrap(), [refusal()]);
+    }
+
+    #[test]
+    fn its_read_is_from_the_source_then_as_last_read_once_unreachable() {
+        let keeper = FakeLedger::new();
+        assert_eq!(keeper.read(), Ok(Read::Source));
+        keeper.unreachable("connection refused");
+        assert_eq!(
+            keeper.read(),
+            Ok(Read::Kept {
+                at: NOW,
+                said: "connection refused".into()
+            })
+        );
+
+        let never = FakeLedger::new();
+        never.unreachable("connection refused");
+        match never.read() {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("connection refused"))
+            }
+            other => panic!("a keeper never read answered {other:?}"),
+        }
     }
 }

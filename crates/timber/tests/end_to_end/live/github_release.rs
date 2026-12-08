@@ -44,7 +44,7 @@ use timber::profiles::target::file_artifact::{self, Words};
 use timber::profiles::target::github_release::{self, GithubRelease};
 use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
-use timber_core::{publish, Ask, History, Kept, Published};
+use timber_core::{publish, Ask, History, Published};
 use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
     version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest, Ecosystem,
@@ -387,8 +387,9 @@ impl Proof {
             signer: SignerId::new(HOST),
             store: Source::new(Seam::Store, timber_fakes::PROFILE),
             tree: clone.display().to_string(),
+            at: timber_fakes::NOW,
         };
-        let mut answered = publish(&seams, &history, &Kept::at(&history), &ask)
+        let mut answered = publish(&seams, &history, &ask)
             .expect("the publish answered")
             .components;
         assert_eq!(answered.len(), 1, "{answered:?}");

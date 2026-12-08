@@ -6,7 +6,7 @@
 use std::fs;
 
 use crate::common::{landed, Fixture, Repo, CLIFF_TOML};
-use timber_core::{derive, notes, Derived, Kind, Noted, Versioned};
+use timber_core::{derive, noted_of, notes, Derived, Kind, Noted, Versioned};
 use timber_seams::{Component, ComponentName, Revision, SeamError, Version};
 
 fn lib() -> Component {
@@ -44,7 +44,7 @@ fn rendered(repo: &Repo, v: &Versioned) -> Result<String, SeamError> {
         &v.version,
         &v.name,
         &repo.head(),
-        &Noted::of(v),
+        &noted_of(v),
     )
     .map(|r| r.text)
 }
@@ -293,7 +293,7 @@ fn the_template_is_the_one_the_versions_revision_holds_never_the_checkouts() {
         &v.version,
         &v.name,
         &at,
-        &Noted::of(&v),
+        &noted_of(&v),
     )
     .unwrap();
     assert_eq!(later.text, given);

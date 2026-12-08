@@ -26,17 +26,19 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    channel_name, version_name, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved, Moves,
-    NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, Version, Why,
+    channel_name, version_name, Act, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName,
+    Claim, ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved,
+    Moves, NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError, SeamResult,
+    Seams, SignerId, Source, Store, Version, Why,
 };
 
 pub use timber_seams::Promotion;
 
+use crate::attached;
+use crate::carry;
 use crate::{
-    answer_json, channels_at, chosen, declared, follow, merged, policy_at, tell, Followed, History,
-    Landed, Provenance, BOUND, LOCAL,
+    answer_json, channels_at, chosen, declared, follow, merged, policy_at, recorded, tell,
+    Followed, History, Landed, Provenance, Refusing, BOUND, LOCAL,
 };
 
 /// Where a promotion moves its channel: to a version of its component,
@@ -212,8 +214,34 @@ pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> SeamResu
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
 /// refusal at any step is the answer, nothing after it is done, and
 /// nothing is retried
-/// (a-name-moves-only-from-the-digest-it-is-expected-at).
+/// (a-name-moves-only-from-the-digest-it-is-expected-at). A refusal is
+/// recorded through the keeper as a refusal of the act `promote`, the
+/// ledger's refusal of an append as not after the head among them, after
+/// the answer is made ([`recorded`]).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Promoted> {
+    let mut refusing = Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: history.head(&ask.branch).ok(),
+        component: ask.component.clone(),
+        version: match &ask.to {
+            To::Version(version) => Some(version.clone()),
+            To::Back => None,
+        },
+        channel: Some(ask.channel.clone()),
+        ..Refusing::of(Act::Promote, ask.at)
+    };
+    let answer = promoting(seams, history, ask, &mut refusing);
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The promotion `ask` names, unrecorded, `refusing` naming the
+/// component it resolved.
+fn promoting(
+    seams: &Seams,
+    history: &History,
+    ask: &PromoteAsk,
+    refusing: &mut Refusing,
+) -> SeamResult<Promoted> {
     // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares.
@@ -221,6 +249,7 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
+    refusing.component = Some(component.name.clone());
 
     // The channel among those the policy lists for the component, absent
     // naming both where it lists none
@@ -251,6 +280,7 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
             },
             at: ask.at,
         },
+        refusing,
     )
 }
 
@@ -308,8 +338,15 @@ pub(crate) struct Move<'a> {
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
 /// refusal at any step is the answer, nothing after it is done, and
 /// nothing is retried
-/// (a-name-moves-only-from-the-digest-it-is-expected-at).
-pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResult<Promoted> {
+/// (a-name-moves-only-from-the-digest-it-is-expected-at). `refusing`
+/// names the version once it is known, a move back's as the chain names
+/// it among them, so a refusal after is recorded naming it.
+pub(crate) fn moved(
+    seams: &Seams,
+    history: &History,
+    m: &Move<'_>,
+    refusing: &mut Refusing,
+) -> SeamResult<Promoted> {
     let channel = &m.listed.channel;
     let component = m.component;
     let head = m.at_head.revision();
@@ -332,9 +369,14 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     }
 
     // The chain, read from the ledger itself, and its head
-    // (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-    let chain = held(seams.ledger.as_ref(), channel)?;
-    let last = match chain.last() {
+    // (a-promotion-is-appended-only-after-its-predecessor-is-the-head);
+    // where the keeper holds none of it while the channel's name in the
+    // store names an index, the chain the claims attached there project,
+    // brought into the keeper first
+    // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+    carry::hand_roots(seams, history, m.at_head)?;
+    let kept = kept(seams, m.required, channel)?;
+    let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
     };
@@ -358,6 +400,7 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
             })?,
         Asked::Gate { to, .. } => to.version.clone(),
     };
+    refusing.version = Some(version.clone());
     let tag = format!("{}{}", component.prefix, version);
     let index = seams.store.resolve(&version_name(&component.name, &tag))?;
     if let Asked::Gate { to: reported, .. } = &m.asked {
@@ -404,9 +447,10 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         }
     }
 
-    // The channel there already: nothing appended, the store brought to
-    // the ledger.
+    // The channel there already: nothing appended but the chain the
+    // store's claims project, the store brought to the ledger.
     if at.as_ref().is_some_and(|a| a.index == to.index) {
+        kept.bring(seams.ledger.as_ref(), channel)?;
         return Ok(Promoted::There {
             channel: channel.name.clone(),
             component: component.name.clone(),
@@ -468,10 +512,14 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&promotion.claim(revision), asked_by)?;
 
-    // Held by the ledger before the store is written, never retried
+    // Held by the ledger before the store is written, after the chain
+    // the store's claims project where the keeper held none of it, never
+    // retried
     // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
     // a-name-moves-only-from-the-digest-it-is-expected-at,
-    // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+    // a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+    // timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+    kept.bring(seams.ledger.as_ref(), channel)?;
     let claim = seams
         .ledger
         .append(channel, &envelope, promotion.predecessor.as_ref())?;
@@ -488,6 +536,104 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         predecessor: promotion.predecessor,
         policy: promotion.policy,
         store,
+    })
+}
+
+/// A channel's chain as the gate acts on it: the claims the keeper holds,
+/// or, where it holds none while the channel's name in the store names an
+/// index, the claims attached in the store project, each counted, which
+/// the keeper is not yet appended
+/// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+pub(crate) struct Kept {
+    pub chain: Vec<Envelope>,
+    attached: Vec<attached::Link>,
+}
+
+impl Kept {
+    /// The claims the store's claims project, appended to the keeper as
+    /// signed, in order, each after its predecessor: nothing where the
+    /// keeper held the chain already. The gate calls it only once its
+    /// promotion is to be appended, or the channel is at its index already,
+    /// so a promotion refused or answered absent appends nothing.
+    pub(crate) fn bring(&self, ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<()> {
+        for link in &self.attached {
+            ledger.append(channel, &link.envelope, link.promotion.predecessor.as_ref())?;
+        }
+        Ok(())
+    }
+}
+
+/// `channel`'s chain as the gate acts on it: read from the ledger itself
+/// ([`held`]); where the keeper holds none of it while the channel's name
+/// in the store names an index, the chain the claims attached there
+/// project, walked back ([`attached::walk`]) and each claim counted
+/// through a promoter the channel's policy names, `required`. A claim
+/// that does not count refuses the promotion naming it and its signer,
+/// and a fork among them naming both; nothing is appended either way
+/// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append,
+/// a-claim-counts-only-through-a-signer-the-policy-names).
+pub(crate) fn kept(seams: &Seams, required: &Required, channel: &ChannelId) -> SeamResult<Kept> {
+    let chain = held(seams.ledger.as_ref(), channel)?;
+    if !chain.is_empty() {
+        return Ok(Kept {
+            chain,
+            attached: Vec::new(),
+        });
+    }
+    let Some(attached) = attached::walk(seams.store.as_ref(), channel)? else {
+        return Ok(Kept {
+            chain,
+            attached: Vec::new(),
+        });
+    };
+    // Each signer the policy names among the channel's promoters is one
+    // whose promotion of it counts, whatever else it may claim, as
+    // `may_promote` counts the gate's own: a given channel's promoters are
+    // the signers that may claim acceptance.
+    let promoters: Vec<NamedSigner> = required
+        .promoted_by()
+        .iter()
+        .cloned()
+        .map(|mut promoter| {
+            if !promoter.kinds.contains(&ClaimKind::Promotion) {
+                promoter.kinds.push(ClaimKind::Promotion);
+            }
+            promoter
+        })
+        .collect();
+    for link in &attached {
+        let told = tell(
+            seams,
+            &promoters,
+            &link.promotion.to.index,
+            &link.envelope,
+            Some(ClaimKind::Promotion),
+            None,
+            None,
+        )?;
+        if !told.counts {
+            let signer = told
+                .made_by
+                .or_else(|| link.envelope.sole().map(|s| s.signer.clone()))
+                .unwrap_or_else(|| SignerId::new(""));
+            return Err(SeamError::refused(
+                &Source::new(Seam::Store, BOUND),
+                Why::NotPromoter {
+                    channel: channel.clone(),
+                    signer,
+                    promoters: promoters.iter().map(|s| s.id.clone()).collect(),
+                },
+                Some(format!(
+                    "the promotion {} attached to {} does not count",
+                    link.envelope.digest(),
+                    link.promotion.to.index
+                )),
+            ));
+        }
+    }
+    Ok(Kept {
+        chain: attached.iter().map(|link| link.envelope.clone()).collect(),
+        attached,
     })
 }
 

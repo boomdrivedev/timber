@@ -1,17 +1,22 @@
-//! The ledger: where each channel's chain of promotion claims is held,
-//! and what crosses it: the body every promotion claim holds
+//! The keeper: where each channel's chain of promotion claims is held,
+//! and each publish, report and refusal of the repository is recorded
+//! (timbers-records-are-events-of-its-store-for-each-drive,
+//! the-ledger-is-a-signed-chain-held-behind-a-seam); and what crosses it:
+//! the body every promotion claim holds
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-promotion-is-appended-only-after-its-predecessor-is-the-head), the
-//! name a channel takes in the store, and how a chain was read, from the
-//! source holding it or as the host last read it where that source does
-//! not answer
-//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//! name a channel takes in the store, each record and how it is answered,
+//! how a chain or a report was read, from the source holding it or as the
+//! host last read it where that source does not answer
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target), and the
+//! sync of the store that holds them
+//! (a-refused-push-waits-on-its-copy-and-is-shown).
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, Name, Read,
-    Revision, SeamResult, SignerId, Version,
+    Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope,
+    EnvironmentName, Name, Read, RepositoryName, Revision, SeamResult, SignerId, Source, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -137,10 +142,155 @@ pub struct Chain {
     pub read: Read,
 }
 
-/// A ledger never removes or reorders a claim, and answers the same
-/// chain to every reader for as long as it holds it. A chain is a
-/// channel's with its component, so two components' channels of one name
-/// are two chains (a-channel-is-its-component-and-its-name).
+/// What a version's notes were rendered from: the last release tag as
+/// the history spells it, and each commit's revision in the order the
+/// history gives them
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool). Never the
+/// notes' text or their digest, which are the store's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotesFrom {
+    pub last: Option<String>,
+    pub commits: Vec<Revision>,
+}
+
+/// A publish of a version: the component, the version and its tag, the
+/// revision and branch it was published from, the index's digest and the
+/// store it was offered to, and, where the index names notes, what they
+/// were rendered from. It holds no artifact's bytes, no envelope and no
+/// credential (timber-keeps-no-credential).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publish {
+    pub component: ComponentName,
+    pub version: Version,
+    pub tag: String,
+    pub revision: Revision,
+    pub branch: Branch,
+    pub index: Digest,
+    pub store: Source,
+    /// None for an index offered with no notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<NotesFrom>,
+}
+
+/// A report an apply signed: the environment, its component and the
+/// channel it follows, the index the report is about, and the report's
+/// envelope as signed
+/// (status-reads-what-an-environment-runs-from-its-reports).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvironmentReport {
+    pub environment: EnvironmentName,
+    pub component: ComponentName,
+    pub channel: ChannelName,
+    pub index: Digest,
+    pub envelope: Envelope,
+}
+
+/// The act a refusal answered: a publish, the gate's judgment of a
+/// version, a promotion or an apply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Act {
+    Publish,
+    Accept,
+    Promote,
+    Apply,
+}
+
+/// A refusal an act answered: the act, the branch, revision, component,
+/// version, channel, environment and index where the act names them, the
+/// refusing source, its answer's words with the source's own verbatim,
+/// and the moment, in seconds since the Unix epoch
+/// (absent-refused-and-unreadable-are-three-answers).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActRefused {
+    pub act: Act,
+    pub branch: Option<Branch>,
+    pub revision: Option<Revision>,
+    pub component: Option<ComponentName>,
+    pub version: Option<Version>,
+    pub channel: Option<ChannelName>,
+    pub environment: Option<EnvironmentName>,
+    pub index: Option<Digest>,
+    pub source: Source,
+    pub words: String,
+    pub at: u64,
+}
+
+/// What the keeper records beside the chains: a publish, a report or a
+/// refusal (timbers-records-are-events-of-its-store-for-each-drive).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "record", rename_all = "snake_case")]
+pub enum Record {
+    Publish(Publish),
+    Report(EnvironmentReport),
+    Refusal(ActRefused),
+}
+
+/// A report the keeper answers: the index it is about and its envelope as
+/// signed, uncounted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldReport {
+    pub index: Digest,
+    pub envelope: Envelope,
+}
+
+/// An environment's reports in the order recorded, and how they were
+/// read, as a chain says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldReports {
+    pub reports: Vec<HeldReport>,
+    pub read: Read,
+}
+
+/// The sync of the store the keeper keeps, as weir's health gives it:
+/// none where the store has no backend, and nothing of it leaves the
+/// host; else its sync with its object in the cloud
+/// (a-refused-push-waits-on-its-copy-and-is-shown).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "sync", rename_all = "snake_case")]
+pub enum StoreSync {
+    NoBackend,
+    Cloud(CloudSync),
+}
+
+/// A store's sync with its object in the cloud: whether it is connected,
+/// how many of its events wait to go, its last failure, the cloud's
+/// refusal of its token, and the cloud's refusal of its push, which names
+/// the event and the reason and never an argument.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSync {
+    pub connected: bool,
+    pub waiting: u64,
+    pub last_error: Option<SyncFailure>,
+    pub token_refusal: Option<String>,
+    pub push_refusal: Option<PushRefusal>,
+}
+
+/// One failure of a store's sync: its own words, and when, in seconds
+/// since the Unix epoch.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncFailure {
+    pub words: String,
+    pub at: u64,
+}
+
+/// The cloud's refusal of a store's push: the event refused, as the
+/// store's schema names it, the cloud's reason, and since when, in seconds
+/// since the Unix epoch, so it says how long the events have waited.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PushRefusal {
+    pub event: String,
+    pub reason: String,
+    pub since: u64,
+}
+
+/// The keeper: a ledger never removes or reorders a claim, and answers
+/// the same chain to every reader for as long as it holds it. A chain is
+/// a channel's with its component, so two components' channels of one
+/// name are two chains (a-channel-is-its-component-and-its-name). Beside
+/// the chains it records each publish, report and refusal it is given and
+/// answers them back, and answers the sync of the store that holds them
+/// (timbers-records-are-events-of-its-store-for-each-drive).
 pub trait Ledger {
     /// `promotion` held at the head of `channel`'s chain, answering its
     /// envelope's digest, when `predecessor` is the digest of the claim
@@ -167,6 +317,59 @@ pub trait Ledger {
     /// read, never absent
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
+
+    /// `record` held: a publish, a report or a refusal. One whose like the
+    /// keeper holds already is answered held and kept once: a publish by
+    /// its component and version, a report by its envelope's digest. A
+    /// record is held whatever the store's sync, waiting on the host's
+    /// copy until it goes (a-refused-push-waits-on-its-copy-and-is-shown);
+    /// where the store cannot take it, unreadable with the store's words.
+    fn record(&self, record: &Record) -> SeamResult<()>;
+
+    /// The publishes the keeper holds of `component`, or of every
+    /// component where none is given, in the order they were recorded,
+    /// each as it was recorded; absent where it holds none, and unreadable
+    /// naming a record that cannot be read, never absent.
+    fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>>;
+
+    /// Every report the keeper holds of `environment` of `component`, each
+    /// with the index it is about and its envelope as signed, uncounted, in
+    /// the order they were recorded, and how they were read, as
+    /// [`Ledger::chain`] says it: absent only where the source itself
+    /// answers that it holds none, and as last read where the source does
+    /// not answer.
+    fn reports(
+        &self,
+        environment: &EnvironmentName,
+        component: &ComponentName,
+    ) -> SeamResult<HeldReports>;
+
+    /// Every refusal the keeper holds of the repository, in the order they
+    /// were recorded, each as it was recorded; absent where it holds none,
+    /// and unreadable naming a record that cannot be read, never absent.
+    fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
+
+    /// The sync of the store the keeper keeps, read with no call to a
+    /// remote.
+    fn sync(&self) -> SeamResult<StoreSync>;
+
+    /// How the keeper reads its store now, asked with no call to a
+    /// remote: [`Read::Source`] where it reads from the source; else as
+    /// last read, [`Read::Kept`] with the moment it last read from the
+    /// source and the source's words; and unreadable with those words
+    /// where it never read from the source
+    /// (nothing-acts-on-a-chain-read-as-last-read). A publish, a report
+    /// and a refusal answered meanwhile are as read so.
+    fn read(&self) -> SeamResult<Read>;
+
+    /// `roots`, oldest first, as the record of claimed versions names them,
+    /// handed to the keeper: from now it reads each chain across them, and
+    /// appends and records under the root it is bound for alone
+    /// (a-root-left-refuses-every-write-of-history). A keeper of one root
+    /// alone reads across nothing more.
+    fn across(&self, roots: &[RepositoryName]) {
+        let _ = roots;
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +494,105 @@ mod tests {
         ] {
             assert_eq!(Name::new(name).as_channel(), None, "{name}");
         }
+    }
+
+    fn published() -> Publish {
+        Publish {
+            component: ComponentName::new("lib"),
+            version: Version::new("0.2.0"),
+            tag: "lib-v0.2.0".into(),
+            revision: Revision::new("4f2a9c1"),
+            branch: Branch::new("main"),
+            index: Digest::of(b"0.2.0's index"),
+            store: Source::new(crate::Seam::Store, "registry, ghcr.io/acme/app"),
+            notes: Some(NotesFrom {
+                last: Some("lib-v0.1.0".into()),
+                commits: vec![Revision::new("4f2a9c1")],
+            }),
+        }
+    }
+
+    #[test]
+    fn each_record_and_answer_round_trips_through_json() {
+        let report = sealed(&promotion().claim(Revision::new("77b0e3d")));
+        round_trip(published());
+        round_trip(Publish {
+            notes: None,
+            ..published()
+        });
+        round_trip(NotesFrom {
+            last: None,
+            commits: vec![],
+        });
+        round_trip(Record::Publish(published()));
+        round_trip(Record::Report(EnvironmentReport {
+            environment: EnvironmentName::new("srv"),
+            component: ComponentName::new("web"),
+            channel: ChannelName::new("stable"),
+            index: Digest::of(b"0.4.0's index"),
+            envelope: report.clone(),
+        }));
+        for act in [Act::Publish, Act::Accept, Act::Promote, Act::Apply] {
+            round_trip(act);
+            round_trip(Record::Refusal(ActRefused {
+                act,
+                branch: Some(Branch::new("main")),
+                revision: Some(Revision::new("4f2a9c1")),
+                component: Some(ComponentName::new("lib")),
+                version: Some(Version::new("0.2.0")),
+                channel: Some(ChannelName::new("stable")),
+                environment: Some(EnvironmentName::new("srv")),
+                index: Some(Digest::of(b"0.2.0's index")),
+                source: Source::new(crate::Seam::Policy, "file"),
+                words: "refused: the artifact lacks `acceptance`".into(),
+                at: 1_793_000_000,
+            }));
+        }
+        round_trip(Record::Refusal(ActRefused {
+            act: Act::Publish,
+            branch: None,
+            revision: None,
+            component: None,
+            version: None,
+            channel: None,
+            environment: None,
+            index: None,
+            source: Source::new(crate::Seam::Landing, "sluice"),
+            words: "refused".into(),
+            at: 0,
+        }));
+        round_trip(HeldReports {
+            reports: vec![HeldReport {
+                index: Digest::of(b"0.4.0's index"),
+                envelope: report,
+            }],
+            read: Read::Kept {
+                at: 1_793_000_000,
+                said: "not connected".into(),
+            },
+        });
+        round_trip(StoreSync::NoBackend);
+        round_trip(StoreSync::Cloud(CloudSync {
+            connected: true,
+            waiting: 2,
+            last_error: Some(SyncFailure {
+                words: "connection reset".into(),
+                at: 1_793_000_000,
+            }),
+            token_refusal: Some("the drive is not this host's".into()),
+            push_refusal: Some(PushRefusal {
+                event: "v1.ActRefused".into(),
+                reason: "the store does not speak version 1".into(),
+                since: 1_793_000_000,
+            }),
+        }));
+        round_trip(StoreSync::Cloud(CloudSync {
+            connected: false,
+            waiting: 0,
+            last_error: None,
+            token_refusal: None,
+            push_refusal: None,
+        }));
     }
 
     #[test]

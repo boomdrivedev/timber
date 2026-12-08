@@ -253,6 +253,10 @@ impl LedgerRig for KeptLedgerRig {
         self.0.ledger.unreachable(WORDS);
         WORDS.into()
     }
+
+    fn now(&self) -> u64 {
+        self.0.now()
+    }
 }
 
 #[test]

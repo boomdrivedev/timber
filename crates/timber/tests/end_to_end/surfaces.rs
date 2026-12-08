@@ -21,6 +21,7 @@ use timber_core::RepositoryName;
 /// The world's fakes as the one binding a surface is handed.
 fn binding(world: &FakeWorld) -> Binding {
     Binding {
+        drive: timber::profiles::ledger::drive::open::local(),
         seams: world.seams(),
         store: world.store(),
         signer: Some(world.host.clone()),
@@ -33,6 +34,19 @@ fn binding(world: &FakeWorld) -> Binding {
 /// The job the binding names as what tells the gate, so the command
 /// line's publish asks it nothing.
 const JOB: &str = "the gate's job in another place";
+
+/// The drive the binding names, and its store, which a surface's
+/// document names beside the core's answer
+/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+const DRIVE: &str = "local";
+const STORE: &str = "timber_local";
+
+/// The members `drive` and `store` of a surface's JSON document, taken
+/// out of it, so what remains is the core's answer.
+fn kept_in(document: &mut Value) -> [Option<Value>; 2] {
+    let document = document.as_object_mut().expect("a JSON document");
+    [document.remove("drive"), document.remove("store")]
+}
 
 /// The command line over a world of fakes, asked as a program asks it.
 struct CommandLine {
@@ -77,11 +91,21 @@ impl Surface for CommandLine {
                 String::from_utf8_lossy(&out)
             )
         });
+        // Beside the core's answer, the drive a publish recorded in, and
+        // the drive and its store status read; verify reads neither.
+        let kept = kept_in(&mut printed);
+        match question {
+            Question::Publish { .. } => assert_eq!(kept, [Some(json!(DRIVE)), None]),
+            Question::Verify { .. } => assert_eq!(kept, [None, None]),
+            Question::Status | Question::Channels { .. } => {
+                assert_eq!(kept, [Some(json!(DRIVE)), Some(json!(STORE))]);
+            }
+        }
         match question {
             // The record's part of status, every version the host
             // published.
             Question::Status => printed["value"]["published"].clone(),
-            // The one thing beside the core's answer: each offered
+            // The other thing beside the core's answer: each offered
             // version's job that tells the gate.
             Question::Publish { .. } => {
                 if let Some(components) = printed["value"]["components"].as_array_mut() {
@@ -132,7 +156,13 @@ impl Page {
             owner: "o".into(),
             name: "r".into(),
         };
-        name(&host, &repository, &world.repo().path).expect("the repository is named");
+        name(
+            &host,
+            &repository,
+            &world.repo().path,
+            &timber::profiles::ledger::drive::open::local(),
+        )
+        .expect("the repository is named");
         Page {
             world,
             host,
@@ -166,8 +196,14 @@ impl Surface for Page {
         );
         let body = String::from_utf8_lossy(&response.body);
         assert_eq!(response.status, 200, "{body}");
-        let served: Value = serde_json::from_str(&body)
+        let mut served: Value = serde_json::from_str(&body)
             .unwrap_or_else(|e| panic!("{question:?} served no JSON document ({e}): {body}"));
+        // Beside the core's answer, the drive and its store status read.
+        assert_eq!(
+            kept_in(&mut served),
+            [Some(json!(DRIVE)), Some(json!(STORE))],
+            "{body}"
+        );
         match question {
             Question::Status => served["value"]["published"].clone(),
             _ => served,

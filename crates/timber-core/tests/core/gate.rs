@@ -18,11 +18,11 @@ use timber_fakes::{
     FakeLedger, FakeSigner, Fakes, Fault, LedgerOp, PolicyOp, SignerOp, StoreOp, Times,
 };
 use timber_seams::{
-    channel_name, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName,
-    Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    IndexMeta, Ledger, Manifest, Name, NamedSigner, Outcome, Promotion, Put, Required,
-    RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
-    Source, Store, Version, Why, REPOSITORY_COMPONENT,
+    channel_name, Act, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain, ChannelId,
+    ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName,
+    Envelope, Held, IndexMeta, Ledger, Manifest, Name, NamedSigner, Outcome, Promotion, Put,
+    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer,
+    SignerId, Source, Store, Version, Why, REPOSITORY_COMPONENT,
 };
 
 /// The identity the gate signs as, held by a signer of its own beside
@@ -295,6 +295,7 @@ fn each_answer_renders_in_the_one_form_naming_the_index_and_both_revisions() {
                     artifact: Digest::of(b"artifact"),
                     wanting: wanting.clone(),
                     why: WhyWanting::Missing,
+                    unrecorded: None,
                 }),
             ),
             (
@@ -347,6 +348,7 @@ fn each_answer_renders_in_the_one_form_naming_the_index_and_both_revisions() {
         why: WhyWanting::Expired {
             signer: SignerId::new("landing"),
         },
+        unrecorded: None,
     });
     let value = &answer_json(&refused)["value"];
     assert_eq!(value["judged"], "refused");
@@ -450,7 +452,7 @@ fn told_an_index_the_name_does_not_resolve_to_is_unreadable_naming_both_and_writ
         .collect();
     assert_eq!(read, [StoreOp::Resolve], "more than the name was read");
     assert_eq!(acts_since(&world, before), Vec::<String>::new());
-    assert!(world.fakes.ledger.calls().is_empty());
+    assert_eq!(keeper_asked(&world), Vec::<String>::new());
     assert_eq!(
         world.fakes.store.claims_of(index).unwrap().len(),
         claims_before
@@ -1063,7 +1065,7 @@ fn a_host_with_no_gate_key_answers_absent_naming_the_identity_and_writes_nothing
         ["signer Sign"],
         "more than the one signature asked"
     );
-    assert!(world.fakes.ledger.calls().is_empty());
+    assert_eq!(keeper_asked(&world), Vec::<String>::new());
 }
 
 #[test]
@@ -1087,7 +1089,10 @@ fn a_gate_the_policy_lets_claim_no_acceptance_refuses_naming_its_signer_and_writ
         "{said}"
     );
     assert_eq!(acts_since(&world, before), Vec::<String>::new());
-    assert!(world.fakes.ledger.calls().is_empty());
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert_eq!(refusals[0].act, Act::Accept);
+    assert_eq!(keeper_asked(&world), ["record refusal"]);
 }
 
 // Requirement: The gate never accepts what it offered, but on the one host
@@ -1525,7 +1530,7 @@ fn a_version_asked_of_rather_than_told_by_a_publish_moves_no_channel() {
         panic!("the gate did not accept")
     };
     assert!(channels.is_empty(), "{channels:?}");
-    assert!(world.fakes.ledger.calls().is_empty());
+    assert_eq!(keeper_asked(&world), Vec::<String>::new());
     assert_eq!(named_at(&world, &beta()), None);
 }
 
@@ -1551,6 +1556,7 @@ fn a_channel_requiring_a_review_the_version_lacks_stays_while_the_version_is_acc
                 artifact: artifacts(&published)[0].clone(),
                 wanting: review,
                 why: WhyWanting::Missing,
+                unrecorded: None,
             })
         )]
     );
@@ -1717,6 +1723,110 @@ fn a_promotion_names_the_chains_head_and_moves_the_name_from_where_it_left_it() 
     assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
 }
 
+// Requirement: The gate brings a chain the store lacks before its first append
+
+/// `beta`'s name in the store at `subject`, which carries the gate's
+/// promotion to 0.1.0 as attached before the drive's store, the keeper
+/// holding none of `beta`: that promotion.
+fn beta_attached_at(world: &World, subject: &Digest) -> Envelope {
+    let attached = promotion_to(world, subject);
+    world.fakes.store.attach(subject, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&beta()), subject, None)
+        .unwrap();
+    assert!(matches!(
+        world.fakes.ledger.chain(&beta()),
+        Err(SeamError::Absent(_))
+    ));
+    attached
+}
+
+#[test]
+fn the_gates_own_promotion_of_a_following_channel_brings_its_attached_chain_first() {
+    let (world, published) = beta_world();
+    let (_, index) = version_of(&published);
+    let before = Digest::of(b"the version before");
+    world.fakes.store.put_bytes(b"the version before").unwrap();
+    let attached = beta_attached_at(&world, &before);
+
+    let moved = beta_moved(judged(&world, &ask("0.2.0", told(&published))));
+    let Ok(Moved::Promoted {
+        from, promotion, ..
+    }) = moved
+    else {
+        panic!("beta was not promoted: {moved:?}")
+    };
+    assert_eq!(from, Some(before.clone()));
+    let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
+    assert_eq!(chain.len(), 2, "{chain:?}");
+    assert_eq!(
+        chain[0], attached,
+        "the attached claim was not brought as signed"
+    );
+    assert_eq!(chain[1].digest(), promotion);
+    let made = Promotion::of(&Claim::from_envelope(&chain[1]).unwrap()).unwrap();
+    assert_eq!(made.predecessor, Some(attached.digest()));
+    assert_eq!(made.from, Some(at("0.1.0", &before)));
+    assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
+}
+
+#[test]
+fn an_attached_claim_no_promoter_made_holds_the_gates_move_and_brings_nothing() {
+    let (world, published) = beta_world();
+    let before = Digest::of(b"the version before");
+    world.fakes.store.put_bytes(b"the version before").unwrap();
+    let laptop = FakeSigner::new();
+    laptop.hold(&SignerId::new("laptop"));
+    let promotion = Promotion {
+        asked_by: SignerId::new("laptop"),
+        ..Promotion::of(&Claim::from_envelope(&promotion_to(&world, &before)).unwrap()).unwrap()
+    };
+    let theirs = laptop
+        .sign(
+            &promotion.claim(world.head.clone()),
+            &SignerId::new("laptop"),
+        )
+        .unwrap();
+    world.fakes.store.attach(&before, &theirs).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&beta()), &before, None)
+        .unwrap();
+    let before_appends = appends(&world);
+
+    let moved = beta_moved(judged(&world, &ask("0.2.0", told(&published))));
+    let Err(SeamError::Refused(r)) = moved else {
+        panic!("a chain no promoter made was answered {moved:?}")
+    };
+    let Why::NotPromoter { signer, .. } = &r.why else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(*signer, SignerId::new("laptop"));
+    assert_eq!(
+        appends(&world),
+        before_appends,
+        "the keeper was appended to"
+    );
+    assert_eq!(named_at(&world, &beta()), Some(before));
+}
+
+#[test]
+fn a_following_channel_whose_attached_chain_is_at_the_version_is_there_and_brought() {
+    let (world, published) = beta_world();
+    let (_, index) = version_of(&published);
+    let attached = beta_attached_at(&world, index);
+    let moved = beta_moved(judged(&world, &ask("0.2.0", told(&published))));
+    assert_eq!(moved, Ok(Moved::There { at: index.clone() }));
+    assert_eq!(
+        world.fakes.ledger.chain(&beta()).unwrap().claims,
+        [attached],
+        "the keeper does not hold the chain the store's claims project"
+    );
+}
+
 /// A ledger another writer appends `then` to right after the first
 /// chain it answers, counting the appends it is asked.
 struct Racing {
@@ -1749,6 +1859,32 @@ impl Ledger for Racing {
                 .unwrap();
         }
         answer
+    }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        self.inner.record(r)
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.inner.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.inner.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.inner.sync()
+    }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.inner.read()
     }
 }
 
@@ -2257,9 +2393,133 @@ fn beta_is_held_for_an_outputs_rebuild_while_the_version_is_accepted() {
                 artifact: outputs[0].clone(),
                 wanting: a_verifiers_rebuild(),
                 why: WhyWanting::Missing,
+                unrecorded: None,
             })
         )]
     );
     assert_eq!(appends(&world), 0);
     assert_eq!(named_at(&world, &beta()), None);
+}
+
+#[test]
+fn a_held_following_channel_is_recorded_naming_the_policys_revision_the_branch_and_the_index() {
+    let (world, published) = published_under(acceptance());
+    let (_, index) = version_of(&published);
+    beta_requires(&world, vec![from_gate(), a_verifiers_rebuild()]);
+    // The policy is read at a head landed after the version's revision.
+    let later = world.repo.touch("chore: later", &["docs"]);
+    world.fakes.landing.land(&world.main, &later);
+    let answer = judged(&world, &ask("0.2.0", told(&published)));
+    let Ok(Judged::Accepted {
+        revision,
+        policy_at,
+        ..
+    }) = &answer
+    else {
+        panic!("the version was not accepted: {answer:?}")
+    };
+    assert_eq!(policy_at, &later);
+    assert_ne!(revision, &later);
+    assert!(matches!(beta_moved(answer.clone()), Ok(Moved::Held { .. })));
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, Act::Promote);
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(
+        refusal.revision,
+        Some(later),
+        "the refusal does not name the revision the policy was read at"
+    );
+    assert_eq!(refusal.channel, Some(ChannelName::new("beta")));
+    assert_eq!(refusal.index.as_ref(), Some(index));
+}
+
+/// What the gate asked the keeper, in order, each publish's record of the
+/// world's setup left out.
+fn keeper_asked(world: &World) -> Vec<String> {
+    world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .filter_map(|c| match c.op {
+            LedgerOp::Record => {
+                let kind = c.given["record"]["record"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                (kind != "publish").then(|| format!("record {kind}"))
+            }
+            op => Some(format!("{op:?}")),
+        })
+        .collect()
+}
+
+/// `lib`'s 0.2.0 published under provenance alone, the policy then
+/// landed asking a review too, so the gate refuses it.
+fn wanting_a_review() -> World {
+    let (world, _) = published_under(provenance_only());
+    let later = world.repo.touch("chore: stricter", &["docs"]);
+    world.fakes.landing.land(&world.main, &later);
+    world.fakes.policy.require_at(
+        &later,
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![
+                provenance_from(named(HOST, &[ClaimKind::Provenance], &[])),
+                a_review(),
+            ],
+        },
+    );
+    world
+}
+
+#[test]
+fn a_refused_judgment_is_recorded_as_accept_naming_the_artifact_and_the_claim_wanting() {
+    let world = wanting_a_review();
+    let Ok(Judged::Refused {
+        component,
+        version,
+        index,
+        revision,
+        artifact,
+        unrecorded,
+        ..
+    }) = judged(&world, &ask("0.2.0", ToldBy::Asked))
+    else {
+        panic!("the version was not refused")
+    };
+    assert_eq!(unrecorded, None);
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, Act::Accept);
+    assert_eq!(refusal.component.as_ref(), Some(&component));
+    assert_eq!(refusal.version.as_ref(), Some(&version));
+    assert_eq!(refusal.revision.as_ref(), Some(&revision));
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(refusal.index.as_ref(), Some(&index));
+    assert_eq!(refusal.source.seam, Seam::Policy);
+    assert!(
+        refusal.words.contains(&artifact.to_string()) && refusal.words.contains("review"),
+        "{:?}",
+        refusal.words
+    );
+}
+
+#[test]
+fn a_refused_judgment_the_keeper_cannot_record_carries_the_keepers_words() {
+    let world = wanting_a_review();
+    world.fakes.ledger.fault(
+        LedgerOp::Record,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let Ok(Judged::Refused { unrecorded, .. }) = judged(&world, &ask("0.2.0", ToldBy::Asked))
+    else {
+        panic!("the version was not refused")
+    };
+    let beside = unrecorded.expect("the keeper's words beside the refusal");
+    assert!(beside.contains("disk full"), "{beside}");
 }

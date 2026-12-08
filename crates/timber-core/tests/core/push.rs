@@ -3,16 +3,13 @@
 //! that writes those a checkout's run left with a pass, over the fakes,
 //! offering nothing and keeping nothing.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
-
 use crate::world::{eco, World, LANDING};
 use timber_core::cache::Written;
 use timber_core::{
     answer_json, cache_name, push, push_left, LeftAsk, Push, PushAsk, PushedLeft, BOUND,
 };
 use timber_fakes::{BuildOp, Fault, LandingOp, ProjectionOp, StoreOp, Times};
+use timber_seams::Ledger as _;
 use timber_seams::{BuildId, Held, Left, Outcome, Seam, SeamError, SeamResult, Why};
 
 fn ask(world: &World) -> PushAsk {
@@ -70,24 +67,6 @@ fn packed(world: &World, ecosystem: &str) -> Vec<String> {
         .filter(|c| c.op == ProjectionOp::Pack)
         .map(|c| c.given["build"].as_str().unwrap().to_string())
         .collect()
-}
-
-fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
-    let mut found = Vec::new();
-    let Ok(entries) = fs::read_dir(dir) else {
-        return found;
-    };
-    for entry in entries {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            found.extend(files(&path));
-        } else {
-            let modified = fs::metadata(&path).unwrap().modified().unwrap();
-            found.push((path.clone(), fs::read(&path).unwrap(), modified));
-        }
-    }
-    found.sort();
-    found
 }
 
 // Requirement: The push asks the landing first
@@ -374,8 +353,8 @@ fn verdicts_that_cannot_be_read_are_the_whole_answer() {
 fn the_push_asks_the_store_only_to_put_bytes_and_name_and_keeps_nothing() {
     let world = World::new();
     world.publish_one(&world.ask_for("lib")).unwrap();
-    let record = files(world.kept().dir());
-    assert!(!record.is_empty(), "the publish kept nothing");
+    let record = world.fakes.ledger.published(None).unwrap();
+    let keeper = world.fakes.ledger.calls().len();
     let (store, signer, policy, builds) = (
         world.fakes.store.calls().len(),
         world.fakes.signer.calls().len(),
@@ -428,9 +407,13 @@ fn the_push_asks_the_store_only_to_put_bytes_and_name_and_keeps_nothing() {
         .map(|c| c.op)
         .collect();
     assert_eq!(asked, [BuildOp::Left], "the build was asked to build");
-    assert_eq!(world.fakes.ledger.calls(), [], "the ledger was asked");
     assert_eq!(
-        files(world.kept().dir()),
+        world.fakes.ledger.calls().len(),
+        keeper,
+        "the keeper was asked"
+    );
+    assert_eq!(
+        world.fakes.ledger.published(None).unwrap_or_default(),
         record,
         "the host's record changed"
     );
@@ -691,8 +674,8 @@ fn what_the_checkout_left_unreadable_is_the_whole_answer() {
 fn the_push_before_the_landing_offers_nothing_and_keeps_nothing() {
     let world = World::new();
     world.publish_one(&world.ask_for("lib")).unwrap();
-    let record = files(world.kept().dir());
-    assert!(!record.is_empty(), "the publish kept nothing");
+    let record = world.fakes.ledger.published(None).unwrap();
+    let keeper = world.fakes.ledger.calls().len();
     let (store, signer, policy, landing) = (
         world.fakes.store.calls().len(),
         world.fakes.signer.calls().len(),
@@ -743,9 +726,13 @@ fn the_push_before_the_landing_offers_nothing_and_keeps_nothing() {
         landing,
         "the landing was asked"
     );
-    assert_eq!(world.fakes.ledger.calls(), [], "the ledger was asked");
     assert_eq!(
-        files(world.kept().dir()),
+        world.fakes.ledger.calls().len(),
+        keeper,
+        "the keeper was asked"
+    );
+    assert_eq!(
+        world.fakes.ledger.published(None).unwrap_or_default(),
         record,
         "the host's record changed"
     );

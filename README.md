@@ -51,7 +51,7 @@ account.
   and Cargo read the checkout's layouts from it, and every repository
   the host knows is a page with its JSON beside it.
 - **promote.** Moves a channel such as `stable` to a version by a
-  signed claim appended to a chain held in a git ref or in the store; a
+  signed claim appended to its chain in timber's store for the drive; a
   rollback is a promotion back.
 - **apply.** Converges one environment on its channel's head, the
   claims the channel's policy requires judged first: a Nix binary cache

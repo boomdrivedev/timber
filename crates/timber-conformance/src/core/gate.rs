@@ -718,9 +718,11 @@ fn a_publish_alone(world: &FakeWorld) {
     let published = offered(world);
     let (_, index) = version_of(&published);
     beta_unmoved(world);
+    assert_eq!(world.chain_calls(), [], "a publish asked a chain");
     assert!(
-        world.ledger_calls().is_empty(),
-        "a publish asked the ledger"
+        world.only_publishes_recorded(),
+        "the keeper recorded {:?}, not the publish alone",
+        world.records_given()
     );
     assert_eq!(of_kind(world, index, ClaimKind::Acceptance), 0);
     assert_eq!(of_kind(world, index, ClaimKind::Promotion), 0);
@@ -1007,9 +1009,11 @@ fn the_core_starts_nothing_after_an_offer(world: &FakeWorld) {
 
     // The publish answered, and nothing is accepted, promoted or asked of
     // the ledger.
+    assert_eq!(world.chain_calls(), [], "a publish asked a chain");
     assert!(
-        world.ledger_calls().is_empty(),
-        "a publish asked the ledger"
+        world.only_publishes_recorded(),
+        "the keeper recorded {:?}, not the publish alone",
+        world.records_given()
     );
     for digest in digests(&published) {
         for kind in [ClaimKind::Acceptance, ClaimKind::Promotion] {
@@ -1052,6 +1056,7 @@ fn a_told_index_the_name_does_not_resolve_to(world: &FakeWorld) {
     let (other, _) = artifacts(&published).remove(0);
     let written = world.writes().len();
     let signed = world.fakes.signer.calls().len();
+    let given = world.records_given();
 
     let told = ToldBy::Publish {
         index: other.clone(),
@@ -1066,9 +1071,11 @@ fn a_told_index_the_name_does_not_resolve_to(world: &FakeWorld) {
         "the answer does not name both digests: {said}"
     );
     assert_eq!(world.writes().len(), written, "the store was written");
-    assert!(
-        world.fakes.ledger.calls().is_empty(),
-        "the ledger was asked"
+    assert_eq!(world.chain_calls(), [], "a chain was asked");
+    assert_eq!(
+        world.records_given(),
+        given,
+        "an unreadable answer was recorded through the keeper"
     );
     assert_eq!(
         world.fakes.signer.calls().len(),
@@ -1470,6 +1477,7 @@ fn a_following_channel_and_the_notes(world: &FakeWorld) {
             artifact,
             wanting,
             why,
+            ..
         }),
     )] = channels.as_slice()
     else {

@@ -2,6 +2,12 @@ agentplot/gamma · main at 111111111111, as of 2026-10-26T07:35:00Z
 
 The policy declares no channel.
 
+drive local, store timber_local: not connected, 1 event waiting to go
+  last failed 2026-10-26T07:16:40Z
+  dial tcp: connection refused
+  the cloud refuses the token
+  the token has expired
+
 environments: unreadable — the target (kubernetes, prod) could not read the environments of agentplot/gamma
   Unauthorized
 

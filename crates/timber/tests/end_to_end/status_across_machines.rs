@@ -1,14 +1,17 @@
-//! Channel status on two machines with one answer: a machine that never
-//! published answers as the one that promoted, the same once everything
-//! it keeps is deleted, and from what it keeps once cut off from its
-//! remote; and status on a host with nothing written; over real profiles:
-//! a bare remote; machine A, a clone bound by a file of its own to a
-//! plain branch landing, an OCI layout, a host key and the git ref ledger
-//! on `origin`, which promotes through `timber::run`; and machine B, a
-//! second clone on a host with no bindings file, bound to the givens
-//! (a-host-with-no-bindings-file-is-bound-to-the-givens); and machine B
-//! cut off from that remote, its landing read from the host's copy of the
-//! branch as last fetched and each chain as last read, each saying when
+//! Channel status in two checkouts on one drive with one answer: a
+//! checkout that never published answers as the one that promoted; the
+//! drive's store deleted, the record rebuilt and each chain brought back
+//! by the gate's next act; and the landing from the host's copy once cut
+//! off from the remote; and status on a host with nothing written; over
+//! real profiles: a bare remote, its address naming `agentplot/site`;
+//! machine A, a clone bound by a file of its own to a plain branch
+//! landing, an OCI layout and a host key, which promotes through
+//! `timber::run`; and machine B, a second clone on a host with no
+//! bindings file, bound to the givens
+//! (a-host-with-no-bindings-file-is-bound-to-the-givens); both keeping
+//! their records in the one drive's store of a state directory between
+//! them; and machine B cut off from that remote, its landing read from
+//! the host's copy of the branch as last fetched, saying when
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Runs
 //! git, so it is in the binary tier.
 
@@ -30,10 +33,10 @@ use timber::commands::serve::page::escape;
 use timber::commands::serve::serve_on;
 use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
-use timber_core::{History, Kept, Reported, ReportsCopy, RepositoryName};
+use timber_core::{History, Reported, RepositoryName};
 use timber_seams::{
-    ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName, IndexMeta,
-    Manifest, Name, Revision, SeamResult, SignerId, Version,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest,
+    Name, Revision, SeamResult, SignerId, Version,
 };
 
 const GATE: &str = "gate";
@@ -99,7 +102,8 @@ fn files(dir: &Path, git: bool) -> Vec<(PathBuf, Vec<u8>)> {
 /// component in its layout, each index carrying the gate's acceptance,
 /// and promoted `rc`, which moves by a promotion alone, to the first,
 /// then the second, `beta` and `stable` left empty; and machine B, a
-/// clone of the remote with no bindings file and an empty home.
+/// clone of the remote with no bindings file and an empty home; and the
+/// state directory whose drive's store both keep their records in.
 struct Two {
     scratch: Scratch,
     a: Repo,
@@ -108,6 +112,7 @@ struct Two {
     b: Repo,
     b_home: PathBuf,
     nowhere: PathBuf,
+    state: PathBuf,
 }
 
 impl Two {
@@ -119,6 +124,7 @@ impl Two {
     /// declaring `environments` after its channels.
     fn with(kinds: &str, environments: &str) -> Two {
         let scratch = Scratch::new();
+        scratch.named("agentplot/site");
         let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
         let a = scratch.repo.clone();
         a.write(
@@ -155,16 +161,18 @@ impl Two {
             &a_binding,
             format!(
                 "[store]\nlayout = {:?}\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-                 [ledger]\ngit_ref = {{ remote = \"origin\" }}\n\n\
                  [signing]\nsigner = \"{GATE}\"\nkey = \"~/.config/timber/signing\"\n",
                 layout.display().to_string()
             ),
         )
         .unwrap();
+        let b = scratch.clone_as("b");
+        scratch::named_origin(&b, &scratch.remote, "agentplot/site");
         let two = Two {
-            b: scratch.clone_as("b"),
+            b,
             b_home: scratch.path().join("b-host/home"),
             nowhere: scratch.path().join("b-host/config/timber/config.toml"),
+            state: scratch.path().join("state"),
             scratch,
             a,
             a_binding,
@@ -208,13 +216,28 @@ impl Two {
         two
     }
 
+    /// The keeper's place: the drive's store in the state directory
+    /// both machines share.
+    fn place(&self) -> bindings::KeeperPlace {
+        bindings::KeeperPlace {
+            state: self.state.join("timber"),
+            accounts: None,
+            start: std::sync::Arc::new(|| panic!("a test started a serving process")),
+        }
+    }
+
+    /// Machine A's binding for `command`; its keeper holds the drive's
+    /// store from its first operation until it is dropped, as a command
+    /// does.
     fn bind_a(&self, command: For) -> SeamResult<Binding> {
-        bindings::bind(
+        bindings::bind_in(
             &self.a_binding,
             Some(&self.a_home),
             None,
             &self.a.path,
             command,
+            &timber::profiles::ledger::drive::open::local(),
+            &self.place(),
         )
     }
 
@@ -222,19 +245,27 @@ impl Two {
     /// and the empty home.
     fn bind_b(&self) -> SeamResult<Binding> {
         assert!(!self.nowhere.exists());
-        bindings::bind(
-            &self.nowhere,
+        self.bind_b_by(&self.nowhere)
+    }
+
+    /// Machine B's binding by the bindings file `file`.
+    fn bind_b_by(&self, file: &Path) -> SeamResult<Binding> {
+        bindings::bind_in(
+            file,
             Some(&self.b_home),
             None,
             &self.b.path,
             For::Status,
+            &timber::profiles::ledger::drive::open::local(),
+            &self.place(),
         )
     }
 
-    /// Machine B as its serving process reads the host.
+    /// Machine B as its serving process reads the host, leading the
+    /// drive's store of the state directory both machines share.
     fn b_host(&self) -> Host {
         Host {
-            state: self.scratch.path().join("b-host/state/timber"),
+            state: self.state.join("timber"),
             config: self.nowhere.clone(),
             home: Some(self.b_home.clone()),
             data: None,
@@ -279,7 +310,13 @@ fn serve_b(two: &Two) -> SocketAddr {
         owner: "o".into(),
         name: "r".into(),
     };
-    name(&host, &repository, &two.b.path).unwrap();
+    name(
+        &host,
+        &repository,
+        &two.b.path,
+        &timber::profiles::ledger::drive::open::local(),
+    )
+    .unwrap();
     let address = free();
     std::thread::spawn(move || serve_on(address, &host, Duration::from_secs(30)));
     find_or_start(address, || Ok(())).expect("B's process answers");
@@ -352,16 +389,19 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
     assert_eq!(files(&two.b_home, true), [], "B's home was written");
     assert!(!two.nowhere.exists(), "a bindings file was made");
     assert_eq!(files(&two.b.path, false), b_tree, "B's tree was written");
-    let record = Kept::at(&History::open(&two.b.path).unwrap())
-        .dir()
-        .to_path_buf();
-    assert!(!record.exists(), "B's record was made");
+    assert!(
+        !History::open(&two.b.path)
+            .unwrap()
+            .common_dir()
+            .join("timber")
+            .exists(),
+        "B's common git directory was written"
+    );
     let refs = two
         .b
         .git(&["for-each-ref", "--format=%(refname)", "refs/timber"]);
     assert!(
-        refs.lines().all(|r| r.starts_with("refs/timber/ledger/")
-            || r.starts_with("refs/timber/fetched/")
+        refs.lines().all(|r| r.starts_with("refs/timber/fetched/")
             || r.starts_with("refs/timber/landing/")),
         "{refs}"
     );
@@ -382,53 +422,66 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
 }
 
 #[test]
-fn everything_kept_deleted_answers_the_same_channels_and_the_same_record_once_rebuilt() {
+fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_at_the_gates_next_act(
+) {
     let two = Two::new();
-    let a = two.bind_a(For::Rebuild);
-    let (code, printed) = ask(&a, &two.a.path, &["rebuild"]);
+    let (code, printed) = ask(&two.bind_a(For::Rebuild), &two.a.path, &["rebuild"]);
     assert_eq!(code, 0, "{printed}");
-    let a_status = two.bind_a(For::Status);
-    let ours = status(&a_status, &two.a.path);
+    let ours = status(&two.bind_a(For::Status), &two.a.path);
     assert_eq!(ours["value"]["published"]["answer"], "ok", "{ours}");
-    let theirs = status(&two.bind_b(), &two.b.path);
+    let held = channel(&ours, "rc")["at"]["value"]["chain"].clone();
+    assert_eq!(held.as_array().map(Vec::len), Some(2), "{ours}");
 
-    // B's copies of the ledger and A's record deleted.
-    for line in two
-        .b
-        .git(&["for-each-ref", "--format=%(refname)", "refs/timber"])
-        .lines()
-    {
-        two.b.git(&["update-ref", "-d", line]);
-    }
-    let record = Kept::at(&History::open(&two.a.path).unwrap())
-        .dir()
-        .to_path_buf();
-    fs::remove_dir_all(&record).unwrap();
-
-    let again = status(&two.bind_b(), &two.b.path);
-    assert_eq!(
-        again["value"]["channels"], theirs["value"]["channels"],
-        "B answers other channels with its copies deleted"
-    );
-    let unrebuilt = status(&a_status, &two.a.path);
+    // The drive's store deleted: the record is gone, and each channel's
+    // chain with it.
+    fs::remove_dir_all(two.state.join("timber/stores/timber_local")).unwrap();
+    let unrebuilt = status(&two.bind_a(For::Status), &two.a.path);
     assert_eq!(unrebuilt["value"]["published"]["answer"], "absent");
-    assert_eq!(unrebuilt["value"]["channels"], ours["value"]["channels"]);
-    let (code, printed) = ask(&a, &two.a.path, &["rebuild"]);
+    assert_eq!(
+        channel(&unrebuilt, "rc")["at"]["value"]["state"],
+        "empty",
+        "{unrebuilt}"
+    );
+
+    // Rebuilt, the record is as it was; the rebuild appends no promotion.
+    let (code, printed) = ask(&two.bind_a(For::Rebuild), &two.a.path, &["rebuild"]);
     assert_eq!(code, 0, "{printed}");
-    assert_eq!(unasked(status(&a_status, &two.a.path)), unasked(ours));
+    let rebuilt = status(&two.bind_a(For::Status), &two.a.path);
+    assert_eq!(rebuilt["value"]["published"], ours["value"]["published"]);
+    assert_eq!(channel(&rebuilt, "rc")["at"]["value"]["state"], "empty");
+
+    // The gate's next act on rc brings back its chain from the claims
+    // attached in the store, then appends after it.
+    let (code, printed) = ask(
+        &two.bind_a(For::Promote),
+        &two.a.path,
+        &["promote", "0.1.0", "--to", "rc", "--from", "0.2.0"],
+    );
+    assert_eq!(code, 0, "{printed}");
+    let after = status(&two.bind_b(), &two.b.path);
+    let chain = channel(&after, "rc")["at"]["value"]["chain"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| panic!("{after}"));
+    assert_eq!(chain.len(), 3, "{after}");
+    // The chain is answered oldest first: the two it held before, then
+    // the gate's new promotion.
+    assert_eq!(serde_json::json!(chain[..2]), held, "{after}");
 }
 
-/// Machine B, cut off from the one remote holding its branch and its
-/// ledger, shows every channel from the ledger's chain as last read, the
-/// landing of its head from the host's copy as last fetched, each saying
-/// when and with git's words, on the command line, in its JSON and on
-/// the page alike
+/// Machine B, cut off from the one remote holding its branch, shows the
+/// landing of its head from the host's copy as last fetched, saying when
+/// and with git's words, and every channel's chain from the drive's store
+/// as before, on the command line, in its JSON and on the page alike
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 #[test]
 fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
     let two = Two::new();
-    let promote = two.bind_a(For::Promote);
-    let (code, printed) = ask(&promote, &two.a.path, &["promote", "0.1.0", "--to", "beta"]);
+    let (code, printed) = ask(
+        &two.bind_a(For::Promote),
+        &two.a.path,
+        &["promote", "0.1.0", "--to", "beta"],
+    );
     assert_eq!(code, 0, "{printed}");
     let before = now();
     let ours = status(&two.bind_b(), &two.b.path);
@@ -441,26 +494,22 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
     let words = scratch::git_fails(&two.b.path, &["ls-remote", "origin", "refs/heads/*"]);
 
     let theirs = status(&two.bind_b(), &two.b.path);
-    let when = |read: &Value, what: &str| -> u64 {
-        let at = read["kept"]["at"]
-            .as_u64()
-            .unwrap_or_else(|| panic!("{what} does not say when: {theirs}"));
-        assert!((before..=after).contains(&at), "{what} fetched at {at}");
-        assert_eq!(read["kept"]["said"], words.as_str(), "{what}: {theirs}");
-        at
-    };
     let channels = &theirs["value"]["channels"];
     assert_eq!(channels["answer"], "ok", "{theirs}");
-    let landed = when(&channels["value"]["landing"], "the landing");
+    let read = &channels["value"]["landing"];
+    let landed = read["kept"]["at"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("the landing does not say when: {theirs}"));
+    assert!((before..=after).contains(&landed), "fetched at {landed}");
+    assert_eq!(read["kept"]["said"], words.as_str(), "{theirs}");
     assert_eq!(
         channels["value"]["revision"], ours["value"]["channels"]["value"]["revision"],
         "{theirs}"
     );
-    let mut chains = Vec::new();
     for name in ["beta", "rc"] {
         let at = &channel(&theirs, name)["at"];
         assert_eq!(at["answer"], "ok", "{name}: {theirs}");
-        chains.push((name, when(&at["value"]["read"], name)));
+        assert_eq!(at["value"]["read"], "source", "{name}: {theirs}");
         let first = &channel(&ours, name)["at"]["value"];
         assert_eq!(at["value"]["head"], first["head"], "{name}");
         assert_eq!(at["value"]["chain"], first["chain"], "{name}");
@@ -475,13 +524,6 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
         )),
         "{text}"
     );
-    for (name, at) in chains {
-        assert!(
-            text.lines().any(|l| l.starts_with(&format!("  {name} "))
-                && l.ends_with(&format!(", as last read {}", timber::render::utc(at)))),
-            "{name}: {text}"
-        );
-    }
 
     let address = serve_b(&two);
     let served = get(address, "/o/r/status.json");
@@ -496,13 +538,14 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
     );
 }
 
-/// Environment status, one store read from two machines: machine A
-/// reports `srv` running 0.1.0 while `rc`, which it follows, is at 0.2.0,
-/// the report signed by the gate's key, which the policy lets claim a
-/// report, and attached to 0.1.0's index in A's layout. Machine B, which
-/// never published, its bindings file naming that layout and nothing
-/// else, shows `srv` behind with the notes of 0.2.0 as A shows it, keeps
-/// the report in its own copy and writes nothing else
+/// Environment status, one drive's store read from two checkouts:
+/// machine A reports `srv` running 0.1.0 while `rc`, which it follows, is
+/// at 0.2.0, the report signed by the gate's key, which the policy lets
+/// claim a report, recorded through the keeper and attached to 0.1.0's
+/// index in A's layout, as an apply makes it. Machine B, which never
+/// published, its bindings file naming that layout and nothing else,
+/// shows `srv` behind with the notes of 0.2.0 as A shows it, and writes
+/// nothing
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
@@ -512,8 +555,7 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
         "\"acceptance\", \"promotion\", \"report\"",
         "[environments.srv]\nchannel = \"rc\"\n",
     );
-    let a_status = two.bind_a(For::Status);
-    let first = status(&a_status, &two.a.path);
+    let first = status(&two.bind_a(For::Status), &two.a.path);
     let srv = &first["value"]["environments"]["value"]["environments"][0];
     assert_eq!(srv["runs"]["answer"], "absent", "{first}");
     let to = &channel(&first, "rc")["at"]["value"]["chain"][0][1]["to"];
@@ -534,9 +576,22 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     let envelope = a.seams.signers[0]
         .sign(&report.claim(revision), &SignerId::new(GATE))
         .expect("the gate's key signs");
+    a.seams
+        .ledger
+        .record(&timber_seams::Record::Report(
+            timber_seams::EnvironmentReport {
+                environment: report.environment.clone(),
+                component: report.component.clone(),
+                channel: report.channel.clone(),
+                index: index.clone(),
+                envelope: envelope.clone(),
+            },
+        ))
+        .unwrap();
     a.seams.store.attach(&index, &envelope).unwrap();
+    drop(a);
 
-    let ours = status(&a_status, &two.a.path);
+    let ours = status(&two.bind_a(For::Status), &two.a.path);
     let srv = &ours["value"]["environments"]["value"]["environments"][0];
     assert_eq!(srv["state"]["value"], "behind", "{ours}");
     assert_eq!(srv["runs"]["value"]["version"], "0.1.0", "{ours}");
@@ -564,26 +619,14 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     )
     .unwrap();
     let b_tree = files(&two.b.path, false);
-    let b = bindings::bind(&b_file, Some(&two.b_home), None, &two.b.path, For::Status);
-    let theirs = status(&b, &two.b.path);
+    let theirs = status(&two.bind_b_by(&b_file), &two.b.path);
     assert_eq!(
         theirs["value"]["environments"], ours["value"]["environments"],
         "{theirs}"
     );
     assert_eq!(files(&two.b_home, true), [], "B's home was written");
     assert_eq!(files(&two.b.path, false), b_tree, "B's tree was written");
-    let copy = ReportsCopy::at(&History::open(&two.b.path).unwrap()).path(
-        &EnvironmentName::new("srv"),
-        &ChannelId::new(None, ChannelName::new("rc")),
-    );
-    let kept: Value = serde_json::from_slice(&fs::read(&copy).unwrap()).unwrap();
-    assert_eq!(
-        kept["reports"],
-        serde_json::json!([{ "index": index.as_str(), "envelope": envelope }]),
-        "{kept}"
-    );
-
-    let (code, text) = ask(&b, &two.b.path, &["status"]);
+    let (code, text) = ask(&two.bind_b_by(&b_file), &two.b.path, &["status"]);
     assert_eq!(code, 0, "{text}");
     let lines: Vec<&str> = text.lines().collect();
     let at = lines

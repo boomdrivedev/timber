@@ -1,0 +1,776 @@
+//! The keeper's operations over timber's open store for a drive: a
+//! promotion appended as one commit at the head the store's leader reads,
+//! each channel's chain read in commit order across the repository's
+//! roots, each publish, report and refusal recorded and answered back, and
+//! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
+//! the-ledger-is-a-signed-chain-held-behind-a-seam,
+//! timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader).
+//!
+//! Each operation runs in the store's leader, whoever leads it: the
+//! serving process, or a command that opened the store alone. Its caller
+//! holds the store's one lock across it, so an append's read of the head
+//! and its commit are one step. No event is removed or rewritten, and each
+//! table keeps a row for each event
+//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
+//!
+//! A read says where it was read
+//! (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting):
+//! a store with no backend is its own source; a synced store is its
+//! source while its sync is connected with nothing waiting, and then the
+//! moment is written to `<state>/read/timber_<drive>`; otherwise it is
+//! answered as last read at that moment, with the sync's words, and
+//! unreadable with them where it was never read so. An append takes only
+//! a read from the source (nothing-acts-on-a-chain-read-as-last-read). A
+//! record is held whatever the read, and waits on the host's copy
+//! (a-refused-push-waits-on-its-copy-and-is-shown).
+
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use base64::Engine;
+use livestore_schema::EventInput;
+use serde_json::{Map, Value};
+use timber_seams::{
+    canonical, utc, utc_seconds, Act, ActRefused, Branch, Chain, ChannelId, Claim, CloudSync,
+    ComponentName, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, NotesFrom,
+    Promotion, Publish, PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError,
+    SeamResult, Source, StoreSync, SyncFailure, Version, Why,
+};
+use weir_resident::health::SyncHealth;
+use weir_resident::store::{DriveId, OpenStore};
+
+use super::events::{v1, Event};
+use super::open::store_id;
+
+/// The folder of timber's state that holds when each store was last read
+/// from its source, beside weir's `stores/` and not in it.
+pub const READ: &str = "read";
+
+/// What the keeper keeps for one repository: the root it is bound for,
+/// under which it appends and records, and the repository's roots, oldest
+/// first, as the record of claimed versions names them, across which it
+/// reads each chain (a-root-left-refuses-every-write-of-history).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keeping {
+    bound: String,
+    roots: Vec<String>,
+}
+
+impl Keeping {
+    /// The records of `repository`, read across `roots`, oldest first:
+    /// each lowercased, as the serving process names a repository, the
+    /// bound root last where `roots` does not name it.
+    pub fn new(repository: &RepositoryName, roots: &[RepositoryName]) -> Keeping {
+        let spelled = |r: &RepositoryName| r.lowercased().to_string();
+        let bound = spelled(repository);
+        let mut kept: Vec<String> = Vec::new();
+        for root in roots.iter().map(spelled) {
+            if !kept.contains(&root) {
+                kept.push(root);
+            }
+        }
+        if !kept.contains(&bound) {
+            kept.push(bound.clone());
+        }
+        Keeping { bound, roots: kept }
+    }
+
+    /// The records of the repository the binding names, `repository`, read
+    /// across `roots`: unreadable naming the landing's remote where the
+    /// binding names no owner and name of it, since every event names its
+    /// repository so.
+    pub fn of(
+        repository: &SeamResult<RepositoryName>,
+        roots: &[RepositoryName],
+    ) -> SeamResult<Keeping> {
+        match repository {
+            Ok(repository) => Ok(Keeping::new(repository, roots)),
+            Err(not) => Err(SeamError::unreadable(
+                &Source::new(Seam::Ledger, "drive"),
+                "the repository whose records the keeper keeps, by its landing's remote",
+                Some(said_of(not)),
+            )),
+        }
+    }
+
+    /// The records of the same repository read across `roots`, oldest
+    /// first, as [`Keeping::new`] reads them.
+    pub fn across(&self, roots: &[RepositoryName]) -> Keeping {
+        let mut kept: Vec<String> = Vec::new();
+        for root in roots.iter().map(|r| r.lowercased().to_string()) {
+            if !kept.contains(&root) {
+                kept.push(root);
+            }
+        }
+        if !kept.contains(&self.bound) {
+            kept.push(self.bound.clone());
+        }
+        Keeping {
+            bound: self.bound.clone(),
+            roots: kept,
+        }
+    }
+
+    /// The root the keeper appends and records under.
+    pub fn bound(&self) -> &str {
+        &self.bound
+    }
+
+    /// The roots each read is made across, oldest first.
+    pub fn roots(&self) -> &[String] {
+        &self.roots
+    }
+}
+
+/// How the store at hand is read: the file its last read from its source
+/// is kept in, and whether a command holds a synced drive's store alone,
+/// with no backend, where no serving process syncs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    moment: PathBuf,
+    alone: bool,
+}
+
+impl Reading {
+    /// The reading of `drive`'s store in timber's state folder `state`,
+    /// held alone with no backend while a `host.toml` names the drive
+    /// where `alone` says so.
+    pub fn new(state: &Path, drive: &DriveId, alone: bool) -> Reading {
+        Reading {
+            moment: state.join(READ).join(store_id(drive)),
+            alone,
+        }
+    }
+
+    /// The file the moment of the last read from the source is kept in.
+    pub fn moment(&self) -> &Path {
+        &self.moment
+    }
+}
+
+/// The moment now, in seconds since the Unix epoch, by the library's
+/// clock.
+fn now() -> u64 {
+    crate::clock::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// How a store whose sync's health is `health` is read now: from the
+/// source, or as last read at the moment `kept` with the sync's words; the
+/// words alone where it was never read from the source. `alone` is a
+/// synced drive's store a command holds with no backend, which no serving
+/// process syncs.
+pub fn read_of(
+    health: &SyncHealth,
+    alone: bool,
+    id: &str,
+    kept: Option<u64>,
+) -> Result<Read, String> {
+    let said = match health {
+        SyncHealth::NoBackend if !alone => return Ok(Read::Source),
+        SyncHealth::NoBackend => {
+            format!("no serving process syncs the store {id}, which this command holds alone")
+        }
+        SyncHealth::Cloud(cloud) if cloud.connected && cloud.waiting == 0 => {
+            return Ok(Read::Source)
+        }
+        SyncHealth::Cloud(cloud) => match &cloud.last_error {
+            Some(failure) => failure.words.clone(),
+            None if cloud.connected => format!(
+                "the store {id} holds {} events that its object has not taken",
+                cloud.waiting
+            ),
+            None => format!("the store {id} is not connected to its object"),
+        },
+    };
+    match kept {
+        Some(at) => Ok(Read::Kept { at, said }),
+        None => Err(said),
+    }
+}
+
+/// The sync's health as the keeper answers it, each moment in seconds
+/// since the Unix epoch.
+pub fn sync_of(health: &SyncHealth) -> StoreSync {
+    match health {
+        SyncHealth::NoBackend => StoreSync::NoBackend,
+        SyncHealth::Cloud(cloud) => StoreSync::Cloud(CloudSync {
+            connected: cloud.connected,
+            waiting: cloud.waiting as u64,
+            last_error: cloud.last_error.as_ref().map(|failure| SyncFailure {
+                words: failure.words.clone(),
+                at: u64::try_from(failure.at.unix_timestamp()).unwrap_or(0),
+            }),
+            token_refusal: cloud.token_refusal.clone(),
+            push_refusal: cloud.push_refusal.as_ref().map(|refusal| PushRefusal {
+                event: refusal.event.clone(),
+                reason: refusal.reason.clone(),
+                since: u64::try_from(refusal.since.unix_timestamp()).unwrap_or(0),
+            }),
+        }),
+    }
+}
+
+/// What an answer that is not what was asked says: what was absent or
+/// unreadable, with the source's own words beside it.
+fn said_of(not: &SeamError) -> String {
+    match not {
+        SeamError::Absent(a) => format!("{} answered {} absent", a.source.profile, a.what),
+        SeamError::Unreadable(u) => match &u.said {
+            Some(said) => format!("{}: {}: {said}", u.source.profile, u.what),
+            None => format!("{}: {}", u.source.profile, u.what),
+        },
+        SeamError::Refused(r) => match &r.said {
+            Some(said) => format!("{} refused: {said}", r.source.profile),
+            None => format!("{} refused: {:?}", r.source.profile, r.why),
+        },
+    }
+}
+
+/// A text as an SQL literal.
+fn literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// The keeper over one open store, for one repository.
+pub struct Keeper<'a> {
+    store: &'a OpenStore,
+    keeping: &'a Keeping,
+    reading: &'a Reading,
+}
+
+impl<'a> Keeper<'a> {
+    /// The keeper of `keeping`'s records in `store`, read as `reading`
+    /// says.
+    pub fn new(store: &'a OpenStore, keeping: &'a Keeping, reading: &'a Reading) -> Keeper<'a> {
+        Keeper {
+            store,
+            keeping,
+            reading,
+        }
+    }
+
+    /// The keeper's source: the ledger seam, timber's store for the drive.
+    pub fn source(&self) -> Source {
+        Source::new(Seam::Ledger, format!("drive, {}", self.store.id()))
+    }
+
+    fn unreadable(&self, what: impl Into<String>, said: impl Into<String>) -> SeamError {
+        SeamError::unreadable(&self.source(), what, Some(said.into()))
+    }
+
+    /// The rows the store's tables answer `sql` with, in order.
+    fn rows(&self, sql: &str, what: &str) -> SeamResult<Vec<Map<String, Value>>> {
+        let leader = self.store.leader().ok_or_else(|| {
+            self.unreadable(what, format!("the store {} is shut", self.store.id()))
+        })?;
+        leader
+            .query(sql)
+            .map_err(|error| self.unreadable(what, error.to_string()))
+    }
+
+    /// The rows of `table` that `filter` keeps, of each root oldest first,
+    /// each root's in commit order.
+    fn across(&self, table: &str, filter: &str, what: &str) -> SeamResult<Vec<Map<String, Value>>> {
+        let mut rows = Vec::new();
+        for root in self.keeping.roots() {
+            rows.extend(self.rows(
+                &format!(
+                    "select * from \"{table}\" where repository = {} and {filter} order by seq",
+                    literal(root)
+                ),
+                what,
+            )?);
+        }
+        Ok(rows)
+    }
+
+    /// How the store is read now, the moment of a read from the source
+    /// written beside weir's folder; the sync's words where it is not read
+    /// from the source and never was.
+    fn read(&self) -> Result<Read, String> {
+        let kept = std::fs::read_to_string(self.reading.moment())
+            .ok()
+            .and_then(|text| text.trim().parse::<u64>().ok());
+        let read = read_of(
+            &self.store.health(),
+            self.reading.alone,
+            self.store.id(),
+            kept,
+        )?;
+        if read == Read::Source {
+            // A moment that cannot be kept leaves the read from the source
+            // as it is; a later read answers unreadable where none is kept.
+            let _ = keep_moment(self.reading.moment(), now());
+        }
+        Ok(read)
+    }
+
+    /// Commits `events` as one, all or none, held by the store's leader:
+    /// unreadable with the store's words where it cannot take them.
+    async fn commit(&self, events: Vec<Event>, what: &str) -> SeamResult<()> {
+        let inputs = events
+            .into_iter()
+            .map(|event| event.input())
+            .collect::<Result<Vec<EventInput>, _>>()
+            .map_err(|refused| self.unreadable(what, refused.to_string()))?;
+        self.store
+            .commit(inputs)
+            .await
+            .map_err(|error| self.unreadable(what, error.to_string()))
+    }
+
+    /// The claims of `channel` in order, from the rows the store holds,
+    /// each envelope read back byte for byte and held to its digest.
+    fn claims(
+        &self,
+        channel: &ChannelId,
+        what: &str,
+    ) -> SeamResult<Vec<(Envelope, Option<Digest>)>> {
+        let filter = format!(
+            "component = {} and channel = {}",
+            literal(channel.component_name().as_str()),
+            literal(channel.name.as_str())
+        );
+        self.across("promotions", &filter, what)?
+            .iter()
+            .map(|row| {
+                let envelope =
+                    envelope_of(row, what).map_err(|said| self.unreadable(what, said))?;
+                let predecessor = row
+                    .get("predecessor")
+                    .and_then(Value::as_str)
+                    .map(Digest::parse)
+                    .transpose()
+                    .map_err(|bad| self.unreadable(what, bad.to_string()))?;
+                Ok((envelope, predecessor))
+            })
+            .collect()
+    }
+
+    /// `promotion` held at the head of `channel`'s chain, after
+    /// `predecessor`, as one commit of the store's leader: refused naming
+    /// the head where `predecessor` is not it, naming the claims of a
+    /// fork, and where the claim names another predecessor than the one
+    /// given; unreadable where the chain is not read from the source.
+    pub async fn append(
+        &self,
+        channel: &ChannelId,
+        promotion: &Envelope,
+        predecessor: Option<&Digest>,
+    ) -> SeamResult<Digest> {
+        let what = format!("the chain of {channel}");
+        self.read()
+            .map_err(|said| self.unreadable(&what, said))
+            .and_then(|read| match read {
+                Read::Source => Ok(()),
+                Read::Kept { said, .. } => Err(self.unreadable(&what, said)),
+            })?;
+        let chain = self.claims(channel, &what)?;
+        if let Some(why) = fork(&chain) {
+            return Err(SeamError::refused(&self.source(), why, None));
+        }
+        let head = chain.last().map(|(envelope, _)| envelope.digest());
+        if head.as_ref() != predecessor {
+            return Err(SeamError::refused(
+                &self.source(),
+                Why::NotHead { head },
+                None,
+            ));
+        }
+        let claim = Claim::from_envelope(promotion);
+        let named = claim.as_ref().and_then(Promotion::of);
+        let Some((claim, named)) = claim.zip(named) else {
+            return Err(SeamError::refused(
+                &self.source(),
+                Why::Said,
+                Some(format!(
+                    "the envelope {} holds no promotion claim",
+                    promotion.digest()
+                )),
+            ));
+        };
+        if named.predecessor.as_ref() != predecessor {
+            let spelled = |d: Option<&Digest>| d.map_or("none".to_string(), Digest::to_string);
+            return Err(SeamError::refused(
+                &self.source(),
+                Why::Said,
+                Some(format!(
+                    "the claim names {} as the promotion it follows, not {}",
+                    spelled(named.predecessor.as_ref()),
+                    spelled(predecessor)
+                )),
+            ));
+        }
+        let digest = promotion.digest();
+        let event = v1::Promoted {
+            repository: v1::Repository(self.keeping.bound().to_string()),
+            component: v1::Component(channel.component_name().to_string()),
+            channel: v1::Channel(channel.name.to_string()),
+            index: v1::Digest(claim.subject.to_string()),
+            digest: v1::Digest(digest.to_string()),
+            predecessor: predecessor.map(Digest::to_string),
+            envelope: v1::Envelope(encoded(promotion)),
+        };
+        self.commit(vec![Event::Promoted(event)], &what).await?;
+        Ok(digest)
+    }
+
+    /// Every promotion claim of `channel` in commit order across the
+    /// roots: absent where the store, read from its source, holds none;
+    /// refused naming the claims of a fork; as last read where the store
+    /// is not its source now.
+    pub fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
+        let what = format!("the chain of {channel}");
+        let read = self.read().map_err(|said| self.unreadable(&what, said))?;
+        let chain = self.claims(channel, &what)?;
+        if let Some(why) = fork(&chain) {
+            return Err(SeamError::refused(&self.source(), why, None));
+        }
+        if chain.is_empty() && read == Read::Source {
+            return Err(SeamError::absent(
+                &self.source(),
+                format!("chain of {channel}"),
+            ));
+        }
+        Ok(Chain {
+            claims: chain.into_iter().map(|(envelope, _)| envelope).collect(),
+            read,
+        })
+    }
+
+    /// `record` held, whatever the read: a publish once by its component
+    /// and version, a report once by its envelope's digest, each refusal
+    /// as it comes.
+    pub async fn record(&self, record: &Record) -> SeamResult<()> {
+        let bound = v1::Repository(self.keeping.bound().to_string());
+        let event = match record {
+            Record::Publish(publish) => {
+                let what = format!("the publish of {} {}", publish.component, publish.version);
+                let held = self.rows(
+                    &format!(
+                        "select seq from publishes where repository = {} and component = {} and version = {}",
+                        literal(self.keeping.bound()),
+                        literal(publish.component.as_str()),
+                        literal(publish.version.as_str())
+                    ),
+                    &what,
+                )?;
+                if !held.is_empty() {
+                    return Ok(());
+                }
+                Event::Published(v1::Published {
+                    repository: bound,
+                    component: v1::Component(publish.component.to_string()),
+                    version: v1::Version(publish.version.to_string()),
+                    tag: publish.tag.clone(),
+                    revision: v1::Revision(publish.revision.to_string()),
+                    branch: publish.branch.to_string(),
+                    index: v1::Digest(publish.index.to_string()),
+                    store: publish.store.profile.clone(),
+                    notes: publish.notes.as_ref().map(|notes| v1::PublishedNotes {
+                        last: notes.last.clone(),
+                        commits: notes
+                            .commits
+                            .iter()
+                            .map(|c| v1::Revision(c.to_string()))
+                            .collect(),
+                    }),
+                    at: utc(now()),
+                })
+            }
+            Record::Report(report) => {
+                let digest = report.envelope.digest();
+                let what = format!("the report {digest}");
+                let held = self.rows(
+                    &format!(
+                        "select seq from reports where repository = {} and digest = {}",
+                        literal(self.keeping.bound()),
+                        literal(digest.as_str())
+                    ),
+                    &what,
+                )?;
+                if !held.is_empty() {
+                    return Ok(());
+                }
+                Event::Reported(v1::Reported {
+                    repository: bound,
+                    component: v1::Component(report.component.to_string()),
+                    environment: v1::Environment(report.environment.to_string()),
+                    channel: v1::Channel(report.channel.to_string()),
+                    index: v1::Digest(report.index.to_string()),
+                    digest: v1::Digest(digest.to_string()),
+                    envelope: v1::Envelope(encoded(&report.envelope)),
+                })
+            }
+            Record::Refusal(refused) => Event::Refused(v1::Refused {
+                repository: bound,
+                act: match refused.act {
+                    Act::Publish => v1::RefusedAct::Publish,
+                    Act::Accept => v1::RefusedAct::Accept,
+                    Act::Promote => v1::RefusedAct::Promote,
+                    Act::Apply => v1::RefusedAct::Apply,
+                },
+                branch: refused.branch.as_ref().map(ToString::to_string),
+                revision: refused.revision.as_ref().map(ToString::to_string),
+                component: refused.component.as_ref().map(ToString::to_string),
+                version: refused.version.as_ref().map(ToString::to_string),
+                channel: refused.channel.as_ref().map(ToString::to_string),
+                environment: refused.environment.as_ref().map(ToString::to_string),
+                index: refused.index.as_ref().map(ToString::to_string),
+                source: v1::Source {
+                    seam: serde_json::from_value(
+                        serde_json::to_value(refused.source.seam).expect("a seam is plain data"),
+                    )
+                    .expect("each seam is one of the schema's"),
+                    profile: refused.source.profile.clone(),
+                },
+                words: refused.words.clone(),
+                at: utc(refused.at),
+            }),
+        };
+        let what = match &event {
+            Event::Published(_) => "the record of a publish",
+            Event::Reported(_) => "the record of a report",
+            _ => "the record of a refusal",
+        };
+        self.commit(vec![event], what).await
+    }
+
+    /// How the store is read now, by design 5's rule: from the source, or
+    /// as last read with its moment and the sync's words; unreadable with
+    /// those words, naming the store, where it was never read from its
+    /// source.
+    pub fn read_now(&self) -> SeamResult<Read> {
+        self.read()
+            .map_err(|said| self.unreadable("the store, never read from its source", said))
+    }
+
+    /// The publishes held of `component`, or of every component, in the
+    /// order recorded across the roots, each once by its component and
+    /// version: absent where none is held, and unreadable with the sync's
+    /// words where the store was never read from its source.
+    pub fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
+        let of = component.map_or("any component".to_string(), |c| c.to_string());
+        let what = format!("the publishes of {of}");
+        self.read().map_err(|said| self.unreadable(&what, said))?;
+        let filter = component.map_or("1 = 1".to_string(), |c| {
+            format!("component = {}", literal(c.as_str()))
+        });
+        let mut held: Vec<Publish> = Vec::new();
+        for row in self.across("publishes", &filter, &what)? {
+            let publish = publish_of(&row).map_err(|said| self.unreadable(&what, said))?;
+            if !held
+                .iter()
+                .any(|p| p.component == publish.component && p.version == publish.version)
+            {
+                held.push(publish);
+            }
+        }
+        if held.is_empty() {
+            return Err(SeamError::absent(
+                &self.source(),
+                format!("publishes of {of}"),
+            ));
+        }
+        Ok(held)
+    }
+
+    /// Every report held of `environment` of `component`, in the order
+    /// recorded across the roots, each once by its digest, read as a chain
+    /// is: absent where the store, read from its source, holds none.
+    pub fn reports(
+        &self,
+        environment: &EnvironmentName,
+        component: &ComponentName,
+    ) -> SeamResult<HeldReports> {
+        let what = format!("the reports of {environment} of {component}");
+        let read = self.read().map_err(|said| self.unreadable(&what, said))?;
+        let filter = format!(
+            "environment = {} and component = {}",
+            literal(environment.as_str()),
+            literal(component.as_str())
+        );
+        let mut reports: Vec<HeldReport> = Vec::new();
+        for row in self.across("reports", &filter, &what)? {
+            let envelope = envelope_of(&row, &what).map_err(|said| self.unreadable(&what, said))?;
+            let index = digest_of(&row, "index").map_err(|said| self.unreadable(&what, said))?;
+            if !reports.iter().any(|r| r.envelope == envelope) {
+                reports.push(HeldReport { index, envelope });
+            }
+        }
+        if reports.is_empty() && read == Read::Source {
+            return Err(SeamError::absent(
+                &self.source(),
+                format!("reports of {environment} of {component}"),
+            ));
+        }
+        Ok(HeldReports { reports, read })
+    }
+
+    /// Every refusal held, in the order recorded across the roots, each as
+    /// recorded: absent where none is held, and unreadable with the sync's
+    /// words where the store was never read from its source.
+    pub fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
+        let what = "the refusals";
+        self.read().map_err(|said| self.unreadable(what, said))?;
+        let mut held: Vec<ActRefused> = Vec::new();
+        for row in self.across("refusals", "1 = 1", what)? {
+            held.push(refusal_of(&row).map_err(|said| self.unreadable(what, said))?);
+        }
+        if held.is_empty() {
+            return Err(SeamError::absent(&self.source(), "refusals"));
+        }
+        Ok(held)
+    }
+
+    /// The store's sync, read with no call to a remote.
+    pub fn sync(&self) -> SeamResult<StoreSync> {
+        Ok(sync_of(&self.store.health()))
+    }
+}
+
+/// Writes `at` as the moment of the last read from the source to `path`,
+/// beside it first and renamed, so a reader never sees half of it.
+fn keep_moment(path: &Path, at: u64) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let beside = path.with_extension("new");
+    std::fs::write(&beside, format!("{at}\n"))?;
+    std::fs::rename(&beside, path)
+}
+
+/// An envelope as an event carries it: the base64 of its canonical JSON,
+/// the bytes whose SHA-256 is its digest.
+pub(crate) fn encoded(envelope: &Envelope) -> String {
+    base64::engine::general_purpose::STANDARD.encode(canonical(envelope))
+}
+
+/// The envelope a row carries, read back byte for byte and held to the
+/// row's digest.
+fn envelope_of(row: &Map<String, Value>, what: &str) -> Result<Envelope, String> {
+    let text = row
+        .get("envelope")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{what}: a row holds no envelope"))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .map_err(|e| format!("{what}: an envelope is no base64: {e}"))?;
+    let digest = digest_of(row, "digest")?;
+    if Digest::of(&bytes) != digest {
+        return Err(format!(
+            "{what}: the envelope held as {digest} has the digest {}",
+            Digest::of(&bytes)
+        ));
+    }
+    serde_json::from_slice(&bytes).map_err(|e| format!("{what}: an envelope does not read: {e}"))
+}
+
+/// The digest in a row's column `column`.
+fn digest_of(row: &Map<String, Value>, column: &str) -> Result<Digest, String> {
+    let text = row
+        .get(column)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("a row holds no {column}"))?;
+    Digest::parse(text).map_err(|bad| bad.to_string())
+}
+
+/// The text in a row's column `column`.
+fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, String> {
+    row.get(column)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("a row holds no {column}"))
+}
+
+/// The publish a row of `publishes` holds.
+fn publish_of(row: &Map<String, Value>) -> Result<Publish, String> {
+    let notes = match row.get("notes") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(json)) => serde_json::from_str::<Option<v1::PublishedNotes>>(json)
+            .map_err(|e| format!("a publish's notes do not read: {e}"))?,
+        Some(other) => serde_json::from_value::<Option<v1::PublishedNotes>>(other.clone())
+            .map_err(|e| format!("a publish's notes do not read: {e}"))?,
+    };
+    Ok(Publish {
+        component: ComponentName::new(text_of(row, "component")?),
+        version: Version::new(text_of(row, "version")?),
+        tag: text_of(row, "tag")?.to_string(),
+        revision: Revision::new(text_of(row, "revision")?),
+        branch: Branch::new(text_of(row, "branch")?),
+        index: digest_of(row, "index")?,
+        store: Source::new(Seam::Store, text_of(row, "store")?),
+        notes: notes.map(|notes| NotesFrom {
+            last: notes.last,
+            commits: notes
+                .commits
+                .into_iter()
+                .map(|c| Revision::new(c.0))
+                .collect(),
+        }),
+    })
+}
+
+/// The text in a row's column `column`, or none where it holds null.
+fn named_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<Option<&'r str>, String> {
+    match row.get(column) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(other) => Err(format!("a row's {column} is no text: {other}")),
+    }
+}
+
+/// The refusal a row of `refusals` holds.
+fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
+    let act = match text_of(row, "act")? {
+        "publish" => Act::Publish,
+        "accept" => Act::Accept,
+        "promote" => Act::Promote,
+        "apply" => Act::Apply,
+        other => return Err(format!("a refusal's act {other} is none of timber's")),
+    };
+    let source: v1::Source = match row.get("source") {
+        Some(Value::String(json)) => serde_json::from_str(json),
+        Some(other) => serde_json::from_value(other.clone()),
+        None => return Err("a row holds no source".into()),
+    }
+    .map_err(|e| format!("a refusal's source does not read: {e}"))?;
+    let seam: Seam =
+        serde_json::from_value(serde_json::to_value(&source.seam).expect("a seam is plain data"))
+            .map_err(|e| format!("a refusal's seam does not read: {e}"))?;
+    let at = text_of(row, "at")?;
+    Ok(ActRefused {
+        act,
+        branch: named_of(row, "branch")?.map(Branch::new),
+        revision: named_of(row, "revision")?.map(Revision::new),
+        component: named_of(row, "component")?.map(ComponentName::new),
+        version: named_of(row, "version")?.map(Version::new),
+        channel: named_of(row, "channel")?.map(timber_seams::ChannelName::new),
+        environment: named_of(row, "environment")?.map(EnvironmentName::new),
+        index: named_of(row, "index")?
+            .map(Digest::parse)
+            .transpose()
+            .map_err(|bad| bad.to_string())?,
+        source: Source::new(seam, source.profile),
+        words: text_of(row, "words")?.to_string(),
+        at: utc_seconds(at).ok_or_else(|| format!("a refusal's moment {at} is no UTC time"))?,
+    })
+}
+
+/// The claims of a chain naming one predecessor, where two do
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+fn fork(chain: &[(Envelope, Option<Digest>)]) -> Option<Why> {
+    chain.iter().enumerate().find_map(|(i, (_, predecessor))| {
+        let claims: Vec<Digest> = chain[i..]
+            .iter()
+            .filter(|(_, p)| p == predecessor)
+            .map(|(envelope, _)| envelope.digest())
+            .collect();
+        (claims.len() > 1).then(|| Why::Fork {
+            predecessor: predecessor.clone(),
+            claims,
+        })
+    })
+}

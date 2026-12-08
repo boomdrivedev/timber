@@ -48,8 +48,9 @@ rebuilt on its way to production.
   </Card>
   <Card title="A release system" icon="rocket">
     Channels such as `beta` and `stable` point at versions and move only by
-    a signed promotion. Environments subscribe to a channel and a reconciler
-    converges them, push or pull.
+    a signed promotion, recorded first in timber's store for your drive.
+    Environments subscribe to a channel and a reconciler converges them,
+    push or pull.
   </Card>
   <Card title="Attestations that travel" icon="approve-check">
     Provenance, sluice's verdicts, test results and reviews hang off the
@@ -101,4 +102,5 @@ every environment runs.
 The family's own repositories, which sluice already lands, run timber
 first: a file-based OCI layout on disk, ECR as the registry, moon's remote
 cache backed by the store, and `beta` and `stable` channels moved from the
-command line with signed promotion records.
+command line with signed promotion records, kept in timber's store for
+the drive each command names.

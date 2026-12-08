@@ -33,7 +33,7 @@ use clap::Args;
 use serde_json::{json, Value};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
 use timber_core::{
-    accept, answer_json, publish, AcceptAsk, Ask, Judged, Kept, Moved, Publish, Published, ToldBy,
+    accept, answer_json, publish, AcceptAsk, Ask, Judged, Moved, Publish, Published, ToldBy,
     WhyWanting, LOCAL,
 };
 use timber_seams::{Branch, ComponentName, RequiredClaim, SeamError, SeamResult, Source};
@@ -53,6 +53,10 @@ pub struct PublishArgs {
     /// touched.
     #[arg(long)]
     pub component: Option<String>,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -113,10 +117,11 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
     let _ = if args.json {
-        json(out, &answer)
+        json(out, &answer, drive)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(offered) => render::worst(
@@ -151,8 +156,9 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         signer,
         store: binding.store.clone(),
         tree: tree.display().to_string(),
+        at: now(),
     };
-    let publish = publish(&binding.seams, &history, &Kept::at(&history), &ask)?;
+    let publish = publish(&binding.seams, &history, &ask)?;
     // Only once the publish has answered: the gate, told of each version
     // it offered, where this host's publish is what tells it
     // (the-core-starts-nothing-after-an-offer-or-a-landing).
@@ -187,8 +193,12 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
 
 /// The answer as one JSON document: the publish's, in the core's one
 /// form, each offered version's entry with its `gate` member.
-fn json(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
-    let value = match answer {
+fn json(
+    out: &mut dyn Write,
+    answer: &SeamResult<Offered>,
+    drive: Option<&weir_resident::store::DriveId>,
+) -> io::Result<()> {
+    let mut value = match answer {
         Ok(offered) => {
             let mut value = answer_json::<&Publish>(&Ok(&offered.publish));
             for (i, gate) in offered.gate.iter().enumerate() {
@@ -200,27 +210,13 @@ fn json(out: &mut dyn Write, answer: &SeamResult<Offered>) -> io::Result<()> {
         }
         Err(not) => answer_json::<()>(&Err(not.clone())),
     };
-    serde_json::to_writer_pretty(&mut *out, &value)?;
-    writeln!(out)
+    render::in_drive(&mut value, drive);
+    render::document(out, &value)
 }
 
 /// A required claim as a person names it: its kind and its check.
 fn wanting(wanting: &RequiredClaim, why: &WhyWanting) -> String {
-    let claim = match &wanting.check {
-        Some(check) => format!("{} of {check}", wanting.kind),
-        None => wanting.kind.to_string(),
-    };
-    let why = match why {
-        WhyWanting::Missing => "no claim attached counts for it".to_string(),
-        WhyWanting::Expired { signer } => format!("{signer}'s identity has expired"),
-        WhyWanting::OfferedByGate { signer } => format!(
-            "its provenance is {signer}'s, the gate's own identity, which the policy does not let accept too"
-        ),
-        WhyWanting::Unmatched { signer } => format!(
-            "the rebuild by {signer} is the offerer's or did not match"
-        ),
-    };
-    format!("{claim}: {why}")
+    timber_core::wanting_words(wanting, why)
 }
 
 /// The gate's part of one offered version, below the version's lines.
@@ -273,6 +269,7 @@ fn gate(out: &mut dyn Write, version: &str, gate: &Gate) -> io::Result<()> {
                         artifact,
                         wanting: claim,
                         why,
+                        ..
                     }) => writeln!(
                         out,
                         "    {channel} held: {artifact} lacks {}",

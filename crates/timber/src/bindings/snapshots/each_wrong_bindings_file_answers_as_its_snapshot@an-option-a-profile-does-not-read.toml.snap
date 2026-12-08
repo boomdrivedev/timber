@@ -3,6 +3,4 @@ source: crates/timber/src/bindings/tests.rs
 expression: bound_for_each_command(&text)
 input_file: crates/timber/src/bindings/wrong/an-option-a-profile-does-not-read.toml
 ---
-publish, verify, sync, push, push --left, rebuild, promote, status, policy, apply: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [ledger] git_ref; it said: unknown field `branch`, expected `remote`
-
-prune: answered
+publish, verify, sync, push, push --left, rebuild, promote, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [landing] branch; it said: unknown field `branch`, expected `remote`

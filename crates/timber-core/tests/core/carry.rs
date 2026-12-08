@@ -161,8 +161,8 @@ fn promoted(
 
 /// Two roots: `acme/app`, left, holding `v1.1.0` and `v1.2.0`, `beta` at
 /// `v1.2.0` and `stable` at `v1.1.0`, and `acme/site`, bound, holding
-/// nothing; one ledger over both, as the git ref ledger's refs move with
-/// the repository.
+/// nothing; one ledger over both, as the drive's store reads a moved
+/// repository's chains across its roots.
 struct Moving {
     left: FakeStore,
     bound: FakeStore,
@@ -212,6 +212,7 @@ impl Moving {
                 source: &self.sources.1,
                 ledger: bound_ledger,
             },
+            &[app.clone(), site.clone()],
             &names,
             &[beta(), stable()],
         )
@@ -220,6 +221,117 @@ impl Moving {
     fn carry(&self) -> SeamResult<carry::Carried> {
         self.carry_with(&self.ledger, &["1.1.0", "1.2.0"])
     }
+}
+
+/// The bound keeper as the host's bindings bind it, with no roots: it
+/// reads `acme/site`'s chains alone, `bound`, until it is handed roots
+/// that hold `acme/app`, then each chain across them, `left`'s claims
+/// first, as the drive's keeper reads a moved repository's chains; and it
+/// appends under `acme/site` alone.
+struct BoundAlone<'a> {
+    left: &'a FakeLedger,
+    bound: FakeLedger,
+    roots: std::cell::RefCell<Vec<RepositoryName>>,
+}
+
+impl<'a> BoundAlone<'a> {
+    fn new(left: &'a FakeLedger) -> Self {
+        BoundAlone {
+            left,
+            bound: FakeLedger::new(),
+            roots: std::cell::RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl Ledger for BoundAlone<'_> {
+    fn append(
+        &self,
+        channel: &ChannelId,
+        promotion: &Envelope,
+        predecessor: Option<&Digest>,
+    ) -> SeamResult<Digest> {
+        self.bound.append(channel, promotion, predecessor)
+    }
+    fn chain(&self, channel: &ChannelId) -> SeamResult<timber_seams::Chain> {
+        if !self.roots.borrow().contains(&app()) {
+            return self.bound.chain(channel);
+        }
+        let mut claims = match self.left.chain(channel) {
+            Ok(chain) => chain.claims,
+            Err(SeamError::Absent(_)) => Vec::new(),
+            Err(not) => return Err(not),
+        };
+        match self.bound.chain(channel) {
+            Ok(chain) => claims.extend(chain.claims),
+            Err(SeamError::Absent(_)) => {}
+            Err(not) => return Err(not),
+        }
+        if claims.is_empty() {
+            return Err(SeamError::absent(
+                &Source::new(Seam::Ledger, "bound alone"),
+                format!("chain of {channel}"),
+            ));
+        }
+        Ok(timber_seams::Chain {
+            claims,
+            read: timber_seams::Read::Source,
+        })
+    }
+    fn record(&self, record: &timber_seams::Record) -> SeamResult<()> {
+        self.bound.record(record)
+    }
+    fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.bound.published(c)
+    }
+    fn reports(
+        &self,
+        e: &EnvironmentName,
+        c: &ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.bound.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.bound.refusals()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.bound.sync()
+    }
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.bound.read()
+    }
+    fn across(&self, roots: &[RepositoryName]) {
+        *self.roots.borrow_mut() = roots.to_vec();
+    }
+}
+
+#[test]
+fn a_carry_through_a_keeper_bound_with_no_roots_reads_the_head_left_and_appends_nothing() {
+    let moving = Moving::new();
+    let bound = BoundAlone::new(&moving.ledger);
+    let carried = moving
+        .carry_with(&bound, &["1.1.0", "1.2.0"])
+        .unwrap_or_else(|not| panic!("the carry answered {not:?}"));
+    assert_eq!(
+        carried
+            .channels
+            .iter()
+            .map(|c| (c.channel.clone(), c.name))
+            .collect::<Vec<_>>(),
+        [
+            (beta(), ChannelCarried::Made),
+            (stable(), ChannelCarried::Made)
+        ]
+    );
+    assert_eq!(*bound.roots.borrow(), [app(), site()]);
+    assert!(
+        bound.bound.calls().iter().all(|c| c.op != LedgerOp::Append),
+        "the carry appended to the ledger"
+    );
+    assert_eq!(
+        bound.chain(&beta()).unwrap().claims,
+        std::slice::from_ref(&moving.heads.0)
+    );
 }
 
 fn mark_digest() -> Digest {
@@ -329,6 +441,7 @@ fn a_carry_passes_over_a_channel_with_no_chain() {
             source: &moving.sources.1,
             ledger: &moving.ledger,
         },
+        &[app.clone(), site.clone()],
         &[name("1.2.0")],
         &[nightly.clone(), beta()],
     )
@@ -414,6 +527,7 @@ fn a_carry_leaves_a_channel_moved_on_since_where_it_is() {
             source: &moving.sources.1,
             ledger: &moving.ledger,
         },
+        &[app.clone(), site.clone()],
         &[name("1.1.0"), name("1.2.0")],
         &[beta(), stable()],
     )
@@ -574,8 +688,8 @@ fn in_force(world: &World, channel: &ChannelId) {
 /// `acme/app`, the roots bound to `acme/site`, and `acme/app` bound with
 /// a store holding the world's two tagged versions, `lib/beta` promoted
 /// to `lib`'s, and a ledger of its own; the root left's store and ledger.
-/// The bound ledger answers `lib/beta`'s chain as the root left's does,
-/// as the git ref ledger's refs, which move with the repository, would.
+/// The bound keeper answers `lib/beta`'s chain as the root left's does,
+/// as a keeper handed both roots reads it across them.
 fn moved(world: &World) -> (FakeStore, FakeLedger) {
     recorded(world, &app());
     world.fakes.roots.bind(&site());
@@ -792,4 +906,55 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
     once.dedup();
     assert_eq!(asked_of.len(), 4, "{asked_of:?}");
     assert_eq!(once, asked_of, "a channel was asked twice: {asked_of:?}");
+}
+
+#[test]
+fn a_moved_repositorys_keeper_is_handed_its_roots_and_the_carry_appends_nothing() {
+    let world = World::new();
+    moved(&world);
+    let before = world.fakes.ledger.calls().len();
+    let answer = rooted(&world);
+    assert!(
+        matches!(answer, Ok(Some(Rooted::Carried(_)))),
+        "the move was not carried: {answer:?}"
+    );
+    let asked = world.fakes.ledger.calls()[before..].to_vec();
+    assert!(
+        asked.iter().all(|c| c.op != timber_fakes::LedgerOp::Append),
+        "the carry appended to the ledger: {asked:?}"
+    );
+    let handed_at = asked
+        .iter()
+        .position(|c| c.op == timber_fakes::LedgerOp::Across)
+        .expect("the keeper was handed no roots");
+    assert!(
+        asked[..handed_at]
+            .iter()
+            .all(|c| c.op != timber_fakes::LedgerOp::Chain),
+        "a chain was read before the keeper was handed its roots: {asked:?}"
+    );
+    let handed = asked
+        .iter()
+        .rev()
+        .find(|c| c.op == timber_fakes::LedgerOp::Across)
+        .expect("the keeper was handed no roots");
+    assert_eq!(
+        handed.given["roots"],
+        serde_json::json!([
+            { "owner": "acme", "name": "app" },
+            { "owner": "acme", "name": "site" }
+        ])
+    );
+
+    // The next publish's read hands the same roots and carries nothing.
+    assert_eq!(rooted(&world), Ok(None));
+    let again = world
+        .fakes
+        .ledger
+        .calls()
+        .into_iter()
+        .rev()
+        .find(|c| c.op == timber_fakes::LedgerOp::Across)
+        .unwrap();
+    assert_eq!(again.given["roots"], handed.given["roots"]);
 }

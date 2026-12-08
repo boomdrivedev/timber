@@ -55,10 +55,13 @@ The operator's bindings for a host are one file,
 `~/.config/timber/config.toml`, or under `$XDG_CONFIG_HOME` where it
 is set, beside sluice's own `config.toml` and in the same form, readable
 with any file reader (118). A host needs none: the file is for pointing
-a host at a registry, a key service or a shared ledger. It names the
-store, the landing, the ledger, the signer, what tells the gate and the
-credentials a target's tool reads, and nothing the repository binds
-(92):
+a host at a registry or a key service. It names the store, the landing,
+the signer, what tells the gate and the credentials a target's tool
+reads, and nothing the repository binds (92). It names no store of
+timber's own records: those are timber's store for the command's drive
+(see [timber's store](/timber/guides/integrations/ledgers/)), and a
+`[ledger]` table, which once named a git ref or the store's claims, is
+gone and is unreadable, naming it:
 
 ```toml
 [store]
@@ -68,10 +71,6 @@ layout = "~/.local/share/timber/layout"   # C.2
 [landing]
 sluice = { remote = "origin" }   # C.5; or: branch = { remote = "origin" }, C.6
                                  # remote optional; without one, local refs
-
-[ledger]
-git_ref = { remote = "origin" }  # C.13; or: store = {}, C.14, the chain in [store]
-                                 # remote optional; without one, the repository's own refs
 
 [signing]                         # sluice's own table, C.8
 signer = "laptop"
@@ -92,7 +91,7 @@ to the given ones (118):
 
 - **The store**: an OCI layout at `~/.local/share/timber/layout`, or
   `timber/layout` under `$XDG_DATA_HOME` where it is set (C.2), named
-  in the host's record by that path in full.
+  in each publish recorded by that path in full.
 - **The landing**: sluice where the repository's `HEAD` commit holds
   `.config/sluice.toml`, read from the commit and never from the working
   tree, and a plain branch otherwise (C.5, C.6). Its remote is the
@@ -100,11 +99,13 @@ to the given ones (118):
   own refs then read. A checkout with several remotes and none of them
   `origin` answers every command unreadable, naming each remote and
   `[landing] remote`, the one line that picks one.
-- **The ledger**: the git ref on the landing's remote, written or given,
-  fetched before each read and pushed on each append as the branch is,
-  so a second machine of the same repository reads the same chain with
-  nothing written; the repository's own refs where the landing has no
-  remote (C.13).
+- **The keeper**, which no table binds: timber's store for the
+  command's drive, `--drive`, else `TIMBER_DRIVE`, else `local`, in
+  `stores/timber_<drive>/` of timber's state folder,
+  `~/.local/state/timber` or under `$XDG_STATE_HOME`, so a second
+  checkout of the same repository on the drive reads the same chain with
+  nothing written, and a drive an account's `host.toml` names syncs
+  through Boomdrive Cloud.
 - **The signer**: for a publish or a promote, the host key at
   `timber/host/signing.key` under the same data directory, made by the
   first claim it signs, its public half beside it as `signing.key.pub`,
@@ -118,10 +119,9 @@ to the given ones (118):
 
 A file that names a table binds exactly what it names, and leaves the
 rest given: `[store] registry` alone writes under that registry's root and keeps
-the given landing, ledger, key and gate; `[signing] kms` alone signs
+the given landing, key and gate; `[signing] kms` alone signs
 through that key and makes no host key; `[landing] branch = {}` reads
-the repository's own refs, and keeps the given ledger there too. An
-empty file is no file.
+the repository's own refs. An empty file is no file.
 
 - Each seam's table names its profile by its one key; a table naming
   none or two is refused, naming it. A path is absolute or begins `~/`.
@@ -131,10 +131,9 @@ empty file is no file.
   binds nothing given in its place: a file that is there is never guessed
   past. Only where no given path can be placed, neither
   `XDG_CONFIG_HOME` nor `HOME` set, is the binding absent, naming both.
-  `timber status` binds no signer and makes nothing, its fetch of the
-  ledger's refs into the repository's copy aside (60); a file it cannot
-  read is its channels' answer, and the host's record still answers
-  beside it.
+  `timber status` binds no signer and makes nothing (60); a file it
+  cannot read is its channels' answer, and the record, read from
+  timber's store for the drive, still answers beside it.
 - Only publish and push make the layout, the given one with its parents,
   where the path is missing or an empty directory, at the first thing
   they ask of the store, so a publish refused before it asks the store
@@ -144,12 +143,14 @@ empty file is no file.
   nothing, so a check job's file names `[store]` alone.
   verify, sync and rebuild never make or write one, and answer a layout
   that is not there unreadable, naming its path.
-- The host's record of the versions it published is a file per version
-  under the repository's common git directory, `timber/published/`,
-  which status reads. It can be deleted and rebuilt with `timber
-  rebuild`, which writes it again from the store and git: one entry for
-  each tag the branch landed whose name the store resolves to that
-  component's index.
+- The record of the versions published is a `Published` event of
+  timber's store for the drive for each, which status reads. The
+  drive's store can be deleted and rebuilt with `timber rebuild`, which
+  records again from the store and git one publish for each tag the
+  branch landed whose name the store resolves to that component's index,
+  and each report attached beside an index; it appends no promotion, and
+  the gate brings each channel's chain back from the claims attached in
+  the store at its next act on the channel.
 - `[store] registry` names a registry's host and the root every
   repository of the store is under, `<host>/<root>`, such as
   `123456789012.dkr.ecr.us-east-1.amazonaws.com/timber`,
@@ -171,17 +172,11 @@ empty file is no file.
   clone of the repository. Every host binds both
   signers, the one its `[signing]` names signing and the other
   verify-only, so it tells a host key's claims and a KMS key's alike.
-- `[ledger]` names where each channel's chain is held. `git_ref` keeps
-  it in the repository's refs, `refs/timber/ledger/<channel>`, or
-  `refs/timber/ledger/<component>/<channel>` where the repository
-  declares components (C.13, 125), pushed to and fetched from the remote
-  it names with the host's own git credentials, kept nowhere (64);
-  `store` keeps it as the promotion claims in the store `[store]` names,
-  walked from the channel's name there, `channel/<channel>` or
-  `channel/<component>/<channel>` (C.14), opened and never made. `timber
-  promote` signs with the host's `[signing]`, or the given key where the
-  file names none, and appends to the ledger `[ledger]` names, or the
-  given git ref on the landing's remote; promote never makes the layout.
+- `timber promote` signs with the host's `[signing]`, or the given key
+  where the file names none, and appends to the chain in timber's store
+  for the drive; promote never makes the layout. No ref under
+  `refs/timber/ledger/`, which held a chain before the store did, is
+  read or written.
 - `[gate]` names what tells the host's gate of a version a publish
   offered, by one key (130). `publish = {}` is this host's own publish:
   once the publish has answered, the same run tells the gate of each
@@ -390,8 +385,10 @@ services.timber = {
 
 - **`settings` is the file, under its own names.** Each table and key is
   named as the file names it, `store.layout`, `landing.branch.remote`,
-  `ledger.git_ref.remote`, `signing.key`, `gate.job`,
-  `trust.<signer>.ssh`, and the module renders the file from them. A
+  `signing.key`, `gate.job`, `trust.<signer>.ssh`, and the module
+  renders the file from them. The module declares no `ledger`: a
+  `ledger` set fails evaluation, naming it, since each chain is kept in
+  timber's store for the drive. A
   table or key left unset is left out of the file, so the given binding
   holds, as above (118). A table set empty, `landing.branch = { }`, is
   written, since it binds its profile. A key the module does not
@@ -795,8 +792,8 @@ offers the version, the gate accepts it as the laptop's signer, its
 before `beta`'s name moves. The answer shows the acceptance and `beta`'s
 move beside the version, and the publish exits as a refusal where the
 gate refused the version or held `beta`, so a landing step that runs it
-fails when `beta` did not move. With no `[ledger]`, the promotion is
-held in the given git ref on the landing's remote.
+fails when `beta` did not move. The promotion is held in timber's store
+for the drive.
 
 Beside that policy, the laptop's bindings file needs no `[gate]` for
 `beta` to move: with none, the laptop's own publish tells its gate
@@ -810,15 +807,14 @@ publish = {}
 `beta` then moves on each release a publish offers, in the same run:
 `timber publish` offers the version, the gate accepts it as the
 laptop's `[signing]` signer, and the promotion, the gate's own act, is
-held in the ledger `[ledger]` names before `beta`'s name moves. A
+held in the ledger, in timber's store for the drive, before `beta`'s
+name moves. A
 prerelease is accepted the same way and moves only the channels that
 take prereleases, each whose line says `prereleases = true`, leaving `beta`
 where it was (C.10). The answer shows the acceptance and each channel's
 move beside the version, and the publish exits as a refusal where the
 gate refused the version or held a channel it moves, so a landing step
-that runs it fails when `beta` did not move to a release. With no
-`[ledger]`, the version is accepted and each channel's answer is absent
-naming it.
+that runs it fails when `beta` did not move to a release.
 
 ### Promoting
 

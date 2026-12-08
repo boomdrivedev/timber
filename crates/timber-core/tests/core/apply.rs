@@ -1060,7 +1060,7 @@ fn an_environment_running_the_head_whose_newest_report_names_another_index_is_re
 }
 
 #[test]
-fn a_report_the_store_refused_to_hold_is_made_again_by_the_next_apply() {
+fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_signed_once() {
     let Applying {
         world,
         target,
@@ -1089,6 +1089,151 @@ fn a_report_the_store_refused_to_hold_is_made_again_by_the_next_apply() {
     );
     assert_eq!(applied(&world).unwrap().report, Ok(report.digest()));
     assert_eq!(reports_on(&world, &second).len(), 1, "reported twice");
+    assert_eq!(signed(&world).len(), 1, "a report was signed twice");
+    let kept = world.fakes.ledger.reports_recorded();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        kept[0].envelope, report,
+        "the attach is not the keeper's report"
+    );
+}
+
+/// A keeper that notes, as it records a report, how many attaches the
+/// store had been asked by then.
+struct RecordWatch {
+    inner: timber_fakes::FakeLedger,
+    store: FakeStore,
+    attaches: Rc<Cell<Option<usize>>>,
+}
+
+impl Ledger for RecordWatch {
+    fn append(&self, c: &ChannelId, p: &Envelope, d: Option<&Digest>) -> SeamResult<Digest> {
+        self.inner.append(c, p, d)
+    }
+    fn chain(&self, c: &ChannelId) -> SeamResult<timber_seams::Chain> {
+        self.inner.chain(c)
+    }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        if matches!(r, timber_seams::Record::Report(_)) {
+            let attaches = self
+                .store
+                .calls()
+                .iter()
+                .filter(|c| c.op == StoreOp::Attach)
+                .count();
+            self.attaches.set(Some(attaches));
+        }
+        self.inner.record(r)
+    }
+    fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.inner.published(c)
+    }
+    fn reports(
+        &self,
+        e: &EnvironmentName,
+        c: &ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.inner.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.inner.sync()
+    }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.inner.read()
+    }
+}
+
+#[test]
+fn the_report_is_recorded_through_the_keeper_before_it_is_attached() {
+    let Applying { world, second, .. } = applying();
+    let before = world
+        .fakes
+        .store
+        .calls()
+        .iter()
+        .filter(|c| c.op == StoreOp::Attach)
+        .count();
+    let attaches = Rc::new(Cell::new(None));
+    let mut seams = world.fakes.seams();
+    seams.ledger = Box::new(RecordWatch {
+        inner: world.fakes.ledger.clone(),
+        store: world.fakes.store.clone(),
+        attaches: attaches.clone(),
+    });
+    let answer = applied_over(&world, &seams, &ask()).unwrap();
+    assert_eq!(
+        attaches.get(),
+        Some(before),
+        "the report was attached before the keeper recorded it"
+    );
+    let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
+    assert_eq!(answer.report, Ok(report.digest()));
+    let kept = world.fakes.ledger.reports_recorded();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].envelope, report);
+    assert_eq!(kept[0].environment, cache());
+    assert_eq!(kept[0].index, second);
+}
+
+#[test]
+fn a_keeper_that_cannot_record_the_report_leaves_it_unattached_with_its_words() {
+    let Applying { world, second, .. } = applying();
+    world.fakes.ledger.fault(
+        LedgerOp::Record,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let answer = applied(&world).unwrap();
+    assert!(answer.applied, "{answer:?}");
+    let Err(SeamError::Unreadable(u)) = &answer.report else {
+        panic!("the report answered {:?}, not unreadable", answer.report)
+    };
+    assert_eq!(u.source.seam, Seam::Ledger);
+    assert_eq!(u.said.as_deref(), Some("disk full"));
+    assert!(
+        reports_on(&world, &second).is_empty(),
+        "a report the keeper does not hold was attached"
+    );
+}
+
+#[test]
+fn a_refused_apply_is_recorded_naming_the_environment_the_version_and_the_index() {
+    let Applying { world, second, .. } = applying();
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_policy("box"));
+    let answer = applied(&world);
+    let words = answer.as_ref().unwrap_err().to_string();
+    refused(answer);
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, timber_seams::Act::Apply);
+    assert_eq!(refusal.environment, Some(cache()));
+    assert_eq!(refusal.component, Some(ComponentName::new("lib")));
+    assert_eq!(refusal.channel, Some(ChannelName::new("stable")));
+    assert_eq!(refusal.version, Some(Version::new("0.2.0")));
+    assert_eq!(
+        refusal.index,
+        Some(second),
+        "the refusal does not name the index the apply was to apply"
+    );
+    assert_eq!(refusal.branch, Some(Branch::new("main")));
+    assert_eq!(refusal.words, words);
+    assert_eq!(refusal.at, APPLIED_AT);
+}
+
+#[test]
+fn an_unreadable_apply_records_no_refusal() {
+    let Applying { world, .. } = applying();
+    world.fakes.ledger.unreachable("connection reset");
+    assert!(matches!(applied(&world), Err(SeamError::Unreadable(_))));
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
 }
 
 // Requirement: A report is attached beside its index

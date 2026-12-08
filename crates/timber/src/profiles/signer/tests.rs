@@ -11,8 +11,9 @@ use tempfile::TempDir;
 use timber_seams::{Claim, ClaimKind, Digest, Revision, Seam, SeamError, SeamResult, Source};
 
 use super::*;
-use crate::bindings::{self, For};
+use crate::bindings::{self, For, KeeperPlace};
 use crate::profiles::store::layout::Layout;
+use crate::Binding;
 
 const ARN: &str = "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
 
@@ -28,6 +29,33 @@ fn signing(text: &str) -> SeamResult<Signing> {
 
 fn key() -> KeyArn {
     KeyArn::parse(ARN).unwrap()
+}
+
+/// The binding the bindings file `file` makes for `command` in the
+/// repository at `repository`, with no home and the data directory
+/// `data`: its keeper the drive `local`'s store in a state folder in
+/// `dir`, starting no serving process, so no binding reads this process's
+/// `XDG_STATE_HOME`.
+fn binding_of(
+    dir: &Path,
+    file: &Path,
+    data: Option<&Path>,
+    repository: &Path,
+    command: For,
+) -> SeamResult<Binding> {
+    bindings::bind_in(
+        file,
+        None,
+        data.map(Path::as_os_str),
+        repository,
+        command,
+        &crate::profiles::ledger::drive::open::local(),
+        &KeeperPlace {
+            state: dir.join("state/timber"),
+            accounts: None,
+            start: std::sync::Arc::new(|| panic!("a signer's test started a serving process")),
+        },
+    )
 }
 
 #[test]
@@ -91,7 +119,7 @@ fn a_key_service_host_is_bound_for_publish_signing_as_the_arn() {
         ),
     )
     .unwrap();
-    let binding = bindings::bind(&file, None, None, dir.path(), For::Publish).unwrap();
+    let binding = binding_of(dir.path(), &file, None, dir.path(), For::Publish).unwrap();
     assert_eq!(binding.signer, Some(SignerId::new(ARN)));
     let claim = Claim {
         subject: Digest::of(b"an artifact"),
@@ -252,8 +280,7 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
     fs::write(public_half(&key), public_line("laptop")).unwrap();
     let laptop = SignerId::new("laptop");
     for command in [For::Publish, For::Promote] {
-        let binding =
-            bindings::bind(&file, None, Some(data.as_os_str()), dir.path(), command).unwrap();
+        let binding = binding_of(dir.path(), &file, Some(&data), dir.path(), command).unwrap();
         assert_eq!(binding.signer, Some(laptop.clone()), "{command:?}");
         assert_eq!(binding.seams.signers.len(), 2);
     }
@@ -287,14 +314,7 @@ fn with_no_public_half_the_given_signer_is_the_hosts_name_and_nothing_is_made() 
     let file = unsigned_file(dir.path());
     let data = dir.path().join("data");
     let host = given_signer(&public_half(&given_key(&data))).unwrap();
-    let binding = bindings::bind(
-        &file,
-        None,
-        Some(data.as_os_str()),
-        dir.path(),
-        For::Publish,
-    )
-    .unwrap();
+    let binding = binding_of(dir.path(), &file, Some(&data), dir.path(), For::Publish).unwrap();
     assert_eq!(binding.signer, Some(host));
     assert!(!data.exists(), "binding made {}", data.display());
     assert_eq!(names(file.parent().unwrap()), ["config.toml"]);
@@ -311,8 +331,7 @@ fn a_host_naming_no_signer_binds_both_verify_only_for_every_other_command() {
     fs::create_dir_all(public.parent().unwrap()).unwrap();
     fs::write(&public, "no key here\n").unwrap();
     for command in [For::Verify, For::Sync, For::Push, For::Rebuild] {
-        let binding =
-            bindings::bind(&file, None, Some(data.as_os_str()), dir.path(), command).unwrap();
+        let binding = binding_of(dir.path(), &file, Some(&data), dir.path(), command).unwrap();
         assert_eq!(binding.signer, None, "{command:?}");
         assert_eq!(binding.seams.signers.len(), 2);
     }
@@ -328,7 +347,7 @@ fn a_host_naming_no_signer_binds_both_verify_only_for_every_other_command() {
 fn with_neither_the_data_directory_nor_the_home_a_publish_naming_no_signer_is_absent() {
     let dir = TempDir::new().unwrap();
     let file = unsigned_file(dir.path());
-    match bindings::bind(&file, None, None, dir.path(), For::Publish) {
+    match binding_of(dir.path(), &file, None, dir.path(), For::Publish) {
         Err(SeamError::Absent(a)) => {
             assert_eq!(a.source, Source::host(&file));
             assert_eq!(
@@ -360,7 +379,7 @@ fn a_key_service_alone_signs_through_it_into_the_given_layout_and_makes_no_host_
     )
     .unwrap();
     let _git = crate::profiles::landing::checkout::git();
-    let binding = bindings::bind(&file, None, Some(data.as_os_str()), &repo, For::Publish).unwrap();
+    let binding = binding_of(dir.path(), &file, Some(&data), &repo, For::Publish).unwrap();
     assert_eq!(binding.signer, Some(SignerId::new(ARN)));
     assert_eq!(
         plan(Some(&Signing::Kms(key()))),

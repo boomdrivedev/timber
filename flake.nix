@@ -72,7 +72,24 @@
             inherit (workspace) version;
             env.TIMBER_REVISION = revision;
             src = self;
-            cargoLock.lockFile = ./Cargo.lock;
+            cargoLock = {
+              lockFile = ./Cargo.lock;
+              # boomdrivedev/weir at the revision Cargo.toml names, which
+              # moves with it.
+              outputHashes."weir-resident-0.0.0" = "sha256-mxHJp0C4cH50L5azUilvexiFvMaAuynJijXNmzO9BNw=";
+              # livestore-contrib at the revision Cargo.toml names, for
+              # LiveStore's Rust client (timber's store for each drive).
+              outputHashes."livestore-0.0.0" = "sha256-xty8D/x79vKqFaaip14B9lIQFM25SILwKBTH+XaM90k=";
+            };
+            # bindgen's libclang and C headers from nixpkgs, on Linux alone.
+            # LiveStore's crates turn on rusqlite's `session` feature, which
+            # turns on libsqlite3-sys's `buildtime_bindgen`, so bindgen runs
+            # at each build. In the sandbox on Linux it finds no libclang
+            # without the hook. On macOS the package builds as it did, as
+            # sluice's flake builds its own.
+            nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              platform.bindgenHook
+            ];
             cargoBuildFlags = [
               "-p"
               "timber"

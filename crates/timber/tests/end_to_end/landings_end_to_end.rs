@@ -20,7 +20,7 @@ use timber::profiles::build::moon::Moon;
 use timber::profiles::landing::branch::PlainBranch;
 use timber::profiles::landing::sluice::{as_written, Sluice};
 use timber_core::{
-    publish, push, verify, Ask, History, Kept, Provenance, Published, PushAsk, Verified, VerifyAsk,
+    publish, push, verify, Ask, History, Provenance, Published, PushAsk, Verified, VerifyAsk,
 };
 use timber_fakes::{Fakes, StoreOp};
 use timber_seams::{
@@ -148,8 +148,9 @@ impl World {
             signer: SignerId::new(HOST),
             store: Source::new(Seam::Store, timber_fakes::PROFILE),
             tree: self.scratch.repo.path.display().to_string(),
+            at: timber_fakes::NOW,
         };
-        let mut published = publish(&self.seams(landing), &history, &Kept::at(&history), &ask)
+        let mut published = publish(&self.seams(landing), &history, &ask)
             .expect("the publish answered")
             .components;
         assert_eq!(published.len(), 1, "{published:?}");

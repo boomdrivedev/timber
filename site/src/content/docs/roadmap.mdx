@@ -60,8 +60,8 @@ namespace, where a cache entry is never an artifact, and `timber sync`
 rendering moon's outputs directory, shared by every checkout on the
 host, from the entries the landing's verdicts name; and `timber push`
 after a landing, writing the entries the landing's build left on its
-host, with `timber rebuild` making the host's record of what it
-published again from the store and git.
+host, with `timber rebuild` making the record of what it published
+again from the store and git.
 
 **Bolt 4 · the gate and the channels.** A key in a key service as the
 signer; the gate accepting under the policy and `beta` following each
@@ -75,9 +75,10 @@ head, and a rollback is a promotion to an older version.\
 *Landed:* the key in AWS KMS as the signer; the gate accepting under the
 policy, with `beta` following each publish; and the ledger and
 promotion: `timber promote` judging a version under the channel's
-policy and its binding, the git ref and the store as the ledger, a
+policy and its binding, the ledger as a git ref or as the claims in the
+store, which bolt 7 replaces with timber's store for each drive, a
 rollback a promotion back, and a channel read on a second machine from
-the git ref alone; and status on any machine: `timber status` showing
+the ledger alone; and status on any machine: `timber status` showing
 every channel the policy declares at its version, with the chain that
 put it there, read from the ledger on a machine that never published,
 and the host's one serving process showing every repository it knows
@@ -132,6 +133,19 @@ makes moved by the gate to what every environment it names last
 reported; and `timber status` and the pages showing every environment,
 what it should run, what it runs from its reports in the store, and the
 notes of every version between the two.
+
+**Bolt 7 · timber's store for each drive.** Every record of a drive,
+each publish, promotion, apply report and refusal, an event of timber's
+store for the drive, made with weir as every tool's store is: the drive
+`local` on every host, and a drive an account names synced through
+Boomdrive Cloud; the host's serving process leading each store, and a
+command opening one alone where none answers; each command naming its
+drive, and status showing the store's sync.\
+*Done when* two checkouts on one drive answer one chain with nothing
+written, a deleted store is rebuilt to the same record and each chain
+comes back at the gate's next act on it, and no command reads or writes
+a ref under `refs/timber/ledger/`, which is gone with the `[ledger]`
+table.
 
 ## Phase 2 · Open to others
 

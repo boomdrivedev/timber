@@ -124,6 +124,50 @@ pub enum Command {
     Serve(commands::serve::ServeArgs),
 }
 
+impl Command {
+    /// The drive the command names with `--drive`, where it takes one
+    /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+    pub fn drive(&self) -> Option<&str> {
+        match self {
+            Command::Publish(args) => args.drive.as_deref(),
+            Command::Promote(args) => args.drive.as_deref(),
+            Command::Apply(args) => args.drive.as_deref(),
+            Command::Rebuild(args) => args.drive.as_deref(),
+            Command::Status(args) => args.drive.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The binding the command is made in the repository at `at`, from
+    /// the host's bindings file, its keeper the store of the drive it
+    /// names, else `TIMBER_DRIVE`'s, else `local`'s: none for serve, which
+    /// binds each request's checkout itself.
+    pub fn binding(&self, at: &Path) -> SeamResult<Binding> {
+        use bindings::For;
+        let drive = self.drive();
+        let command = match self {
+            Command::Publish(_) => For::Publish,
+            Command::Verify(_) => For::Verify,
+            Command::Sync(_) => For::Sync,
+            Command::Push(args) if args.left => For::Left,
+            Command::Push(_) => For::Push,
+            Command::Rebuild(_) => For::Rebuild,
+            Command::Promote(_) => For::Promote,
+            Command::Apply(_) => For::Apply,
+            Command::Status(_) => For::Status,
+            Command::Policy(_) => For::Policy,
+            Command::Prune(_) => For::Prune,
+            Command::Serve(_) => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since serve binds each request's checkout itself",
+                ))
+            }
+        };
+        bindings::load(at, command, drive)
+    }
+}
+
 /// What a host binds (the-host-binds-its-seams-in-one-file): the seams;
 /// the store as the host's bindings name it, which the host's record
 /// keeps of each version; the identity of the party running timber,
@@ -137,6 +181,10 @@ pub enum Command {
 /// policy file names no signer for.
 pub struct Binding {
     pub seams: Seams,
+    /// The drive whose store the keeper is: the one the command names,
+    /// or, for a page, the one its repository's entry names
+    /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+    pub drive: weir_resident::store::DriveId,
     pub store: Source,
     pub signer: Option<SignerId>,
     pub gate: bindings::Teller,

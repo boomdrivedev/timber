@@ -34,9 +34,28 @@ tasks:
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The drive profile's events, src/profiles/ledger/drive/events/, are
+  # what weir's generator writes from schema/ now, file for file and byte
+  # for byte (each-stores-events-have-one-schema-and-one-generator). It
+  # builds and runs examples/schema-generated.rs, the one check of it,
+  # which the profile's unit test calls too. weir compares in memory, so
+  # it runs no test, writes nothing and reaches no network, and the gate
+  # runs it. It fails naming each file that differs, is missing or names
+  # no version. cargo takes the crates as Cargo.lock locks them
+  # (--locked). It builds the crate's library, so it builds in a target
+  # folder of its own (root:targets).
+  schema-generated:
+    command: 'cargo run --quiet --locked -p timber --example schema-generated'
+    inputs: ['/schema/**/*', '/crates/timber/src/profiles/ledger/drive/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
   # The crate's unit and seam tiers are `test`, the task every Rust
   # project inherits (.moon/tasks/rust.yml): the library's tests and the
-  # profiles' program, `tests/profiles`.
+  # profiles' program, `tests/profiles`. The drive profile's unit test
+  # reads schema/ and the example's check, so they are its inputs too.
+  test:
+    inputs: ['/schema/**/*', 'examples/**/*']
   #
   # `test-files`, which it inherits too, builds the binary, so it builds in
   # a target folder of its own (root:targets), which

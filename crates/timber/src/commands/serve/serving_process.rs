@@ -13,8 +13,8 @@ use git2::{IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature};
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_core::{
-    answer_json, artifact_name, place, sync_checkout, CheckoutAsk, Entry, History, Kept, Layouts,
-    Noted, OverviewAsk, Reported, RepositoryName,
+    answer_json, artifact_name, place, sync_checkout, CheckoutAsk, History, Layouts, Noted,
+    OverviewAsk, Reported, RepositoryName,
 };
 use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
@@ -145,8 +145,10 @@ impl World {
             head,
             fakes,
         };
-        Kept::at(&world.history())
-            .write(&entry(&world.head, None))
+        world
+            .fakes
+            .ledger
+            .record(&timber_seams::Record::Publish(entry(&world.head, None)))
             .unwrap();
         world
     }
@@ -173,6 +175,7 @@ impl World {
     /// The fakes as the one binding the checkout is bound to.
     fn binding(&self) -> Binding {
         Binding {
+            drive: crate::profiles::ledger::drive::open::local(),
             seams: self.fakes.seams(),
             store: Source::new(Seam::Store, "fake"),
             signer: None,
@@ -193,7 +196,13 @@ impl World {
             owner: owner.into(),
             name: name.into(),
         };
-        self::name(&self.host, &repository, &self.repo).unwrap();
+        self::name(
+            &self.host,
+            &repository,
+            &self.repo,
+            &crate::profiles::ledger::drive::open::local(),
+        )
+        .unwrap();
         repository
     }
 
@@ -223,7 +232,6 @@ impl World {
         let overview = timber_core::overview(
             &self.binding().seams,
             &history,
-            &Kept::at(&history),
             &OverviewAsk {
                 branch: Branch::new(MAIN),
                 component: None,
@@ -312,9 +320,9 @@ fn among(worlds: &[&World], method: &str, path: &str) -> Response {
     )
 }
 
-/// The record's entry of 0.1.0 at `revision`, with `notes`.
-fn entry(revision: &Revision, notes: Option<Noted>) -> Entry {
-    Entry {
+/// The publish of 0.1.0 at `revision`, with `notes`.
+fn entry(revision: &Revision, notes: Option<Noted>) -> timber_seams::Publish {
+    timber_seams::Publish {
         component: ComponentName::new("repository"),
         version: Version::new("0.1.0"),
         tag: "v0.1.0".into(),
@@ -463,6 +471,48 @@ fn the_page_names_every_channel_version_and_promotion_and_escapes_the_words() {
 }
 
 #[test]
+fn the_page_and_its_json_name_the_drive_its_store_and_the_stores_sync() {
+    let world = World::new();
+    let repository = world.named();
+    world.promote("stable", &["0.1.0"]);
+    let (_, json) = world.json(&format!("{}/status.json", repository.path()));
+    assert_eq!(json["drive"], "local", "{json}");
+    assert_eq!(json["store"], "timber_local", "{json}");
+    assert_eq!(
+        json["value"]["sync"]["value"]["sync"], "no_backend",
+        "{json}"
+    );
+    let (_, page) = world.get(&format!("{}/status", repository.path()));
+    assert!(
+        page.contains("<h2>Store</h2>\n<p>drive local, store timber_local: no backend</p>"),
+        "{page}"
+    );
+
+    world
+        .fakes
+        .ledger
+        .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
+            connected: true,
+            waiting: 2,
+            last_error: None,
+            token_refusal: None,
+            push_refusal: Some(timber_seams::PushRefusal {
+                event: "v1.Refused".into(),
+                reason: "<the event is too large>".into(),
+                since: 1_767_225_600,
+            }),
+        }));
+    let (_, page) = world.get(&format!("{}/status", repository.path()));
+    for shown in [
+        "drive local, store timber_local: connected, 2 events waiting to go",
+        "the cloud refuses a push of <code>v1.Refused</code>, since 2026-01-01T00:00:00Z",
+        "<pre>&lt;the event is too large&gt;</pre>",
+    ] {
+        assert!(page.contains(shown), "{shown}: {page}");
+    }
+}
+
+#[test]
 fn the_page_and_its_json_say_the_landing_was_read_as_last_fetched_as_the_command_line_does() {
     let world = World::new();
     let repository = world.named();
@@ -585,16 +635,18 @@ fn the_notes_of_a_version_this_host_published_are_shown_beneath_its_row() {
         "fix: <i>the</i> record & its notes",
         &[("site/index.html", "<p>the record</p>")],
     );
-    let kept = Kept::at(&world.history());
-    fs::remove_dir_all(kept.dir()).unwrap();
-    kept.write(&entry(
-        &fix,
-        Some(Noted {
-            last: None,
-            commits: vec![fix.clone(), world.head.clone()],
-        }),
-    ))
-    .unwrap();
+    world.fakes.ledger.deleted();
+    world
+        .fakes
+        .ledger
+        .record(&timber_seams::Record::Publish(entry(
+            &fix,
+            Some(Noted {
+                last: None,
+                commits: vec![fix.clone(), world.head.clone()],
+            }),
+        )))
+        .unwrap();
     let repository = world.named();
     let (_, served) = world.json(&format!("{}/status.json", repository.path()));
     let version = &served["value"]["published"]["value"]["components"][0]["versions"][0];
@@ -648,17 +700,13 @@ fn another_path_is_404_and_another_method_405() {
 }
 
 #[test]
-fn no_request_writes_a_file_of_the_record_or_the_repository() {
+fn no_request_writes_a_file_of_the_repository_or_records_through_the_keeper() {
     let world = World::new();
     world.named();
     world.promote("stable", &["0.1.0"]);
-    let record = Kept::at(&world.history()).dir().to_path_buf();
     let repositories = world.host.state.join(REPOSITORIES);
-    let before = (
-        files(&world.repo),
-        files(&record),
-        fs::read(&repositories).unwrap(),
-    );
+    let keeper = world.fakes.ledger.calls().len();
+    let before = (files(&world.repo), fs::read(&repositories).unwrap());
     for path in [
         "/serving.json",
         "/",
@@ -671,13 +719,18 @@ fn no_request_writes_a_file_of_the_record_or_the_repository() {
         world.get(path);
     }
     assert_eq!(
-        (
-            files(&world.repo),
-            files(&record),
-            fs::read(&repositories).unwrap()
-        ),
+        (files(&world.repo), fs::read(&repositories).unwrap()),
         before,
-        "a request wrote a file of the record or the repository"
+        "a request wrote a file of the repository"
+    );
+    assert!(
+        world.fakes.ledger.calls()[keeper..]
+            .iter()
+            .all(|c| !matches!(
+                c.op,
+                timber_fakes::LedgerOp::Append | timber_fakes::LedgerOp::Record
+            )),
+        "a request recorded through the keeper"
     );
 }
 
@@ -760,6 +813,17 @@ fn srv_behind(world: &World) -> Revision {
     let envelope = signer
         .sign(&report.claim(world.head.clone()), &deployer)
         .unwrap();
+    timber_seams::Ledger::record(
+        &world.fakes.ledger,
+        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: runs.clone(),
+            envelope: envelope.clone(),
+        }),
+    )
+    .unwrap();
     world.fakes.store.attach(runs, &envelope).unwrap();
     second
 }

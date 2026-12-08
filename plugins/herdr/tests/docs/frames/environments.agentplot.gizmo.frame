@@ -33,6 +33,8 @@ desk 0.1.0 sha256:222222222222, bound to beta
     - The repository
 stable empty, bound to beta
 
+drive local, store timber_local: no backend
+
 environments: 0 running what they should · 1 behind · 1 waiting on a person · 1 cannot be read
 db cannot be read · follows repository beta
   runs: absent — the store (bound) holds no a counted report of environment db of repository
@@ -52,6 +54,6 @@ srv behind · follows repository beta
     
     - The gizmo turns
 
-published on this host: absent — the host (/scratch/gizmo/repo/.git/timber/published) holds no version it published
+published on this host: absent — the ledger (drive, timber_local) holds no publishes of any component
 
 b back · r ask again · q close
