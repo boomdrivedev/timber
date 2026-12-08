@@ -5117,6 +5117,7 @@ dependencies = [
  "weir-instance",
  "weir-resident",
  "weir-schema",
+ "x509-cert",
 ]
 
 [[package]]

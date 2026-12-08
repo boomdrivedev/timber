@@ -64,6 +64,9 @@ sigstore-sign = "0.18"
 sigstore-trust-root = "0.18"
 sigstore-types = "0.18"
 sigstore-verify = "0.18"
+# The tests' stand-in Sigstore instance writes its certificates, the
+# workflow identity signer's certificate authority's, in X.509's DER.
+x509-cert = "0.2"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
 tar = "0.4"
 tempfile = "3"
