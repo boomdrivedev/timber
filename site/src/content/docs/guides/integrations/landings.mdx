@@ -44,8 +44,9 @@ then read. A checkout with several remotes and none of them `origin`
 answers every command unreadable, naming each remote and `[landing]`
 remote in the bindings file, the one line that picks one. A written
 `[landing]` binds exactly what it names: one with no `remote` reads the
-repository's own refs, `origin` or not. The given ledger is kept on the
-same remote the landing reads (see [ledgers](/timber/guides/integrations/ledgers/)).
+repository's own refs, `origin` or not. Each channel's chain is kept in
+timber's store for the drive, never on the landing's remote (see
+[timber's store](/timber/guides/integrations/ledgers/)).
 
 ## Read as last fetched
 

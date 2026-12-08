@@ -104,9 +104,9 @@ the evidence.
 A channel such as `beta` or `stable` is a mutable pointer, a name in the
 store, `channel/stable`, to a version. Every component has both with no
 line written, and where the repository declares components a channel
-is its component and its name, `channel/lib/stable` in the store and
-`refs/timber/ledger/lib/stable` in the git ref ledger, so two
-components' channels never share a chain (125, C.13, C.14). A landing
+is its component and its name, `channel/lib/stable` in the store and a
+chain of its own in timber's store for the drive, so two components'
+channels never share a chain (125). A landing
 on `main` makes a version, and the gate, once it accepts it, moves
 `beta`; `timber promote <version> --to stable` moves `stable` to a
 version `beta` has held, once the version's index carries the gate's
@@ -114,9 +114,9 @@ acceptance and every claim `stable`'s policy requires, and the host's
 signer is one of the channel's promoters, the gate's for `stable`. Every promotion is a
 signed record that names the one before it: the version and its digest,
 the channel, who promoted it, when, and the policy evidence. The chain
-is the ledger, ordered and tamper-evident wherever it is held, in a git
-ref the gate pushes by default, and the same records sit in the
-registry beside the versions they moved; the ledger holds a move before
+is the ledger, ordered and tamper-evident, held as events of timber's
+store for the drive, made with weir as every tool's store is, and the
+same records sit in the registry beside the versions they moved; the ledger holds a move before
 the store does, and the store is rewritten from the ledger. The ledger
 is the audit trail. `--from <version>` names where the asker expects the
 channel, and a channel that has moved since is refused naming where it
@@ -128,13 +128,14 @@ left stays accepted and readable by its digest.
 shows each channel the policy declares at its version or empty, and
 under it the chain of promotions that put it there, newest first: the
 version each moved from, who asked, and when. It reads the channels
-from the ledger, never from a name in the store, so a clone on a
-machine that never published, with no bindings file, answers what the
-machine that promoted answers; where the ledger's remote cannot be
-reached, a chain is shown as this host last fetched it, saying when,
-with the remote's words. What this host published is shown beside it,
-from its own record, and is simply absent on a machine that never
-published.
+from timber's store for the drive, never from a name in the store a
+host binds, so a second checkout on the drive, with no bindings file,
+answers what the checkout that promoted answers, and a drive that syncs
+through Boomdrive Cloud answers alike on each host; where the drive's
+sync is cut off, a chain is shown as last read, saying when, with the
+sync's words. Beside the channels are the drive, its store and the
+store's sync, and what was published, which is simply absent on a drive
+no publish recorded in.
 
 The direction for `stable` is an independent rebuild by a builder
 the first one does not control, with the shared cache off, whose matching

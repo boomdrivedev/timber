@@ -49,7 +49,7 @@ Every command runs inside the devenv shell, as written.
 
 ## 6. The site
 
-- [ ] 6.1 Rewrite `guides/integrations/ledgers.mdx` as timber's store for each drive (its drive, its folder, its sync, its leader, its events), and bring `stores.mdx`, `self-hosting.mdx`, `how-it-works.mdx`, `how-it-fits.mdx`, `design.mdx`, `roadmap.mdx`, `guides/herdr.mdx`, `guides/integrations/landings.mdx`, `surfaces.mdx` and `index.mdx`, and the diagrams `environments.ts` and `hero.ts`, to it; no page names `[ledger]` or `refs/timber/ledger/` but as gone. Check: `devenv shell -- moon run site:build`.
+- [x] 6.1 Rewrite `guides/integrations/ledgers.mdx` as timber's store for each drive (its drive, its folder, its sync, its leader, its events), and bring `stores.mdx`, `self-hosting.mdx`, `how-it-works.mdx`, `how-it-fits.mdx`, `design.mdx`, `roadmap.mdx`, `guides/herdr.mdx`, `guides/integrations/landings.mdx`, `surfaces.mdx` and `index.mdx`, and the diagrams `environments.ts` and `hero.ts`, to it; no page names `[ledger]` or `refs/timber/ledger/` but as gone. Check: `devenv shell -- moon run site:build`.
 
 ## 7. The specs
 
