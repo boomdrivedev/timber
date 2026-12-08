@@ -2,6 +2,8 @@
 //! timber, and attestations told apart by who made them
 //! (a-lapsed-signers-signature-is-made-and-expired).
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Branch, Claim, Envelope, NamedSigner, Revision, SeamResult, SignerId};
@@ -27,6 +29,15 @@ pub struct Made {
 pub struct Ran {
     pub branch: Option<Branch>,
     pub revision: Revision,
+}
+
+impl fmt::Display for Ran {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.branch {
+            Some(branch) => write!(f, "a run on {branch} at {}", self.revision),
+            None => write!(f, "a run on no branch at {}", self.revision),
+        }
+    }
 }
 
 /// A signer's identity is bound to the party that holds it and expires
