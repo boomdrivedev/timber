@@ -2120,8 +2120,8 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
 /// own, bound to `bound_to` where it names a channel, promoted by
-/// `promoters`, and a person's move of it signed by `approvers`, or by
-/// the promoters where it names none.
+/// `promoters`, and a person's move of it signed by `approvers`, each a
+/// member `mbr_<name>` under `acme`, or by no member where it names none.
 fn channel_policy(
     host: &Host,
     channel: &str,
@@ -2131,6 +2131,14 @@ fn channel_policy(
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
+    let member = |m: &&str| NamedSigner {
+        verified_by: format!("mbr_{m}@acme"),
+        root: Some(timber_seams::Root {
+            name: "acme".into(),
+            bytes: b"acme's trusted root".to_vec(),
+        }),
+        ..promoting(m)
+    };
     host.fakes.policy.require(
         Audience::Channel(id.clone()),
         Required::Channel {
@@ -2138,9 +2146,9 @@ fn channel_policy(
             bound_to: bound_to.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
             approvers: if approvers.is_empty() {
-                Approvers::NoneNamed(promoters.iter().map(promoting).collect())
+                Approvers::NoneNamed(vec![])
             } else {
-                Approvers::Named(approvers.iter().map(promoting).collect())
+                Approvers::Named(approvers.iter().map(member).collect())
             },
         },
     );
@@ -2276,7 +2284,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     host.fakes.policy.follows(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
     host.fakes.policy.follows(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["ci"]);
+    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
 
     let (lines, json) = policy_lines(&host);
     let printed = lines.join("\n");
@@ -2289,7 +2297,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     let alpha = at("  alpha, each publish, prereleases too");
     assert_eq!(
         lines[alpha + 3],
-        "    signed for a person by any signer that may claim a promotion",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     let stable = at("  stable, bound to beta");
@@ -2301,7 +2309,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     );
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by ci",
+        "    signed for a person by chuck (member mbr_chuck under acme)",
         "{printed}"
     );
 
@@ -2316,9 +2324,10 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
+    let chuck = &stable["policy"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
-        stable["policy"]["value"]["channel"]["approvers"]["named"][0]["id"],
-        "ci"
+        (&chuck["id"], &chuck["root"]["name"]),
+        (&"chuck".into(), &"acme".into())
     );
 }
 
@@ -2528,7 +2537,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     );
     assert_eq!(
         lines[channels + 8],
-        "    signed for a person by any signer that may claim a promotion",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     assert!(

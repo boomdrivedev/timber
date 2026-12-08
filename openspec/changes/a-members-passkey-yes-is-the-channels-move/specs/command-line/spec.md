@@ -100,3 +100,49 @@ with the store's own answer beside where it was not written (33, 57).
 
 - **WHEN** `timber promote --signed` records a move of `stable` from 0.1.0 to 0.2.0 over the fakes, and the store's attach is unreadable
 - **THEN** it prints `stable`, 0.2.0 and 0.1.0 with their indexes, the claim's digest and its predecessor's, the member, and the store's unreadable answer beside
+
+### Requirement: Policy shows the policy in force
+
+`timber policy` SHALL take `--branch` (by default `main`) and
+`--json`, and SHALL print, at the branch's landed head, the policy for
+acceptance, the claims each version requires, and the policy for a
+layout, and every channel the channels answer lists, the givens beside
+the repository's own, each with its component, how it moves, whether a
+following channel takes prereleases, the claims its policy requires,
+its promoters and who may sign a person's move of it, each member with
+its member id and the root it is listed under (C.10, 131, 82, 143).
+
+#### Scenario: The givens beside a line
+
+- **WHEN** `timber policy --json` runs in a repository whose landed head holds a policy file with `[acceptance]` and `[channels.stable]` requiring a rebuild
+- **THEN** the printed JSON is the core's answer value for value, listing `beta` moving on each publish with releases alone and `stable` bound to `beta` requiring the rebuild, and the exit is 0
+
+#### Scenario: The givens held off, beneath the table
+
+- **WHEN** `timber policy` runs at a head whose file writes no channel and declares no component
+- **THEN** beneath `beta` and `stable` it shows `alpha`, each publish with prereleases too, switched on by `[channels.alpha]`, and `lts`, bound to `stable`, switched on by `[channels.lts]`, and with `--json` the same channels answer, held givens and all, value for value with the core's
+
+#### Scenario: A given switched on leaves the held part
+
+- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]`
+- **THEN** `alpha` is shown among the channels in force and not beneath them, and `lts` alone is shown held off
+
+#### Scenario: alpha and its approvers shown
+
+- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` and `[channels.stable]` naming `approvers = ["chuck"]`, a member listed as `mbr_7Q2@acme`
+- **THEN** it shows `alpha` moving on each publish with prereleases, and `stable` with `chuck`, the member `mbr_7Q2` under `acme`, as who may ask
+
+#### Scenario: A channel that names no approvers shown
+
+- **WHEN** `timber policy` runs at a head whose file lets `main` and `desk` claim a promotion and names no `approvers`
+- **THEN** it shows `beta` and `stable` each promoted by `main` and `desk`, and signed for a person by any member that may claim a promotion, and names no gate
+
+#### Scenario: No layout policy
+
+- **WHEN** `timber policy` runs at a head whose file holds no `[layout]`
+- **THEN** the layout is shown absent naming the audience, the channels are shown, and the exit is 0
+
+#### Scenario: A head not landed
+
+- **WHEN** the landing answers that the branch has not landed its head
+- **THEN** it exits 1 naming the branch and the revision, and the policy is not asked

@@ -573,7 +573,7 @@ fn environment(
         Some(MovesOn::Asking { bound_to, at }) => {
             let approvers: Vec<&str> = environment.approvers.iter().map(|a| a.as_str()).collect();
             let whom = if approvers.is_empty() {
-                "any signer that may claim a promotion".to_string()
+                "any member that may claim a promotion".to_string()
             } else {
                 approvers.join(" or ")
             };

@@ -160,9 +160,10 @@ fn required(out: &mut dyn Write, answer: &SeamResult<Required>) -> io::Result<()
 
 /// One channel, spelled, and how it moves; then the claims its policy
 /// requires, its promoters, who may sign the policy's move of it, and who
-/// may sign a person's move of it, any signer that may claim a promotion
-/// where it names no approvers (a-channel-move-is-signed-by-whoever-makes-it),
-/// or its policy's own answer
+/// may sign a person's move of it, each a member under its root, any
+/// member that may claim a promotion where it names no approvers
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// only-the-gate-accepts-or-promotes), or its policy's own answer
 /// (absent-refused-and-unreadable-are-three-answers).
 fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
     writeln!(
@@ -181,8 +182,8 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
             }
             writeln!(out, "    promoted by {}", signers(policy.promoted_by()))?;
             let approvers = match policy.approvers().and_then(Approvers::named) {
-                None | Some([]) => "any signer that may claim a promotion".to_string(),
-                Some(approvers) => signers(approvers),
+                None | Some([]) => "any member that may claim a promotion".to_string(),
+                Some(approvers) => members(approvers),
             };
             writeln!(out, "    signed for a person by {approvers}")
         }
@@ -208,6 +209,25 @@ fn claim(claim: &RequiredClaim) -> String {
         claim.kind.name(),
         signers(&claim.signers)
     )
+}
+
+/// Approvers by their names, each member with its member id and the root
+/// it is listed under, as `chuck (member mbr_7Q2 under acme)` (143).
+fn members(approvers: &[NamedSigner]) -> String {
+    approvers
+        .iter()
+        .map(|s| match &s.root {
+            Some(root) => {
+                let member = s
+                    .verified_by
+                    .strip_suffix(&format!("@{}", root.name))
+                    .unwrap_or(&s.verified_by);
+                format!("{} (member {member} under {})", s.id, root.name)
+            }
+            None => s.id.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Signers by their names, or no signer.
