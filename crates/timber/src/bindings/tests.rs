@@ -670,6 +670,47 @@ fn an_apply_signs_as_the_signer_signing_names_and_binds_every_other_verify_only(
     }
 }
 
+// Requirement: `timber follow` binds as promote does
+
+#[test]
+fn follow_binds_as_promote_does_its_signer_the_one_signing_names_every_other_verify_only() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let promote = bound(&host, &layout, true, For::Promote).unwrap();
+    let follow = bound(&host, &layout, true, For::Follow).unwrap();
+    assert_eq!(follow.signer, Some(SignerId::new("laptop")));
+    assert_eq!(follow.signer, promote.signer);
+    assert_eq!(follow.store, promote.store);
+    assert_eq!(follow.drive, promote.drive);
+    assert_eq!(
+        follow.seams.signers.len(),
+        promote.seams.signers.len(),
+        "a follow binds other signers than a promote"
+    );
+    assert_eq!(
+        follow.seams.projections.len(),
+        promote.seams.projections.len()
+    );
+    for signer in &follow.seams.signers[1..] {
+        match signer.sign(&claim(), &SignerId::new("laptop")) {
+            Err(SeamError::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
+            other => panic!("a signer after the host's answered {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_follow_with_no_file_signs_as_the_given_host_key() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    let follow = host
+        .bind(&repo, For::Follow)
+        .unwrap_or_else(|not| panic!("follow bound nothing: {not}"));
+    assert_eq!(follow.signer, Some(given_signer(&host)));
+}
+
 #[test]
 fn an_apply_with_no_file_signs_as_the_given_host_key_made_at_its_first_sign() {
     let host = Host::new();

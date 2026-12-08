@@ -650,6 +650,9 @@ pub enum For {
     Left,
     Rebuild,
     Promote,
+    /// `follow`, the policy's move, bound as `promote` is
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    Follow,
     Status,
     Policy,
     Apply,
@@ -924,7 +927,7 @@ pub fn bind_in(
     let signing = match (&bindings.signing, command) {
         (_, For::Status | For::Policy | For::Prune) => None,
         (Some(signing), _) => Some(signing),
-        (None, For::Publish | For::Promote | For::Apply) => {
+        (None, For::Publish | For::Promote | For::Follow | For::Apply) => {
             let data = data(xdg_data_home, home).ok_or_else(|| {
                 SeamError::absent(
                     &source(file),
