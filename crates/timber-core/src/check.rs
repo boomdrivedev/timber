@@ -200,6 +200,20 @@ pub fn may_sign(
     if signers.iter().any(|s| s.id == *signer) {
         return Ok(());
     }
+    Err(not_on(channel, signer, asker, signers, None))
+}
+
+/// The refusal of a move of `asker`'s kind signed by `signer`, which is
+/// none of `signers`, those the channel's policy names for that kind:
+/// [`Why::NotApprover`] for a person's move, and [`Why::NotPromoter`] for
+/// the policy's move and a host's; `said` beside it where given.
+pub fn not_on(
+    channel: &DeclaredChannel,
+    signer: &SignerId,
+    asker: Option<Asker>,
+    signers: &[NamedSigner],
+    said: Option<String>,
+) -> SeamError {
     let ids = signers.iter().map(|s| s.id.clone()).collect();
     let why = match asker {
         Some(Asker::Person) => Why::NotApprover {
@@ -213,11 +227,7 @@ pub fn may_sign(
             promoters: ids,
         },
     };
-    Err(SeamError::refused(
-        &Source::new(Seam::Policy, BOUND),
-        why,
-        None,
-    ))
+    SeamError::refused(&Source::new(Seam::Policy, BOUND), why, said)
 }
 
 /// `head` moves `channel` from where `before`, the claim before it in the

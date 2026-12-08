@@ -390,7 +390,7 @@ pub(crate) fn moved(
     // brought into the keeper first
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
-    let kept = kept(seams, m.required, channel)?;
+    let kept = kept(seams, m.listed, m.required)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
@@ -552,7 +552,7 @@ pub(crate) fn moved(
     })
 }
 
-/// A channel's chain as the gate acts on it: the claims the keeper holds,
+/// A channel's chain as a move acts on it: the claims the keeper holds,
 /// or, where it holds none while the channel's name in the store names an
 /// index, the claims attached in the store project, each counted, which
 /// the keeper is not yet appended
@@ -565,7 +565,7 @@ pub(crate) struct Kept {
 impl Kept {
     /// The claims the store's claims project, appended to the keeper as
     /// signed, in order, each after its predecessor: nothing where the
-    /// keeper held the chain already. The gate calls it only once its
+    /// keeper held the chain already. A move calls it only once its
     /// promotion is to be appended, or the channel is at its index already,
     /// so a promotion refused or answered absent appends nothing.
     pub(crate) fn bring(&self, ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<()> {
@@ -576,16 +576,25 @@ impl Kept {
     }
 }
 
-/// `channel`'s chain as the gate acts on it: read from the ledger itself
-/// ([`held`]); where the keeper holds none of it while the channel's name
-/// in the store names an index, the chain the claims attached there
-/// project, walked back ([`attached::walk`]) and each claim counted
-/// through a promoter the channel's policy names, `required`. A claim
-/// that does not count refuses the promotion naming it and its signer,
-/// and a fork among them naming both; nothing is appended either way
+/// `channel`'s chain as a move acts on it, the policy's or a person's,
+/// the one walk both call: read from the ledger itself ([`held`]); where
+/// the keeper holds none of it while the channel's name in the store
+/// names an index, the chain the claims attached there project, walked
+/// back ([`attached::walk`]) and each claim counted through the signers
+/// the channel's policy, `required`, names for its kind of move
+/// ([`check::signers_for`]): a claim that does not count refuses the move
+/// naming it and its signer, and a fork among them naming both; nothing is
+/// appended either way, and the walk is appended only with the move's own
+/// promotion ([`Kept::bring`])
 /// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append,
+/// a-channel-move-is-signed-by-whoever-makes-it,
 /// a-claim-counts-only-through-a-signer-the-policy-names).
-pub(crate) fn kept(seams: &Seams, required: &Required, channel: &ChannelId) -> SeamResult<Kept> {
+pub(crate) fn kept(
+    seams: &Seams,
+    listed: &DeclaredChannel,
+    required: &Required,
+) -> SeamResult<Kept> {
+    let channel = &listed.channel;
     let chain = held(seams.ledger.as_ref(), channel)?;
     if !chain.is_empty() {
         return Ok(Kept {
@@ -599,48 +608,60 @@ pub(crate) fn kept(seams: &Seams, required: &Required, channel: &ChannelId) -> S
             attached: Vec::new(),
         });
     };
-    // Each signer the policy names among the channel's promoters is one
-    // whose promotion of it counts, whatever else it may claim, as
-    // `may_promote` counts the gate's own: a given channel's promoters are
-    // the signers that may claim acceptance.
-    let promoters: Vec<NamedSigner> = required
-        .promoted_by()
-        .iter()
-        .cloned()
-        .map(|mut promoter| {
-            if !promoter.kinds.contains(&ClaimKind::Promotion) {
-                promoter.kinds.push(ClaimKind::Promotion);
-            }
-            promoter
-        })
-        .collect();
     for link in &attached {
+        let promotion = &link.promotion;
+        let claimed = link
+            .envelope
+            .sole()
+            .map_or_else(|| SignerId::new(""), |s| s.signer.clone());
+        let said = Some(format!(
+            "the promotion {} attached to {} does not count",
+            link.envelope.digest(),
+            promotion.to.index
+        ));
+        let signers = check::signers_for(
+            listed,
+            required,
+            &claimed,
+            promotion.asker,
+            promotion.cause.as_ref(),
+        )
+        .map_err(|not| match not {
+            SeamError::Refused(mut r) => {
+                r.said = said.clone();
+                SeamError::Refused(r)
+            }
+            other => other,
+        })?;
+        // Each signer the policy names for the claim's kind is one whose
+        // move of it counts, whatever else it may claim.
+        let signers: Vec<NamedSigner> = signers
+            .iter()
+            .cloned()
+            .map(|mut signer| {
+                if !signer.kinds.contains(&ClaimKind::Promotion) {
+                    signer.kinds.push(ClaimKind::Promotion);
+                }
+                signer
+            })
+            .collect();
         let told = tell(
             seams,
-            &promoters,
-            &link.promotion.to.index,
+            &signers,
+            &promotion.to.index,
             &link.envelope,
             Some(ClaimKind::Promotion),
             None,
             None,
         )?;
         if !told.counts {
-            let signer = told
-                .made_by
-                .or_else(|| link.envelope.sole().map(|s| s.signer.clone()))
-                .unwrap_or_else(|| SignerId::new(""));
-            return Err(SeamError::refused(
-                &Source::new(Seam::Store, BOUND),
-                Why::NotPromoter {
-                    channel: channel.clone(),
-                    signer,
-                    promoters: promoters.iter().map(|s| s.id.clone()).collect(),
-                },
-                Some(format!(
-                    "the promotion {} attached to {} does not count",
-                    link.envelope.digest(),
-                    link.promotion.to.index
-                )),
+            let signer = told.made_by.unwrap_or(claimed);
+            return Err(check::not_on(
+                listed,
+                &signer,
+                promotion.asker,
+                &signers,
+                said,
             ));
         }
     }

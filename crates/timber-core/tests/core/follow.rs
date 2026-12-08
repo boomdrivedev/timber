@@ -1347,4 +1347,132 @@ mod on_publish {
             "{writes:?}"
         );
     }
+
+    /// `beta`'s name in the store at a version before, whose attached
+    /// claim, made by `signer` naming `asker` as its kind, moves `beta` to
+    /// it, the keeper holding none of `beta`: that claim.
+    fn beta_attached(world: &World, signer: &str, asker: Option<Asker>) -> timber_seams::Envelope {
+        let before = world
+            .fakes
+            .store
+            .put_bytes(b"the version before")
+            .unwrap()
+            .digest;
+        let theirs = timber_fakes::FakeSigner::new();
+        theirs.hold(&SignerId::new(signer));
+        let promotion = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new("lib"),
+            to: timber_seams::Moved {
+                version: Version::new("0.1.0"),
+                index: before.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: SignerId::new(signer),
+            asker,
+            cause: None,
+            policy: timber_seams::Satisfied {
+                revision: world.start.clone(),
+                claims: vec![],
+            },
+            at: AT - 3_600,
+        };
+        let envelope = timber_seams::Signer::sign(
+            &theirs,
+            &promotion.claim(world.start.clone()),
+            &SignerId::new(signer),
+        )
+        .unwrap();
+        world.fakes.store.attach(&before, &envelope).unwrap();
+        world
+            .fakes
+            .store
+            .name(&channel_name(&beta()), &before, None)
+            .unwrap();
+        assert!(chain_of(world, &beta()).is_empty());
+        envelope
+    }
+
+    #[test]
+    fn a_following_channels_chain_from_before_the_drives_store_is_brought_first() {
+        let (world, _) = beta_world();
+        let attached = beta_attached(&world, HOST, None);
+        let answer = channels(followed(&world, "0.2.0"));
+        assert!(moved(&answer[0].1), "{answer:?}");
+        let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[0], attached);
+        let made = Promotion::of(&Claim::from_envelope(&chain[1]).unwrap()).unwrap();
+        assert_eq!(made.predecessor, Some(attached.digest()));
+    }
+
+    #[test]
+    fn an_attached_claim_no_signer_of_its_kind_made_refuses_the_move_and_brings_nothing() {
+        let (world, _) = beta_world();
+        beta_attached(&world, "stranger", None);
+        let before = counts(&world);
+        let answer = channels(followed(&world, "0.2.0"));
+        let r = refusal(&answer[0].1);
+        assert_eq!(
+            r.why,
+            Why::NotPromoter {
+                channel: beta(),
+                signer: SignerId::new("stranger"),
+                promoters: vec![SignerId::new(HOST)],
+            }
+        );
+        assert!(
+            r.said
+                .as_deref()
+                .is_some_and(|s| s.contains("does not count")),
+            "{r:?}"
+        );
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+        assert!(chain_of(&world, &beta()).is_empty());
+    }
+
+    #[test]
+    fn an_attached_persons_move_by_a_promoter_who_is_no_approver_refuses_the_move() {
+        let (world, _) = published_in(World::new());
+        world.fakes.policy.require(
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::Named(vec![named("ops", &[ClaimKind::Promotion], &[])]),
+            },
+        );
+        world.fakes.policy.follows(&beta(), false);
+        beta_attached(&world, HOST, Some(Asker::Person));
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(
+            refusal(&answer[0].1).why,
+            Why::NotApprover {
+                channel: beta(),
+                asker: SignerId::new(HOST),
+                approvers: vec![SignerId::new("ops")],
+            }
+        );
+        assert!(chain_of(&world, &beta()).is_empty());
+    }
+
+    #[test]
+    fn the_policys_move_refused_after_the_walk_brings_none_of_the_chain() {
+        let (world, _) = beta_world();
+        world.fakes.policy.require(
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![reviewed()],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        beta_attached(&world, HOST, None);
+        let answer = channels(followed(&world, "0.2.0"));
+        refusal(&answer[0].1);
+        assert!(chain_of(&world, &beta()).is_empty());
+    }
 }
