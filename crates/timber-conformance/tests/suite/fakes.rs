@@ -3,7 +3,7 @@
 //! (every-profile-passes-the-one-conformance-suite).
 
 use timber_conformance::core::{
-    after, apply, cache, check, copy, gate, layouts, naming, promotion, publish, record, status,
+    after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record, status,
     verify, version,
 };
 use timber_conformance::fakes::{
@@ -309,8 +309,8 @@ fn the_core_copies_over_the_fakes() {
 }
 
 #[test]
-fn the_core_judges_at_the_gate_over_the_fakes() {
-    run(gate::GROUP, &gate::scenarios(), &|| {
+fn the_core_follows_the_policy_over_the_fakes() {
+    run(follow::GROUP, &follow::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
     .assert();

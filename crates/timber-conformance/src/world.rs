@@ -910,7 +910,7 @@ impl Projection for Watched {
 /// the host's.
 pub const GATE: &str = "gate";
 
-/// The moment the world's gate judges at, in seconds since the Unix
+/// The moment the world's moves are made at, in seconds since the Unix
 /// epoch.
 pub const WHEN: u64 = 1_767_225_600;
 
@@ -924,22 +924,25 @@ impl FakeWorld {
         revision
     }
 
-    /// What the gate is asked of `version` on `main`, told of it by
-    /// `told`, signing as `gate`.
-    pub fn gate_ask(
-        &self,
-        version: &str,
-        told: timber_core::ToldBy,
-        gate: &str,
-    ) -> timber_core::AcceptAsk {
-        timber_core::AcceptAsk {
+    /// What the policy's move on a publish is asked of `version` of
+    /// `component`, or of the one component, on `main`, signing as the
+    /// host, whose key stands for main's CI job.
+    pub fn follow_ask(&self, version: &str, component: Option<&str>) -> timber_core::FollowPublish {
+        timber_core::FollowPublish {
             branch: self.main.clone(),
-            component: None,
+            component: component.map(ComponentName::new),
             version: Version::new(version),
-            told,
-            gate: SignerId::new(gate),
-            when: WHEN,
+            signer: self.host.clone(),
+            at: WHEN,
         }
+    }
+
+    /// The policy's move on a publish `ask` names, over the world's seams.
+    pub fn follow(
+        &self,
+        ask: &timber_core::FollowPublish,
+    ) -> SeamResult<timber_core::PublishFollowed> {
+        timber_core::follow_publish(&self.seams(), &self.history(), ask)
     }
 
     /// The fakes as the one binding, a signer of its own holding each of
@@ -952,16 +955,6 @@ impl FakeWorld {
             seams.signers.push(Box::new(signer));
         }
         seams
-    }
-
-    /// The gate's judgment of `ask`, each of `holding` at hand beside the
-    /// host's identity.
-    pub fn judge(
-        &self,
-        ask: &timber_core::AcceptAsk,
-        holding: &[&str],
-    ) -> SeamResult<timber_core::Judged> {
-        timber_core::accept(&self.seams_holding(holding), &self.history(), ask)
     }
 }
 

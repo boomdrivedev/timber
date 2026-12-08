@@ -6,9 +6,9 @@
 
 use crate::world::{build_of, version_of, World, HOST, LANDING};
 use timber_core::{
-    accept, answer_json, cache_name, prune, AcceptAsk, Fate, Judged, PruneAsk, Pruned, ToldBy,
+    answer_json, cache_name, follow_publish, prune, Fate, FollowPublish, PruneAsk, Pruned,
 };
-use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
+use timber_fakes::{FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
     Approvers, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held, Keeping, Ledger, Manifest,
@@ -461,9 +461,6 @@ fn prune_asks_nothing_of_the_ledger_the_signers_the_projections_or_the_targets()
     assert_eq!(json["answer"], "ok", "{json}");
 }
 
-/// The gate's identity, held by a signer of its own beside the host's.
-const GATE: &str = "gate";
-
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
     NamedSigner {
         id: SignerId::new(id),
@@ -479,8 +476,9 @@ fn beta() -> ChannelId {
 }
 
 /// A world whose `lib` was published at its head from the entries its
-/// check jobs pushed, accepted by the gate under the host's provenance,
-/// and promoted to `beta`, which follows each publish.
+/// check jobs pushed, carrying the host's provenance each version
+/// requires, and moved to `beta`, which follows each publish, by the
+/// policy's move.
 fn released() -> (World, Digest) {
     let world = World::new();
     for o in ["lib-pack", "lib-docs"] {
@@ -498,19 +496,14 @@ fn released() -> (World, Digest) {
             }],
         },
     );
+    let main = named(HOST, &[ClaimKind::Provenance, ClaimKind::Promotion], &[]);
     world.fakes.policy.require(
         Audience::Channel(beta()),
         Required::Channel {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![named(GATE, &[ClaimKind::Acceptance], &[])],
-                asked_of: AskedOf::Every,
-            }],
+            claims: vec![],
             bound_to: None,
-            promoted_by: vec![named(GATE, &[ClaimKind::Acceptance], &[])],
-            approvers: Approvers::NoneNamed(vec![named(GATE, &[ClaimKind::Acceptance], &[])]),
+            promoted_by: vec![main.clone()],
+            approvers: Approvers::NoneNamed(vec![main]),
         },
     );
     world.fakes.policy.follows(&beta(), false);
@@ -518,27 +511,22 @@ fn released() -> (World, Digest) {
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     let (version, index) = version_of(&published);
     let (version, index) = (version.clone(), index.clone());
-    let mut seams = world.fakes.seams();
-    let gate = FakeSigner::new();
-    gate.hold(&SignerId::new(GATE));
-    seams.signers.push(Box::new(gate));
-    let judged = accept(
-        &seams,
+    let followed = follow_publish(
+        &world.fakes.seams(),
         &world.history(),
-        &AcceptAsk {
+        &FollowPublish {
             branch: world.main.clone(),
             component: Some(ComponentName::new("lib")),
             version,
-            told: ToldBy::Publish {
-                index: index.clone(),
-            },
-            gate: SignerId::new(GATE),
-            when: NOW,
+            signer: SignerId::new(HOST),
+            at: NOW,
         },
     );
     assert!(
-        matches!(judged, Ok(Judged::Accepted { .. })),
-        "the version was not accepted: {judged:?}"
+        followed
+            .as_ref()
+            .is_ok_and(|f| f.channels.iter().all(|(_, a)| a.is_ok())),
+        "beta was not moved: {followed:?}"
     );
     (world, index)
 }

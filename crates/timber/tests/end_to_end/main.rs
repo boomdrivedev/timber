@@ -48,7 +48,6 @@ mod policy_file;
 mod pool_run_publish;
 mod promote;
 mod prune;
-mod publish_tells_the_gate;
 mod push_after_landing;
 mod registry_store;
 mod serve;

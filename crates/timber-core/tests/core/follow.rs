@@ -66,13 +66,11 @@ fn env(name: &str) -> EnvironmentName {
     EnvironmentName::new(name)
 }
 
-/// A channel's policy: the gate's acceptance then `more`, bound to
-/// `stable`, promoted by `promoters`, asked by `approvers`.
+/// A channel's policy: `more`, bound to `stable`, promoted by
+/// `promoters`, asked by `approvers`.
 fn bound(more: Vec<RequiredClaim>, promoters: &[NamedSigner], approvers: &[&str]) -> Required {
     Required::Channel {
-        claims: std::iter::once(wanted(ClaimKind::Acceptance, vec![gate()]))
-            .chain(more)
-            .collect(),
+        claims: more,
         bound_to: Some(ChannelName::new("stable")),
         promoted_by: promoters.to_vec(),
         approvers: if approvers.is_empty() {
@@ -226,7 +224,13 @@ fn report(
         converged_at: "2025-12-31T00:00:00Z".into(),
         at,
     };
-    let envelope = theirs.sign(&report.claim(world.head.clone()), &id).unwrap();
+    // The revision the index names, as an apply's report names it.
+    let revision = if version == "0.1.0" {
+        world.start.clone()
+    } else {
+        world.head.clone()
+    };
+    let envelope = theirs.sign(&report.claim(revision), &id).unwrap();
     timber_seams::Ledger::record(
         &world.fakes.ledger,
         &timber_seams::Record::Report(timber_seams::EnvironmentReport {
@@ -781,24 +785,563 @@ fn each_channel_and_each_held_report_is_in_the_one_form_naming_it() {
 }
 
 #[test]
-fn a_report_whose_version_resolves_to_another_index_is_unreadable_naming_both() {
-    let Two {
-        world,
-        first,
-        second,
-    } = two();
+fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
+    let Two { world, second, .. } = two();
     after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
     move_to(&world, to("0.1.0"), AT);
     move_to(&world, to("0.2.0"), AT + HOUR);
-    report(&world, DEPLOYER, "srv", ("0.1.0", &second), AT + 2 * HOUR);
-    let before = counts(&world);
-    match only(followed(&world, "srv", AT + 2 * HOUR), "second") {
-        Err(SeamError::Unreadable(u)) => {
-            let said = u.said.expect("the store's resolve named");
-            assert!(said.contains(first.as_str()), "{said}");
-            assert!(said.contains(second.as_str()), "{said}");
+    report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 2 * HOUR);
+    let before = world.fakes.store.calls().len();
+    let answer = only(followed(&world, "srv", AT + 2 * HOUR), "second");
+    assert_eq!(moved_to(&answer), (Version::new("0.2.0"), second.clone()));
+    assert!(
+        !world.fakes.store.calls()[before..]
+            .iter()
+            .any(|c| c.op == StoreOp::Resolve
+                && !c.given["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .starts_with("channel/")),
+        "the move on reports resolved a version's name"
+    );
+}
+
+/// The policy's move on a publish, `timber follow <version>`: each channel
+/// that follows each publish moved by the host's signer as one of its
+/// promoters, naming `ci` and the publish.
+mod on_publish {
+    use crate::world::{build_of, version_of, World, HOST, LANDING};
+    use timber_core::{
+        follow_publish, following, After, FollowPublish, Promoted, PublishFollowed, Published,
+    };
+    use timber_fakes::{Fault, LedgerOp, PolicyOp, Recording, SignerOp, StoreOp, Times};
+    use timber_seams::{
+        channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId,
+        ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Ledger, NamedSigner, Outcome,
+        Promotion, Required, RequiredClaim, SeamError, SeamResult, SignerId, Store, Version, Why,
+    };
+
+    /// The moment every move here is made at.
+    const AT: u64 = 1_767_225_600;
+
+    fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: kinds.to_vec(),
+            checks: checks.iter().map(|c| Check::new(*c)).collect(),
         }
-        other => panic!("answered {other:?}, not unreadable"),
     }
-    assert_eq!(written_since(&world, before), (0, 0));
+
+    /// The host, whose key stands for main's CI job, as a promoter.
+    fn host() -> NamedSigner {
+        named(HOST, &[ClaimKind::Provenance, ClaimKind::Promotion], &[])
+    }
+
+    fn of(component: &str, name: &str) -> ChannelId {
+        ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
+    }
+
+    fn beta() -> ChannelId {
+        of("lib", "beta")
+    }
+
+    fn tested() -> RequiredClaim {
+        RequiredClaim {
+            kind: ClaimKind::Verdict,
+            check: Some(Check::new("test")),
+            environment: None,
+            signers: vec![named(LANDING, &[ClaimKind::Verdict], &["test"])],
+            asked_of: AskedOf::Built,
+        }
+    }
+
+    fn reviewed() -> RequiredClaim {
+        RequiredClaim {
+            kind: ClaimKind::Review,
+            check: None,
+            environment: None,
+            signers: vec![named("reviewer", &[ClaimKind::Review], &[])],
+            asked_of: AskedOf::Built,
+        }
+    }
+
+    /// `channel` follows each publish, taking prereleases where
+    /// `prereleases`, requires `claims` and is promoted by `promoters`.
+    fn follows(
+        world: &World,
+        channel: &ChannelId,
+        prereleases: bool,
+        claims: Vec<RequiredClaim>,
+        promoters: Vec<NamedSigner>,
+    ) {
+        world.fakes.policy.require(
+            Audience::Channel(channel.clone()),
+            Required::Channel {
+                claims,
+                bound_to: None,
+                approvers: Approvers::NoneNamed(promoters.clone()),
+                promoted_by: promoters,
+            },
+        );
+        world.fakes.policy.follows(channel, prereleases);
+    }
+
+    /// `world`'s `lib` published at its head, each output's build
+    /// carrying the landing's passing `test`, the claims each version
+    /// requires the host's provenance and that verdict.
+    fn published_in(world: World) -> (World, Published) {
+        for o in ["lib-pack", "lib-docs"] {
+            world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
+        }
+        world.fakes.policy.require(
+            Audience::Acceptance,
+            Required::Acceptance {
+                claims: vec![
+                    RequiredClaim {
+                        kind: ClaimKind::Provenance,
+                        check: None,
+                        environment: None,
+                        signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
+                        asked_of: AskedOf::Every,
+                    },
+                    tested(),
+                ],
+            },
+        );
+        world.pushed(&["lib-pack", "lib-docs"]);
+        let published = world.publish_one(&world.ask_for("lib")).unwrap();
+        (world, published)
+    }
+
+    /// `lib` published, `beta` following each publish under no claim of
+    /// its own, the host its promoter.
+    fn beta_world() -> (World, Published) {
+        let (world, published) = published_in(World::new());
+        follows(&world, &beta(), false, vec![], vec![host()]);
+        (world, published)
+    }
+
+    fn followed(world: &World, version: &str) -> SeamResult<PublishFollowed> {
+        follow_publish(
+            &world.fakes.seams(),
+            &world.history(),
+            &FollowPublish {
+                branch: Branch::new("main"),
+                component: Some(ComponentName::new("lib")),
+                version: Version::new(version),
+                signer: SignerId::new(HOST),
+                at: AT,
+            },
+        )
+    }
+
+    /// Each channel's answer, by channel.
+    fn channels(answer: SeamResult<PublishFollowed>) -> Vec<(ChannelId, SeamResult<After>)> {
+        answer.expect("the policy's move answered").channels
+    }
+
+    fn moved(answer: &SeamResult<After>) -> bool {
+        matches!(answer, Ok(After::Promoted(Promoted::Moved { .. })))
+    }
+
+    fn refusal(answer: &SeamResult<After>) -> &timber_seams::Refusal {
+        match answer {
+            Err(SeamError::Refused(r)) => r,
+            other => panic!("the channel was not refused: {other:?}"),
+        }
+    }
+
+    fn named_at(world: &World, channel: &ChannelId) -> Option<Digest> {
+        world.fakes.store.resolve(&channel_name(channel)).ok()
+    }
+
+    fn chain_of(world: &World, channel: &ChannelId) -> Vec<Promotion> {
+        match world.fakes.ledger.chain(channel) {
+            Ok(chain) => chain
+                .claims
+                .iter()
+                .map(|e| Promotion::of(&Claim::from_envelope(e).unwrap()).unwrap())
+                .collect(),
+            Err(SeamError::Absent(_)) => vec![],
+            Err(not) => panic!("the chain of {channel} answered {not:?}"),
+        }
+    }
+
+    /// The writes and signs the fakes were asked since `before`.
+    fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
+        let mut writes: Vec<String> = world.fakes.store.calls()[before.0..]
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.op,
+                    StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+                )
+            })
+            .map(|c| format!("store {:?}", c.op))
+            .collect();
+        writes.extend(
+            world.fakes.ledger.calls()[before.1..]
+                .iter()
+                .filter(|c| c.op == LedgerOp::Append)
+                .map(|c| format!("ledger {:?}", c.op)),
+        );
+        writes.extend(
+            world.fakes.signer.calls()[before.2..]
+                .iter()
+                .filter(|c| c.op == SignerOp::Sign)
+                .map(|c| format!("signer {:?}", c.op)),
+        );
+        writes
+    }
+
+    fn counts(world: &World) -> (usize, usize, usize) {
+        (
+            world.fakes.store.calls().len(),
+            world.fakes.ledger.calls().len(),
+            world.fakes.signer.calls().len(),
+        )
+    }
+
+    #[test]
+    fn beta_moves_on_the_policys_move_naming_ci_and_the_publish_and_stable_does_not() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        world.fakes.policy.require(
+            Audience::Channel(of("lib", "stable")),
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(ChannelName::new("beta")),
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        let answer = followed(&world, "0.2.0").unwrap();
+        assert_eq!(&answer.index, index);
+        assert_eq!(answer.revision, world.head);
+        assert_eq!(answer.policy_at, world.head);
+        assert_eq!(answer.channels.len(), 1, "{:?}", answer.channels);
+        assert_eq!(answer.channels[0].0, beta());
+        assert!(moved(&answer.channels[0].1), "{:?}", answer.channels);
+        assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
+        assert_eq!(named_at(&world, &of("lib", "stable")), None);
+
+        let [made] = <[Promotion; 1]>::try_from(chain_of(&world, &beta())).unwrap();
+        assert_eq!(made.asked_by, SignerId::new(HOST));
+        assert_eq!(made.asker, Some(Asker::Ci));
+        assert_eq!(
+            made.cause,
+            Some(Cause::Publish {
+                revision: world.head.clone(),
+                index: index.clone(),
+            })
+        );
+        assert_eq!(made.to.index, *index);
+        assert_eq!((made.from, made.predecessor), (None, None));
+        // Each output's provenance and verdict, and the notes' provenance.
+        assert_eq!(made.policy.claims.len(), 5, "{:?}", made.policy.claims);
+        assert!(
+            world
+                .fakes
+                .policy
+                .calls()
+                .iter()
+                .filter(|c| c.op == PolicyOp::Channels)
+                .all(|c| c.given["revision"] == world.head.as_str()),
+            "the channels were read at another revision than the head"
+        );
+        let held = world.fakes.store.claims_of(index).unwrap();
+        assert!(
+            held.iter()
+                .filter_map(Claim::from_envelope)
+                .all(|c| c.kind != ClaimKind::Acceptance),
+            "an acceptance was attached"
+        );
+    }
+
+    #[test]
+    fn the_answer_names_the_index_the_name_resolves_to_and_reads_nothing_before() {
+        let (world, _) = beta_world();
+        let before = world.fakes.store.calls().len();
+        followed(&world, "0.2.0").unwrap();
+        assert_eq!(world.fakes.store.calls()[before].op, StoreOp::Resolve);
+    }
+
+    #[test]
+    fn a_version_never_offered_is_absent_naming_its_tag_and_nothing_is_written() {
+        let (world, _) = beta_world();
+        let before = counts(&world);
+        let Err(SeamError::Absent(a)) = followed(&world, "9.9.9") else {
+            panic!("a version never offered was moved")
+        };
+        assert!(a.what.contains("lib-v9.9.9"), "{}", a.what);
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    }
+
+    #[test]
+    fn two_components_beta_only_the_published_ones_moves() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        follows(&world, &of("web", "beta"), false, vec![], vec![host()]);
+        let seams = world.fakes.seams();
+        let landed = crate::common::landed(&world.head);
+        let lib: Vec<ChannelId> = following(
+            &seams,
+            &landed,
+            &ComponentName::new("lib"),
+            &Version::new("0.2.0"),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|c| c.channel)
+        .collect();
+        assert_eq!(lib, [beta()]);
+
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(answer.len(), 1, "{answer:?}");
+        assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
+        assert_eq!(named_at(&world, &of("web", "beta")), None);
+        assert!(chain_of(&world, &of("web", "beta")).is_empty());
+    }
+
+    #[test]
+    fn a_channel_whose_promoters_exclude_the_host_is_refused_naming_both_and_others_move() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        let edge = of("lib", "edge");
+        follows(
+            &world,
+            &edge,
+            false,
+            vec![],
+            vec![named("release", &[ClaimKind::Promotion], &[])],
+        );
+        let answer = channels(followed(&world, "0.2.0"));
+        let edge_answer = &answer.iter().find(|(c, _)| *c == edge).unwrap().1;
+        assert_eq!(
+            refusal(edge_answer).why,
+            Why::NotPromoter {
+                channel: edge.clone(),
+                signer: SignerId::new(HOST),
+                promoters: vec![SignerId::new("release")],
+            }
+        );
+        assert!(moved(&answer.iter().find(|(c, _)| *c == beta()).unwrap().1));
+        assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
+        assert_eq!(named_at(&world, &edge), None);
+        assert!(chain_of(&world, &edge).is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_channels_answer_moves_nothing() {
+        let (world, _) = beta_world();
+        world.fakes.policy.fault(
+            PolicyOp::Channels,
+            Fault::Unreadable("the policy cannot be read".into()),
+            Times::UntilHealed,
+        );
+        let before = counts(&world);
+        let Err(SeamError::Unreadable(u)) = followed(&world, "0.2.0") else {
+            panic!("an unreadable channels answer moved a channel")
+        };
+        assert_eq!(u.said.as_deref(), Some("the policy cannot be read"));
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_prerelease_moves_the_channel_that_takes_prereleases_alone() {
+        let world = World::with_head(crate::world::POLICY, "chore: lib tidies");
+        let (world, published) = published_in(world);
+        let (version, index) = version_of(&published);
+        assert!(version.as_str().contains('-'), "{version} is no prerelease");
+        follows(&world, &of("lib", "alpha"), true, vec![], vec![host()]);
+        follows(&world, &beta(), false, vec![], vec![host()]);
+        let answer = channels(followed(&world, version.as_str()));
+        assert_eq!(
+            answer
+                .iter()
+                .map(|(c, a)| (c.clone(), moved(a)))
+                .collect::<Vec<_>>(),
+            [(of("lib", "alpha"), true)]
+        );
+        assert_eq!(named_at(&world, &of("lib", "alpha")).as_ref(), Some(index));
+        assert!(chain_of(&world, &beta()).is_empty());
+    }
+
+    #[test]
+    fn a_release_moves_both_the_channel_that_takes_prereleases_and_the_one_that_does_not() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        follows(&world, &of("lib", "alpha"), true, vec![], vec![host()]);
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(
+            answer
+                .iter()
+                .map(|(c, a)| (c.clone(), moved(a)))
+                .collect::<Vec<_>>(),
+            [(of("lib", "alpha"), true), (beta(), true)]
+        );
+        assert_eq!(named_at(&world, &of("lib", "alpha")).as_ref(), Some(index));
+        assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
+    }
+
+    #[test]
+    fn betas_approvers_have_no_say_in_the_policys_move() {
+        let (world, _) = published_in(World::new());
+        world.fakes.policy.require(
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+            },
+        );
+        world.fakes.policy.follows(&beta(), false);
+        let answer = channels(followed(&world, "0.2.0"));
+        assert!(moved(&answer[0].1), "{answer:?}");
+        assert_eq!(chain_of(&world, &beta())[0].asker, Some(Asker::Ci));
+    }
+
+    #[test]
+    fn a_channel_requiring_a_review_the_version_lacks_is_refused_and_recorded_as_a_promotion() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        follows(
+            &world,
+            &of("lib", "alpha"),
+            true,
+            vec![reviewed()],
+            vec![host()],
+        );
+        let before = world.fakes.ledger.refusals().unwrap_or_default().len();
+        let answer = channels(followed(&world, "0.2.0"));
+        let alpha = &answer
+            .iter()
+            .find(|(c, _)| *c == of("lib", "alpha"))
+            .unwrap()
+            .1;
+        let r = refusal(alpha);
+        assert_eq!(
+            r.why,
+            Why::Wanting {
+                kind: ClaimKind::Review,
+                check: None,
+                environment: None,
+                signers: vec![SignerId::new("reviewer")],
+            }
+        );
+        assert!(r.unrecorded.is_none(), "{r:?}");
+        assert!(moved(&answer.iter().find(|(c, _)| *c == beta()).unwrap().1));
+        assert_eq!(named_at(&world, &of("lib", "alpha")), None);
+
+        let refusals = world.fakes.ledger.refusals().unwrap();
+        let [recorded] = <[_; 1]>::try_from(refusals[before..].to_vec()).unwrap();
+        assert_eq!(recorded.act, Act::Promote);
+        assert_eq!(recorded.channel, Some(ChannelName::new("alpha")));
+        assert_eq!(recorded.component, Some(ComponentName::new("lib")));
+        assert_eq!(recorded.version, Some(Version::new("0.2.0")));
+        assert_eq!(recorded.revision, Some(world.head.clone()));
+        assert_eq!(recorded.index.as_ref(), Some(index));
+        assert!(recorded.words.contains("review"), "{}", recorded.words);
+        assert!(!refusals.iter().any(|r| r.act == Act::Accept));
+    }
+
+    #[test]
+    fn a_claim_each_version_requires_wanting_refuses_every_channel_naming_the_first_output() {
+        let (world, published) = beta_world();
+        let lint = RequiredClaim {
+            check: Some(Check::new("lint")),
+            ..tested()
+        };
+        world.fakes.policy.require(
+            Audience::Acceptance,
+            Required::Acceptance {
+                claims: vec![lint.clone()],
+            },
+        );
+        let first = match &published {
+            Published::Version { artifacts, .. } => artifacts[0].digest.clone(),
+            other => panic!("unchanged: {other:?}"),
+        };
+        let before = counts(&world);
+        let answer = channels(followed(&world, "0.2.0"));
+        let r = refusal(&answer[0].1);
+        assert_eq!(
+            r.why,
+            Why::Wanting {
+                kind: ClaimKind::Verdict,
+                check: Some(Check::new("lint")),
+                environment: None,
+                signers: vec![SignerId::new(LANDING)],
+            }
+        );
+        let said = r.said.as_deref().unwrap_or_default();
+        assert!(said.contains(first.as_str()), "{said}");
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_refusal_the_keeper_cannot_record_carries_its_words_beside() {
+        let (world, _) = beta_world();
+        world.fakes.policy.require(
+            Audience::Channel(beta()),
+            Required::Channel {
+                claims: vec![reviewed()],
+                bound_to: None,
+                promoted_by: vec![host()],
+                approvers: Approvers::NoneNamed(vec![host()]),
+            },
+        );
+        world.fakes.ledger.fault_recording(
+            Recording::Refusal,
+            Fault::Unreadable("disk full".into()),
+            Times::UntilHealed,
+        );
+        let answer = channels(followed(&world, "0.2.0"));
+        let r = refusal(&answer[0].1);
+        assert!(matches!(r.why, Why::Wanting { .. }), "{r:?}");
+        assert!(
+            r.unrecorded
+                .as_deref()
+                .is_some_and(|u| u.contains("disk full")),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn the_ledger_holds_the_move_before_the_name_and_a_second_names_its_predecessor() {
+        let (world, published) = beta_world();
+        let (_, index) = version_of(&published);
+        let answer = channels(followed(&world, "0.2.0"));
+        let Ok(After::Promoted(Promoted::Moved { claim, .. })) = &answer[0].1 else {
+            panic!("beta was not moved: {answer:?}")
+        };
+        let calls = world.fakes.ledger.calls();
+        let append = calls.iter().position(|c| c.op == LedgerOp::Append).unwrap();
+        assert!(append < calls.len());
+        let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
+        assert_eq!(chain[0].digest(), *claim);
+        assert!(world
+            .fakes
+            .store
+            .claims_of(index)
+            .unwrap()
+            .contains(&chain[0]));
+        assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
+
+        // Again, the chain at the version: there, nothing signed or
+        // appended, the store brought to the ledger.
+        let before = counts(&world);
+        let again = channels(followed(&world, "0.2.0"));
+        assert!(
+            matches!(again[0].1, Ok(After::Promoted(Promoted::There { .. }))),
+            "{again:?}"
+        );
+        let writes = writes_since(&world, before);
+        assert!(
+            writes.iter().all(|w| w.starts_with("store Name")),
+            "{writes:?}"
+        );
+    }
 }

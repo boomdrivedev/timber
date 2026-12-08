@@ -134,7 +134,7 @@ fn group<R: ?Sized>(name: &'static str, scenarios: Vec<Scenario<R>>) -> Group {
 /// Every group of the suite, in order.
 pub fn groups() -> Vec<Group> {
     use crate::core::{
-        after, apply, cache, check, copy, gate, layouts, naming, promotion, publish, record,
+        after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record,
         status, surfaces, verify, version,
     };
     use crate::seams::{
@@ -156,7 +156,7 @@ pub fn groups() -> Vec<Group> {
         group(verify::GROUP, verify::scenarios()),
         group(status::GROUP, status::scenarios()),
         group(surfaces::GROUP, surfaces::scenarios()),
-        group(gate::GROUP, gate::scenarios()),
+        group(follow::GROUP, follow::scenarios()),
         group(check::GROUP, check::scenarios()),
         group(promotion::GROUP, promotion::scenarios()),
         group(cache::GROUP, cache::scenarios()),
@@ -196,7 +196,7 @@ mod tests {
         "verify",
         "status",
         "surfaces",
-        "gate",
+        "follow",
         "check",
         "promotion",
         "cache",

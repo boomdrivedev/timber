@@ -40,7 +40,7 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    utc, Act, Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
+    utc, Act, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
     DeclaredEnvironment, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, Ledger, Moved,
     Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
@@ -548,9 +548,17 @@ fn one(
     };
     refusing.version = Some(one.version.clone());
     refusing.index = Some(one.index.clone());
+    let cause = Cause::Reports(
+        reports
+            .iter()
+            .filter_map(|(_, newest)| newest.as_ref().ok().map(|n| n.claim.clone()))
+            .collect(),
+    );
 
-    // The one move a promotion makes, the gate's own act
-    // (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+    // The one move every move makes, the policy's, naming `ci` and the
+    // reports it moved on
+    // (a-channel-move-is-signed-by-whoever-makes-it,
+    // a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
     moved(
         seams,
         history,
@@ -560,9 +568,10 @@ fn one(
             component: f.component,
             listed,
             required: &required,
-            asked: Asked::Gate {
+            asked: Asked::Policy {
                 to: &one,
-                gate: &f.ask.signer,
+                cause: &cause,
+                signer: &f.ask.signer,
             },
             at: f.ask.at,
         },

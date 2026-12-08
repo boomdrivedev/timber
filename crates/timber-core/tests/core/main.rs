@@ -12,7 +12,6 @@ mod carry;
 mod check;
 mod claim;
 mod follow;
-mod gate;
 mod history;
 mod in_force;
 mod landed;
