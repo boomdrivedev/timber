@@ -37,10 +37,10 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Act, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component, ComponentName,
-    Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held, Manifest, Moved,
-    Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId, Source, Verified,
-    Version, Why,
+    Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
+    ComponentName, Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held,
+    Manifest, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Verified, Version, Why,
 };
 
 use crate::check::{self, Subject};
@@ -292,8 +292,10 @@ fn applying(
 
     // 4: the head's move checked as every move is, before the target is
     // asked anything: its signer one the channel's policy at the landed
-    // head names for its kind of move, the move from where the claim
-    // before it moved the channel to, and the version it moved to judged
+    // head names for its kind of move, made in the run its kind asks, the
+    // policy's in a run on the governed branch and a person's in none, the
+    // move from where the claim before it moved the channel to, for the
+    // policy's move its version's build record, and the version judged
     // against the claims each version requires and the channel's own, a
     // claim the move counted counting though its signer has since expired
     // (a-channel-move-is-signed-by-whoever-makes-it,
@@ -325,7 +327,7 @@ fn applying(
         version: version.clone(),
         index: index.clone(),
     };
-    check::judge(
+    let judging = check::Judging::read(
         seams,
         history,
         &check::Asked {
@@ -335,10 +337,11 @@ fn applying(
             subject: &Subject::At(moved),
             counted: &head_move.promotion.policy.claims,
         },
-        &required,
-    )?
-    .1
-    .counted()?;
+    )?;
+    if head_move.promotion.asker == Some(Asker::Ci) {
+        judging.built(seams, &ask.branch, required.promoted_by())?;
+    }
+    judging.judge(seams, &required)?.counted()?;
 
     // 5: what the target says the environment should run, handed the
     // head, which it must answer
