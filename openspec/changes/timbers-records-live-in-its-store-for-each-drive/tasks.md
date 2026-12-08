@@ -45,7 +45,7 @@ Every command runs inside the devenv shell, as written.
 - [x] 5.4 Bring the herdr plugin's documents, frames and words to the answer's new members, the drive and its store's sync, and its scratch host's promotions in the drive's store. Check: `devenv shell -- moon run plugin-herdr:test-sh`.
 - [x] 5.5 Bring the binary tier's tests to the drive's store: remove `ledger_git_ref.rs`; give each scratch host its own state folder, sealed as its `HOME` and XDG folders are; move `laptop`, `one_host`, `promote`, `cli`, `status_across_machines` and `publish_tells_the_gate` off `refs/timber/ledger/`. Check: `devenv shell -- cargo test -p timber --features tools --test end_to_end laptop::` and the same for `one_host::`, `promote::`, `cli::`, `status_across_machines::` and `publish_tells_the_gate::`.
 - [x] 5.6 Bring `serve`, `herdr_documents`, `cargo_served`, `npm_served`, `landings_end_to_end` and `registry` of the binary tier to the drive's store and the serving process's lead. Check: `devenv shell -- cargo test -p timber --features tools --test end_to_end serve::` and the same for `herdr_documents::`, `cargo_served::`, `npm_served::`, `landings_end_to_end::` and `registry::`.
-- [ ] 5.7 Propose to Boom a new version of `a-host-with-no-bindings-file-is-bound-to-the-givens`, whose words name the keeper in place of the git ref ledger (design 11). Check: `boom show a-host-with-no-bindings-file-is-bound-to-the-givens` answers the new version as proposed.
+- [x] 5.7 Propose to Boom a new version of `a-host-with-no-bindings-file-is-bound-to-the-givens`, whose words name the keeper in place of the git ref ledger (design 11). Check: `boom show a-host-with-no-bindings-file-is-bound-to-the-givens` answers the new version as proposed.
 
 ## 6. The site
 
