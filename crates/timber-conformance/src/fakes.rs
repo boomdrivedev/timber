@@ -380,6 +380,7 @@ pub fn named(id: &SignerId) -> NamedSigner {
             ClaimKind::Carried,
         ],
         checks: vec![],
+        root: None,
     }
 }
 

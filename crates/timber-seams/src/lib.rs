@@ -432,6 +432,7 @@ mod tests {
             verified_by: "hello".into(),
             kinds: vec![],
             checks: vec![],
+            root: None,
         }));
         assert_eq!(
             named(Seam::Policy),

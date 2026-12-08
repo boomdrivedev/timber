@@ -133,6 +133,7 @@ fn laptop() -> NamedSigner {
         verified_by: LAPTOP_KEY.into(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -210,6 +211,7 @@ fn acceptance_requires_its_claims_in_the_order_written() {
             verified_by: "ssh-ed25519 BBBB".into(),
             kinds: vec![ClaimKind::Verdict],
             checks: vec![Check::new("cli:test"), Check::new("core:test")],
+            root: None,
         }]
     );
 }
@@ -281,6 +283,7 @@ fn named_signer(name: &str, kinds: Vec<ClaimKind>) -> NamedSigner {
         verified_by: format!("ssh-ed25519 {name}"),
         kinds,
         checks: vec![],
+        root: None,
     }
 }
 
@@ -385,6 +388,7 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
                     verified_by: "ssh-ed25519 BBBB".into(),
                     kinds: vec![ClaimKind::Verdict],
                     checks: vec![Check::new("cli:test"), Check::new("core:test")],
+                    root: None,
                 },
                 named_signer("ci", vec![ClaimKind::Promotion]),
             ],
@@ -414,6 +418,7 @@ fn promoter(name: &str, key: &str) -> NamedSigner {
         verified_by: format!("ssh-ed25519 {key}"),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -709,6 +714,7 @@ fn a_rebuild() -> RequiredClaim {
             verified_by: "ssh-ed25519 VVVV".into(),
             kinds: vec![ClaimKind::Rebuild],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Built,
     }
@@ -1274,6 +1280,7 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Promotion, ClaimKind::Report],
         checks: vec![],
+        root: None,
     };
     assert_eq!(
         channel_policy(&repo, &at, &id(None, "eu")),
@@ -1320,6 +1327,7 @@ fn a_channel_after_two_environments_requires_a_report_of_each_in_the_order_writt
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Report],
         checks: vec![],
+        root: None,
     };
     let required = channel_policy(&repo, &at, &id(None, "eu")).unwrap();
     assert_eq!(
@@ -1361,6 +1369,7 @@ fn the_deployer_may_report() {
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Report],
         checks: vec![],
+        root: None,
     };
     let required = channel_policy(&repo, &at, &id(None, "eu")).unwrap();
     assert_eq!(required.claims(), [report_of("us", vec![deployer])]);
@@ -1664,6 +1673,7 @@ fn two_publishers_and_no_promoter_are_answered_as_written_and_no_channel_names_a
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+        root: None,
     };
     assert_eq!(
         repo.policy().policy_for(&at, &Audience::Acceptance),
@@ -1848,6 +1858,7 @@ fn the_box() -> NamedSigner {
         verified_by: "ssh-ed25519 BBBB".into(),
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("cli:test"), Check::new("core:test")],
+        root: None,
     }
 }
 
@@ -2323,6 +2334,7 @@ fn a_workflow_identity_listed_promotes_beta_verified_by_that_identity() {
         verified_by: identity.into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     };
     let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
     assert_eq!(beta.promoted_by(), [main]);

@@ -6,19 +6,24 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Branch, Claim, Envelope, NamedSigner, Revision, SeamResult, SignerId};
+use crate::{Branch, Claim, Envelope, MemberId, NamedSigner, Revision, SeamResult, SignerId};
 
 /// Which of the signers given made an attestation, whether its identity
 /// has expired since (a-lapsed-signers-signature-is-made-and-expired),
-/// and the run of a CI job it was made in where its profile tells one
-/// (13, a-channel-move-is-signed-by-whoever-makes-it): none for a
-/// signature made in no run, as a key's is.
+/// the run of a CI job it was made in where its profile tells one (13,
+/// a-channel-move-is-signed-by-whoever-makes-it): none for a signature
+/// made in no run, as a key's is; and the member it was made by where its
+/// profile tells one, the member id its certificate names: none for a
+/// key's or a workflow identity's
+/// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
     pub signer: SignerId,
     pub expired: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<Ran>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<MemberId>,
 }
 
 /// The run of a CI job a signature was made in, as the forge signed it:
@@ -80,6 +85,7 @@ mod tests {
             signer: SignerId::new("gate"),
             expired: true,
             ran: None,
+            member: None,
         });
     }
 
@@ -92,6 +98,7 @@ mod tests {
                 branch: Some(Branch::new("main")),
                 revision: Revision::new("4f2a9c1"),
             }),
+            member: None,
         };
         round_trip(made.clone());
         let json = serde_json::to_value(&made).unwrap();
@@ -104,11 +111,37 @@ mod tests {
     }
 
     #[test]
+    fn a_member_reads_back() {
+        let made = Made {
+            signer: SignerId::new("chuck"),
+            expired: false,
+            ran: None,
+            member: Some(MemberId::new("mbr_7Q2")),
+        };
+        round_trip(made.clone());
+        let json = serde_json::to_value(&made).unwrap();
+        assert_eq!(json["member"], "mbr_7Q2", "{json}");
+    }
+
+    #[test]
+    fn a_keys_signature_names_no_member() {
+        let made = Made {
+            signer: SignerId::new("desk"),
+            expired: false,
+            ran: None,
+            member: None,
+        };
+        let json = serde_json::to_value(&made).unwrap();
+        assert!(json.get("member").is_none(), "{json}");
+    }
+
+    #[test]
     fn a_keys_signature_writes_no_run() {
         let made = Made {
             signer: SignerId::new("desk"),
             expired: false,
             ran: None,
+            member: None,
         };
         let json = serde_json::to_value(&made).unwrap();
         assert!(json.get("ran").is_none(), "{json}");

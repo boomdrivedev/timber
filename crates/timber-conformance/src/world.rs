@@ -1038,6 +1038,7 @@ impl FakeWorld {
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
             checks: vec![],
+            root: None,
         };
         let gate = named(GATE, &[ClaimKind::Promotion]);
         let mut claims = Vec::new();
@@ -1162,7 +1163,7 @@ impl FakeWorld {
             },
             from,
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new(GATE),
+            asked_by: Some(SignerId::new(GATE)),
             asker: None,
             cause: None,
             policy: timber_seams::Satisfied {

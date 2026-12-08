@@ -448,6 +448,7 @@ pub fn listed(id: &str, verified_by: &str) -> NamedSigner {
             ClaimKind::Carried,
         ],
         checks: vec![],
+        root: None,
     }
 }
 

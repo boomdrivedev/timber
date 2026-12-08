@@ -551,6 +551,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     verified_by: "ci's key".into(),
                     kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
+                    root: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -987,6 +988,7 @@ fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
                     verified_by: "the host's key".into(),
                     kinds: vec![ClaimKind::Report],
                     checks: vec![],
+                    root: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1036,6 +1038,7 @@ fn host_signer() -> NamedSigner {
             ClaimKind::Report,
         ],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -1282,7 +1285,7 @@ fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0
     let chain = promotions(&host.fakes, &ChannelId::new(None, ChannelName::new("beta")));
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
-    assert_eq!(chain[0].asked_by, SignerId::new("host"));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new("host")));
 
     // Again: beta is there, nothing is appended, and the exit is 0.
     let (code, printed) = host.run(&["follow", "0.1.0"]);
@@ -1497,7 +1500,7 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             to: moved(version),
             from: i.checked_sub(1).map(|j| moved(versions[j])),
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new("host"),
+            asked_by: Some(SignerId::new("host")),
             asker: None,
             cause: None,
             policy: timber_seams::Satisfied {
@@ -1759,6 +1762,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
                 verified_by: "the host's key".into(),
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
+                root: None,
             }],
         },
     );
@@ -2110,6 +2114,7 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
@@ -2385,6 +2390,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         verified_by: "the host's key".into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     };
     fakes.policy.require(
         Audience::Channel(stable()),

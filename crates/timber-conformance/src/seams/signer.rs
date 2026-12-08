@@ -176,6 +176,7 @@ fn signed_and_verified(rig: &dyn SignerRig) {
             signer: identity,
             expired: false,
             ran: rig.ran(),
+            member: None,
         },
         "verify named another signer, or another run"
     );
@@ -246,6 +247,7 @@ fn an_expired_identity(rig: &dyn SignerRig) {
             signer: identity,
             expired: true,
             ran: rig.ran(),
+            member: None,
         },
         "an expired identity was not told as expired"
     );
@@ -317,6 +319,7 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
             signer: identity,
             expired: false,
             ran: rig.ran(),
+            member: None,
         },
         "verify with no service reached named another signer, or another run"
     );

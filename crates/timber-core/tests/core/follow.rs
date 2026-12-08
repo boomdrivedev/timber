@@ -36,6 +36,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     }
 }
 
@@ -830,7 +831,7 @@ fn the_move_names_the_hosts_signer_as_who_asked_whatever_approvers_and_counts_th
     moved_to(&only(followed(&world, AT + 2 * HOUR), "second"));
     let chain = chain_of(&world, &of("second"));
     assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].asked_by, SignerId::new(GATE));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(GATE)));
     assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
     assert_eq!(
         chain[0].cause,
@@ -945,6 +946,7 @@ mod on_publish {
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
+            root: None,
         }
     }
 
@@ -1142,7 +1144,7 @@ mod on_publish {
         assert_eq!(named_at(&world, &of("lib", "stable")), None);
 
         let [made] = <[Promotion; 1]>::try_from(chain_of(&world, &beta())).unwrap();
-        assert_eq!(made.asked_by, SignerId::new(HOST));
+        assert_eq!(made.asked_by, Some(SignerId::new(HOST)));
         assert_eq!(made.asker, Some(Asker::Ci));
         assert_eq!(
             made.cause,
@@ -1684,7 +1686,7 @@ mod on_publish {
         let chain = fakes.ledger.chain(&edge).unwrap().claims;
         let [made] = <[_; 1]>::try_from(chain).unwrap();
         let made = Promotion::of(&Claim::from_envelope(&made).unwrap()).unwrap();
-        assert_eq!(made.asked_by, SignerId::new(HOST));
+        assert_eq!(made.asked_by, Some(SignerId::new(HOST)));
         assert_eq!(made.asker, Some(Asker::Ci));
         assert!(
             fakes
@@ -1717,7 +1719,7 @@ mod on_publish {
             },
             from: None,
             predecessor: None,
-            asked_by: SignerId::new(signer),
+            asked_by: Some(SignerId::new(signer)),
             asker,
             cause: None,
             policy: timber_seams::Satisfied {
@@ -2274,7 +2276,7 @@ mod ledger_first {
             },
             from: None,
             predecessor: None,
-            asked_by: SignerId::new("rival"),
+            asked_by: Some(SignerId::new("rival")),
             asker: Some(Asker::Person),
             cause: None,
             policy: Satisfied {

@@ -474,6 +474,7 @@ impl Signer for Workflow {
                             signer: named.id.clone(),
                             expired: false,
                             ran: ran(&result),
+                            member: None,
                         })
                     }
                     Err(e) => {

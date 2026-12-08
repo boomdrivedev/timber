@@ -129,6 +129,7 @@ impl HostRig for BindingsRig {
             verified_by: self.key.public_key().to_openssh().unwrap(),
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
+            root: None,
         }
     }
 }

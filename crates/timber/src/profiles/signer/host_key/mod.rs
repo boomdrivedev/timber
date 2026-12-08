@@ -390,6 +390,7 @@ impl Signer for HostKey {
                     .valid_before
                     .is_some_and(|before| self.now.unwrap_or_else(now) >= before),
                 ran: None,
+                member: None,
             });
         }
         let said: Vec<_> = attestation

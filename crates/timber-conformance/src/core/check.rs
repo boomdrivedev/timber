@@ -131,6 +131,7 @@ pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSign
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
@@ -766,7 +767,7 @@ fn where_a_move_moves_from(_: &FakeWorld) {
         to: moved(to),
         from: from.map(moved),
         predecessor: None,
-        asked_by: SignerId::new("desk"),
+        asked_by: Some(SignerId::new("desk")),
         asker: Some(Asker::Person),
         cause: None,
         policy: Satisfied {
@@ -884,7 +885,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         },
         from: None,
         predecessor: None,
-        asked_by: SignerId::new(HOST),
+        asked_by: Some(SignerId::new(HOST)),
         asker: Some(Asker::Ci),
         cause: Some(Cause::Publish {
             revision: revision.clone(),
@@ -1038,7 +1039,7 @@ fn ci_head(
         to: to.clone(),
         from: predecessor.map(|(_, p)| p.to.clone()),
         predecessor: predecessor.map(|(e, _)| e.digest()),
-        asked_by: SignerId::new(CI),
+        asked_by: Some(SignerId::new(CI)),
         asker: Some(asker),
         cause: (asker == Asker::Ci).then(|| Cause::Publish {
             revision: revision.clone(),

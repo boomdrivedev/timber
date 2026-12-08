@@ -209,6 +209,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
@@ -351,6 +352,7 @@ fn trusts(ids: &[&str]) -> Vec<NamedSigner> {
             verified_by: format!("the host's key for {id}"),
             kinds: vec![],
             checks: vec![],
+            root: None,
         })
         .collect()
 }
@@ -401,6 +403,7 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
             verified_by: format!("the host's key for {id}"),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         })
         .collect();
     let promotion = RequiredClaim {

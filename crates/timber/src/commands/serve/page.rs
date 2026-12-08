@@ -378,7 +378,7 @@ fn promoted(claim: &Digest, promotion: &Promotion) -> String {
         "{} <code>{}</code>, {from}, asked by {}, under the policy at <code>{}</code> satisfied by {satisfied}, {}; claim <code>{}</code>{after}",
         escape(promotion.to.version.as_str()),
         escape(promotion.to.index.as_str()),
-        escape(promotion.asked_by.as_str()),
+        escape(promotion.asked_by.as_ref().map_or("no one", timber_seams::SignerId::as_str)),
         escape(promotion.policy.revision.as_str()),
         utc(promotion.at),
         escape(claim.as_str())

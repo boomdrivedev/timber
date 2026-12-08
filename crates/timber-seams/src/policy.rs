@@ -353,6 +353,7 @@ mod tests {
             verified_by: "a public key".into(),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         }
     }
 
@@ -362,6 +363,7 @@ mod tests {
             verified_by: "another public key".into(),
             kinds: vec![],
             checks: vec![],
+            root: None,
         }
     }
 
@@ -375,6 +377,7 @@ mod tests {
                 verified_by: "a public key".into(),
                 kinds: vec![ClaimKind::Verdict],
                 checks: vec![Check::new("test")],
+                root: None,
             }],
             asked_of: AskedOf::Every,
         }]
@@ -651,6 +654,7 @@ mod tests {
             verified_by: "a public key".into(),
             kinds: vec![ClaimKind::Provenance, ClaimKind::Report],
             checks: vec![],
+            root: None,
         };
         let report = RequiredClaim {
             kind: ClaimKind::Report,

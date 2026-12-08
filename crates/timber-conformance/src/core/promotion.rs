@@ -337,6 +337,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         verified_by: format!("{id}'s key"),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     };
     world.fakes.policy.require(
         timber_seams::Audience::Channel(stable()),
@@ -427,7 +428,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         (
             "0.2.0",
             &index,
-            &SignerId::new(DESK),
+            &Some(SignerId::new(DESK)),
             Some(timber_seams::Asker::Person),
             &None,
             WHEN
@@ -552,6 +553,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     };
     let required = |kind, signers| timber_seams::RequiredClaim {
         kind,
@@ -838,6 +840,7 @@ fn given_stable(world: &FakeWorld) {
         verified_by: format!("{GATE}'s key"),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     };
     world.fakes.policy.require(
         timber_seams::Audience::Channel(stable()),
@@ -862,7 +865,7 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, SignerId::new(GATE));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(GATE)));
 
     let other = FakeWorld::new();
     given_stable(&other);
@@ -904,6 +907,7 @@ fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
         verified_by: format!("{id}'s key"),
         kinds,
         checks: vec![],
+        root: None,
     };
     let gate = named(GATE, vec![ClaimKind::Promotion]);
     world.fakes.policy.require(
@@ -953,7 +957,7 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, SignerId::new(GATE));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(GATE)));
 }
 
 fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {

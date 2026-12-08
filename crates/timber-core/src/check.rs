@@ -290,6 +290,7 @@ pub fn signed(
             signer: signer.clone(),
             expired: told.expired,
             ran,
+            member: None,
         });
     }
     let signer = told.made_by.unwrap_or(claimed);

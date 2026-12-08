@@ -452,6 +452,7 @@ mod tests {
                 verified_by: format!("{CI}'s key"),
                 kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
+                root: None,
             }],
             asked_of: AskedOf::Every,
         }

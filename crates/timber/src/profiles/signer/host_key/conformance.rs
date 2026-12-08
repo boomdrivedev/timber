@@ -86,6 +86,7 @@ impl HostKeyRig {
                 ClaimKind::Carried,
             ],
             checks: vec![],
+            root: None,
         }
     }
 }

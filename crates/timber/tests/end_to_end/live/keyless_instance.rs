@@ -96,6 +96,7 @@ impl JobRig {
             verified_by: identity.into(),
             kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         }
     }
 }

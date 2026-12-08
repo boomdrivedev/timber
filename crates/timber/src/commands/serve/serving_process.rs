@@ -271,7 +271,7 @@ impl World {
                 to: to.clone(),
                 from,
                 predecessor: predecessor.clone(),
-                asked_by: SignerId::new("gate"),
+                asked_by: Some(SignerId::new("gate")),
                 asker: None,
                 cause: None,
                 policy: Satisfied {
@@ -774,6 +774,7 @@ fn srv_behind(world: &World) -> Revision {
                 verified_by: "the deployer's key".into(),
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
+                root: None,
             }],
         },
     );
@@ -1016,6 +1017,7 @@ fn promoted_by_ci() -> RequiredClaim {
             verified_by: "ci's key".into(),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Every,
     }

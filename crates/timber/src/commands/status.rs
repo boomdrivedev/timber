@@ -443,7 +443,10 @@ fn promoted(
         "{indent}{}{from}, asked by {}, under the policy at {} satisfied by {}, {}, claim \
          {claim}{after}",
         promotion.to.version,
-        promotion.asked_by,
+        promotion
+            .asked_by
+            .as_ref()
+            .map_or_else(|| "no one".to_string(), ToString::to_string),
         promotion.policy.revision,
         satisfied(promotion.policy.claims.iter().map(Digest::to_string)),
         render::utc(promotion.at)

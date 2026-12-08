@@ -1588,6 +1588,7 @@ fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
         verified_by: verified_by.to_string(),
         kinds,
         checks: list(name, table, "checks")?,
+        root: None,
     })
 }
 

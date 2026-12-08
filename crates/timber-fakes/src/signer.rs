@@ -186,6 +186,7 @@ impl Signer for FakeSigner {
                     signer: named.id.clone(),
                     expired: s.expired.contains(&named.id),
                     ran: ran_of(held),
+                    member: None,
                 }),
                 None => Err(SeamError::refused(
                     source,

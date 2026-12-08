@@ -305,6 +305,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     };
     let wanted = |kind: ClaimKind, signer: NamedSigner| RequiredClaim {
         kind,
@@ -406,7 +407,7 @@ fn head_moved(
             index: index.clone(),
         }),
         predecessor: predecessor.clone(),
-        asked_by: SignerId::new(signer),
+        asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
         policy: timber_seams::Satisfied {

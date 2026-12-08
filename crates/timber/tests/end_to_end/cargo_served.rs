@@ -257,7 +257,7 @@ impl Publisher {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: SignerId::new(PROMOTER),
+                asked_by: Some(SignerId::new(PROMOTER)),
                 asker: Some(Asker::Ci),
                 cause: Some(Cause::Publish {
                     revision: revision.clone(),

@@ -36,6 +36,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     }
 }
 
@@ -467,7 +468,7 @@ fn the_claim_read_back_names_every_field_of_the_move() {
                 index: first.clone(),
             }),
             predecessor: Some(one),
-            asked_by: SignerId::new(GATE),
+            asked_by: Some(SignerId::new(GATE)),
             asker: Some(timber_seams::Asker::Person),
             cause: None,
             policy: Satisfied {
@@ -615,7 +616,7 @@ fn a_given_stable_is_promoted_by_the_signer_the_policy_lets_claim_a_promotion() 
     assert_eq!(to.index, second);
     let chain = chain_of(&world, &stable());
     assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].asked_by, SignerId::new(GATE));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(GATE)));
 }
 
 #[test]
@@ -715,7 +716,10 @@ fn a_channel_naming_no_approvers_is_promoted_by_its_promoter_asking() {
         panic!("a channel naming no approvers was answered {answer:?}")
     };
     assert_eq!(to.index, second);
-    assert_eq!(chain_of(&world, &stable())[0].asked_by, SignerId::new(GATE));
+    assert_eq!(
+        chain_of(&world, &stable())[0].asked_by,
+        Some(SignerId::new(GATE))
+    );
 }
 
 #[test]
@@ -1662,7 +1666,7 @@ fn attached_promotion(
         to: moved(to),
         from: from.map(moved),
         predecessor,
-        asked_by: SignerId::new(as_),
+        asked_by: Some(SignerId::new(as_)),
         asker: None,
         cause: None,
         policy: Satisfied {

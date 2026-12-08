@@ -237,6 +237,7 @@ mod tests {
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
             checks: vec![],
+            root: None,
         }
     }
 
@@ -396,7 +397,7 @@ mod tests {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: SignerId::new(HOST),
+                asked_by: Some(SignerId::new(HOST)),
                 asker: None,
                 cause: None,
                 policy: Satisfied {
