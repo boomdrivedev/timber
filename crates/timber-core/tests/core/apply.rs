@@ -70,13 +70,10 @@ fn gate() -> NamedSigner {
 /// `rebuilt_by`, and is promoted by the gate.
 fn stable_policy(rebuilt_by: &str) -> Required {
     Required::Channel {
-        claims: vec![
-            wanted(ClaimKind::Acceptance, vec![gate()]),
-            wanted(
-                ClaimKind::Rebuild,
-                vec![named(rebuilt_by, &[ClaimKind::Rebuild])],
-            ),
-        ],
+        claims: vec![wanted(
+            ClaimKind::Rebuild,
+            vec![named(rebuilt_by, &[ClaimKind::Rebuild])],
+        )],
         bound_to: None,
         promoted_by: vec![gate()],
         approvers: Approvers::NoneNamed(vec![gate()]),
@@ -245,10 +242,17 @@ fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Va
     let theirs = timber_fakes::FakeSigner::new();
     let id = SignerId::new(signer);
     theirs.hold(&id);
+    let revision = match world.fakes.store.read(index) {
+        Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) => meta
+            .revision()
+            .cloned()
+            .unwrap_or_else(|| world.head.clone()),
+        _ => world.head.clone(),
+    };
     let claim = Claim {
         subject: index.clone(),
         kind,
-        revision: world.head.clone(),
+        revision,
         build: None,
         body,
     };
@@ -697,7 +701,7 @@ fn the_verified_version_names_the_components_tag() {
     world.fakes.policy.require(
         Audience::Channel(web.clone()),
         Required::Channel {
-            claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
+            claims: vec![],
             bound_to: None,
             promoted_by: vec![gate()],
             approvers: Approvers::NoneNamed(vec![gate()]),

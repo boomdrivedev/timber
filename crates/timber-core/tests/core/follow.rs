@@ -119,7 +119,7 @@ fn two() -> Two {
     world.fakes.policy.require(
         Audience::Channel(of("stable")),
         Required::Channel {
-            claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
+            claims: vec![],
             bound_to: None,
             promoted_by: vec![gate()],
             approvers: Approvers::NoneNamed(vec![gate()]),
@@ -168,10 +168,17 @@ fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Va
     let theirs = FakeSigner::new();
     let id = SignerId::new(signer);
     theirs.hold(&id);
+    let revision = match world.fakes.store.read(index) {
+        Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) => meta
+            .revision()
+            .cloned()
+            .unwrap_or_else(|| world.head.clone()),
+        _ => world.head.clone(),
+    };
     let claim = Claim {
         subject: index.clone(),
         kind,
-        revision: world.head.clone(),
+        revision,
         build: None,
         body,
     };

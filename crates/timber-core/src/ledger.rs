@@ -26,10 +26,10 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
-    ChannelName, Claim, ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope,
-    Ledger, Moved, Moves, NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Store, Version, Why,
+    channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved,
+    NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Store, Version, Why,
 };
 
 pub use timber_seams::Promotion;
@@ -359,27 +359,20 @@ pub(crate) fn moved(
     let component = m.component;
     let head = m.at_head.revision();
 
-    // The policy's move signed by one of the channel's promoters, its
-    // cause fitting how the channel moves, before anything of it is read
-    // (a-channel-move-is-signed-by-whoever-makes-it).
-    if let Asked::Policy { cause, signer, .. } = &m.asked {
-        check::may_sign(m.listed, m.required, signer, Some(Asker::Ci), Some(cause))?;
-    }
-
-    // A channel an `after` makes moved by no asking but the policy's
-    // move, on the reports of the environments it comes after, refused
-    // before anything of it is read (a-channel-is-its-component-and-its-name,
+    // The move's signer one the channel's policy names for its kind,
+    // before anything of the channel is read: the policy's move one of its
+    // promoters, its cause fitting how the channel moves; a person's one of
+    // its approvers, or with none named a signer the policy lets claim a
+    // promotion, and never of a channel an `after` makes, which the
+    // policy's move alone moves, on its environments' reports
+    // (a-channel-move-is-signed-by-whoever-makes-it,
     // an-after-channel-moves-only-to-what-every-environment-last-reported).
-    if let (Asked::By { .. }, Moves::Bound { after, .. }) = (&m.asked, &m.listed.moves) {
-        if !after.is_empty() {
-            return Err(SeamError::refused(
-                &Source::new(Seam::Policy, BOUND),
-                Why::MovesOnReports {
-                    channel: channel.clone(),
-                    after: after.clone(),
-                },
-                None,
-            ));
+    match &m.asked {
+        Asked::Policy { cause, signer, .. } => {
+            check::may_sign(m.listed, m.required, signer, Some(Asker::Ci), Some(cause))?;
+        }
+        Asked::By { asker, .. } => {
+            check::may_sign(m.listed, m.required, asker, Some(Asker::Person), None)?;
         }
     }
 
@@ -481,23 +474,16 @@ pub(crate) fn moved(
         }
     }
 
-    // The asker one the channel's policy lets ask, where an asker asks,
-    // the version judged, and the host's signer one the channel's policy
-    // names among its promoters; the policy's move judged artifact by
-    // artifact as every check is ([`check::judge`])
+    // The version judged artifact by artifact against the claims each
+    // version requires and then the channel's own, as every check judges
+    // it ([`check::judge`]); the claim names the kind of move and, for the
+    // policy's, its cause
     // (a-claim-counts-only-through-a-signer-the-policy-names,
-    // offering-is-never-trusting).
-    let (asked_by, asker, cause, claims) = match &m.asked {
-        Asked::By { asker, .. } => {
-            may_ask(m.required, channel, asker)?;
-            let claims = judge(seams, m.required, &to.index)?;
-            may_promote(m.required, asker)?;
-            (*asker, None, None, claims)
-        }
-        Asked::Policy { cause, signer, .. } => {
-            let claims = judging.judge(seams, m.required)?.counted()?;
-            (*signer, Some(Asker::Ci), Some((*cause).clone()), claims)
-        }
+    // a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    let claims = judging.judge(seams, m.required)?.counted()?;
+    let (asked_by, asker, cause) = match &m.asked {
+        Asked::By { asker, .. } => (*asker, Asker::Person, None),
+        Asked::Policy { cause, signer, .. } => (*signer, Asker::Ci, Some((*cause).clone())),
     };
 
     // The claim, naming the head as its predecessor
@@ -511,7 +497,7 @@ pub(crate) fn moved(
         from: at.clone(),
         predecessor: last.map(|(digest, _)| digest),
         asked_by: asked_by.clone(),
-        asker,
+        asker: Some(asker),
         cause,
         policy: Satisfied {
             revision: head.clone(),
@@ -701,24 +687,8 @@ fn wanting(wanted: &RequiredClaim) -> SeamError {
     )
 }
 
-/// The signers of `signers` that may claim `kind`, as a claim required.
-fn of_kind(signers: &[NamedSigner], kind: ClaimKind) -> RequiredClaim {
-    RequiredClaim {
-        kind,
-        check: None,
-        environment: None,
-        signers: signers
-            .iter()
-            .filter(|s| s.kinds.contains(&kind))
-            .cloned()
-            .collect(),
-        asked_of: AskedOf::Every,
-    }
-}
-
-/// The digests of the envelopes on `index` that satisfy, in order, an
-/// acceptance that counts under the channel's policy, whether or not the
-/// policy lists one, then each claim the policy requires, its check where
+/// The digests of the envelopes on `index` that satisfy, in order, each
+/// claim the policy requires, its check where
 /// it is a verdict and its environment where it is a report; refused
 /// [`Why::Wanting`] naming the first found wanting and the signers that
 /// may make it, so a report the policy lets nobody make is refused naming
@@ -762,9 +732,8 @@ pub fn judge(seams: &Seams, required: &Required, index: &Digest) -> SeamResult<V
         }
     }
 
-    let acceptance = of_kind(&signers, ClaimKind::Acceptance);
     let mut satisfied: Vec<Digest> = Vec::new();
-    for wanted in std::iter::once(&acceptance).chain(required.claims()) {
+    for wanted in required.claims() {
         let found = told.iter().find(|t| {
             t.counts
                 && t.kind == Some(wanted.kind)
@@ -782,48 +751,6 @@ pub fn judge(seams: &Seams, required: &Required, index: &Digest) -> SeamResult<V
         }
     }
     Ok(satisfied)
-}
-
-/// `asker`, the host's own signer while no identity provider stands
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified), is among
-/// the signers the policy for `channel` lets ask, or the policy names
-/// none, so any asker the gate verifies may; refused
-/// [`Why::NotApprover`], naming the asker and who may ask, otherwise
-/// (offering-is-never-trusting).
-fn may_ask(required: &Required, channel: &ChannelId, asker: &SignerId) -> SeamResult<()> {
-    let Some(approvers) = required.approvers().and_then(Approvers::named) else {
-        return Ok(());
-    };
-    if approvers.iter().any(|s| s.id == *asker) {
-        return Ok(());
-    }
-    Err(SeamError::refused(
-        &Source::new(Seam::Policy, BOUND),
-        Why::NotApprover {
-            channel: channel.clone(),
-            asker: asker.clone(),
-            approvers: approvers.iter().map(|s| s.id.clone()).collect(),
-        },
-        None,
-    ))
-}
-
-/// `signer` is among the signers the channel's policy names as its
-/// promoters (a-claim-counts-only-through-a-signer-the-policy-names);
-/// refused [`Why::Wanting`] a promotion, naming them, otherwise
-/// (offering-is-never-trusting).
-pub(crate) fn may_promote(required: &Required, signer: &SignerId) -> SeamResult<()> {
-    if required.promoted_by().iter().any(|s| s.id == *signer) {
-        Ok(())
-    } else {
-        Err(wanting(&RequiredClaim {
-            kind: ClaimKind::Promotion,
-            check: None,
-            environment: None,
-            signers: required.promoted_by().to_vec(),
-            asked_of: AskedOf::Every,
-        }))
-    }
 }
 
 /// The store brought to `channel`'s chain as the ledger holds it: each
