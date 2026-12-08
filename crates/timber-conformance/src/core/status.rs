@@ -159,7 +159,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: s10_the_environments_as_last_fetched_the_store_unreachable,
         },
         Scenario {
-            name: "S12 the environments answered again from the keeper's reports",
+            name: "S12 the environments answered again once rebuilt and stable brought back",
             plays: Some("S12"),
             cites: &[61, 63],
             run: s12_the_environments_answered_again_from_the_keepers_reports,
@@ -1485,17 +1485,78 @@ fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld)
 }
 
 fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorld) {
-    one_behind_and_one_not(world);
+    // stable promoted twice by the gate, srv reporting the first version
+    // and eu the second.
+    three_versions(world);
+    declares(world, SRV, STABLE, false, &[]);
+    declares(world, EU, STABLE, false, &[]);
+    let promote = |version: &str| {
+        ok(
+            world.promote(
+                &world.promote_ask(STABLE, timber_core::To::Version(Version::new(version))),
+            ),
+            &format!("stable's promotion to {version}"),
+        )
+    };
+    promote("0.1.0");
+    reported(world, SRV, WHEN);
+    promote(VERSION);
+    reported(world, EU, WHEN + 60);
     let before = asked(world);
     assert_eq!(environments_of(&before).counts, counts(1, 1, 0, 0));
+
+    // timber_local deleted and the record rebuilt: the keeper holds the
+    // publishes and reports again, and the rebuild appends no promotion,
+    // so stable is empty and each environment following it says so.
+    world.delete_record();
+    let head = ok(world.history().head(&world.main), "the branch's head");
+    ok(
+        rebuild(
+            &world.seams(),
+            &world.history(),
+            &RebuildAsk {
+                branch: world.main.clone(),
+                revision: head,
+                store: world.store(),
+            },
+        ),
+        "the rebuild",
+    );
+    assert_eq!(
+        world.fakes.ledger.reports_recorded().len(),
+        2,
+        "the rebuild did not record each report the store holds"
+    );
+    let rebuilt = asked(world);
+    assert_eq!(
+        rebuilt.published, before.published,
+        "the record's part answered otherwise once rebuilt"
+    );
+    for name in [SRV, EU] {
+        match &of(&rebuilt, name).runs {
+            Err(SeamError::Absent(a)) => {
+                assert!(a.what.contains("is empty"), "{name}: {}", a.what)
+            }
+            other => panic!("{name} answered {other:?} while stable is empty"),
+        }
+    }
+
+    // The gate's next act on stable, a promotion to the version it was
+    // at, brings its chain back from the claims attached in the store:
+    // the channels and the environments answer as before.
+    let there = promote(VERSION);
     assert!(
-        !world.fakes.ledger.reports_recorded().is_empty(),
-        "the keeper holds no report"
+        matches!(there, timber_core::Promoted::There { .. }),
+        "{there:?}"
     );
     let again = asked(world);
     assert_eq!(
+        again.channels, before.channels,
+        "the channels answered otherwise once the gate brought stable's chain"
+    );
+    assert_eq!(
         again.environments, before.environments,
-        "the environments answered otherwise when asked again"
+        "the environments answered otherwise once the gate brought stable's chain"
     );
 }
 
