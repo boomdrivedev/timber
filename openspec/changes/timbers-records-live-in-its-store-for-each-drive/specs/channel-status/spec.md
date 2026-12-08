@@ -3,9 +3,11 @@
 ### Requirement: Everything kept deleted answers the same
 
 With the drive's store deleted, status SHALL answer the same record
-and environments once rebuilt from the store and git, and each
-channel's same chain once the gate has brought it back from the claims
-attached in the store, at its next act on that channel (63, S12).
+once rebuilt from the store and git, each promoted channel empty and
+each environment following one saying its channel is empty; and each
+channel's same chain, and the same environments, once the gate has
+brought that chain back from the claims attached in the store, at its
+next act on that channel (63, S12).
 
 #### Scenario: The record deleted
 
@@ -14,8 +16,8 @@ attached in the store, at its next act on that channel (63, S12).
 
 #### Scenario: The reports' copy deleted
 
-- **WHEN** status is asked, the drive's store `timber_local` is deleted, the record is rebuilt, and status is asked again
-- **THEN** the environments' part of both answers is equal
+- **WHEN** `stable` is promoted and `srv`, which follows it, reports, status is asked, the drive's store `timber_local` is deleted, the record is rebuilt, and status is asked again
+- **THEN** `stable` is empty and `srv` says its channel is empty; and once the gate promotes `stable` again to the version it was at, bringing its chain, the environments' part of the answer equals the one answered before the deletion
 
 ### Requirement: Asking reaches no signer or target and writes nothing but the host's copy
 
