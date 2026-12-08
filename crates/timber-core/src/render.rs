@@ -22,9 +22,12 @@
 //! each version is judged under its publisher's, read from the one
 //! layout-policy claim on the version's index that counts, each claim it
 //! requires counted only through a signer the consumer reads it through
-//! too; and where no such claim counts, under the given, acceptance by the
-//! gate the consumer's file names
-//! (a-claim-counts-only-through-a-signer-the-policy-names). Every version
+//! too; and where no such claim counts, under the given, a promotion by
+//! the signers the consumer's file lets claim one, so a version is held
+//! only once a counted move reached it
+//! (a-claim-counts-only-through-a-signer-the-policy-names,
+//! a-channel-move-is-signed-by-whoever-makes-it). An acceptance a store
+//! still holds counts for nothing. Every version
 //! thus has a policy, so no layout holds a version judged under none
 //! (a-layout-holds-only-versions-its-policy-satisfies).
 //!
@@ -34,8 +37,8 @@
 //! only for a claim its file names no signer for, or with no policy file,
 //! through the host's trusted signers: its own signer and the signers its
 //! bindings name, so a host consumes what it published itself
-//! (the-host-binds-its-seams-in-one-file). The one host a policy may name
-//! both offerer and gate is for publishing, not reading. A version is
+//! (the-host-binds-its-seams-in-one-file). A signer the file lets claim
+//! provenance alone reads no promotion. A version is
 //! held only when each claim the policy requires, in its order, is
 //! satisfied by a claim attached to its index or its artifact that a
 //! signer the policy names made and may make
@@ -248,8 +251,7 @@ struct LayoutPolicyBody {
 /// under its file alone; otherwise `trusted`, the host's own signer and
 /// the signers its bindings name, each allowed that claim alone, as for
 /// a consumer with no policy file
-/// (the-host-binds-its-seams-in-one-file). The one host a policy may
-/// name both offerer and gate is for publishing, not reading.
+/// (the-host-binds-its-seams-in-one-file).
 pub fn readers(
     own: Option<&Own>,
     trusted: &[NamedSigner],
@@ -342,19 +344,21 @@ fn narrowed(
         .collect()
 }
 
-/// The given policy for a layout and its claims: acceptance by the
-/// gate, as the consumer's file, `own`, gives it, its gate the file's
-/// (a-claim-counts-only-through-a-signer-the-policy-names); where the
-/// file names no signer that may claim acceptance, or with no policy
-/// file, read through the host's trusted signers ([`read_through`])
-/// (a-layout-holds-only-versions-its-policy-satisfies).
+/// The given policy for a layout and its claims: a promotion by the
+/// signers the consumer's file, `own`, lets claim one, as its file gives
+/// it (a-claim-counts-only-through-a-signer-the-policy-names); where the
+/// file names no signer that may claim a promotion, or with no policy
+/// file, read through the host's trusted signers ([`read_through`]), so a
+/// version is held once a counted move reached it
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// a-channel-move-is-signed-by-whoever-makes-it).
 fn given(own: Option<&Own>, trusted: &[NamedSigner]) -> (PolicyOf, Vec<RequiredClaim>) {
     let (revision, claims) = match own {
         Some(own) => (Some(own.revision.clone()), own.claims.clone()),
         None => (
             None,
             vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Promotion,
                 check: None,
                 environment: None,
                 signers: Vec::new(),

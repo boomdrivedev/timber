@@ -57,7 +57,7 @@ module of `crates/timber/tests/end_to_end`, built in `target/tools` as
 
 ## 8. Layouts and verify read no acceptance
 
-- [ ] 8.1 Judge a consumer's layout under the given policy as a promotion counted through the file's signers or the host's trusted signers, an acceptance alone admitting nothing (consumer-layouts delta: The given where neither writes a layout policy requires a counted move, and its modified requirements). Check: `devenv shell -- cargo test -p timber-core --test core render::`.
+- [x] 8.1 Judge a consumer's layout under the given policy as a promotion counted through the file's signers or the host's trusted signers, an acceptance alone admitting nothing (consumer-layouts delta: The given where neither writes a layout policy requires a counted move, and its modified requirements). Check: `devenv shell -- cargo test -p timber-core --test core render::`.
 - [ ] 8.2 Make `verify` name an acceptance as made and count it for no check (attestation-verification delta). Check: `devenv shell -- cargo test -p timber-core --test core verify::`.
 - [ ] 8.3 Play the layouts over the fakes under the given promotion, and the projection's group's refusal words as `promotion wanting` (conformance-suite delta: The layouts over the fakes; The projection's group holds serve). Check: `devenv shell -- cargo test -p timber-conformance --test suite`.
 - [ ] 8.4 Write the projections' page, `guides/integrations/projections.mdx`, on the given layout admitting what a counted move reached. Check: `devenv shell -- moon run site:build`.
