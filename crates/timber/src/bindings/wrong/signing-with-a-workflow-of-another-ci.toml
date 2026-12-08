@@ -1,0 +1,10 @@
+# A workflow identity of a CI timber reads none of.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+signer = "main"
+workflow = "gitlab"

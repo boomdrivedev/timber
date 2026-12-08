@@ -1,0 +1,11 @@
+# A workflow identity beside a host key's path.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+signer = "main"
+workflow = "github-actions"
+key = "/keys/main"

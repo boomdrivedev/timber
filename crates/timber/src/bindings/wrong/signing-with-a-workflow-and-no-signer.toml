@@ -1,0 +1,9 @@
+# A workflow identity that names no signer to sign as.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+workflow = "github-actions"

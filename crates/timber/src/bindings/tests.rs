@@ -546,7 +546,7 @@ fn with_no_signing_the_host_only_verifies() {
     profiles::store::layout::Layout::create(&layout).unwrap();
     let binding = bound(&host, &layout, false, For::Verify).unwrap();
     assert_eq!(binding.signer, None);
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
     for signer in &binding.seams.signers {
         match signer.sign(&claim(), &SignerId::new("laptop")) {
             Err(SeamError::Absent(a)) => {
@@ -782,7 +782,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         .bind(&repo, For::Status)
         .unwrap_or_else(|not| panic!("status bound nothing: {not}"));
     assert_eq!(binding.signer, None, "status names a signer");
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
     for signer in &binding.seams.signers {
         for identity in [ARN, "laptop"] {
             match signer.sign(&claim(), &SignerId::new(identity)) {
@@ -1773,7 +1773,7 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
         branch()
     );
     unnamed_keeper(binding);
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
 }
 
 /// That `binding`'s keeper, in a checkout whose remote names no
@@ -1835,7 +1835,7 @@ fn status_with_no_file_binds_the_given_landing_and_the_drives_store_and_makes_no
     // every operation with the opening's words, and none is made.
     answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
     assert_eq!(binding.signer, None);
-    assert_eq!(binding.seams.signers.len(), 2);
+    assert_eq!(binding.seams.signers.len(), 3);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
     assert_eq!(files(host.dir.path()), before, "binding status made a file");
 }

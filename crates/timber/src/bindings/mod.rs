@@ -901,6 +901,10 @@ pub fn bind_in(
         }
         (None, _) => None,
     };
+    // The Sigstore instance the workflow identity signs through and
+    // verifies under: the public-good instance as the pinned crates carry
+    // it.
+    let instance = profiles::signer::workflow::Instance::public_good();
     let mut trust = Vec::new();
     if command == For::Sync {
         trust.extend(profiles::signer::own(signing)?);
@@ -1012,8 +1016,8 @@ pub fn bind_in(
             policy: profiles::policy::bind(repository),
             ledger,
             signers: match command {
-                For::Status | For::Prune => profiles::signer::unreaching(),
-                _ => profiles::signer::bind(signing),
+                For::Status | For::Prune => profiles::signer::unreaching(&instance),
+                _ => profiles::signer::bind(signing, &instance),
             },
             projections,
             targets,
