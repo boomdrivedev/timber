@@ -2209,9 +2209,19 @@ const COMMANDS: [(&str, For); 12] = [
 /// The binding the bindings file `text` makes for each command, in a
 /// checkout that is not there, the scratch directory named `<scratch>`.
 /// A file the reader reads names `[landing]`, so no binding asks git
-/// which landing a checkout is set up for.
+/// which landing a checkout is set up for. The home holds a trusted root
+/// that parses, the public-good instance's, at
+/// `~/.config/timber/sigstore/trusted_root.json`, so a case can name it
+/// beside a signing configuration that does not.
 fn bound_for_each_command(text: &str) -> String {
     let host = Host::new();
+    let sigstore = host.home().join(".config/timber/sigstore");
+    fs::create_dir_all(&sigstore).unwrap();
+    fs::write(
+        sigstore.join("trusted_root.json"),
+        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
+    )
+    .unwrap();
     host.write(text);
     assert!(
         host.read().map_or(true, |read| read.landing.is_some()),
