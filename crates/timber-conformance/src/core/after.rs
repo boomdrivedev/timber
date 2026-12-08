@@ -16,7 +16,7 @@ use timber_core::{
 };
 use timber_fakes::{FakeSigner, FakeTarget, SignerOp};
 use timber_seams::{
-    Approvers, AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, EnvironmentName, NamedSigner, Required, RequiredClaim, SeamError,
     SeamResult, Seams, SignerId, TargetProfile, TargetTable, Version, Why,
 };
@@ -430,18 +430,7 @@ fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
     let indexes = published(world);
     world.fakes.policy.require(
         Audience::Channel(channel(FIRST)),
-        bound(
-            vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])],
-                asked_of: AskedOf::Every,
-            }],
-            STABLE,
-            &[DESK],
-            &[DESK],
-        ),
+        bound(vec![], STABLE, &[DESK], &[DESK]),
     );
     world.fakes.policy.after(
         &channel(SECOND),

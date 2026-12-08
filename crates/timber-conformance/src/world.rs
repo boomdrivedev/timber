@@ -992,12 +992,12 @@ impl FakeWorld {
         envelope.digest()
     }
 
-    /// The fake policy for `channel`, of the one component: the gate's
-    /// acceptance required and, where `rebuild`, a rebuild by
-    /// [`REBUILDER`], the gate named for acceptance and promotion and the
-    /// rebuild signer for rebuilds; bound to `bound_to` where it names a
-    /// channel; and the gate its one promoter
-    /// (offering-is-never-trusting).
+    /// The fake policy for `channel`, of the one component: where
+    /// `rebuild`, a rebuild by [`REBUILDER`] required, the rebuild signer
+    /// named for rebuilds; bound to `bound_to` where it names a channel;
+    /// and the signer [`GATE`] names, which the policy lets claim a
+    /// promotion, its one promoter and, naming no approvers, who may sign a
+    /// person's move of it (a-channel-move-is-signed-by-whoever-makes-it).
     pub fn channel_policy(&self, channel: &str, rebuild: bool, bound_to: Option<&str>) {
         let named = |id: &str, kinds: &[ClaimKind]| timber_seams::NamedSigner {
             id: SignerId::new(id),
@@ -1005,14 +1005,8 @@ impl FakeWorld {
             kinds: kinds.to_vec(),
             checks: vec![],
         };
-        let gate = named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion]);
-        let mut claims = vec![timber_seams::RequiredClaim {
-            kind: ClaimKind::Acceptance,
-            check: None,
-            environment: None,
-            signers: vec![gate.clone()],
-            asked_of: timber_seams::AskedOf::Every,
-        }];
+        let gate = named(GATE, &[ClaimKind::Promotion]);
+        let mut claims = Vec::new();
         if rebuild {
             claims.push(timber_seams::RequiredClaim {
                 kind: ClaimKind::Rebuild,
