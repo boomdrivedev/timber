@@ -8,7 +8,6 @@ use std::rc::Rc;
 
 use crate::world::{build_of, version_of, World};
 use serde_json::json;
-use timber_core::ledger::judge;
 use timber_core::{
     answer_json, channel, mirror, promote, Channel, Followed, Mirrored, PromoteAsk, Promoted,
     Published, Reported, To,
@@ -1535,6 +1534,39 @@ fn no_report_of_first(signers: &[&str]) -> Why {
 }
 
 /// `second`'s index under review by `desk`, as the policy requires.
+/// The one check of a move judging `required` of 0.2.0 at `index`, as
+/// read from a chain, with no name resolved: the claims that satisfied it.
+fn judged_at(world: &World, required: &Required, index: &Digest) -> SeamResult<Vec<Digest>> {
+    let seams = world.fakes.seams();
+    let history = world.history();
+    let at_head = timber_core::Landed::check(seams.landing.as_ref(), &world.main, &world.head)?;
+    let component = world
+        .declared
+        .components
+        .iter()
+        .find(|c| c.name.as_str() == "lib")
+        .cloned()
+        .expect("lib is declared");
+    let subject = timber_core::check::Subject::At(Moved {
+        version: Version::new("0.2.0"),
+        index: index.clone(),
+    });
+    timber_core::check::judge(
+        &seams,
+        &history,
+        &timber_core::check::Asked {
+            branch: &world.main,
+            at_head: &at_head,
+            component: &component,
+            subject: &subject,
+            counted: &[],
+        },
+        required,
+    )?
+    .1
+    .counted()
+}
+
 fn reviewed() -> Two {
     let two = two();
     attach(
@@ -1551,12 +1583,7 @@ fn reviewed() -> Two {
 fn a_report_of_the_environment_required_by_a_signer_that_may_report_counts() {
     let Two { world, second, .. } = reviewed();
     let report = report_on(&world, &second, DEPLOYER, "first");
-    let satisfied = judge(
-        &world.fakes.seams(),
-        &after_first(vec![deployer()]),
-        &second,
-    )
-    .unwrap();
+    let satisfied = judged_at(&world, &after_first(vec![deployer()]), &second).unwrap();
     assert_eq!(satisfied.len(), 2, "{satisfied:?}");
     assert_eq!(satisfied.last(), Some(&report));
     assert_eq!(claims_of(&world, &second, ClaimKind::Report), [report]);
@@ -1567,11 +1594,7 @@ fn a_report_of_another_environment_is_refused_naming_the_environment_required() 
     let Two { world, second, .. } = reviewed();
     report_on(&world, &second, DEPLOYER, "second");
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![deployer()]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![deployer()]), &second)),
         no_report_of_first(&[DEPLOYER])
     );
 }
@@ -1585,11 +1608,7 @@ fn a_report_on_another_index_than_the_one_judged_does_not_count() {
     } = reviewed();
     report_on(&world, &first, DEPLOYER, "first");
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![deployer()]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![deployer()]), &second)),
         no_report_of_first(&[DEPLOYER])
     );
 }
@@ -1599,20 +1618,12 @@ fn a_report_by_a_signer_that_may_not_report_stays_attached_and_counts_for_nothin
     let Two { world, second, .. } = reviewed();
     let theirs = report_on(&world, &second, "desk", "first");
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![deployer()]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![deployer()]), &second)),
         no_report_of_first(&[DEPLOYER])
     );
     let listed = named("desk", &[ClaimKind::Review]);
     assert_eq!(
-        refused(judge(
-            &world.fakes.seams(),
-            &after_first(vec![listed]),
-            &second
-        )),
+        refused(judged_at(&world, &after_first(vec![listed]), &second)),
         no_report_of_first(&["desk"]),
         "a signer listed for a report whose kinds lack it counted"
     );
@@ -1623,7 +1634,7 @@ fn a_report_by_a_signer_that_may_not_report_stays_attached_and_counts_for_nothin
 fn a_report_requirement_naming_no_signer_is_refused_naming_it_whatever_is_attached() {
     let Two { world, second, .. } = reviewed();
     report_on(&world, &second, DEPLOYER, "first");
-    let why = refused(judge(&world.fakes.seams(), &after_first(vec![]), &second));
+    let why = refused(judged_at(&world, &after_first(vec![]), &second));
     assert_eq!(why, no_report_of_first(&[]));
     assert!(why.to_string().contains("no report of first"), "{why}");
 }

@@ -230,6 +230,65 @@ pub fn not_on(
     SeamError::refused(&Source::new(Seam::Policy, BOUND), why, said)
 }
 
+/// `envelope`, a move of `channel` holding `promotion`, was signed by one
+/// of the signers the channel's policy, `required`, names for the kind of
+/// move it names ([`signers_for`]), as the signer seam verifies it: the
+/// signer named for the kind counts whatever else it may claim. Refused
+/// naming the signer the envelope names and who may sign otherwise
+/// ([`not_on`]), `said` beside the refusal
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// a-claim-counts-only-through-a-signer-the-policy-names).
+pub fn signed(
+    seams: &Seams,
+    channel: &DeclaredChannel,
+    required: &Required,
+    envelope: &Envelope,
+    promotion: &Promotion,
+    said: Option<String>,
+) -> SeamResult<()> {
+    let claimed = envelope
+        .sole()
+        .map_or_else(|| SignerId::new(""), |s| s.signer.clone());
+    let signers = signers_for(
+        channel,
+        required,
+        &claimed,
+        promotion.asker,
+        promotion.cause.as_ref(),
+    )
+    .map_err(|not| match (not, &said) {
+        (SeamError::Refused(mut r), Some(said)) => {
+            r.said = Some(said.clone());
+            SeamError::Refused(r)
+        }
+        (not, _) => not,
+    })?;
+    let signers: Vec<NamedSigner> = signers
+        .iter()
+        .cloned()
+        .map(|mut signer| {
+            if !signer.kinds.contains(&ClaimKind::Promotion) {
+                signer.kinds.push(ClaimKind::Promotion);
+            }
+            signer
+        })
+        .collect();
+    let told = tell(
+        seams,
+        &signers,
+        &promotion.to.index,
+        envelope,
+        Some(ClaimKind::Promotion),
+        None,
+        None,
+    )?;
+    if told.counts {
+        return Ok(());
+    }
+    let signer = told.made_by.unwrap_or(claimed);
+    Err(not_on(channel, &signer, promotion.asker, &signers, said))
+}
+
 /// `head` moves `channel` from where `before`, the claim before it in the
 /// chain, moved it to, or, where `head` is the chain's first and there is
 /// none before it, from nothing; refused [`Why::MovesFrom`] naming the
