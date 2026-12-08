@@ -39,7 +39,7 @@ never runs `timber`, so it refuses the same on a host that has none. Its
 refusal names the command to run and no version, component or channel,
 each of which is the core's to derive.
 
-Guide: <https://boomdrivedev.github.io/timber/guides/claude-code/>.
+Guide: <https://timber.dev/guides/claude-code/>.
 
 This directory sits outside timber's core: no crate imports it, so it
 may name the commands it refuses (section 9, rule core.1).

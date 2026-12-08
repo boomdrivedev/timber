@@ -1,13 +1,14 @@
 # The site
 
-timber's site at https://boomdrivedev.github.io/timber, an
+timber's site at https://timber.dev, an
 [Astro](https://astro.build) site with [Starlight](https://starlight.astro.build),
 published by `.github/workflows/pages.yml` on every push to `main` that
 touches `site/` or the README.
 
 ```sh
-devenv shell -- site-dev                      # http://localhost:4321/timber/
+devenv shell -- site-dev                      # http://localhost:4321/
 devenv shell -- moon run site:build           # dist/, with every internal link checked
+devenv shell -- moon run site:test            # the build's pages: address, links, no price
 devenv shell -- bash -c 'cd site && bun run shots <dir>'   # screenshots, after a build
 ```
 
@@ -20,6 +21,16 @@ per kind of thing timber binds, listed in the sidebar by their `order`),
 the design and the roadmap. The theme's banner says timber is designed, not built,
 on every page, until its entry in the theme's family list says otherwise.
 
+## Pricing and sign-up
+
+Every page's header, and the start page's hero, link `Pricing` and
+`Sign up` to timber's pricing and sign-up in the cloud, at
+`app.timber.dev`. The site holds no price, plan or limit: it leads a
+reader to what timber costs only by those links. `site:test` checks each
+page the build wrote: its address under https://timber.dev, the two
+links in its header and the start page's hero, and no amount of money in
+its words outside its code.
+
 ## The look and the diagram
 
 The family's header, footer and diagram are `@agentplot/site-theme`'s,
@@ -30,8 +41,11 @@ taken from GitHub at the commit `package.json` names.
 | `src/styles/diagrams.css` | the diagram's palette, the only colours it draws with: the family's tokens, timber's accent, `--ap-accent`, the theme's ok colour for a landing, and its warning colour for a version a policy refuses |
 | `src/diagrams/environments.ts` | how it works, still: a channel moves and the environments that follow it converge, one on its own, one waiting on an approver, one pulling, each reporting what it runs |
 | `src/diagrams/hero.ts` | the start page, still: the pipeline from the landing to the environments, the artifact with its referrers and the channels in a store the user owns |
-| `src/components/Hero.astro` | the start page's hero: the name, the tagline, the actions and the diagram |
+| `src/components/Hero.astro` | the start page's hero: the name, the tagline, the actions, then Pricing and Sign up, and the diagram |
 | `src/components/Figure.astro` | a diagram drawn wide and tall, the tall one on a phone |
+| `src/components/SocialIcons.astro` | the header's Pricing and Sign up, then Starlight's GitHub icon, on every page |
+| `src/app.ts` | the addresses of timber's pricing and sign-up in the cloud, the one place that names them |
+| `scripts/pages.mjs` | the faults of one built page, which `scripts/pages.test.mjs` finds in every page of `dist/` for `site:test` |
 | `scripts/shots.mjs` | screenshots of every page at 1280 and 390 pixels in both themes |
 
 The diagram makes one claim, that the bytes that passed the gate are the
