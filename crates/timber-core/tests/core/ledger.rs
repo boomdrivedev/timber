@@ -1894,3 +1894,49 @@ fn a_promotion_to_where_the_attached_chain_is_answers_there_and_brings_the_chain
         "the keeper does not hold the chain the store's claims project"
     );
 }
+
+// Requirement: A move is told before it is appended
+
+/// What `stable`'s refused promotion to 0.2.0 left: nothing appended,
+/// attached or moved, and one refusal of the act `promote` recorded.
+fn nothing_appended(world: &World, before: (usize, usize, usize), refusals: usize) {
+    assert_eq!(writes_since(world, before), ["signer Sign"]);
+    assert!(
+        world.fakes.ledger.chain(&stable()).is_err(),
+        "stable's chain holds a refused move"
+    );
+    assert!(world.fakes.store.resolve(&channel_name(&stable())).is_err());
+    let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+    let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
+    assert_eq!(recorded.act, Act::Promote);
+    assert_eq!(recorded.channel, Some(ChannelName::new("stable")));
+}
+
+#[test]
+fn a_host_signing_as_a_name_whose_key_it_does_not_hold_appends_nothing() {
+    let Two { world, .. } = two();
+    world.fakes.signer.stray(&SignerId::new(GATE));
+    let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+    assert_eq!(
+        refused(promoted(&world, &ask(to("0.2.0")))),
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new(GATE),
+            approvers: vec![SignerId::new(GATE)],
+        }
+    );
+    nothing_appended(&world, before, refusals);
+}
+
+#[test]
+fn a_persons_move_signed_in_a_ci_jobs_run_appends_nothing() {
+    let Two { world, .. } = two();
+    let dev = Branch::new("dev");
+    world.fakes.signer.in_run(&SignerId::new(GATE), Some(&dev));
+    let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+    let Why::PersonInRun { signer, ran } = refused(promoted(&world, &ask(to("0.2.0")))) else {
+        panic!("a person's move signed in a run was refused for another reason")
+    };
+    assert_eq!((signer, ran.branch), (SignerId::new(GATE), Some(dev)));
+    nothing_appended(&world, before, refusals);
+}

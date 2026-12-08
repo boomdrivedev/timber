@@ -337,8 +337,9 @@ pub(crate) struct Move<'a> {
 /// and, where bound, only to a version its bound channel held
 /// (a-channel-is-its-component-and-its-name), the asker one the
 /// channel's approvers admit where an asker asks
-/// (offering-is-never-trusting), judged, the host's signer one of the
-/// channel's promoters, signed, and appended naming the head as
+/// (offering-is-never-trusting), for the policy's move its build record
+/// counted, judged, the host's signer one of the channel's promoters,
+/// signed, told as every check tells it, and appended naming the head as
 /// predecessor before anything is written to the store
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved), the
 /// store brought to the ledger last
@@ -518,6 +519,16 @@ pub(crate) fn moved(
         .first()
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&promotion.claim(revision), asked_by)?;
+
+    // The move told as every check of it tells it, before the ledger is
+    // asked to append it: its signature by one the list its kind names
+    // ([`check::signed`]), made in the run its kind asks
+    // ([`check::ran`]), so no move is appended that no apply would count.
+    // A host can name in `[signing]` a signer whose listing its key or
+    // identity does not match, and a move's run is known only once it is
+    // signed (a-channel-move-is-signed-by-whoever-makes-it).
+    let made = check::signed(seams, m.listed, m.required, &envelope, &promotion, None)?;
+    check::ran(m.branch, &promotion, &made)?;
 
     // Held by the ledger before the store is written, after the chain
     // the store's claims project where the keeper held none of it, never

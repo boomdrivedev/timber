@@ -22,6 +22,9 @@ const GATE: &str = "gate";
 /// The signer each channel an `after` makes lets claim a report.
 const DEPLOYER: &str = "deployer";
 
+/// A person, `stable`'s approver, whose key signs in no CI job's run.
+const DESK: &str = "desk";
+
 /// 2026-01-01T00:00:00Z, the moment the first promotion is asked at.
 const AT: u64 = 1_767_225_600;
 
@@ -90,9 +93,9 @@ struct Two {
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0 by the
 /// gate, main's CI job, in a run on `main`, each index carrying the
-/// gate's acceptance; `stable` requiring it and promoted by the gate;
-/// `srv` declared at the head, following `stable`; and the host's signer
-/// holding the gate's identity, signing in a run on `main`.
+/// gate's acceptance; `stable` promoted by the gate and asked for by
+/// `desk`; `srv` declared at the head, following `stable`; and the host's
+/// signer holding the gate's identity, signing in a run on `main`.
 fn two() -> Two {
     let world = World::new();
     world.fakes.landing.land(&world.main, &world.start);
@@ -131,7 +134,7 @@ fn two() -> Two {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: Approvers::NoneNamed(vec![gate()]),
+            approvers: Approvers::Named(vec![named(DESK, &[ClaimKind::Promotion])]),
         },
     );
     declares(&world, "srv");
@@ -195,8 +198,10 @@ fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Va
     world.fakes.store.attach(index, &envelope).unwrap();
 }
 
-/// `stable` moved to `to` at `at`.
+/// `stable` moved to `to` at `at` by a person's move, `desk` asking and
+/// signing; the host then holds the gate's identity again.
 fn move_to(world: &World, to: To, at: u64) {
+    world.fakes.signer.hold(&SignerId::new(DESK));
     let promoted = promote(
         &world.fakes.seams(),
         &world.history(),
@@ -206,10 +211,11 @@ fn move_to(world: &World, to: To, at: u64) {
             channel: ChannelName::new("stable"),
             to,
             from: None,
-            signer: SignerId::new(GATE),
+            signer: SignerId::new(DESK),
             at,
         },
     );
+    world.fakes.signer.hold(&SignerId::new(GATE));
     assert!(promoted.is_ok(), "{promoted:?}");
 }
 
@@ -1919,6 +1925,58 @@ mod on_publish {
         built_by_host(&world, &notes, &world.head);
         let answer = channels(followed(&world, "0.2.0"));
         assert!(moved(&answer[0].1), "{answer:?}");
+    }
+
+    // Requirement: A move is told before it is appended
+
+    /// What `beta`'s refused move left: signed, then nothing appended,
+    /// attached or moved, and one refusal of the act `promote` recorded.
+    fn told_and_refused(world: &World, before: (usize, usize, usize), refusals: usize) {
+        assert_eq!(writes_since(world, before), ["signer Sign"]);
+        assert_eq!(chain_of(world, &beta()), vec![]);
+        assert_eq!(named_at(world, &beta()), None);
+        let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+        let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
+        assert_eq!(recorded.act, Act::Promote);
+        assert_eq!(recorded.channel, Some(ChannelName::new("beta")));
+    }
+
+    #[test]
+    fn a_host_signing_as_a_name_whose_key_it_does_not_hold_moves_nothing_once_signed() {
+        let (world, _) = beta_world();
+        world.fakes.signer.stray(&SignerId::new(HOST));
+        let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(
+            refusal(&answer[0].1).why,
+            Why::NotPromoter {
+                channel: beta(),
+                signer: SignerId::new(HOST),
+                promoters: vec![SignerId::new(HOST)],
+            }
+        );
+        told_and_refused(&world, before, refusals);
+    }
+
+    #[test]
+    fn the_policys_move_signed_in_a_run_on_another_branch_moves_nothing_once_signed() {
+        let (world, _) = beta_world();
+        let dev = Branch::new("dev");
+        world.fakes.signer.in_run(&SignerId::new(HOST), Some(&dev));
+        let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(
+            refusal(&answer[0].1).why,
+            Why::MoveRun {
+                signer: SignerId::new(HOST),
+                branch: Branch::new("main"),
+                ran: Some(timber_seams::Ran {
+                    branch: Some(dev),
+                    revision: world.head.clone(),
+                }),
+            }
+        );
+        told_and_refused(&world, before, refusals);
     }
 }
 

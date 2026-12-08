@@ -34,6 +34,7 @@ pub struct SignerState {
     expired: BTreeSet<SignerId>,
     unread: BTreeSet<String>,
     runs: BTreeMap<SignerId, Option<Branch>>,
+    stray: BTreeSet<SignerId>,
 }
 
 /// A signer in memory, with no cryptography.
@@ -88,6 +89,14 @@ impl FakeSigner {
         self.state().runs.remove(identity);
     }
 
+    /// `identity` signs from now with a key that no listing of it names,
+    /// as a host whose `[signing]` names a signer whose key or identity it
+    /// does not hold: what it signs names `identity` and verifies as no
+    /// named signer's.
+    pub fn stray(&self, identity: &SignerId) {
+        self.state().stray.insert(identity.clone());
+    }
+
     /// `envelope` with each of its signatures forged as made in `ran`, or
     /// in no run where none: the signatures still verify, since the run
     /// is carried beside them.
@@ -129,7 +138,12 @@ impl Signer for FakeSigner {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
                 let payload = claim.payload();
-                let sig = signature(identity, IN_TOTO, &payload);
+                let key = if s.stray.contains(identity) {
+                    SignerId::new(format!("{identity}'s stray key"))
+                } else {
+                    identity.clone()
+                };
+                let sig = signature(&key, IN_TOTO, &payload);
                 let ran = s.runs.get(identity).map(|branch| Ran {
                     branch: branch.clone(),
                     revision: claim.revision.clone(),
