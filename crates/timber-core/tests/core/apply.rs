@@ -1508,8 +1508,43 @@ fn a_head_that_moves_from_elsewhere_is_refused_naming_both_and_the_target_asked_
     recorded_as_apply(&world);
 }
 
+/// That `answer` refuses the head of `stable`'s chain, signed by
+/// `signer`, as naming no asker's kind, in words naming its claim, the
+/// signer and that it names no kind, and that the keeper recorded it as
+/// the act `apply`.
+fn refused_naming_no_kind(world: &World, answer: SeamResult<Applied>, signer: &str) {
+    let head = world
+        .fakes
+        .ledger
+        .chain(&stable())
+        .unwrap()
+        .claims
+        .last()
+        .map(Envelope::digest)
+        .expect("stable has a head");
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("answered {answer:?}, not a refusal")
+    };
+    assert_eq!(
+        not.why,
+        Why::NoAskersKind {
+            channel: stable(),
+            claim: head.clone(),
+            signer: Some(SignerId::new(signer)),
+        }
+    );
+    let words = not.why.to_string();
+    assert!(
+        words.contains(&head.to_string())
+            && words.contains(signer)
+            && words.contains("names no asker's kind"),
+        "{words}"
+    );
+    recorded_as_apply(world);
+}
+
 #[test]
-fn a_move_made_before_the_kinds_counts_through_the_promoters_and_is_applied() {
+fn a_move_made_before_the_kinds_is_refused_naming_its_claim_and_the_target_asked_nothing() {
     let Applying {
         world,
         target,
@@ -1523,15 +1558,40 @@ fn a_move_made_before_the_kinds_counts_through_the_promoters_and_is_applied() {
         Some(("0.2.0", &second)),
         ("0.1.0", &first),
     );
-    let applied = applied(&world).expect("the apply answered");
-    assert_eq!(applied.index, first);
-    // The target runs 0.1.0 already, so the checked move is handed on
-    // and nothing is applied.
-    assert_eq!(
-        ops(&target)[..2],
-        [TargetOp::Desired, TargetOp::Current],
-        "the move was not handed to the target"
+    refused_naming_no_kind(&world, applied(&world), GATE);
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+}
+
+#[test]
+fn a_promoters_move_that_names_no_kind_of_a_channel_that_waits_on_a_person_is_refused() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    let Required::Channel { claims, .. } = stable_policy(REBUILD) else {
+        unreachable!("stable's policy is a channel's")
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to: None,
+            promoted_by: vec![named("main", &[ClaimKind::Promotion])],
+            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion])]),
+        },
     );
+    head_moved_in(
+        &world,
+        "main",
+        Some(&world.main),
+        (None, None),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    refused_naming_no_kind(&world, applied(&world), "main");
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
 }
 
 // Requirement: Apply checks a policy's move's run and the version's build
