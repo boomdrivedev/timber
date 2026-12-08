@@ -3,8 +3,273 @@
 //! how it reads what runs, timber's own, the host's or the repository's
 //! (timber-meets-each-system-through-an-adapter). [`definition`] is the
 //! one reader of a definition, [`table`] reads an environment's table
-//! against it, and [`runs`] runs its runs.
+//! against it, and [`runs`] runs its runs. [`Adapter`] is the target over
+//! a definition.
+//!
+//! An adapter is pushed to: its desired is the head the core hands it.
+//! Its current and its report run the definition's read and take the
+//! index and the time from the last run's answer, a JSON document, at the
+//! pointers the definition names; a definition with no read holds no
+//! marker of what it applied. Its apply runs the definition's runs in
+//! order, in the checkout, at the version's revision where the definition
+//! says so, with the version's files in a folder of its own, and the
+//! first run that fails is the answer in its own words
+//! (absent-refused-and-unreadable-are-three-answers).
 
 pub mod definition;
 pub mod runs;
 pub mod table;
+
+#[cfg(test)]
+mod tests;
+
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use serde_json::Value;
+use timber_seams::{
+    Digest, Environment, Head, IndexMeta, Running, Seam, SeamError, SeamResult, Source, Store,
+    Target, Verified, Why,
+};
+
+use crate::bindings::Credentials;
+use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::target::file_artifact::{self, Words, FILE};
+use definition::Definition;
+use runs::{Applying, Runs};
+use table::{Named, Table};
+
+/// What an adapter calls the version's files, as an answer names one.
+const WORDS: Words = Words {
+    file: "file",
+    carries: "file",
+};
+
+/// The target over a definition: the definition, the checkout every run
+/// runs in, a store binding of its own, through which an apply reads the
+/// version's index and files by digest, and the host's credentials, which
+/// the binding opens none of (timber-keeps-no-credential).
+pub struct Adapter {
+    definition: Definition,
+    checkout: PathBuf,
+    store: Box<dyn Store>,
+    credentials: Credentials,
+    source: Source,
+    git: Tool,
+}
+
+impl Adapter {
+    pub fn new(
+        definition: Definition,
+        checkout: &Path,
+        store: Box<dyn Store>,
+        credentials: &Credentials,
+    ) -> Adapter {
+        let source = Source::new(Seam::Target, definition.name.clone());
+        Adapter {
+            git: Tool::new("git", source.clone()),
+            definition,
+            checkout: checkout.to_path_buf(),
+            store,
+            credentials: credentials.clone(),
+            source,
+        }
+    }
+
+    /// The definition this adapter runs.
+    pub fn definition(&self) -> &Definition {
+        &self.definition
+    }
+
+    /// The operation of `environment`, its table read.
+    fn runs<'a>(&'a self, table: &'a Table, environment: &'a Environment) -> Runs<'a> {
+        Runs {
+            definition: &self.definition,
+            table,
+            environment,
+            checkout: &self.checkout,
+            credentials: &self.credentials,
+            source: &self.source,
+        }
+    }
+
+    /// What `environment` runs, by the definition's read: the digest at
+    /// its `index` pointer and the text at its `at`, read from the last
+    /// run's answer; unreadable with the reason, and the program's words
+    /// where it gave some, never a guess.
+    fn running(&self, environment: &Environment) -> SeamResult<Running> {
+        let table = Table::read(&self.definition, environment, &self.source)?;
+        let what = format!("what {} runs", Named(environment));
+        let unread = |said: String| SeamError::unreadable(&self.source, what.clone(), Some(said));
+        let Some(read) = &self.definition.read else {
+            return Err(unread(format!(
+                "the {} adapter reads nothing of what runs, so it holds no marker of what it \
+                 applied",
+                self.definition.name
+            )));
+        };
+        let runs = self.runs(&table, environment);
+        let printed = runs.begin()?.run(&read.run, None)?;
+        let answer: Value = serde_json::from_slice(&printed).map_err(|e| {
+            unread(format!(
+                "the read's last run printed no JSON document ({e}): {}",
+                String::from_utf8_lossy(&printed).trim()
+            ))
+        })?;
+        let at = |pointer: &str| {
+            answer
+                .pointer(pointer)
+                .ok_or_else(|| unread(format!("the read's answer holds nothing at {pointer}")))
+        };
+        let digest = match at(&read.index)? {
+            Value::String(text) => Digest::parse(text).ok(),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            unread(format!(
+                "the read's answer holds {} at {}, which is no digest",
+                answer.pointer(&read.index).unwrap(),
+                read.index
+            ))
+        })?;
+        let converged_at = match at(&read.at)? {
+            Value::String(text) => text.clone(),
+            other => {
+                return Err(unread(format!(
+                    "the read's answer holds {other} at {}, which is no time as text",
+                    read.at
+                )))
+            }
+        };
+        Ok(Running {
+            digest,
+            converged_at,
+        })
+    }
+
+    fn refused(&self, said: String) -> SeamError {
+        SeamError::refused(&self.source, Why::Said, Some(said))
+    }
+
+    /// git run in the checkout, what it printed, trimmed.
+    fn git(&self, args: &[&str]) -> SeamResult<String> {
+        let mut all = vec![OsStr::new("-C"), self.checkout.as_os_str()];
+        all.extend(args.iter().map(OsStr::new));
+        let ran = self.git.output(None, &all, GIT_REPOSITORY_ENV, &[], &[0])?;
+        Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
+    }
+
+    /// That the checkout is at the revision `index` names, with no change
+    /// to a tracked file: refused naming both revisions where its head is
+    /// another, the checkout where a tracked file holds a change, and the
+    /// index where it names no revision.
+    fn at_revision(&self, index: &IndexMeta, version: &Verified) -> SeamResult<()> {
+        let name = &self.definition.name;
+        let Some(revision) = index.revision() else {
+            return Err(self.refused(format!(
+                "the index {} of version {} names no revision, and the {name} adapter applies a \
+                 version only in a checkout at its revision",
+                version.index(),
+                version.version()
+            )));
+        };
+        let head = self.git(&["rev-parse", "HEAD"])?;
+        if head != revision.as_str() {
+            return Err(self.refused(format!(
+                "the checkout {} is at {head}, and version {} is of {revision}: the {name} \
+                 adapter applies a version only in a checkout at its revision",
+                self.checkout.display(),
+                version.version()
+            )));
+        }
+        let changed = self.git(&["status", "--porcelain", "--untracked-files=no"])?;
+        if !changed.is_empty() {
+            return Err(self.refused(format!(
+                "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
+                 a version only from its revision as it landed",
+                self.checkout.display()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Each file artifact `index` holds, written under its name in
+    /// `files`, its bytes read through the store by digest; unreadable
+    /// naming the artifact where the store holds it not.
+    fn files(&self, index: &IndexMeta, files: &Path) -> SeamResult<()> {
+        for artifact in index.artifacts() {
+            if artifact.meta.ecosystem().as_str() != FILE {
+                continue;
+            }
+            let name = artifact.meta.name().as_str();
+            let mut parts = Path::new(name).components();
+            if !matches!(
+                (parts.next(), parts.next()),
+                (Some(Component::Normal(_)), None)
+            ) {
+                return Err(self.refused(format!(
+                    "{} is named {name}, which is no file's name in a folder",
+                    file_artifact::Named(artifact, WORDS)
+                )));
+            }
+            let bytes = file_artifact::bytes(self.store.as_ref(), artifact, WORDS, &self.source)?;
+            fs::write(files.join(name), bytes).map_err(|e| {
+                SeamError::unreadable(
+                    &self.source,
+                    format!("{}", file_artifact::Named(artifact, WORDS)),
+                    Some(e.to_string()),
+                )
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl Target for Adapter {
+    /// The head the core handed, once the environment's table is read;
+    /// no program is run.
+    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
+        Table::read(&self.definition, environment, &self.source)?;
+        head()
+    }
+
+    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
+        self.running(environment).map(|running| running.digest)
+    }
+
+    /// The definition's runs, in order: the table read, the credentials
+    /// read, the checkout checked at the version's revision where the
+    /// definition says so, and the version's files written, each before
+    /// any program runs.
+    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
+        let table = Table::read(&self.definition, environment, &self.source)?;
+        let runs = self.runs(&table, environment);
+        let operation = runs.begin()?;
+        let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
+        if self.definition.at_revision {
+            self.at_revision(&index, version)?;
+        }
+        let files = tempfile::Builder::new()
+            .prefix("timber-files-")
+            .tempdir()
+            .map_err(|e| {
+                SeamError::unreadable(
+                    &self.source,
+                    format!("the files of version {}", version.version()),
+                    Some(e.to_string()),
+                )
+            })?;
+        self.files(&index, files.path())?;
+        let applying = Applying {
+            version,
+            files: files.path(),
+        };
+        operation.run(&self.definition.apply, Some(&applying))?;
+        Ok(())
+    }
+
+    fn report(&self, environment: &Environment) -> SeamResult<Running> {
+        self.running(environment)
+    }
+}
