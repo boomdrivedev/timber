@@ -58,3 +58,23 @@ may sign.
 
 - **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
 - **THEN** the target is handed the head's version
+
+### Requirement: Apply refuses a person's move made in a CI job's run
+
+Where the head of the environment's channel is a `person` move whose
+signature was made in a CI job's run, the core SHALL refuse the apply
+naming its signer and the run, before the target is asked anything,
+whatever list the signer is on
+(`a-channels-line-narrows-who-asks-and-never-widens-who-signs`). One a
+workflow identity signed is no member's, and SHALL be refused naming its
+signer before its run is asked (`move-checks`).
+
+#### Scenario: main's workflow signed stable's person's move
+
+- **WHEN** `stable` names no approvers, `main` may claim a promotion and is listed by main's workflow, `chuck`, a member, may claim one, and `stable`'s head is a `person` move `main` signed in a run on `main`
+- **THEN** the apply is refused naming `main` and `chuck` as who may sign a person's move of `stable`, and the target is asked nothing
+
+#### Scenario: A member's person's move told as made in a run
+
+- **WHEN** `stable`'s head is a `person` move that `chuck`, its approver and a member, signed, and the signer seam tells it as made in a run on `main`
+- **THEN** the apply is refused naming `chuck` and the run, and the target is asked nothing

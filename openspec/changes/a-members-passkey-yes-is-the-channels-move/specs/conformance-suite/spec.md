@@ -106,3 +106,50 @@ refused (32, 33). Each scenario SHALL cite the clauses it exercises.
 
 - **WHEN** the policy for `stable` names no approvers and lets `chuck`, a member, alone claim its promotion, and `dana`, a member the fake signer tells, signs a move of `stable` to a version `beta` held, which is recorded
 - **THEN** the record is refused naming `dana` and `chuck`, with nothing appended
+
+### Requirement: A move's run and the version's build record over the fakes
+
+The checks' group SHALL hold over the fakes, below its marker, a `ci`
+move counted only where it was made in a run on the governed branch and
+each artifact carries a promoter's provenance made in such a run at the
+version's revision, a `person` move made in a run refused, and a move
+told before it is appended, nothing appended for one refused (9, 13,
+32, `a-channel-move-is-signed-by-whoever-makes-it`).
+
+#### Scenario: A policy's move by a key, or on another branch
+
+- **WHEN** the fake signer scripts `ci` as signing in no run, and a `ci` head of `beta` it signed is checked, then scripts it as signing in a run on `dev` and a second head is checked
+- **THEN** each is refused naming `ci`, the governed branch and where the move was made, and nothing is applied
+
+#### Scenario: A version built elsewhere
+
+- **WHEN** `ci` signs in a run on the governed branch, and a version whose notes carry provenance from `box`, a key, is moved by `timber follow`, then a version whose provenance `ci` made at another revision
+- **THEN** each move is refused naming the first artifact wanting and why, and nothing is signed or appended
+
+#### Scenario: A person's move by main's CI job
+
+- **WHEN** `stable` names no approvers, `ci` and `chuck`, a member, may claim a promotion, `ci` signs in a run on the governed branch, and a `person` head of `stable` signed by `ci` is checked
+- **THEN** it is refused naming `ci` and `chuck` as who may sign a person's move of `stable`
+
+#### Scenario: A member's person's move made in a run
+
+- **WHEN** the fake signer scripts `chuck`, `stable`'s approver, as a member signing in a run on the governed branch, and a `person` head of `stable` signed by `chuck` is checked
+- **THEN** it is refused naming `chuck` and the run
+
+#### Scenario: Told before it is appended
+
+- **WHEN** a host signing as `ci` runs `timber follow`, and the fake signer tells the move's own signature as made in a run on `dev`
+- **THEN** `beta` is refused once the move is signed, the fake keeper records no append and a refusal of the act `promote`, and the store's name `beta` is not moved
+
+### Requirement: The register after the workflow identity
+
+142 SHALL be cited by the signer's group and SHALL leave the register in
+the commit that adds its scenario. 143 SHALL be cited by the signer
+group's scenario of a root that rotated, which the passkey profile's rig
+plays, and SHALL leave the register in the commit that adds it (rule
+core.33).
+
+#### Scenario: The coverage check after this change
+
+- **WHEN** `moon run conformance:coverage` runs
+- **THEN** 142 and 143 are cited by the signer's group and neither is in the register, and the check passes

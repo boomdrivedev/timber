@@ -162,3 +162,87 @@ move from before, the promoters.
 
 - **WHEN** the head of `stable`'s chain is a promotion `gate` signed before this change, naming no asker's kind, and the policy no longer lets `gate` claim a promotion
 - **THEN** an apply of an environment on `stable` is refused naming `gate` and `stable`'s promoters, and the target is asked to apply nothing
+
+### Requirement: A person's move is made in no CI job's run
+
+Each check SHALL refuse a `person` move whose signature the signer seam
+tells as made in a CI job's run, naming its signer and the run, whatever
+list it is on, since main's CI job never signs a move that waits on a
+person (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
+A person's move is signed by a member, so one that a key or a workflow
+identity signed SHALL be refused as no member's, naming its signer,
+before its run is asked (`only-the-gate-accepts-or-promotes`).
+
+#### Scenario: main's workflow signs a person's move
+
+- **WHEN** `stable` names no approvers, `[signers.main]` lists main's workflow and `[signers.chuck]` a member under `acme`, each may claim a promotion, and the head of `stable`'s chain is a `person` move `main` signed in a run on `main`
+- **THEN** an apply of an environment on `stable` is refused naming `main` and `chuck` as who may sign a person's move of `stable`, and the target is asked nothing
+
+#### Scenario: A member's signature told as made in a run
+
+- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, `stable`'s approver and a member, signed, and the signer seam tells it as made in a run on `main`
+- **THEN** an apply of an environment on `stable` is refused naming `chuck` and the run, and the target is asked nothing
+
+#### Scenario: A person's key
+
+- **WHEN** a policy declared by hand names `desk`, listed by a host key, as `stable`'s approver, and the head of `stable`'s chain is a `person` move `desk` signed
+- **THEN** the check refuses it naming `desk` and `stable`, saying a person's move is signed by a member
+
+### Requirement: A move the policy makes counts only on the version's build record
+
+Each check of a `ci` move SHALL count the version only where each
+artifact its index names carries a provenance naming the version's
+revision, made by one of the channel's promoters and told as made in a
+run on the governed branch at that revision. It SHALL be checked once
+the index is read and the revision's landing checked, before the claims
+the policy requires are judged; the first artifact wanting refuses the
+move naming it and why (13, 28).
+
+#### Scenario: Built and moved by main's workflow
+
+- **WHEN** `timber follow 0.2.0` runs in a run of main's workflow on `main`, and each artifact of `0.2.0` carries a provenance `main` made in a run on `main` at `0.2.0`'s revision
+- **THEN** the version's build record counts, and `beta` moves once every claim the policy requires is found
+
+#### Scenario: A version built on a laptop
+
+- **WHEN** `0.2.0`'s artifacts carry provenance from `laptop`, a host key the policy lets claim provenance, and `timber follow 0.2.0` runs in a run of main's workflow
+- **THEN** `beta` is refused naming the first artifact, the branch `main`, `0.2.0`'s revision and that no promoter's provenance made in a run is found, and nothing is signed or appended
+
+#### Scenario: A build record made at another revision
+
+- **WHEN** the first artifact's provenance was made by `main` in a run on `main` at a revision other than `0.2.0`'s
+- **THEN** a check of a `ci` move to `0.2.0` is refused naming the first artifact and the revision it was made at
+
+#### Scenario: One artifact without the build record
+
+- **WHEN** every output of `0.2.0` carries `main`'s provenance made in a run on `main` at its revision, and its notes carry `laptop`'s alone
+- **THEN** a check of a `ci` move to `0.2.0` is refused naming the notes
+
+#### Scenario: A person's move asks no build record
+
+- **WHEN** `stable` is bound to `beta`, and a person's move of `stable` by its approver `chuck`, a member, names a version `beta` has held, whose artifacts carry `main`'s provenance
+- **THEN** the check asks no run of the version's provenance, and judges the version against the claims the policy requires
+
+### Requirement: A move is told before it is appended
+
+`timber follow` SHALL tell each move it signs, and `timber promote
+--signed` the move a member signed that it is given, through the signer
+seam, through the list its kind names, with its run where its kind is
+`ci`, before the ledger is asked to append it. A move that would not
+count SHALL be refused as a check of it at an apply would be, and
+nothing SHALL be appended, attached or moved for it (35, core.6).
+
+#### Scenario: A host that signs as a name it does not hold
+
+- **WHEN** the host's `[signing]` names the signer `main` with a host key, the policy lists `main` by main's workflow, and `timber follow 0.2.0` runs for a version whose build record counts
+- **THEN** `beta`'s move is signed, then refused naming `main` and `beta`'s promoters, nothing is appended or attached, and `beta`'s name does not move
+
+#### Scenario: main's workflow runs the policy's move on another branch
+
+- **WHEN** `timber follow` runs in a run of `ci.yml` on `dev`, and the policy lists `main` by `ci.yml@refs/heads/main`
+- **THEN** each channel's move is refused once signed, naming the signer and that no listed promoter made it, and nothing is appended
+
+#### Scenario: A member's move recorded
+
+- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, `stable`'s approver and a member, signed
+- **THEN** the move is told through `stable`'s approvers before the ledger is asked to append it

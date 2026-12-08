@@ -45,6 +45,19 @@ store (`only-the-gate-accepts-or-promotes`).
 - **WHEN** `timber promote --signed` runs on a host with no bindings file, given a move a member signed
 - **THEN** it is appended to the chain in the drive's store, no host key is read or made, and no layout is made
 
+## REMOVED Requirements
+
+### Requirement: promote binds no workflow identity
+
+**Reason**: `timber promote` binds no signer to sign on any host, a
+workflow identity's among them: it asks a person's move and records the
+one a member signed, so no host's `[signing]` is read for it ("Promote
+binds no signer to sign").
+
+**Migration**: none; a host whose `[signing]` names a workflow identity
+asks and records a person's move as every host does, and the record of a
+move the workflow identity signed is refused as no member's.
+
 ## RENAMED Requirements
 
 - FROM: `### Requirement: `timber follow` binds as promote does`
@@ -77,3 +90,48 @@ anything is read.
 
 - **WHEN** `timber follow` runs with a binding that holds no signer
 - **THEN** it answers absent naming `[signing]`, and nothing is read, signed or appended
+
+### Requirement: Every host binds every signer profile for verify
+
+The binding SHALL bind every signer profile on every host: the one
+`[signing]` names first, signing as its signer, and the others
+verify-only, the passkey profile last, so a claim made by any kind of
+signer is told on any host whatever it signs with (80, 92). A host whose
+file names no `[signing]` SHALL bind the given host key first, signing
+as the host's name, for publish and follow, and every profile
+verify-only for every other command.
+
+#### Scenario: A host key host
+
+- **WHEN** a host whose `[signing]` names a host key is bound for verify
+- **THEN** the signers bound are the host key, signing as its signer, then the key service signer, the workflow identity signer and the passkey profile, each verify-only
+
+#### Scenario: A key service host
+
+- **WHEN** a host whose `[signing]` names a KMS key ARN is bound for publish
+- **THEN** the binding's signer is that ARN, and the signers bound are the key service signer bound to that key, then the host key, the workflow identity signer and the passkey profile, each verify-only
+
+#### Scenario: A CI job's host
+
+- **WHEN** a host whose `[signing]` names the signer `main` and a workflow identity is bound for follow
+- **THEN** the binding's signer is `main`, and the signers bound are the workflow identity signer, signing as `main`, then the host key, the key service signer and the passkey profile, each verify-only
+
+#### Scenario: A host that names no signer, publishing
+
+- **WHEN** a host whose file names no `[signing]` is bound for publish
+- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the passkey profile, each verify-only, and no key is read or made in binding them
+
+#### Scenario: A host that names no signer, following
+
+- **WHEN** a host whose file names no `[signing]` is bound for follow
+- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the passkey profile, each verify-only
+
+#### Scenario: A host that signs nothing
+
+- **WHEN** a host whose file names no `[signing]` is bound for verify
+- **THEN** every signer profile is bound verify-only, and nothing is read, made or reached in binding them
+
+#### Scenario: A key service host asking status
+
+- **WHEN** a host whose `[signing]` names a KMS key ARN is bound for status
+- **THEN** every signer profile is bound verify-only, the key service profile reaching no service, and the binding names no signer
