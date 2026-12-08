@@ -8,21 +8,55 @@ sidebar:
 Every record timber keeps for a drive is an event of timber's store for
 that drive: each publish, each promotion, each apply's report and each
 refusal. The store is made with weir, as every tool of the family makes
-its own (B.8). The ledger is in it: a chain per channel, every promotion
-a claim the gate signs that names the digest of the promotion it
-follows, so the chain is ordered and tamper-evident (105). The gate
-alone appends, so a person who promotes from a terminal or a phone asks
-the gate, and nobody's device commits a promotion on its own. The same
-claims are attached in the store a host binds, beside the versions they
-move to, and where that store disagrees with the chain, the gate writes
-it again from the chain (106).
+its own (B.8). The ledger is in it: a chain per channel, every move a
+promotion claim that names the digest of the move it follows, so the
+chain is ordered and tamper-evident (105). The same claims are attached
+in the store a host binds, beside the versions they move to, and where
+that store disagrees with the chain, the next move writes it again from
+the chain (106).
+
+## Who signs each move
+
+A move is signed by whoever makes it, and there is no gate:
+
+- **The policy's move**, `timber follow`, which main's CI job runs as a
+  step of its own after its publish, is signed by a key the channel's
+  policy names among its promoters. Its claim names its asker's kind,
+  `ci`, and its cause: the publish it follows, by the version's revision
+  and the index its name resolved to, or the environments' reports it
+  moved on, by their digests.
+- **A person's move**, `timber promote`, is signed by the person's key,
+  one the channel's approvers name, or, where the channel names none, one
+  the policy lets claim a promotion. Its claim names its asker's kind,
+  `person`, and no cause. A channel an `after` makes takes no person's
+  move.
+- **A move made before the kinds were named**, whose claim names no
+  asker's kind, counts through the channel's promoters.
+
+Each claim names the channel and its component, the version and index
+it moves to and from, the move it follows, who signed it and its kind,
+the policy it was judged under with the claims that satisfied it, and
+when. Every apply checks the move at the head of its channel again: its
+signer for its kind, that it moves from where the move before it left
+the channel, and the claims its version carries.
+
+## The chain a move brings
+
+Where the keeper holds none of a channel's chain while the channel's
+name in the store names an index, the first move, the policy's or a
+person's, walks the chain back from that name through the promotion
+claims attached to each index. Each claim walked counts through the
+signers its own kind of move names; one that does not count, or a fork,
+refuses the move naming it. The walked chain is appended, as signed and
+in order, only with the move's own promotion, so a move refused appends
+none of it.
 
 ## The drive
 
 A command takes its drive from `--drive`, else `TIMBER_DRIVE`, else
 `local`. A drive is letters, digits, `-` and `_`; any other drive is
 refused, naming it, before anything is read. `publish`, `promote`,
-`apply`, `rebuild` and `status` each name the drive they read or
+`follow`, `apply`, `rebuild` and `status` each name the drive they read or
 recorded in, last in their text and as the member `drive` of their JSON.
 No tool maps a repository to a drive: the caller names it, as flume
 names its place's drive to sluice and to timber.
@@ -34,9 +68,9 @@ The store of a drive is named `timber_` and the drive, and kept in
 `$XDG_STATE_HOME/timber`, or `~/.local/state/timber` where that is unset.
 It keeps its events across every opening. Delete the folder and timber
 gets its records back: `timber rebuild` records each publish and each
-report again from the bound store and git, and the gate brings each
-channel's chain back from the promotion claims attached in the store at
-its next act on that channel (63). A refusal is kept in timber's store
+report again from the bound store and git, and each channel's chain
+comes back from the promotion claims attached in the store at its next
+move (63). A refusal is kept in timber's store
 alone, so a deleted store's refusals are gone.
 
 The bindings file binds no store of timber's own. A `[ledger]` table is
@@ -74,7 +108,7 @@ asker does; a read starts none.
 The leader appends a promotion in one commit: it reads the channel's
 chain, refuses a fork naming both claims, refuses a predecessor that is
 not the head naming the head, and then commits one `Promoted` event.
-Two gates that sync one drive can each append after one head between a
+Two hosts that sync one drive can each append after one head between a
 pull and a push; every reader then refuses the chain as a fork, naming
 both, and never chooses between them.
 
@@ -83,9 +117,9 @@ both, and never chooses between them.
 | event | what it holds |
 |---|---|
 | `Published` | one publish: the component, version, tag, revision, branch and index, the store it went to, and the commits its notes were rendered from |
-| `Promoted` | one promotion claim of a channel, as the gate signed it, and the predecessor it names |
+| `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
 | `Reported` | one apply's report of an environment, as its host signed it, with the index it is about |
-| `Refused` | one refusal of a publish, the gate's judgment, a promotion or an apply, with the refusing source and its words |
+| `Refused` | one refusal of a publish, a move, the policy's or a person's, or an apply, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
 
 timber never removes or rewrites an event. Its tables keep a row for
 each event, never a head alone, so a copy that starts from the cloud's
