@@ -494,8 +494,8 @@ fn an_asked_move_of_second_ahead_of_srvs_newest_report_is_refused_and_nothing_is
         );
         assert_eq!(
             refusal.why.to_string(),
-            "lib/second comes after srv, and the gate moves it on their reports; \
-             no asker may move it"
+            "lib/second comes after srv, and the policy's move moves it on their reports; \
+             no person's move may move it"
         );
         assert_eq!(written_since(&world, before), (0, 0));
         assert!(

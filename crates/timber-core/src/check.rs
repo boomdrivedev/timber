@@ -18,9 +18,10 @@
 use serde::Serialize;
 use serde_json::Value;
 use timber_seams::{
-    version_name, Audience, Branch, Claim, ClaimKind, Component, ComponentName, Digest, Envelope,
-    Held, Manifest, Moved, NamedSigner, Outcome, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
+    version_name, Approvers, Asker, Audience, Branch, Cause, Claim, ClaimKind, Component,
+    ComponentName, DeclaredChannel, Digest, Envelope, Held, Manifest, Moved, Moves, NamedSigner,
+    Outcome, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Version, Why,
 };
 
 use crate::{merged, policy_at, tell, History, Landed, Provenance, BOUND, LOCAL};
@@ -123,6 +124,100 @@ pub fn refused(artifact: &Digest, wanting: &RequiredClaim, why: &WhyWanting) -> 
             wanting_words(wanting, why)
         )),
     )
+}
+
+/// The signers the policy for `channel`, `required`, names for a move of
+/// `asker`'s kind naming `cause`, once the kind fits the channel
+/// (a-channel-move-is-signed-by-whoever-makes-it): for the policy's move,
+/// `ci`, its promoters, where its cause fits how the channel moves, a
+/// publish one that follows each publish and reports one an `after`
+/// makes, refused [`Why::CauseUnfit`] otherwise; for a person's move its
+/// approvers, or where it names none each signer the policy lets claim a
+/// promotion, refused [`Why::MovesOnReports`] for a channel an `after`
+/// makes, naming `signer`, since the policy's move alone moves it
+/// (an-after-channel-moves-only-to-what-every-environment-last-reported);
+/// and for a host's move that names no asker's kind, made before the kinds
+/// were named, its promoters.
+pub fn signers_for<'a>(
+    channel: &DeclaredChannel,
+    required: &'a Required,
+    signer: &SignerId,
+    asker: Option<Asker>,
+    cause: Option<&Cause>,
+) -> SeamResult<&'a [NamedSigner]> {
+    let after = match &channel.moves {
+        Moves::Bound { after, .. } => after.as_slice(),
+        Moves::EachPublish { .. } | Moves::Promotion => &[],
+    };
+    match asker {
+        None => Ok(required.promoted_by()),
+        Some(Asker::Ci) => {
+            let fits = match (cause, &channel.moves) {
+                (Some(Cause::Publish { .. }), Moves::EachPublish { .. }) => true,
+                (Some(Cause::Reports(_)), Moves::Bound { .. }) => !after.is_empty(),
+                _ => false,
+            };
+            if fits {
+                Ok(required.promoted_by())
+            } else {
+                Err(SeamError::refused(
+                    &Source::new(Seam::Policy, BOUND),
+                    Why::CauseUnfit {
+                        channel: channel.channel.clone(),
+                        cause: cause.cloned(),
+                        moves: channel.moves.clone(),
+                    },
+                    None,
+                ))
+            }
+        }
+        Some(Asker::Person) if !after.is_empty() => Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::MovesOnReports {
+                channel: channel.channel.clone(),
+                after: after.to_vec(),
+            },
+            Some(format!("{signer} signed a person's move of it")),
+        )),
+        Some(Asker::Person) => Ok(required.approvers().map_or(&[], Approvers::signers)),
+    }
+}
+
+/// `signer` is one the policy for `channel`, `required`, names for a move
+/// of `asker`'s kind naming `cause` ([`signers_for`]); refused naming the
+/// signer and who may sign otherwise: [`Why::NotApprover`] for a person's
+/// move, and [`Why::NotPromoter`] for the policy's move and a host's
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// offering-is-never-trusting).
+pub fn may_sign(
+    channel: &DeclaredChannel,
+    required: &Required,
+    signer: &SignerId,
+    asker: Option<Asker>,
+    cause: Option<&Cause>,
+) -> SeamResult<()> {
+    let signers = signers_for(channel, required, signer, asker, cause)?;
+    if signers.iter().any(|s| s.id == *signer) {
+        return Ok(());
+    }
+    let ids = signers.iter().map(|s| s.id.clone()).collect();
+    let why = match asker {
+        Some(Asker::Person) => Why::NotApprover {
+            channel: channel.channel.clone(),
+            asker: signer.clone(),
+            approvers: ids,
+        },
+        Some(Asker::Ci) | None => Why::NotPromoter {
+            channel: channel.channel.clone(),
+            signer: signer.clone(),
+            promoters: ids,
+        },
+    };
+    Err(SeamError::refused(
+        &Source::new(Seam::Policy, BOUND),
+        why,
+        None,
+    ))
 }
 
 /// How an artifact of a version was made, as a check tells it

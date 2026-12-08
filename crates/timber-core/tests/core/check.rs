@@ -8,9 +8,10 @@ use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
 use timber_core::{Landed, Published};
 use timber_fakes::{FakeSigner, LedgerOp, PolicyOp, SignerOp, StoreOp};
 use timber_seams::{
-    Approvers, AskedOf, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName,
-    Digest, Moved, NamedSigner, Outcome, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Signer, SignerId, Store, Version, Why,
+    Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Moved, Moves,
+    NamedSigner, Outcome, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer,
+    SignerId, Store, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -837,4 +838,215 @@ fn claims_that_cannot_be_read_are_unreadable_naming_the_digest() {
     };
     assert_eq!(u.source.seam, Seam::Store);
     assert_eq!(u.said.as_deref(), Some("connection reset by peer"));
+}
+
+// Requirement: A move's signer is one the channel's policy names for its
+// kind
+
+fn declared(name: &str, moves: Moves) -> DeclaredChannel {
+    DeclaredChannel {
+        channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name)),
+        moves,
+    }
+}
+
+/// `beta` follows each publish, promoted by `ci`, its one approver `desk`.
+fn beta() -> (DeclaredChannel, Required) {
+    let ci = named("ci", &[ClaimKind::Promotion], &[]);
+    let desk = named("desk", &[ClaimKind::Promotion], &[]);
+    (
+        declared("beta", Moves::EachPublish { prereleases: false }),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![ci],
+            approvers: Approvers::Named(vec![desk]),
+        },
+    )
+}
+
+fn a_publish() -> Cause {
+    Cause::Publish {
+        revision: Revision::new("4f2a9c1"),
+        index: Digest::of(b"0.2.0's index"),
+    }
+}
+
+fn signed(
+    channel: &(DeclaredChannel, Required),
+    signer: &str,
+    asker: Option<Asker>,
+    cause: Option<&Cause>,
+) -> SeamResult<()> {
+    check::may_sign(&channel.0, &channel.1, &SignerId::new(signer), asker, cause)
+}
+
+fn refused_why(answer: SeamResult<()>) -> Why {
+    match answer {
+        Err(SeamError::Refused(r)) => r.why,
+        other => panic!("the move's signer was not refused: {other:?}"),
+    }
+}
+
+fn ids(ids: &[&str]) -> Vec<SignerId> {
+    ids.iter().map(|id| SignerId::new(*id)).collect()
+}
+
+#[test]
+fn each_kind_of_move_counts_through_its_own_list() {
+    let beta = beta();
+    let publish = a_publish();
+    assert_eq!(signed(&beta, "ci", Some(Asker::Ci), Some(&publish)), Ok(()));
+    assert_eq!(signed(&beta, "desk", Some(Asker::Person), None), Ok(()));
+    assert_eq!(signed(&beta, "ci", None, None), Ok(()));
+    assert_eq!(
+        refused_why(signed(&beta, "ci", Some(Asker::Person), None)),
+        Why::NotApprover {
+            channel: beta.0.channel.clone(),
+            asker: SignerId::new("ci"),
+            approvers: ids(&["desk"]),
+        }
+    );
+    assert_eq!(
+        refused_why(signed(&beta, "desk", Some(Asker::Ci), Some(&publish))),
+        Why::NotPromoter {
+            channel: beta.0.channel.clone(),
+            signer: SignerId::new("desk"),
+            promoters: ids(&["ci"]),
+        }
+    );
+    assert_eq!(
+        refused_why(signed(&beta, "desk", None, None)),
+        Why::NotPromoter {
+            channel: beta.0.channel.clone(),
+            signer: SignerId::new("desk"),
+            promoters: ids(&["ci"]),
+        }
+    );
+}
+
+#[test]
+fn a_stolen_build_credential_signs_no_move_that_counts() {
+    let beta = beta();
+    assert_eq!(
+        refused_why(signed(
+            &beta,
+            "builder",
+            Some(Asker::Ci),
+            Some(&a_publish())
+        )),
+        Why::NotPromoter {
+            channel: beta.0.channel.clone(),
+            signer: SignerId::new("builder"),
+            promoters: ids(&["ci"]),
+        }
+    );
+}
+
+#[test]
+fn the_policys_move_needs_a_cause_that_fits_how_the_channel_moves() {
+    let beta = beta();
+    let reports = Cause::Reports(vec![Digest::of(b"first's report")]);
+    assert_eq!(
+        refused_why(signed(&beta, "ci", Some(Asker::Ci), Some(&reports))),
+        Why::CauseUnfit {
+            channel: beta.0.channel.clone(),
+            cause: Some(reports.clone()),
+            moves: Moves::EachPublish { prereleases: false },
+        }
+    );
+    assert_eq!(
+        refused_why(signed(&beta, "ci", Some(Asker::Ci), None)),
+        Why::CauseUnfit {
+            channel: beta.0.channel.clone(),
+            cause: None,
+            moves: Moves::EachPublish { prereleases: false },
+        }
+    );
+
+    let stable = (declared("stable", Moves::Promotion), beta.1.clone());
+    let publish = a_publish();
+    let Why::CauseUnfit { cause, moves, .. } =
+        refused_why(signed(&stable, "ci", Some(Asker::Ci), Some(&publish)))
+    else {
+        panic!("a publish's move of a channel that follows none was not refused as unfit")
+    };
+    assert_eq!((cause, moves), (Some(publish), Moves::Promotion));
+
+    let second = (
+        declared(
+            "second",
+            Moves::Bound {
+                to: ChannelName::new("first"),
+                after: vec![EnvironmentName::new("first")],
+            },
+        ),
+        beta.1.clone(),
+    );
+    assert_eq!(
+        signed(&second, "ci", Some(Asker::Ci), Some(&reports)),
+        Ok(())
+    );
+    assert!(matches!(
+        refused_why(signed(&second, "ci", Some(Asker::Ci), Some(&a_publish()))),
+        Why::CauseUnfit { .. }
+    ));
+}
+
+#[test]
+fn a_persons_move_of_a_channel_an_after_makes_is_refused_naming_the_signer() {
+    let second = (
+        declared(
+            "second",
+            Moves::Bound {
+                to: ChannelName::new("first"),
+                after: vec![EnvironmentName::new("first")],
+            },
+        ),
+        beta().1,
+    );
+    let Err(SeamError::Refused(r)) = signed(&second, "desk", Some(Asker::Person), None) else {
+        panic!("a person's move of a channel an after makes was not refused")
+    };
+    assert_eq!(
+        r.why,
+        Why::MovesOnReports {
+            channel: second.0.channel.clone(),
+            after: vec![EnvironmentName::new("first")],
+        }
+    );
+    assert!(r.said.unwrap().contains("desk"));
+}
+
+#[test]
+fn a_persons_move_where_the_channel_names_no_approvers_counts_through_the_promotion_signers() {
+    let (main, desk) = (
+        named("main", &[ClaimKind::Promotion], &[]),
+        named("desk", &[ClaimKind::Promotion], &[]),
+    );
+    let stable = (
+        declared(
+            "stable",
+            Moves::Bound {
+                to: ChannelName::new("beta"),
+                after: vec![],
+            },
+        ),
+        Required::Channel {
+            claims: vec![],
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![main.clone()],
+            approvers: Approvers::NoneNamed(vec![main, desk]),
+        },
+    );
+    assert_eq!(signed(&stable, "desk", Some(Asker::Person), None), Ok(()));
+    assert_eq!(signed(&stable, "main", Some(Asker::Person), None), Ok(()));
+    assert_eq!(
+        refused_why(signed(&stable, "laptop", Some(Asker::Person), None)),
+        Why::NotApprover {
+            channel: stable.0.channel.clone(),
+            asker: SignerId::new("laptop"),
+            approvers: ids(&["main", "desk"]),
+        }
+    );
 }

@@ -1258,7 +1258,7 @@ fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_environments() 
     assert_eq!(code, 1, "{printed}");
     assert!(
         printed.contains(
-            "second comes after srv, and the gate moves it on their reports; no asker may move it"
+            "second comes after srv, and the policy's move moves it on their reports; no person's move may move it"
         ),
         "{printed}"
     );
