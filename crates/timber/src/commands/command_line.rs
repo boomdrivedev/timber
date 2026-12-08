@@ -1117,6 +1117,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
                 target: Some(TargetTable {
                     profile: TargetProfile::new("fake"),
                     settings: serde_json::json!({}),
+                    definition: None,
                 }),
             },
         );

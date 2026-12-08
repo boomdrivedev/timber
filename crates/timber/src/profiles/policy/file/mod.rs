@@ -1325,6 +1325,7 @@ fn target_of(table: &str, target: &Option<toml::Value>) -> Result<Option<TargetT
     Ok(Some(TargetTable {
         profile: TargetProfile::new(profile),
         settings: settings_of(table, profile, value)?,
+        definition: None,
     }))
 }
 

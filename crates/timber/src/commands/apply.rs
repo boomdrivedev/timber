@@ -561,6 +561,7 @@ mod tests {
                     target: Some(TargetTable {
                         profile: TargetProfile::new(profile),
                         settings,
+                        definition: None,
                     }),
                 },
             );

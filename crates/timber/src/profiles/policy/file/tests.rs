@@ -1032,6 +1032,7 @@ fn environment(
         target: target.map(|(profile, settings)| TargetTable {
             profile: TargetProfile::new(profile),
             settings,
+            definition: None,
         }),
     }
 }
