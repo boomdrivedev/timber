@@ -1,9 +1,12 @@
 //! The apply group: one environment converged on its channel's head over
 //! the fakes, a scenario for each case of an apply: the head applied once
-//! its claims are judged, a wanting claim, an empty channel, an unbound
-//! profile, and an environment already at the head
+//! its claims are judged, a wanting claim, a head whose signer its kind
+//! does not name, a head that moves from elsewhere, a head its bound
+//! channel never held, an empty channel, an unbound profile, and an
+//! environment already at the head
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-reconciler-verifies-before-every-apply,
+//! a-channel-is-its-component-and-its-name,
 //! the-host-binds-its-seams-in-one-file).
 
 use std::cell::Cell;
@@ -69,6 +72,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[35],
             run: a_head_that_moves_from_elsewhere_stops_the_apply,
+        },
+        Scenario {
+            name: "a head its bound channel never held stops the apply",
+            plays: None,
+            cites: &[37],
+            run: a_head_its_bound_channel_never_held_stops_the_apply,
         },
     ]
 }
@@ -494,6 +503,35 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
             channel: channel(STABLE),
             should: Some(second),
             names: Some(first),
+        },
+    );
+}
+
+/// `stable` bound to `beta`, which a person's move took to 0.2.0 alone,
+/// and the head of `stable`'s chain, a person's move signed by the gate
+/// from where its predecessor moved it, moving it to 0.1.0, which `beta`
+/// never held (a-channel-is-its-component-and-its-name).
+fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
+    let (first, second) = applying(world);
+    world.channel_policy("beta", true, None);
+    let promoted = world.promote(&world.promote_ask("beta", To::Version(Version::new("0.2.0"))));
+    assert!(
+        matches!(promoted, Ok(Promoted::Moved { .. })),
+        "beta to 0.2.0 answered {promoted:?}"
+    );
+    world.channel_policy(STABLE, true, Some("beta"));
+    head_moved(
+        world,
+        GATE,
+        (Some(timber_seams::Asker::Person), None),
+        Some(&second),
+        &first,
+    );
+    stopped(
+        world,
+        Why::NeverHeld {
+            channel: channel(STABLE),
+            bound_to: channel("beta"),
         },
     );
 }
