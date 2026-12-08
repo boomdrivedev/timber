@@ -26,6 +26,46 @@ channel = "beta"
 target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }
 ```
 
+## What runs an environment's apply
+
+An environment converges when something runs `timber apply` for it. Its
+table names what that is with `runs`, a table of exactly one key, `ci`,
+`kind` or `schedule`, whose value is a name:
+
+```toml
+[environments.control-plane.production]
+channel = "stable"
+runs = { ci = "github-actions" }    # or { kind = "timber/apply" } or { schedule = "dagu" }
+```
+
+| `runs` | what runs the apply |
+|---|---|
+| `{ ci = "github-actions" }` | the repository's CI: the cloud starts the job that timber's setup writes |
+| `{ kind = "timber/apply" }` | a kind: the cloud offers a launch of the kind, and any host of the drive that can take it runs the apply |
+| `{ schedule = "dagu" }` | a scheduler, such as Dagu, cron or a systemd timer, which runs `timber apply` on its own clock; nothing starts it |
+
+`github-actions` is the one CI service `ci` takes, since it is the one
+whose job the cloud starts. Another CI service, such as GitLab or
+Buildkite, runs as a `schedule`, by a scheduled pipeline of its own. A
+kind's name and a scheduler's are carried as written: flume reads a
+kind's name when the cloud offers its launch, and a scheduler's name is
+for a person to read.
+
+A binding names no workflow, token or host: there is no key to write one
+under. A `runs` that is no table, that names no key or two, that names a
+key but `ci`, `kind` and `schedule`, or whose value is no name or is
+empty, makes the policy unreadable, naming the environment's table and
+the key; so does a `ci` that names another service. An environment that
+writes no `runs` names nothing that runs its apply, and converges when
+someone runs `timber apply`.
+
+`timber apply` does the same work whatever runs it, and reads nothing of
+`runs`: it checks the same claims, applies the same version and signs
+its report as the host that ran it. Each run closes the difference
+between the version the channel's head names and the one the
+environment last reported, and a run that finds none does nothing.
+timber itself starts no CI job, offers no launch and runs no scheduler.
+
 ## The contract
 
 The seam is four operations (88 to 91). **desired** takes an environment

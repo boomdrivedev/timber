@@ -141,6 +141,7 @@ fn declares(world: &World, name: &str) {
             waits: false,
             approvers: vec![],
             target: None,
+            applied_by: None,
         },
     );
 }

@@ -6,8 +6,10 @@
 //! a-reconciler-verifies-before-every-apply,
 //! the-host-binds-its-seams-in-one-file); below the marker, the target
 //! made from the repository's definition of the environment's adapter
-//! before any bound by its name, and a definition the maker cannot read
-//! (timber-meets-each-system-through-an-adapter).
+//! before any bound by its name, a definition the maker cannot read
+//! (timber-meets-each-system-through-an-adapter), and an environment
+//! applied by CI, applied as one naming nothing that runs its apply
+//! (an-apply-runs-wherever-the-operator-binds-it).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -16,10 +18,10 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredEnvironment,
-    Digest, Environment, EnvironmentName, Head, NamedSigner, Required, RequiredClaim, Running,
-    Seam, SeamError, SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version,
-    Why,
+    AppliedBy, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, Environment, EnvironmentName, Head, NamedSigner, Required,
+    RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target, TargetProfile,
+    TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -73,6 +75,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[92],
             run: a_definition_the_maker_cannot_read,
         },
+        Scenario {
+            name: "an environment applied by CI",
+            plays: None,
+            cites: &[88, 136],
+            run: an_environment_applied_by_ci,
+        },
     ]
 }
 
@@ -112,6 +120,7 @@ fn cache_on(channel: ChannelId, profile: &str) -> DeclaredEnvironment {
             settings: settings(),
             definition: None,
         }),
+        applied_by: None,
     }
 }
 
@@ -486,4 +495,61 @@ fn a_definition_the_maker_cannot_read(world: &FakeWorld) {
     }
     assert_eq!(world.fakes.adapters.handed(), [(fly, definition)]);
     assert_eq!(world.target_calls(), [], "a target was asked");
+}
+
+/// `cache` applied by the CI service `github-actions` is applied as one
+/// naming nothing that runs its apply: the target is asked the same
+/// operations in the same order, applies the head's index once, and the
+/// answer names them; the apply reads nothing of what runs it
+/// (an-apply-runs-wherever-the-operator-binds-it).
+fn an_environment_applied_by_ci(world: &FakeWorld) {
+    let (first, second) = applying(world);
+    world.fakes.policy.declares_at(
+        &world.head,
+        DeclaredEnvironment {
+            applied_by: Some(AppliedBy::Ci("github-actions".into())),
+            ..cache_on(channel(STABLE), TARGET)
+        },
+    );
+    let target = target(world);
+    let writes = world.writes().len();
+    let answer = applied(world);
+    let written = world.writes()[writes..].to_vec();
+    let report = match written.as_slice() {
+        [Write::Attach { subject, envelope }] if *subject == second => envelope.digest(),
+        other => panic!("the apply wrote other than one claim beside the index: {other:?}"),
+    };
+    assert_eq!(
+        answer,
+        Ok(Applied {
+            environment: cache(),
+            component: ComponentName::new(COMPONENT),
+            channel: ChannelName::new(STABLE),
+            version: Version::new("0.2.0"),
+            index: second.clone(),
+            applied: true,
+            current: Ok(first),
+            running: Ok(Running {
+                digest: second.clone(),
+                converged_at: CONVERGED.into(),
+            }),
+            report: Ok(report),
+        }),
+        "an environment applied by CI was applied otherwise than one naming nothing"
+    );
+    assert_eq!(
+        ops(&target),
+        [
+            TargetOp::Desired,
+            TargetOp::Current,
+            TargetOp::Apply,
+            TargetOp::Report
+        ],
+        "the target was asked otherwise than for an environment naming nothing"
+    );
+    assert_eq!(
+        target.calls()[2].given["version"],
+        json!(Verified::new(second, Version::new("0.2.0"), "v0.2.0")),
+        "the target was handed another version than the head's"
+    );
 }

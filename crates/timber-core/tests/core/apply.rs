@@ -119,6 +119,7 @@ fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredEnvironment {
             settings: settings(),
             definition: None,
         }),
+        applied_by: None,
     }
 }
 

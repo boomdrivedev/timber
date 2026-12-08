@@ -707,6 +707,7 @@ fn srv_behind(world: &World) -> Revision {
             waits: false,
             approvers: vec![],
             target: None,
+            applied_by: None,
         },
     );
     let deployer = SignerId::new("deployer");

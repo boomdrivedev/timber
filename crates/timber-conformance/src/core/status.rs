@@ -864,6 +864,7 @@ pub(crate) fn declares(
                 settings: json!({}),
                 definition: None,
             }),
+            applied_by: None,
         },
     );
 }

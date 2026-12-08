@@ -151,6 +151,7 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, appr
                 settings: json!({}),
                 definition: None,
             }),
+            applied_by: None,
         },
     );
 }

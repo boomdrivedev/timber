@@ -563,6 +563,7 @@ mod tests {
                         settings,
                         definition: None,
                     }),
+                    applied_by: None,
                 },
             );
         }
