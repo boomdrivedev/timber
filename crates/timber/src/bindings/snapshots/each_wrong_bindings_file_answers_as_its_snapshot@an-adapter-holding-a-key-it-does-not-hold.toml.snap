@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/bindings/tests.rs
+expression: bound_for_each_command(&text)
+input_file: crates/timber/src/bindings/wrong/an-adapter-holding-a-key-it-does-not-hold.toml
+---
+publish, verify, sync, push, push --left, rebuild, promote, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [adapters.fly]; it said: [adapters.fly] in <scratch>/config/timber/config.toml names command, which a definition does not hold: a definition holds settings, credentials, drop, env, at_revision, folder, apply and read, and an environment names no command line

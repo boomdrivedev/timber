@@ -246,6 +246,7 @@ fn no_file_reads_as_an_empty_file() {
             file: host.file(),
             paths: BTreeMap::new(),
         },
+        adapters: Vec::new(),
     };
     assert_eq!(host.read(), Ok(empty.clone()));
     host.write("");
@@ -611,6 +612,55 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_makes() {
         .is_some());
     assert!(binding.seams.projections.is_empty());
     assert_eq!(files(&layout), before, "binding an apply wrote the layout");
+}
+
+// Requirement: The file defines adapters under `[adapters.<name>]`
+
+#[test]
+fn a_hosts_adapter_is_bound_by_its_name() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    host.write(&format!(
+        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
+         [adapters.fly]\ncredentials = \"value\"\n\
+         apply = [[\"flyctl\", \"deploy\", \"--app\", \"{{{{app}}}}\"]]\n\
+         settings = {{ app = {{}} }}\n",
+        layout.display()
+    ));
+    let read = host.read().unwrap();
+    let names: Vec<(&str, &str)> = read
+        .adapters
+        .iter()
+        .map(|d| (d.name.as_str(), d.origin.as_str()))
+        .collect();
+    let file = host.file().display().to_string();
+    assert_eq!(names, [("fly", file.as_str())]);
+    let binding = host.bind(host.dir.path(), For::Apply).unwrap();
+    let profiles: Vec<&str> = binding.seams.targets.keys().map(|p| p.as_str()).collect();
+    assert_eq!(
+        profiles,
+        ["clan", "dash0", "fly", "github_release", "nix_cache"]
+    );
+}
+
+#[test]
+fn a_file_with_no_adapters_binds_timbers_own_alone() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let binding = bound(&host, &layout, false, For::Apply).unwrap();
+    assert!(host.read().unwrap().adapters.is_empty());
+    let own: Vec<String> = profiles::target::shipped()
+        .unwrap()
+        .into_iter()
+        .map(|d| d.name)
+        .chain(["clan", "dash0", "github_release", "nix_cache"].map(String::from))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let profiles: Vec<&str> = binding.seams.targets.keys().map(|p| p.as_str()).collect();
+    assert_eq!(profiles, own);
 }
 
 // Requirement: Apply binds the host's signer to sign its report
