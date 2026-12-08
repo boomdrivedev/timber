@@ -52,6 +52,8 @@ pub mod keeper;
 pub mod page;
 #[cfg(test)]
 mod serving_process;
+#[cfg(test)]
+mod tests;
 
 use crate::profiles::ledger::drive::open::Accounts;
 use crate::profiles::ledger::drive::protocol::SOCKET;
@@ -143,6 +145,18 @@ pub fn serve_on(address: SocketAddr, host: &Host, idle: Duration) -> SeamResult<
     )
 }
 
+/// The host's serving lock as this process took it, let go as it is
+/// dropped, on each return of the process. It is unlocked, not only
+/// closed: the lock is held by every copy of its descriptor, and a
+/// process another thread spawns holds one until it runs.
+struct Taken(std::fs::File);
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// How the process binds a checkout on any of its threads.
 pub type Binder = Arc<dyn Fn(&Path, For) -> SeamResult<Binding> + Send + Sync>;
 
@@ -160,9 +174,9 @@ pub fn serve_with(
     // copy of the lock's descriptor until it runs; the lock is asked
     // again for a moment before another is taken to hold it.
     let asked = Instant::now();
-    loop {
+    let lock = loop {
         match lock.try_lock() {
-            Ok(()) => break,
+            Ok(()) => break Taken(lock),
             Err(std::fs::TryLockError::WouldBlock) if asked.elapsed() >= HELD => {
                 return Ok(Served::Held)
             }
@@ -175,7 +189,7 @@ pub fn serve_with(
                 ))
             }
         }
-    }
+    };
     let unbound = |e: io::Error| {
         SeamError::unreadable(
             &serving(address),

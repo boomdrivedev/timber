@@ -348,17 +348,10 @@ fn an_idle_process_ends_and_lets_the_lock_go() {
     assert_eq!(get(address, "/serving.json").0, 200);
     assert_eq!(server.join().unwrap(), Ok(Served::Idle));
     assert!(asked.elapsed() >= Duration::from_secs(1));
+    // Let go even where a git another test spawned at that moment holds
+    // a copy of the lock's descriptor until it runs.
     let lock = fs::File::open(bare.host.state.join(SERVING)).unwrap();
-    // A git another test spawns at that moment may hold a copy of the
-    // lock's descriptor until it runs, a few milliseconds.
-    let ended = Instant::now();
-    while lock.try_lock().is_err() {
-        assert!(
-            ended.elapsed() < Duration::from_secs(2),
-            "the lock was not let go"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    lock.try_lock().expect("the lock was let go");
     drop(lock);
 
     // The next asker starts one again.
