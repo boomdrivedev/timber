@@ -1,0 +1,840 @@
+//! The one check of a move over the fakes: a version of `lib` published
+//! in the test, judged against the claims each version requires and then
+//! a channel's own, at the branch's landed head.
+
+use crate::world::{build_of, version_of, World, HOST, LANDING};
+use serde_json::json;
+use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
+use timber_core::{Landed, Published};
+use timber_fakes::{FakeSigner, LedgerOp, PolicyOp, SignerOp, StoreOp};
+use timber_seams::{
+    Approvers, AskedOf, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName,
+    Digest, Moved, NamedSigner, Outcome, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Signer, SignerId, Store, Version, Why,
+};
+
+fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: kinds.to_vec(),
+        checks: checks.iter().map(|c| Check::new(*c)).collect(),
+    }
+}
+
+fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredClaim {
+    RequiredClaim {
+        kind,
+        check: None,
+        environment: None,
+        signers: vec![signer],
+        asked_of,
+    }
+}
+
+fn provenance() -> RequiredClaim {
+    wanted(
+        ClaimKind::Provenance,
+        named(HOST, &[ClaimKind::Provenance], &[]),
+        AskedOf::Every,
+    )
+}
+
+/// A verdict of `test` from the landing, asked of built artifacts alone.
+fn tested() -> RequiredClaim {
+    RequiredClaim {
+        check: Some(Check::new("test")),
+        ..wanted(
+            ClaimKind::Verdict,
+            named(LANDING, &[ClaimKind::Verdict], &["test"]),
+            AskedOf::Built,
+        )
+    }
+}
+
+/// A review from the reviewer, asked of built artifacts alone.
+fn reviewed() -> RequiredClaim {
+    wanted(
+        ClaimKind::Review,
+        named("reviewer", &[ClaimKind::Review], &[]),
+        AskedOf::Built,
+    )
+}
+
+/// A channel's policy requiring `claims`, promoted by `main`.
+fn channel(claims: Vec<RequiredClaim>) -> Required {
+    let main = named("main", &[ClaimKind::Promotion], &[]);
+    Required::Channel {
+        claims,
+        bound_to: None,
+        promoted_by: vec![main.clone()],
+        approvers: Approvers::NoneNamed(vec![main]),
+    }
+}
+
+/// A world whose `lib` was published at its head, each output's build
+/// carrying the landing's passing `test`, the claims each version
+/// requires being `each_version`.
+fn published(each_version: Vec<RequiredClaim>) -> (World, Published) {
+    let world = World::new();
+    for o in ["lib-pack", "lib-docs"] {
+        world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
+    }
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: each_version,
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    (world, published)
+}
+
+fn lib(world: &World) -> Component {
+    world
+        .declared
+        .components
+        .iter()
+        .find(|c| c.name == ComponentName::new("lib"))
+        .cloned()
+        .unwrap()
+}
+
+/// `subject` judged under `required` at the branch's landed head, the
+/// claims of `counted` counted at a move before.
+fn judged_counting(
+    world: &World,
+    subject: &Subject,
+    required: &Required,
+    counted: &[Digest],
+) -> SeamResult<(Judging, Count)> {
+    let seams = world.fakes.seams();
+    let history = world.history();
+    let head = history.head(&world.main)?;
+    let at_head = Landed::check(seams.landing.as_ref(), &world.main, &head)?;
+    let component = lib(world);
+    check::judge(
+        &seams,
+        &history,
+        &Asked {
+            branch: &world.main,
+            at_head: &at_head,
+            component: &component,
+            subject,
+            counted,
+        },
+        required,
+    )
+}
+
+fn judged(world: &World, subject: &Subject, required: &Required) -> SeamResult<(Judging, Count)> {
+    judged_counting(world, subject, required, &[])
+}
+
+fn named_version(version: &str) -> Subject {
+    Subject::Named(Version::new(version))
+}
+
+fn count(world: &World, required: &Required) -> Count {
+    judged(world, &named_version("0.2.0"), required)
+        .expect("the check answered")
+        .1
+}
+
+fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
+    match count {
+        Count::Wanting {
+            artifact,
+            wanting,
+            why,
+        } => (artifact, wanting, why),
+        Count::Counted { .. } => panic!("the version was counted"),
+    }
+}
+
+fn artifacts(published: &Published) -> Vec<Digest> {
+    match published {
+        Published::Version { artifacts, .. } => {
+            artifacts.iter().map(|a| a.digest.clone()).collect()
+        }
+        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+    }
+}
+
+fn notes(published: &Published) -> (Digest, Digest) {
+    match published {
+        Published::Version {
+            notes: Some(notes), ..
+        } => (notes.digest.clone(), notes.claims[0].envelope.clone()),
+        other => panic!("no notes: {other:?}"),
+    }
+}
+
+/// Every write and signature the fakes were asked since `before`.
+fn writes_since(world: &World, before: (usize, usize, usize)) -> Vec<String> {
+    let mut writes: Vec<String> = world.fakes.store.calls()[before.0..]
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.op,
+                StoreOp::PutBytes | StoreOp::PutArtifact | StoreOp::Attach | StoreOp::Name
+            )
+        })
+        .map(|c| format!("store {:?}", c.op))
+        .collect();
+    writes.extend(
+        world.fakes.ledger.calls()[before.1..]
+            .iter()
+            .filter(|c| c.op != LedgerOp::Chain)
+            .map(|c| format!("ledger {:?}", c.op)),
+    );
+    writes.extend(
+        world.fakes.signer.calls()[before.2..]
+            .iter()
+            .filter(|c| c.op == SignerOp::Sign)
+            .map(|c| format!("signer {:?}", c.op)),
+    );
+    writes
+}
+
+fn counts(world: &World) -> (usize, usize, usize) {
+    (
+        world.fakes.store.calls().len(),
+        world.fakes.ledger.calls().len(),
+        world.fakes.signer.calls().len(),
+    )
+}
+
+/// A claim of `kind` about `subject` for the head, signed by `signer`
+/// and attached.
+fn attach(world: &World, subject: &Digest, kind: ClaimKind, signer: &str, body: serde_json::Value) {
+    let theirs = FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    let claim = Claim {
+        subject: subject.clone(),
+        kind,
+        revision: world.head.clone(),
+        build: None,
+        body,
+    };
+    let envelope = theirs.sign(&claim, &SignerId::new(signer)).unwrap();
+    world.fakes.store.attach(subject, &envelope).unwrap();
+}
+
+// Requirement: A check resolves the version's name to its index first
+
+#[test]
+fn a_named_version_resolves_first_and_the_judging_names_its_index_and_both_revisions() {
+    let (world, published) = published(vec![provenance(), tested()]);
+    let (_, index) = version_of(&published);
+    let before = world.fakes.store.calls().len();
+    let (judging, count) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+    assert_eq!(&judging.index, index);
+    assert_eq!(judging.revision, world.head);
+    assert_eq!(judging.policy_at, world.head);
+    assert_eq!(judging.component, ComponentName::new("lib"));
+    let ops: Vec<StoreOp> = world.fakes.store.calls()[before..]
+        .iter()
+        .map(|c| c.op)
+        .collect();
+    assert_eq!(ops[0], StoreOp::Resolve, "{ops:?}");
+}
+
+#[test]
+fn a_version_never_offered_is_absent_naming_its_tag_and_nothing_is_written() {
+    let (world, _) = published(vec![provenance()]);
+    let before = counts(&world);
+    let Err(SeamError::Absent(a)) = judged(&world, &named_version("9.9.9"), &channel(vec![]))
+    else {
+        panic!("a version never offered was judged")
+    };
+    assert!(a.what.contains("lib-v9.9.9"), "{}", a.what);
+    assert_eq!(a.source.seam, Seam::Store);
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+}
+
+#[test]
+fn an_index_a_chain_moved_to_is_judged_with_no_name_resolved() {
+    let (world, published) = published(vec![provenance()]);
+    let (_, index) = version_of(&published);
+    let before = world.fakes.store.calls().len();
+    let at = Subject::At(Moved {
+        version: Version::new("0.2.0"),
+        index: index.clone(),
+    });
+    let (judging, count) = judged(&world, &at, &channel(vec![])).unwrap();
+    assert!(matches!(count, Count::Counted { .. }), "{count:?}");
+    assert_eq!(&judging.index, index);
+    assert!(
+        !world.fakes.store.calls()[before..]
+            .iter()
+            .any(|c| c.op == StoreOp::Resolve),
+        "the check resolved a name"
+    );
+}
+
+// Requirement: A check reads the policy at the governed branch's landed head
+
+#[test]
+fn the_claims_each_version_requires_are_read_at_the_landed_head_never_at_the_version() {
+    let (world, _) = published(vec![provenance()]);
+    let later = world.repo.touch("chore: stricter", &["docs"]);
+    world.fakes.landing.land(&world.main, &later);
+    world.fakes.policy.require_at(
+        &later,
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![provenance(), reviewed()],
+        },
+    );
+    let policy = world.fakes.policy.calls().len();
+    let (judging, count) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    assert_eq!(judging.policy_at, later);
+    assert_eq!(judging.revision, world.head);
+    let (_, claim, why) = wanting(count);
+    assert_eq!(claim, reviewed());
+    assert_eq!(why, WhyWanting::Missing);
+    for call in &world.fakes.policy.calls()[policy..] {
+        if call.op == PolicyOp::PolicyFor {
+            assert_eq!(call.given["revision"], later.as_str(), "{:?}", call.given);
+        }
+    }
+}
+
+#[test]
+fn no_claims_each_version_requires_declared_asks_the_channels_alone() {
+    let world = World::new();
+    world.pushed(&["lib-pack", "lib-docs"]);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let count = count(&world, &channel(vec![]));
+    assert_eq!(count, Count::Counted { claims: vec![] });
+}
+
+// Requirement: A check judges a landed revision's version by its claims alone
+
+#[test]
+fn a_version_whose_revision_did_not_land_is_refused_naming_it_and_nothing_is_written() {
+    let (world, _) = published(vec![provenance()]);
+    let later = world.repo.touch("feat: lib again", &["crates/lib"]);
+    let landing = timber_fakes::FakeLanding::new();
+    landing.land(&world.main, &later);
+    let mut seams = world.fakes.seams();
+    seams.landing = Box::new(landing);
+    let history = world.history();
+    let at_head = Landed::check(seams.landing.as_ref(), &world.main, &later).unwrap();
+    let before = counts(&world);
+    let component = lib(&world);
+    let Err(SeamError::Refused(r)) = check::judge(
+        &seams,
+        &history,
+        &Asked {
+            branch: &world.main,
+            at_head: &at_head,
+            component: &component,
+            subject: &named_version("0.2.0"),
+            counted: &[],
+        },
+        &channel(vec![]),
+    ) else {
+        panic!("a version whose revision did not land was judged")
+    };
+    assert_eq!(
+        r.why,
+        Why::NotLanded {
+            branch: Branch::new("main"),
+            revision: world.head.clone(),
+        }
+    );
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+}
+
+// Requirement: Each artifact is judged against the claims each version
+// requires, then the channel's
+
+#[test]
+fn every_required_claim_found_counts_the_version_naming_the_claims() {
+    let (world, published) = published(vec![provenance(), tested()]);
+    let Count::Counted { claims } = count(&world, &channel(vec![])) else {
+        panic!("the version was not counted")
+    };
+    let (_, provenance) = notes(&published);
+    assert!(claims.contains(&provenance), "{claims:?}");
+    // Each output's provenance and verdict, and the notes' provenance.
+    assert_eq!(claims.len(), 5, "{claims:?}");
+}
+
+#[test]
+fn the_claims_each_version_requires_come_before_the_channels() {
+    let world = World::new();
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![wanted(
+                ClaimKind::Provenance,
+                named("builder", &[ClaimKind::Provenance], &[]),
+                AskedOf::Every,
+            )],
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let rebuild = wanted(
+        ClaimKind::Rebuild,
+        named("box", &[ClaimKind::Rebuild], &[]),
+        AskedOf::Built,
+    );
+    let (artifact, claim, _) = wanting(count(&world, &channel(vec![rebuild])));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim.kind, ClaimKind::Provenance);
+}
+
+#[test]
+fn a_hand_declared_channel_asks_the_claims_each_version_requires_of_the_notes() {
+    let world = World::new();
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![wanted(
+                ClaimKind::Provenance,
+                named("builder", &[ClaimKind::Provenance], &[]),
+                AskedOf::Every,
+            )],
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let builder = FakeSigner::new();
+    builder.hold(&SignerId::new("builder"));
+    for artifact in artifacts(&published) {
+        let held = world.fakes.store.claims_of(&artifact).unwrap();
+        let ours = builder
+            .sign(
+                &Claim::from_envelope(&held[0]).unwrap(),
+                &SignerId::new("builder"),
+            )
+            .unwrap();
+        world.fakes.store.attach(&artifact, &ours).unwrap();
+        attach(&world, &artifact, ClaimKind::Review, "reviewer", json!({}));
+    }
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![reviewed()])));
+    assert_eq!(artifact, notes(&published).0);
+    assert_eq!(claim.kind, ClaimKind::Provenance);
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+#[test]
+fn a_verdict_from_a_signer_the_policy_does_not_name_refuses_and_stays_attached() {
+    let world = World::new();
+    for o in ["lib-pack", "lib-docs"] {
+        world.verdict("test", &build_of(o, &world.head), Outcome::Pass, "stranger");
+    }
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![provenance(), tested()],
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let first = &artifacts(&published)[0];
+    let held = world.fakes.store.claims_of(first).unwrap();
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(&artifact, first);
+    assert_eq!(claim, tested());
+    assert_eq!(why, WhyWanting::Missing);
+    assert_eq!(world.fakes.store.claims_of(first).unwrap(), held);
+}
+
+#[test]
+fn a_verdict_from_a_signer_beyond_its_reach_does_not_count() {
+    let world = World::new();
+    for o in ["lib-pack", "lib-docs"] {
+        world.verdict("test", &build_of(o, &world.head), Outcome::Pass, HOST);
+    }
+    let host = named(HOST, &[ClaimKind::Provenance], &[]);
+    let verdict = RequiredClaim {
+        check: Some(Check::new("test")),
+        ..wanted(ClaimKind::Verdict, host, AskedOf::Built)
+    };
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![provenance(), verdict.clone()],
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let (_, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(claim, verdict);
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+#[test]
+fn a_provenance_naming_another_revision_does_not_count() {
+    let (world, published) = published(vec![provenance()]);
+    let builder = FakeSigner::new();
+    builder.hold(&SignerId::new("builder"));
+    for artifact in artifacts(&published)
+        .into_iter()
+        .chain([notes(&published).0])
+    {
+        let held = world.fakes.store.claims_of(&artifact).unwrap();
+        let claim = Claim {
+            revision: Revision::new("0".repeat(40)),
+            ..Claim::from_envelope(&held[0]).unwrap()
+        };
+        let other = builder.sign(&claim, &SignerId::new("builder")).unwrap();
+        world.fakes.store.attach(&artifact, &other).unwrap();
+    }
+    let required = wanted(
+        ClaimKind::Provenance,
+        named("builder", &[ClaimKind::Provenance], &[]),
+        AskedOf::Every,
+    );
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![required.clone()])));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim, required);
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+#[test]
+fn a_report_counts_only_of_the_environment_required() {
+    let (world, published) = published(vec![provenance()]);
+    let (_, index) = version_of(&published);
+    let report = |environment: &str| RequiredClaim {
+        environment: Some(timber_seams::EnvironmentName::new(environment)),
+        ..wanted(
+            ClaimKind::Report,
+            named("deployer", &[ClaimKind::Report], &[]),
+            AskedOf::Every,
+        )
+    };
+    attach(
+        &world,
+        index,
+        ClaimKind::Report,
+        "deployer",
+        json!({
+            "environment": "first",
+            "component": "lib",
+            "channel": "stable",
+            "version": "0.2.0",
+            "index": index,
+            "runs": index,
+            "converged_at": "2026-01-01T00:00:00Z",
+            "at": 0,
+        }),
+    );
+    let (_, claim, _) = wanting(count(&world, &channel(vec![report("second")])));
+    assert_eq!(claim, report("second"));
+    let counted = count(&world, &channel(vec![report("first")]));
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+}
+
+// Requirement: An artifact's making is told by its publisher's provenance
+
+#[test]
+fn the_notes_are_judged_against_the_claims_asked_of_every_artifact_alone() {
+    let (world, published) = published(vec![provenance(), tested()]);
+    let (notes, _) = notes(&published);
+    let held = world.fakes.store.claims_of(&notes).unwrap();
+    assert_eq!(
+        Claim::from_envelope(&held[0]).map(|c| c.build),
+        Some(None),
+        "the notes' provenance names a build"
+    );
+    let counted = count(&world, &channel(vec![]));
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+}
+
+#[test]
+fn a_policy_that_asks_no_provenance_judges_the_notes_as_built() {
+    let (world, published) = published(vec![tested()]);
+    let (artifact, claim, _) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, notes(&published).0);
+    assert_eq!(claim, tested());
+}
+
+#[test]
+fn a_build_less_provenance_from_a_signer_named_for_no_provenance_makes_nothing_rendered() {
+    let (world, published) = published(vec![tested()]);
+    let (notes, _) = notes(&published);
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![
+                wanted(
+                    ClaimKind::Provenance,
+                    named("builder", &[ClaimKind::Provenance], &[]),
+                    AskedOf::Every,
+                ),
+                tested(),
+            ],
+        },
+    );
+    let (artifact, claim, _) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim.kind, ClaimKind::Provenance);
+    assert_ne!(artifact, notes);
+}
+
+// Requirement: A rendered artifact still needs the claims asked of every
+// artifact
+
+#[test]
+fn the_notes_wanting_a_claim_asked_of_every_artifact_refuse_the_version() {
+    let (world, published) = published(vec![provenance()]);
+    let review = wanted(
+        ClaimKind::Review,
+        named("reviewer", &[ClaimKind::Review], &[]),
+        AskedOf::Every,
+    );
+    for artifact in artifacts(&published) {
+        attach(&world, &artifact, ClaimKind::Review, "reviewer", json!({}));
+    }
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![review.clone()])));
+    assert_eq!(artifact, notes(&published).0);
+    assert_eq!(claim, review);
+    assert_eq!(why, WhyWanting::Missing);
+}
+
+// Requirement: An expired signer's claim does not count
+
+#[test]
+fn a_provenance_from_an_expired_signer_refuses_naming_it() {
+    let (world, published) = published(vec![provenance(), tested()]);
+    world.fakes.signer.expire(&SignerId::new(HOST));
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim, provenance());
+    assert_eq!(
+        why,
+        WhyWanting::Expired {
+            signer: SignerId::new(HOST)
+        }
+    );
+}
+
+#[test]
+fn an_expired_signers_claim_a_move_counted_keeps_counting() {
+    let (world, _) = published(vec![provenance(), tested()]);
+    let Count::Counted { claims } = count(&world, &channel(vec![])) else {
+        panic!("the version was not counted before the signer expired")
+    };
+    world.fakes.signer.expire(&SignerId::new(HOST));
+    let (_, now) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    assert!(
+        matches!(
+            now,
+            Count::Wanting {
+                why: WhyWanting::Expired { .. },
+                ..
+            }
+        ),
+        "{now:?}"
+    );
+    let (_, counted) =
+        judged_counting(&world, &named_version("0.2.0"), &channel(vec![]), &claims).unwrap();
+    assert_eq!(counted, Count::Counted { claims });
+}
+
+// Requirement: A version is counted or refused whole
+
+#[test]
+fn the_second_of_two_artifacts_wanting_refuses_the_version_whole() {
+    let world = World::new();
+    world.verdict(
+        "test",
+        &build_of("lib-pack", &world.head),
+        Outcome::Pass,
+        LANDING,
+    );
+    world.verdict(
+        "lint",
+        &build_of("lib-docs", &world.head),
+        Outcome::Pass,
+        LANDING,
+    );
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![provenance(), tested()],
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let before = counts(&world);
+    let (artifact, claim, why) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[1]);
+    assert_eq!(claim, tested());
+    assert_eq!(why, WhyWanting::Missing);
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+}
+
+#[test]
+fn the_refusal_a_wanting_makes_names_the_artifact_and_the_claim() {
+    let artifact = Digest::of(b"artifact");
+    let not = Count::Wanting {
+        artifact: artifact.clone(),
+        wanting: tested(),
+        why: WhyWanting::Missing,
+    }
+    .counted()
+    .unwrap_err();
+    let SeamError::Refused(r) = not else {
+        panic!("a wanting claim answered {not:?}")
+    };
+    assert_eq!(
+        r.why,
+        Why::Wanting {
+            kind: ClaimKind::Verdict,
+            check: Some(Check::new("test")),
+            environment: None,
+            signers: vec![SignerId::new(LANDING)],
+        }
+    );
+    let said = r.said.unwrap();
+    assert!(said.contains(artifact.as_str()), "{said}");
+    assert!(said.contains("verdict of test"), "{said}");
+    assert_eq!(
+        Count::Counted { claims: vec![] }.counted(),
+        Ok(Vec::<Digest>::new())
+    );
+}
+
+// Requirement: An independent rebuild is counted, never made
+
+fn rebuild() -> RequiredClaim {
+    RequiredClaim {
+        signers: vec![
+            named(HOST, &[ClaimKind::Provenance, ClaimKind::Rebuild], &[]),
+            named("verifier", &[ClaimKind::Rebuild], &[]),
+        ],
+        ..wanted(
+            ClaimKind::Rebuild,
+            named("verifier", &[], &[]),
+            AskedOf::Built,
+        )
+    }
+}
+
+fn rebuild_by(world: &World, published: &Published, signer: &str, matched: bool) {
+    for artifact in artifacts(published) {
+        attach(
+            world,
+            &artifact,
+            ClaimKind::Rebuild,
+            signer,
+            json!({ "matched": matched }),
+        );
+    }
+}
+
+#[test]
+fn a_rebuild_by_the_offering_host_does_not_count() {
+    let (world, published) = published(vec![provenance()]);
+    rebuild_by(&world, &published, HOST, true);
+    let (_, claim, why) = wanting(count(&world, &channel(vec![rebuild()])));
+    assert_eq!(claim, rebuild());
+    assert_eq!(
+        why,
+        WhyWanting::Unmatched {
+            signer: SignerId::new(HOST)
+        }
+    );
+}
+
+#[test]
+fn a_rebuild_that_did_not_match_does_not_count_and_one_that_did_does() {
+    let (world, published) = published(vec![provenance()]);
+    rebuild_by(&world, &published, "verifier", false);
+    let (_, _, why) = wanting(count(&world, &channel(vec![rebuild()])));
+    assert_eq!(
+        why,
+        WhyWanting::Unmatched {
+            signer: SignerId::new("verifier")
+        }
+    );
+    rebuild_by(&world, &published, "verifier", true);
+    let counted = count(&world, &channel(vec![rebuild()]));
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+}
+
+// Requirement: A verdict counts only carried in the artifact's provenance
+
+#[test]
+fn a_verdict_attached_on_its_own_does_not_count() {
+    let world = World::new();
+    world.fakes.policy.require(
+        Audience::Acceptance,
+        Required::Acceptance {
+            claims: vec![provenance(), tested()],
+        },
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    for artifact in artifacts(&published) {
+        attach(
+            &world,
+            &artifact,
+            ClaimKind::Verdict,
+            LANDING,
+            json!({ "check": "test", "outcome": "pass" }),
+        );
+    }
+    let (artifact, claim, _) = wanting(count(&world, &channel(vec![])));
+    assert_eq!(artifact, artifacts(&published)[0]);
+    assert_eq!(claim, tested());
+}
+
+// Requirement: A check writes nothing, and timber signs no acceptance
+
+#[test]
+fn a_check_writes_nothing_and_signs_nothing() {
+    let (world, _) = published(vec![provenance(), tested()]);
+    let before = counts(&world);
+    count(&world, &channel(vec![]));
+    wanting(count(&world, &channel(vec![reviewed()])));
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+}
+
+#[test]
+fn an_acceptance_already_attached_counts_for_nothing_and_stays() {
+    let (world, published) = published(vec![provenance()]);
+    let (_, index) = version_of(&published);
+    attach(&world, index, ClaimKind::Acceptance, "gate", json!({}));
+    let held = world.fakes.store.claims_of(index).unwrap();
+    let acceptance = wanted(
+        ClaimKind::Acceptance,
+        named("gate", &[ClaimKind::Acceptance], &[]),
+        AskedOf::Every,
+    );
+    let (_, claim, why) = wanting(count(&world, &channel(vec![acceptance.clone()])));
+    assert_eq!(claim, acceptance);
+    assert_eq!(why, WhyWanting::Missing);
+    let (_, claim, _) = wanting(count(&world, &channel(vec![reviewed()])));
+    assert_eq!(claim, reviewed());
+    assert_eq!(world.fakes.store.claims_of(index).unwrap(), held);
+    assert!(held
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .any(|c| c.kind == ClaimKind::Acceptance));
+}
+
+#[test]
+fn claims_that_cannot_be_read_are_unreadable_naming_the_digest() {
+    let (world, _) = published(vec![provenance()]);
+    world.fakes.store.fault(
+        StoreOp::ClaimsOf,
+        timber_fakes::Fault::Unreadable("connection reset by peer".into()),
+        timber_fakes::Times::UntilHealed,
+    );
+    let Err(SeamError::Unreadable(u)) = judged(&world, &named_version("0.2.0"), &channel(vec![]))
+    else {
+        panic!("claims that cannot be read were judged")
+    };
+    assert_eq!(u.source.seam, Seam::Store);
+    assert_eq!(u.said.as_deref(), Some("connection reset by peer"));
+}

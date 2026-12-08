@@ -9,6 +9,7 @@ mod after;
 mod apply;
 mod cache;
 mod carry;
+mod check;
 mod claim;
 mod follow;
 mod gate;
