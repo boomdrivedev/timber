@@ -38,7 +38,8 @@ its policy was read at, and then, for each channel the policy declares
 (131), its component, the channel it is bound to where it is one, and
 the version it is at or that it is empty (31). Below each version is
 the chain of promotions that put it there, newest first: the version it
-moved from, who asked, when, and the claim (33). Beneath each promotion
+moved from, who signed the move and its kind, the policy's or a
+person's, when, and the claim (33). Beneath each promotion
 are the notes of the version it moved to, so the chain reads as the
 channel's changelog (134). They are rendered again from the
 repository's own history, on any machine: the version's tag, the
@@ -86,7 +87,10 @@ unreadable, with the reason. An environment no counted report names,
 one whose channel was never promoted among them, is unreadable saying
 so, never shown as converged (98). One that comes after others names
 them, and is never waiting on a person, since its channel moves on
-their reports (37).
+their reports, at `timber follow`, the policy's move; an apply moves no
+channel (37). Every apply checks the move at the head of its channel
+before its target is asked anything: its signer for its kind, where it
+moves from, and the claims its version carries.
 
 Beside an environment that is behind are the notes of every version
 between what it runs and what it should, `ahead` where what it should
@@ -176,7 +180,7 @@ command run in a checkout of it does.
 
 | surface | what it is | status |
 |---|---|---|
-| the command line | `push`, `push --left`, `sync`, `rebuild`, `publish`, `verify`, `status`, `promote` and `serve`, each with a machine-readable answer | built |
+| the command line | `push`, `push --left`, `sync`, `rebuild`, `publish`, `verify`, `status`, `follow`, `promote`, `apply` and `serve`, each with a machine-readable answer | built |
 | the pages | every repository the host knows at `http://127.0.0.1:7420/`, and each at `http://127.0.0.1:7420/<owner>/<name>/status`, each with its JSON beside it, served by the host's one `timber serve` | built |
 | the command line, to come | `attest`, with a machine-readable answer | designed |
 | Claude Code | a plugin whose skill and command read status and verdicts in a session, and refuse the ecosystem's own publish command where timber is bound | designed |
