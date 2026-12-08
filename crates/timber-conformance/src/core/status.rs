@@ -863,6 +863,7 @@ pub(crate) fn declares(
                 profile: TargetProfile::new(TARGET),
                 settings: json!({}),
             }),
+            applied_by: None,
         },
     );
 }

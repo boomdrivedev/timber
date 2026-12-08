@@ -1118,6 +1118,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
                     profile: TargetProfile::new("fake"),
                     settings: serde_json::json!({}),
                 }),
+                applied_by: None,
             },
         );
     }
@@ -1593,6 +1594,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
             waits: false,
             approvers: vec![],
             target: None,
+            applied_by: None,
         },
     );
     host.fakes.policy.require(

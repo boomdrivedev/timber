@@ -235,12 +235,27 @@ pub struct TargetTable {
     pub settings: serde_json::Value,
 }
 
+/// What runs an environment's apply, as the policy writes `runs`: the
+/// repository's CI service, a kind that a host of the drive takes, or a
+/// scheduler on its own clock, each by its one name as written
+/// (an-apply-runs-wherever-the-operator-binds-it). It is written as one
+/// key, `ci`, `kind` or `schedule`, the file's own form.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppliedBy {
+    Ci(String),
+    Kind(String),
+    Schedule(String),
+}
+
 /// An environment the policy declares: the channel it follows, with its
 /// component (a-channel-is-its-component-and-its-name), the one made for
 /// it where it waits or comes after another
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
-/// waits, and whom it waits on where it does; and its target where it
-/// names one.
+/// waits, and whom it waits on where it does; its target where it names
+/// one; and what runs its apply where it names one, which the policy
+/// carries and acts on none of
+/// (an-apply-runs-wherever-the-operator-binds-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredEnvironment {
     pub name: EnvironmentName,
@@ -248,6 +263,8 @@ pub struct DeclaredEnvironment {
     pub waits: bool,
     pub approvers: Vec<SignerId>,
     pub target: Option<TargetTable>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_by: Option<AppliedBy>,
 }
 
 /// How long a repository keeps its cache entries from their push, in
@@ -703,6 +720,7 @@ mod tests {
                 profile: TargetProfile::new("pushed"),
                 settings: json!({ "at": "a place of its own", "outputs": ["site"] }),
             }),
+            applied_by: None,
         };
         assert_eq!(
             serde_json::to_value(&prod).unwrap(),
@@ -725,11 +743,78 @@ mod tests {
             waits: false,
             approvers: vec![],
             target: None,
+            applied_by: None,
         };
         let json = serde_json::to_value(&beta).unwrap();
         assert_eq!(json["target"], Value::Null, "{json}");
         round_trip(beta.clone());
         round_trip(vec![prod, beta]);
         round_trip(Vec::<DeclaredEnvironment>::new());
+    }
+
+    #[test]
+    fn an_environments_applied_by_is_written_as_the_file_writes_runs() {
+        let production = DeclaredEnvironment {
+            name: EnvironmentName::new("production"),
+            channel: ChannelId::new(
+                Some(ComponentName::new("control-plane")),
+                ChannelName::new("stable"),
+            ),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        };
+        let json = serde_json::to_value(&production).unwrap();
+        assert_eq!(
+            json["applied_by"],
+            json!({ "ci": "github-actions" }),
+            "{json}"
+        );
+        round_trip(production.clone());
+
+        for (applied_by, written) in [
+            (
+                AppliedBy::Ci("github-actions".into()),
+                json!({ "ci": "github-actions" }),
+            ),
+            (
+                AppliedBy::Kind("timber/apply".into()),
+                json!({ "kind": "timber/apply" }),
+            ),
+            (
+                AppliedBy::Schedule("dagu".into()),
+                json!({ "schedule": "dagu" }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&applied_by).unwrap(), written);
+            round_trip(applied_by.clone());
+            round_trip(DeclaredEnvironment {
+                applied_by: Some(applied_by),
+                ..production.clone()
+            });
+        }
+
+        let by_hand = DeclaredEnvironment {
+            applied_by: None,
+            ..production.clone()
+        };
+        let json = serde_json::to_value(&by_hand).unwrap();
+        assert!(json.get("applied_by").is_none(), "{json}");
+        round_trip(by_hand.clone());
+
+        let before: DeclaredEnvironment = serde_json::from_value(json!({
+            "name": "production",
+            "channel": { "component": "control-plane", "name": "stable" },
+            "waits": false,
+            "approvers": [],
+            "target": null,
+        }))
+        .unwrap();
+        assert_eq!(before, by_hand);
+        assert!(serde_json::to_value(&before)
+            .unwrap()
+            .get("applied_by")
+            .is_none());
     }
 }

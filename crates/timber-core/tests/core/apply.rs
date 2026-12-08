@@ -118,6 +118,7 @@ fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredEnvironment {
             profile: TargetProfile::new(p),
             settings: settings(),
         }),
+        applied_by: None,
     }
 }
 

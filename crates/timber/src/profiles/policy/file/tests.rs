@@ -1033,6 +1033,7 @@ fn environment(
             profile: TargetProfile::new(profile),
             settings,
         }),
+        applied_by: None,
     }
 }
 

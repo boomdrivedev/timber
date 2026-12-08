@@ -1274,6 +1274,7 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
             waits,
             approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
             target: None,
+            applied_by: None,
         },
     );
 }

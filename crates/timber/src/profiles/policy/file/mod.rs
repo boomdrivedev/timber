@@ -1117,6 +1117,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 waits: manual,
                 approvers,
                 target,
+                applied_by: None,
             });
         }
     }

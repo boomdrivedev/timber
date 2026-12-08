@@ -562,6 +562,7 @@ mod tests {
                         profile: TargetProfile::new(profile),
                         settings,
                     }),
+                    applied_by: None,
                 },
             );
         }
