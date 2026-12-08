@@ -675,7 +675,7 @@ in
     exec = ''exec ${installHooks}/bin/install-hooks "$@"'';
   };
 
-  # `devenv shell -- site-dev`: the site at http://localhost:4321/timber/.
+  # `devenv shell -- site-dev`: the site at http://localhost:4321/.
   scripts.site-dev = {
     description = "The site, served with live reload: astro dev";
     exec = ''

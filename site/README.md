@@ -6,7 +6,7 @@ published by `.github/workflows/pages.yml` on every push to `main` that
 touches `site/` or the README.
 
 ```sh
-devenv shell -- site-dev                      # http://localhost:4321/timber/
+devenv shell -- site-dev                      # http://localhost:4321/
 devenv shell -- moon run site:build           # dist/, with every internal link checked
 devenv shell -- bash -c 'cd site && bun run shots <dir>'   # screenshots, after a build
 ```
