@@ -21,7 +21,7 @@
 
 ## 4. The claims and the repository's context
 
-- [ ] 4.1 Load the skill `boom:proposing-claims`, then propose to Boom a new version of `nothing-commercial` that amends `nothing-commercial@80a056165cac`: its words stand, and its list of what does not break it adds a product's site whose links lead to its product's pricing and sign-up on the app's address, the site holding no price, plan or limit, with `each-products-site-holds-no-price-and-the-cloud-serves-its-pricing@fc61c748acd8` as its source and this change as its provenance (design, departures). Check: `boom show nothing-commercial` lists the new version as proposed, amending `80a056165cac`.
+- [x] 4.1 Load the skill `boom:proposing-claims`, then propose to Boom a new version of `nothing-commercial` that amends `nothing-commercial@80a056165cac`: its words stand, and its list of what does not break it adds a product's site whose links lead to its product's pricing and sign-up on the app's address, the site holding no price, plan or limit, with `each-products-site-holds-no-price-and-the-cloud-serves-its-pricing@fc61c748acd8` as its source and this change as its provenance (design, departures). Check: `boom show nothing-commercial` lists the new version as proposed, amending `80a056165cac`.
 - [ ] 4.2 `openspec/config.yaml`'s context says that nothing commercial appears in the repository but the site's links to timber's pricing and sign-up on `app.timber.dev`, and that the site holds no price, plan or limit (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`). Check: `devenv shell -- openspec instructions proposal --change timbers-site-serves-at-timber-dev-and-links-to-its-pricing --json | jq -r .context | grep -n app.timber.dev` prints the line.
 
 ## Workflow follow-up
