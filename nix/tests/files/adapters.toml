@@ -1,0 +1,7 @@
+# Written by timber's flake module from services.timber.settings; a change goes there.
+
+[adapters.fly]
+apply = [["flyctl", "deploy", "--app", "{{app}}"]]
+credentials = "value"
+
+[adapters.fly.settings.app]

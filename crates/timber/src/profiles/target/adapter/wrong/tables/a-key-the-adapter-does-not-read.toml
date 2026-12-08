@@ -1,0 +1,3 @@
+# A region, which the adapter does not read.
+stage = "production"
+region = "eu"

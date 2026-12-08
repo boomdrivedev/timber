@@ -1,0 +1,6 @@
+# A read naming where the index is and not when it converged.
+apply = [["tool", "deploy"]]
+
+[read]
+run = [["tool", "status"]]
+index = "/index"

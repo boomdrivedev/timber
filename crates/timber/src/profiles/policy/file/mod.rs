@@ -7,8 +7,11 @@
 //! (a-version-belongs-to-a-declared-component;
 //! `the-policy-seam-answers-the-repositorys-declarations`, the module
 //! [`declarations`]); and of each environment its `channel`, `policy`,
-//! `after`, `approvers` and the one key of its `target`, carrying that
-//! key's table to the target as written. It leaves every other reader's
+//! `after`, `approvers` and the one key of its `target`, the adapter,
+//! carrying that key's table to the target as written, with the
+//! repository's definition of that adapter, its `[adapters.<name>]`, as
+//! written and judged in no part
+//! (timber-meets-each-system-through-an-adapter). It leaves every other reader's
 //! keys alone. The file is read with git and parsed once at a revision, and
 //! that one parse serves every operation:
 //!
@@ -295,7 +298,9 @@ struct Givens {
 /// table as written, read when its audience is asked, so a key it does
 /// not hold is unreadable naming the table, the channels' and the
 /// environments' tables as written, read once the components are known,
-/// and the repository's declarations, judged when they are asked.
+/// the repository's definitions of adapters as written, carried with the
+/// environments whose target names each, and the repository's
+/// declarations, judged when they are asked.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -317,6 +322,7 @@ struct File {
     projections: BTreeMap<OutputName, RawProjection>,
     #[serde(default)]
     build: BuildTable,
+    adapters: Option<toml::Value>,
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
@@ -1038,8 +1044,12 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         ));
     }
 
-    // 4: the environments, and the channels their words make
+    // 4: the repository's definitions of adapters, each carried as
+    // written with the environments whose target names it
+    // (timber-meets-each-system-through-an-adapter); then the
+    // environments, and the channels their words make
     // (an-environment-that-waits-converges-only-by-a-promotion).
+    let adapters = adapters_of(&table.file.adapters)?;
     let environments: Vec<(Option<ComponentName>, String, String, EnvironmentTable)> = tables(
         &table.file.environments,
         "environments",
@@ -1080,7 +1090,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                     "{env_table} names approvers, and only a manual environment waits on a yes: no one says yes to an environment whose policy is auto (C.10)"
                 ));
             }
-            let target = target_of(env_table, &env.target)?;
+            let target = target_of(env_table, &env.target, &adapters)?;
             follows.push(((*env_table).clone(), scope.clone(), channel.clone()));
             let approvers = approvers_of(env_table, &env.approvers, &table.file.signers)?;
             let bound = if !env.after.is_empty() {
@@ -1284,17 +1294,57 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
 
 /// The form an environment's `target` takes, as an answer that refuses
 /// one says it.
-const TARGET_FORM: &str = "an environment's target is a table of one key, its target's profile, whose value is that target's own table (C.10)";
+const TARGET_FORM: &str = "an environment's target is a table of one key, the adapter it is reached through, whose value is that adapter's own table, its settings and its credentials (C.10)";
+
+/// The form `[adapters]` takes, as an answer that refuses one says it.
+const ADAPTERS_FORM: &str =
+    "[adapters] is a table of tables, each the definition of the adapter it is named for";
+
+/// The repository's definitions of adapters, by name, each its table as
+/// written in its JSON form, judged in no part here: the target made from
+/// it reads it (timber-meets-each-system-through-an-adapter). None where
+/// the file writes no `[adapters]`. An `[adapters]` that is no table, or
+/// an `[adapters.<name>]` that is no table, is the words that make the
+/// file unreadable, naming that table.
+fn adapters_of(
+    adapters: &Option<toml::Value>,
+) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    let Some(adapters) = adapters else {
+        return Ok(BTreeMap::new());
+    };
+    let adapters = adapters
+        .as_table()
+        .ok_or_else(|| format!("[adapters] is no table, and {ADAPTERS_FORM}"))?;
+    adapters
+        .iter()
+        .map(|(name, definition)| {
+            let table = format!("[adapters.{name}]");
+            if !definition.is_table() {
+                return Err(format!("{table} is no table, and {ADAPTERS_FORM}"));
+            }
+            let json = json_of(definition, &|n| {
+                format!("{table} holds {n}, a number a definition cannot carry")
+            })?;
+            Ok((name.clone(), json))
+        })
+        .collect()
+}
 
 /// The target the environment's table `table` names in `target`: the
-/// profile its one key names, and that key's table, the target's own
+/// adapter its one key names, that key's table, the target's own
 /// settings, carried as written and read nothing of here, since the
 /// target alone reads them (timber-keeps-no-credential,
-/// the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy);
+/// the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy),
+/// and the repository's definition of that adapter among `adapters`,
+/// where the file writes one (timber-meets-each-system-through-an-adapter);
 /// none where it names no target. A `target` that is no table, that names
-/// no profile or several, or whose profile's value is no table, is the
+/// no adapter or several, or whose adapter's value is no table, is the
 /// words that make the file unreadable, naming the table and `target`.
-fn target_of(table: &str, target: &Option<toml::Value>) -> Result<Option<TargetTable>, String> {
+fn target_of(
+    table: &str,
+    target: &Option<toml::Value>,
+    adapters: &BTreeMap<String, serde_json::Value>,
+) -> Result<Option<TargetTable>, String> {
     let Some(target) = target else {
         return Ok(None);
     };
@@ -1302,11 +1352,11 @@ fn target_of(table: &str, target: &Option<toml::Value>) -> Result<Option<TargetT
         .as_table()
         .ok_or_else(|| format!("{table} names target, which is no table, and {TARGET_FORM}"))?;
     let keys: Vec<(&String, &toml::Value)> = target.iter().collect();
-    let (profile, value) = match keys.as_slice() {
+    let (adapter, value) = match keys.as_slice() {
         [one] => *one,
         [] => {
             return Err(format!(
-                "{table} names target with no profile in it, and {TARGET_FORM}"
+                "{table} names target with no adapter in it, and {TARGET_FORM}"
             ))
         }
         several => {
@@ -1319,37 +1369,47 @@ fn target_of(table: &str, target: &Option<toml::Value>) -> Result<Option<TargetT
     };
     if !value.is_table() {
         return Err(format!(
-            "{table} names target.{profile}, which is no table, and {TARGET_FORM}"
+            "{table} names target.{adapter}, which is no table, and {TARGET_FORM}"
         ));
     }
     Ok(Some(TargetTable {
-        profile: TargetProfile::new(profile),
-        settings: settings_of(table, profile, value)?,
+        profile: TargetProfile::new(adapter),
+        settings: settings_of(table, adapter, value)?,
+        definition: adapters.get(adapter).cloned(),
     }))
 }
 
-/// A target's settings as `target.<profile>` of the table `table` writes
-/// them, in the form the policy answers them: each value as its JSON
-/// one, a date or a time as the text TOML writes it. A float JSON cannot
-/// hold, an infinity or not a number, is the words that make the file
-/// unreadable.
+/// A target's settings as `target.<adapter>` of the table `table` writes
+/// them, in the form the policy answers them, [`json_of`]'s. A float JSON
+/// cannot hold, an infinity or not a number, is the words that make the
+/// file unreadable.
 fn settings_of(
     table: &str,
-    profile: &str,
+    adapter: &str,
     value: &toml::Value,
 ) -> Result<serde_json::Value, String> {
+    json_of(value, &|n| {
+        format!(
+            "{table} names target.{adapter} holding {n}, a number a target's settings cannot carry"
+        )
+    })
+}
+
+/// `value` in its JSON form: each value as its JSON one, a date or a
+/// time as the text TOML writes it. A float JSON cannot hold, an infinity
+/// or not a number, is the words `refused` gives of it.
+fn json_of(
+    value: &toml::Value,
+    refused: &dyn Fn(f64) -> String,
+) -> Result<serde_json::Value, String> {
     use serde_json::Value as Json;
-    let of = |value: &toml::Value| settings_of(table, profile, value);
+    let of = |value: &toml::Value| json_of(value, refused);
     Ok(match value {
         toml::Value::String(text) => Json::String(text.clone()),
         toml::Value::Integer(n) => Json::from(*n),
         toml::Value::Float(n) => serde_json::Number::from_f64(*n)
             .map(Json::Number)
-            .ok_or_else(|| {
-                format!(
-                    "{table} names target.{profile} holding {n}, a number a target's settings cannot carry"
-                )
-            })?,
+            .ok_or_else(|| refused(*n))?,
         toml::Value::Boolean(b) => Json::Bool(*b),
         toml::Value::Datetime(at) => Json::String(at.to_string()),
         toml::Value::Array(items) => Json::Array(items.iter().map(of).collect::<Result<_, _>>()?),
@@ -1889,6 +1949,7 @@ impl File {
             version: RawRule::default(),
             projections: BTreeMap::new(),
             build: BuildTable::default(),
+            adapters: None,
         }
     }
 }

@@ -1,0 +1,6 @@
+# A default naming another setting.
+apply = [["flyctl", "deploy", "--app", "{{app}}", "--config", "{{config}}"]]
+
+[settings]
+app = {}
+config = { default = "{{app}}.toml" }

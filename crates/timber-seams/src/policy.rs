@@ -226,13 +226,18 @@ text! {
     TargetProfile
 }
 
-/// An environment's target: the profile its `target` table names by its
-/// one key, and that key's table as written, the target's own settings,
-/// which the target alone reads (timber-keeps-no-credential).
+/// An environment's target: the adapter its `target` table names by its
+/// one key, that key's table as written, the target's own settings,
+/// which the target alone reads (timber-keeps-no-credential), and the
+/// repository's definition of that adapter as written, where its file
+/// writes one (timber-meets-each-system-through-an-adapter). An answer
+/// carrying no definition writes no `definition` key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetTable {
     pub profile: TargetProfile,
     pub settings: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<serde_json::Value>,
 }
 
 /// An environment the policy declares: the channel it follows, with its
@@ -693,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn an_environment_reads_back_with_its_targets_settings_or_none() {
+    fn an_environment_reads_back_with_its_targets_settings_and_definition_or_none() {
         let prod = DeclaredEnvironment {
             name: EnvironmentName::new("prod"),
             channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("prod")),
@@ -702,8 +707,11 @@ mod tests {
             target: Some(TargetTable {
                 profile: TargetProfile::new("pushed"),
                 settings: json!({ "at": "a place of its own", "outputs": ["site"] }),
+                definition: None,
             }),
         };
+        let json = serde_json::to_value(&prod).unwrap();
+        assert_eq!(json["target"].get("definition"), None, "{json}");
         assert_eq!(
             serde_json::to_value(&prod).unwrap(),
             json!({
@@ -719,6 +727,27 @@ mod tests {
         );
         round_trip(prod.clone());
 
+        let defined = DeclaredEnvironment {
+            name: EnvironmentName::new("production"),
+            channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("stable")),
+            waits: false,
+            approvers: vec![],
+            target: Some(TargetTable {
+                profile: TargetProfile::new("fly"),
+                settings: json!({ "app": "acme-web" }),
+                definition: Some(json!({
+                    "credentials": "value",
+                    "settings": { "app": {} },
+                    "apply": [["flyctl", "deploy", "--app", "{{app}}"]],
+                })),
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&defined).unwrap()["target"]["definition"]["apply"],
+            json!([["flyctl", "deploy", "--app", "{{app}}"]])
+        );
+        round_trip(defined.clone());
+
         let beta = DeclaredEnvironment {
             name: EnvironmentName::new("staging"),
             channel: ChannelId::new(None, ChannelName::new("beta")),
@@ -729,7 +758,7 @@ mod tests {
         let json = serde_json::to_value(&beta).unwrap();
         assert_eq!(json["target"], Value::Null, "{json}");
         round_trip(beta.clone());
-        round_trip(vec![prod, beta]);
+        round_trip(vec![prod, defined, beta]);
         round_trip(Vec::<DeclaredEnvironment>::new());
     }
 }

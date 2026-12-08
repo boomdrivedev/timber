@@ -1,0 +1,3 @@
+# A folder written as a list.
+folder = ["workers", "control-plane"]
+apply = [["tool", "deploy"]]
