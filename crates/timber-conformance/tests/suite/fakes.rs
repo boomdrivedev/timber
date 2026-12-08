@@ -96,6 +96,60 @@ fn the_fake_signer_keeps_the_signers_contract() {
 }
 
 #[test]
+fn the_fake_signer_keeps_the_signers_contract_as_a_scripted_member() {
+    run(signer::GROUP, &signer::scenarios(), &|| {
+        Box::new(FakeSignerRig::member())
+    })
+    .assert();
+}
+
+/// The fake signer tells a scripted member's signature as made by that
+/// member, through a listing that carries its root, and every other
+/// identity's with no member.
+#[test]
+fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
+    use timber_conformance::fakes::{member, root};
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Claim, ClaimKind, MemberId, Revision, Signer, SignerId};
+
+    let fake = FakeSigner::new();
+    let promotion = Claim {
+        subject: Digest::of(b"an index"),
+        kind: ClaimKind::Promotion,
+        revision: Revision::new("4f2a9c1"),
+        build: None,
+        body: serde_json::json!({}),
+    };
+    let (chuck, desk) = (SignerId::new("chuck"), SignerId::new("desk"));
+    let (mbr, acme) = (MemberId::new("mbr_7Q2"), root("acme"));
+
+    fake.member(&chuck, &mbr, &acme);
+    fake.hold(&chuck);
+    let by_chuck = fake.sign(&promotion, &chuck).unwrap();
+    let made = fake
+        .verify(&by_chuck, &[member(&chuck, &mbr, &acme)])
+        .unwrap();
+    assert_eq!(
+        (made.signer, made.expired, made.ran, made.member),
+        (chuck.clone(), false, None, Some(mbr.clone()))
+    );
+    assert!(
+        fake.verify(&by_chuck, &[member(&chuck, &mbr, &root("globex"))])
+            .is_err(),
+        "a member's signature verified through a listing under another root"
+    );
+    assert!(
+        fake.verify(&by_chuck, &[named(&chuck)]).is_err(),
+        "a member's signature verified through a listing that carries no root"
+    );
+
+    fake.hold(&desk);
+    let by_desk = fake.sign(&promotion, &desk).unwrap();
+    let made = fake.verify(&by_desk, &[named(&desk)]).unwrap();
+    assert_eq!((made.signer, made.member), (desk, None));
+}
+
+#[test]
 fn the_fake_policy_keeps_the_policys_contract() {
     run(policy::GROUP, &policy::scenarios(), &|| {
         Box::new(FakePolicyRig::new())

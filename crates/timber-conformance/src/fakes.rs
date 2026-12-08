@@ -16,9 +16,9 @@ use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
     EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Landing, Ledger, Left,
-    Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Ran, Range,
-    Report, Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
-    TargetProfile, Verdict, Verified, Version, IN_TOTO,
+    MemberId, Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Ran,
+    Range, Report, Required, Requirement, Revision, Root, Seams, Signature, Signer, SignerId,
+    Store, Target, TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::binding::BindingRig;
@@ -328,10 +328,12 @@ impl LandingRig for FakeLandingRig {
 }
 
 /// The fake signer, holding the host's identity, scripted as a CI job's
-/// signing in a run on `main`, and reading every listing but `hello`,
-/// which no profile's form is.
+/// signing in a run on `main`, or as a member under a root signing in no
+/// run, and reading every listing but `hello`, which no profile's form
+/// is.
 pub struct FakeSignerRig {
     pub fakes: Fakes,
+    member: Option<(MemberId, Root)>,
 }
 
 impl FakeSignerRig {
@@ -341,6 +343,12 @@ impl FakeSignerRig {
     /// The branch the rig's identity signs in a run on.
     pub const BRANCH: &'static str = "main";
 
+    /// The member id the member rig's identity signs as.
+    pub const MEMBER: &'static str = "mbr_7Q2";
+
+    /// The root the member rig's identity is certified under.
+    pub const ROOT: &'static str = "acme";
+
     pub fn new() -> Self {
         let fakes = Fakes::new();
         fakes.signer.hold(&SignerId::new(Self::HOST));
@@ -348,7 +356,47 @@ impl FakeSignerRig {
             .signer
             .in_run(&SignerId::new(Self::HOST), Some(&Branch::new(Self::BRANCH)));
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
-        FakeSignerRig { fakes }
+        FakeSignerRig {
+            fakes,
+            member: None,
+        }
+    }
+
+    /// The rig with its identity scripted as the member [`Self::MEMBER`]
+    /// under the root [`Self::ROOT`], signing in no run, and named by a
+    /// listing that carries that root.
+    pub fn member() -> Self {
+        let fakes = Fakes::new();
+        let host = SignerId::new(Self::HOST);
+        let (member, root) = (MemberId::new(Self::MEMBER), root(Self::ROOT));
+        fakes.signer.hold(&host);
+        fakes.signer.member(&host, &member, &root);
+        fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
+        FakeSignerRig {
+            fakes,
+            member: Some((member, root)),
+        }
+    }
+}
+
+/// The root named `name` as a policy over the fakes holds it, its bytes
+/// saying whose it is.
+pub fn root(name: &str) -> Root {
+    Root {
+        name: name.into(),
+        bytes: format!("{name}'s trusted root").into_bytes(),
+    }
+}
+
+/// `id` as a policy names it, a member under `root`, who may claim a
+/// promotion.
+pub fn member(id: &SignerId, member: &MemberId, root: &Root) -> NamedSigner {
+    NamedSigner {
+        id: id.clone(),
+        verified_by: format!("{member}@{}", root.name),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(root.clone()),
     }
 }
 
@@ -394,14 +442,24 @@ impl SignerRig for FakeSignerRig {
     }
 
     fn named(&self, identity: &SignerId) -> NamedSigner {
-        named(identity)
+        match &self.member {
+            Some((_, root)) => NamedSigner {
+                root: Some(root.clone()),
+                ..named(identity)
+            },
+            None => named(identity),
+        }
     }
 
     fn ran(&self) -> Option<Ran> {
-        Some(Ran {
+        self.member.is_none().then(|| Ran {
             branch: Some(Branch::new(Self::BRANCH)),
             revision: Revision::new(crate::seams::signer::REVISION),
         })
+    }
+
+    fn member(&self) -> Option<MemberId> {
+        self.member.as_ref().map(|(member, _)| member.clone())
     }
 
     fn stranger(&self) -> NamedSigner {

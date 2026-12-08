@@ -1,6 +1,7 @@
 //! The fake signer: the identity at hand, the identities that have
-//! expired, the listings it does not read, and the identities a test
-//! scripts as a CI job's, signing in a run. A signature is the digest of
+//! expired, the listings it does not read, the identities a test
+//! scripts as a CI job's, signing in a run, and those it scripts as a
+//! member under a root. A signature is the digest of
 //! the signer's id, the payload's type and the payload, so a changed
 //! claim fails verify and no key is used; the run a signature was made in
 //! is carried in its material, which the signature does not cover, so a
@@ -10,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, Branch, Claim, Digest, Envelope, Made, NamedSigner, Ran, Seam, SeamError,
-    SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
+    canonical, Branch, Claim, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Root, Seam,
+    SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
 use crate::Fake;
@@ -25,9 +26,10 @@ pub enum SignerOp {
 }
 
 /// The identity at hand, the identities that have expired, the
-/// verifiers of the listings it does not read, and the identities that
-/// sign in a CI job's run, by the branch it runs on, none for a run on no
-/// branch.
+/// verifiers of the listings it does not read, the identities that sign
+/// in a CI job's run, by the branch it runs on, none for a run on no
+/// branch, and the identities that are members, by their member id and
+/// the root they are certified under.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
@@ -35,6 +37,7 @@ pub struct SignerState {
     unread: BTreeSet<String>,
     runs: BTreeMap<SignerId, Option<Branch>>,
     stray: BTreeSet<SignerId>,
+    members: BTreeMap<SignerId, (MemberId, Root)>,
 }
 
 /// A signer in memory, with no cryptography.
@@ -82,6 +85,18 @@ impl FakeSigner {
     /// verify tells that run back.
     pub fn in_run(&self, identity: &SignerId, branch: Option<&Branch>) {
         self.state().runs.insert(identity.clone(), branch.cloned());
+    }
+
+    /// `identity` is `member` from now, certified under `root`: verify
+    /// tells each signature it made, through a listing that carries
+    /// `root` as the policy holds it, as made by `member`, and through a
+    /// listing that carries no root or another as no listing's
+    /// (a-yes-that-moves-a-channel-is-the-members-signed-ask). Every other
+    /// identity's signature is told with no member.
+    pub fn member(&self, identity: &SignerId, member: &MemberId, root: &Root) {
+        self.state()
+            .members
+            .insert(identity.clone(), (member.clone(), root.clone()));
     }
 
     /// `identity` signs in no run from now, as a key does.
@@ -172,6 +187,9 @@ impl Signer for FakeSigner {
                     .iter()
                     .find(|held| {
                         named.id == held.signer
+                            && s.members
+                                .get(&named.id)
+                                .is_none_or(|(_, root)| named.root.as_ref() == Some(root))
                             && held.sig
                                 == signature(
                                     &named.id,
@@ -186,7 +204,7 @@ impl Signer for FakeSigner {
                     signer: named.id.clone(),
                     expired: s.expired.contains(&named.id),
                     ran: ran_of(held),
-                    member: None,
+                    member: s.members.get(&named.id).map(|(member, _)| member.clone()),
                 }),
                 None => Err(SeamError::refused(
                     source,
