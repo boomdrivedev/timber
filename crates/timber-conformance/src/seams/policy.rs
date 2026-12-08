@@ -191,6 +191,18 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             cites: &[123, 58, 59],
             run: declarations_that_cannot_be_reached,
         },
+        Scenario {
+            name: "no channel asks an acceptance",
+            plays: None,
+            cites: &[82, 116],
+            run: no_channel_asks_an_acceptance,
+        },
+        Scenario {
+            name: "a channel's promoters and approvers",
+            plays: None,
+            cites: &[82, 32, 33],
+            run: a_channels_promoters_and_approvers,
+        },
     ]
 }
 
@@ -636,5 +648,111 @@ fn declarations_that_cannot_be_reached(rig: &dyn PolicyRig) {
         Seam::Policy,
         &words,
         "declarations",
+    );
+}
+
+/// Each channel the profile gives answers its claims with no acceptance
+/// among them, at a revision that declares the claims each version
+/// requires: every check asks those first, and no channel asks the gate's
+/// acceptance (a-channel-move-is-signed-by-whoever-makes-it).
+fn no_channel_asks_an_acceptance(rig: &dyn PolicyRig) {
+    let at = rig.at(&[(
+        Audience::Acceptance,
+        Required::Acceptance { claims: claims() },
+    )]);
+    for given in rig.given(&[]) {
+        let required = ok(
+            rig.policy()
+                .policy_for(&at, &Audience::Channel(given.channel.clone())),
+            "policy-for a given channel",
+        );
+        assert!(
+            required
+                .claims()
+                .iter()
+                .all(|claim| claim.kind != ClaimKind::Acceptance),
+            "{} asks an acceptance: {required:?}",
+            given.channel
+        );
+    }
+}
+
+/// The ids of `signers`, ordered, so two profiles that list them in
+/// another order answer alike.
+fn ids(signers: &[NamedSigner]) -> Vec<&str> {
+    let mut ids: Vec<&str> = signers.iter().map(|s| s.id.as_str()).collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// The policy for a channel names its promoters, who may sign the
+/// policy's move of it, and who may sign a person's move: the approvers
+/// it names, or, where it names none, each signer the policy lets claim a
+/// promotion, which it answers as no approvers named
+/// (a-channel-move-is-signed-by-whoever-makes-it).
+fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
+    let main = named("main", &[ClaimKind::Promotion], &[]);
+    let desk = named("desk", &[ClaimKind::Promotion], &[]);
+    let promotion = RequiredClaim {
+        kind: ClaimKind::Promotion,
+        check: None,
+        environment: None,
+        signers: vec![main.clone()],
+        asked_of: AskedOf::Every,
+    };
+    let (stable, beta) = (
+        ChannelId::new(None, ChannelName::new("stable")),
+        ChannelId::new(None, ChannelName::new("beta")),
+    );
+    let at = rig.at(&[
+        (
+            Audience::Channel(stable.clone()),
+            Required::Channel {
+                claims: vec![promotion.clone()],
+                bound_to: None,
+                promoted_by: vec![main.clone()],
+                approvers: Approvers::Named(vec![desk.clone()]),
+            },
+        ),
+        (
+            Audience::Channel(beta.clone()),
+            Required::Channel {
+                claims: vec![promotion],
+                bound_to: None,
+                promoted_by: vec![main.clone()],
+                approvers: Approvers::NoneNamed(vec![desk, main]),
+            },
+        ),
+    ]);
+    let stable = ok(
+        rig.policy().policy_for(&at, &Audience::Channel(stable)),
+        "policy-for a channel naming its approvers",
+    );
+    assert_eq!(
+        ids(stable.promoted_by()),
+        ["main"],
+        "stable's promoters are other signers than its policy names"
+    );
+    assert_eq!(
+        stable.approvers().and_then(Approvers::named).map(ids),
+        Some(vec!["desk"]),
+        "stable names desk as its one approver"
+    );
+    let beta = ok(
+        rig.policy().policy_for(&at, &Audience::Channel(beta)),
+        "policy-for a channel naming no approvers",
+    );
+    let approvers = beta
+        .approvers()
+        .expect("a channel's policy answers its approvers");
+    assert_eq!(
+        approvers.named(),
+        None,
+        "beta names no approvers, and its policy answered some"
+    );
+    assert_eq!(
+        ids(approvers.signers()),
+        ["desk", "main"],
+        "a channel naming no approvers is signed for a person by each signer the policy lets claim a promotion"
     );
 }

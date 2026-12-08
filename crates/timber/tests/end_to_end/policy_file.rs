@@ -12,8 +12,8 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredChannel, HeldChannel,
-    Moves, NamedSigner, Policy, Required, Revision, Seam, SeamError, Source,
+    Approvers, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredChannel,
+    HeldChannel, Moves, NamedSigner, Policy, Required, Revision, Seam, SeamError, Source,
 };
 
 /// The given channels as timber ships them, beside the profile.
@@ -50,7 +50,8 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 /// file binds a channel only to one it declares
 /// (a-channel-is-its-component-and-its-name). Where the signers they
 /// name hold one that may claim provenance and none that may claim
-/// acceptance, the file also lists a gate no audience names, so it
+/// acceptance, and each channel's table names its approvers where it
+/// names any, each under `[signers]` too, the file also lists a gate no audience names, so it
 /// answers those signers as `policies` scripts them and not as the
 /// profile's given gate (the-host-binds-its-seams-in-one-file).
 fn policy_file(policies: &[(Audience, Required)]) -> String {
@@ -59,6 +60,12 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
         .iter()
         .flat_map(|(_, required)| required.claims())
         .flat_map(|claim| &claim.signers)
+        .chain(
+            policies
+                .iter()
+                .filter_map(|(_, required)| required.approvers())
+                .flat_map(Approvers::signers),
+        )
     {
         let held = signers.entry(named.id.to_string()).or_insert(named);
         assert_eq!(
@@ -102,6 +109,12 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
         text.push_str(&format!("[{table}]\n"));
         if let Some(bound_to) = required.bound_to() {
             text.push_str(&format!("bound_to = {}\n", quoted(bound_to.as_str())));
+        }
+        if let Some(approvers) = required.approvers().and_then(Approvers::named) {
+            text.push_str(&format!(
+                "approvers = {}\n",
+                list(approvers.iter().map(|s| s.id.as_str()))
+            ));
         }
         text.push_str("require = [\n");
         for claim in required.claims() {

@@ -1,5 +1,9 @@
 //! The fake policy: what each audience requires, for every revision or
-//! for one, which channels move on each publish, which come after
+//! for one, the claims each version requires as acceptance's, and each
+//! channel's own claims, its promoters and who may sign a person's move
+//! of it, the approvers it names or, none named, the signers a test lets
+//! claim a promotion (a-channel-move-is-signed-by-whoever-makes-it);
+//! which channels move on each publish, which come after
 //! environments, the givens it holds off, and the environments each
 //! revision declares, as a test scripts it. A channel carries its
 //! component (a-channel-is-its-component-and-its-name), and the fake
@@ -86,7 +90,10 @@ impl FakePolicy {
         Fake::with(Seam::Policy, PolicyState::default())
     }
 
-    /// What `audience` requires at every revision.
+    /// What `audience` requires at every revision: for acceptance, the
+    /// claims each version requires; for a channel, its own claims, its
+    /// promoters and its approvers, named or, none named, the signers the
+    /// policy lets claim a promotion, answered as scripted.
     pub fn require(&self, audience: Audience, required: Required) {
         self.state().every.insert(audience, required);
     }
@@ -99,14 +106,14 @@ impl FakePolicy {
             .insert((revision.clone(), audience), required);
     }
 
-    /// `channel`, where a policy is held for it, moves on each accepted
-    /// publish at every revision, taking prereleases too where
+    /// `channel`, where a policy is held for it, moves on each publish by
+    /// the policy's move at every revision, taking prereleases too where
     /// `prereleases`.
     pub fn follows(&self, channel: &ChannelId, prereleases: bool) {
         self.state().follows.insert(channel.clone(), prereleases);
     }
 
-    /// `channel` moves on each accepted publish at `revision`, taking
+    /// `channel` moves on each publish by the policy's move at `revision`, taking
     /// prereleases too where `prereleases`.
     pub fn follows_at(&self, revision: &Revision, channel: &ChannelId, prereleases: bool) {
         self.state()
