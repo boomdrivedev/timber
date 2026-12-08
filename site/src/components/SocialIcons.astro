@@ -1,0 +1,25 @@
+---
+// Pricing and Sign up, to timber's pricing and sign-up in the cloud, then
+// Starlight's own icons: in every page's header at 50rem and wider, and in
+// the mobile menu of every page with a sidebar
+// (each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+import { pricing, signUp } from '../app';
+---
+
+<a class="app-link" href={pricing}>Pricing</a>
+<a class="app-link" href={signUp}>Sign up</a>
+<Default />
+
+<style>
+  .app-link {
+    color: var(--sl-color-text-accent);
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .app-link:hover {
+    color: var(--sl-color-white);
+  }
+</style>

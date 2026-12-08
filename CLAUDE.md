@@ -68,12 +68,12 @@ by hand.
 | layer | what | about |
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck, the flake's evaluation against no store among them: `moon run ':#check-static'` | the gate |
-| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build: `moon run ':#check-fast'` | under a minute |
+| `check-fast` | format, lint, the toolchain pins, each crate's unit and seam tests, the site's build and the check of its pages: `moon run ':#check-fast'` | under a minute |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `moon run ':#check-tools'` | by hand |
 
 ## The site
 
-`site/` is the Starlight site at https://boomdrivedev.github.io/timber,
+`site/` is the Starlight site at https://timber.dev,
 published by `.github/workflows/pages.yml`. `site/README.md` says where
 its pages and diagram live.
 

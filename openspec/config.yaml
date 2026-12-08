@@ -25,7 +25,9 @@ context: |
   The words are the statement's vocabulary (its section 3): specs, design
   and code use its terms as it defines them and redefine none. Nothing
   commercial, no pricing, tier, hosted plan or customer, appears in this
-  repository (nothing-commercial).
+  repository (nothing-commercial), but the site's links to timber's
+  pricing and sign-up on app.timber.dev. The site holds no price, plan
+  or limit (each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
 
   Every cargo and moon command runs inside devenv shell. Commit by
   pathspec only: git add <paths>; git commit -m "<subject>" -- <paths>.

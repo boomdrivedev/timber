@@ -1,13 +1,13 @@
-// The site, built by Astro with Starlight and published to GitHub Pages at
-// https://boomdrivedev.github.io/timber by .github/workflows/pages.yml.
+// The site, built by Astro with Starlight for the root of
+// https://timber.dev and published to GitHub Pages by
+// .github/workflows/pages.yml.
 
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 
 export default defineConfig({
-  site: "https://boomdrivedev.github.io",
-  base: "/timber",
+  site: "https://timber.dev",
   integrations: [
     starlight({
       title: "timber",
@@ -21,12 +21,14 @@ export default defineConfig({
       // The family's header, status banner and footer from
       // @agentplot/site-theme, which find timber by the title above; the
       // start page's hero, with the pipeline drawn under it, where every
-      // other page keeps Starlight's.
+      // other page keeps Starlight's; and the header's links to timber's
+      // pricing and sign-up in the cloud, before the GitHub icon.
       components: {
         Header: "@agentplot/site-theme/starlight/Header.astro",
         Banner: "@agentplot/site-theme/starlight/Banner.astro",
         Footer: "@agentplot/site-theme/starlight/Footer.astro",
         Hero: "./src/components/Hero.astro",
+        SocialIcons: "./src/components/SocialIcons.astro",
       },
       // The family's type, layout and accent, then the diagram's palette.
       customCss: [
