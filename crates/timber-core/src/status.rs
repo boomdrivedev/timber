@@ -4,7 +4,7 @@
 //! changelog, rendered again from the repository's own history as a
 //! rebuild recovers them; beside which versions of which components this
 //! host published, from which revisions, at which index, answered from
-//! the host's record alone, each with its notes rendered again from the
+//! the keeper alone, each with its notes rendered again from the
 //! repository's own history
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! every-surface-renders-the-one-cores-answer,
@@ -14,18 +14,18 @@
 //! a-channel-is-its-component-and-its-name,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
-//! Status asks the landing, the policy and the ledger, the host's
-//! record, and the history its notes are rendered from; it reaches the
-//! store only to fetch a chain a store ledger holds, or the reports
-//! attached to the indexes an environment's chain moved to, into the
-//! host's copy, and it writes nothing but that copy
-//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). It asks
+//! Status asks the landing, the policy and the keeper, which holds the
+//! chains, the record and the environments' reports in timber's store
+//! for the drive, and the history its notes are rendered from; it asks
+//! the bound store nothing, and records nothing through the keeper
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! status-reads-what-an-environment-runs-from-its-reports). It asks
 //! no target and no projection, and tells each report through the signer
 //! profiles bound, which status binds to verify reaching no service
 //! (the-key-service-signer-takes-a-p-256-key-by-its-arn). Every reader of
 //! one ledger, one store and one history is answered one version per
 //! channel, and the same notes for each version its chain moved it to, as
-//! of when it asked, and a chain or reports read as last fetched say
+//! of when it asked, and a chain or reports read as last read say
 //! when. Each part, each channel, each environment and each version's
 //! notes carries its own answer, so absent, refused and unreadable are
 //! kept apart at every depth

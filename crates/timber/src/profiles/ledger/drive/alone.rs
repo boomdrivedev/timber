@@ -81,7 +81,14 @@ impl Alone {
     /// `act` run with the keeper over the store.
     pub fn with_keeper<T>(&self, act: impl FnOnce(&Keeper<'_>) -> T) -> T {
         let keeping = self.keeping.borrow().clone();
-        act(&Keeper::new(self.store(), &keeping, &self.reading))
+        self.with_keeping(&keeping, act)
+    }
+
+    /// `act` run with the keeper of `keeping`'s records over the store,
+    /// whatever records the store was opened keeping: one command's
+    /// keepers of a bound root and a root left share the one store.
+    pub fn with_keeping<T>(&self, keeping: &Keeping, act: impl FnOnce(&Keeper<'_>) -> T) -> T {
+        act(&Keeper::new(self.store(), keeping, &self.reading))
     }
 
     /// The store's sync's health now.

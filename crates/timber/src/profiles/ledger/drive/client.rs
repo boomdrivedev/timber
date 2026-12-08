@@ -13,7 +13,8 @@ use std::cell::RefCell;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
@@ -42,16 +43,63 @@ const STARTING: Duration = Duration::from_secs(5);
 /// started: the binary's `timber serve`, detached, for a command.
 pub type Starter = Arc<dyn Fn() -> SeamResult<()> + Send + Sync>;
 
+/// `timber serve` started from this binary, detached from the asker's
+/// terminal and its signals, its working directory timber's state folder
+/// `state`, never a checkout, and not waited for
+/// (the-first-asker-starts-the-hosts-serving-process).
+pub fn detached(state: PathBuf) -> Starter {
+    Arc::new(move || {
+        let unstarted = |said: String| {
+            SeamError::unreadable(
+                &Source::new(Seam::Host, "serve"),
+                "timber serve, started from this binary",
+                Some(said),
+            )
+        };
+        let binary = std::env::current_exe().map_err(|e| unstarted(e.to_string()))?;
+        let mut command = Command::new(binary);
+        command
+            .arg("serve")
+            .current_dir(&state)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        // The process runs on alone; the asker ends without waiting.
+        command
+            .spawn()
+            .map(drop)
+            .map_err(|e| unstarted(e.to_string()))
+    })
+}
+
 /// A command's keeper of one repository's records in one drive's store.
+/// Its siblings, [`Client::for_root`]'s and its clones, share its way to
+/// the store, so one command opens the store once.
 pub struct Client {
     state: PathBuf,
     drive: DriveId,
-    repository: RepositoryName,
+    repository: SeamResult<RepositoryName>,
     roots: RefCell<Vec<RepositoryName>>,
     synced: bool,
     start: Starter,
     wait: Duration,
-    way: RefCell<Option<Way>>,
+    way: Arc<Mutex<Option<Way>>>,
+}
+
+impl Clone for Client {
+    fn clone(&self) -> Client {
+        Client {
+            state: self.state.clone(),
+            drive: self.drive.clone(),
+            repository: self.repository.clone(),
+            roots: RefCell::new(self.roots.borrow().clone()),
+            synced: self.synced,
+            start: self.start.clone(),
+            wait: self.wait,
+            way: self.way.clone(),
+        }
+    }
 }
 
 /// How the command reaches the store: through the serving process, or
@@ -80,17 +128,48 @@ impl Client {
         accounts: Option<&Path>,
         start: Starter,
     ) -> Client {
+        Client::of(state, drive, Ok(repository.clone()), roots, accounts, start)
+    }
+
+    /// [`Client::new`] for the repository a binding names, `repository`:
+    /// where it names no owner and name, every operation is unreadable
+    /// naming the landing's remote, since every event names its repository
+    /// so ([`Keeping::of`]).
+    pub fn of(
+        state: &Path,
+        drive: &DriveId,
+        repository: SeamResult<RepositoryName>,
+        roots: &[RepositoryName],
+        accounts: Option<&Path>,
+        start: Starter,
+    ) -> Client {
         let synced = accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
         Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
-            repository: repository.clone(),
+            repository,
             roots: RefCell::new(roots.to_vec()),
             synced,
             start,
             wait: WAIT,
-            way: RefCell::new(None),
+            way: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// The keeper of `root`'s records alone, a root the repository left,
+    /// sharing this client's way to the store
+    /// (a-root-left-refuses-every-write-of-history).
+    pub fn for_root(&self, root: &RepositoryName) -> Client {
+        Client {
+            repository: Ok(root.clone()),
+            roots: RefCell::new(vec![root.clone()]),
+            ..self.clone()
+        }
+    }
+
+    /// The records this client keeps, and the roots it reads across.
+    fn keeping(&self) -> SeamResult<Keeping> {
+        Keeping::of(&self.repository, &self.roots.borrow())
     }
 
     /// The client waiting `wait` for a held store, in place of [`WAIT`].
@@ -146,7 +225,7 @@ impl Client {
                 &self.state,
                 &self.drive,
                 None,
-                Keeping::new(&self.repository, &self.roots.borrow()),
+                self.keeping()?,
                 Reading::new(&self.state, &self.drive, self.synced),
             );
             match opened {
@@ -206,8 +285,8 @@ impl Client {
     /// lets it go for the serving process; else the serving process where
     /// it answers; else, for a write to a synced drive, the serving process
     /// started; else the store alone.
-    fn way(&self, writes: bool) -> SeamResult<std::cell::RefMut<'_, Way>> {
-        let mut way = self.way.borrow_mut();
+    fn way(&self, writes: bool) -> SeamResult<MutexGuard<'_, Option<Way>>> {
+        let mut way = self.way.lock().unwrap_or_else(PoisonError::into_inner);
         let alone_synced = matches!(*way, Some(Way::Alone(_))) && writes && self.synced;
         if alone_synced {
             *way = None;
@@ -219,19 +298,19 @@ impl Client {
                 None => self.alone()?,
             });
         }
-        Ok(std::cell::RefMut::map(way, |way| {
-            way.as_mut().expect("the way is taken")
-        }))
+        Ok(way)
     }
 
     /// `ask` answered through the way an operation that `writes` or reads
     /// takes, as `T`.
     fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
+        let keeping = self.keeping()?;
         let mut way = self.way(writes)?;
-        match &mut *way {
+        match way.as_mut().expect("the way is taken") {
             Way::Alone(alone) => {
-                let answer = alone
-                    .with_keeper(|keeper| alone.block_on(super::protocol::answer(keeper, ask)))?;
+                let answer = alone.with_keeping(&keeping, |keeper| {
+                    alone.block_on(super::protocol::answer(keeper, ask))
+                })?;
                 Ok(serde_json::from_value(answer).expect("the keeper's answer reads back"))
             }
             Way::Asking(asking) => {
@@ -244,7 +323,7 @@ impl Client {
                 };
                 let asked = Asked {
                     drive: self.drive.as_str().to_string(),
-                    repository: self.repository.clone(),
+                    repository: self.repository.clone()?,
                     roots: self.roots.borrow().clone(),
                     ask,
                 };
@@ -265,7 +344,10 @@ impl Client {
     /// Whether the command holds the store alone, for a test.
     #[cfg(test)]
     fn holds_alone(&self) -> bool {
-        matches!(*self.way.borrow(), Some(Way::Alone(_)))
+        matches!(
+            *self.way.lock().unwrap_or_else(PoisonError::into_inner),
+            Some(Way::Alone(_))
+        )
     }
 }
 
@@ -333,9 +415,6 @@ impl Ledger for Client {
 
     fn across(&self, roots: &[RepositoryName]) {
         *self.roots.borrow_mut() = roots.to_vec();
-        if let Some(Way::Alone(alone)) = &*self.way.borrow() {
-            alone.across(roots);
-        }
     }
 }
 

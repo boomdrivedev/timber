@@ -39,7 +39,7 @@ Every command runs inside the devenv shell, as written.
 
 ## 5. The bindings, the commands and the module
 
-- [ ] 5.1 Bind the keeper to the drive's store on every host; make `[ledger]` unreadable naming it and saying where each chain is kept, as a case of the wrong bindings table with its snapshot; remove `profiles/ledger/git_ref` and `profiles/ledger/store` (host-bindings delta). Check: `devenv shell -- cargo test -p timber --lib bindings`.
+- [x] 5.1 Bind the keeper to the drive's store on every host; make `[ledger]` unreadable naming it and saying where each chain is kept, as a case of the wrong bindings table with its snapshot; remove `profiles/ledger/git_ref` and `profiles/ledger/store` (host-bindings delta). Check: `devenv shell -- cargo test -p timber --lib bindings`.
 - [ ] 5.2 Give `publish`, `promote`, `apply`, `rebuild` and `status` `--drive`, each answer its drive (`drive` in `--json`), and render the store's sync on the command line, in the JSON and on the page (command-line delta). Check: `devenv shell -- cargo test -p timber --lib commands`.
 - [ ] 5.3 Remove the flake module's `ledger` options, and `[ledger]` from `nix/tests/files/laptop.toml`, `nix/tests/files/fleet.toml` and `nix/tests/settings.nix`, with a case that a `ledger` setting fails evaluation naming it (host-bindings-module delta). Check: `devenv shell -- moon run nix:test`.
 - [ ] 5.4 Bring the herdr plugin's documents, frames and words to the answer's new members, the drive and its store's sync, and its scratch host's promotions in the drive's store. Check: `devenv shell -- moon run plugin-herdr:test-sh`.

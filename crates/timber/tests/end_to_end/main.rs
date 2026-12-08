@@ -39,7 +39,6 @@ mod landing_branch;
 mod landing_sluice;
 mod landings_end_to_end;
 mod laptop;
-mod ledger_git_ref;
 mod moon_cache;
 mod nix_cache;
 mod npm_projection;

@@ -1,0 +1,10 @@
+# A ledger table, which binds nothing: each chain is kept in timber's
+# store for the drive.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[ledger]
+git_ref = { remote = "origin" }

@@ -742,8 +742,8 @@ pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
 }
 
 /// A moved repository's history carried by `carry::history` from `from` to
-/// `to`, two roots under `root`, each with the store ledger over its own
-/// store, every name carrying `prefix`
+/// `to`, two roots under `root`, each read by the keeper of its records
+/// in one drive's store, every name carrying `prefix`
 /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). Under
 /// `from`, through a store carrying to `to`, so a mark an earlier run left
 /// is read past, a version of `<prefix>web` is published, named by its
@@ -754,7 +754,7 @@ pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
 /// claims.
 pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix: &str) {
     use serde_json::json;
-    use timber::profiles::ledger::store::InStore;
+    use timber::profiles::ledger::drive::{client::Client, open};
     use timber_core::carry::{self, ChannelCarried, Root, VersionCarried};
     use timber_seams::{
         artifact_name, channel_name, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim,
@@ -856,13 +856,24 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
         .payload(),
         5,
     );
-    InStore::new(Box::new(left()), kept.path().join("published"))
-        .append(&beta, &promotion, None)
-        .unwrap();
+    // The gate's promotion under `from`: appended in the drive's store,
+    // its claim attached beside the index and the channel named at it.
+    let keeper = Client::new(
+        kept.path(),
+        &open::local(),
+        &to,
+        &[from.clone(), to.clone()],
+        None,
+        std::sync::Arc::new(|| panic!("the carry started a serving process")),
+    );
+    let left_ledger = keeper.for_root(&from);
+    left_ledger.append(&beta, &promotion, None).unwrap();
+    let publisher = left();
+    publisher.attach(&index, &promotion).unwrap();
+    publisher.name(&channel_name(&beta), &index, None).unwrap();
 
     let (left_store, bound_store) = (left(), at(&to));
-    let left_ledger = InStore::new(Box::new(left()), kept.path().join("left"));
-    let bound_ledger = InStore::new(Box::new(at(&to)), kept.path().join("bound"));
+    let bound_ledger = keeper;
     let (left_source, bound_source) = (
         Source::new(Seam::Store, format!("registry {root}, {from}")),
         Source::new(Seam::Store, format!("registry {root}, {to}")),
@@ -901,9 +912,7 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
     expected.sort();
     assert_eq!(claims, expected, "the version's claims were not carried");
     assert_eq!(reader.resolve(&channel_name(&beta)), Ok(index.clone()));
-    let walked = InStore::new(Box::new(at(&to)), kept.path().join("walked"))
-        .chain(&beta)
-        .unwrap();
+    let walked = bound_ledger.chain(&beta).unwrap();
     assert_eq!(walked.claims, vec![promotion]);
 
     match at(&from).resolve(&channel_name(&beta)) {

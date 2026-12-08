@@ -31,7 +31,6 @@ use scratch::{
     git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratch, Task, POLICY_FILE,
 };
 use serde_json::{json, Value};
-use timber::profiles::ledger::git_ref::GitRef;
 use timber::profiles::store::layout::Layout;
 use timber_core::Provenance;
 use timber_seams::{ChannelId, ChannelName, Claim, Digest, Ledger, Promotion, Store};
@@ -589,11 +588,9 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
     assert_eq!(told["value"]["one_host"], true, "{second}");
 
     // beta's chain holds one promotion to the version's index, in the
-    // repository's ledger refs and the remote's alike.
+    // drive's store, and no ref under refs/timber/ledger/ is written.
     let beta = ChannelId::new(None, ChannelName::new("beta"));
-    let chain = GitRef::new(&repo.path, Some("origin".into()))
-        .chain(&beta)
-        .unwrap();
+    let chain = laptop_keeper(&repo.path).chain(&beta).unwrap();
     let [promotion] = chain.claims.as_slice() else {
         panic!("beta's chain holds {} promotions", chain.claims.len())
     };
@@ -601,15 +598,8 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
     assert_eq!(promoted.to.index, index);
     assert_eq!(
         repo.git(&["for-each-ref", "--format=%(refname)", "refs/timber/ledger/"]),
-        "refs/timber/ledger/beta"
-    );
-    let remote = Repo {
-        path: scratch.remote.clone(),
-    };
-    assert_eq!(
-        remote.git(&["rev-parse", "refs/timber/ledger/beta"]),
-        repo.git(&["rev-parse", "refs/timber/ledger/beta"]),
-        "the remote holds another chain"
+        "",
+        "a ledger ref was written"
     );
 
     // verify counts every provenance as made by the host's name.
@@ -627,4 +617,19 @@ fn a_laptop_with_nothing_written_publishes_and_moves_beta_once_its_made_key_is_l
         assert_eq!(provenance["made_by"], name.as_str(), "{provenance}");
         assert_eq!(provenance["counts"], true, "{provenance}");
     }
+}
+
+/// The keeper of the repository at `repo`'s records in the drive
+/// `local`'s store of the scratch home's state folder, as the binary's
+/// binding keeps them.
+fn laptop_keeper(repo: &std::path::Path) -> timber::profiles::ledger::drive::client::Client {
+    use timber::profiles::ledger::drive::{client::Client, open};
+    Client::of(
+        &crate::scratch::home().join("state/timber"),
+        &open::local(),
+        timber::bindings::repository_named(repo, Some("origin")),
+        &[],
+        None,
+        std::sync::Arc::new(|| panic!("a laptop's read started a serving process")),
+    )
 }

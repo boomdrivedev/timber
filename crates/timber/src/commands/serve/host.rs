@@ -121,6 +121,11 @@ impl Host {
             checkout,
             command,
             &drive_for(self, checkout),
+            &bindings::KeeperPlace {
+                state: self.state.clone(),
+                accounts: self.accounts(),
+                start: crate::profiles::ledger::drive::client::detached(self.state.clone()),
+            },
         )
     }
 
@@ -133,8 +138,7 @@ impl Host {
     /// account's `host.toml` naming the drives whose stores sync
     /// (a-hosts-attachment-lies-in-flumes-configuration-folder).
     pub fn accounts(&self) -> Option<PathBuf> {
-        let config = self.config.parent()?.parent()?;
-        Some(config.join("flume").join("accounts"))
+        bindings::accounts_beside(&self.config)
     }
 }
 
