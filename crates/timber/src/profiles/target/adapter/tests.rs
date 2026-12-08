@@ -87,7 +87,7 @@ impl World {
 /// Version 1.2.0 of `web` published at `revision`, each of `files` a
 /// file artifact and its bytes, and some held by the store not at
 /// all; the version verified.
-fn publish(
+pub(super) fn publish(
     store: &FakeStore,
     revision: Option<&str>,
     files: &[(&str, &str)],
@@ -141,7 +141,7 @@ fn unread<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
 }
 
 /// The words of a refusal.
-fn refused<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+pub(super) fn refused<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
     match answer {
         Err(SeamError::Refused(r)) => r.said.unwrap_or_default(),
         other => panic!("answered {other:?}, not refused"),
@@ -156,7 +156,7 @@ fn reading(printed: impl Into<String>) -> StandIn {
 
 /// A stand-in for git, its checkout at `head`, its tracked files
 /// changed as `status` says.
-fn git_at(head: &'static str, status: &'static str) -> StandIn {
+pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
     StandIn::new("git", move |call| {
         let args = call.args_text();
         let printed = match args.get(2).map(String::as_str) {
