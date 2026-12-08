@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 11,
+  "branch": "bolt/timber-meets-each-system-through-an-adapter",
+  "head": "531f5b3bb0d2abc11a00fd03baa7894114bc15a1",
+  "from": {
+    "agent": "fix/timber-meets-each-system-through-an-adapter-1",
+    "worktree": "fix/timber-meets-each-system-through-an-adapter-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-meets-each-system-through-an-adapter-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-08T16:05:07Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ebf08e7b03f66c140d14449e8bbffbd182e67339",
+    "on": "04e1a844b32d2948c85c0a700d3ac2f77efda0ba",
+    "submissions": [
+      11
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e746f9264717a9ec2d400b6bd97b24c54b0a59c7",
+  "drive": "local",
+  "under_test_ms": 110000
+}

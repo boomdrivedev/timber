@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-meets-each-system-through-an-adapter",
+  "log": "sluice/log@1",
+  "base": "e746f9264717a9ec2d400b6bd97b24c54b0a59c7",
+  "verified": true,
+  "covered_by": {
+    "at": "e746f9264717a9ec2d400b6bd97b24c54b0a59c7",
+    "result": "passed",
+    "ran": 13,
+    "replayed": 3
+  },
+  "window": 2,
+  "next_place": 4,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "e746f9264717a9ec2d400b6bd97b24c54b0a59c7",
+  "kept": "2026-12-08T16:08:03Z"
+}

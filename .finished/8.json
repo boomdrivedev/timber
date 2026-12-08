@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 8,
+  "branch": "bolt/timber-meets-each-system-through-an-adapter",
+  "head": "9f7b63ba05022d42d7cf08f2807594802b69973f",
+  "from": {
+    "agent": "change/each-environments-policy-names-what-runs-its-apply",
+    "worktree": "change/each-environments-policy-names-what-runs-its-apply",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--each-environments-policy-names-what-runs-its-apply",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-08T07:25:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "9247ec722719b35fc091217afa5cb13e05be5621",
+    "on": "a9024cce51e945bb1067b6b49abad9b4c6887164",
+    "submissions": [
+      8
+    ]
+  },
+  "result": "passed",
+  "landed_as": "04e1a844b32d2948c85c0a700d3ac2f77efda0ba",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 82000
+}

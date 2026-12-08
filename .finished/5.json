@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 5,
+  "branch": "bolt/timber-meets-each-system-through-an-adapter",
+  "head": "c66d24bb8829b3007170c7de00f237be4fda9c06",
+  "from": {
+    "agent": "change/timber-meets-a-system-through-an-adapter-definition",
+    "worktree": "change/timber-meets-a-system-through-an-adapter-definition",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-meets-a-system-through-an-adapter-definition",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-08T07:03:51Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e7762e8733f40cc01c59268836d9dc2cc10e03fa",
+    "on": "4674af749129252dd0253b62d6efd854c42b8c82",
+    "submissions": [
+      5
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a9024cce51e945bb1067b6b49abad9b4c6887164",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 83000
+}
