@@ -16,7 +16,7 @@
 ## 3. The links to the cloud's pricing and sign-up
 
 - [x] 3.1 Write `site/src/app.ts`, which names `pricing`, `https://app.timber.dev/pricing`, and `signUp`, `https://app.timber.dev/auth/sign-in`, and `site/src/components/SocialIcons.astro`, which draws `Pricing` and `Sign up` as text links, in that order, then Starlight's own `SocialIcons`. `site/astro.config.mjs` names it under `components` (design 3). Check: `devenv shell -- bash -c 'moon run site:build && cd site && bun test scripts/pages.test.mjs -t "links Pricing and Sign up in every header"'` passes, and `devenv shell -- biome check site/src/app.ts` reports nothing.
-- [ ] 3.2 `site/src/components/Hero.astro` draws, after the start page's own actions, `Pricing` and `Sign up` from `site/src/app.ts`, each of the variant `minimal` with the external icon (design 3). Check: `devenv shell -- bash -c 'moon run site:build && cd site && bun test scripts/pages.test.mjs -t "links Pricing and Sign up in the start page.s hero"'` passes.
+- [x] 3.2 `site/src/components/Hero.astro` draws, after the start page's own actions, `Pricing` and `Sign up` from `site/src/app.ts`, each of the variant `minimal` with the external icon (design 3). Check: `devenv shell -- bash -c 'moon run site:build && cd site && bun test scripts/pages.test.mjs -t "links Pricing and Sign up in the start page.s hero"'` passes.
 - [ ] 3.3 `site/README.md`'s table lists `src/app.ts` and `src/components/SocialIcons.astro`, and says that the header and the start page's hero link to the cloud's pricing and sign-up, and that the site holds no price, plan or limit, which `site:test` checks. Check: `grep -c -E 'src/app\.ts|SocialIcons\.astro' site/README.md` prints 2 or more.
 
 ## 4. The claims and the repository's context
