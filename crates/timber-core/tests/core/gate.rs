@@ -1604,6 +1604,8 @@ fn promotion_to(world: &World, subject: &Digest) -> Envelope {
         from: None,
         predecessor: None,
         asked_by: SignerId::new(GATE),
+        asker: None,
+        cause: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -1685,6 +1687,8 @@ fn the_ledger_holds_the_promotion_before_the_name_moves() {
             from: None,
             predecessor: None,
             asked_by: SignerId::new(GATE),
+            asker: None,
+            cause: None,
             policy: Satisfied {
                 revision: world.head.clone(),
                 claims: made.policy.claims.clone(),
@@ -1781,6 +1785,8 @@ fn an_attached_claim_no_promoter_made_holds_the_gates_move_and_brings_nothing() 
     laptop.hold(&SignerId::new("laptop"));
     let promotion = Promotion {
         asked_by: SignerId::new("laptop"),
+        asker: None,
+        cause: None,
         ..Promotion::of(&Claim::from_envelope(&promotion_to(&world, &before)).unwrap()).unwrap()
     };
     let theirs = laptop

@@ -500,6 +500,8 @@ pub(crate) fn moved(
         from: at.clone(),
         predecessor: last.map(|(digest, _)| digest),
         asked_by: asked_by.clone(),
+        asker: None,
+        cause: None,
         policy: Satisfied {
             revision: head.clone(),
             claims,

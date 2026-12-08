@@ -735,6 +735,8 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
         from: None,
         predecessor: None,
         asked_by: SignerId::new("host"),
+        asker: None,
+        cause: None,
         policy: timber_seams::Satisfied {
             revision: host.head.clone(),
             claims: vec![acceptance("0.1.0")],

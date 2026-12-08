@@ -465,6 +465,8 @@ fn the_claim_read_back_names_every_field_of_the_move() {
             }),
             predecessor: Some(one),
             asked_by: SignerId::new(GATE),
+            asker: None,
+            cause: None,
             policy: Satisfied {
                 revision: world.head.clone(),
                 claims: satisfied,
@@ -1672,6 +1674,8 @@ fn attached_promotion(
         from: from.map(moved),
         predecessor,
         asked_by: SignerId::new(as_),
+        asker: None,
+        cause: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],

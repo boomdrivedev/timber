@@ -1380,6 +1380,8 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             from: i.checked_sub(1).map(|j| moved(versions[j])),
             predecessor: predecessor.clone(),
             asked_by: SignerId::new("host"),
+            asker: None,
+            cause: None,
             policy: timber_seams::Satisfied {
                 revision: host.head.clone(),
                 claims: vec![acceptance(version)],

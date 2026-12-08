@@ -846,6 +846,8 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
             from: None,
             predecessor: None,
             asked_by: SignerId::new("gate"),
+            asker: None,
+            cause: None,
             policy: Satisfied {
                 revision: Revision::new("4f2a9c1"),
                 claims: vec![acceptance.digest()],

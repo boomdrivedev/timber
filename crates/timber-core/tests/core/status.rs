@@ -480,6 +480,8 @@ fn sealed_to(
         from: from.cloned(),
         predecessor: predecessor.cloned(),
         asked_by: SignerId::new("gate"),
+        asker: None,
+        cause: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![Digest::of(b"acceptance")],

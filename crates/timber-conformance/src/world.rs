@@ -1126,6 +1126,8 @@ impl FakeWorld {
             from,
             predecessor: predecessor.clone(),
             asked_by: SignerId::new(GATE),
+            asker: None,
+            cause: None,
             policy: timber_seams::Satisfied {
                 revision: self.head.clone(),
                 claims: vec![],

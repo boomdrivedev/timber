@@ -536,6 +536,8 @@ mod tests {
                 from: None,
                 predecessor: None,
                 asked_by: SignerId::new(HOST),
+                asker: None,
+                cause: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![],

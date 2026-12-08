@@ -273,6 +273,8 @@ impl World {
                 from,
                 predecessor: predecessor.clone(),
                 asked_by: SignerId::new("gate"),
+                asker: None,
+                cause: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![acceptance(to.version.as_str())],

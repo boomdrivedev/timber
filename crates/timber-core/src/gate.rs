@@ -990,6 +990,8 @@ impl Judging<'_> {
             from,
             predecessor: head.map(|(digest, _)| digest),
             asked_by: self.gate.clone(),
+            asker: None,
+            cause: None,
             policy: Satisfied {
                 revision: at_head.revision().clone(),
                 claims,

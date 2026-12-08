@@ -138,6 +138,8 @@ fn promoted(
         from: from.clone(),
         predecessor: predecessor.clone(),
         asked_by: SignerId::new("gate"),
+        asker: None,
+        cause: None,
         policy: Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],
