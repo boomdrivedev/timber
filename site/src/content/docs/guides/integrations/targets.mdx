@@ -105,7 +105,7 @@ use; timber keeps none. Where a target's own tool reads its credential
 from a file, the host's bindings file names that file's path in
 `[credentials]`, by the name the environment's table gives it, and
 timber hands the path to the tool, which alone reads it (118; see
-[the host's bindings](/timber/guides/self-hosting/#the-hosts-bindings)).
+[the host's bindings](/guides/self-hosting/#the-hosts-bindings)).
 Where the tool takes a credential only in a variable, as `gh` and
 `cachix` do, the target reads the file when it runs and hands the credential to that
 operation's runs of the tool alone, writing it nowhere (64).
@@ -167,7 +167,7 @@ by one of them, taken whole and never merged:
 1. the repository's `.config/timber.toml`, under `[adapters.<name>]`, at
    the landed revision, as the rest of the policy is read;
 2. else the host's bindings file, under `[adapters.<name>]` (see
-   [the host's bindings](/timber/guides/self-hosting/#the-hosts-bindings));
+   [the host's bindings](/guides/self-hosting/#the-hosts-bindings));
 3. else timber's own: a profile in code, or a definition timber ships.
 
 So a host can define an adapter for a system timber does not know, or

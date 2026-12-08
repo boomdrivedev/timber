@@ -1,8 +1,15 @@
-# The site (site/), built by Astro and published to GitHub Pages at
-# https://boomdrivedev.github.io/timber. Once, by hand, the repository's
-# Pages source must be set to "GitHub Actions" (Settings → Pages → Build and
-# deployment → Source); after that every push to main that touches the site
-# deploys.
+# The site (site/), built by Astro for the root of https://timber.dev and
+# published to GitHub Pages. Once, by hand, the repository's Pages source
+# must be set to "GitHub Actions" (Settings → Pages → Build and deployment →
+# Source); after that every push to main that touches the site deploys.
+#
+# timber.dev is the Pages site's custom domain, and its HTTPS is enforced:
+# both are settings of the repository's Pages site, which the person sets
+# (Settings → Pages → Custom domain, then Enforce HTTPS) once the cloud's
+# records of timber.dev stand, and which GitHub keeps. No file of the
+# repository sets them: a deploy by actions/deploy-pages reads no CNAME
+# file, and this workflow publishes to whichever domain the settings hold
+# (boomdrive-dev-serves-the-site-at-its-apex-and-production-at-app).
 name: pages
 
 on:
