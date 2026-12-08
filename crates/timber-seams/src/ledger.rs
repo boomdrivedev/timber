@@ -353,6 +353,15 @@ pub trait Ledger {
     /// remote.
     fn sync(&self) -> SeamResult<StoreSync>;
 
+    /// How the keeper reads its store now, asked with no call to a
+    /// remote: [`Read::Source`] where it reads from the source; else as
+    /// last read, [`Read::Kept`] with the moment it last read from the
+    /// source and the source's words; and unreadable with those words
+    /// where it never read from the source
+    /// (nothing-acts-on-a-chain-read-as-last-read). A publish, a report
+    /// and a refusal answered meanwhile are as read so.
+    fn read(&self) -> SeamResult<Read>;
+
     /// `roots`, oldest first, as the record of claimed versions names them,
     /// handed to the keeper: from now it reads each chain across them, and
     /// appends and records under the root it is bound for alone

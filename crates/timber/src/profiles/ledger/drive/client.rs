@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use serde::de::DeserializeOwned;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports,
-    Ledger, Publish, Record, RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync,
+    Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync,
 };
 use weir_resident::store::{DriveId, OpenError};
 
@@ -417,6 +417,10 @@ impl Ledger for Client {
         self.ask(false, Ask::Sync)
     }
 
+    fn read(&self) -> SeamResult<Read> {
+        self.ask(false, Ask::Read)
+    }
+
     fn across(&self, roots: &[RepositoryName]) {
         *self.roots.borrow_mut() = roots.to_vec();
     }
@@ -535,6 +539,7 @@ mod tests {
         let client = Client::new(state.path(), &local(), &app(), &[], None, start);
         client.record(&Record::Publish(publish("0.2.0"))).unwrap();
         assert_eq!(client.published(None).unwrap(), [publish("0.2.0")]);
+        assert_eq!(client.read(), Ok(timber_seams::Read::Source));
         assert!(matches!(client.refusals(), Err(SeamError::Absent(_))));
         let refused = ActRefused {
             act: timber_seams::Act::Apply,

@@ -34,8 +34,9 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    version_name, Branch, Claim, ComponentName, Digest, EnvironmentReport, Held, IndexMeta,
-    Manifest, Publish, Record, Revision, Seam, SeamError, SeamResult, Seams, Source, Version, Why,
+    utc, version_name, Branch, Claim, ComponentName, Digest, EnvironmentReport, Held, IndexMeta,
+    Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source, Version,
+    Why,
 };
 
 use crate::notes::noted;
@@ -109,7 +110,8 @@ impl Serialize for Rebuilt {
 /// did not land, or whose name the store does not hold, or whose index
 /// it does not hold, is passed over; every other answer that is not a
 /// record is the whole answer, and nothing is recorded. The keeper read
-/// as last read is unreadable with its words.
+/// as last read is unreadable with its words, whatever environments the
+/// policy declares.
 pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
@@ -208,6 +210,21 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 }
             }
         }
+    }
+
+    // The keeper read from its source alone, the last read before any
+    // record: one answering as last read is unreadable with its words,
+    // whether or not the policy declares an environment whose reports
+    // said so (nothing-acts-on-a-chain-read-as-last-read).
+    if let Read::Kept { at, said } = seams.ledger.read()? {
+        return Err(SeamError::unreadable(
+            &Source::new(Seam::Ledger, crate::BOUND),
+            format!(
+                "the keeper's record, which it answers as last read at {}",
+                utc(at)
+            ),
+            Some(said),
+        ));
     }
 
     // The records, each recorded once every read has answered: a publish

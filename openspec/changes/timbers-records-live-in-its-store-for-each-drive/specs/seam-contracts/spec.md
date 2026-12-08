@@ -86,6 +86,23 @@ absent.
 - **WHEN** a refusal of the act `promote` naming `stable`, the branch `main` and an index is recorded, and the refusals are asked
 - **THEN** the keeper answers that refusal as it was recorded
 
+### Requirement: The keeper says how it reads its store
+
+The keeper SHALL answer how it reads its store now, reaching no remote:
+from the source; or as last read, with the moment it last read from the
+source and the source's words; and unreadable with those words where it
+never read from the source.
+
+#### Scenario: A keeper whose source cannot be reached
+
+- **WHEN** the keeper read its store from the source at a moment, and the source then cannot be reached
+- **THEN** its read answers as last read at that moment with the source's words
+
+#### Scenario: A keeper never read from its source
+
+- **WHEN** the keeper never read its store from the source, and the source cannot be reached
+- **THEN** its read, its publishes and its refusals answer unreadable with the source's words
+
 ### Requirement: The keeper answers its sync
 
 The keeper SHALL answer the sync of the store it keeps: none where the

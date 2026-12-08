@@ -794,6 +794,9 @@ impl Ledger for NoLedger {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         Err(NoLedger::absent())
     }
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        Err(NoLedger::absent())
+    }
 }
 
 /// The binding the bindings file at `file` names for `command`, in the

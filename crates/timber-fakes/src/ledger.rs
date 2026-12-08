@@ -27,6 +27,7 @@ pub enum LedgerOp {
     Reports,
     Refusals,
     Sync,
+    Read,
     Across,
 }
 
@@ -59,8 +60,9 @@ struct Link {
 /// Each channel's chain, in the order held; per channel, the claims it
 /// last answered and when, by the fakes' clock, [`NOW`]; each publish,
 /// report and refusal recorded, in order; per environment and component,
-/// the reports it last answered and when; the sync it answers; and the
-/// words it answers with once unreachable.
+/// the reports it last answered and when; when its own read last answered
+/// from the source; the sync it answers; and the words it answers with
+/// once unreachable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LedgerState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
@@ -69,6 +71,7 @@ pub struct LedgerState {
     reports: Vec<EnvironmentReport>,
     refusals: Vec<ActRefused>,
     reported: BTreeMap<(EnvironmentName, ComponentName), (Vec<HeldReport>, u64)>,
+    read: Option<u64>,
     sync: StoreSync,
     unreachable: Option<String>,
     recording: Vec<(Recording, Fault, Times)>,
@@ -83,6 +86,7 @@ impl Default for LedgerState {
             reports: Vec::new(),
             refusals: Vec::new(),
             reported: BTreeMap::new(),
+            read: None,
             sync: StoreSync::NoBackend,
             unreachable: None,
             recording: Vec::new(),
@@ -153,8 +157,9 @@ impl FakeLedger {
     /// own: a chain answered before is answered as then, [`Read::Kept`]
     /// with the time of that answer and the words, one answered holding
     /// none as a chain of no claims; one never answered, and every append,
-    /// unreadable with them
-    /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+    /// unreadable with them; and the keeper's read as last read at the
+    /// latest of those answers, unreadable with them where none was
+    /// answered (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
     }
@@ -400,6 +405,36 @@ impl Ledger for FakeLedger {
         })
     }
 
+    /// From the source where reachable, the moment kept; once
+    /// unreachable, as last read at the latest moment it answered from
+    /// the source, a chain, reports or its read, and unreadable with the
+    /// words where it answered none.
+    fn read(&self) -> SeamResult<Read> {
+        self.ask(LedgerOp::Read, json!({}), "the read", |s, source| {
+            let Some(words) = &s.unreachable else {
+                s.read = Some(NOW);
+                return Ok(Read::Source);
+            };
+            let last = s
+                .read
+                .into_iter()
+                .chain(s.answered.values().map(|(_, at)| *at))
+                .chain(s.reported.values().map(|(_, at)| *at))
+                .max();
+            match last {
+                Some(at) => Ok(Read::Kept {
+                    at,
+                    said: words.clone(),
+                }),
+                None => Err(SeamError::unreadable(
+                    source,
+                    "the store, never read from its source",
+                    Some(words.clone()),
+                )),
+            }
+        })
+    }
+
     /// Records the roots handed, and reads every chain as one root's: the
     /// fake keeps one repository's records.
     fn across(&self, roots: &[RepositoryName]) {
@@ -484,5 +519,28 @@ mod tests {
         assert!(matches!(keeper.refusals(), Err(SeamError::Absent(_))));
         keeper.record(&Record::Refusal(refusal())).unwrap();
         assert_eq!(keeper.refusals().unwrap(), [refusal()]);
+    }
+
+    #[test]
+    fn its_read_is_from_the_source_then_as_last_read_once_unreachable() {
+        let keeper = FakeLedger::new();
+        assert_eq!(keeper.read(), Ok(Read::Source));
+        keeper.unreachable("connection refused");
+        assert_eq!(
+            keeper.read(),
+            Ok(Read::Kept {
+                at: NOW,
+                said: "connection refused".into()
+            })
+        );
+
+        let never = FakeLedger::new();
+        never.unreachable("connection refused");
+        match never.read() {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("connection refused"))
+            }
+            other => panic!("a keeper never read answered {other:?}"),
+        }
     }
 }

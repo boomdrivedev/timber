@@ -181,6 +181,9 @@ impl Ledger for DriveRig {
     fn sync(&self) -> SeamResult<StoreSync> {
         self.alone(|alone| alone.sync())
     }
+    fn read(&self) -> SeamResult<Read> {
+        self.alone(|alone| alone.read())
+    }
 }
 
 impl LedgerRig for DriveRig {
@@ -483,6 +486,42 @@ fn a_store_is_read_from_its_source_only_while_its_sync_is_connected_with_nothing
                 .into(),
         })
     );
+}
+
+#[test]
+fn a_store_never_read_from_its_source_answers_its_read_publishes_and_refusals_unreadable() {
+    let state = TempDir::new().unwrap();
+    let drive = DriveId::new("d1").unwrap();
+    let alone = Alone::open(
+        state.path(),
+        &drive,
+        None,
+        Keeping::new(&acme("App"), &[]),
+        Reading::new(state.path(), &drive, true),
+    )
+    .unwrap();
+    let words = "no serving process syncs the store timber_d1, which this command holds alone";
+    for (asked, answer) in [
+        ("read", alone.read().map(|_| ())),
+        ("published", alone.published(None).map(|_| ())),
+        ("refusals", alone.refusals().map(|_| ())),
+    ] {
+        match answer {
+            Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some(words), "{asked}"),
+            other => panic!("{asked} of a store never read so answered {other:?}"),
+        }
+    }
+
+    std::fs::create_dir_all(state.path().join("read")).unwrap();
+    std::fs::write(state.path().join("read/timber_d1"), "7\n").unwrap();
+    assert_eq!(
+        alone.read(),
+        Ok(Read::Kept {
+            at: 7,
+            said: words.into()
+        })
+    );
+    assert!(matches!(alone.published(None), Err(SeamError::Absent(_))));
 }
 
 #[test]

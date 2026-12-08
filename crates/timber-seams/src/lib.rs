@@ -255,6 +255,9 @@ mod tests {
         fn sync(&self) -> SeamResult<StoreSync> {
             nothing(Seam::Ledger, "sync")
         }
+        fn read(&self) -> SeamResult<Read> {
+            nothing(Seam::Ledger, "read")
+        }
     }
 
     fn asked<T>(answer: SeamResult<T>) -> (Seam, String) {
@@ -397,6 +400,7 @@ mod tests {
             asked(ledger.reports(&environment.name, &component.name)),
             asked(ledger.refusals()),
             asked(ledger.sync()),
+            asked(ledger.read()),
         ];
         let named = |seam| {
             operations
@@ -462,7 +466,8 @@ mod tests {
                 "published",
                 "reports",
                 "refusals",
-                "sync"
+                "sync",
+                "read"
             ]
         );
     }

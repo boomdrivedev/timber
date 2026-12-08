@@ -191,3 +191,8 @@ promotion, since the gate alone appends
 
 - **WHEN** the keeper answers as last read and the record is rebuilt
 - **THEN** the rebuild is unreadable with the keeper's words, and nothing is recorded
+
+#### Scenario: A keeper as last read under a policy of no environment
+
+- **WHEN** the policy declares no environment, the keeper answers its read as last read, and the record is rebuilt
+- **THEN** the rebuild is unreadable with the keeper's words, and no publish is recorded

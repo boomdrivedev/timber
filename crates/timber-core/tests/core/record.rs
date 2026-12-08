@@ -534,3 +534,31 @@ fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothi
     assert_eq!(held(&world), [], "a publish was recorded");
     assert!(world.fakes.ledger.reports_recorded().is_empty());
 }
+
+#[test]
+fn a_keeper_answered_as_last_read_with_no_environment_declared_records_nothing() {
+    let world = World::new();
+    published(&world);
+    world.fakes.ledger.deleted();
+    world.fakes.ledger.read().unwrap();
+    world.fakes.ledger.unreachable("connection refused");
+    assert_eq!(
+        timber_seams::Policy::environments(&world.fakes.policy, &world.head).unwrap_or_default(),
+        [],
+        "the policy declares an environment"
+    );
+
+    match rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(&world, &world.head),
+    ) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("connection refused"));
+            assert!(u.what.contains("as last read"), "{}", u.what);
+        }
+        other => panic!("answered {other:?}"),
+    }
+    assert_eq!(world.fakes.ledger.publishes_recorded(), []);
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
+}

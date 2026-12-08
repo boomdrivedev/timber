@@ -390,6 +390,10 @@ fn the_ledgers_append_comes_before_every_store_write() {
         fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
             self.0.sync()
         }
+
+        fn read(&self) -> SeamResult<timber_seams::Read> {
+            self.0.read()
+        }
     }
     let mut seams = world.fakes.seams();
     seams.ledger = Box::new(Seen(
@@ -875,6 +879,10 @@ impl Ledger for Raced {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.inner.read()
+    }
 }
 
 /// An envelope in another form than a claim's, holding `words`.
@@ -1214,6 +1222,10 @@ impl Ledger for BetaKept {
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
+    }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.0.read()
     }
 }
 

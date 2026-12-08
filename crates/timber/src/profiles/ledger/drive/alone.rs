@@ -11,7 +11,7 @@ use std::path::Path;
 
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports,
-    Ledger, Publish, Record, RepositoryName, SeamResult, StoreSync,
+    Ledger, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
 };
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -139,6 +139,10 @@ impl Ledger for Alone {
 
     fn sync(&self) -> SeamResult<StoreSync> {
         self.with_keeper(|keeper| keeper.sync())
+    }
+
+    fn read(&self) -> SeamResult<Read> {
+        self.with_keeper(|keeper| keeper.read_now())
     }
 
     fn across(&self, roots: &[RepositoryName]) {

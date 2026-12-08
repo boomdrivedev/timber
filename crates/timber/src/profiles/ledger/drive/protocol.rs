@@ -63,6 +63,7 @@ pub enum Ask {
     },
     Refusals,
     Sync,
+    Read,
 }
 
 /// One line an asker writes: the drive whose store it asks, the
@@ -107,5 +108,6 @@ pub async fn answer(keeper: &Keeper<'_>, ask: Ask) -> SeamResult<Value> {
         } => value(keeper.reports(&environment, &component)?),
         Ask::Refusals => value(keeper.refusals()?),
         Ask::Sync => value(keeper.sync()?),
+        Ask::Read => value(keeper.read_now()?),
     })
 }

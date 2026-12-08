@@ -539,12 +539,23 @@ impl<'a> Keeper<'a> {
         self.commit(vec![event], what).await
     }
 
+    /// How the store is read now, by design 5's rule: from the source, or
+    /// as last read with its moment and the sync's words; unreadable with
+    /// those words, naming the store, where it was never read from its
+    /// source.
+    pub fn read_now(&self) -> SeamResult<Read> {
+        self.read()
+            .map_err(|said| self.unreadable("the store, never read from its source", said))
+    }
+
     /// The publishes held of `component`, or of every component, in the
     /// order recorded across the roots, each once by its component and
-    /// version: absent where none is held.
+    /// version: absent where none is held, and unreadable with the sync's
+    /// words where the store was never read from its source.
     pub fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         let of = component.map_or("any component".to_string(), |c| c.to_string());
         let what = format!("the publishes of {of}");
+        self.read().map_err(|said| self.unreadable(&what, said))?;
         let filter = component.map_or("1 = 1".to_string(), |c| {
             format!("component = {}", literal(c.as_str()))
         });
@@ -600,9 +611,11 @@ impl<'a> Keeper<'a> {
     }
 
     /// Every refusal held, in the order recorded across the roots, each as
-    /// recorded: absent where none is held.
+    /// recorded: absent where none is held, and unreadable with the sync's
+    /// words where the store was never read from its source.
     pub fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         let what = "the refusals";
+        self.read().map_err(|said| self.unreadable(what, said))?;
         let mut held: Vec<ActRefused> = Vec::new();
         for row in self.across("refusals", "1 = 1", what)? {
             held.push(refusal_of(&row).map_err(|said| self.unreadable(what, said))?);

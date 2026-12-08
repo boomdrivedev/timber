@@ -1882,6 +1882,10 @@ impl Ledger for Racing {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.inner.read()
+    }
 }
 
 #[test]

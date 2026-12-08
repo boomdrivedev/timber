@@ -327,6 +327,10 @@ impl Ledger for Watching {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.inner.read()
+    }
 }
 
 fn s6_a_version_promoted_to_stable(world: &FakeWorld) {

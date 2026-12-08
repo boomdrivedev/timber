@@ -240,7 +240,11 @@ Proposed to Boom as
 
 An append, a rebuild, and the gate's and apply's reads take only
 `Read::Source`, so nothing acts on a chain read as last read
-(`nothing-acts-on-a-chain-read-as-last-read`). A publish, a report and
+(`nothing-acts-on-a-chain-read-as-last-read`). The keeper answers its
+read on its own, `Ledger::read`, so the rebuild asks it before it
+records anything, whatever environments the policy declares, and its
+publishes and refusals are unreadable with the sync's words where the
+store was never read from its source. A publish, a report and
 a refusal are recorded whatever the read: they wait on the copy and
 sync later (`a-refused-push-waits-on-its-copy-and-is-shown`). Proposed
 to Boom as
