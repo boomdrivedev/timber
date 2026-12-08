@@ -1,0 +1,7 @@
+# A pointer written as a path from the answer's top.
+apply = [["tool", "deploy"]]
+
+[read]
+run = [["tool", "status"]]
+index = "timber/index"
+at = "/timber/at"

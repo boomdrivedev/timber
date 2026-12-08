@@ -1,0 +1,3 @@
+# A command line beside the apply, which a definition does not hold.
+command = "flyctl deploy"
+apply = [["flyctl", "deploy"]]

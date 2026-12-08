@@ -1,0 +1,5 @@
+# A placeholder with no end.
+apply = [["flyctl", "deploy", "--app", "{{app"]]
+
+[settings]
+app = {}

@@ -10,6 +10,7 @@
 //! Cachix, read that token at use through [`token`], which they share, so
 //! none calls another (each-seam-is-reached-through-one-interface).
 
+pub mod adapter;
 pub mod dash0;
 pub mod file_artifact;
 pub mod github_release;

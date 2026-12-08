@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-pointer-not-beginning-with-a-slash.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names read.index = "timber/index", which is no JSON pointer: a pointer begins /

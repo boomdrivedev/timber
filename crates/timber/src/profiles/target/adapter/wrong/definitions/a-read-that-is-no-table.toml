@@ -1,0 +1,3 @@
+# A read written as one command line.
+apply = [["tool", "deploy"]]
+read = "tool status"

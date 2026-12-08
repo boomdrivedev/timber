@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-drop-entry-with-a-star-inside.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names AL*CHEMY in drop, and drop names variables, each by its name or by a prefix ending *

@@ -1,0 +1,2 @@
+# A run with no program.
+apply = [["flyctl", "deploy"], []]

@@ -1,0 +1,3 @@
+# A drop entry with a star that is no prefix's end.
+drop = ["FLY_*", "AL*CHEMY"]
+apply = [["flyctl", "deploy"]]

@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-read-with-no-time.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names read with no at, and a read holds run, index and at
