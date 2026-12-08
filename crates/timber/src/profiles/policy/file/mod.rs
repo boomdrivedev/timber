@@ -79,7 +79,12 @@
 //! A signer's table names exactly one key besides `kinds` and `checks`,
 //! whose text is what its signer profile verifies it by, handed on whole so
 //! each signer profile reads its own
-//! (a-claim-counts-only-through-a-signer-the-policy-names). No signer
+//! (a-claim-counts-only-through-a-signer-the-policy-names). `passkey` lists
+//! a member as `<member id>@<root>`, the member id the root's authority
+//! certifies and the name of a `[roots]` table, and the signer is handed
+//! with that root's name and bytes, so the profile that verifies a member
+//! reads no file; one with no `@`, or naming a root no table holds, is
+//! unreadable naming the signer's table (143). No signer
 //! claims an acceptance and no `require` names one: timber signs none, and
 //! each check of a move works out from a version's claims whether it
 //! carries what `[acceptance]` requires, so `acceptance` written in a
@@ -369,15 +374,11 @@ struct EnvironmentTable {
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// and as written in the file's order, and its roots read, by name, each
-/// with the bytes of the file it names as the revision holds it.
+/// and as written in the file's order, each member with its root.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
-    // Read by the member listings, which hand a member with its root.
-    #[allow(dead_code)]
-    roots: BTreeMap<String, Root>,
 }
 
 /// One claim an audience requires, its signers by their names in
@@ -584,24 +585,23 @@ impl AtRevision {
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
         let file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
-        let mut written = Vec::new();
-        for (name, table) in &file.signers {
-            let named = signer(name.as_ref(), table).map_err(unreadable)?;
-            written.push((name.span().start, named));
-        }
-        written.sort_by_key(|(at, _)| *at);
-        let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
-        let signers = by_name(&written);
         let mut roots = BTreeMap::new();
         for (name, table) in &file.roots {
             let read = root(name, table, blob)?.map_err(unreadable)?;
             roots.insert(name.clone(), read);
         }
+        let mut written = Vec::new();
+        for (name, table) in &file.signers {
+            let named = signer(name.as_ref(), table, &roots).map_err(unreadable)?;
+            written.push((name.span().start, named));
+        }
+        written.sort_by_key(|(at, _)| *at);
+        let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
+        let signers = by_name(&written);
         at.read = Some(Read {
             file,
             signers,
             written,
-            roots,
         });
         Ok(at)
     }
@@ -1597,9 +1597,18 @@ fn channel_policy(
     })
 }
 
+/// The key of a `[signers.<name>]` table that lists a member under a
+/// root, as `<member id>@<root>` (143).
+const PASSKEY: &str = "passkey";
+
 /// `[signers.<name>]` read as the signer a policy names: its one
-/// verifier, and what it may claim.
-fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
+/// verifier, and what it may claim; for a member, listed by `passkey`,
+/// the root of `roots` it is listed under (143).
+fn signer(
+    name: &str,
+    table: &toml::Table,
+    roots: &BTreeMap<String, Root>,
+) -> Result<NamedSigner, String> {
     let verifiers: Vec<(&String, &toml::Value)> = table
         .iter()
         .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks"))
@@ -1623,6 +1632,11 @@ fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
     let verified_by = value
         .as_str()
         .ok_or_else(|| format!("[signers.{name}] {key} is not a string"))?;
+    let root = if key == PASSKEY {
+        Some(member_root(name, verified_by, roots)?)
+    } else {
+        None
+    };
     let kinds: Vec<ClaimKind> = list(name, table, "kinds")?;
     if kinds.contains(&ClaimKind::Acceptance) {
         return Err(format!(
@@ -1634,7 +1648,27 @@ fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
         verified_by: verified_by.to_string(),
         kinds,
         checks: list(name, table, "checks")?,
-        root: None,
+        root,
+    })
+}
+
+/// The root of `roots` the member `listed`, `<member id>@<root>`, is
+/// listed under, or why `[signers.<name>]` cannot be read: a listing with
+/// no `@`, no member id or no root, or naming a root no `[roots]` table
+/// holds (143).
+fn member_root(name: &str, listed: &str, roots: &BTreeMap<String, Root>) -> Result<Root, String> {
+    let (member, root) = listed
+        .split_once('@')
+        .filter(|(member, root)| !member.is_empty() && !root.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "[signers.{name}] names {PASSKEY} = {listed:?}, and a member is listed as <member id>@<root>"
+            )
+        })?;
+    roots.get(root).cloned().ok_or_else(|| {
+        format!(
+            "[signers.{name}] lists {member} under the root {root}, which no [roots] table holds; name it as [roots.{root}]"
+        )
     })
 }
 

@@ -2357,29 +2357,71 @@ fn trusted_root() -> Vec<u8> {
         .to_vec()
 }
 
+/// `[roots.acme]` naming [`ACME`], and `[signers.chuck]` listing the
+/// member `mbr_7Q2` under it, who may claim a promotion.
+fn chuck_under_acme() -> String {
+    format!(
+        "[roots.acme]\ntrusted_root = \"{ACME}\"\n\n\
+         [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n\n"
+    )
+}
+
+/// `chuck`, the member `mbr_7Q2` under `acme`, whose root's bytes are
+/// `root`, as the policy answers him.
+fn chuck(root: Vec<u8>) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("chuck"),
+        verified_by: "mbr_7Q2@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(Root {
+            name: "acme".into(),
+            bytes: root,
+        }),
+    }
+}
+
 #[test]
 fn a_root_is_read_at_the_revision_the_policy_is_read_at() {
     let repo = Repo::new();
     repo.put(ACME, &trusted_root());
-    let at = repo.at(&format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n"));
+    let at = repo.at(&chuck_under_acme());
     let read = repo.policy().at(&at).unwrap().read.unwrap();
-    assert_eq!(
-        read.roots.get("acme"),
-        Some(&Root {
-            name: "acme".into(),
-            bytes: trusted_root(),
-        })
-    );
+    assert_eq!(read.signers["chuck"], chuck(trusted_root()));
 }
 
 #[test]
 fn a_root_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
     let repo = Repo::new();
     repo.put(ACME, &trusted_root());
-    let at = repo.at(&format!("[roots.acme]\ntrusted_root = \"./{ACME}\"\n"));
+    let at = repo.at(&chuck_under_acme().replace(ACME, &format!("./{ACME}")));
     repo.put(ACME, b"{ \"hello\": \"world\" }");
     let read = repo.policy().at(&at).unwrap().read.unwrap();
-    assert_eq!(read.roots["acme"].bytes, trusted_root());
+    assert_eq!(read.signers["chuck"].root, chuck(trusted_root()).root);
+}
+
+// Requirement: A member is listed under a root
+
+#[test]
+fn a_member_listed_is_handed_with_its_roots_bytes_and_carried_for_a_layout() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&format!(
+        "{}{}",
+        chuck_under_acme(),
+        signer_table("laptop", "[\"provenance\"]")
+    ));
+    let Ok(Required::Layout { signers, .. }) = repo.policy().policy_for(&at, &Audience::Layout)
+    else {
+        panic!("the policy for a layout was not answered")
+    };
+    assert_eq!(
+        signers,
+        [
+            chuck(trusted_root()),
+            named_signer("laptop", vec![ClaimKind::Provenance])
+        ]
+    );
 }
 
 // Requirement: Signers are named with their verifier and their reach
