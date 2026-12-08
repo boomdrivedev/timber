@@ -21,7 +21,8 @@ const HELD: &str =
 
 /// The policy file's text at each revision made, as git answers it, and
 /// the text written and not yet committed; and every other file of each
-/// revision, by its path, and those written and not yet committed.
+/// revision, by its path, and those written and not yet committed, `acme`'s
+/// root at [`ACME`] among them from the first.
 struct Repo {
     revisions: RefCell<Vec<Option<String>>>,
     written: RefCell<Option<String>>,
@@ -35,7 +36,7 @@ impl Repo {
             revisions: RefCell::new(Vec::new()),
             written: RefCell::new(None),
             trees: RefCell::new(Vec::new()),
-            checkout: RefCell::new(BTreeMap::new()),
+            checkout: RefCell::new(BTreeMap::from([(ACME.to_string(), trusted_root())])),
         }
     }
 
@@ -521,7 +522,7 @@ fn a_given_channel_with_no_line_requires_no_claim_and_is_promoted_by_the_signers
             claims: vec![],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -748,7 +749,7 @@ fn given_policy(line: Vec<RequiredClaim>, to: Option<&str>) -> Required {
         claims: line,
         bound_to: to.map(ChannelName::new),
         promoted_by: vec![ci()],
-        approvers: Approvers::NoneNamed(vec![ci()]),
+        approvers: Approvers::NoneNamed(vec![]),
     }
 }
 
@@ -898,7 +899,7 @@ fn beta_with_no_line_requires_no_claim_and_names_its_one_promoter() {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -917,8 +918,8 @@ fn a_made_channel_requires_no_claim_and_is_promoted_by_every_signer_that_may_pro
         Ok(Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new("stable")),
-            promoted_by: promoters.clone(),
-            approvers: Approvers::NoneNamed(promoters),
+            promoted_by: promoters,
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -948,32 +949,78 @@ fn promoters_table() -> String {
     format!("{}{}", ci_table(), promoter_table("desk", "DDDD"))
 }
 
+/// `[roots.acme]` naming [`ACME`], and the members `chuck` and `dana`
+/// under it, each of whom may claim a promotion.
+fn members_table() -> String {
+    format!(
+        "{}[signers.dana]\npasskey = \"mbr_9D4@acme\"\nkinds = [\"promotion\"]\n\n",
+        chuck_under_acme()
+    )
+}
+
+/// `dana`, the member `mbr_9D4` under `acme`, as the policy answers her.
+fn dana() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("dana"),
+        verified_by: "mbr_9D4@acme".into(),
+        ..chuck(trusted_root())
+    }
+}
+
 #[test]
 fn approvers_under_a_given_name_who_may_sign_a_persons_move_and_never_who_promotes() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[channels.stable]\napprovers = [\"desk\"]\n",
-        promoters_table()
+        "{}{}[channels.stable]\napprovers = [\"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
     assert_eq!(
         stable.approvers(),
-        Some(&Approvers::Named(vec![promoter("desk", "DDDD")]))
+        Some(&Approvers::Named(vec![chuck(trusted_root())]))
     );
     assert_eq!(
         stable.promoted_by(),
         [ci(), promoter("desk", "DDDD")],
-        "the promoters are every signer that may claim a promotion"
+        "the promoters are every signer but a member that may claim a promotion"
     );
     assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
 }
 
 #[test]
-fn a_channel_naming_no_approvers_lets_every_promoter_sign_a_persons_move_and_names_none() {
+fn a_member_is_no_promoter_of_a_given_channel_and_may_sign_a_persons_move() {
+    let repo = Repo::new();
+    let at = repo.at(&format!("{}{}", ci_table(), chuck_under_acme()));
+    let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
+    assert_eq!(beta.promoted_by(), [ci()]);
+    let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
+    assert_eq!(stable.promoted_by(), [ci()]);
+    assert_eq!(
+        stable.approvers(),
+        Some(&Approvers::NoneNamed(vec![chuck(trusted_root())]))
+    );
+}
+
+#[test]
+fn a_member_is_no_promoter_of_a_hand_declared_channel_its_require_names() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[channels.stable]\nrequire = []\n",
+        "{}{}[channels.edge]\nrequire = [{{ kind = \"promotion\", signers = [\"chuck\", \"release\"] }}]\n",
+        promoter_table("release", "RRRR"),
+        chuck_under_acme()
+    ));
+    let edge = channel_policy(&repo, &at, &id(None, "edge")).unwrap();
+    assert_eq!(edge.promoted_by(), [promoter("release", "RRRR")]);
+}
+
+#[test]
+fn a_channel_naming_no_approvers_lets_every_member_that_may_promote_sign_a_persons_move() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}{}[channels.stable]\nrequire = []\n",
         promoters_table(),
+        members_table(),
         signers()
     ));
     let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
@@ -982,8 +1029,10 @@ fn a_channel_naming_no_approvers_lets_every_promoter_sign_a_persons_move_and_nam
         .expect("a channel's policy answers who may sign a person's move");
     assert_eq!(
         approvers,
-        &Approvers::NoneNamed(vec![ci(), promoter("desk", "DDDD")])
+        &Approvers::NoneNamed(vec![chuck(trusted_root()), dana()]),
+        "the members that may claim a promotion, never ci or desk"
     );
+    assert_eq!(stable.promoted_by(), [ci(), promoter("desk", "DDDD")]);
     assert_eq!(
         approvers.named(),
         None,
@@ -995,15 +1044,13 @@ fn a_channel_naming_no_approvers_lets_every_promoter_sign_a_persons_move_and_nam
 fn approvers_under_a_hand_declared_channel_are_read() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[channels.rc]\nrequire = []\napprovers = [\"desk\", \"ci\"]\n",
-        promoters_table()
+        "{}{}[channels.rc]\nrequire = []\napprovers = [\"dana\", \"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     assert_eq!(
         channel_policy(&repo, &at, &id(None, "rc")).map(|r| r.approvers().cloned()),
-        Ok(Some(Approvers::Named(vec![
-            promoter("desk", "DDDD"),
-            promoter("ci", "CCCC")
-        ])))
+        Ok(Some(Approvers::Named(vec![dana(), chuck(trusted_root())])))
     );
 }
 
@@ -1011,18 +1058,22 @@ fn approvers_under_a_hand_declared_channel_are_read() {
 fn a_manual_environments_approvers_are_who_may_sign_a_persons_move_of_the_channel_it_makes() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
-        promoters_table()
+        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     let mut all = givens(None);
     all.push(declared(id(None, "prod"), bound("stable")));
     assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
     let prod = channel_policy(&repo, &at, &id(None, "prod")).unwrap();
-    assert_eq!(prod.approvers(), Some(&Approvers::Named(vec![ci()])));
+    assert_eq!(
+        prod.approvers(),
+        Some(&Approvers::Named(vec![chuck(trusted_root())]))
+    );
     assert_eq!(
         prod.promoted_by(),
         [ci(), promoter("desk", "DDDD")],
-        "the promoters are every signer that may claim a promotion"
+        "the promoters are every signer but a member that may claim a promotion"
     );
 }
 
@@ -1102,12 +1153,20 @@ fn a_cache_environment_in_a_component_is_answered_with_its_target_as_written() {
 fn a_manual_environment_follows_its_made_channel_and_waits_on_its_approvers() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
-        promoters_table()
+        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     assert_eq!(
         repo.policy().environments(&at),
-        Ok(vec![environment(None, "prod", "prod", true, &["ci"], None)])
+        Ok(vec![environment(
+            None,
+            "prod",
+            "prod",
+            true,
+            &["chuck"],
+            None
+        )])
     );
 }
 
@@ -1223,7 +1282,7 @@ fn prod_waits_on_stable_with_a_channel_of_its_own() {
             claims: vec![],
             bound_to: Some(ChannelName::new("stable")),
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -1317,7 +1376,7 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
             ],
             bound_to: Some(ChannelName::new("us")),
             promoted_by: vec![deployer.clone()],
-            approvers: Approvers::NoneNamed(vec![deployer.clone()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
     // us, which a manual environment makes, comes after none and
@@ -1327,8 +1386,8 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
         Ok(Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new("stable")),
-            promoted_by: vec![deployer.clone()],
-            approvers: Approvers::NoneNamed(vec![deployer]),
+            promoted_by: vec![deployer],
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -1370,7 +1429,7 @@ fn nobody_may_report_so_eus_report_of_us_names_no_signer() {
             claims: vec![report_of("us", vec![])],
             bound_to: Some(ChannelName::new("us")),
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }

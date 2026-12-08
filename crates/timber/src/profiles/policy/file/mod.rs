@@ -42,6 +42,16 @@
 //! ssh = "ssh-ed25519 DDDD… deployer@box"
 //! kinds = ["report"]
 //!
+//! # A member of the account, under the trusted root the repository holds
+//! # at .config/timber/roots/acme.json: a person, whose passkey signs a
+//! # person's move, and who promotes nothing.
+//! [roots.acme]
+//! trusted_root = ".config/timber/roots/acme.json"
+//!
+//! [signers.chuck]
+//! passkey = "mbr_7Q2@acme"
+//! kinds = ["promotion"]
+//!
 //! [acceptance]
 //! require = [
 //!   { kind = "provenance", signers = ["laptop"] },
@@ -52,19 +62,19 @@
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
 //! # A line under web's given stable: a rebuild after the claims each
-//! # version requires, stable still bound to beta, and only main may sign
+//! # version requires, stable still bound to beta, and only chuck may sign
 //! # a person's move of it.
 //! [channels.web.stable]
 //! require = [{ kind = "rebuild", signers = ["box"] }]
-//! approvers = ["main"]
+//! approvers = ["chuck"]
 //!
 //! # prod waits on a yes: its own channel, prod, bound to stable, which
-//! # only main may move by hand. Its target is named by its profile, the
+//! # only chuck may move by hand. Its target is named by its profile, the
 //! # one key of its target table, whose table is the target's own.
 //! [environments.web.prod]
 //! channel = "stable"
 //! policy = "manual"
-//! approvers = ["main"]
+//! approvers = ["chuck"]
 //!
 //! [environments.web.prod.target.pushed]
 //! at = "a place of the target's own"
@@ -170,23 +180,26 @@
 //! alone, the claims each version requires being asked by every check
 //! beside it, and names as its promoters, who may sign the policy's move
 //! of it, every signer `[signers]` lets claim a promotion, whatever the
-//! line names (a-channel-move-is-signed-by-whoever-makes-it,
+//! line names, but a member (a-channel-move-is-signed-by-whoever-makes-it,
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
 //! an `after` makes then requires a report of each environment it comes
 //! after, in `after`'s order, by every signer `[signers]` lets claim a
 //! report, and by no signer where it lets none, so no version is judged to
 //! carry one and the channel never moves
 //! (a-claim-counts-only-through-a-signer-the-policy-names). A channel
-//! declared by hand is promoted by the signers its `require` names that may
-//! claim a promotion. A channel's table may name `approvers`, signers
-//! `[signers]` holds that may claim a promotion, the only ones that may
-//! then sign a person's move of it; where none is named, every signer
-//! `[signers]` lets claim a promotion may, answered as no approvers named.
-//! An approver that may not claim a promotion is unreadable naming the
-//! table and the name. A repository writes them on a manual environment for
-//! the channel it makes, which takes its environment's, and never under
-//! that channel. A policy that lets no signer claim a promotion moves no
-//! channel.
+//! declared by hand is promoted by the signers but members its `require`
+//! names that may claim a promotion. A member is never a promoter: a
+//! member signs a person's move alone (only-the-gate-accepts-or-promotes).
+//! A channel's table may name `approvers`, members `[signers]` lists by
+//! `passkey` that may claim a promotion, the only ones that may then sign
+//! a person's move of it; where none is named, every member `[signers]`
+//! lets claim a promotion may, answered as no approvers named. An approver
+//! that may not claim a promotion, or that is no member, is unreadable
+//! naming the table and the name, since a person's move counts only
+//! through a member's signature. A repository writes them on a manual
+//! environment for the channel it makes, which takes its environment's,
+//! and never under that channel. A policy that lets no signer claim a
+//! promotion moves no channel.
 //!
 //! A file with no `[layout]` answers for a layout the given policy for one,
 //! marked as given, a version a counted move reached and no other: a
@@ -966,10 +979,13 @@ fn moves_of(full: &str, keys: &ChannelTable) -> Result<Moves, String> {
     Ok(moves)
 }
 
-/// The approvers the table `full` names, each one `[signers]` holds and
-/// lets claim a promotion, since an approver signs a person's move, and
-/// the list never empty, since an empty one would read as naming no one;
-/// none where it names none (a-channel-move-is-signed-by-whoever-makes-it).
+/// The approvers the table `full` names, each one `[signers]` holds, lets
+/// claim a promotion and lists as a member by `passkey`, since an approver
+/// signs a person's move and a person's move counts only through a
+/// member's signature, and the list never empty, since an empty one would
+/// read as naming no one; none where it names none
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// only-the-gate-accepts-or-promotes).
 fn approvers_of(
     full: &str,
     approvers: &Option<Vec<SignerId>>,
@@ -980,7 +996,7 @@ fn approvers_of(
     };
     if approvers.is_empty() {
         return Err(format!(
-            "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any signer that may claim a promotion (C.10)"
+            "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any member that may claim a promotion (C.10)"
         ));
     }
     for approver in approvers {
@@ -999,6 +1015,11 @@ fn approvers_of(
         if !promotes {
             return Err(format!(
                 "{full} names the approver {approver}, which [signers.{approver}] lets claim no promotion, and an approver signs a person's move (C.10)"
+            ));
+        }
+        if !table.contains_key(PASSKEY) {
+            return Err(format!(
+                "{full} names the approver {approver}, which [signers.{approver}] lists by no {PASSKEY}, and an approver is a member listed by {PASSKEY}: a person's move counts only through a member's signature"
             ));
         }
     }
@@ -1520,6 +1541,14 @@ fn by_name(signers: &[NamedSigner]) -> BTreeMap<String, NamedSigner> {
         .collect()
 }
 
+/// `signers` but the members among them, who sign a person's move alone
+/// and promote nothing (only-the-gate-accepts-or-promotes).
+fn no_members<'a>(
+    signers: impl Iterator<Item = &'a NamedSigner>,
+) -> impl Iterator<Item = &'a NamedSigner> {
+    signers.filter(|s| s.root.is_none())
+}
+
 /// The signers that may claim `kind` among `signers`, once each, in the
 /// order first named (offering-is-never-trusting).
 fn may_claim<'a>(
@@ -1536,16 +1565,17 @@ fn may_claim<'a>(
 }
 
 /// The policy for the channel `resolved`: for one given or made, its
-/// line's claims, promoted by every signer that may claim a promotion,
-/// and for one an `after` makes, then a report of each environment it
-/// comes after, in `after`'s order, by every signer that may claim a
-/// report, none where none may
+/// line's claims, promoted by every signer but a member that may claim a
+/// promotion, and for one an `after` makes, then a report of each
+/// environment it comes after, in `after`'s order, by every signer that
+/// may claim a report, none where none may
 /// (a-claim-counts-only-through-a-signer-the-policy-names); for one
-/// declared by hand, its table's claims, promoted by the signers they
-/// name that may claim a promotion; and for any, the approvers its table
-/// names, or for one made its environment's, each as `[signers]` names
-/// it, or, none named, every signer that may claim a promotion
-/// (a-channel-move-is-signed-by-whoever-makes-it).
+/// declared by hand, its table's claims, promoted by the signers but
+/// members they name that may claim a promotion; and for any, the
+/// approvers its table names, or for one made its environment's, each as
+/// `[signers]` names it, or, none named, every member that may claim a
+/// promotion (a-channel-move-is-signed-by-whoever-makes-it,
+/// only-the-gate-accepts-or-promotes).
 fn channel_policy(
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
@@ -1553,7 +1583,7 @@ fn channel_policy(
     let claims = claims_of(&resolved.table, &resolved.require, signers, asked_of)?;
     let (claims, promoted_by) = match resolved.origin {
         Origin::Given | Origin::Made => {
-            let promoters = may_claim(signers.values(), ClaimKind::Promotion);
+            let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
             let mut all = claims;
             if let Moves::Bound { after, .. } = &resolved.moves {
                 let reporters = may_claim(signers.values(), ClaimKind::Report);
@@ -1568,7 +1598,10 @@ fn channel_policy(
             (all, promoters)
         }
         Origin::Declared => {
-            let promoters = may_claim(claims.iter().flat_map(|c| &c.signers), ClaimKind::Promotion);
+            let promoters = may_claim(
+                no_members(claims.iter().flat_map(|c| &c.signers)),
+                ClaimKind::Promotion,
+            );
             (claims, promoters)
         }
     };
@@ -1590,7 +1623,10 @@ fn channel_policy(
         },
         promoted_by,
         approvers: if approvers.is_empty() {
-            Approvers::NoneNamed(may_claim(signers.values(), ClaimKind::Promotion))
+            Approvers::NoneNamed(may_claim(
+                signers.values().filter(|s| s.root.is_some()),
+                ClaimKind::Promotion,
+            ))
         } else {
             Approvers::Named(approvers)
         },
