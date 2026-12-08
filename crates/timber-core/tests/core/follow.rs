@@ -88,10 +88,11 @@ struct Two {
     second: Digest,
 }
 
-/// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
-/// index carrying the gate's acceptance; `stable` requiring it and
-/// promoted by the gate; `srv` declared at the head, following `stable`;
-/// and the host's signer holding the gate's identity.
+/// `lib` published at `start` as 0.1.0 and at the head as 0.2.0 by the
+/// gate, main's CI job, in a run on `main`, each index carrying the
+/// gate's acceptance; `stable` requiring it and promoted by the gate;
+/// `srv` declared at the head, following `stable`; and the host's signer
+/// holding the gate's identity, signing in a run on `main`.
 fn two() -> Two {
     let world = World::new();
     world.fakes.landing.land(&world.main, &world.start);
@@ -106,16 +107,24 @@ fn two() -> Two {
             },
         );
     }
-    let at_start = timber_core::Ask {
-        revision: world.start.clone(),
+    world.fakes.signer.hold(&SignerId::new(GATE));
+    world
+        .fakes
+        .signer
+        .in_run(&SignerId::new(GATE), Some(&world.main));
+    let by_gate = timber_core::Ask {
+        signer: SignerId::new(GATE),
         ..world.ask_for("lib")
     };
+    let at_start = timber_core::Ask {
+        revision: world.start.clone(),
+        ..by_gate.clone()
+    };
     let first = index_of(&world.publish_one(&at_start).unwrap(), "0.1.0");
-    let second = index_of(&world.publish_one(&world.ask_for("lib")).unwrap(), "0.2.0");
+    let second = index_of(&world.publish_one(&by_gate).unwrap(), "0.2.0");
     for index in [&first, &second] {
         attach(&world, index, GATE, ClaimKind::Acceptance, json!({}));
     }
-    world.fakes.signer.hold(&SignerId::new(GATE));
     world.fakes.policy.require(
         Audience::Channel(of("stable")),
         Required::Channel {
@@ -1514,6 +1523,9 @@ mod on_publish {
         let fakes = Fakes::new();
         fakes.landing.land(&Branch::new("main"), &head);
         fakes.signer.hold(&SignerId::new(HOST));
+        fakes
+            .signer
+            .in_run(&SignerId::new(HOST), Some(&Branch::new("main")));
         let version = Version::new("0.1.0");
         let meta = ArtifactMeta::new(
             Ecosystem::new("eco-a"),
@@ -1744,6 +1756,169 @@ mod on_publish {
         let answer = channels(followed(&world, "0.2.0"));
         refusal(&answer[0].1);
         assert!(chain_of(&world, &beta()).is_empty());
+    }
+
+    // Requirement: A move the policy makes counts only on the version's
+    // build record
+
+    /// `lib` published at its head by `signer`, a host key the claims each
+    /// version requires let claim provenance beside the host, each
+    /// output's build carrying the landing's passing `test`; `beta`
+    /// following each publish, the host its promoter, holding its
+    /// identity again.
+    fn published_by(signer: &str) -> (World, Published) {
+        let world = World::new();
+        for o in ["lib-pack", "lib-docs"] {
+            world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
+        }
+        world.fakes.policy.require(
+            Audience::Acceptance,
+            Required::Acceptance {
+                claims: vec![
+                    RequiredClaim {
+                        kind: ClaimKind::Provenance,
+                        check: None,
+                        environment: None,
+                        signers: vec![
+                            named(HOST, &[ClaimKind::Provenance], &[]),
+                            named(signer, &[ClaimKind::Provenance], &[]),
+                        ],
+                        asked_of: AskedOf::Every,
+                    },
+                    tested(),
+                ],
+            },
+        );
+        world.pushed(&["lib-pack", "lib-docs"]);
+        world.fakes.signer.hold(&SignerId::new(signer));
+        let ask = timber_core::Ask {
+            signer: SignerId::new(signer),
+            ..world.ask_for("lib")
+        };
+        let published = world.publish_one(&ask).unwrap();
+        world.fakes.signer.hold(&SignerId::new(HOST));
+        follows(&world, &beta(), false, vec![], vec![host()]);
+        (world, published)
+    }
+
+    /// Each output's digest and then the notes', in the index's order.
+    fn artifacts_of(published: &Published) -> (Vec<Digest>, Digest) {
+        match published {
+            Published::Version {
+                artifacts,
+                notes: Some(notes),
+                ..
+            } => (
+                artifacts.iter().map(|a| a.digest.clone()).collect(),
+                notes.digest.clone(),
+            ),
+            other => panic!("no version with notes: {other:?}"),
+        }
+    }
+
+    /// The provenance attached to `artifact` signed again by the host,
+    /// main's CI job, in a run on `main` at `revision`, and attached.
+    fn built_by_host(world: &World, artifact: &Digest, revision: &timber_seams::Revision) {
+        let claim = world
+            .fakes
+            .store
+            .claims_of(artifact)
+            .unwrap()
+            .iter()
+            .filter_map(Claim::from_envelope)
+            .find(|c| c.kind == ClaimKind::Provenance)
+            .expect("a provenance on the artifact");
+        let host = timber_fakes::FakeSigner::new();
+        host.hold(&SignerId::new(HOST));
+        let envelope = timber_seams::Signer::sign(&host, &claim, &SignerId::new(HOST)).unwrap();
+        let ran = timber_seams::Ran {
+            branch: Some(world.main.clone()),
+            revision: revision.clone(),
+        };
+        let envelope = timber_fakes::FakeSigner::forge_run(&envelope, Some(&ran));
+        world.fakes.store.attach(artifact, &envelope).unwrap();
+    }
+
+    #[test]
+    fn a_version_built_on_a_laptop_moves_nothing_naming_the_first_artifact() {
+        let (world, published) = published_by("laptop");
+        let (outputs, _) = artifacts_of(&published);
+        let before = counts(&world);
+        let refusals = world.fakes.ledger.refusals_recorded().len();
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(answer.len(), 1, "{answer:?}");
+        let r = refusal(&answer[0].1);
+        assert_eq!(
+            r.why,
+            Why::BuildRecord {
+                artifact: outputs[0].clone(),
+                branch: Branch::new("main"),
+                revision: world.head.clone(),
+                why: timber_seams::Unbuilt::NoProvenance,
+            }
+        );
+        assert!(
+            r.why
+                .to_string()
+                .contains("no promoter's provenance made in a run"),
+            "{}",
+            r.why
+        );
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+        assert_eq!(named_at(&world, &beta()), None);
+        assert_eq!(chain_of(&world, &beta()), vec![]);
+        let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+        let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
+        assert_eq!(recorded.act, Act::Promote);
+    }
+
+    #[test]
+    fn a_build_record_made_at_another_revision_moves_nothing_naming_it() {
+        let (world, published) = published_by("laptop");
+        let (outputs, notes) = artifacts_of(&published);
+        built_by_host(&world, &outputs[0], &world.start);
+        for artifact in outputs[1..].iter().chain([&notes]) {
+            built_by_host(&world, artifact, &world.head);
+        }
+        let answer = channels(followed(&world, "0.2.0"));
+        assert_eq!(
+            refusal(&answer[0].1).why,
+            Why::BuildRecord {
+                artifact: outputs[0].clone(),
+                branch: Branch::new("main"),
+                revision: world.head.clone(),
+                why: timber_seams::Unbuilt::OtherRevision {
+                    signer: SignerId::new(HOST),
+                    ran: timber_seams::Ran {
+                        branch: Some(Branch::new("main")),
+                        revision: world.start.clone(),
+                    },
+                },
+            }
+        );
+        assert_eq!(chain_of(&world, &beta()), vec![]);
+    }
+
+    #[test]
+    fn notes_built_by_another_signer_move_nothing_naming_the_notes() {
+        let (world, published) = published_by("laptop");
+        let (outputs, notes) = artifacts_of(&published);
+        for artifact in &outputs {
+            built_by_host(&world, artifact, &world.head);
+        }
+        let answer = channels(followed(&world, "0.2.0"));
+        let Why::BuildRecord { artifact, why, .. } = refusal(&answer[0].1).why.clone() else {
+            panic!("the move was refused for another reason: {answer:?}")
+        };
+        assert_eq!(
+            (artifact, why),
+            (notes.clone(), timber_seams::Unbuilt::NoProvenance)
+        );
+        assert_eq!(chain_of(&world, &beta()), vec![]);
+
+        built_by_host(&world, &notes, &world.head);
+        let answer = channels(followed(&world, "0.2.0"));
+        assert!(moved(&answer[0].1), "{answer:?}");
     }
 }
 

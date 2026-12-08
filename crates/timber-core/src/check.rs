@@ -21,7 +21,7 @@ use timber_seams::{
     version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
     Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Manifest, Moved, Moves,
     NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Version, Why,
+    SeamResult, Seams, SignerId, Source, Unbuilt, Version, Why,
 };
 
 use crate::verify::tell_run;
@@ -494,6 +494,96 @@ impl Judging {
             artifacts,
             counted: counted.to_vec(),
         })
+    }
+
+    /// The version's build record, which a move the policy makes counts
+    /// on: each artifact, in the index's order, carries a provenance
+    /// naming the version's revision told through `promoters`, the
+    /// channel's, given the kind of a provenance, and made in a run on
+    /// `branch`, the governed branch, at that revision. The first artifact
+    /// with none refuses the move [`Why::BuildRecord`], naming it, the
+    /// branch, the revision and why, from the first provenance by a
+    /// promoter that came nearest: made in no run, on another branch, or
+    /// at another revision; or no promoter's provenance at all
+    /// (a-channel-move-is-signed-by-whoever-makes-it,
+    /// offering-is-never-trusting). A promoter's identity that has since
+    /// expired still built what it built.
+    pub fn built(
+        &self,
+        seams: &Seams,
+        branch: &Branch,
+        promoters: &[NamedSigner],
+    ) -> SeamResult<()> {
+        let promoters: Vec<NamedSigner> = promoters
+            .iter()
+            .cloned()
+            .map(|mut signer| {
+                if !signer.kinds.contains(&ClaimKind::Provenance) {
+                    signer.kinds.push(ClaimKind::Provenance);
+                }
+                signer
+            })
+            .collect();
+        for (artifact, _, own) in &self.artifacts {
+            if let Some(why) = self.unbuilt(seams, branch, &promoters, artifact, own)? {
+                return Err(SeamError::refused(
+                    &Source::new(Seam::Policy, BOUND),
+                    Why::BuildRecord {
+                        artifact: artifact.clone(),
+                        branch: branch.clone(),
+                        revision: self.revision.clone(),
+                        why,
+                    },
+                    None,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Why `artifact`, carrying `own`, has no build record on `branch`
+    /// ([`Judging::built`]), none where it has one.
+    fn unbuilt(
+        &self,
+        seams: &Seams,
+        branch: &Branch,
+        promoters: &[NamedSigner],
+        artifact: &Digest,
+        own: &[Envelope],
+    ) -> SeamResult<Option<Unbuilt>> {
+        let mut near = None;
+        for envelope in own {
+            let Some(claim) = Claim::from_envelope(envelope) else {
+                continue;
+            };
+            if claim.kind != ClaimKind::Provenance || claim.revision != self.revision {
+                continue;
+            }
+            let (told, ran) = tell_run(
+                seams,
+                promoters,
+                artifact,
+                envelope,
+                Some(claim.kind),
+                None,
+                None,
+            )?;
+            let (true, Some(signer)) = (told.counts, told.made_by) else {
+                continue;
+            };
+            let why = match ran {
+                None => Unbuilt::NoRun { signer },
+                Some(ran) if ran.branch.as_ref() != Some(branch) => {
+                    Unbuilt::OtherBranch { signer, ran }
+                }
+                Some(ran) if ran.revision != self.revision => {
+                    Unbuilt::OtherRevision { signer, ran }
+                }
+                Some(_) => return Ok(None),
+            };
+            near.get_or_insert(why);
+        }
+        Ok(Some(near.unwrap_or(Unbuilt::NoProvenance)))
     }
 
     /// Each artifact, in the index's order, against the claims each

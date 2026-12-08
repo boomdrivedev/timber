@@ -473,6 +473,15 @@ pub(crate) fn moved(
         }
     }
 
+    // For the policy's move, the version's build record: each artifact
+    // built by one of the channel's promoters in a run on the governed
+    // branch at the version's revision ([`Judging::built`])
+    // (a-channel-move-is-signed-by-whoever-makes-it,
+    // offering-is-never-trusting).
+    if let Asked::Policy { .. } = &m.asked {
+        judging.built(seams, m.branch, m.required.promoted_by())?;
+    }
+
     // The version judged artifact by artifact against the claims each
     // version requires and then the channel's own, as every check judges
     // it ([`check::judge`]); the claim names the kind of move and, for the
