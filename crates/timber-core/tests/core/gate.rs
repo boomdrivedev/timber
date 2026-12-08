@@ -1089,7 +1089,7 @@ fn a_gate_the_policy_lets_claim_no_acceptance_refuses_naming_its_signer_and_writ
         "{said}"
     );
     assert_eq!(acts_since(&world, before), Vec::<String>::new());
-    let refusals = world.fakes.ledger.refusals();
+    let refusals = world.fakes.ledger.refusals_recorded();
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     assert_eq!(refusals[0].act, Act::Accept);
     assert_eq!(keeper_asked(&world), ["record refusal"]);
@@ -1772,6 +1772,9 @@ impl Ledger for Racing {
     ) -> SeamResult<timber_seams::HeldReports> {
         self.inner.reports(e, c)
     }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
@@ -2345,7 +2348,7 @@ fn a_refused_judgment_is_recorded_as_accept_naming_the_artifact_and_the_claim_wa
         panic!("the version was not refused")
     };
     assert_eq!(unrecorded, None);
-    let refusals = world.fakes.ledger.refusals();
+    let refusals = world.fakes.ledger.refusals_recorded();
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     let refusal = &refusals[0];
     assert_eq!(refusal.act, Act::Accept);

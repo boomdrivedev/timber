@@ -1135,6 +1135,9 @@ impl Ledger for RecordWatch {
     ) -> SeamResult<timber_seams::HeldReports> {
         self.inner.reports(e, c)
     }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
@@ -1203,7 +1206,7 @@ fn a_refused_apply_is_recorded_naming_the_environment_and_the_version() {
     let answer = applied(&world);
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
-    let refusals = world.fakes.ledger.refusals();
+    let refusals = world.fakes.ledger.refusals_recorded();
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     let refusal = &refusals[0];
     assert_eq!(refusal.act, timber_seams::Act::Apply);
@@ -1220,7 +1223,7 @@ fn an_unreadable_apply_records_no_refusal() {
     let Applying { world, .. } = applying();
     world.fakes.ledger.unreachable("connection reset");
     assert!(matches!(applied(&world), Err(SeamError::Unreadable(_))));
-    assert!(world.fakes.ledger.refusals().is_empty());
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
 }
 
 // Requirement: A report is attached beside its index

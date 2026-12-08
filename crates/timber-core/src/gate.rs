@@ -198,6 +198,7 @@ fn each_channel<S: Serializer>(
 /// beside the refusal.
 pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<Judged> {
     let refusing = Refusing {
+        branch: Some(ask.branch.clone()),
         revision: history.head(&ask.branch).ok(),
         component: ask.component.clone(),
         version: Some(ask.version.clone()),
@@ -220,11 +221,13 @@ pub fn accept(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<J
     };
     let record = Record::Refusal(ActRefused {
         act: Act::Accept,
+        branch: Some(ask.branch.clone()),
         revision: Some(revision.clone()),
         component: Some(component.clone()),
         version: Some(version.clone()),
         channel: None,
         environment: None,
+        index: Some(index.clone()),
         source: Source::new(Seam::Policy, BOUND),
         words: format!(
             "the gate refused {component} {version}: the artifact {artifact} lacks {}",
@@ -435,29 +438,23 @@ fn judged(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<Judge
     let channels = followed
         .into_iter()
         .map(|channel| {
+            // A refusal of the move names the revision the channel's
+            // policy was read at, the branch's landed head.
             let refusing = Refusing {
-                revision: Some(revision.clone()),
+                branch: Some(ask.branch.clone()),
+                revision: Some(head.clone()),
                 component: Some(component.name.clone()),
                 version: Some(ask.version.clone()),
                 channel: Some(channel.name.clone()),
+                index: Some(index.clone()),
                 ..Refusing::of(Act::Promote, ask.when)
             };
             let moved = recorded(
                 seams.ledger.as_ref(),
                 judging.promote(&at_head, &channel, ask.when),
-                refusing,
+                refusing.clone(),
             )
-            .map(|moved| {
-                held_recorded(
-                    seams,
-                    &channel,
-                    &component.name,
-                    &ask.version,
-                    &revision,
-                    ask.when,
-                    moved,
-                )
-            });
+            .map(|moved| held_recorded(seams, &channel, &refusing, moved));
             (channel, moved)
         })
         .collect();
@@ -478,15 +475,7 @@ fn judged(seams: &Seams, history: &History, ask: &AcceptAsk) -> SeamResult<Judge
 /// `moved` as it is, a channel its own policy held recorded through the
 /// keeper as a refusal of the act `promote`, the keeper's words beside
 /// it where the record fails.
-fn held_recorded(
-    seams: &Seams,
-    channel: &ChannelId,
-    component: &ComponentName,
-    version: &Version,
-    revision: &Revision,
-    at: u64,
-    moved: Moved,
-) -> Moved {
+fn held_recorded(seams: &Seams, channel: &ChannelId, refusing: &Refusing, moved: Moved) -> Moved {
     let Moved::Held {
         artifact,
         wanting,
@@ -496,19 +485,25 @@ fn held_recorded(
     else {
         return moved;
     };
+    let version = refusing
+        .version
+        .as_ref()
+        .map_or_else(String::new, ToString::to_string);
     let record = Record::Refusal(ActRefused {
         act: Act::Promote,
-        revision: Some(revision.clone()),
-        component: Some(component.clone()),
-        version: Some(version.clone()),
-        channel: Some(channel.name.clone()),
+        branch: refusing.branch.clone(),
+        revision: refusing.revision.clone(),
+        component: refusing.component.clone(),
+        version: refusing.version.clone(),
+        channel: refusing.channel.clone(),
         environment: None,
+        index: refusing.index.clone(),
         source: Source::new(Seam::Policy, BOUND),
         words: format!(
             "{channel} held {version}: the artifact {artifact} lacks {}",
             wanting_words(&wanting, &why)
         ),
-        at,
+        at: refusing.at,
     });
     let unrecorded = seams
         .ledger

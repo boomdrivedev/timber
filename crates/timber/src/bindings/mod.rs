@@ -788,6 +788,9 @@ impl Ledger for NoLedger {
     ) -> SeamResult<timber_seams::HeldReports> {
         Err(NoLedger::absent())
     }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        Err(NoLedger::absent())
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         Err(NoLedger::absent())
     }

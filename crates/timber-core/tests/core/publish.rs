@@ -164,7 +164,7 @@ fn a_revision_not_landed_as_last_fetched_is_refused_saying_when_and_nothing_else
     assert_eq!(world.fakes.signer.calls(), []);
     assert_eq!(world.fakes.store.calls(), []);
     assert_eq!(world.fakes.policy.calls(), []);
-    let recorded = world.fakes.ledger.refusals();
+    let recorded = world.fakes.ledger.refusals_recorded();
     assert_eq!(recorded.len(), 1, "{recorded:?}");
     assert_eq!(recorded[0].act, Act::Publish);
     assert_eq!(recorded[0].revision.as_ref(), Some(&later));
@@ -694,7 +694,7 @@ fn a_components_refused_publish_is_recorded_naming_its_version_and_no_publish_is
     let answer = world.publish_one(&world.ask_for("lib"));
     let words = answer.as_ref().unwrap_err().to_string();
     refused(answer);
-    let recorded = world.fakes.ledger.refusals();
+    let recorded = world.fakes.ledger.refusals_recorded();
     assert_eq!(recorded.len(), 1, "{recorded:?}");
     assert_eq!(recorded[0].act, Act::Publish);
     assert_eq!(recorded[0].component, Some(ComponentName::new("lib")));

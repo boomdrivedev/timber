@@ -8,21 +8,23 @@
 //! beside the refusal.
 
 use timber_seams::{
-    Act, ActRefused, ChannelName, ComponentName, EnvironmentName, Ledger, Record, Revision,
-    SeamError, SeamResult, Version,
+    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, EnvironmentName, Ledger, Record,
+    Revision, SeamError, SeamResult, Version,
 };
 
 /// What a refused act names, as its refusal is recorded: the act, the
-/// revision, component, version, channel and environment where it names
-/// them, and its moment, in seconds since the Unix epoch.
+/// branch, revision, component, version, channel, environment and index
+/// where it names them, and its moment, in seconds since the Unix epoch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusing {
     pub act: Act,
+    pub branch: Option<Branch>,
     pub revision: Option<Revision>,
     pub component: Option<ComponentName>,
     pub version: Option<Version>,
     pub channel: Option<ChannelName>,
     pub environment: Option<EnvironmentName>,
+    pub index: Option<Digest>,
     pub at: u64,
 }
 
@@ -31,11 +33,13 @@ impl Refusing {
     pub fn of(act: Act, at: u64) -> Refusing {
         Refusing {
             act,
+            branch: None,
             revision: None,
             component: None,
             version: None,
             channel: None,
             environment: None,
+            index: None,
             at,
         }
     }
@@ -55,11 +59,13 @@ pub fn recorded<T>(
     let words = SeamError::Refused(refusal.clone()).to_string();
     let record = Record::Refusal(ActRefused {
         act: refusing.act,
+        branch: refusing.branch,
         revision: refusing.revision,
         component: refusing.component,
         version: refusing.version,
         channel: refusing.channel,
         environment: refusing.environment,
+        index: refusing.index,
         source: refusal.source.clone(),
         words,
         at: refusing.at,

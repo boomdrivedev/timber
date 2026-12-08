@@ -172,7 +172,7 @@ The events, each with `x-permission` and every integer bounded by
 | `v1.Published` | `timber.publish` | `repository`, `component`, `version`, `tag`, `revision`, `branch`, `index`, `store`, `notes` (`last`, `commits`) or none, `at` |
 | `v1.Promoted` | `timber.promote` | `repository`, `component`, `channel`, `index`, `digest`, `predecessor` or none, `envelope` |
 | `v1.Reported` | `timber.report` | `repository`, `component`, `environment`, `channel`, `index`, `digest`, `envelope` |
-| `v1.Refused` | `timber.refuse` | `repository`, `act` (`publish`, `accept`, `promote`, `apply`), `revision`, `component`, `version`, `channel`, `environment` each or none, `source`, `words`, `at` |
+| `v1.Refused` | `timber.refuse` | `repository`, `act` (`publish`, `accept`, `promote`, `apply`), `branch`, `revision`, `component`, `version`, `channel`, `environment`, `index` each or none, `source`, `words`, `at` |
 
 `envelope` is the base64 of the envelope's canonical JSON, the bytes
 whose SHA-256 is its digest (`Envelope::digest`), so it reads back

@@ -321,6 +321,9 @@ impl Ledger for Watching {
     ) -> SeamResult<timber_seams::HeldReports> {
         self.inner.reports(e, c)
     }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }

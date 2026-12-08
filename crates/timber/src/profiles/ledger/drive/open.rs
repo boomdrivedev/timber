@@ -243,11 +243,13 @@ pub static REFUSALS: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::integer("seq").primary_key())
         .column(Column::text("repository"))
         .column(Column::text("act"))
+        .column(Column::text("branch").nullable())
         .column(Column::text("revision").nullable())
         .column(Column::text("component").nullable())
         .column(Column::text("version").nullable())
         .column(Column::text("channel").nullable())
         .column(Column::text("environment").nullable())
+        .column(Column::text("index").nullable())
         .column(Column::json("source"))
         .column(Column::text("words"))
         .column(Column::text("at"))
@@ -326,11 +328,13 @@ pub fn schema() -> Arc<Schema> {
                     ("seq", seq(context)),
                     ("repository", json!(e.repository.0)),
                     ("act", json!(e.act)),
+                    ("branch", json!(e.branch)),
                     ("revision", json!(e.revision)),
                     ("component", json!(e.component)),
                     ("version", json!(e.version)),
                     ("channel", json!(e.channel)),
                     ("environment", json!(e.environment)),
+                    ("index", json!(e.index)),
                     ("source", json!(e.source)),
                     ("words", json!(e.words)),
                     ("at", json!(e.at)),

@@ -8,11 +8,13 @@
   "required": [
     "repository",
     "act",
+    "branch",
     "revision",
     "component",
     "version",
     "channel",
     "environment",
+    "index",
     "source",
     "words",
     "at"
@@ -23,6 +25,11 @@
       "description": "The act refused: a publish, the gate's judgment of a version, a promotion or an apply.",
       "type": "string",
       "enum": ["publish", "accept", "promote", "apply"]
+    },
+    "branch": {
+      "description": "The branch the act was asked of, or null where it names none.",
+      "type": ["string", "null"],
+      "minLength": 1
     },
     "revision": {
       "description": "The landed revision the act was of, or null where it names none.",
@@ -49,6 +56,11 @@
       "type": ["string", "null"],
       "minLength": 1
     },
+    "index": {
+      "description": "The digest of the index the act was about, or null where it names none.",
+      "type": ["string", "null"],
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
     "source": {
       "description": "The source that refused.",
       "$ref": "shared.schema.json#/$defs/source"
@@ -68,11 +80,13 @@
     {
       "repository": "acme/app",
       "act": "publish",
+      "branch": "main",
       "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
       "component": null,
       "version": null,
       "channel": null,
       "environment": null,
+      "index": null,
       "source": { "seam": "landing", "profile": "sluice" },
       "words": "refused: the output `site` is one no verdict names",
       "at": "2026-12-07T09:40:12Z"
@@ -80,11 +94,13 @@
     {
       "repository": "acme/app",
       "act": "accept",
+      "branch": "main",
       "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
       "component": "lib",
       "version": "0.2.0",
       "channel": null,
       "environment": null,
+      "index": "sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e",
       "source": { "seam": "policy", "profile": "file" },
       "words": "refused: the artifact lacks the claim `acceptance` its policy requires",
       "at": "2026-12-07T09:41:00Z"

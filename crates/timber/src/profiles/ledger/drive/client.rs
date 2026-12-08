@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use timber_seams::{
-    Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports, Ledger,
-    Publish, Record, RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync,
+    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports,
+    Ledger, Publish, Record, RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync,
 };
 use weir_resident::store::{DriveId, OpenError};
 
@@ -409,6 +409,10 @@ impl Ledger for Client {
         )
     }
 
+    fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
+        self.ask(false, Ask::Refusals)
+    }
+
     fn sync(&self) -> SeamResult<StoreSync> {
         self.ask(false, Ask::Sync)
     }
@@ -531,6 +535,22 @@ mod tests {
         let client = Client::new(state.path(), &local(), &app(), &[], None, start);
         client.record(&Record::Publish(publish("0.2.0"))).unwrap();
         assert_eq!(client.published(None).unwrap(), [publish("0.2.0")]);
+        assert!(matches!(client.refusals(), Err(SeamError::Absent(_))));
+        let refused = ActRefused {
+            act: timber_seams::Act::Apply,
+            branch: Some(Branch::new("main")),
+            revision: Some(Revision::new("4f2a9c1")),
+            component: Some(ComponentName::new("lib")),
+            version: Some(Version::new("0.2.0")),
+            channel: Some(ChannelName::new("beta")),
+            environment: Some(timber_seams::EnvironmentName::new("srv")),
+            index: Some(Digest::of(b"0.2.0")),
+            source: Source::new(Seam::Policy, "file"),
+            words: "refused: the claim `rebuild` is wanting".into(),
+            at: 1_793_000_000,
+        };
+        client.record(&Record::Refusal(refused.clone())).unwrap();
+        assert_eq!(client.refusals().unwrap(), [refused]);
         assert!(!client.holds_alone(), "the command opened the store");
         assert_eq!(leading.drives(), ["local"]);
         assert_eq!(starts.load(Ordering::SeqCst), 0);

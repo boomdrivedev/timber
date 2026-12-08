@@ -405,17 +405,19 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
     );
     let refused = ActRefused {
         act: Act::Promote,
+        branch: Some(Branch::new("main")),
         revision: Some(Revision::new("4f2a9c1")),
         component: Some(ComponentName::new("lib")),
         version: Some(Version::new("0.2.0")),
         channel: Some(ChannelName::new("stable")),
         environment: None,
+        index: Some(Digest::of(b"0.2.0's index")),
         source: Source::new(Seam::Policy, "file"),
         words: "refused: the claim `acceptance` is wanting".into(),
         at: rig.now(),
     };
     ok(
-        ledger.record(&Record::Refusal(refused)),
+        ledger.record(&Record::Refusal(refused.clone())),
         "the record of a refusal",
     );
     assert_eq!(
@@ -442,6 +444,11 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
         reports.read,
         Read::Source,
         "reports read from the keeper itself do not say so"
+    );
+    assert_eq!(
+        ok(ledger.refusals(), "the refusals"),
+        [refused],
+        "the refusal read back is not the one recorded"
     );
 }
 

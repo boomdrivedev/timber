@@ -384,6 +384,9 @@ fn the_ledgers_append_comes_before_every_store_write() {
         ) -> SeamResult<timber_seams::HeldReports> {
             self.0.reports(e, c)
         }
+        fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+            self.0.refusals()
+        }
         fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
             self.0.sync()
         }
@@ -866,6 +869,9 @@ impl Ledger for Raced {
     ) -> SeamResult<timber_seams::HeldReports> {
         self.inner.reports(e, c)
     }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.inner.refusals()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
@@ -911,7 +917,7 @@ fn another_promotion_got_there_first_and_the_ledgers_refusal_is_the_answer() {
             .any(|c| matches!(c.op, StoreOp::Attach | StoreOp::Name)),
         "the store was written"
     );
-    let recorded = world.fakes.ledger.refusals();
+    let recorded = world.fakes.ledger.refusals_recorded();
     assert_eq!(recorded.len(), 1, "{recorded:?}");
     assert_eq!(recorded[0].act, Act::Promote);
     assert_eq!(recorded[0].source.seam, Seam::Ledger);
@@ -948,7 +954,7 @@ fn a_refused_promotion_is_recorded_through_the_keeper_naming_what_it_names() {
     let answer = promoted(&world, &ask(to("0.2.0")));
     let words = answer.as_ref().unwrap_err().to_string();
     assert!(matches!(refused(answer), Why::Wanting { .. }));
-    let recorded = world.fakes.ledger.refusals();
+    let recorded = world.fakes.ledger.refusals_recorded();
     assert_eq!(recorded.len(), 1, "{recorded:?}");
     let refusal = &recorded[0];
     assert_eq!(refusal.act, Act::Promote);
@@ -986,7 +992,7 @@ fn a_refusal_the_keeper_cannot_record_is_answered_as_it_is_with_the_keepers_word
         }
         other => panic!("the promotion answered {other:?}"),
     }
-    assert!(world.fakes.ledger.refusals().is_empty());
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
 }
 
 #[test]
@@ -996,7 +1002,7 @@ fn an_absent_promotion_records_no_refusal() {
         promoted(&world, &ask(to("9.9.9"))),
         Err(SeamError::Absent(_))
     ));
-    assert!(world.fakes.ledger.refusals().is_empty());
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
     assert!(
         !world
             .fakes
@@ -1201,6 +1207,9 @@ impl Ledger for BetaKept {
         c: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         self.0.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.0.refusals()
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()

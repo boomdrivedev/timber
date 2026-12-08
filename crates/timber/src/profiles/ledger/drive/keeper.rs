@@ -31,10 +31,10 @@ use base64::Engine;
 use livestore_schema::EventInput;
 use serde_json::{Map, Value};
 use timber_seams::{
-    canonical, utc, Act, Branch, Chain, ChannelId, Claim, CloudSync, ComponentName, Digest,
-    Envelope, EnvironmentName, HeldReport, HeldReports, NotesFrom, Promotion, Publish, PushRefusal,
-    Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Source, StoreSync,
-    SyncFailure, Version, Why,
+    canonical, utc, utc_seconds, Act, ActRefused, Branch, Chain, ChannelId, Claim, CloudSync,
+    ComponentName, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, NotesFrom,
+    Promotion, Publish, PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError,
+    SeamResult, Source, StoreSync, SyncFailure, Version, Why,
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -513,11 +513,13 @@ impl<'a> Keeper<'a> {
                     Act::Promote => v1::RefusedAct::Promote,
                     Act::Apply => v1::RefusedAct::Apply,
                 },
+                branch: refused.branch.as_ref().map(ToString::to_string),
                 revision: refused.revision.as_ref().map(ToString::to_string),
                 component: refused.component.as_ref().map(ToString::to_string),
                 version: refused.version.as_ref().map(ToString::to_string),
                 channel: refused.channel.as_ref().map(ToString::to_string),
                 environment: refused.environment.as_ref().map(ToString::to_string),
+                index: refused.index.as_ref().map(ToString::to_string),
                 source: v1::Source {
                     seam: serde_json::from_value(
                         serde_json::to_value(refused.source.seam).expect("a seam is plain data"),
@@ -595,6 +597,20 @@ impl<'a> Keeper<'a> {
             ));
         }
         Ok(HeldReports { reports, read })
+    }
+
+    /// Every refusal held, in the order recorded across the roots, each as
+    /// recorded: absent where none is held.
+    pub fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
+        let what = "the refusals";
+        let mut held: Vec<ActRefused> = Vec::new();
+        for row in self.across("refusals", "1 = 1", what)? {
+            held.push(refusal_of(&row).map_err(|said| self.unreadable(what, said))?);
+        }
+        if held.is_empty() {
+            return Err(SeamError::absent(&self.source(), "refusals"));
+        }
+        Ok(held)
     }
 
     /// The store's sync, read with no call to a remote.
@@ -681,6 +697,52 @@ fn publish_of(row: &Map<String, Value>) -> Result<Publish, String> {
                 .map(|c| Revision::new(c.0))
                 .collect(),
         }),
+    })
+}
+
+/// The text in a row's column `column`, or none where it holds null.
+fn named_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<Option<&'r str>, String> {
+    match row.get(column) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(other) => Err(format!("a row's {column} is no text: {other}")),
+    }
+}
+
+/// The refusal a row of `refusals` holds.
+fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
+    let act = match text_of(row, "act")? {
+        "publish" => Act::Publish,
+        "accept" => Act::Accept,
+        "promote" => Act::Promote,
+        "apply" => Act::Apply,
+        other => return Err(format!("a refusal's act {other} is none of timber's")),
+    };
+    let source: v1::Source = match row.get("source") {
+        Some(Value::String(json)) => serde_json::from_str(json),
+        Some(other) => serde_json::from_value(other.clone()),
+        None => return Err("a row holds no source".into()),
+    }
+    .map_err(|e| format!("a refusal's source does not read: {e}"))?;
+    let seam: Seam =
+        serde_json::from_value(serde_json::to_value(&source.seam).expect("a seam is plain data"))
+            .map_err(|e| format!("a refusal's seam does not read: {e}"))?;
+    let at = text_of(row, "at")?;
+    Ok(ActRefused {
+        act,
+        branch: named_of(row, "branch")?.map(Branch::new),
+        revision: named_of(row, "revision")?.map(Revision::new),
+        component: named_of(row, "component")?.map(ComponentName::new),
+        version: named_of(row, "version")?.map(Version::new),
+        channel: named_of(row, "channel")?.map(timber_seams::ChannelName::new),
+        environment: named_of(row, "environment")?.map(EnvironmentName::new),
+        index: named_of(row, "index")?
+            .map(Digest::parse)
+            .transpose()
+            .map_err(|bad| bad.to_string())?,
+        source: Source::new(seam, source.profile),
+        words: text_of(row, "words")?.to_string(),
+        at: utc_seconds(at).ok_or_else(|| format!("a refusal's moment {at} is no UTC time"))?,
     })
 }
 

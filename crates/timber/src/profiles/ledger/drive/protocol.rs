@@ -61,6 +61,7 @@ pub enum Ask {
         environment: EnvironmentName,
         component: ComponentName,
     },
+    Refusals,
     Sync,
 }
 
@@ -104,6 +105,7 @@ pub async fn answer(keeper: &Keeper<'_>, ask: Ask) -> SeamResult<Value> {
             environment,
             component,
         } => value(keeper.reports(&environment, &component)?),
+        Ask::Refusals => value(keeper.refusals()?),
         Ask::Sync => value(keeper.sync()?),
     })
 }

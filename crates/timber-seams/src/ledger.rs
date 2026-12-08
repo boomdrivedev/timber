@@ -196,19 +196,21 @@ pub enum Act {
     Apply,
 }
 
-/// A refusal an act answered: the act, the revision, component,
-/// version, channel and environment where the act names them, the
+/// A refusal an act answered: the act, the branch, revision, component,
+/// version, channel, environment and index where the act names them, the
 /// refusing source, its answer's words with the source's own verbatim,
 /// and the moment, in seconds since the Unix epoch
 /// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActRefused {
     pub act: Act,
+    pub branch: Option<Branch>,
     pub revision: Option<Revision>,
     pub component: Option<ComponentName>,
     pub version: Option<Version>,
     pub channel: Option<ChannelName>,
     pub environment: Option<EnvironmentName>,
+    pub index: Option<Digest>,
     pub source: Source,
     pub words: String,
     pub at: u64,
@@ -341,6 +343,11 @@ pub trait Ledger {
         environment: &EnvironmentName,
         component: &ComponentName,
     ) -> SeamResult<HeldReports>;
+
+    /// Every refusal the keeper holds of the repository, in the order they
+    /// were recorded, each as it was recorded; absent where it holds none,
+    /// and unreadable naming a record that cannot be read, never absent.
+    fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
 
     /// The sync of the store the keeper keeps, read with no call to a
     /// remote.
@@ -520,11 +527,13 @@ mod tests {
             round_trip(act);
             round_trip(Record::Refusal(ActRefused {
                 act,
+                branch: Some(Branch::new("main")),
                 revision: Some(Revision::new("4f2a9c1")),
                 component: Some(ComponentName::new("lib")),
                 version: Some(Version::new("0.2.0")),
                 channel: Some(ChannelName::new("stable")),
                 environment: Some(EnvironmentName::new("srv")),
+                index: Some(Digest::of(b"0.2.0's index")),
                 source: Source::new(crate::Seam::Policy, "file"),
                 words: "refused: the artifact lacks `acceptance`".into(),
                 at: 1_793_000_000,
@@ -532,11 +541,13 @@ mod tests {
         }
         round_trip(Record::Refusal(ActRefused {
             act: Act::Publish,
+            branch: None,
             revision: None,
             component: None,
             version: None,
             channel: None,
             environment: None,
+            index: None,
             source: Source::new(crate::Seam::Landing, "sluice"),
             words: "refused".into(),
             at: 0,

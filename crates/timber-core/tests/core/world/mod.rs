@@ -529,6 +529,9 @@ impl timber_seams::Ledger for NoNotes {
     ) -> SeamResult<timber_seams::HeldReports> {
         self.0.reports(e, c)
     }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.0.refusals()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
     }

@@ -249,6 +249,9 @@ mod tests {
         fn reports(&self, _: &EnvironmentName, _: &ComponentName) -> SeamResult<HeldReports> {
             nothing(Seam::Ledger, "reports")
         }
+        fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
+            nothing(Seam::Ledger, "refusals")
+        }
         fn sync(&self) -> SeamResult<StoreSync> {
             nothing(Seam::Ledger, "sync")
         }
@@ -392,6 +395,7 @@ mod tests {
             }))),
             asked(ledger.published(Some(&component.name))),
             asked(ledger.reports(&environment.name, &component.name)),
+            asked(ledger.refusals()),
             asked(ledger.sync()),
         ];
         let named = |seam| {
@@ -451,7 +455,15 @@ mod tests {
         );
         assert_eq!(
             named(Seam::Ledger),
-            ["append", "chain", "record", "published", "reports", "sync"]
+            [
+                "append",
+                "chain",
+                "record",
+                "published",
+                "reports",
+                "refusals",
+                "sync"
+            ]
         );
     }
 
