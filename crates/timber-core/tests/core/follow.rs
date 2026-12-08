@@ -97,6 +97,12 @@ struct Two {
 /// `desk`; `srv` declared at the head, following `stable`; and the host's
 /// signer holding the gate's identity, signing in a run on `main`.
 fn two() -> Two {
+    two_built(GATE)
+}
+
+/// [`two`], 0.2.0 published by `second_by` instead, which signs in no
+/// run where it is not the gate.
+fn two_built(second_by: &str) -> Two {
     let world = World::new();
     world.fakes.landing.land(&world.main, &world.start);
     for o in ["lib-pack", "lib-docs"] {
@@ -124,7 +130,13 @@ fn two() -> Two {
         ..by_gate.clone()
     };
     let first = index_of(&world.publish_one(&at_start).unwrap(), "0.1.0");
-    let second = index_of(&world.publish_one(&by_gate).unwrap(), "0.2.0");
+    world.fakes.signer.hold(&SignerId::new(second_by));
+    let by_second = timber_core::Ask {
+        signer: SignerId::new(second_by),
+        ..by_gate
+    };
+    let second = index_of(&world.publish_one(&by_second).unwrap(), "0.2.0");
+    world.fakes.signer.hold(&SignerId::new(GATE));
     for index in [&first, &second] {
         attach(&world, index, GATE, ClaimKind::Acceptance, json!({}));
     }
@@ -371,6 +383,54 @@ fn second_follows_srv_forward_to_each_version_srv_last_reported() {
     let indexes: Vec<&Digest> = chain.iter().map(|p| &p.to.index).collect();
     assert_eq!(indexes, [&first, &second]);
     assert!(chain[1].predecessor.is_some());
+}
+
+#[test]
+fn a_move_on_reports_to_a_version_built_elsewhere_is_refused_naming_its_build_record() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two_built("laptop");
+    after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
+    moved_to(&only(followed(&world, AT + HOUR), "second"));
+
+    move_to(&world, to("0.2.0"), AT + 2 * HOUR);
+    report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 3 * HOUR);
+    let before = counts(&world);
+    let Why::BuildRecord {
+        artifact,
+        branch,
+        revision,
+        why,
+    } = refused(only(followed(&world, AT + 3 * HOUR), "second"))
+    else {
+        panic!("second's move to a version built elsewhere was refused for another reason")
+    };
+    let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) =
+        world.fakes.store.read(&second)
+    else {
+        panic!("0.2.0's index is not held")
+    };
+    assert_eq!(artifact, meta.artifacts()[0].digest);
+    assert_eq!(
+        (branch, revision, why),
+        (
+            Branch::new("main"),
+            world.head.clone(),
+            timber_seams::Unbuilt::NoProvenance
+        )
+    );
+    assert_eq!(written_since(&world, before), (0, 0));
+    let chain = chain_of(&world, &of("second"));
+    let indexes: Vec<&Digest> = chain.iter().map(|p| &p.to.index).collect();
+    assert_eq!(
+        indexes,
+        [&first],
+        "second moved to a version built elsewhere"
+    );
 }
 
 #[test]
