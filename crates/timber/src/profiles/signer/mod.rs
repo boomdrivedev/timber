@@ -7,6 +7,7 @@ pub mod host_key;
 pub mod kms;
 #[cfg(test)]
 mod tests;
+pub mod workflow;
 
 use std::fs;
 use std::io;
