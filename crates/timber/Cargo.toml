@@ -25,6 +25,8 @@ glob.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
 p256.workspace = true
+passkey-types.workspace = true
+coset.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
@@ -80,6 +82,8 @@ http.workspace = true
 insta.workspace = true
 tempfile.workspace = true
 x509-cert.workspace = true
+# The stand-in member's device: a passkey in software.
+passkey-authenticator.workspace = true
 
 [lib]
 doctest = false
