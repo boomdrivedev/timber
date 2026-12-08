@@ -453,3 +453,106 @@ fn the_given_instance_and_another_stand_in_refuse_the_stand_ins_signature() {
         refused(Workflow::verifying(other.instance()).verify(&envelope, &[main_listed()]));
     assert_eq!(checked, [main()]);
 }
+
+// Requirement: The signer group passes against a stand-in instance and in
+// a job
+
+/// Why the scenario of an expired identity is not one a workflow
+/// identity plays.
+const EXPIRED: &str = "a workflow identity has no standing that lapses: its certificate lives \
+                       minutes and is told at the time the log gives it, never expired";
+
+/// Why the scenario of a signer that cannot be reached is not one a
+/// workflow identity plays.
+const UNREACHABLE: &str = "a workflow identity's verify reaches no service; a service that \
+                           cannot be reached at sign is the profile's own test";
+
+/// The signer group's rig over a fresh stand-in instance, the profile
+/// bound to sign as `main` in a run of `ci.yml` on `main`.
+struct StandInRig {
+    stand_in: StandIn,
+    signer: Workflow,
+}
+
+impl StandInRig {
+    fn new() -> StandInRig {
+        let stand_in = StandIn::start();
+        stand_in.run_on(
+            "refs/heads/main",
+            timber_conformance::seams::signer::REVISION,
+        );
+        let signer = bound(&stand_in);
+        StandInRig { stand_in, signer }
+    }
+}
+
+impl timber_conformance::Rig for StandInRig {
+    fn profile(&self) -> String {
+        Workflow::source().profile
+    }
+}
+
+impl timber_conformance::seams::signer::SignerRig for StandInRig {
+    fn signer(&self) -> &dyn Signer {
+        &self.signer
+    }
+
+    fn identity(&self) -> SignerId {
+        main()
+    }
+
+    fn named(&self, identity: &SignerId) -> timber_seams::NamedSigner {
+        listed(identity.as_str(), &StandIn::identity_on("refs/heads/main"))
+    }
+
+    fn ran(&self) -> Option<timber_seams::Ran> {
+        Some(timber_seams::Ran {
+            branch: Some(timber_seams::Branch::new("main")),
+            revision: Revision::new(timber_conformance::seams::signer::REVISION),
+        })
+    }
+
+    fn stranger(&self) -> timber_seams::NamedSigner {
+        listed("a stranger", &StandIn::identity_on("refs/heads/stranger"))
+    }
+
+    fn no_identity(&self) {
+        self.stand_in.take_the_token_away();
+    }
+
+    fn expire(&self, _: &SignerId) {
+        timber_conformance::not_applicable(EXPIRED)
+    }
+
+    fn unreachable(&self) -> String {
+        timber_conformance::not_applicable(UNREACHABLE)
+    }
+
+    fn offline(&self) {
+        self.stand_in.stop();
+    }
+}
+
+#[test]
+fn the_workflow_identity_keeps_the_signers_contract() {
+    use timber_conformance::seams::signer;
+    let report = timber_conformance::run(signer::GROUP, &signer::scenarios(), &|| {
+        Box::new(StandInRig::new())
+    });
+    report.assert();
+    assert_eq!(report.profile, "workflow identity");
+    assert_eq!(report.ran, signer::scenarios().len());
+    let not_applicable: Vec<(&str, &str)> = report
+        .not_applicable
+        .iter()
+        .map(|n| (n.scenario, n.why.as_str()))
+        .collect();
+    assert_eq!(
+        not_applicable,
+        [
+            ("an expired identity", EXPIRED),
+            ("a signer that cannot be reached", UNREACHABLE),
+        ],
+        "{report}"
+    );
+}
