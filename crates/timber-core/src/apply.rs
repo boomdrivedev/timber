@@ -11,8 +11,11 @@
 //! (the-policy-is-read-from-a-landed-revision); the channel's head
 //! through the ledger seam alone, read from its chain and never from the
 //! channel's name in the store (a-channels-head-is-read-from-its-chain);
-//! the target through the one bound for the profile the environment's
-//! `target` table names (the-host-binds-its-seams-in-one-file). The
+//! the target through the binding's maker where the policy carries the
+//! repository's definition of the adapter the environment's `target`
+//! table names (timber-meets-each-system-through-an-adapter), and
+//! otherwise through the one bound by that name
+//! (the-host-binds-its-seams-in-one-file). The
 //! target is handed the environment with its own settings as the policy
 //! answered them, and reads them itself (timber-keeps-no-credential,
 //! the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy).
@@ -39,7 +42,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
     Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component, ComponentName, Digest,
     Environment, EnvironmentName, Held, Manifest, Read, Revision, Running, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Verified, Version, Why,
+    SeamResult, Seams, SignerId, Source, Target, Verified, Version, Why,
 };
 
 use crate::ledger::judge;
@@ -174,8 +177,12 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<(Version, Digest
 
 /// The environment `ask` names converged on its channel's head, in this
 /// order: the environment found among those the policy declares at the
-/// branch's landed head, with its target table and the target bound for
-/// its profile (the-host-binds-its-seams-in-one-file); the chain's head
+/// branch's landed head, with its target table and its target: the one
+/// the binding's maker makes from the repository's definition of the
+/// table's adapter where the policy carries one, what stops the maker the
+/// answer (timber-meets-each-system-through-an-adapter), and otherwise
+/// the one bound by the adapter's name
+/// (the-host-binds-its-seams-in-one-file); the chain's head
 /// (a-channels-head-is-read-from-its-chain); the target's desired, which
 /// must be that head (a-channel-moves-only-from-the-version-it-is-at),
 /// and its current, where nothing is applied if it answers the head
@@ -197,8 +204,10 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
 
     // 2: the environment of that name in that component, its target
-    // table, and the target bound for the table's profile
-    // (the-host-binds-its-seams-in-one-file,
+    // table, and its target: made from the repository's definition of the
+    // table's adapter where the policy carries one
+    // (timber-meets-each-system-through-an-adapter), else the one bound
+    // by that name (the-host-binds-its-seams-in-one-file,
     // a-channel-is-its-component-and-its-name).
     let declared_environment = seams
         .policy
@@ -223,12 +232,19 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
             ),
         )
     })?;
-    let target = seams.target(&table.profile).ok_or_else(|| {
-        SeamError::absent(
-            &Source::new(Seam::Target, BOUND),
-            format!("target profile {}", table.profile),
-        )
-    })?;
+    let made: Box<dyn Target>;
+    let target: &dyn Target = match &table.definition {
+        Some(definition) => {
+            made = seams.adapters.defined(&table.profile, definition)?;
+            made.as_ref()
+        }
+        None => seams.target(&table.profile).ok_or_else(|| {
+            SeamError::absent(
+                &Source::new(Seam::Target, BOUND),
+                format!("target profile {}", table.profile),
+            )
+        })?,
+    };
     let environment = Environment {
         name: declared_environment.name,
         channel: declared_environment.channel,
