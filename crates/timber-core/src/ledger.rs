@@ -359,13 +359,8 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     // brought into the keeper first
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
-    let mut chain = held(seams.ledger.as_ref(), channel)?;
-    if chain.is_empty() {
-        if let Some(attached) = attached::walk(seams.store.as_ref(), channel)? {
-            chain = brought(seams, m.required, channel, attached)?;
-        }
-    }
-    let last = match chain.last() {
+    let kept = kept(seams, m.required, channel)?;
+    let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
         None => None,
     };
@@ -435,9 +430,10 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         }
     }
 
-    // The channel there already: nothing appended, the store brought to
-    // the ledger.
+    // The channel there already: nothing appended but the chain the
+    // store's claims project, the store brought to the ledger.
     if at.as_ref().is_some_and(|a| a.index == to.index) {
+        kept.bring(seams.ledger.as_ref(), channel)?;
         return Ok(Promoted::There {
             channel: channel.name.clone(),
             component: component.name.clone(),
@@ -499,10 +495,14 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&promotion.claim(revision), asked_by)?;
 
-    // Held by the ledger before the store is written, never retried
+    // Held by the ledger before the store is written, after the chain
+    // the store's claims project where the keeper held none of it, never
+    // retried
     // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
     // a-name-moves-only-from-the-digest-it-is-expected-at,
-    // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+    // a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+    // timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+    kept.bring(seams.ledger.as_ref(), channel)?;
     let claim = seams
         .ledger
         .append(channel, &envelope, promotion.predecessor.as_ref())?;
@@ -522,24 +522,72 @@ pub(crate) fn moved(seams: &Seams, history: &History, m: &Move<'_>) -> SeamResul
     })
 }
 
-/// `attached`, the chain the claims attached in the store project,
-/// appended to the keeper as signed, in order, each after its
-/// predecessor, once each claim counts through a promoter the channel's
-/// policy names: a claim that does not count refuses the promotion naming
-/// it and its signer, and the keeper is appended nothing
+/// A channel's chain as the gate acts on it: the claims the keeper holds,
+/// or, where it holds none while the channel's name in the store names an
+/// index, the claims attached in the store project, each counted, which
+/// the keeper is not yet appended
+/// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+pub(crate) struct Kept {
+    pub chain: Vec<Envelope>,
+    attached: Vec<attached::Link>,
+}
+
+impl Kept {
+    /// The claims the store's claims project, appended to the keeper as
+    /// signed, in order, each after its predecessor: nothing where the
+    /// keeper held the chain already. The gate calls it only once its
+    /// promotion is to be appended, or the channel is at its index already,
+    /// so a promotion refused or answered absent appends nothing.
+    pub(crate) fn bring(&self, ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<()> {
+        for link in &self.attached {
+            ledger.append(channel, &link.envelope, link.promotion.predecessor.as_ref())?;
+        }
+        Ok(())
+    }
+}
+
+/// `channel`'s chain as the gate acts on it: read from the ledger itself
+/// ([`held`]); where the keeper holds none of it while the channel's name
+/// in the store names an index, the chain the claims attached there
+/// project, walked back ([`attached::walk`]) and each claim counted
+/// through a promoter the channel's policy names, `required`. A claim
+/// that does not count refuses the promotion naming it and its signer,
+/// and a fork among them naming both; nothing is appended either way
 /// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append,
 /// a-claim-counts-only-through-a-signer-the-policy-names).
-fn brought(
-    seams: &Seams,
-    required: &Required,
-    channel: &ChannelId,
-    attached: Vec<attached::Link>,
-) -> SeamResult<Vec<Envelope>> {
-    let promoters = required.promoted_by();
+pub(crate) fn kept(seams: &Seams, required: &Required, channel: &ChannelId) -> SeamResult<Kept> {
+    let chain = held(seams.ledger.as_ref(), channel)?;
+    if !chain.is_empty() {
+        return Ok(Kept {
+            chain,
+            attached: Vec::new(),
+        });
+    }
+    let Some(attached) = attached::walk(seams.store.as_ref(), channel)? else {
+        return Ok(Kept {
+            chain,
+            attached: Vec::new(),
+        });
+    };
+    // Each signer the policy names among the channel's promoters is one
+    // whose promotion of it counts, whatever else it may claim, as
+    // `may_promote` counts the gate's own: a given channel's promoters are
+    // the signers that may claim acceptance.
+    let promoters: Vec<NamedSigner> = required
+        .promoted_by()
+        .iter()
+        .cloned()
+        .map(|mut promoter| {
+            if !promoter.kinds.contains(&ClaimKind::Promotion) {
+                promoter.kinds.push(ClaimKind::Promotion);
+            }
+            promoter
+        })
+        .collect();
     for link in &attached {
         let told = tell(
             seams,
-            promoters,
+            &promoters,
             &link.promotion.to.index,
             &link.envelope,
             Some(ClaimKind::Promotion),
@@ -566,14 +614,10 @@ fn brought(
             ));
         }
     }
-    let mut brought = Vec::new();
-    for link in attached {
-        seams
-            .ledger
-            .append(channel, &link.envelope, link.promotion.predecessor.as_ref())?;
-        brought.push(link.envelope);
-    }
-    Ok(brought)
+    Ok(Kept {
+        chain: attached.iter().map(|link| link.envelope.clone()).collect(),
+        attached,
+    })
 }
 
 /// Whether `index` is the subject of a promotion in `bound_to`'s chain,

@@ -35,7 +35,7 @@ use timber_seams::{
     SignerId, Source, Version, Why,
 };
 
-use crate::ledger::{held, may_promote, promotion_of};
+use crate::ledger::{kept, may_promote, promotion_of};
 use crate::{
     answer_json, channels_at, chosen, declared, follow, is_prerelease, policy_at, recorded, tell,
     Followed, History, Landed, Provenance, Refusing, BOUND, LOCAL,
@@ -954,17 +954,22 @@ impl Judging<'_> {
             }
         };
 
-        // 2: the chain's head, read from the ledger itself: what the
-        // channel moves from, and the promotion the next one follows
+        // 2: the chain's head, read from the ledger itself, or, where the
+        // keeper holds none of it while the channel's name in the store
+        // names an index, from the claims attached there, each counted as
+        // `timber promote` counts them: what the channel moves from, and
+        // the promotion the next one follows
         // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
-        // a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-        let chain = held(self.seams.ledger.as_ref(), channel)?;
-        let head = match chain.last() {
+        // a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+        // timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+        let kept = kept(self.seams, &required, channel)?;
+        let head = match kept.chain.last() {
             Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
             None => None,
         };
         let from = head.as_ref().map(|(_, p)| p.to.clone());
         if from.as_ref().is_some_and(|m| m.index == *self.index) {
+            kept.bring(self.seams.ledger.as_ref(), channel)?;
             return Ok(Moved::There {
                 at: self.index.clone(),
             });
@@ -997,7 +1002,9 @@ impl Judging<'_> {
             self.gate,
         )?;
 
-        // 4 to 6: the ledger first, then the index, then the name.
+        // 4 to 6: the ledger first, the chain brought before the gate's
+        // own claim, then the index, then the name.
+        kept.bring(self.seams.ledger.as_ref(), channel)?;
         self.seams
             .ledger
             .append(channel, &envelope, promotion.predecessor.as_ref())?;

@@ -1723,6 +1723,110 @@ fn a_promotion_names_the_chains_head_and_moves_the_name_from_where_it_left_it() 
     assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
 }
 
+// Requirement: The gate brings a chain the store lacks before its first append
+
+/// `beta`'s name in the store at `subject`, which carries the gate's
+/// promotion to 0.1.0 as attached before the drive's store, the keeper
+/// holding none of `beta`: that promotion.
+fn beta_attached_at(world: &World, subject: &Digest) -> Envelope {
+    let attached = promotion_to(world, subject);
+    world.fakes.store.attach(subject, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&beta()), subject, None)
+        .unwrap();
+    assert!(matches!(
+        world.fakes.ledger.chain(&beta()),
+        Err(SeamError::Absent(_))
+    ));
+    attached
+}
+
+#[test]
+fn the_gates_own_promotion_of_a_following_channel_brings_its_attached_chain_first() {
+    let (world, published) = beta_world();
+    let (_, index) = version_of(&published);
+    let before = Digest::of(b"the version before");
+    world.fakes.store.put_bytes(b"the version before").unwrap();
+    let attached = beta_attached_at(&world, &before);
+
+    let moved = beta_moved(judged(&world, &ask("0.2.0", told(&published))));
+    let Ok(Moved::Promoted {
+        from, promotion, ..
+    }) = moved
+    else {
+        panic!("beta was not promoted: {moved:?}")
+    };
+    assert_eq!(from, Some(before.clone()));
+    let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
+    assert_eq!(chain.len(), 2, "{chain:?}");
+    assert_eq!(
+        chain[0], attached,
+        "the attached claim was not brought as signed"
+    );
+    assert_eq!(chain[1].digest(), promotion);
+    let made = Promotion::of(&Claim::from_envelope(&chain[1]).unwrap()).unwrap();
+    assert_eq!(made.predecessor, Some(attached.digest()));
+    assert_eq!(made.from, Some(at("0.1.0", &before)));
+    assert_eq!(named_at(&world, &beta()).as_ref(), Some(index));
+}
+
+#[test]
+fn an_attached_claim_no_promoter_made_holds_the_gates_move_and_brings_nothing() {
+    let (world, published) = beta_world();
+    let before = Digest::of(b"the version before");
+    world.fakes.store.put_bytes(b"the version before").unwrap();
+    let laptop = FakeSigner::new();
+    laptop.hold(&SignerId::new("laptop"));
+    let promotion = Promotion {
+        asked_by: SignerId::new("laptop"),
+        ..Promotion::of(&Claim::from_envelope(&promotion_to(&world, &before)).unwrap()).unwrap()
+    };
+    let theirs = laptop
+        .sign(
+            &promotion.claim(world.head.clone()),
+            &SignerId::new("laptop"),
+        )
+        .unwrap();
+    world.fakes.store.attach(&before, &theirs).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&beta()), &before, None)
+        .unwrap();
+    let before_appends = appends(&world);
+
+    let moved = beta_moved(judged(&world, &ask("0.2.0", told(&published))));
+    let Err(SeamError::Refused(r)) = moved else {
+        panic!("a chain no promoter made was answered {moved:?}")
+    };
+    let Why::NotPromoter { signer, .. } = &r.why else {
+        panic!("refused for {:?}", r.why)
+    };
+    assert_eq!(*signer, SignerId::new("laptop"));
+    assert_eq!(
+        appends(&world),
+        before_appends,
+        "the keeper was appended to"
+    );
+    assert_eq!(named_at(&world, &beta()), Some(before));
+}
+
+#[test]
+fn a_following_channel_whose_attached_chain_is_at_the_version_is_there_and_brought() {
+    let (world, published) = beta_world();
+    let (_, index) = version_of(&published);
+    let attached = beta_attached_at(&world, index);
+    let moved = beta_moved(judged(&world, &ask("0.2.0", told(&published))));
+    assert_eq!(moved, Ok(Moved::There { at: index.clone() }));
+    assert_eq!(
+        world.fakes.ledger.chain(&beta()).unwrap().claims,
+        [attached],
+        "the keeper does not hold the chain the store's claims project"
+    );
+}
+
 /// A ledger another writer appends `then` to right after the first
 /// chain it answers, counting the appends it is asked.
 struct Racing {

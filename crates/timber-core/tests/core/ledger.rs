@@ -1793,3 +1793,77 @@ fn a_fork_among_the_attached_claims_refuses_the_promotion_naming_both() {
         .iter()
         .any(|c| c.op == LedgerOp::Append));
 }
+
+/// `stable`'s name in the store at `first`, which carries the gate's
+/// promotion to 0.1.0 as attached before the drive's store, the keeper
+/// holding none of `stable`: that promotion.
+fn attached_at_first(world: &World, first: &Digest) -> Envelope {
+    let attached = attached_promotion(
+        world,
+        &world.fakes.signer,
+        GATE,
+        ("0.1.0", first),
+        None,
+        None,
+    );
+    world.fakes.store.attach(first, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), first, None)
+        .unwrap();
+    attached
+}
+
+fn appended(world: &World) -> usize {
+    world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .filter(|c| c.op == LedgerOp::Append)
+        .count()
+}
+
+#[test]
+fn a_promotion_refused_or_absent_after_the_walk_brings_nothing_into_the_keeper() {
+    let Two { world, first, .. } = two();
+    attached_at_first(&world, &first);
+
+    let stale = PromoteAsk {
+        from: Some(Version::new("0.3.0")),
+        ..ask(to("0.2.0"))
+    };
+    assert!(
+        matches!(refused(promoted(&world, &stale)), Why::ChannelAt { .. }),
+        "a stale start was not refused naming where stable is"
+    );
+    assert!(
+        matches!(
+            promoted(&world, &ask(to("0.9.0"))),
+            Err(SeamError::Absent(_))
+        ),
+        "a version never published was not answered absent"
+    );
+    assert_eq!(appended(&world), 0, "the keeper was appended to");
+    assert!(matches!(
+        world.fakes.ledger.chain(&stable()),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
+fn a_promotion_to_where_the_attached_chain_is_answers_there_and_brings_the_chain() {
+    let Two { world, first, .. } = two();
+    let attached = attached_at_first(&world, &first);
+    let answer = promoted(&world, &ask(to("0.1.0")));
+    let Ok(Promoted::There { at, .. }) = &answer else {
+        panic!("a promotion to where stable is answered {answer:?}")
+    };
+    assert_eq!(at.index, first);
+    assert_eq!(
+        world.fakes.ledger.chain(&stable()).unwrap().claims,
+        [attached],
+        "the keeper does not hold the chain the store's claims project"
+    );
+}
