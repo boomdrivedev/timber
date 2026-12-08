@@ -1,0 +1,26 @@
+# The workflow identity signer's live check: the signer group against
+# Sigstore's public-good instance, signing as this job's own workflow
+# identity with its own ID token (cli:keyless). No gate runs it: a person
+# dispatches it by hand, and each run logs timber's own public
+# repository's workflow identity in Sigstore's public log
+# (no-gate-check-needs-a-persons-sign-in).
+name: keyless
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # the job's ID token, for each signature's certificate
+
+jobs:
+  keyless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        with:
+          name: devenv
+      - run: nix profile add nixpkgs#devenv
+      - run: devenv shell -- moon run cli:keyless
