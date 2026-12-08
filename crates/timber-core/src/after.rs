@@ -267,8 +267,8 @@ pub fn kept_reports(
 }
 
 /// The reports the gate and apply count: the keeper's, read from its
-/// source alone, and unreadable naming the store with the keeper's words
-/// where it answers them as last read
+/// source alone, and unreadable naming the keeper with its words where it
+/// answers them as last read
 /// (nothing-acts-on-a-chain-read-as-last-read).
 pub fn acted_reports(
     ledger: &dyn Ledger,

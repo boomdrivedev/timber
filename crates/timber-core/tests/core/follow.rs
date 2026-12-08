@@ -556,6 +556,35 @@ fn an_environment_with_no_report_holds_the_channel_naming_its_absent_answer() {
     assert!(chain_of(&world, &of("eu")).is_empty());
 }
 
+#[test]
+fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_the_keeper() {
+    let Two { world, first, .. } = two();
+    after(&world, "second", &["srv"], bound(vec![], &[gate()], &[]));
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
+    // The keeper answered srv's reports once; then its source stops
+    // answering, and it answers them as last read.
+    world.fakes.ledger.reports(&env("srv"), &lib()).unwrap();
+    world.fakes.ledger.unreachable("not connected");
+    let before = counts(&world);
+
+    let answer = only(followed(&world, "srv", AT + HOUR), "second");
+    let Ok(After::Held { reports }) = answer else {
+        panic!("answered {answer:?}, not held")
+    };
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports[0].0, env("srv"));
+    match &reports[0].1 {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, timber_seams::Seam::Ledger, "{u:?}");
+            assert_eq!(u.said.as_deref(), Some("not connected"));
+            assert!(u.what.contains("as last read"), "{}", u.what);
+        }
+        other => panic!("srv's newest report answered {other:?}"),
+    }
+    assert_eq!(written_since(&world, before), (0, 0));
+}
+
 // Requirement: The move is judged under the channel's own policy
 
 #[test]
