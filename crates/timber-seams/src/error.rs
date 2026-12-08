@@ -366,9 +366,8 @@ pub enum Why {
         asker: SignerId,
         approvers: Vec<SignerId>,
     },
-    /// `signer` signed the policy's move of `channel`, or a host's move
-    /// that names no asker's kind, and the channel's policy names only
-    /// `promoters` as the signers that may sign it
+    /// `signer` signed the policy's move of `channel`, and the channel's
+    /// policy names only `promoters` as the signers that may sign it
     /// (a-channel-move-is-signed-by-whoever-makes-it,
     /// offering-is-never-trusting).
     NotPromoter {
@@ -462,6 +461,16 @@ pub enum Why {
     /// CI job never signs a move that waits on a person
     /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
     PersonInRun { signer: SignerId, ran: Ran },
+    /// The promotion `claim` of `channel`, whose envelope names `signer`,
+    /// none where it names no one signer, names no asker's kind, so it
+    /// names no maker and counts for no move, whoever signed it
+    /// (offering-is-never-trusting,
+    /// a-channel-move-is-signed-by-whoever-makes-it).
+    NoAskersKind {
+        channel: ChannelId,
+        claim: Digest,
+        signer: Option<SignerId>,
+    },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -797,6 +806,18 @@ impl fmt::Display for Why {
                 f,
                 "{signer} signed a person's move in {ran}, and a CI job never signs a person's move"
             ),
+            Why::NoAskersKind {
+                channel,
+                claim,
+                signer,
+            } => {
+                write!(f, "the promotion {claim} of {channel}, signed by ")?;
+                match signer {
+                    Some(signer) => write!(f, "{signer}")?,
+                    None => write!(f, "no one signer")?,
+                }
+                write!(f, ", names no asker's kind and counts for no move")
+            }
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1495,6 +1516,28 @@ mod tests {
                     },
                 },
                 "the policy's move of lib/second names no cause, and lib/second comes after first".into(),
+            ),
+            (
+                Why::NoAskersKind {
+                    channel: lib("stable"),
+                    claim: Digest::of(b"gate's promotion"),
+                    signer: Some(SignerId::new("gate")),
+                },
+                format!(
+                    "the promotion {} of lib/stable, signed by gate, names no asker's kind and counts for no move",
+                    Digest::of(b"gate's promotion")
+                ),
+            ),
+            (
+                Why::NoAskersKind {
+                    channel: lib("stable"),
+                    claim: Digest::of(b"a promotion two signed"),
+                    signer: None,
+                },
+                format!(
+                    "the promotion {} of lib/stable, signed by no one signer, names no asker's kind and counts for no move",
+                    Digest::of(b"a promotion two signed")
+                ),
             ),
         ];
         for (why, names) in cases {
