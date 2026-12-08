@@ -383,9 +383,10 @@ mod tests {
             index
         }
 
-        /// `channel` promoted by the host to 0.4.0, its first promotion,
-        /// its policy requiring the builder's provenance and naming the host
-        /// among its promoters.
+        /// `channel` promoted by the host to 0.4.0, its first promotion, a
+        /// person's move made in no run, its policy requiring the builder's
+        /// provenance and naming no approvers, so the host, which the policy
+        /// lets claim a promotion, counts for a person's move.
         fn promoted(&self, channel: &str) {
             let promotion = Promotion {
                 channel: ChannelName::new(channel),
@@ -397,7 +398,7 @@ mod tests {
                 from: None,
                 predecessor: None,
                 asked_by: SignerId::new(HOST),
-                asker: None,
+                asker: Some(timber_seams::Asker::Person),
                 cause: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
