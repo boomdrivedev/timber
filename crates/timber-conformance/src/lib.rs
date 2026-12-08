@@ -36,6 +36,7 @@
 //! | store naming | [`core::naming`] | the `FakeWorld` |
 //! | apply | [`core::apply`] | the `FakeWorld` |
 //! | after | [`core::after`] | the `FakeWorld` |
+//! | the adapters | [`seams::adapters`] | an [`AdaptersRig`](seams::adapters::AdaptersRig) |
 //!
 //! A seam's group runs over a rig: the seam's profile, what a scenario
 //! sets up through it, and how it makes the source unreachable. The core's
@@ -138,7 +139,7 @@ pub fn groups() -> Vec<Group> {
         surfaces, verify, version,
     };
     use crate::seams::{
-        binding, build, host, landing, ledger, policy, projection, signer, store, target,
+        adapters, binding, build, host, landing, ledger, policy, projection, signer, store, target,
     };
     vec![
         group(store::GROUP, store::scenarios()),
@@ -165,6 +166,7 @@ pub fn groups() -> Vec<Group> {
         group(naming::GROUP, naming::scenarios()),
         group(apply::GROUP, apply::scenarios()),
         group(after::GROUP, after::scenarios()),
+        group(adapters::GROUP, adapters::scenarios()),
     ]
 }
 
@@ -177,9 +179,9 @@ pub fn citations() -> Vec<Cited> {
 mod tests {
     use super::*;
 
-    /// One per seam, the binding, the host's bindings file, and one per
-    /// part of the core.
-    const DESIGNED: [&str; 24] = [
+    /// One per seam, the binding, the host's bindings file, one per part
+    /// of the core, and the maker of targets from definitions.
+    const DESIGNED: [&str; 25] = [
         "store",
         "build",
         "landing",
@@ -204,6 +206,7 @@ mod tests {
         "naming",
         "apply",
         "after",
+        "adapters",
     ];
 
     #[test]

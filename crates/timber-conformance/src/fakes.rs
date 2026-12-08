@@ -9,18 +9,19 @@ use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::{
-    BuildOp, FakeLedger, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes, Fault,
-    LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    BuildOp, FakeAdapters, FakeLedger, FakePolicy, FakeProjection, FakeSigner, FakeTarget, Fakes,
+    Fault, LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
-    Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
+    Adapters, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest, Ecosystem,
     EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Landing, Ledger, Left,
     Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Range, Report,
     Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
     TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
 
+use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
 use crate::seams::landing::{LandingRig, Recorded};
@@ -956,5 +957,88 @@ impl BindingRig for FakeBindingRig {
 
     fn broken_store(&self) -> Box<dyn StoreRig> {
         Box::new(OtherBytesRig::named(Self::BROKEN))
+    }
+}
+
+/// The fake maker, which makes a fake target for the adapter `fly` and,
+/// once the rig hands a definition holding a foreign key, refuses `fly`
+/// in words naming its table and that key.
+pub struct FakeAdaptersRig {
+    pub adapters: FakeAdapters,
+    pub target: FakeTarget,
+}
+
+impl FakeAdaptersRig {
+    /// The adapter the rig's definitions are of.
+    pub const NAME: &'static str = "fly";
+
+    /// The key the rig's foreign definition holds, which no definition
+    /// holds.
+    pub const FOREIGN: &'static str = "command";
+
+    /// A fake maker that makes a fake target for [`Self::NAME`].
+    pub fn new() -> Self {
+        let adapters = FakeAdapters::new();
+        let target = FakeTarget::new();
+        adapters.makes(&TargetProfile::new(Self::NAME), &target);
+        FakeAdaptersRig { adapters, target }
+    }
+}
+
+impl Default for FakeAdaptersRig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Rig for FakeAdaptersRig {
+    fn profile(&self) -> String {
+        PROFILE.into()
+    }
+}
+
+impl AdaptersRig for FakeAdaptersRig {
+    fn adapters(&self) -> &dyn Adapters {
+        &self.adapters
+    }
+
+    fn definition(&self) -> (TargetProfile, serde_json::Value) {
+        let definition = json!({
+            "settings": { "app": {} },
+            "apply": [["flyctl", "deploy", "--app", "{{app}}"]],
+        });
+        (TargetProfile::new(Self::NAME), definition)
+    }
+
+    /// The fake reads no definition, so the rig tells it the words it
+    /// answers this one with.
+    fn foreign_definition(&self) -> (TargetProfile, serde_json::Value, String) {
+        let name = TargetProfile::new(Self::NAME);
+        let (_, mut definition) = self.definition();
+        definition[Self::FOREIGN] = json!("flyctl deploy");
+        self.adapters.refuses(
+            &name,
+            format!(
+                "[adapters.{}] holds the key {}, which no definition holds",
+                Self::NAME,
+                Self::FOREIGN
+            ),
+        );
+        (name, definition, Self::FOREIGN.into())
+    }
+
+    fn environment(&self) -> Environment {
+        Environment {
+            name: EnvironmentName::new("production"),
+            channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("stable")),
+            waits: false,
+            settings: json!({ "app": "acme-web" }),
+        }
+    }
+
+    fn verified(&self, digest: &Digest) -> Verified {
+        // The suite stands in the core's place here, as the target rig's
+        // does (a-reconciler-verifies-before-every-apply).
+        Verified::new(digest.clone(), Version::new("1.0.0"), "web-v1.0.0")
     }
 }
