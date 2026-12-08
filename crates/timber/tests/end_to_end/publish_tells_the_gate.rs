@@ -18,9 +18,9 @@ use timber_conformance::world::{
 use timber_core::{accept, answer_json, publish, AcceptAsk, Published, ToldBy};
 use timber_fakes::LedgerOp;
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
-    Envelope, Ledger, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Store,
-    Version,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
+    Digest, Envelope, Ledger, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision,
+    Store, Version,
 };
 
 /// The channel that follows each publish.
@@ -99,8 +99,8 @@ fn requires(world: &FakeWorld, channel: &ChannelId, more: Vec<RequiredClaim>) {
         Required::Channel {
             claims,
             bound_to: None,
-            promoted_by: vec![host],
-            approvers: vec![],
+            promoted_by: vec![host.clone()],
+            approvers: Approvers::NoneNamed(vec![host]),
         },
     );
 }
@@ -126,8 +126,8 @@ fn beta_requires_a_gate_elsewhere(world: &FakeWorld) {
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![gate],
-            approvers: vec![],
+            promoted_by: vec![gate.clone()],
+            approvers: Approvers::NoneNamed(vec![gate]),
         },
     );
 }
@@ -154,8 +154,8 @@ fn the_host_the_given_gate(world: &FakeWorld) {
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![host],
-            approvers: vec![],
+            promoted_by: vec![host.clone()],
+            approvers: Approvers::NoneNamed(vec![host]),
         },
     );
 }

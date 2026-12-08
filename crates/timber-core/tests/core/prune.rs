@@ -10,10 +10,10 @@ use timber_core::{
 };
 use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
-    Digest, Ecosystem, EcosystemName, Envelope, Held, Keeping, Ledger, Manifest, Name, NamedSigner,
-    Outcome, Pushed, Put, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, Store, TargetProfile, Version, Why,
+    Approvers, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check, ClaimKind,
+    ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held, Keeping, Ledger, Manifest,
+    Name, NamedSigner, Outcome, Pushed, Put, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
 /// The moment every prune here runs at.
@@ -510,7 +510,7 @@ fn released() -> (World, Digest) {
             }],
             bound_to: None,
             promoted_by: vec![named(GATE, &[ClaimKind::Acceptance], &[])],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![named(GATE, &[ClaimKind::Acceptance], &[])]),
         },
     );
     world.fakes.policy.follows(&beta(), false);

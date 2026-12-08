@@ -21,8 +21,8 @@ use timber_core::{
 };
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
-    Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
+    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName,
+    Check, Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
     EnvironmentName, Held, IndexMeta, Ledger, Left, Manifest, Moves, NamedSigner, Outcome, Output,
     OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
     SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
@@ -1056,7 +1056,7 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
         }],
         bound_to: bound_to.map(ChannelName::new),
         promoted_by: vec![host_signer()],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![host_signer()]),
     }
 }
 
@@ -1356,7 +1356,7 @@ fn declared(fakes: &Fakes, channel: &str) {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
 }
@@ -2021,7 +2021,16 @@ fn channel_policy(
                 .iter()
                 .map(|p| signer(p, &[ClaimKind::Acceptance], &[]))
                 .collect(),
-            approvers: approvers.iter().map(|a| signer(a, &[], &[])).collect(),
+            approvers: if approvers.is_empty() {
+                Approvers::NoneNamed(
+                    promoters
+                        .iter()
+                        .map(|p| signer(p, &[ClaimKind::Acceptance], &[]))
+                        .collect(),
+                )
+            } else {
+                Approvers::Named(approvers.iter().map(|a| signer(a, &[], &[])).collect())
+            },
         },
     );
     id
@@ -2285,8 +2294,8 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![host_signer],
-            approvers: vec![],
+            promoted_by: vec![host_signer.clone()],
+            approvers: Approvers::NoneNamed(vec![host_signer]),
         },
     );
 }
@@ -2377,7 +2386,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
             claims: vec![],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
     let (code, printed) = host.run(&["policy"]);

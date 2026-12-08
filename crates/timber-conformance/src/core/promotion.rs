@@ -14,9 +14,9 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope,
-    IndexMeta, Ledger, Manifest, Moved, Name, Promotion, Read, SeamError, SeamResult, Signature,
-    Signer, SignerId, Store, Version, Why, IN_TOTO,
+    channel_name, Approvers, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Digest, Envelope, IndexMeta, Ledger, Manifest, Moved, Name, Promotion, Read, SeamError,
+    SeamResult, Signature, Signer, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::core::publish::{one, passing};
@@ -571,8 +571,8 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             timber_seams::Required::Channel {
                 claims,
                 bound_to: None,
+                approvers: timber_seams::Approvers::NoneNamed(promoted_by.clone()),
                 promoted_by,
-                approvers: vec![],
             },
         );
         let before = written(world);
@@ -802,8 +802,8 @@ fn given_stable(world: &FakeWorld) {
                 asked_of: timber_seams::AskedOf::Every,
             }],
             bound_to: Some(ChannelName::new(BETA)),
-            promoted_by: vec![gate],
-            approvers: vec![],
+            promoted_by: vec![gate.clone()],
+            approvers: Approvers::NoneNamed(vec![gate]),
         },
     );
     claim_of(
@@ -876,8 +876,12 @@ fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
                 asked_of: timber_seams::AskedOf::Every,
             }],
             bound_to: Some(ChannelName::new(BETA)),
-            promoted_by: vec![gate],
-            approvers: approvers.iter().map(|a| named(a, vec![])).collect(),
+            promoted_by: vec![gate.clone()],
+            approvers: if approvers.is_empty() {
+                timber_seams::Approvers::NoneNamed(vec![gate])
+            } else {
+                timber_seams::Approvers::Named(approvers.iter().map(|a| named(a, vec![])).collect())
+            },
         },
     );
 }

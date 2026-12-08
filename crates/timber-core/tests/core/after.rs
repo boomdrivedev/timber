@@ -13,10 +13,10 @@ use serde_json::{json, Value};
 use timber_core::{newest, promote, Newest, PromoteAsk, Published, Reported, To};
 use timber_fakes::{FakeSigner, StoreOp};
 use timber_seams::{
-    AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
-    Envelope, EnvironmentName, EnvironmentReport, Ledger, Made, NamedSigner, Outcome, OutputName,
-    Record, Report, Required, RequiredClaim, Seam, SeamError, SeamResult, Seams, Signer, SignerId,
-    Source, Store, Version, Why,
+    Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Digest, Envelope, EnvironmentName, EnvironmentReport, Ledger, Made, NamedSigner, Outcome,
+    OutputName, Record, Report, Required, RequiredClaim, Seam, SeamError, SeamResult, Seams,
+    Signer, SignerId, Source, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -139,7 +139,7 @@ fn two() -> Two {
             ],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     Two {

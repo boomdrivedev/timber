@@ -24,8 +24,8 @@ use std::path::Path;
 use clap::Args;
 use timber_core::{in_force, ChannelInForce, InForce, InForceAsk};
 use timber_seams::{
-    AskedOf, Branch, HeldChannel, Keeping, Moves, NamedSigner, Required, RequiredClaim, SeamError,
-    SeamResult,
+    Approvers, AskedOf, Branch, HeldChannel, Keeping, Moves, NamedSigner, Required, RequiredClaim,
+    SeamError, SeamResult,
 };
 
 use crate::{render, Binding};
@@ -178,9 +178,9 @@ fn channel(out: &mut dyn Write, channel: &ChannelInForce) -> io::Result<()> {
                 writeln!(out, "    requires {}", claims.join(", then "))?;
             }
             writeln!(out, "    promoted by {}", signers(policy.promoted_by()))?;
-            let askers = match policy.approvers() {
-                [] => "any asker".to_string(),
-                approvers => signers(approvers),
+            let askers = match policy.approvers().and_then(Approvers::named) {
+                None | Some([]) => "any asker".to_string(),
+                Some(approvers) => signers(approvers),
             };
             writeln!(out, "    may be asked for by {askers}")
         }

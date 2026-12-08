@@ -16,7 +16,7 @@ use timber_core::{
 };
 use timber_fakes::{FakeSigner, FakeTarget, SignerOp};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, EnvironmentName, NamedSigner, Required, RequiredClaim, SeamError,
     SeamResult, Seams, SignerId, TargetProfile, TargetTable, Version, Why,
 };
@@ -120,7 +120,16 @@ fn bound(bound_to: &str, promoters: &[&str], approvers: &[&str]) -> Required {
             .iter()
             .map(|p| named(p, &[ClaimKind::Promotion]))
             .collect(),
-        approvers: approvers.iter().map(|a| named(a, &[])).collect(),
+        approvers: if approvers.is_empty() {
+            Approvers::NoneNamed(
+                promoters
+                    .iter()
+                    .map(|p| named(p, &[ClaimKind::Promotion]))
+                    .collect(),
+            )
+        } else {
+            Approvers::Named(approvers.iter().map(|a| named(a, &[])).collect())
+        },
     }
 }
 

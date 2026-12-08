@@ -15,8 +15,8 @@ use timber_core::{
 };
 use timber_fakes::{FakeSigner, Fault, LandingOp, LedgerOp, StoreOp, Times, NOW};
 use timber_seams::{
-    Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held, Ledger,
-    Manifest, Moved, Moves, Outcome, Promotion, Publish, Read, Record, Required, Revision,
+    Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest, Envelope, Held,
+    Ledger, Manifest, Moved, Moves, Outcome, Promotion, Publish, Read, Record, Required, Revision,
     Satisfied, Seam, SeamError, Signer, SignerId, Source, Store, TargetProfile, Version, Why,
 };
 
@@ -436,7 +436,7 @@ fn declare(world: &World, channel: &ChannelId, bound_to: Option<&str>) {
             claims: vec![],
             bound_to: bound_to.map(ChannelName::new),
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
 }
@@ -1481,7 +1481,7 @@ fn an_environment_after_another_runs_what_it_should_and_is_never_waiting() {
             claims: vec![],
             bound_to: Some(ChannelName::new("first")),
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
     declares(&world, "first", &first, true, &["ops"]);

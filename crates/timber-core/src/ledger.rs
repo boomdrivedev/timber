@@ -26,10 +26,10 @@
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    channel_name, version_name, Act, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName,
-    Claim, ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved,
-    Moves, NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError, SeamResult,
-    Seams, SignerId, Source, Store, Version, Why,
+    channel_name, version_name, Act, Approvers, AskedOf, Audience, Branch, Chain, ChannelId,
+    ChannelName, Claim, ClaimKind, Component, ComponentName, DeclaredChannel, Digest, Envelope,
+    Ledger, Moved, Moves, NamedSigner, Read, Required, RequiredClaim, Satisfied, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Store, Version, Why,
 };
 
 pub use timber_seams::Promotion;
@@ -759,8 +759,10 @@ pub fn judge(seams: &Seams, required: &Required, index: &Digest) -> SeamResult<V
 /// [`Why::NotApprover`], naming the asker and who may ask, otherwise
 /// (offering-is-never-trusting).
 fn may_ask(required: &Required, channel: &ChannelId, asker: &SignerId) -> SeamResult<()> {
-    let approvers = required.approvers();
-    if approvers.is_empty() || approvers.iter().any(|s| s.id == *asker) {
+    let Some(approvers) = required.approvers().and_then(Approvers::named) else {
+        return Ok(());
+    };
+    if approvers.iter().any(|s| s.id == *asker) {
         return Ok(());
     }
     Err(SeamError::refused(

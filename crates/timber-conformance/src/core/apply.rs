@@ -13,10 +13,10 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredEnvironment,
-    Digest, Environment, EnvironmentName, Head, NamedSigner, Required, RequiredClaim, Running,
-    Seam, SeamError, SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version,
-    Why,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, Environment, EnvironmentName, Head, NamedSigner, Required,
+    RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target, TargetProfile,
+    TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -312,8 +312,8 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
                 wanted(ClaimKind::Rebuild, named("box", &[ClaimKind::Rebuild])),
             ],
             bound_to: None,
-            promoted_by: vec![gate],
-            approvers: vec![],
+            promoted_by: vec![gate.clone()],
+            approvers: Approvers::NoneNamed(vec![gate]),
         },
     );
     let target = target(world);

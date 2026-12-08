@@ -18,11 +18,11 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, EnvironmentName,
-    IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request, Required,
-    RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source, Store as _,
-    Version,
+    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
+    EnvironmentName, IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion,
+    Request, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId,
+    Source, Store as _, Version,
 };
 
 use super::host::{name, Host, REPOSITORIES};
@@ -128,7 +128,7 @@ impl World {
                     claims: vec![],
                     bound_to: bound_to.map(ChannelName::new),
                     promoted_by: vec![],
-                    approvers: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
                 },
             );
         }

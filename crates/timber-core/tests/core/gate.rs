@@ -18,11 +18,11 @@ use timber_fakes::{
     FakeLedger, FakeSigner, Fakes, Fault, LedgerOp, PolicyOp, SignerOp, StoreOp, Times,
 };
 use timber_seams::{
-    channel_name, Act, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, IndexMeta, Ledger, Manifest, Name, NamedSigner, Outcome, Promotion, Put,
-    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Signer,
-    SignerId, Source, Store, Version, Why, REPOSITORY_COMPONENT,
+    channel_name, Act, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, Chain,
+    ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem,
+    EcosystemName, Envelope, Held, IndexMeta, Ledger, Manifest, Name, NamedSigner, Outcome,
+    Promotion, Put, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult,
+    Seams, Signer, SignerId, Source, Store, Version, Why, REPOSITORY_COMPONENT,
 };
 
 /// The identity the gate signs as, held by a signer of its own beside
@@ -133,8 +133,8 @@ fn following_requires(
         Required::Channel {
             claims,
             bound_to: None,
+            approvers: Approvers::NoneNamed(promoted_by.clone()),
             promoted_by,
-            approvers: vec![],
         },
     );
     world.fakes.policy.follows(channel, false);
@@ -163,7 +163,7 @@ fn published_in(world: World, required: Required) -> (World, Published) {
             claims: vec![from_gate()],
             bound_to: None,
             promoted_by: vec![the_gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![the_gate()]),
         },
     );
     offered_in(world, required)
@@ -1197,7 +1197,7 @@ fn stable_bound(world: &World, component: &str) {
             claims: vec![from_gate()],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![the_gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![the_gate()]),
         },
     );
 }
@@ -1329,7 +1329,11 @@ fn follows_publishes(world: &World, name: &str, prereleases: bool, approvers: &[
             claims: vec![from_gate()],
             bound_to: None,
             promoted_by: vec![the_gate()],
-            approvers: approvers.iter().map(|a| named(a, &[], &[])).collect(),
+            approvers: if approvers.is_empty() {
+                Approvers::NoneNamed(vec![the_gate()])
+            } else {
+                Approvers::Named(approvers.iter().map(|a| named(a, &[], &[])).collect())
+            },
         },
     );
     world.fakes.policy.follows(&channel, prereleases);
@@ -2032,7 +2036,7 @@ fn edge_moves_on_each_publish_and_next_bound_to_it_takes_what_the_gate_moved_edg
             claims: vec![from_gate()],
             bound_to: Some(ChannelName::new("edge")),
             promoted_by: vec![the_gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![the_gate()]),
         },
     );
     world.fakes.signer.hold(&SignerId::new(GATE));
@@ -2153,7 +2157,7 @@ fn a_gate_over_a_fake_policy_moves_edge_in_a_history_holding_no_policy_file() {
             claims: vec![from_gate()],
             bound_to: None,
             promoted_by: vec![the_gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![the_gate()]),
         },
     );
     fakes.policy.follows(&edge, false);

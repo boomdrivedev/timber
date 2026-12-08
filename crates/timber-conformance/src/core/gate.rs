@@ -21,7 +21,7 @@ use serde_json::json;
 use timber_core::{accept, Judged, Moved, Published, ToldBy, WhyWanting};
 use timber_fakes::{FakeLanding, FakeLedger, FakeSigner, FakeStore, LedgerOp, StoreOp};
 use timber_seams::{
-    channel_name, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind,
+    channel_name, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind,
     ComponentName, Digest, Envelope, Held, Ledger, Manifest, Name, NamedSigner, Outcome, Put,
     Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Why,
 };
@@ -256,8 +256,8 @@ fn require(world: &FakeWorld, required: Required) {
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![gate],
-            approvers: vec![],
+            promoted_by: vec![gate.clone()],
+            approvers: Approvers::NoneNamed(vec![gate]),
         },
     );
     policy.follows(&beta(), false);
@@ -1124,7 +1124,7 @@ fn beta_of_one_component(_: &FakeWorld) {
                 }],
                 bound_to: None,
                 promoted_by: vec![gate.clone()],
-                approvers: vec![],
+                approvers: Approvers::NoneNamed(vec![gate.clone()]),
             },
         );
         policy.follows(&channel, false);
@@ -1217,7 +1217,7 @@ fn followed_on_publish(world: &FakeWorld, revision: &Revision) -> Vec<(String, b
                 }],
                 bound_to: None,
                 promoted_by: vec![gate.clone()],
-                approvers: vec![],
+                approvers: Approvers::NoneNamed(vec![gate.clone()]),
             },
         );
         policy.follows(&channel, prereleases);
@@ -1446,8 +1446,8 @@ fn a_following_channel_and_the_notes(world: &FakeWorld) {
                 rebuild.clone(),
             ],
             bound_to: None,
-            promoted_by: vec![gate],
-            approvers: vec![],
+            promoted_by: vec![gate.clone()],
+            approvers: Approvers::NoneNamed(vec![gate]),
         },
     );
     let outputs = artifacts(&published);

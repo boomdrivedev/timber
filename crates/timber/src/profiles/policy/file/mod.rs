@@ -221,10 +221,10 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations,
-    DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves,
-    NamedSigner, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable, Why,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind, ComponentName,
+    Declarations, DeclaredChannel, DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping,
+    Moves, NamedSigner, OutputName, Policy, PolicyChannels, Required, RequiredClaim, Revision,
+    Seam, SeamError, SeamResult, SignerId, Source, TargetProfile, TargetTable, Why,
 };
 use toml::Spanned;
 
@@ -1596,7 +1596,11 @@ fn channel_policy(
             Moves::EachPublish { .. } | Moves::Promotion => None,
         },
         promoted_by,
-        approvers,
+        approvers: if approvers.is_empty() {
+            Approvers::NoneNamed(may_claim(signers.values(), ClaimKind::Promotion))
+        } else {
+            Approvers::Named(approvers)
+        },
     })
 }
 

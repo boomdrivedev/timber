@@ -232,8 +232,10 @@ pub struct EnvironmentReport {
     pub envelope: Envelope,
 }
 
-/// The act a refusal answered: a publish, the gate's judgment of a
-/// version, a promotion or an apply.
+/// The act a refusal answered: a publish, a promotion, which is a
+/// person's move or the policy's (a-channel-move-is-signed-by-whoever-makes-it),
+/// or an apply. `Accept` is kept for the refusals the gate recorded before
+/// timber signed no acceptance, and no act records it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {

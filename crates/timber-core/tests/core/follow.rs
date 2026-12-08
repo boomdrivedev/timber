@@ -10,9 +10,9 @@ use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{promote, Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
-    Act, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, EnvironmentName, Ledger, NamedSigner, Promotion, Required,
-    RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
+    Act, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
+    ComponentName, DeclaredEnvironment, Digest, EnvironmentName, Ledger, NamedSigner, Promotion,
+    Required, RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -75,7 +75,11 @@ fn bound(more: Vec<RequiredClaim>, promoters: &[NamedSigner], approvers: &[&str]
             .collect(),
         bound_to: Some(ChannelName::new("stable")),
         promoted_by: promoters.to_vec(),
-        approvers: approvers.iter().map(|a| named(a, &[])).collect(),
+        approvers: if approvers.is_empty() {
+            Approvers::NoneNamed(promoters.to_vec())
+        } else {
+            Approvers::Named(approvers.iter().map(|a| named(a, &[])).collect())
+        },
     }
 }
 
@@ -120,7 +124,7 @@ fn two() -> Two {
             claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     declares(&world, "srv");

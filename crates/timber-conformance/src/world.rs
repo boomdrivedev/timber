@@ -19,12 +19,12 @@ use timber_fakes::{
     LedgerOp, StoreOp, TargetOp,
 };
 use timber_seams::{
-    Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem, EcosystemName,
-    Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name, NamedSigner,
-    Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Report,
-    Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer, SignerId, Source,
-    Store, TargetProfile, Verdict, Version,
+    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
+    Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
+    EcosystemName, Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name,
+    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
+    Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer,
+    SignerId, Source, Store, TargetProfile, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -1034,8 +1034,8 @@ impl FakeWorld {
             timber_seams::Required::Channel {
                 claims,
                 bound_to: bound_to.map(ChannelName::new),
-                promoted_by: vec![gate],
-                approvers: vec![],
+                promoted_by: vec![gate.clone()],
+                approvers: Approvers::NoneNamed(vec![gate]),
             },
         );
     }
@@ -1089,7 +1089,7 @@ impl FakeWorld {
                     claims: vec![],
                     bound_to: bound_to.map(ChannelName::new),
                     promoted_by: vec![],
-                    approvers: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
                 },
             );
         }

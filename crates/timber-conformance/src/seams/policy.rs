@@ -11,7 +11,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind, Component,
+    Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind, Component,
     ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, Ecosystem, EnvironmentName,
     HeldChannel, Moves, NamedSigner, OutputName, Policy, Required, RequiredClaim, Revision, Seam,
     SignerId, TargetProfile, TargetTable,
@@ -269,7 +269,7 @@ fn acceptance_names_no_channel(rig: &dyn PolicyRig) {
                 claims: claims(),
                 bound_to: Some(edge.clone()),
                 promoted_by: vec![],
-                approvers: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
             },
         ),
     ]);

@@ -115,7 +115,7 @@ pub fn channels_at(policy: &dyn Policy, landed: &Landed) -> SeamResult<Vec<Decla
 #[cfg(test)]
 mod tests {
     use timber_fakes::{FakeLanding, FakePolicy, PolicyOp};
-    use timber_seams::{ChannelId, ChannelName, ComponentName, Moves};
+    use timber_seams::{Approvers, ChannelId, ChannelName, ComponentName, Moves};
 
     use super::*;
 
@@ -132,7 +132,7 @@ mod tests {
                 claims: vec![],
                 bound_to: None,
                 promoted_by: vec![],
-                approvers: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
             },
         );
         policy.follows(&beta, false);

@@ -16,7 +16,7 @@ use timber_fakes::{
     FakeStore, FakeTarget, Fault, LedgerOp, SignerOp, StoreOp, TargetOp, Times, NO_MARKER,
 };
 use timber_seams::{
-    channel_name, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
+    channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredEnvironment, Digest, Envelope, Environment, EnvironmentName, Head,
     Ledger, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Running, Seam,
     SeamError, SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile, TargetTable,
@@ -79,7 +79,7 @@ fn stable_policy(rebuilt_by: &str) -> Required {
         ],
         bound_to: None,
         promoted_by: vec![gate()],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![gate()]),
     }
 }
 
@@ -700,7 +700,7 @@ fn the_verified_version_names_the_components_tag() {
             claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     let promoted = promote(

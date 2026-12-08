@@ -15,10 +15,10 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Act, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner, Outcome,
-    OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam, SeamError,
-    SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
+    channel_name, Act, Approvers, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner,
+    Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam,
+    SeamError, SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -68,7 +68,7 @@ fn stable_policy(bound_to: Option<&str>) -> Required {
         ],
         bound_to: bound_to.map(ChannelName::new),
         promoted_by: vec![gate()],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![gate()]),
     }
 }
 
@@ -333,7 +333,7 @@ fn an_undeclared_components_version_is_promoted_by_its_bare_tag() {
             claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     world.fakes.signer.hold(&SignerId::new(GATE));
@@ -585,7 +585,7 @@ fn a_host_the_policy_does_not_let_promote_is_refused_before_anything_is_signed()
             )],
             bound_to: None,
             promoted_by: vec![named("approver", &[ClaimKind::Promotion])],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![named("approver", &[ClaimKind::Promotion])]),
         },
     );
     let before = counts(&world);
@@ -612,8 +612,8 @@ fn given_stable(line: Vec<RequiredClaim>) -> Required {
     Required::Channel {
         claims,
         bound_to: None,
-        promoted_by: vec![gate],
-        approvers: vec![],
+        promoted_by: vec![gate.clone()],
+        approvers: Approvers::NoneNamed(vec![gate]),
     }
 }
 
@@ -685,8 +685,12 @@ fn stable_asked_by(world: &World, approvers: &[&str]) {
         } => Required::Channel {
             claims,
             bound_to,
+            approvers: if approvers.is_empty() {
+                Approvers::NoneNamed(promoted_by.clone())
+            } else {
+                Approvers::Named(approvers.iter().map(|a| named(a, &[])).collect())
+            },
             promoted_by,
-            approvers: approvers.iter().map(|a| named(a, &[])).collect(),
         },
         other => other,
     };
@@ -1166,7 +1170,7 @@ fn bound() -> Two {
             claims: vec![wanted(ClaimKind::Acceptance, vec![gate()])],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate()]),
         },
     );
     two.world
@@ -1539,7 +1543,7 @@ fn after_first(reporters: Vec<NamedSigner>) -> Required {
         ],
         bound_to: Some(ChannelName::new("stable")),
         promoted_by: vec![gate()],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![gate()]),
     }
 }
 

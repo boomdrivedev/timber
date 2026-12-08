@@ -9,9 +9,9 @@ use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarr
 use timber_core::{Landed, ROOT_REF};
 use timber_fakes::{FakeLedger, FakeStore, LedgerOp, RootsOp, StoreOp};
 use timber_seams::{
-    channel_name, moved_name, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, Envelope,
-    EnvironmentName, Held, IndexMeta, Ledger, Manifest, Moved, MovedTo, Name, Promotion,
+    channel_name, moved_name, Approvers, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
+    Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
+    Envelope, EnvironmentName, Held, IndexMeta, Ledger, Manifest, Moved, MovedTo, Name, Promotion,
     RepositoryName, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
     SignerId, Source, Store, Version, Why, IN_TOTO,
 };
@@ -681,7 +681,7 @@ fn in_force(world: &World, channel: &ChannelId) {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
 }

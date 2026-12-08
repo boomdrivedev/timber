@@ -20,10 +20,11 @@ use timber_core::{
 };
 use timber_fakes::{LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
-    Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName, Contents,
-    Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output, OutputName,
-    PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required, RequiredClaim,
-    Requirement, Response, Revision, SeamError, SeamResult, SignerId, Store, Verdict, Version, Why,
+    Approvers, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
+    Contents, Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output,
+    OutputName, PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required,
+    RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignerId, Store,
+    Verdict, Version, Why,
 };
 
 use crate::core::publish::{landed, one, passing, version_of};
@@ -1049,8 +1050,8 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![gate],
-            approvers: vec![],
+            promoted_by: vec![gate.clone()],
+            approvers: Approvers::NoneNamed(vec![gate]),
         },
     );
     policy.follows(&beta, false);

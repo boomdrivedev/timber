@@ -47,7 +47,10 @@ pub enum ClaimKind {
     Review,
     /// A verifier rebuilt it and the digests matched or did not.
     Rebuild,
-    /// The gate accepted it.
+    /// A version carried every claim each version requires, as the gate
+    /// signed it before timber signed none: read as made, and signed by
+    /// no act (timber-signs-under-the-public-catalogue-of-claim-kinds,
+    /// verify-answers-a-claim-signed-under-timbers-old-type).
     Acceptance,
     /// A channel moved to it
     /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
@@ -353,12 +356,12 @@ mod tests {
     #[test]
     fn a_layout_policy_about_an_index_reads_back_with_its_revision_and_body() {
         let required = json!({"claims": [{
-            "kind": "acceptance",
+            "kind": "promotion",
             "check": null,
             "signers": [{
-                "id": "gate",
-                "verified_by": "the gate's key",
-                "kinds": ["acceptance"],
+                "id": "main",
+                "verified_by": "main's key",
+                "kinds": ["promotion"],
                 "checks": [],
             }],
         }]});
@@ -411,11 +414,11 @@ mod tests {
 
     #[test]
     fn the_same_envelope_gives_the_same_digest() {
-        let e = sealed(&claim(None), "gate");
+        let e = sealed(&claim(None), "main");
         let held_elsewhere: Envelope = serde_json::from_slice(&canonical(&e)).unwrap();
         assert_eq!(e.digest(), held_elsewhere.digest());
         assert_eq!(e.digest(), e.clone().digest());
-        assert_ne!(e.digest(), sealed(&claim(Some("b7e1")), "gate").digest());
+        assert_ne!(e.digest(), sealed(&claim(Some("b7e1")), "main").digest());
         assert_ne!(e.digest(), sealed(&claim(None), "other").digest());
     }
 
@@ -473,7 +476,7 @@ mod tests {
 
     #[test]
     fn every_type_round_trips_through_json() {
-        round_trip(SignerId::new("gate"));
+        round_trip(SignerId::new("main"));
         round_trip(Check::new("test"));
         for kind in ClaimKind::ALL {
             round_trip(kind);
@@ -537,7 +540,7 @@ mod tests {
         let two = Envelope {
             signatures: vec![
                 signature("host", "", &[1, 2, 3]),
-                signature("gate", "", &[4]),
+                signature("main", "", &[4]),
             ],
             ..one.clone()
         };

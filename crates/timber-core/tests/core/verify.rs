@@ -10,7 +10,7 @@ use serde_json::json;
 use timber_core::{verify, Published, Told, Verified, VerifiedNotes, VerifyAsk, NOTES};
 use timber_fakes::{Fault, LandingOp, PolicyOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
+    Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
     DeclaredEnvironment, Digest, Envelope, Held, IndexMeta, Manifest, Name, NamedSigner, Outcome,
     Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
     SignerId, Store, Version, Why,
@@ -300,7 +300,7 @@ fn a_channel_named_alone_is_the_versions_components() {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
     let verified = verified(

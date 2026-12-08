@@ -34,10 +34,10 @@ use timber_core::{
 };
 use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, AskedOf, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
-    NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId, Store,
-    TargetProfile, TargetTable, Version, Why,
+    channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, ClaimKind,
+    ComponentName, DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves,
+    Name, NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId,
+    Store, TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing, TAG, VERSION};
@@ -1231,7 +1231,7 @@ fn an_environment_after_another(world: &FakeWorld) {
             }],
             bound_to: Some(ChannelName::new(FIRST)),
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         },
     );
     declares(world, FIRST, FIRST, true, &[OPS]);

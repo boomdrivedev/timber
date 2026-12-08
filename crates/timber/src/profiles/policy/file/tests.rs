@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use super::*;
-use timber_seams::{BuildTask, Component, Ecosystem, VersionRule};
+use timber_seams::{Approvers, BuildTask, Component, Ecosystem, VersionRule};
 
 /// A host key's listing, as a policy names one.
 const LAPTOP_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop";
@@ -500,7 +500,7 @@ fn a_given_channel_with_no_line_requires_the_gates_acceptance_and_is_promoted_by
             claims: vec![by_the_gate(vec![gate(false)])],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![gate(false)],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate(false)]),
         })
     );
 }
@@ -525,7 +525,7 @@ fn with_no_file_a_given_channel_is_answered_as_given() {
             claims: vec![by_the_gate(vec![])],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
     absent(
@@ -592,7 +592,7 @@ fn a_bound_channel_names_the_channel_it_is_bound_to() {
             }],
             bound_to: Some(ChannelName::new("edge")),
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -727,7 +727,7 @@ fn given_policy(line: Vec<RequiredClaim>, to: Option<&str>) -> Required {
         claims,
         bound_to: to.map(ChannelName::new),
         promoted_by: vec![gate(false)],
-        approvers: vec![],
+        approvers: Approvers::NoneNamed(vec![gate(false)]),
     }
 }
 
@@ -864,7 +864,7 @@ fn beta_with_no_line_requires_the_gates_acceptance_and_names_it_its_one_promoter
             claims: vec![by_the_gate(vec![gate(true)])],
             bound_to: None,
             promoted_by: vec![gate(true)],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate(true)]),
         })
     );
 }
@@ -941,7 +941,10 @@ fn approvers_under_a_given_name_who_may_ask_and_never_who_signs() {
         askers_table()
     ));
     let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
-    assert_eq!(stable.approvers(), &[asker("ci", "CCCC")]);
+    assert_eq!(
+        stable.approvers(),
+        Some(&Approvers::Named(vec![asker("ci", "CCCC")]))
+    );
     assert_eq!(
         stable.promoted_by(),
         &[asker("ci", "CCCC"), asker("desk", "DDDD")],
@@ -949,9 +952,9 @@ fn approvers_under_a_given_name_who_may_ask_and_never_who_signs() {
     );
     let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
     assert_eq!(
-        beta.approvers(),
-        &[],
-        "a channel naming none is any asker's"
+        beta.approvers().and_then(Approvers::named),
+        None,
+        "a channel naming none names no approvers"
     );
     assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
 }
@@ -964,8 +967,11 @@ fn approvers_under_a_hand_declared_channel_are_read() {
         askers_table()
     ));
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "rc")).map(|r| r.approvers().to_vec()),
-        Ok(vec![asker("desk", "DDDD"), asker("ci", "CCCC")])
+        channel_policy(&repo, &at, &id(None, "rc")).map(|r| r.approvers().cloned()),
+        Ok(Some(Approvers::Named(vec![
+            asker("desk", "DDDD"),
+            asker("ci", "CCCC")
+        ])))
     );
 }
 
@@ -980,7 +986,10 @@ fn a_manual_environments_approvers_are_who_may_ask_for_the_channel_it_makes() {
     all.push(declared(id(None, "prod"), bound("stable")));
     assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
     let prod = channel_policy(&repo, &at, &id(None, "prod")).unwrap();
-    assert_eq!(prod.approvers(), &[asker("ci", "CCCC")]);
+    assert_eq!(
+        prod.approvers(),
+        Some(&Approvers::Named(vec![asker("ci", "CCCC")]))
+    );
     assert_eq!(
         prod.promoted_by(),
         &[asker("ci", "CCCC"), asker("desk", "DDDD")],
@@ -1185,7 +1194,7 @@ fn prod_waits_on_stable_with_a_channel_of_its_own() {
             claims: vec![by_the_gate(vec![gate(false)])],
             bound_to: Some(ChannelName::new("stable")),
             promoted_by: vec![gate(false)],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate(false)]),
         })
     );
 }
@@ -1280,7 +1289,7 @@ fn eus_policy_requires_the_gates_acceptance_then_its_lines_claims_then_a_report_
             ],
             bound_to: Some(ChannelName::new("us")),
             promoted_by: vec![deployer.clone()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![deployer.clone()]),
         })
     );
     // us, which a manual environment makes, comes after none and
@@ -1290,8 +1299,8 @@ fn eus_policy_requires_the_gates_acceptance_then_its_lines_claims_then_a_report_
         Ok(Required::Channel {
             claims: vec![by_the_gate(vec![deployer.clone()])],
             bound_to: Some(ChannelName::new("stable")),
-            promoted_by: vec![deployer],
-            approvers: vec![],
+            promoted_by: vec![deployer.clone()],
+            approvers: Approvers::NoneNamed(vec![deployer]),
         })
     );
 }
@@ -1357,7 +1366,7 @@ fn nobody_may_report_so_eus_report_of_us_names_no_signer() {
             claims: vec![by_the_gate(vec![gate(true)]), report_of("us", vec![])],
             bound_to: Some(ChannelName::new("us")),
             promoted_by: vec![gate(true)],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate(true)]),
         })
     );
 }
@@ -1376,7 +1385,7 @@ fn the_one_host_108_admits_may_accept_and_promote_and_never_report() {
             ],
             bound_to: Some(ChannelName::new("us")),
             promoted_by: vec![laptop_the_given_gate()],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![laptop_the_given_gate()]),
         }
     );
     assert!(!laptop_the_given_gate().kinds.contains(&ClaimKind::Report));
@@ -1589,7 +1598,7 @@ fn a_laptops_policy_names_it_the_gate_for_acceptance_and_the_given_channels() {
                 claims: vec![by_the_gate(vec![laptop_the_given_gate()])],
                 bound_to,
                 promoted_by: vec![laptop_the_given_gate()],
-                approvers: vec![],
+                approvers: Approvers::NoneNamed(vec![laptop_the_given_gate()]),
             }),
             "{channel}"
         );
@@ -1618,7 +1627,7 @@ fn a_file_naming_a_gate_answers_its_provenance_signer_as_written() {
             claims: vec![by_the_gate(vec![gate(false)])],
             bound_to: None,
             promoted_by: vec![gate(false)],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![gate(false)]),
         })
     );
 }
@@ -1641,7 +1650,7 @@ fn a_file_naming_no_provenance_signer_is_answered_as_written() {
             claims: vec![by_the_gate(vec![])],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -1692,7 +1701,7 @@ fn with_two_publishers_and_no_gate_the_layout_and_a_hand_declared_channel_answer
             claims: vec![provenance_by(laptop())],
             bound_to: None,
             promoted_by: vec![],
-            approvers: vec![],
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
     let mut all = givens(None);
