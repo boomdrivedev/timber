@@ -371,6 +371,32 @@ fn the_same_workflow_on_another_branch_is_refused_naming_its_identity() {
     );
 }
 
+#[test]
+fn with_no_signer_listed_by_a_workflow_the_refusal_names_the_certificates_identity() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let connections = stand_in.connections();
+    let desk = listed(
+        "desk",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl desk",
+    );
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[desk]));
+    assert_eq!(checked, [SignerId::new("desk")]);
+    assert!(
+        said.contains("no signer checked is listed by a workflow identity"),
+        "{said}"
+    );
+    assert!(
+        said.contains(&StandIn::identity_on("refs/heads/main")),
+        "{said}"
+    );
+    assert_eq!(
+        stand_in.connections(),
+        connections,
+        "verify opened a connection"
+    );
+}
+
 // Requirement: A workflow identity is never told expired
 
 #[test]

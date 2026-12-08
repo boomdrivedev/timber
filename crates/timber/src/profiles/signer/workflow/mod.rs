@@ -426,9 +426,18 @@ impl Signer for Workflow {
             ));
         }
         if identities.is_empty() {
-            return Err(refused(
-                "no signer checked is listed by a workflow identity".into(),
-            ));
+            let mut said = vec!["no signer checked is listed by a workflow identity".to_string()];
+            for held in &carried {
+                let Some(identity) = rebuilt(attestation, held).ok().as_ref().and_then(certified)
+                else {
+                    continue;
+                };
+                let named = format!("the certificate names {identity}");
+                if !said.contains(&named) {
+                    said.push(named);
+                }
+            }
+            return Err(refused(said.join("; ")));
         }
         let Some(subject) = subject(&attestation.payload) else {
             return Err(refused(
