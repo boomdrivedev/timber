@@ -301,6 +301,9 @@ and the site say adapter.
   `under_env` for the host's variables, as the code profiles' tests are
   (`timbers-unit-tests-answer-each-program-with-a-stand-in`). The
   conformance suite's target group runs over it in a submodule `group`.
+- The maker: the conformance suite's `adapters` group runs over the
+  fake maker and over `adapter::Made`, and the fake has no tests of its
+  own (`a-fake-is-proved-by-its-seams-suite-alone`).
 - The binary: one test in `crates/timber/tests/end_to_end/` applies an
   environment through a definition the repository writes, its runs a
   script in the scratch repository, through `timber apply`.
