@@ -14,8 +14,8 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Act, Approvers, AskedOf, Audience, Branch, Chain, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner,
+    channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Chain, ChannelId, ChannelName,
+    Claim, ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner,
     Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam,
     SeamError, SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
 };
@@ -1642,12 +1642,13 @@ fn a_report_requirement_naming_no_signer_is_refused_naming_it_whatever_is_attach
 
 // Requirement: A move brings a chain the store lacks before its first append
 
-/// `stable`'s promotion to `to` from `from`, after `predecessor`, signed
-/// by `signer` holding `as`, as a gate before the drive's store made it.
+/// `stable`'s promotion to `to` from `from`, after `predecessor`, of
+/// `asker`'s kind, none where it names none, signed by `signer` holding
+/// `as`, as a gate before the drive's store made it.
 fn attached_promotion(
     world: &World,
     signer: &FakeSigner,
-    as_: &str,
+    (as_, asker): (&str, Option<Asker>),
     to: (&str, &Digest),
     from: Option<(&str, &Digest)>,
     predecessor: Option<Digest>,
@@ -1663,7 +1664,7 @@ fn attached_promotion(
         from: from.map(moved),
         predecessor,
         asked_by: SignerId::new(as_),
-        asker: None,
+        asker,
         cause: None,
         policy: Satisfied {
             revision: world.head.clone(),
@@ -1686,7 +1687,7 @@ fn a_chain_from_before_the_drives_store_is_brought_before_a_moves_first_append()
     let attached = attached_promotion(
         &world,
         &world.fakes.signer,
-        GATE,
+        (GATE, Some(Asker::Person)),
         ("0.1.0", &first),
         None,
         None,
@@ -1716,11 +1717,19 @@ fn a_chain_from_before_the_drives_store_is_brought_before_a_moves_first_append()
 }
 
 #[test]
-fn an_attached_claim_no_promoter_made_refuses_the_promotion_naming_it_and_appends_nothing() {
+fn an_attached_claim_no_signer_of_its_kind_made_refuses_the_promotion_naming_it_and_appends_nothing(
+) {
     let Two { world, first, .. } = two();
     let laptop = FakeSigner::new();
     laptop.hold(&SignerId::new("laptop"));
-    let attached = attached_promotion(&world, &laptop, "laptop", ("0.1.0", &first), None, None);
+    let attached = attached_promotion(
+        &world,
+        &laptop,
+        ("laptop", Some(Asker::Person)),
+        ("0.1.0", &first),
+        None,
+        None,
+    );
     world.fakes.store.attach(&first, &attached).unwrap();
     world
         .fakes
@@ -1729,14 +1738,11 @@ fn an_attached_claim_no_promoter_made_refuses_the_promotion_naming_it_and_append
         .unwrap();
     match promoted(&world, &ask(to("0.2.0"))) {
         Err(SeamError::Refused(r)) => {
-            let Why::NotPromoter {
-                channel, signer, ..
-            } = &r.why
-            else {
+            let Why::NotApprover { channel, asker, .. } = &r.why else {
                 panic!("refused for {:?}", r.why)
             };
             assert_eq!(*channel, stable());
-            assert_eq!(*signer, SignerId::new("laptop"));
+            assert_eq!(*asker, SignerId::new("laptop"));
             assert!(
                 r.said
                     .as_deref()
@@ -1768,7 +1774,7 @@ fn a_fork_among_the_attached_claims_refuses_the_promotion_naming_both() {
     let root = attached_promotion(
         &world,
         &world.fakes.signer,
-        GATE,
+        (GATE, Some(Asker::Person)),
         ("0.1.0", &first),
         None,
         None,
@@ -1781,7 +1787,7 @@ fn a_fork_among_the_attached_claims_refuses_the_promotion_naming_both() {
                 &Claim::from_envelope(&attached_promotion(
                     &world,
                     &world.fakes.signer,
-                    GATE,
+                    (GATE, Some(Asker::Person)),
                     ("0.2.0", &second),
                     Some(("0.1.0", &first)),
                     Some(root.digest()),
@@ -1821,6 +1827,61 @@ fn a_fork_among_the_attached_claims_refuses_the_promotion_naming_both() {
         .any(|c| c.op == LedgerOp::Append));
 }
 
+#[test]
+fn an_attached_chain_whose_claims_name_no_askers_kind_refuses_the_promotion_naming_the_first() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two();
+    let to_first = attached_promotion(
+        &world,
+        &world.fakes.signer,
+        (GATE, None),
+        ("0.1.0", &first),
+        None,
+        None,
+    );
+    let to_second = attached_promotion(
+        &world,
+        &world.fakes.signer,
+        (GATE, None),
+        ("0.2.0", &second),
+        Some(("0.1.0", &first)),
+        Some(to_first.digest()),
+    );
+    world.fakes.store.attach(&first, &to_first).unwrap();
+    world.fakes.store.attach(&second, &to_second).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), &second, None)
+        .unwrap();
+    let (before, refusals) = (counts(&world), world.fakes.ledger.refusals_recorded().len());
+    let answer = promoted(&world, &ask(to("0.1.0")));
+    let words = answer.as_ref().unwrap_err().to_string();
+    assert_eq!(
+        refused(answer),
+        Why::NoAskersKind {
+            channel: stable(),
+            claim: to_first.digest(),
+            signer: Some(SignerId::new(GATE)),
+        }
+    );
+    assert!(
+        words.contains(to_first.digest().as_str())
+            && words.contains(GATE)
+            && words.contains("names no asker's kind"),
+        "{words}"
+    );
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    assert_eq!(appended(&world), 0, "the keeper was appended to");
+    let recorded = world.fakes.ledger.refusals_recorded()[refusals..].to_vec();
+    let [recorded] = <[_; 1]>::try_from(recorded).unwrap();
+    assert_eq!(recorded.act, Act::Promote);
+    assert_eq!(recorded.channel, Some(ChannelName::new("stable")));
+}
+
 /// `stable`'s name in the store at `first`, which carries the gate's
 /// promotion to 0.1.0 as attached before the drive's store, the keeper
 /// holding none of `stable`: that promotion.
@@ -1828,7 +1889,7 @@ fn attached_at_first(world: &World, first: &Digest) -> Envelope {
     let attached = attached_promotion(
         world,
         &world.fakes.signer,
-        GATE,
+        (GATE, Some(Asker::Person)),
         ("0.1.0", first),
         None,
         None,
