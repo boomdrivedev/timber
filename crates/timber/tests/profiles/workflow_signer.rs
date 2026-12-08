@@ -207,3 +207,249 @@ fn the_profile_signs_through_the_stand_ins_authority_and_log() {
         "{asked:?}"
     );
 }
+
+/// `id` listed by the workflow identity `identity`, for every kind.
+fn listed(id: &str, identity: &str) -> timber_seams::NamedSigner {
+    timber_seams::NamedSigner {
+        id: SignerId::new(id),
+        verified_by: identity.into(),
+        kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
+        checks: vec![],
+    }
+}
+
+/// `main` listed by the identity of `ci.yml` on `refs/heads/main`.
+fn main_listed() -> timber_seams::NamedSigner {
+    listed("main", &StandIn::identity_on("refs/heads/main"))
+}
+
+/// The refusal `answer` is: the signers it checked and its words.
+fn refused(answer: SeamResult<timber_seams::Made>) -> (Vec<SignerId>, String) {
+    match answer {
+        Err(SeamError::Refused(r)) => match r.why {
+            timber_seams::Why::NoNamedSigner { checked } => (checked, r.said.unwrap_or_default()),
+            other => panic!("refused as {other:?}, not that no named signer made it"),
+        },
+        other => panic!("answered {other:?}, not refused"),
+    }
+}
+
+fn on_main() -> Option<timber_seams::Ran> {
+    Some(timber_seams::Ran {
+        branch: Some(timber_seams::Branch::new("main")),
+        revision: Revision::new("4f2a9c1"),
+    })
+}
+
+/// A claim signed as `main` in the stand-in's job, the stand-in then
+/// stopped.
+fn signed_then_stopped(stand_in: &StandIn) -> Envelope {
+    let envelope = bound(stand_in)
+        .sign(&provenance("published"), &main())
+        .unwrap();
+    stand_in.stop();
+    envelope
+}
+
+// Requirement: verify reaches no service; verify names the run a
+// signature was made in
+
+#[test]
+fn verified_with_every_service_gone_names_main_and_its_run_on_main() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let connections = stand_in.connections();
+    let made = bound(&stand_in)
+        .verify(&envelope, &[main_listed()])
+        .unwrap();
+    assert_eq!(
+        made,
+        timber_seams::Made {
+            signer: main(),
+            expired: false,
+            ran: on_main(),
+        }
+    );
+    assert_eq!(
+        stand_in.connections(),
+        connections,
+        "verify opened a connection"
+    );
+}
+
+#[test]
+fn a_run_of_a_tag_is_a_run_on_no_branch() {
+    let stand_in = StandIn::start();
+    stand_in.run_on("refs/tags/v1.0.0", "4f2a9c1");
+    let envelope = signed_then_stopped(&stand_in);
+    let made = bound(&stand_in)
+        .verify(
+            &envelope,
+            &[listed("release", &StandIn::identity_on("refs/tags/v1.0.0"))],
+        )
+        .unwrap();
+    assert_eq!(made.signer, SignerId::new("release"));
+    assert_eq!(
+        made.ran,
+        Some(timber_seams::Ran {
+            branch: None,
+            revision: Revision::new("4f2a9c1"),
+        })
+    );
+}
+
+// Requirement: verify checks the certificate and the log under the root
+
+#[test]
+fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words() {
+    let (stand_in, other) = (StandIn::start(), StandIn::start());
+    let envelope = signed_then_stopped(&stand_in);
+    let (checked, said) =
+        refused(Workflow::verifying(other.instance()).verify(&envelope, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+    assert!(said.contains("for main: "), "{said}");
+    assert!(said.contains(&stand_in.identity()), "{said}");
+}
+
+#[test]
+fn an_entry_the_log_does_not_hold_is_refused() {
+    let stand_in = StandIn::start();
+    let mut envelope = signed_then_stopped(&stand_in);
+    let material = envelope.signatures[0].material.as_mut().unwrap();
+    material["tlogEntries"][0]["inclusionProof"]["rootHash"] = json!(STANDARD.encode([0u8; 32]));
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+    assert!(said.to_lowercase().contains("root"), "{said}");
+}
+
+#[test]
+fn a_payload_changed_after_signing_is_refused() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let changed = Envelope {
+        payload: provenance("published twice").payload(),
+        ..envelope
+    };
+    let (checked, _) = refused(bound(&stand_in).verify(&changed, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+}
+
+// Requirement: verify tells a signature by the identity its certificate
+// names
+
+#[test]
+fn the_name_the_envelope_gives_decides_nothing() {
+    let stand_in = StandIn::start();
+    let mut envelope = signed_then_stopped(&stand_in);
+    envelope.signatures[0].signer = SignerId::new("desk");
+    let desk = listed(
+        "desk",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl desk",
+    );
+    let made = bound(&stand_in)
+        .verify(&envelope, &[desk, main_listed()])
+        .unwrap();
+    assert_eq!(made.signer, main());
+}
+
+#[test]
+fn the_same_workflow_on_another_branch_is_refused_naming_its_identity() {
+    let stand_in = StandIn::start();
+    stand_in.run_on("refs/heads/dev", "9e0b2d4");
+    let envelope = signed_then_stopped(&stand_in);
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+    assert!(
+        said.contains(&StandIn::identity_on("refs/heads/dev")),
+        "{said}"
+    );
+}
+
+// Requirement: A workflow identity is never told expired
+
+#[test]
+fn verified_a_day_after_its_certificates_life_it_is_not_expired() {
+    let stand_in = StandIn::start();
+    stand_in.back(Duration::from_secs(86_400));
+    let envelope = signed_then_stopped(&stand_in);
+    let made = bound(&stand_in)
+        .verify(&envelope, &[main_listed()])
+        .unwrap();
+    assert_eq!((made.signer, made.expired), (main(), false));
+}
+
+// Requirement: An envelope of another form is refused unreached
+
+#[test]
+fn a_host_keys_envelope_is_refused_reaching_nothing() {
+    let stand_in = StandIn::start();
+    let envelope = Envelope::signed(
+        IN_TOTO,
+        provenance("published").payload(),
+        timber_seams::Signature {
+            signer: main(),
+            keyid: String::new(),
+            sig: vec![1, 2, 3],
+            material: None,
+        },
+    );
+    let (checked, said) = refused(bound(&stand_in).verify(&envelope, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+    assert!(
+        said.contains("no signature carrying a certificate"),
+        "{said}"
+    );
+    assert_eq!(stand_in.connections(), 0);
+}
+
+// Requirement: A workflow identity is listed by its identity
+
+#[test]
+fn a_listing_that_names_no_ref_is_unreadable_naming_main() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let answer = bound(&stand_in).verify(
+        &envelope,
+        &[listed(
+            "main",
+            "https://github.com/acme/shop/.github/workflows/ci.yml",
+        )],
+    );
+    let Err(SeamError::Unreadable(u)) = answer else {
+        panic!("a listing naming no ref answered {answer:?}")
+    };
+    assert!(u.what.contains("signer main"), "{}", u.what);
+    assert!(u.said.unwrap_or_default().contains("names no ref"));
+}
+
+// Requirement: The profile can be bound to verify only
+
+#[test]
+fn the_verify_only_profile_signs_nothing_and_verifies_alike() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let connections = stand_in.connections();
+    let verifying = Workflow::verifying(stand_in.instance()).asking(stand_in.job());
+    let what = absent(verifying.sign(&provenance("published"), &main()));
+    assert!(what.contains("no identity is at hand"), "{what}");
+    assert_eq!(
+        verifying.verify(&envelope, &[main_listed()]),
+        bound(&stand_in).verify(&envelope, &[main_listed()])
+    );
+    assert_eq!(stand_in.connections(), connections);
+}
+
+// Requirement: The profile signs through the instance it is bound to
+
+#[test]
+fn the_given_instance_and_another_stand_in_refuse_the_stand_ins_signature() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let given = Workflow::verifying(timber::profiles::signer::workflow::Instance::public_good());
+    let (checked, _) = refused(given.verify(&envelope, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+    let other = StandIn::start();
+    let (checked, _) =
+        refused(Workflow::verifying(other.instance()).verify(&envelope, &[main_listed()]));
+    assert_eq!(checked, [main()]);
+}
