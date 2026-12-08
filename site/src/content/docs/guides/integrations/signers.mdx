@@ -42,8 +42,50 @@ passes over it.
 | keyless with Sigstore | C.9 | a short-lived certificate bound to an identity from the owner's identity provider, logged in a transparency log, as Sigstore issues and cosign uses, public or private | designed |
 
 The operator binds the signers for a host (92). A machine an agent runs
-on holds an offering signer; the gate holds the accepting one; and no
-host configuration holds both.
+on holds an offering signer; main's CI job holds the key that signs the
+policy's move; a person holds the key that signs their own move. There
+is no gate and no accepting signer: timber signs no acceptance.
+
+## What a signer may claim
+
+The policy file names each signer under `[signers.<name>]`, with the one
+key its profile verifies it by and `kinds`, what it may claim:
+`provenance`, `verdict` (with `checks`), `test`, `review`, `rebuild`,
+`promotion` and `report`. `acceptance` is no kind a signer claims, and
+no `require` names it: each check of a move works out from a version's
+claims whether it carries every claim `[acceptance]` requires, and
+`acceptance` written in a `kinds` or a `require` is unreadable naming
+its table. An acceptance a store still holds from before stays readable
+as made and counts for no check.
+
+A channel's **promoters** sign the policy's move of it, `timber follow`,
+which main's CI job runs after its publish: for a given channel, or one
+an environment's words make, every signer `[signers]` lets claim a
+`promotion`; for a channel declared by hand, the signers its `require`
+names that may claim one. A channel's **approvers** sign a person's
+move of it, `timber promote`: the signers its `approvers` names, each
+one that may claim a `promotion`, or, where it names none, every signer
+that may claim one. A line under a channel narrows who signs a move of
+it and never widens it. A move's claim names its kind, `ci` or `person`,
+and every apply checks its signer against the list that kind names:
+
+```toml
+[signers.main]                   # main's CI job's key
+kms = "arn:aws:kms:<region>:<account>:key/<key id>"
+kinds = ["provenance", "promotion"]
+
+[signers.desk]                   # a person's key
+ssh = "ssh-ed25519 DDDD… person@desk"
+kinds = ["promotion"]
+
+[channels.stable]                # only desk moves stable by hand
+approvers = ["desk"]
+```
+
+Until main's CI job signs by its workflow identity and a person by their
+passkey, a key the policy names stands for each; a channel that names no
+approvers then lets the CI job's key sign a person's move of it too, so
+name the approvers of a channel that waits on a person.
 
 ### The host key
 
@@ -76,8 +118,8 @@ key file's path, absolute or beginning `~/` (see
 [self-hosting](/timber/guides/self-hosting/)). A key file the table
 names that is not there is absent, naming the identity and the path.
 
-A host with no file, or a file with no `[signing]`, publishes and
-promotes with the given host key, `~/.local/share/timber/host/signing.key`,
+A host with no file, or a file with no `[signing]`, publishes, follows
+and promotes with the given host key, `~/.local/share/timber/host/signing.key`,
 under `$XDG_DATA_HOME` where it is set (118, C.8). The first claim it
 signs makes it: an Ed25519 key in OpenSSH's form with no passphrase,
 readable by its owner alone, the form sluice signs with, its directory
@@ -134,7 +176,7 @@ Grant, in the key's policy:
 
 - the signing host's role `kms:Sign` and `kms:DescribeKey`;
 - every account and role that verifies `kms:GetPublicKey` and
-  `kms:DescribeKey`, the gate's and each consumer's among them.
+  `kms:DescribeKey`, each host that applies and each consumer among them.
 
 The host signs through its own AWS credentials, found as the AWS tools
 find them at each signature: the environment, the AWS profile and its
@@ -167,8 +209,8 @@ without reaching KMS. A host with no AWS credentials that may read the
 key answers unreadable, naming the key, never a pass.
 
 To retire a key, disable it: its signatures are reported as made by
-their signer and expired (81), and still count where they counted when
-they were accepted. Enable it again and they are reported not expired.
+their signer and expired (81), and still count where a move counted them
+when it moved the channel. Enable it again and they are reported not expired.
 Never schedule a key's deletion while anything it signed is in use:
 once deletion is scheduled, KMS gives out its public half no more, and
 every claim it signed is answered unreadable.
