@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens)"
+input_file: crates/timber/src/profiles/policy/file/wrong/an-adapters-table-that-is-a-string.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, cache, declarations: answered
+channels, the channel beta, environments: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [adapters] is no table, and [adapters] is a table of tables, each the definition of the adapter it is named for
