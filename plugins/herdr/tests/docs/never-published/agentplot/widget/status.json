@@ -167,10 +167,10 @@
       "answer": "absent",
       "absent": {
         "source": {
-          "seam": "host",
-          "profile": "/scratch/widget/repo/.git/timber/published"
+          "seam": "ledger",
+          "profile": "drive, timber_local"
         },
-        "what": "version it published"
+        "what": "publishes of any component"
       }
     }
   },

@@ -317,7 +317,7 @@ fresh 'one: nothing published is absent, never an empty list'
 answering
 documents never-published
 status --once --repo agentplot/widget >"$t/out"
-grep -qxF 'published on this host: absent — the host (/scratch/widget/repo/.git/timber/published) holds no version it published' "$t/out" ||
+grep -qxF 'published on this host: absent — the ledger (drive, timber_local) holds no publishes of any component' "$t/out" ||
   fail "not said: $(cat "$t/out")"
 pass
 

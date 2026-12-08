@@ -1,7 +1,7 @@
 //! The documents the herdr plugin's tests render are the binary's own. A
 //! scratch host on a machine that never published: a remote and its
 //! clone, the policy declaring `beta` and `stable`, two promotions of
-//! `beta` in the git ref ledger, no record of a publish, and a second
+//! `beta` in the drive's store, no record of a publish, and a second
 //! named repository whose checkout is gone. The root's and the
 //! repository's answers are asked of the process's routes with no port
 //! bound, each time, revision, digest and scratch path replaced by a
@@ -62,9 +62,9 @@ fn gadget() -> RepositoryName {
     }
 }
 
-/// The host of the scratch directory `dir`: its state, its bindings file
-/// on a plain branch landing and the git ref ledger on `origin`, a home
-/// and a data directory.
+/// The host of the scratch directory `dir`: its state, which holds the
+/// drive's store, its bindings file on a plain branch landing on
+/// `origin`, a home and a data directory.
 fn host_in(dir: &Path) -> Host {
     let host = Host {
         state: dir.join("state/timber"),
@@ -75,7 +75,7 @@ fn host_in(dir: &Path) -> Host {
     fs::create_dir_all(host.config.parent().unwrap()).unwrap();
     fs::write(
         &host.config,
-        "[landing]\nbranch = { remote = \"origin\" }\n\n[ledger]\ngit_ref = { remote = \"origin\" }\n",
+        "[landing]\nbranch = { remote = \"origin\" }\n",
     )
     .unwrap();
     host
@@ -95,7 +95,7 @@ fn declared(scratch: &Scratch) -> Revision {
     head
 }
 
-/// `channel` promoted in the ledger to each version in turn, from the
+/// `channel` promoted in the drive's store to each version in turn, from the
 /// head it is at, sealed as the fake signer seals, under the policy at
 /// `policy`.
 fn promote(host: &Host, at: &Path, policy: &Revision, channel: &str, versions: &[&str]) {
@@ -109,7 +109,7 @@ fn promote(host: &Host, at: &Path, policy: &Revision, channel: &str, versions: &
     promote_to(host, at, policy, channel, &moves);
 }
 
-/// `channel` promoted in the ledger to each of `moves` in turn, as
+/// `channel` promoted in the drive's store to each of `moves` in turn, as
 /// [`promote`] promotes it.
 fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &[Moved]) {
     let channel = ChannelId::new(None, ChannelName::new(channel));
@@ -327,9 +327,11 @@ fn served(host: &Host, target: &str, status: u16) -> Value {
 #[test]
 fn the_documents_the_plugin_renders_are_the_binarys_own() {
     let first = Scratch::new();
+    first.named("agentplot/widget");
     let policy = declared(&first);
     let host = host_in(&first.path());
     let second = Scratch::new();
+    second.named("agentplot/gadget");
     declared(&second);
     let at = first.repo.path.clone();
     name(
@@ -430,9 +432,11 @@ fn key_in(dir: &Path, name: &str) -> (PrivateKey, PathBuf) {
 }
 
 /// The deployer's report of `environment`, which follows `channel`,
-/// running `to`, tagged at `revision`, signed by its key at `key` and
-/// attached to `to`'s index in `layout`.
+/// running `to`, tagged at `revision`, signed by its key at `key`,
+/// recorded through the keeper `host` binds in the checkout at `at` and
+/// attached to `to`'s index in `layout`, as an apply makes it.
 fn reported(
+    (host, at): (&Host, &Path),
     layout: &Layout,
     key: &Path,
     (environment, channel): (&str, &str),
@@ -452,6 +456,20 @@ fn reported(
     let envelope = HostKey::new(deployer.clone(), key)
         .sign(&report.claim(revision.clone()), &deployer)
         .expect("the deployer's key signs");
+    let binding = host.bind(at).expect("the host binds");
+    binding
+        .seams
+        .ledger
+        .record(&timber_seams::Record::Report(
+            timber_seams::EnvironmentReport {
+                environment: report.environment.clone(),
+                component: report.component.clone(),
+                channel: report.channel.clone(),
+                index: to.index.clone(),
+                envelope: envelope.clone(),
+            },
+        ))
+        .expect("the keeper records the report");
     layout.attach(&to.index, &envelope).unwrap();
 }
 
@@ -466,6 +484,7 @@ fn reported(
 #[test]
 fn the_environments_the_plugin_renders_are_the_binarys_own() {
     let scratch = Scratch::new();
+    scratch.named("agentplot/gizmo");
     let host = host_in(&scratch.path());
     let (deployer, deployer_key) = key_in(&scratch.path(), "deployer.key");
     let (ops, _) = key_in(&scratch.path(), "ops.key");
@@ -518,12 +537,14 @@ fn the_environments_the_plugin_renders_are_the_binarys_own() {
     promote_to(&host, &at, &policy, "beta", &moves);
     promote_to(&host, &at, &policy, "desk", &moves[..1]);
     reported(
+        (&host, &at),
         &layout,
         &deployer_key,
         ("srv", "beta"),
         (&moves[0], &policy),
     );
     reported(
+        (&host, &at),
         &layout,
         &deployer_key,
         ("desk", "desk"),

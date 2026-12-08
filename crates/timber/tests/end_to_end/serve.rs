@@ -2,7 +2,8 @@
 //! temporary directories and `serve_on` or `serve_with` on a port of the
 //! test's own, never the core's: the process naming itself, the page
 //! named and the process started where none answers, over a scratch
-//! remote bound to a plain branch landing and the git ref ledger; an
+//! remote bound to a plain branch landing, its records in the drive's
+//! store the process leads; an
 //! asker finding a socket bound and not yet listening; the lock that
 //! keeps it one, the built binary's `timber serve` ending where it finds
 //! the lock held, two askers, and its idle endings, which wait while a
@@ -184,7 +185,7 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     fs::create_dir_all(host.config.parent().unwrap()).unwrap();
     fs::write(
         &host.config,
-        "[landing]\nbranch = { remote = \"origin\" }\n\n[ledger]\ngit_ref = { remote = \"origin\" }\n",
+        "[landing]\nbranch = { remote = \"origin\" }\n",
     )
     .unwrap();
     // The remote's address names the repository; git reads it from the

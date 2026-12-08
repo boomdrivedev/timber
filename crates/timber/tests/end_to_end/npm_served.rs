@@ -214,9 +214,10 @@ fn publisher_key(dir: &Path) -> (HostKey, String) {
     (HostKey::new(SignerId::new(PUBLISHER), &path), public)
 }
 
-/// A host: its state directory, a bindings file binding the layout store
-/// at `layout`, the plain branch landing and the git ref ledger on
-/// `origin`, and a home and a data directory, all under `dir`.
+/// A host: its state directory, which holds the drive's store, a
+/// bindings file binding the layout store at `layout` and the plain
+/// branch landing on `origin`, and a home and a data directory, all
+/// under `dir`.
 fn host_in(dir: &Path, layout: &Path) -> Host {
     let host = Host {
         state: dir.join("state/timber"),
@@ -228,8 +229,7 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     fs::write(
         &host.config,
         format!(
-            "[store]\nlayout = {:?}\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-             [ledger]\ngit_ref = {{ remote = \"origin\" }}\n",
+            "[store]\nlayout = {:?}\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n",
             layout.display().to_string()
         ),
     )

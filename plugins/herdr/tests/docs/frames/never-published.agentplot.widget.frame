@@ -13,6 +13,6 @@ drive local, store timber_local: no backend
 
 environments: 0 running what they should · 0 behind · 0 waiting on a person · 0 cannot be read
 
-published on this host: absent — the host (/scratch/widget/repo/.git/timber/published) holds no version it published
+published on this host: absent — the ledger (drive, timber_local) holds no publishes of any component
 
 b back · r ask again · q close

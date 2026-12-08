@@ -54,6 +54,6 @@ srv behind · follows repository beta
     
     - The gizmo turns
 
-published on this host: absent — the host (/scratch/gizmo/repo/.git/timber/published) holds no version it published
+published on this host: absent — the ledger (drive, timber_local) holds no publishes of any component
 
 b back · r ask again · q close
