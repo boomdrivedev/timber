@@ -19,8 +19,8 @@ use serde::Serialize;
 use serde_json::Value;
 use timber_seams::{
     version_name, Approvers, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind,
-    Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Manifest, Moved, Moves,
-    NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
+    Component, ComponentName, DeclaredChannel, Digest, Envelope, Held, Ledger, Manifest, Moved,
+    Moves, NamedSigner, Outcome, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
     SeamResult, Seams, SignerId, Source, Unbuilt, Version, Why,
 };
 
@@ -349,6 +349,42 @@ pub fn moves_from(
             channel: channel.clone(),
             should,
             names,
+        },
+        None,
+    ))
+}
+
+/// A move of `listed` to `index` is one its bound channel, of its own
+/// component, held: nothing is read where `listed` is bound to none;
+/// otherwise the bound channel's chain is read, and the move counts where
+/// one of its promotions moved to `index`, whether or not the bound
+/// channel is still there, refused [`Why::NeverHeld`] naming the channel
+/// and the channel it is bound to otherwise
+/// (a-channel-is-its-component-and-its-name). A chain the ledger answers
+/// as last read serves, since a chain only grows, and one it holds none
+/// of holds nothing.
+pub fn held_by(ledger: &dyn Ledger, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
+    let Some(bound_to) = listed.bound_to() else {
+        return Ok(());
+    };
+    let claims = match ledger.chain(&bound_to) {
+        Ok(chain) => chain.claims,
+        Err(SeamError::Absent(_)) => Vec::new(),
+        Err(not) => return Err(not),
+    };
+    if claims
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .filter_map(|claim| Promotion::of(&claim))
+        .any(|promotion| promotion.to.index == *index)
+    {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Ledger, BOUND),
+        Why::NeverHeld {
+            channel: listed.channel.clone(),
+            bound_to,
         },
         None,
     ))

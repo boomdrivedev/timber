@@ -1782,3 +1782,274 @@ fn a_persons_head_main_signed_in_a_ci_jobs_run_is_refused_naming_the_run() {
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
     recorded_as_apply(&world);
 }
+
+// Requirement: Apply checks that a bound channel held the head's version
+
+fn beta() -> ChannelId {
+    of("lib", "beta")
+}
+
+/// `stable`'s policy as [`stable_policy`] writes it, bound to `beta`.
+fn stable_bound_to_beta() -> Required {
+    let Required::Channel {
+        claims,
+        promoted_by,
+        approvers,
+        ..
+    } = stable_policy(REBUILD)
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    Required::Channel {
+        claims,
+        bound_to: Some(beta().name),
+        promoted_by,
+        approvers,
+    }
+}
+
+/// `beta`'s chain moved to each of `to` in turn, each a version and its
+/// index, signed by the gate as a person's move and appended after the
+/// one before it, as `beta`'s own moves append it.
+fn beta_moved_to(world: &World, to: &[(&str, &Digest)]) {
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&SignerId::new(GATE));
+    let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
+        version: Version::new(version),
+        index: index.clone(),
+    };
+    let mut predecessor: Option<Digest> = None;
+    let mut from = None;
+    for (i, step) in to.iter().enumerate() {
+        let promotion = timber_seams::Promotion {
+            channel: beta().name,
+            component: ComponentName::new("lib"),
+            to: moved(*step),
+            from: from.map(moved),
+            predecessor: predecessor.clone(),
+            asked_by: SignerId::new(GATE),
+            asker: Some(timber_seams::Asker::Person),
+            cause: None,
+            policy: timber_seams::Satisfied {
+                revision: world.head.clone(),
+                claims: vec![],
+            },
+            at: AT + i as u64,
+        };
+        let revision = if step.0 == "0.1.0" {
+            world.start.clone()
+        } else {
+            world.head.clone()
+        };
+        let envelope = theirs
+            .sign(&promotion.claim(revision), &SignerId::new(GATE))
+            .unwrap();
+        predecessor = Some(
+            Ledger::append(
+                &world.fakes.ledger,
+                &beta(),
+                &envelope,
+                predecessor.as_ref(),
+            )
+            .unwrap(),
+        );
+        from = Some(*step);
+    }
+}
+
+/// The channels the ledger was asked the chain of since `before` calls,
+/// in order.
+fn chains_read_since(world: &World, before: usize) -> Vec<Value> {
+    world.fakes.ledger.calls()[before..]
+        .iter()
+        .filter(|c| c.op == LedgerOp::Chain)
+        .map(|c| c.given["channel"].clone())
+        .collect()
+}
+
+fn as_given(channel: &ChannelId) -> Value {
+    serde_json::to_value(channel).unwrap()
+}
+
+#[test]
+fn a_head_its_bound_channel_never_held_is_refused_naming_both_and_recorded() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_bound_to_beta());
+    beta_moved_to(&world, &[("0.2.0", &second)]);
+    head_moved(
+        &world,
+        GATE,
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    let answer = applied(&world);
+    let words = answer.as_ref().unwrap_err().to_string();
+    let why = refused(answer);
+    assert_eq!(
+        why,
+        Why::NeverHeld {
+            channel: stable(),
+            bound_to: beta(),
+        }
+    );
+    assert!(words.contains("lib/stable is bound to lib/beta"), "{words}");
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, timber_seams::Act::Apply);
+    assert_eq!(refusal.environment, Some(cache()));
+    assert_eq!(refusal.channel, Some(ChannelName::new("stable")));
+    assert_eq!(refusal.version, Some(Version::new("0.1.0")));
+    assert_eq!(refusal.index, Some(first));
+    assert_eq!(refusal.words, words);
+}
+
+#[test]
+fn a_head_its_bound_channel_held_and_has_since_left_is_handed_the_target() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_bound_to_beta());
+    beta_moved_to(&world, &[("0.1.0", &first), ("0.2.0", &second)]);
+    head_moved(
+        &world,
+        GATE,
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    target.runs(
+        &cache(),
+        Running {
+            digest: second.clone(),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+        },
+    );
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, first);
+    assert!(applied.applied, "{applied:?}");
+    assert!(
+        ops(&target).contains(&TargetOp::Apply),
+        "the target was not handed the version: {:?}",
+        ops(&target)
+    );
+}
+
+#[test]
+fn the_head_of_a_channel_an_after_makes_its_bound_channel_never_held_is_refused_naming_both() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    world.fakes.policy.after(
+        &stable(),
+        &[EnvironmentName::new("first")],
+        &[gate()],
+        stable_bound_to_beta(),
+    );
+    beta_moved_to(&world, &[("0.2.0", &second)]);
+    head_moved_in(
+        &world,
+        GATE,
+        Some(&world.main),
+        (
+            Some(timber_seams::Asker::Ci),
+            Some(timber_seams::Cause::Reports(vec![])),
+        ),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    assert_eq!(
+        refused(applied(&world)),
+        Why::NeverHeld {
+            channel: stable(),
+            bound_to: beta(),
+        }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+#[test]
+fn a_head_that_moves_from_elsewhere_to_a_version_never_held_is_refused_for_where_it_moves_from() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_bound_to_beta());
+    beta_moved_to(&world, &[("0.2.0", &second)]);
+    head_moved(
+        &world,
+        GATE,
+        person(),
+        Some(("0.1.0", &first)),
+        ("0.1.0", &first),
+    );
+    let before = world.fakes.ledger.calls().len();
+    assert_eq!(
+        refused(applied(&world)),
+        Why::MovesFrom {
+            channel: stable(),
+            should: Some(second.clone()),
+            names: Some(first.clone()),
+        }
+    );
+    let read = chains_read_since(&world, before);
+    assert!(
+        !read.contains(&as_given(&beta())),
+        "beta's chain was read: {read:?}"
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+}
+
+#[test]
+fn an_environment_on_a_channel_bound_to_none_reads_no_chain_but_its_own() {
+    let Applying {
+        world,
+        first,
+        second,
+        ..
+    } = applying();
+    stable_follows_publishes(&world);
+    beta_moved_to(&world, &[("0.1.0", &first)]);
+    head_moved_in(
+        &world,
+        crate::world::HOST,
+        Some(&world.main),
+        policys(&world.start, &first),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    let before = world.fakes.ledger.calls().len();
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, first);
+    let read = chains_read_since(&world, before);
+    assert!(!read.is_empty(), "no chain was read");
+    assert!(
+        read.iter().all(|channel| *channel == as_given(&stable())),
+        "a chain but stable's was read: {read:?}"
+    );
+}

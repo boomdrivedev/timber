@@ -121,7 +121,8 @@ laptop or another branch, moves no channel.
 the channel's approvers name, and never by a CI job. No gate accepts anything: each check of a move
 works out from the version's claims whether it carries what the policy
 requires, and every apply checks the move again, its signer for its
-kind, the run it was made in, where it moves from, for the policy's move
+kind, the run it was made in, where it moves from, for a bound channel
+that the channel it is bound to held the version, for the policy's move
 the version's build record, and the claims its version carries. Each
 move is told so before it is appended: `timber follow` and
 `timber promote` verify their own signed move as an apply would, and a
@@ -201,8 +202,10 @@ each.
 **Verify before apply.** A reconciler checks the move at its channel's
 head before it applies anything: its signer is one the channel's policy
 names for its kind of move, it moves from where the move before it left
-the channel, and the version, read by digest, carries every claim each
-version requires and every claim the channel requires. An apply moves no
+the channel, a bound channel's version is one the channel it is bound to
+held, whether or not that channel is still there, and the version, read
+by digest, carries every claim each version requires and every claim the
+channel requires. An apply moves no
 channel; a channel an `after` makes moves only at `timber follow`.
 It runs with the environment's own credentials in the environment's own
 place; timber holds no credential that reaches a target.

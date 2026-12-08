@@ -144,7 +144,8 @@ drive, and status showing the store's sync. Each channel move signed by
 whoever makes it, with no gate: main's CI job moves `beta` by `timber
 follow` as a step of its own after its publish, a person's key moves
 `stable` by `timber promote`, and every apply checks the move it runs,
-its signer for its kind, where it moves from and the claims its version
+its signer for its kind, where it moves from, for a bound channel that
+the channel it is bound to held the version, and the claims its version
 carries.\
 *Done when* two checkouts on one drive answer one chain with nothing
 written, a deleted store is rebuilt to the same record and each chain
