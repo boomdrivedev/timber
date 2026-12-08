@@ -1,14 +1,17 @@
 //! The fake signer: the identity at hand, the identities that have
-//! expired and the listings it does not read. A signature is the digest
-//! of the signer's id, the payload's type and the payload, so a changed
-//! claim fails verify and no key is used.
+//! expired, the listings it does not read, and the identities a test
+//! scripts as a CI job's, signing in a run. A signature is the digest of
+//! the signer's id, the payload's type and the payload, so a changed
+//! claim fails verify and no key is used; the run a signature was made in
+//! is carried in its material, which the signature does not cover, so a
+//! test can forge it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, Claim, Digest, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature,
-    Signer, SignerId, Why, IN_TOTO,
+    canonical, Branch, Claim, Digest, Envelope, Made, NamedSigner, Ran, Seam, SeamError,
+    SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
 use crate::Fake;
@@ -21,13 +24,16 @@ pub enum SignerOp {
     Reads,
 }
 
-/// The identity at hand, the identities that have expired and the
-/// verifiers of the listings it does not read.
+/// The identity at hand, the identities that have expired, the
+/// verifiers of the listings it does not read, and the identities that
+/// sign in a CI job's run, by the branch it runs on, none for a run on no
+/// branch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
     expired: BTreeSet<SignerId>,
     unread: BTreeSet<String>,
+    runs: BTreeMap<SignerId, Option<Branch>>,
 }
 
 /// A signer in memory, with no cryptography.
@@ -69,6 +75,46 @@ impl FakeSigner {
     pub fn not_read(&self, verifier: &str) {
         self.state().unread.insert(verifier.to_string());
     }
+
+    /// `identity` is a CI job's from now, signing each claim in a run on
+    /// `branch`, or on no branch where none, at the claim's revision, and
+    /// verify tells that run back.
+    pub fn in_run(&self, identity: &SignerId, branch: Option<&Branch>) {
+        self.state().runs.insert(identity.clone(), branch.cloned());
+    }
+
+    /// `identity` signs in no run from now, as a key does.
+    pub fn in_no_run(&self, identity: &SignerId) {
+        self.state().runs.remove(identity);
+    }
+
+    /// `envelope` with each of its signatures forged as made in `ran`, or
+    /// in no run where none: the signatures still verify, since the run
+    /// is carried beside them.
+    pub fn forge_run(envelope: &Envelope, ran: Option<&Ran>) -> Envelope {
+        Envelope {
+            signatures: envelope
+                .signatures
+                .iter()
+                .map(|s| Signature {
+                    material: ran.map(material),
+                    ..s.clone()
+                })
+                .collect(),
+            ..envelope.clone()
+        }
+    }
+}
+
+/// The material a signature made in `ran` carries.
+fn material(ran: &Ran) -> serde_json::Value {
+    json!({ "ran": ran })
+}
+
+/// The run `held` carries in its material, none where it carries none.
+fn ran_of(held: &Signature) -> Option<Ran> {
+    let ran = held.material.as_ref()?.get("ran")?;
+    serde_json::from_value(ran.clone()).ok()
 }
 
 impl Signer for FakeSigner {
@@ -84,6 +130,10 @@ impl Signer for FakeSigner {
                 }
                 let payload = claim.payload();
                 let sig = signature(identity, IN_TOTO, &payload);
+                let ran = s.runs.get(identity).map(|branch| Ran {
+                    branch: branch.clone(),
+                    revision: claim.revision.clone(),
+                });
                 Ok(Envelope::signed(
                     IN_TOTO,
                     payload,
@@ -91,7 +141,7 @@ impl Signer for FakeSigner {
                         signer: identity.clone(),
                         keyid: String::new(),
                         sig,
-                        material: None,
+                        material: ran.as_ref().map(material),
                     },
                 ))
             },
@@ -102,18 +152,26 @@ impl Signer for FakeSigner {
         let given = json!({ "attestation": attestation, "signers": signers });
         let what = format!("the signature of {}", attestation.digest());
         self.ask(SignerOp::Verify, given, what, |s, source| {
-            let made = signers.iter().find(|named| {
-                attestation.signatures.iter().any(|held| {
-                    named.id == held.signer
-                        && held.sig
-                            == signature(&named.id, &attestation.payload_type, &attestation.payload)
-                })
+            let made = signers.iter().find_map(|named| {
+                attestation
+                    .signatures
+                    .iter()
+                    .find(|held| {
+                        named.id == held.signer
+                            && held.sig
+                                == signature(
+                                    &named.id,
+                                    &attestation.payload_type,
+                                    &attestation.payload,
+                                )
+                    })
+                    .map(|held| (named, held))
             });
             match made {
-                Some(named) => Ok(Made {
+                Some((named, held)) => Ok(Made {
                     signer: named.id.clone(),
                     expired: s.expired.contains(&named.id),
-                    ran: None,
+                    ran: ran_of(held),
                 }),
                 None => Err(SeamError::refused(
                     source,

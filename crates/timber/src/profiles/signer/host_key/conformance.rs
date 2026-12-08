@@ -109,6 +109,10 @@ impl SignerRig for HostKeyRig {
         self.listed(identity, &self.key)
     }
 
+    fn ran(&self) -> Option<timber_seams::Ran> {
+        None
+    }
+
     fn stranger(&self) -> NamedSigner {
         self.listed(&SignerId::new("a stranger"), &self.stranger)
     }

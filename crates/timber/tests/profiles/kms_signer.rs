@@ -119,6 +119,10 @@ impl SignerRig for StandInRig {
         listed(identity.as_str(), identity.as_str())
     }
 
+    fn ran(&self) -> Option<timber_seams::Ran> {
+        None
+    }
+
     fn stranger(&self) -> NamedSigner {
         listed("a stranger", &self.world.second)
     }

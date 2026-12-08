@@ -5,7 +5,7 @@
 
 use serde_json::json;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, Seam, SeamError, Signer,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Ran, Revision, Seam, SeamError, Signer,
     SignerId, Why,
 };
 
@@ -17,6 +17,9 @@ pub const GROUP: &str = "signer";
 /// A listing's verifier of no signer profile's form.
 pub const OF_NO_FORM: &str = "hello";
 
+/// The revision of every claim a scenario signs.
+pub const REVISION: &str = "4f2a9c1";
+
 /// A signer, made new for each scenario.
 pub trait SignerRig: Rig {
     fn signer(&self) -> &dyn Signer;
@@ -26,6 +29,10 @@ pub trait SignerRig: Rig {
 
     /// `identity` as a policy names it, for every kind of claim.
     fn named(&self, identity: &SignerId) -> NamedSigner;
+
+    /// The run of a CI job the identity at hand signs a claim about
+    /// [`REVISION`] in, none where it signs in no run, as a key does.
+    fn ran(&self) -> Option<Ran>;
 
     /// A signer a policy names that is not the identity at hand.
     fn stranger(&self) -> NamedSigner;
@@ -106,7 +113,7 @@ fn claim(says: &str) -> Claim {
     Claim {
         subject: Digest::of(b"an index"),
         kind: ClaimKind::Provenance,
-        revision: Revision::new("4f2a9c1"),
+        revision: Revision::new(REVISION),
         build: None,
         body: json!({ "says": says }),
     }
@@ -157,9 +164,9 @@ fn signed_and_verified(rig: &dyn SignerRig) {
         Made {
             signer: identity,
             expired: false,
-            ran: None,
+            ran: rig.ran(),
         },
-        "verify named another signer"
+        "verify named another signer, or another run"
     );
 }
 
@@ -227,7 +234,7 @@ fn an_expired_identity(rig: &dyn SignerRig) {
         Made {
             signer: identity,
             expired: true,
-            ran: None,
+            ran: rig.ran(),
         },
         "an expired identity was not told as expired"
     );
