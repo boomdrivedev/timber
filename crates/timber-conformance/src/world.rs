@@ -851,6 +851,48 @@ impl FakeWorld {
         envelope
     }
 
+    /// A promotion of `beta` to `version` at `index`, its body about the
+    /// index naming `asker` as its asker's kind, none where it names none,
+    /// signed by `signer` and attached to the index; the policy's move
+    /// names the publish of the index at the world's start as its cause
+    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    /// A layout reads its index and its kind alone.
+    pub fn attach_promotion(
+        &self,
+        index: &Digest,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+        signer: &str,
+    ) -> Envelope {
+        let promotion = timber_seams::Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+            to: timber_seams::Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: SignerId::new(signer),
+            asker,
+            cause: (asker == Some(timber_seams::Asker::Ci)).then(|| timber_seams::Cause::Publish {
+                revision: self.start.clone(),
+                index: index.clone(),
+            }),
+            policy: timber_seams::Satisfied {
+                revision: self.start.clone(),
+                claims: vec![],
+            },
+            at: PROMOTED,
+        };
+        self.attach(
+            index,
+            ClaimKind::Promotion,
+            serde_json::to_value(&promotion).expect("a promotion is plain data"),
+            signer,
+        )
+    }
+
     /// The repository the clone is of, as its landing's remote names
     /// it: `agentplot/consumer` (one-serving-process-answers-a-host).
     pub fn repository(&self) -> RepositoryName {
