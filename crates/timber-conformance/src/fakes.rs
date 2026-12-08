@@ -424,6 +424,12 @@ impl SignerRig for FakeSignerRig {
             &[SignerOp::Sign, SignerOp::Verify],
         )
     }
+
+    /// Signing taken away: the fake's verify reaches nothing.
+    fn offline(&self) {
+        let signer = &self.fakes.signer;
+        unreachable(|op, f, t| signer.fault(op, f, t), &[SignerOp::Sign]);
+    }
 }
 
 /// The fake policy.

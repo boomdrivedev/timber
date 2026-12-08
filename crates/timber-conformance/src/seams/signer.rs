@@ -46,6 +46,11 @@ pub trait SignerRig: Rig {
     /// The signer made unreachable, every operation answering unreadable,
     /// and the words it answers with.
     fn unreachable(&self) -> String;
+
+    /// Every service the signer reaches taken away from now, or the
+    /// scenario named not applicable, saying which service, where its
+    /// profile reaches one to verify.
+    fn offline(&self);
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
@@ -104,6 +109,12 @@ pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
             plays: None,
             cites: &[58, 82],
             run: a_listing_of_no_profiles_form,
+        },
+        Scenario {
+            name: "verified with no service reached",
+            plays: None,
+            cites: &[80, 142],
+            run: verified_with_no_service_reached,
         },
     ]
 }
@@ -289,5 +300,24 @@ fn a_listing_of_no_profiles_form(rig: &dyn SignerRig) {
     assert!(
         !rig.signer().reads(&listing),
         "the profile reads the listing {OF_NO_FORM}"
+    );
+}
+
+fn verified_with_no_service_reached(rig: &dyn SignerRig) {
+    let identity = rig.identity();
+    let envelope = signed(rig);
+    rig.offline();
+    let made = ok(
+        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        "verify with every service the signer reaches taken away",
+    );
+    assert_eq!(
+        made,
+        Made {
+            signer: identity,
+            expired: false,
+            ran: rig.ran(),
+        },
+        "verify with no service reached named another signer, or another run"
     );
 }

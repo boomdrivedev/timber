@@ -224,6 +224,10 @@ impl SignerRig for AccountRig {
         self.signer.swap(kms);
         words
     }
+
+    fn offline(&self) {
+        timber_conformance::not_applicable(kms::OFFLINE)
+    }
 }
 
 #[test]
@@ -240,5 +244,14 @@ fn a_kms_key_in_the_test_account_keeps_the_signers_contract() {
     report.assert();
     assert_eq!(report.profile, "KMS key");
     assert_eq!(report.ran, signer::scenarios().len());
-    assert_eq!(report.not_applicable, [], "{report}");
+    let not_applicable: Vec<(&str, &str)> = report
+        .not_applicable
+        .iter()
+        .map(|n| (n.scenario, n.why.as_str()))
+        .collect();
+    assert_eq!(
+        not_applicable,
+        [("verified with no service reached", kms::OFFLINE)],
+        "{report}"
+    );
 }

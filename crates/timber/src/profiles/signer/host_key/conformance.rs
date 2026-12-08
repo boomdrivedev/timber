@@ -128,6 +128,9 @@ impl SignerRig for HostKeyRig {
     fn unreachable(&self) -> String {
         not_applicable(UNREACHABLE)
     }
+
+    /// A host key's verify reads the listing alone and reaches nothing.
+    fn offline(&self) {}
 }
 
 #[test]
