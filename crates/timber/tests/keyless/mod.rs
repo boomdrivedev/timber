@@ -452,6 +452,15 @@ impl StandIn {
         })
     }
 
+    /// The settings a GitHub Actions job gives a process to ask its ID
+    /// token with, for a binary run as the job runs it.
+    pub fn settings(&self) -> [(&'static str, String); 2] {
+        [
+            (TOKEN_URL, format!("{}/token?api-version=2.0", self.address)),
+            (TOKEN_BEARER, BEARER.to_string()),
+        ]
+    }
+
     /// The identity a run of the job on `reference` signs as.
     pub fn identity_on(reference: &str) -> String {
         format!("https://github.com/{WORKFLOW}@{reference}")

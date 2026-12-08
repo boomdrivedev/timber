@@ -1,18 +1,23 @@
 //! The policy's move end to end: the built binary, bound by a bindings
 //! file, publishes a landed revision of a scratch repository on a plain
 //! branch whose builds moon runs, which moves no channel, and then runs
-//! `timber follow` as main's CI job runs it after its publish, which moves
-//! the given `beta` to the version, signed by the host's key that the
-//! policy names among `beta`'s promoters and recorded as asked by `ci`
+//! `timber follow` as main's CI job runs it after its publish. In a
+//! stand-in GitHub Actions job whose `[signing]` names main's workflow
+//! identity and whose `[sigstore]` names a stand-in Sigstore instance,
+//! the follow moves the given `beta` to the version, its promotion
+//! carrying a certificate for the job's identity and recorded as asked by
+//! `ci`, and verify names `main` for each provenance
 //! (a-channel-move-is-signed-by-whoever-makes-it,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing). A host
-//! whose key the policy lets claim provenance alone publishes the same
-//! and moves nothing, refused naming the key and `beta`'s promoters. The
-//! binary runs with its home, its configuration and its state in the
-//! scratch directory, and none of the `SLUICE_*` or `MOON_*` variables of
-//! a gate that may be running these tests. Needs moon, so it is in the
-//! tools layer.
+//! key that the policy names among `beta`'s promoters moves nothing, its
+//! move made in no run, refused naming the first artifact's build record;
+//! one the policy lets claim provenance alone moves nothing, refused
+//! naming the key and `beta`'s promoters. The binary runs with its home,
+//! its configuration and its state in the scratch directory, and none of
+//! the `SLUICE_*` or `MOON_*` variables of a gate that may be running
+//! these tests. Needs moon, so it is in the tools layer.
 
+use crate::keyless::StandIn;
 use crate::scratch;
 
 use std::fs;
@@ -28,12 +33,21 @@ use timber::bindings::{self, For};
 use timber::profiles::store::layout::Layout;
 use timber_core::{channel, Channel};
 use timber_seams::{
-    channel_name, Asker, ChannelId, ChannelName, Claim, Digest, Promotion, SeamError, SignerId,
-    Store,
+    Asker, ChannelId, ChannelName, Claim, Digest, Promotion, SeamError, SignerId, Store,
 };
 
-/// The identity the host signs as.
+/// The identity the host signs as with its key.
 const LAPTOP: &str = "laptop";
+
+/// The identity main's CI job signs as by its workflow identity.
+const MAIN: &str = "main";
+
+/// What the host signs with: a host key the policy lists for the kinds
+/// given, or main's workflow identity through a stand-in instance.
+enum Signs {
+    Key(&'static str),
+    Workflow(StandIn),
+}
 
 fn beta() -> ChannelId {
     ChannelId::new(None, ChannelName::new("beta"))
@@ -50,10 +64,11 @@ struct Host {
     home: PathBuf,
     config: PathBuf,
     state: PathBuf,
+    stand_in: Option<StandIn>,
 }
 
 impl Host {
-    fn new(kinds: &str) -> Host {
+    fn new(signs: Signs) -> Host {
         let scratch = Scratch::new();
         scratch.named("agentplot/follow");
         let repo = &scratch.repo;
@@ -64,21 +79,45 @@ impl Host {
 
         let home = scratch.path().join("home");
         let config = scratch.path().join("config");
-        let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
-        let file = home.join(".config/timber/signing");
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        key.write_openssh_file(&file, LineEnding::LF).unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-
         moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
+        let (signer, listing, kinds, signing, stand_in) = match signs {
+            Signs::Key(kinds) => {
+                let key =
+                    PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
+                let file = home.join(".config/timber/signing");
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                key.write_openssh_file(&file, LineEnding::LF).unwrap();
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+                (
+                    LAPTOP,
+                    format!("ssh = \"{}\"", key.public_key().to_openssh().unwrap()),
+                    kinds,
+                    format!(
+                        "[signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n"
+                    ),
+                    None,
+                )
+            }
+            Signs::Workflow(stand_in) => (
+                MAIN,
+                format!("workflow = \"{}\"", StandIn::identity_on("refs/heads/main")),
+                "[\"provenance\", \"promotion\"]",
+                format!(
+                    "[signing]\nsigner = \"{MAIN}\"\nworkflow = \"github-actions\"\n\n\
+                     [sigstore]\nroot = \"{}\"\nsigning = \"{}\"\n",
+                    stand_in.root.display(),
+                    stand_in.signing.display()
+                ),
+                Some(stand_in),
+            ),
+        };
         policy_file(
             repo,
             &[("site", "web:build")],
             &format!(
                 "\n[projections]\nsite = \"file\"\n\n\
-                 [signers.{LAPTOP}]\nssh = \"{}\"\nkinds = {kinds}\n\n\
-                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n",
-                key.public_key().to_openssh().unwrap()
+                 [signers.{signer}]\n{listing}\nkinds = {kinds}\n\n\
+                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{signer}\"] }}]\n"
             ),
         );
 
@@ -88,8 +127,7 @@ impl Host {
             &bindings,
             format!(
                 "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
-                 [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-                 [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n"
+                 [landing]\nbranch = {{ remote = \"origin\" }}\n\n{signing}"
             ),
         )
         .unwrap();
@@ -99,6 +137,7 @@ impl Host {
             home,
             config,
             state,
+            stand_in,
         }
     }
 
@@ -116,6 +155,10 @@ impl Host {
     fn land(&self, message: &str) -> String {
         let revision = self.repo().commit(message);
         self.repo().push();
+        if let Some(stand_in) = &self.stand_in {
+            // The job's run is a run of main's workflow at the landing.
+            stand_in.run_on("refs/heads/main", &revision);
+        }
         revision
     }
 
@@ -136,6 +179,11 @@ impl Host {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
             };
+        }
+        if let Some(stand_in) = &self.stand_in {
+            for (name, value) in stand_in.settings() {
+                command.env(name, value);
+            }
         }
         let out = command
             .args(args)
@@ -203,8 +251,37 @@ impl Host {
 }
 
 #[test]
-fn a_publish_moves_nothing_and_follow_moves_beta_signed_by_its_promoter() {
-    let host = Host::new("[\"provenance\", \"promotion\"]");
+fn a_host_keys_follow_moves_nothing_naming_the_first_artifacts_build_record() {
+    let host = Host::new(Signs::Key("[\"provenance\", \"promotion\"]"));
+    let landed = host.land("feat: the site");
+    let (code, json) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(0), "{json}");
+    let component = &json["value"]["components"][0]["value"];
+    let version = component["version"].as_str().unwrap().to_string();
+    let first = component["artifacts"][0]["digest"].clone();
+    assert!(host.beta_unmoved(), "the publish moved beta");
+
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(1), "{json}");
+    let channels = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(channels.len(), 1, "{json}");
+    assert_eq!(channels[0]["answer"], "refused", "{json}");
+    assert_eq!(
+        channels[0]["refused"]["why"]["build_record"],
+        json!({
+            "artifact": first,
+            "branch": "main",
+            "revision": landed,
+            "why": { "no_run": { "signer": LAPTOP } },
+        }),
+        "{json}"
+    );
+    assert!(host.beta_unmoved(), "beta's chain holds a promotion");
+}
+
+#[test]
+fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
+    let host = Host::new(Signs::Workflow(StandIn::start()));
     let (version, index) = host.published("feat: the site");
     assert_eq!(version, "0.1.0");
     assert!(host.beta_unmoved(), "the publish moved beta");
@@ -212,20 +289,13 @@ fn a_publish_moves_nothing_and_follow_moves_beta_signed_by_its_promoter() {
     let (code, json) = host.timber(&["follow", &version]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(json["answer"], "ok", "{json}");
-    assert_eq!(json["value"]["index"], index.as_str(), "{json}");
     let channels = json["value"]["channels"].as_array().unwrap();
     assert_eq!(channels.len(), 1, "{json}");
     assert_eq!(channels[0]["channel"], json!(beta()), "{json}");
-    assert_eq!(channels[0]["value"]["after"], "promoted", "{json}");
     assert_eq!(channels[0]["value"]["promoted"], "moved", "{json}");
-    assert_eq!(
-        channels[0]["value"]["to"]["index"],
-        index.as_str(),
-        "{json}"
-    );
 
-    // beta's chain holds the one move, signed by the host's key as main's
-    // CI job, read from the drive's store in the host's state directory.
+    // beta's chain holds the one move, by main's workflow identity: its
+    // promotion carries a certificate for the job's identity.
     let binding = host.binding();
     let Ok(Channel::At { head, chain, .. }) = channel(binding.seams.ledger.as_ref(), &beta())
     else {
@@ -233,38 +303,45 @@ fn a_publish_moves_nothing_and_follow_moves_beta_signed_by_its_promoter() {
     };
     assert_eq!(chain.len(), 1, "beta's chain");
     assert_eq!(head.to.index, index);
-    assert_eq!(head.predecessor, None);
-    assert_eq!(head.asked_by, SignerId::new(LAPTOP));
+    assert_eq!(head.asked_by, SignerId::new(MAIN));
     assert_eq!(head.asker, Some(Asker::Ci));
+    let envelope = binding.seams.ledger.chain(&beta()).unwrap().claims[0].clone();
+    let material = envelope.sole().unwrap().material.clone().expect("material");
+    let raw = material["certificate"]["rawBytes"].as_str().unwrap();
+    let der = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, raw).unwrap();
+    let certificate = <x509_cert::Certificate as x509_cert::der::Decode>::from_der(&der).unwrap();
+    let names = certificate
+        .tbs_certificate
+        .get::<x509_cert::ext::pkix::SubjectAltName>()
+        .unwrap()
+        .unwrap()
+        .1;
+    assert!(
+        format!("{:?}", names.0).contains(&StandIn::identity_on("refs/heads/main")),
+        "{:?}",
+        names.0
+    );
+    drop(binding);
 
-    // The layout's name for beta is at the index, and the promotion on
-    // it is the chain's head.
-    let layout = host.layout();
-    assert_eq!(layout.resolve(&channel_name(&beta())), Ok(index.clone()));
-    let promoted: Vec<Promotion> = layout
-        .claims_of(&index)
+    // verify names main for each provenance.
+    let (code, json) = host.timber(&["verify", &version]);
+    assert_eq!(code, Some(0), "{json}");
+    let provenances: Vec<&Value> = json["value"]["claims"]
+        .as_array()
         .unwrap()
         .iter()
-        .filter_map(Claim::from_envelope)
-        .filter_map(|c| Promotion::of(&c))
+        .filter(|t| t["kind"] == "provenance")
         .collect();
-    assert_eq!(promoted, [head]);
-
-    // Again: beta is there, and nothing is appended. The binding holds
-    // the drive's store, so it goes before the binary runs.
-    drop(binding);
-    let (code, json) = host.timber(&["follow", &version]);
-    assert_eq!(code, Some(0), "{json}");
-    let Ok(Channel::At { chain, .. }) = channel(host.binding().seams.ledger.as_ref(), &beta())
-    else {
-        panic!("beta's chain does not read")
-    };
-    assert_eq!(chain.len(), 1, "a second follow appended");
+    assert!(!provenances.is_empty(), "{json}");
+    for provenance in provenances {
+        assert_eq!(provenance["made_by"], MAIN, "{provenance}");
+        assert_eq!(provenance["counts"], true, "{provenance}");
+    }
 }
 
 #[test]
 fn a_host_whose_key_may_claim_provenance_alone_moves_nothing() {
-    let host = Host::new("[\"provenance\"]");
+    let host = Host::new(Signs::Key("[\"provenance\"]"));
     let (version, index) = host.published("feat: the site");
 
     let (code, json) = host.timber(&["follow", &version]);

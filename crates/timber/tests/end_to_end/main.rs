@@ -18,6 +18,8 @@
 
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
+#[path = "../keyless/mod.rs"]
+mod keyless;
 #[path = "../kms/mod.rs"]
 mod kms;
 #[path = "../npm/mod.rs"]
