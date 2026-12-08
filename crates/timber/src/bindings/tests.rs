@@ -205,6 +205,26 @@ fn the_modules_files_are_read_as_written() {
         ))
     );
     assert_eq!(fleet.trust, []);
+
+    host.write(include_str!("../../../../nix/tests/files/workflow.toml"));
+    let workflow = host.read().unwrap();
+    assert_eq!(
+        workflow.signing,
+        Some(Signing::Workflow {
+            signer: SignerId::new("main"),
+        })
+    );
+    assert_eq!(
+        workflow.sigstore,
+        Some(profiles::signer::Sigstore {
+            root: host
+                .home()
+                .join(".config/timber/sigstore/trusted_root.json"),
+            signing: host
+                .home()
+                .join(".config/timber/sigstore/signing_config.json"),
+        })
+    );
 }
 
 #[test]

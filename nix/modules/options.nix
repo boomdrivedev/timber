@@ -10,8 +10,10 @@
 # such as `landing.branch = { }`, is written, since it binds its profile. A
 # key the module does not declare passes to the file, and timber, which
 # refuses a table it does not bind, judges it. That a seam's table names
-# one profile, that `kms` stands alone, and every given binding are
-# timber's, refused or given at its read, naming the table. A `ledger`
+# one profile, that `kms` stands alone, that `workflow` takes
+# `github-actions` beside `signer` alone, that `sigstore` names both its
+# paths, and every given binding are timber's, refused or given at its
+# read, naming the table. A `ledger`
 # fails evaluation naming it: each chain is kept in timber's store for the
 # drive, which the file does not bind. A `gate` fails evaluation naming it:
 # no gate accepts a version, and main's CI job runs `timber follow` as a
@@ -173,8 +175,16 @@ in
               signer = unset types.str "The name the host signs as, beside `key` (C.8).";
               key = unset onHost "The path of the signer's SSH private key on this host, absolute or under `~/`, outside the Nix store, which every user reads (C.8).";
               kms = unset types.str "A key in AWS KMS by its key ARN, alone in the table: the signer's name is the ARN. The credential is the host's AWS chain, found at each signature and kept nowhere (C.7, 64).";
+              workflow = unset types.str "`github-actions`, beside `signer`: a GitHub Actions job's workflow identity, signing as `signer` with a certificate for the job's ID token, asked at each signature and kept nowhere, so the table names no key (C.9, 64).";
             })
-            "`[signing]`: the host's signer, `signer` and its `key`, or a key in AWS KMS, `kms`, alone. Where unset, for a publish, a promote, a follow or an apply, the host key at `timber/host/signing.key` under the user's data directory, made by the first claim it signs (118, C.8).";
+            "`[signing]`: the host's signer, `signer` and its `key`, a key in AWS KMS, `kms`, alone, or `signer` and `workflow = \"github-actions\"`, a GitHub Actions job's workflow identity. Where unset, for a publish, a promote, a follow or an apply, the host key at `timber/host/signing.key` under the user's data directory, made by the first claim it signs (118, C.7 to C.9).";
+        sigstore =
+          unset
+            (table {
+              root = unset types.str "The path of the Sigstore instance's trusted root, in Sigstore's JSON, absolute or under `~/` (142).";
+              signing = unset types.str "The path of the Sigstore instance's signing configuration, in Sigstore's JSON, absolute or under `~/`, naming its certificate authority and its log (C.9).";
+            })
+            "`[sigstore]`: the Sigstore instance the workflow identity signs through and verifies under, `root` and `signing` both. Where unset, Sigstore's public-good instance as the pinned Sigstore crates carry it, whose log is public (118, C.9).";
         trust = unset (types.attrsOf (types.attrsOf types.str)) "`[trust.<signer>]`: each signer the host trusts, by its name, a table of the one key its profile verifies it by, such as `ssh`, a public key and never a credential (118, C.10). Where unset, the host trusts its own signer alone.";
         credentials = unset (types.attrsOf onHost) "`[credentials]`: each credential by its name, as an environment's target table names it, the path of a file on the host that holds that credential alone, absolute or under `~/`, outside the Nix store, which every user reads. timber hands the path to the target's own tool, which alone reads it; the module reads and copies no credential (118; record 0033). Where unset, the host names no credential.";
       };

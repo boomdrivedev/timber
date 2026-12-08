@@ -1,9 +1,10 @@
 # The settings the flake's module for the host's bindings is tested with,
 # each rendered to its file under nix/tests/files
 # (timbers-flake-gives-a-module-for-the-bindings-file). Between them,
-# laptop and fleet hold every key the module declares but `credentials`,
-# each seam's two profiles split across them, since a seam's table names
-# one; timber's reader reads both (the_modules_files_are_read_as_written).
+# laptop, fleet and workflow hold every key the module declares but
+# `credentials`, each seam's profiles split across them, since a seam's
+# table names one; timber's reader reads each
+# (the_modules_files_are_read_as_written).
 {
   # "No settings": nothing set.
   empty = { };
@@ -25,6 +26,19 @@
     store.registry = "registry.example.com/timber";
     landing.sluice.remote = "origin";
     signing.kms = "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+  };
+
+  # "A workflow identity's file": main's CI job signing as `main` by its
+  # workflow identity, through another Sigstore instance.
+  workflow = {
+    signing = {
+      signer = "main";
+      workflow = "github-actions";
+    };
+    sigstore = {
+      root = "~/.config/timber/sigstore/trusted_root.json";
+      signing = "~/.config/timber/sigstore/signing_config.json";
+    };
   };
 
   # "A host's credentials": two credentials by their paths, and nothing
