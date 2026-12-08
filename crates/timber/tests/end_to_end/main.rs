@@ -33,6 +33,7 @@ mod cargo_projection;
 mod cargo_served;
 mod clan_push;
 mod cli;
+mod follow;
 mod herdr_documents;
 mod host;
 mod landing_branch;
