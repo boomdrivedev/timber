@@ -240,15 +240,12 @@ fn publish_through_the_command_line_prints_the_cores_answer_value_for_value() {
     let (code, printed) = host.run(&["publish", "HEAD", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let mut printed: Value = serde_json::from_str(&printed).unwrap();
-    // The one thing beside the core's answer: the job that tells the
-    // gate.
-    let gate = printed["value"]["components"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("gate")
-        .expect("the offered version names what tells the gate");
-    assert_eq!(gate, serde_json::json!({ "told_by": "job", "job": JOB }));
-    // And the drive whose store the publish recorded in.
+    assert!(
+        printed["value"]["components"][0].get("gate").is_none(),
+        "the publish names a gate: {printed}"
+    );
+    // The one thing beside the core's answer: the drive whose store the
+    // publish recorded in.
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
 
     let history = host.history();
@@ -332,7 +329,10 @@ fn publish_prints_the_notes_beneath_the_versions_line_and_names_them_in_its_json
         .collect();
     let end = at + 2 + shown.len();
     assert_eq!(lines[at + 2..end], shown, "{printed}");
-    assert!(lines[end].starts_with("  gate: "), "{printed}");
+    assert!(
+        printed.lines().all(|l| !l.starts_with("  gate")),
+        "{printed}"
+    );
 
     let artifact = &json["value"]["components"][0]["value"]["artifacts"][0];
     let store_name = artifact["store_name"].as_str().expect("the store name");
@@ -1159,46 +1159,15 @@ fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
 }
 
 #[test]
-fn srv_applied_on_a_host_that_is_its_gate_moves_the_channel_after_it_and_exits_0() {
-    let mut host = Host::new();
-    let (index, _target) = applicable(&mut host, &["srv"], &["srv"]);
-    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv", "--json"]);
-    assert_eq!(code, 0, "{printed}");
-    let printed: Value = serde_json::from_str(&printed).unwrap();
-    let value = &printed["value"];
-    assert_eq!(value["report"]["answer"], "ok", "{printed}");
-    let after = &value["after"];
-    assert_eq!(after["told_by"], "apply", "{printed}");
-    assert_eq!(after["answer"], "ok", "{printed}");
-    let channels = after["value"]["channels"].as_array().expect("the channels");
-    assert_eq!(channels.len(), 1, "{printed}");
-    assert_eq!(channels[0]["channel"], serde_json::json!(second()));
-    assert_eq!(channels[0]["answer"], "ok", "{printed}");
-    assert_eq!(channels[0]["value"]["after"], "promoted", "{printed}");
-    assert_eq!(channels[0]["value"]["promoted"], "moved", "{printed}");
-    assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
-
-    let chain = promotions(&host.fakes, &second());
-    assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].to.index, index);
-    assert_eq!(chain[0].asked_by, SignerId::new("host"));
-    let report = Digest::parse(value["report"]["value"].as_str().unwrap()).unwrap();
-    assert!(chain[0].policy.claims.contains(&report), "{chain:?}");
-}
-
-#[test]
-fn srv_applied_where_a_job_tells_the_gate_carries_the_jobs_words_and_moves_nothing() {
+fn srv_applied_moves_no_channel_after_it_and_names_no_move() {
     let mut host = Host::new();
     applicable(&mut host, &["srv"], &["srv"]);
     let before = host.fakes.policy.calls().len();
-    let (code, printed) = host.run(&["apply", "srv", "--json"]);
+    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["value"]["report"]["answer"], "ok", "{printed}");
-    assert_eq!(
-        printed["value"]["after"],
-        serde_json::json!({ "told_by": "job", "job": JOB })
-    );
+    assert!(printed["value"].get("after").is_none(), "{printed}");
     assert!(
         promotions(&host.fakes, &second()).is_empty(),
         "second moved"
@@ -1209,16 +1178,10 @@ fn srv_applied_where_a_job_tells_the_gate_carries_the_jobs_words_and_moves_nothi
             .all(|c| c.op != PolicyOp::Channels),
         "the channels were asked for a move"
     );
-
     let (code, printed) = host.run(&["apply", "srv"]);
     assert_eq!(code, 0, "{printed}");
-    let lines: Vec<&str> = printed.lines().collect();
-    assert_eq!(
-        lines[lines.len() - 2..],
-        [
-            format!("  after: the gate is told by \"{JOB}\", and no channel moved").as_str(),
-            "drive local"
-        ],
+    assert!(
+        printed.lines().all(|l| !l.starts_with("  after")),
         "{printed}"
     );
 }
@@ -1269,36 +1232,6 @@ fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_environments() 
     assert_eq!(
         printed["refused"]["why"]["moves_on_reports"]["after"],
         serde_json::json!(["srv"]),
-        "{printed}"
-    );
-    assert!(
-        promotions(&host.fakes, &second()).is_empty(),
-        "second moved"
-    );
-}
-
-#[test]
-fn a_channel_held_for_an_environment_that_has_not_reported_prints_each_and_exits_as_refused() {
-    let mut host = Host::new();
-    let (index, _target) = applicable(&mut host, &["srv", "eu"], &["srv", "eu"]);
-    let (code, printed) = run_over(&host, own_gate(&host), &["apply", "srv"]);
-    assert_eq!(code, 1, "{printed}");
-    let lines: Vec<&str> = printed.lines().collect();
-    let at = lines
-        .iter()
-        .position(|l| *l == "  after:")
-        .unwrap_or_else(|| panic!("no after part: {printed}"));
-    assert_eq!(
-        lines[at + 1],
-        "    second held, its environments not at one index:"
-    );
-    assert_eq!(
-        lines[at + 2],
-        format!("      srv last reported 0.1.0 ({index})")
-    );
-    assert_eq!(lines[at + 3], "      eu:");
-    assert!(
-        lines[at + 4].contains("a counted report of environment eu"),
         "{printed}"
     );
     assert!(
@@ -2197,7 +2130,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
     assert_eq!(
-        stable["policy"]["value"]["channel"]["approvers"][0]["id"],
+        stable["policy"]["value"]["channel"]["approvers"]["named"][0]["id"],
         "ci"
     );
 }
