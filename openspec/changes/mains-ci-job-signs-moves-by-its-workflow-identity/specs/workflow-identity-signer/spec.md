@@ -219,7 +219,7 @@ pinned Sigstore crates carry it, unless the host names another (C.9,
 #### Scenario: A stand-in instance
 
 - **WHEN** the profile is bound to a stand-in instance's trusted root and signing configuration
-- **THEN** it signs through the stand-in's authority and log, and an envelope it signed under the public-good instance is refused under the stand-in's root
+- **THEN** it signs through the stand-in's authority and log, and an envelope that a GitHub Actions job signed under the public-good instance is refused under the stand-in's root
 
 ### Requirement: The profile can be bound to verify only
 
