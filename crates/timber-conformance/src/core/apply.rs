@@ -4,7 +4,12 @@
 //! profile, and an environment already at the head
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-reconciler-verifies-before-every-apply,
-//! the-host-binds-its-seams-in-one-file).
+//! the-host-binds-its-seams-in-one-file); below the marker, the target
+//! made from the repository's definition of the environment's adapter
+//! before any bound by its name, a definition the maker cannot read
+//! (timber-meets-each-system-through-an-adapter), and an environment
+//! applied by CI, applied as one naming nothing that runs its apply
+//! (an-apply-runs-wherever-the-operator-binds-it).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -13,10 +18,10 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName, DeclaredEnvironment,
-    Digest, Environment, EnvironmentName, Head, NamedSigner, Required, RequiredClaim, Running,
-    Seam, SeamError, SeamResult, SignerId, Target, TargetProfile, TargetTable, Verified, Version,
-    Why,
+    AppliedBy, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, Environment, EnvironmentName, Head, NamedSigner, Required,
+    RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target, TargetProfile,
+    TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -58,6 +63,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: an_environment_already_at_the_head,
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
+        Scenario {
+            name: "the repository's definition first",
+            plays: None,
+            cites: &[92],
+            run: the_repositorys_definition_first,
+        },
+        Scenario {
+            name: "a definition the maker cannot read",
+            plays: None,
+            cites: &[92],
+            run: a_definition_the_maker_cannot_read,
+        },
+        Scenario {
+            name: "an environment applied by CI",
+            plays: None,
+            cites: &[88, 136],
+            run: an_environment_applied_by_ci,
+        },
     ]
 }
 
@@ -95,7 +118,9 @@ fn cache_on(channel: ChannelId, profile: &str) -> DeclaredEnvironment {
         target: Some(TargetTable {
             profile: TargetProfile::new(profile),
             settings: settings(),
+            definition: None,
         }),
+        applied_by: None,
     }
 }
 
@@ -384,5 +409,147 @@ fn an_environment_already_at_the_head(world: &FakeWorld) {
         ops(&target),
         [TargetOp::Desired, TargetOp::Current, TargetOp::Report],
         "the target was asked to apply what it runs"
+    );
+}
+
+/// `cache` following `stable`, its target the adapter `adapter` with the
+/// settings and the repository's definition of it.
+fn cache_defined(adapter: &str, definition: serde_json::Value) -> DeclaredEnvironment {
+    DeclaredEnvironment {
+        target: Some(TargetTable {
+            profile: TargetProfile::new(adapter),
+            settings: settings(),
+            definition: Some(definition),
+        }),
+        ..cache_on(channel(STABLE), adapter)
+    }
+}
+
+fn the_repositorys_definition_first(world: &FakeWorld) {
+    let (_, second) = applying(world);
+    let adapter = TargetProfile::new(TARGET);
+    let definition = json!({ "apply": [["deploy", "{{index}}"]] });
+    let made = FakeTarget::new();
+    made.at(CONVERGED);
+    world.fakes.adapters.makes(&adapter, &made);
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, cache_defined(TARGET, definition.clone()));
+    let answer = ok(
+        applied(world),
+        "an apply of an environment whose adapter the repository defines",
+    );
+    assert!(
+        answer.applied,
+        "the answer says it applied nothing: {answer:?}"
+    );
+    assert_eq!(
+        world.fakes.adapters.handed(),
+        [(adapter, definition)],
+        "the maker was handed another adapter or definition"
+    );
+    assert_eq!(
+        ops(&made),
+        [
+            TargetOp::Desired,
+            TargetOp::Current,
+            TargetOp::Apply,
+            TargetOp::Report
+        ],
+        "the target made was not the one applied"
+    );
+    assert_eq!(
+        made.calls()[2].given["version"]["index"],
+        json!(second),
+        "the target made was handed another index than the head's"
+    );
+    assert_eq!(
+        world.target_calls(),
+        [],
+        "the target bound by the adapter's name was asked"
+    );
+}
+
+fn a_definition_the_maker_cannot_read(world: &FakeWorld) {
+    applying(world);
+    let fly = TargetProfile::new("fly");
+    let words = "[adapters.fly] holds the key command, which no definition holds";
+    world.fakes.adapters.refuses(&fly, words);
+    let definition = json!({ "command": "flyctl deploy", "apply": [["flyctl", "deploy"]] });
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, cache_defined("fly", definition.clone()));
+    match applied(world) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Target, "{u:?}");
+            assert!(u.what.contains("[adapters.fly]"), "{u:?}");
+            assert_eq!(
+                u.said.as_deref(),
+                Some(words),
+                "the maker's words were not carried unchanged: {u:?}"
+            );
+        }
+        other => panic!("an apply of a definition the maker cannot read answered {other:?}"),
+    }
+    assert_eq!(world.fakes.adapters.handed(), [(fly, definition)]);
+    assert_eq!(world.target_calls(), [], "a target was asked");
+}
+
+/// `cache` applied by the CI service `github-actions` is applied as one
+/// naming nothing that runs its apply: the target is asked the same
+/// operations in the same order, applies the head's index once, and the
+/// answer names them; the apply reads nothing of what runs it
+/// (an-apply-runs-wherever-the-operator-binds-it).
+fn an_environment_applied_by_ci(world: &FakeWorld) {
+    let (first, second) = applying(world);
+    world.fakes.policy.declares_at(
+        &world.head,
+        DeclaredEnvironment {
+            applied_by: Some(AppliedBy::Ci("github-actions".into())),
+            ..cache_on(channel(STABLE), TARGET)
+        },
+    );
+    let target = target(world);
+    let writes = world.writes().len();
+    let answer = applied(world);
+    let written = world.writes()[writes..].to_vec();
+    let report = match written.as_slice() {
+        [Write::Attach { subject, envelope }] if *subject == second => envelope.digest(),
+        other => panic!("the apply wrote other than one claim beside the index: {other:?}"),
+    };
+    assert_eq!(
+        answer,
+        Ok(Applied {
+            environment: cache(),
+            component: ComponentName::new(COMPONENT),
+            channel: ChannelName::new(STABLE),
+            version: Version::new("0.2.0"),
+            index: second.clone(),
+            applied: true,
+            current: Ok(first),
+            running: Ok(Running {
+                digest: second.clone(),
+                converged_at: CONVERGED.into(),
+            }),
+            report: Ok(report),
+        }),
+        "an environment applied by CI was applied otherwise than one naming nothing"
+    );
+    assert_eq!(
+        ops(&target),
+        [
+            TargetOp::Desired,
+            TargetOp::Current,
+            TargetOp::Apply,
+            TargetOp::Report
+        ],
+        "the target was asked otherwise than for an environment naming nothing"
+    );
+    assert_eq!(
+        target.calls()[2].given["version"],
+        json!(Verified::new(second, Version::new("0.2.0"), "v0.2.0")),
+        "the target was handed another version than the head's"
     );
 }

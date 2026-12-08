@@ -1,0 +1,2 @@
+# An apply naming a setting the definition does not name.
+apply = [["flyctl", "deploy", "--region", "{{region}}"]]

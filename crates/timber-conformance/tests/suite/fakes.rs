@@ -7,13 +7,13 @@ use timber_conformance::core::{
     version,
 };
 use timber_conformance::fakes::{
-    FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig, FakePolicyRig, FakeProjectionRig,
-    FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
+    FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig, FakePolicyRig,
+    FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
 };
 use timber_conformance::seams::ledger::LedgerRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    binding, build, landing, ledger, policy, projection, signer, target,
+    adapters, binding, build, landing, ledger, policy, projection, signer, target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
@@ -402,6 +402,14 @@ fn the_core_applies_over_the_fakes() {
 fn the_core_reports_and_follows_the_reports_over_the_fakes() {
     run(after::GROUP, &after::scenarios(), &|| {
         Box::new(FakeWorld::new())
+    })
+    .assert();
+}
+
+#[test]
+fn the_fake_maker_keeps_the_adapters_contract() {
+    run(adapters::GROUP, &adapters::scenarios(), &|| {
+        Box::new(FakeAdaptersRig::new())
     })
     .assert();
 }

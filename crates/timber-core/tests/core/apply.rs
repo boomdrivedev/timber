@@ -117,7 +117,9 @@ fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredEnvironment {
         target: profile.map(|p| TargetTable {
             profile: TargetProfile::new(p),
             settings: settings(),
+            definition: None,
         }),
+        applied_by: None,
     }
 }
 
@@ -447,6 +449,88 @@ fn a_target_profile_no_binding_holds_is_absent_naming_it_and_no_target_is_asked(
     let a = absent(applied(&world));
     assert_eq!(a.source.seam, Seam::Target);
     assert!(a.what.contains("bucket"), "{}", a.what);
+    assert!(target.calls().is_empty(), "the target was asked");
+}
+
+/// `cache` following `stable`, its target the adapter `adapter` with the
+/// settings and the repository's definition of it.
+fn cache_defined(adapter: &str, definition: Value) -> DeclaredEnvironment {
+    DeclaredEnvironment {
+        target: Some(TargetTable {
+            profile: TargetProfile::new(adapter),
+            settings: settings(),
+            definition: Some(definition),
+        }),
+        ..cache_on(stable(), None)
+    }
+}
+
+/// The repository's definition of an adapter, as the policy carries it.
+fn definition() -> Value {
+    json!({ "apply": [["alchemy", "deploy", "alchemy.run.ts", "--stage", "{{stage}}", "--yes"]] })
+}
+
+#[test]
+fn a_definition_of_the_repositorys_is_made_into_the_target() {
+    let Applying {
+        mut world,
+        target: bound_fake,
+        second,
+        ..
+    } = applying();
+    let alchemy = TargetProfile::new("alchemy");
+    let bound = world.fakes.target(&alchemy);
+    let made = FakeTarget::new();
+    made.at(CONVERGED);
+    world.fakes.adapters.makes(&alchemy, &made);
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, cache_defined("alchemy", definition()));
+    let applied = applied(&world).unwrap();
+    assert!(applied.applied, "{applied:?}");
+    assert_eq!(applied.running.as_ref().map(|r| &r.digest), Ok(&second));
+    assert_eq!(
+        world.fakes.adapters.handed(),
+        [(alchemy, definition())],
+        "the maker was handed another name or definition"
+    );
+    assert_eq!(
+        ops(&made),
+        [
+            TargetOp::Desired,
+            TargetOp::Current,
+            TargetOp::Apply,
+            TargetOp::Report
+        ]
+    );
+    assert!(
+        bound.calls().is_empty(),
+        "the target bound as alchemy was asked"
+    );
+    assert!(bound_fake.calls().is_empty(), "the fake target was asked");
+}
+
+#[test]
+fn a_definition_the_maker_cannot_read_asks_no_target() {
+    let Applying { world, target, .. } = applying();
+    let fly = TargetProfile::new("fly");
+    let words = "[adapters.fly] holds the key command, which no definition holds";
+    world.fakes.adapters.refuses(&fly, words);
+    let foreign = json!({ "command": "flyctl deploy", "apply": [["flyctl", "deploy"]] });
+    world
+        .fakes
+        .policy
+        .declares_at(&world.head, cache_defined("fly", foreign.clone()));
+    match applied(&world) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Target, "{u:?}");
+            assert_eq!(u.what, "[adapters.fly]", "{u:?}");
+            assert_eq!(u.said.as_deref(), Some(words), "{u:?}");
+        }
+        other => panic!("answered {other:?}, not the maker's words"),
+    }
+    assert_eq!(world.fakes.adapters.handed(), [(fly, foreign)]);
     assert!(target.calls().is_empty(), "the target was asked");
 }
 

@@ -1,0 +1,5 @@
+# A default that is a number.
+apply = [["flyctl", "scale", "count", "{{count}}"]]
+
+[settings]
+count = { default = 2 }

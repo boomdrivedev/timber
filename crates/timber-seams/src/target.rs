@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChannelId, Digest, SeamResult, Version};
+use crate::{ChannelId, Digest, SeamResult, TargetProfile, Version};
 
 text! {
     /// An environment, by name.
@@ -107,6 +107,20 @@ pub trait Target {
     /// where every asker reads it; unreadable with the reason where the
     /// target holds no marker of what it applied.
     fn report(&self, environment: &Environment) -> SeamResult<Running>;
+}
+
+/// The binding's one maker of targets from the repository's definitions
+/// (timber-meets-each-system-through-an-adapter).
+pub trait Adapters {
+    /// A target that applies through `definition`, the repository's
+    /// definition of the adapter `name` as written, or unreadable naming
+    /// the definition's table and what it cannot read; asked before any
+    /// target is.
+    fn defined(
+        &self,
+        name: &TargetProfile,
+        definition: &serde_json::Value,
+    ) -> SeamResult<Box<dyn Target>>;
 }
 
 #[cfg(test)]

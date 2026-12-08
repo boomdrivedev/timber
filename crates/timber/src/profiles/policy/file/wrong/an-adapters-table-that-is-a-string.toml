@@ -1,0 +1,6 @@
+# An [adapters] that is no table of definitions.
+adapters = "flyctl deploy"
+
+[environments.site]
+channel = "stable"
+target.fly = { app = "acme-web" }

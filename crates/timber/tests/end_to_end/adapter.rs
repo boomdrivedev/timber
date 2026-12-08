@@ -1,0 +1,223 @@
+//! An environment applied through a definition the repository writes, by
+//! the built binary (timber-meets-each-system-through-an-adapter): a
+//! scratch repository on a plain branch whose build moon runs, its policy
+//! file defining `[adapters.scripted]`, whose apply runs `sh deploy.sh`
+//! and whose read runs `sh read.sh`, two scripts the repository holds, and
+//! an environment `production` following `beta` through `scripted`, with
+//! a state file of the test's own and a credential the host's bindings
+//! file names, handed by its path. One `timber publish` moves `beta`, and
+//! `timber apply production` runs `deploy.sh`, which writes the version's
+//! `TIMBER_INDEX`, `TIMBER_AT` and the credential's path to the state
+//! file, and reads it back through `read.sh`; a second apply finds the
+//! environment running that version and runs no `deploy.sh`. The scripts
+//! are shell programs that only a shell proves, so this runs in the binary
+//! tier (logic-is-tested-as-units-and-few-tests-run-the-binary). Needs
+//! moon.
+
+use crate::scratch;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::Command;
+
+use scratch::{git_command, moon_workspace, policy_file, Repo, Scratch, Task};
+use serde_json::Value;
+use ssh_key::rand_core::OsRng;
+use ssh_key::{Algorithm, LineEnding, PrivateKey};
+
+/// The identity the host signs as, and the gate's.
+const LAPTOP: &str = "laptop";
+
+/// The definition's apply: the version, its moment and the credential's
+/// path written to the state file it is handed, and each run counted
+/// beside it.
+const DEPLOY: &str =
+    "printf '%s\\n%s\\n%s\\n' \"$TIMBER_INDEX\" \"$TIMBER_AT\" \"$DEPLOY_CREDENTIAL\" > \"$1\"\n\
+                      echo deployed >> \"$1.runs\"\n";
+
+/// The definition's read: the state file's index and moment as the
+/// definition's pointers find them, or the words of a state never
+/// written.
+const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
+                    { read -r index; read -r at; } < \"$1\"\n\
+                    printf '{\"timber\": {\"index\": \"%s\", \"at\": \"%s\"}}\\n' \"$index\" \"$at\"\n";
+
+/// The host: a scratch repository on a plain branch with moon's task and
+/// the scripts, a policy naming the host's key, `beta` following each
+/// publish, the adapter and the environment; a home and a configuration
+/// binding a layout, the branch, the git ref ledger, the key and the
+/// credential; and the state file and the credential's file, in the
+/// test's own folder.
+struct Host {
+    scratch: Scratch,
+    home: PathBuf,
+    config: PathBuf,
+    state: PathBuf,
+    credential: PathBuf,
+}
+
+impl Host {
+    fn new() -> Host {
+        let scratch = Scratch::new();
+        let repo = &scratch.repo;
+        // The shared history the version's name is claimed in
+        // (the-version-is-derived-and-claimed-before-anything-is-packed).
+        repo.git(&["config", "branch.main.remote", "origin"]);
+        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+
+        let home = scratch.path().join("home");
+        let config = scratch.path().join("config");
+        let state = scratch.path().join("production.state");
+        let credential = scratch.path().join("deploy-credential");
+        fs::write(&credential, "a credential the script never reads\n").unwrap();
+        let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
+        let file = home.join(".config/timber/signing");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        key.write_openssh_file(&file, LineEnding::LF).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+        moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
+        repo.write("deploy.sh", DEPLOY);
+        repo.write("read.sh", READ);
+        let laptop = key.public_key().to_openssh().unwrap();
+        policy_file(
+            repo,
+            &[("site", "web:build")],
+            &format!(
+                "\n[projections]\nsite = \"file\"\n\n\
+                 [signers.{LAPTOP}]\nssh = \"{laptop}\"\n\
+                 kinds = [\"provenance\", \"acceptance\", \"promotion\", \"report\"]\n\n\
+                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n\n\
+                 [channels.beta]\non_each_publish = true\n\
+                 require = [{{ kind = \"acceptance\", signers = [\"{LAPTOP}\"] }}]\n\n\
+                 [adapters.scripted]\ncredentials = \"path\"\n\
+                 apply = [[\"sh\", \"deploy.sh\", \"{{{{state}}}}\"]]\n\n\
+                 [adapters.scripted.settings]\nstate = {{}}\n\n\
+                 [adapters.scripted.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{state}}}}\"]]\n\
+                 index = \"/timber/index\"\nat = \"/timber/at\"\n\n\
+                 [environments.production]\nchannel = \"beta\"\n\n\
+                 [environments.production.target.scripted]\nstate = \"{}\"\n\
+                 credentials = {{ DEPLOY_CREDENTIAL = \"deploy\" }}\n",
+                state.display()
+            ),
+        );
+
+        let bindings = config.join("timber/config.toml");
+        fs::create_dir_all(bindings.parent().unwrap()).unwrap();
+        fs::write(
+            &bindings,
+            format!(
+                "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
+                 [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
+                 [ledger]\ngit_ref = {{ remote = \"origin\" }}\n\n\
+                 [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n\n\
+                 [credentials]\ndeploy = \"{}\"\n",
+                credential.display()
+            ),
+        )
+        .unwrap();
+        Host {
+            scratch,
+            home,
+            config,
+            state,
+            credential,
+        }
+    }
+
+    fn repo(&self) -> &Repo {
+        &self.scratch.repo
+    }
+
+    /// The built binary run in the repository with `args`: its exit and
+    /// the one JSON document it printed.
+    fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_timber"));
+        for (name, _) in std::env::vars_os() {
+            let name = name.to_string_lossy().to_string();
+            if name.starts_with("SLUICE_") || name.starts_with("MOON_") {
+                command.env_remove(&name);
+            }
+        }
+        // git as the scratch repositories are made: none of the host's
+        // configuration, a fixed author.
+        for (name, value) in git_command().get_envs() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let out = command
+            .args(args)
+            .current_dir(&self.repo().path)
+            .env("HOME", &self.home)
+            .env("XDG_CONFIG_HOME", &self.config)
+            .output()
+            .expect("the binary runs");
+        let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!(
+                "timber {args:?} printed no JSON document ({e}): {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+        });
+        (out.status.code(), json)
+    }
+
+    /// How many times `deploy.sh` ran.
+    fn deploys(&self) -> usize {
+        let runs = self.state.with_extension("state.runs");
+        fs::read_to_string(runs).map_or(0, |text| text.lines().count())
+    }
+}
+
+#[test]
+fn an_environment_is_applied_through_the_repositorys_definition() {
+    let host = Host::new();
+    let revision = host.repo().commit("feat: the site and its adapter");
+    host.repo().push();
+    let (code, published) = host.timber(&["publish", &revision, "--json"]);
+    assert_eq!(code, Some(0), "{published}");
+    let component = &published["value"]["components"][0];
+    let index = component["value"]["index"].as_str().unwrap().to_string();
+    let version = component["value"]["version"].as_str().unwrap().to_string();
+    assert_eq!(
+        component["gate"]["value"]["judged"], "accepted",
+        "{published}"
+    );
+
+    let (code, applied) = host.timber(&["apply", "production", "--json"]);
+    assert_eq!(code, Some(0), "{applied}");
+    let value = &applied["value"];
+    assert_eq!(value["applied"], true, "{applied}");
+    assert_eq!(value["version"], version.as_str(), "{applied}");
+    assert_eq!(value["index"], index.as_str(), "{applied}");
+    assert_eq!(value["current"]["answer"], "unreadable", "{applied}");
+    assert_eq!(value["running"]["answer"], "ok", "{applied}");
+    assert_eq!(
+        value["running"]["value"]["digest"],
+        index.as_str(),
+        "{applied}"
+    );
+    assert_eq!(value["report"]["answer"], "ok", "{applied}");
+    let state = fs::read_to_string(&host.state).unwrap();
+    let lines: Vec<&str> = state.lines().collect();
+    let [handed, at, credential] = lines.as_slice() else {
+        panic!("deploy.sh wrote {state:?}")
+    };
+    assert_eq!(*handed, index);
+    assert_eq!(value["running"]["value"]["converged_at"], *at, "{applied}");
+    assert_eq!(*credential, host.credential.to_str().unwrap());
+    assert_eq!(host.deploys(), 1);
+
+    let (code, again) = host.timber(&["apply", "production", "--json"]);
+    assert_eq!(code, Some(0), "{again}");
+    assert_eq!(again["value"]["applied"], false, "{again}");
+    assert_eq!(
+        again["value"]["current"]["value"],
+        index.as_str(),
+        "{again}"
+    );
+    assert_eq!(host.deploys(), 1, "the second apply ran deploy.sh");
+}

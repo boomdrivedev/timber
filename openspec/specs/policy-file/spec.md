@@ -332,9 +332,10 @@ any asker the gate verifies (129, C.10).
 
 ### Requirement: The environments' words are read
 
-An environment's keys SHALL be C.10's words and no others: its
-`channel`, `policy` (`auto` or `manual`, `auto` where unwritten),
+An environment's keys SHALL be C.10's words and `runs`, and no others:
+its `channel`, `policy` (`auto` or `manual`, `auto` where unwritten),
 `after`, a list of environment names of the same component, `target`,
+`runs`, what runs its apply (`an-apply-runs-wherever-the-operator-binds-it`),
 and, where the environment is manual, `approvers`, the signers that may
 say yes, read as a channel's `approvers` is (C.10, as ruled at
 boomdrivedev/blueprints 088430c).
@@ -342,6 +343,11 @@ boomdrivedev/blueprints 088430c).
 #### Scenario: An environment naming its target
 
 - **WHEN** `[environments.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`
+- **THEN** the channels answer is read, and `site` makes no channel
+
+#### Scenario: An environment naming what runs its apply
+
+- **WHEN** `[environments.site]` names `channel = "stable"`, `target.nix_cache = { attic = "fleet:site" }` and `runs = { kind = "timber/apply" }`
 - **THEN** the channels answer is read, and `site` makes no channel
 
 #### Scenario: An environment with a target's own key
@@ -676,14 +682,15 @@ naming the table, since it would read as naming no one (C.10).
 - **WHEN** `[channels.stable]` names `approvers = []`
 - **THEN** the channels are unreadable naming `[channels.stable]`
 
-### Requirement: An environment's target is one profile's table, carried as written
+### Requirement: An environment's target is one adapter's table, carried as written
 
-An environment's `target` SHALL be a table of exactly one key, the
-profile of the environment's target, whose value is a table, the
-target's own settings, which the profile SHALL carry as written and read
-nothing of (C.10, 136). A `target` naming no profile or two, or whose
-profile's value is not a table, SHALL be unreadable naming the table and
-`target`.
+An environment's `target` SHALL be a table of exactly one key, the name
+of the adapter the environment's target is reached through, whose value
+is a table, the adapter's settings and its `credentials`, which the
+profile SHALL carry as written and read nothing of (C.10, 136,
+`timber-meets-each-system-through-an-adapter`). A `target` naming no
+adapter or two, or whose adapter's value is not a table, SHALL be
+unreadable naming the table and `target`.
 
 #### Scenario: A target's settings carried as written
 
@@ -695,19 +702,30 @@ profile's value is not a table, SHALL be unreadable naming the table and
 - **WHEN** `[environments.site]` names `channel = "stable"` and `target = {}`
 - **THEN** the channels and the environments are unreadable naming `[environments.site]` and `target`
 
+#### Scenario: An adapter's settings and credentials carried as written
+
+- **WHEN** `[environments.control-plane.production.target.alchemy]` names `stage = "production"` and `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`
+- **THEN** the environment's target is `alchemy`, with `stage` and `credentials` as written
+
 ### Requirement: An environment's words outside C.10 are unreadable
 
 Any `policy` but `auto` or `manual`, or a `channel` the file does not
 declare, give or make, SHALL be unreadable naming the table.
 `approvers` on an environment that is not manual SHALL be unreadable
 naming the table and the key, since no one says yes to it. Any key but
-`channel`, `policy`, `after`, `target` and `approvers` SHALL be unreadable naming the table and the key, since a target's own
-settings sit in the target's table and nowhere else (C.10).
+`channel`, `policy`, `after`, `target`, `runs` and `approvers` SHALL be
+unreadable naming the table and the key, since a target's own settings
+sit in the target's table and nowhere else (C.10).
 
 #### Scenario: A channel the file does not give
 
 - **WHEN** `[environments.site]` names `channel = "nightly"`, which the file neither declares, gives nor makes
 - **THEN** the channels are unreadable naming `[environments.site]`
+
+#### Scenario: A workflow named beside the environment's words
+
+- **WHEN** `[environments.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `workflow = "deploy.yml"`
+- **THEN** the channels are unreadable naming `[environments.site]` and `workflow`
 
 ### Requirement: A line under a made channel naming approvers is unreadable
 
@@ -848,3 +866,144 @@ keys, and it SHALL refuse what the core refused of them
 
 - **WHEN** the file at the revision declares two components that carry the same tag prefix
 - **THEN** declarations are refused naming both components and the prefix
+
+### Requirement: The repository defines adapters under `[adapters.<name>]`
+
+The profile SHALL read `[adapters]` as a table of tables, each an
+adapter's definition, and SHALL carry with an environment's target the
+definition of the adapter it names, as written, where the file writes
+one, and none where it does not. It SHALL read nothing within a
+definition (`timber-meets-each-system-through-an-adapter`).
+
+#### Scenario: An environment whose adapter the repository defines
+
+- **WHEN** the file defines `[adapters.fly]` and `[environments.web.production]` names `target.fly = { app = "acme-web" }`
+- **THEN** the environments answer `production` of `web` with its target `fly`, its settings, and the definition `[adapters.fly]` as written
+
+#### Scenario: An adapter the repository does not define
+
+- **WHEN** the file defines no `[adapters.alchemy]` and an environment names `target.alchemy`
+- **THEN** the environment's target is `alchemy` with no definition carried
+
+#### Scenario: A definition the profile does not judge
+
+- **WHEN** the file defines `[adapters.fly]` holding `command = "flyctl deploy"`
+- **THEN** the environments answer carries that definition as written, and the profile answers no refusal of it
+
+### Requirement: An `[adapters]` that is no table of tables is unreadable
+
+An `[adapters]` that is not a table, or an `[adapters.<name>]` that is
+not a table, SHALL make the channels and the environments unreadable,
+naming the file, the revision and that table.
+
+#### Scenario: A definition that is a string
+
+- **WHEN** the file writes `[adapters]` with `fly = "flyctl deploy"`
+- **THEN** the channels and the environments are unreadable naming `[adapters.fly]`
+
+### Requirement: An environment's `runs` names one of three bindings
+
+An environment's `runs` SHALL be a table of exactly one key, `ci`,
+`kind` or `schedule`, whose value is a string of at least one
+character, and the profile SHALL answer it with the environment as
+written: the repository's CI service, a kind, or a scheduler
+(`an-apply-runs-wherever-the-operator-binds-it`).
+
+#### Scenario: The repository's CI
+
+- **WHEN** `[environments.control-plane.production]` names `channel = "stable"` and `runs = { ci = "github-actions" }`
+- **THEN** the environments answer `production` of `control-plane`, applied by the CI service `github-actions`
+
+#### Scenario: A kind
+
+- **WHEN** `[environments.cache]` names `channel = "beta"` and `runs = { kind = "timber/apply" }`
+- **THEN** the environments answer `cache`, applied by the kind `timber/apply`
+
+#### Scenario: A scheduler
+
+- **WHEN** `[environments.close]` names `channel = "stable"` and `runs = { schedule = "dagu" }`
+- **THEN** the environments answer `close`, applied by the scheduler `dagu`
+
+### Requirement: An environment that writes no `runs` names nothing that runs its apply
+
+An environment whose table writes no `runs` SHALL be read as written,
+and the environments answer SHALL carry it with nothing that runs its
+apply, never a binding the profile chose for it.
+
+#### Scenario: A file from before `runs`
+
+- **WHEN** `[environments.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`, and no `runs`
+- **THEN** the environments answer `site` with its target and nothing that runs its apply
+
+### Requirement: A `runs` outside its form is unreadable
+
+A `runs` that is no table, that names no key or two, that names a key
+but `ci`, `kind` and `schedule`, or whose value is no string or is
+empty, SHALL make the channels and the environments unreadable, naming
+the environment's table and the key, and saying that a binding names
+`ci`, `kind` or `schedule` and no workflow, token or host.
+
+#### Scenario: A workflow inside the binding
+
+- **WHEN** `[environments.site]` names `runs = { ci = "github-actions", workflow = "deploy.yml" }`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.workflow`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
+
+#### Scenario: A host as the binding
+
+- **WHEN** `[environments.site]` names `runs = { host = "deneb" }`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.host`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
+
+#### Scenario: Two bindings
+
+- **WHEN** `[environments.site]` names `runs = { ci = "github-actions", kind = "timber/apply" }`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]`, `runs.ci` and `runs.kind`
+
+#### Scenario: A binding given a table
+
+- **WHEN** `[environments.site]` names `runs = { ci = { workflow = "deploy.yml" } }`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.ci`
+
+#### Scenario: A binding that is a string
+
+- **WHEN** `[environments.site]` names `runs = "github-actions"`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs`
+
+#### Scenario: An empty binding
+
+- **WHEN** `[environments.site]` names `runs = {}`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs`
+
+#### Scenario: A scheduler of no name
+
+- **WHEN** `[environments.site]` names `runs = { schedule = "" }`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.schedule`
+
+### Requirement: A `ci` binding names a CI service the cloud starts
+
+A `ci` binding SHALL name `github-actions`, the one CI service whose job
+the cloud starts. Any other SHALL make the channels and the environments
+unreadable, naming the environment's table and the service, and saying
+that a CI service the cloud does not start is bound as a `schedule`
+(`an-apply-runs-wherever-the-operator-binds-it`).
+
+#### Scenario: GitLab named as the CI
+
+- **WHEN** `[environments.site]` names `runs = { ci = "gitlab" }`
+- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `gitlab`, saying that a CI service the cloud does not start is bound as a `schedule`
+
+### Requirement: A kind's and a scheduler's names are carried as written
+
+The profile SHALL carry a `kind` binding's name and a `schedule`
+binding's name as written, and SHALL judge neither but for being empty:
+flume reads a kind's name when the cloud offers its launch, and nothing
+starts a scheduler.
+
+#### Scenario: A kind of another source at a version
+
+- **WHEN** `[environments.cache]` names `runs = { kind = "acme/apply@2" }`
+- **THEN** the environments answer `cache` applied by the kind `acme/apply@2`, as written
+
+#### Scenario: A scheduler the profile does not know
+
+- **WHEN** `[environments.box]` names `runs = { schedule = "systemd" }`
+- **THEN** the environments answer `box` applied by the scheduler `systemd`, as written

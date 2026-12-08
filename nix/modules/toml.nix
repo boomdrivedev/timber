@@ -5,8 +5,9 @@
 # before tables, each sorted by name. A key whose value is null is unset,
 # and left out, so the given binding holds. A table holding only tables
 # is named by theirs, and a table that holds nothing by its header alone.
-# Any value but a string, a boolean, an integer, a list of strings, a
-# table or a list of tables fails, naming its path. boomdrivedev/sluice's
+# Any value but a string, a boolean, an integer, a list of strings or of
+# such lists, as an adapter's runs are, a table or a list of tables fails,
+# naming its path. boomdrivedev/sluice's
 # nix/modules/toml.nix at 7ce112b4, its header and its failure naming
 # timber's module.
 { lib }:
@@ -77,7 +78,24 @@ let
         "null"
       else
         "a ${typeOf value}"
-    }: timber's file takes strings, booleans, integers, lists of strings, tables and lists of tables";
+    }: timber's file takes strings, booleans, integers, lists of strings or of such lists, tables and lists of tables";
+
+  # A list of strings, or of such lists, on its key's line.
+  strings =
+    named: value:
+    "[${
+      concatStringsSep ", " (
+        imap0 (
+          i: v:
+          if isString v then
+            string v
+          else if isList v then
+            strings "${named}[${toString i}]" v
+          else
+            refuse "${named}[${toString i}]" v
+        ) value
+      )
+    }]";
 
   # A value written on its key's line.
   inline =
@@ -89,11 +107,7 @@ let
     else if isInt value then
       toString value
     else if isList value then
-      "[${
-        concatStringsSep ", " (
-          imap0 (i: v: if isString v then string v else refuse "${named}[${toString i}]" v) value
-        )
-      }]"
+      strings named value
     else
       refuse named value;
 

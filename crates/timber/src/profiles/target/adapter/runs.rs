@@ -1,0 +1,590 @@
+//! A definition's runs, run through [`Tool`], the one way the profiles
+//! run a program: each run a program found on `PATH` and its arguments,
+//! each placeholder filled inside one argument and no run passed through
+//! a shell, in the checkout or in `folder` inside it.
+//!
+//! An operation begins by making `{{scratch}}`, an empty folder of its
+//! own, removed once the operation ends whatever it answers, and by
+//! reading the credentials the environment names: by `path`, each file's
+//! path, never opened; by `value`, each file's text, read once for the
+//! operation through [`token`], handed to its runs alone and written
+//! nowhere (timber-keeps-no-credential). A credential the host cannot
+//! give stops the operation before any program runs.
+//!
+//! Each run sees the host's variables less those `drop` names and less
+//! every `TIMBER_*` of the host's, then `env`, then the credentials, then,
+//! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
+//! `TIMBER_FILES` and `TIMBER_AT`, the verified version's
+//! (a-reconciler-verifies-before-every-apply). `{{at}}`, and `TIMBER_AT`
+//! with it, is the moment the apply's first run starts, read once from the
+//! host's clock, so every run of one apply sees the same.
+
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
+
+use tempfile::TempDir;
+use timber_seams::{utc, Environment, SeamError, SeamResult, Source, Verified};
+
+use super::definition::{filled, Definition, Handed, Run};
+use super::table::{Named, Table, TIMBER};
+use crate::bindings::Credentials;
+use crate::profiles::run::Tool;
+use crate::profiles::target::token::{self, Credential, Token};
+
+/// The variables of the host's an adapter's run never sees, beside those
+/// its definition drops: timber's own, which only an apply sets.
+const DROPPED: &str = "TIMBER_*";
+
+/// The moment now, by the host's clock, in seconds since the Unix epoch.
+fn now() -> u64 {
+    crate::clock::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// What an operation of an adapter runs over: the definition, the
+/// environment's table read against it, the environment, the checkout
+/// timber runs in, the host's credentials, and the source its answers
+/// name.
+pub struct Runs<'a> {
+    pub definition: &'a Definition,
+    pub table: &'a Table,
+    pub environment: &'a Environment,
+    pub checkout: &'a Path,
+    pub credentials: &'a Credentials,
+    pub source: &'a Source,
+}
+
+/// What an apply hands its runs beside the operation's own: the verified
+/// version, and the folder that holds its files.
+pub struct Applying<'a> {
+    pub version: &'a Verified,
+    pub files: &'a Path,
+}
+
+/// One credential as an operation hands it to its runs.
+enum Held {
+    Path(PathBuf),
+    Value(Token),
+}
+
+impl Held {
+    fn as_os_str(&self) -> &OsStr {
+        match self {
+            Held::Path(path) => path.as_os_str(),
+            Held::Value(token) => OsStr::new(token.secret()),
+        }
+    }
+}
+
+/// An operation begun: its `{{scratch}}`, removed when it is dropped, and
+/// its credentials, each in the variable the environment names.
+pub struct Operation<'a> {
+    runs: &'a Runs<'a>,
+    scratch: TempDir,
+    credentials: Vec<(String, Held)>,
+}
+
+impl<'a> Runs<'a> {
+    /// The operation begun: its `{{scratch}}` made, empty, and each
+    /// credential the environment names read as the definition hands it;
+    /// unreadable, with no program run, where the host names no such
+    /// credential, its file cannot be read, or the file holds whitespace
+    /// alone.
+    pub fn begin(&'a self) -> SeamResult<Operation<'a>> {
+        let mut credentials = Vec::new();
+        for (variable, name) in &self.table.credentials {
+            let hands = format!(
+                "the {} adapter hands its runs in {variable}",
+                self.definition.name
+            );
+            let named = Named(self.environment);
+            let credential = Credential {
+                name,
+                of: &named,
+                hands: &hands,
+            };
+            let path = token::path(self.credentials, &credential, self.source)?;
+            let held = match self.definition.credentials {
+                Some(Handed::Value) => Held::Value(token::read(path, &credential, self.source)?),
+                Some(Handed::Path) | None => Held::Path(path.to_path_buf()),
+            };
+            credentials.push((variable.clone(), held));
+        }
+        let scratch = tempfile::Builder::new()
+            .prefix("timber-scratch-")
+            .tempdir()
+            .map_err(|e| {
+                SeamError::unreadable(
+                    self.source,
+                    format!("the scratch folder of {}", Named(self.environment)),
+                    Some(e.to_string()),
+                )
+            })?;
+        Ok(Operation {
+            runs: self,
+            scratch,
+            credentials,
+        })
+    }
+}
+
+impl Operation<'_> {
+    /// The operation's own empty folder, `{{scratch}}`.
+    pub fn scratch(&self) -> &Path {
+        self.scratch.path()
+    }
+
+    /// The value of each placeholder: the settings, what timber gives
+    /// every run, and, for an apply, the version's.
+    fn values(&self, applying: Option<(&Applying<'_>, &str)>) -> BTreeMap<String, String> {
+        let runs = self.runs;
+        let mut values = runs.table.settings.clone();
+        let environment = runs.environment;
+        values.insert(
+            "component".into(),
+            environment.channel.component_name().to_string(),
+        );
+        values.insert("environment".into(), environment.name.to_string());
+        values.insert(
+            "scratch".into(),
+            self.scratch().to_string_lossy().into_owned(),
+        );
+        if let Some((applying, at)) = applying {
+            let version = applying.version;
+            values.insert("index".into(), version.index().to_string());
+            values.insert("version".into(), version.version().to_string());
+            values.insert("tag".into(), version.tag().to_string());
+            values.insert(
+                "files".into(),
+                applying.files.to_string_lossy().into_owned(),
+            );
+            values.insert("at".into(), at.to_string());
+        }
+        values
+    }
+
+    /// The folder every run runs in: the checkout, or `folder` filled
+    /// inside it; unreadable naming `folder` where it is absolute or
+    /// leaves the checkout.
+    fn folder(&self, values: &BTreeMap<String, String>) -> SeamResult<PathBuf> {
+        let runs = self.runs;
+        let Some(folder) = &runs.definition.folder else {
+            return Ok(runs.checkout.to_path_buf());
+        };
+        let folder = filled(folder, values).expect("a folder names nothing of the version");
+        let refused = |said: String| {
+            SeamError::unreadable(
+                runs.source,
+                format!("the folder of {}", Named(runs.environment)),
+                Some(format!(
+                    "folder is {folder}, which {said}; folder is a path inside the checkout {}",
+                    runs.checkout.display()
+                )),
+            )
+        };
+        let mut depth = 0usize;
+        for part in Path::new(&folder).components() {
+            match part {
+                Component::Normal(_) => depth += 1,
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    depth = depth
+                        .checked_sub(1)
+                        .ok_or_else(|| refused("leaves the checkout".into()))?;
+                }
+                Component::RootDir | Component::Prefix(_) => {
+                    return Err(refused("is absolute".into()))
+                }
+            }
+        }
+        Ok(runs.checkout.join(folder))
+    }
+
+    /// Each of `runs` run in order, in the operation's folder, and what
+    /// the last one printed on its standard output; for an apply, `applying` handed to each, with
+    /// one moment for all. The first run that exits other than zero, or
+    /// cannot start, answers unreadable naming its command and carrying
+    /// its words, and no later run is run.
+    pub fn run(&self, runs: &[Run], applying: Option<&Applying<'_>>) -> SeamResult<Vec<u8>> {
+        let at = applying.map(|_| utc(now()));
+        let values = self.values(applying.zip(at.as_deref()));
+        let dir = self.folder(&values)?;
+        let definition = self.runs.definition;
+        let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
+        drop.push(DROPPED);
+        let mut set: Vec<(String, OsString)> = Vec::new();
+        for (variable, text) in &definition.env {
+            // A read knows no version: a variable naming it is not set.
+            if let Some(value) = filled(text, &values) {
+                set.push((variable.clone(), value.into()));
+            }
+        }
+        for (variable, held) in &self.credentials {
+            set.push((variable.clone(), held.as_os_str().to_os_string()));
+        }
+        if applying.is_some() {
+            for (variable, placeholder) in [
+                ("INDEX", "index"),
+                ("VERSION", "version"),
+                ("TAG", "tag"),
+                ("FILES", "files"),
+                ("AT", "at"),
+            ] {
+                set.push((
+                    format!("{TIMBER}{variable}"),
+                    values[placeholder].clone().into(),
+                ));
+            }
+        }
+        let set: Vec<(&str, &OsStr)> = set
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_os_str()))
+            .collect();
+        let mut last = None;
+        for run in runs {
+            let mut filled_run = run.iter().map(|text| {
+                filled(text, &values).expect("a definition read names only what a run is given")
+            });
+            let program = filled_run
+                .next()
+                .expect("a definition read has no empty run");
+            let args: Vec<String> = filled_run.collect();
+            let tool = Tool::new(program, self.runs.source.clone());
+            last = Some(tool.output(Some(&dir), &args, &drop, &set, &[0])?.stdout);
+        }
+        Ok(last.expect("a definition read has no empty list of runs"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::fs;
+    use std::rc::Rc;
+
+    use serde_json::json;
+    use timber_seams::{
+        ChannelId, ChannelName, ComponentName, Digest, EnvironmentName, Seam, Version,
+    };
+
+    use super::super::definition;
+    use super::*;
+    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::under_env;
+    use crate::profiles::run::Ran;
+
+    const BINDINGS: &str = "/home/a/.config/timber/config.toml";
+    const TOKEN: &str = "cf-token-9a8b7c";
+
+    fn read(text: &str) -> Definition {
+        definition::read(
+            &toml::from_str(text).unwrap(),
+            "tool",
+            "the repository's .config/timber.toml",
+        )
+        .unwrap()
+    }
+
+    fn production(settings: serde_json::Value) -> Environment {
+        Environment {
+            name: EnvironmentName::new("production"),
+            channel: ChannelId::new(
+                Some(ComponentName::new("control-plane")),
+                ChannelName::new("stable"),
+            ),
+            waits: false,
+            settings,
+        }
+    }
+
+    fn source() -> Source {
+        Source::new(Seam::Target, "tool")
+    }
+
+    fn credentials(named: &[(&str, &Path)]) -> Credentials {
+        Credentials {
+            file: PathBuf::from(BINDINGS),
+            paths: named
+                .iter()
+                .map(|(name, path)| (name.to_string(), path.to_path_buf()))
+                .collect(),
+        }
+    }
+
+    /// What `f` answers over the operation of `definition` for
+    /// `production` with `settings`, in `checkout`, the host naming
+    /// `host`'s credentials.
+    fn operating<T>(
+        definition: &Definition,
+        settings: serde_json::Value,
+        host: &Credentials,
+        f: impl FnOnce(&Runs<'_>) -> T,
+    ) -> T {
+        let environment = production(settings);
+        let table = Table::read(definition, &environment, &source()).unwrap();
+        let runs = Runs {
+            definition,
+            table: &table,
+            environment: &environment,
+            checkout: Path::new("/work/checkout"),
+            credentials: host,
+            source: &source(),
+        };
+        f(&runs)
+    }
+
+    fn version() -> Verified {
+        Verified::new(Digest::of(b"i2"), Version::new("1.2.0"), "web-v1.2.0")
+    }
+
+    fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
+        match answer {
+            Err(SeamError::Unreadable(u)) => (u.what, u.said.unwrap_or_default()),
+            other => panic!("answered {other:?}, not unreadable"),
+        }
+    }
+
+    #[test]
+    fn an_argument_holding_a_space_is_one_argument() {
+        let tool = StandIn::quiet("tool");
+        let definition =
+            read("apply = [[\"tool\", \"--note\", \"{{note}}\"]]\n[settings]\nnote = {}\n");
+        operating(
+            &definition,
+            json!({ "note": "two words" }),
+            &credentials(&[]),
+            |runs| runs.begin().unwrap().run(&definition.apply, None).unwrap(),
+        );
+        let call = tool.calls().remove(0);
+        assert_eq!(call.args_text(), ["--note", "two words"]);
+        assert_eq!(call.dir.as_deref(), Some(Path::new("/work/checkout")));
+    }
+
+    #[test]
+    fn the_hosts_variables_are_seen_less_those_dropped_and_env_is_set_after() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "drop = [\"ALCHEMY_*\", \"CLOUDFLARE_API_TOKEN\"]\n\
+             env = { ALCHEMY_HOME = \"{{scratch}}\" }\n\
+             apply = [[\"tool\"]]\n",
+        );
+        let host = [
+            ("ALCHEMY_PROFILE", "the host's"),
+            ("ALCHEMY_HOME", "/home/a/.alchemy"),
+            ("CLOUDFLARE_API_TOKEN", "the host's token"),
+            ("CLOUDFLARE_ACCOUNT_ID", "the host's account"),
+            ("TIMBER_INDEX", "a host's own"),
+        ];
+        let scratch = under_env(&host, || {
+            operating(&definition, json!({}), &credentials(&[]), |runs| {
+                let operation = runs.begin().unwrap();
+                operation.run(&definition.apply, None).unwrap();
+                operation.scratch().to_path_buf()
+            })
+        });
+        let call = tool.calls().remove(0);
+        assert_eq!(call.var("ALCHEMY_PROFILE"), None);
+        assert_eq!(call.var("CLOUDFLARE_API_TOKEN"), None);
+        assert_eq!(call.var("TIMBER_INDEX"), None);
+        assert_eq!(call.var("ALCHEMY_HOME"), Some(scratch.as_os_str()));
+        assert_eq!(
+            call.var("CLOUDFLARE_ACCOUNT_ID"),
+            Some(OsStr::new("the host's account"))
+        );
+    }
+
+    #[test]
+    fn a_credential_is_handed_by_its_path_or_by_its_value_and_in_no_argument() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let file = dir.path().join("cf-production");
+        fs::write(&file, format!("{TOKEN}\n")).unwrap();
+        let gone = dir.path().join("never-opened");
+        let host = credentials(&[("cf-production", &file), ("aws-staging", &gone)]);
+        let tool = StandIn::quiet("tool");
+
+        let by_path = read("credentials = \"path\"\napply = [[\"tool\", \"deploy\"]]\n");
+        operating(
+            &by_path,
+            json!({ "credentials": { "AWS_SHARED_CREDENTIALS_FILE": "aws-staging" } }),
+            &host,
+            |runs| runs.begin().unwrap().run(&by_path.apply, None).unwrap(),
+        );
+        let by_value = read("credentials = \"value\"\napply = [[\"tool\", \"deploy\"]]\n");
+        operating(
+            &by_value,
+            json!({ "credentials": { "CLOUDFLARE_API_TOKEN": "cf-production" } }),
+            &host,
+            |runs| runs.begin().unwrap().run(&by_value.apply, None).unwrap(),
+        );
+        let calls = tool.calls();
+        assert_eq!(
+            calls[0].var("AWS_SHARED_CREDENTIALS_FILE"),
+            Some(gone.as_os_str())
+        );
+        assert_eq!(
+            calls[1].var("CLOUDFLARE_API_TOKEN"),
+            Some(OsStr::new(TOKEN))
+        );
+        for call in &calls {
+            assert!(
+                !call.args_text().iter().any(|a| a.contains(TOKEN)),
+                "{:?}",
+                call.args
+            );
+        }
+    }
+
+    #[test]
+    fn a_credential_the_host_cannot_give_runs_no_program() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let blank = dir.path().join("blank");
+        fs::write(&blank, "\n").unwrap();
+        let gone = dir.path().join("gone");
+        let host = credentials(&[("blank", &blank), ("gone", &gone)]);
+        let tool = StandIn::quiet("tool");
+        let definition = read("credentials = \"value\"\napply = [[\"tool\"]]\n");
+        let begun = |name: &str| {
+            operating(
+                &definition,
+                json!({ "credentials": { "CLOUDFLARE_API_TOKEN": name } }),
+                &host,
+                |runs| unreadable(runs.begin().map(|_| ())),
+            )
+        };
+
+        let (what, said) = begun("cf-production");
+        assert_eq!(
+            what,
+            "credential cf-production of environment production of control-plane"
+        );
+        assert!(
+            said.contains(BINDINGS) && said.contains("cf-production"),
+            "{said}"
+        );
+
+        let (what, said) = begun("gone");
+        assert_eq!(what, format!("credential gone at {}", gone.display()));
+        assert_eq!(said, "No such file or directory (os error 2)");
+
+        let (what, said) = begun("blank");
+        assert_eq!(
+            what,
+            "credential blank of environment production of control-plane"
+        );
+        assert!(said.contains("holds no token"), "{said}");
+        assert!(tool.calls().is_empty(), "a program was run");
+    }
+
+    #[test]
+    fn an_apply_sees_the_version_and_a_read_does_not() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "apply = [[\"tool\", \"deploy\", \"{{version}}\"], [\"tool\", \"done\", \"{{tag}}\"]]\n\
+             [read]\nrun = [[\"tool\", \"status\"]]\nindex = \"/index\"\nat = \"/at\"\n",
+        );
+        let files = Path::new("/tmp/the-files");
+        let version = version();
+        operating(&definition, json!({}), &credentials(&[]), |runs| {
+            let operation = runs.begin().unwrap();
+            let applying = Applying {
+                version: &version,
+                files,
+            };
+            operation.run(&definition.apply, Some(&applying)).unwrap();
+            operation
+                .run(&definition.read.as_ref().unwrap().run, None)
+                .unwrap();
+        });
+        let calls = tool.calls();
+        assert_eq!(calls[0].args_text(), ["deploy", "1.2.0"]);
+        assert_eq!(calls[1].args_text(), ["done", "web-v1.2.0"]);
+        let at = utc(now());
+        for call in &calls[..2] {
+            let seen = |name| call.var(name).map(|v| v.to_string_lossy().into_owned());
+            assert_eq!(seen("TIMBER_INDEX"), Some(Digest::of(b"i2").to_string()));
+            assert_eq!(seen("TIMBER_VERSION").as_deref(), Some("1.2.0"));
+            assert_eq!(seen("TIMBER_TAG").as_deref(), Some("web-v1.2.0"));
+            assert_eq!(seen("TIMBER_FILES").as_deref(), Some("/tmp/the-files"));
+            assert_eq!(
+                seen("TIMBER_AT"),
+                Some(at.clone()),
+                "one moment for each run"
+            );
+        }
+        assert_eq!(at, "2026-12-03T12:34:56Z");
+        for variable in [
+            "TIMBER_INDEX",
+            "TIMBER_VERSION",
+            "TIMBER_TAG",
+            "TIMBER_FILES",
+            "TIMBER_AT",
+        ] {
+            assert_eq!(calls[2].var(variable), None, "the read saw {variable}");
+        }
+    }
+
+    #[test]
+    fn the_runs_run_in_the_folder_a_setting_fills_and_never_outside_the_checkout() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "folder = \"{{folder}}\"\napply = [[\"tool\"]]\n\
+             [settings]\nfolder = { default = \".\" }\n",
+        );
+        let host = credentials(&[]);
+        operating(
+            &definition,
+            json!({ "folder": "workers/control-plane" }),
+            &host,
+            |runs| runs.begin().unwrap().run(&definition.apply, None).unwrap(),
+        );
+        assert_eq!(
+            tool.calls()[0].dir.as_deref(),
+            Some(Path::new("/work/checkout/workers/control-plane"))
+        );
+        for (folder, said) in [
+            ("../elsewhere", "leaves the checkout"),
+            ("/etc", "is absolute"),
+        ] {
+            let (what, words) =
+                operating(&definition, json!({ "folder": folder }), &host, |runs| {
+                    unreadable(runs.begin().unwrap().run(&definition.apply, None))
+                });
+            assert_eq!(
+                what,
+                "the folder of environment production of control-plane"
+            );
+            assert!(
+                words.starts_with(&format!("folder is {folder}, which {said}")),
+                "{words}"
+            );
+        }
+        assert_eq!(tool.calls().len(), 1, "a program ran outside the checkout");
+    }
+
+    #[test]
+    fn scratch_is_empty_at_the_first_run_and_gone_after_a_run_that_fails() {
+        let seen = Rc::new(RefCell::new(None));
+        let kept = seen.clone();
+        let tool = StandIn::new("tool", move |call| {
+            let scratch = PathBuf::from(&call.args_text()[0]);
+            let empty = fs::read_dir(&scratch).map(|mut d| d.next().is_none());
+            *kept.borrow_mut() = Some((scratch, empty.ok()));
+            Ok(Ran::exited(1, "", "no such stage\n"))
+        });
+        let definition = read("apply = [[\"tool\", \"{{scratch}}\"], [\"tool\", \"never\"]]\n");
+        let (what, said) = operating(&definition, json!({}), &credentials(&[]), |runs| {
+            unreadable(runs.begin().unwrap().run(&definition.apply, None))
+        });
+        let (scratch, empty) = seen.borrow().clone().expect("the first run ran");
+        assert_eq!(empty, Some(true), "the scratch folder was not empty");
+        assert!(
+            !scratch.exists(),
+            "the scratch folder outlived its operation"
+        );
+        assert_eq!(what, format!("tool {}", scratch.display()));
+        assert_eq!(said, "no such stage");
+        assert_eq!(tool.calls().len(), 1, "a run after the one that failed ran");
+    }
+}
