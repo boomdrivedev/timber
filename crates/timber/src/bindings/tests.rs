@@ -1250,6 +1250,23 @@ fn answers_every_operation(store: &dyn Store, not: &SeamError) {
 }
 
 #[test]
+fn status_bound_by_a_landing_alone_reads_each_chain_from_the_drives_store() {
+    let host = Host::new();
+    let repo = repository(&host);
+    named_acme_app(&repo);
+    host.write("[landing]\nbranch = { remote = \"origin\" }\n");
+    let binding = host
+        .bind(&repo, For::Status)
+        .unwrap_or_else(|not| panic!("a landing alone bound nothing: {not}"));
+    assert_eq!(binding.signer, None, "status bound a signer");
+    reads_the_drives_store(&host, &repo, &binding);
+    assert!(
+        !host.given_layout().exists(),
+        "status made the given layout"
+    );
+}
+
+#[test]
 fn status_binds_a_store_that_cannot_be_opened_answering_its_words() {
     let host = Host::new();
     let repo = repository(&host);
@@ -1267,7 +1284,9 @@ fn status_binds_a_store_that_cannot_be_opened_answering_its_words() {
         Source::new(Seam::Store, format!("layout {}", layout.display())),
         "the store is named as the file names it"
     );
-    // The chains are the drive's store's, whatever the layout answers.
+    // The landing names no remote, so the keeper names no repository
+    // and answers unreadable naming the landing's remote, as every event
+    // names its repository by it, whatever the layout answers.
     unnamed_keeper(&binding);
     let not = opening(&layout);
     match &not {
