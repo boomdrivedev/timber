@@ -77,49 +77,56 @@ impl World {
         World { store, target }
     }
 
-    /// Version 1.2.0 of `web` published at `revision`, each of `files` a
-    /// file artifact and its bytes, and some held by the store not at
-    /// all; the version verified.
+    /// Version 1.2.0 of `web` published through the world's store, as
+    /// [`publish`] publishes it.
     fn publish(&self, revision: Option<&str>, files: &[(&str, &str)], unheld: &[&str]) -> Verified {
-        let version = Version::new("1.2.0");
-        let mut artifacts = Vec::new();
-        for (name, text) in files {
-            let layer = self.store.put_bytes(text.as_bytes()).unwrap().digest;
-            let meta = ArtifactMeta::new(
-                Ecosystem::new(FILE),
-                EcosystemName::new(*name),
-                version.clone(),
-            )
-            .unwrap();
-            let manifest = Manifest::Artifact {
-                meta: meta.clone(),
-                layers: vec![layer],
-            };
-            let digest = self.store.put_artifact(&manifest).unwrap().digest;
-            artifacts.push(Artifact { digest, meta });
-        }
-        for name in unheld {
-            let meta = ArtifactMeta::new(
-                Ecosystem::new(FILE),
-                EcosystemName::new(*name),
-                version.clone(),
-            )
-            .unwrap();
-            artifacts.push(Artifact {
-                digest: Digest::of(name.as_bytes()),
-                meta,
-            });
-        }
-        let index = IndexMeta::new(ComponentName::new(COMPONENT), version.clone(), artifacts)
-            .unwrap()
-            .with(revision.map(Revision::new), None);
-        let digest = self
-            .store
-            .put_artifact(&Manifest::Index(index))
-            .unwrap()
-            .digest;
-        Verified::new(digest, version, "web-v1.2.0")
+        publish(&self.store, revision, files, unheld)
     }
+}
+
+/// Version 1.2.0 of `web` published at `revision`, each of `files` a
+/// file artifact and its bytes, and some held by the store not at
+/// all; the version verified.
+fn publish(
+    store: &FakeStore,
+    revision: Option<&str>,
+    files: &[(&str, &str)],
+    unheld: &[&str],
+) -> Verified {
+    let version = Version::new("1.2.0");
+    let mut artifacts = Vec::new();
+    for (name, text) in files {
+        let layer = store.put_bytes(text.as_bytes()).unwrap().digest;
+        let meta = ArtifactMeta::new(
+            Ecosystem::new(FILE),
+            EcosystemName::new(*name),
+            version.clone(),
+        )
+        .unwrap();
+        let manifest = Manifest::Artifact {
+            meta: meta.clone(),
+            layers: vec![layer],
+        };
+        let digest = store.put_artifact(&manifest).unwrap().digest;
+        artifacts.push(Artifact { digest, meta });
+    }
+    for name in unheld {
+        let meta = ArtifactMeta::new(
+            Ecosystem::new(FILE),
+            EcosystemName::new(*name),
+            version.clone(),
+        )
+        .unwrap();
+        artifacts.push(Artifact {
+            digest: Digest::of(name.as_bytes()),
+            meta,
+        });
+    }
+    let index = IndexMeta::new(ComponentName::new(COMPONENT), version.clone(), artifacts)
+        .unwrap()
+        .with(revision.map(Revision::new), None);
+    let digest = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+    Verified::new(digest, version, "web-v1.2.0")
 }
 
 /// The reason an unreadable answer gives, and what it names.
@@ -404,5 +411,206 @@ mod applies {
             .unwrap();
         let ran: Vec<Vec<String>> = tool.calls().iter().map(|c| c.args_text()).collect();
         assert_eq!(ran, [vec!["first"], vec!["second"]]);
+    }
+}
+
+mod group {
+    use std::cell::Cell;
+
+    use timber_conformance::seams::target::{self, TargetRig};
+    use timber_conformance::{run, Rig};
+    use timber_seams::{BuildId, Envelope, Held, Name, Pushed, Put};
+
+    use super::*;
+
+    /// A store that answers a read of a digest it was told stands for
+    /// another with what that other holds, so the target group can hand
+    /// the target a version at a digest of its own choosing, as the core
+    /// hands one after its verify.
+    #[derive(Clone, Default)]
+    struct Aliased {
+        store: FakeStore,
+        aliases: Rc<RefCell<BTreeMap<Digest, Digest>>>,
+    }
+
+    impl Store for Aliased {
+        fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
+            self.store.put_bytes(bytes)
+        }
+        fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
+            self.store.put_artifact(manifest)
+        }
+        fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
+            self.store.attach(subject, attestation)
+        }
+        fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
+            self.store.claims_of(digest)
+        }
+        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
+            self.store.name(name, to, expected)
+        }
+        fn resolve(&self, name: &Name) -> SeamResult<Digest> {
+            self.store.resolve(name)
+        }
+        fn read(&self, digest: &Digest) -> SeamResult<Held> {
+            let to = self.aliases.borrow().get(digest).cloned();
+            self.store.read(to.as_ref().unwrap_or(digest))
+        }
+        fn versions(
+            &self,
+            ecosystem: &Ecosystem,
+            name: &EcosystemName,
+        ) -> SeamResult<Vec<Version>> {
+            self.store.versions(ecosystem, name)
+        }
+        fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
+            self.store.cache_entries()
+        }
+        fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
+            self.store.remove_cache_entry(build, at)
+        }
+    }
+
+    /// What the stand-in `tool` keeps of each state it deployed: the
+    /// index and the moment its apply handed it, as a program records
+    /// them in its own system.
+    type Marker = Rc<RefCell<BTreeMap<String, (String, String)>>>;
+
+    /// The target group's rig over an adapter whose runs are a stand-in
+    /// `tool`: its apply keeps `TIMBER_INDEX` and `TIMBER_AT` under the
+    /// environment's `state` in memory, and its read prints them as the
+    /// definition's pointers find them, where the definition reads at
+    /// all; the unreadable environment's state is one whose read fails
+    /// with the rig's words, and the foreign settings add a `token`
+    /// (timber-keeps-no-credential).
+    struct AdapterRig {
+        store: Aliased,
+        target: Adapter,
+        marker: bool,
+        environments: Cell<u32>,
+        _tool: StandIn,
+    }
+
+    impl AdapterRig {
+        const UNREACHABLE: &'static str = "gone";
+        const WORDS: &'static str = "dial tcp: lookup state.example.com: no such host";
+
+        fn new(text: &str) -> AdapterRig {
+            let held: Marker = Rc::default();
+            let tool = StandIn::new("tool", move |call| {
+                let args = call.args_text();
+                let state = args[1].clone();
+                let var = |name| call.var(name).unwrap().to_string_lossy().into_owned();
+                Ok(match args[0].as_str() {
+                    "deploy" => {
+                        held.borrow_mut()
+                            .insert(state, (var("TIMBER_INDEX"), var("TIMBER_AT")));
+                        Ran::exited(0, "", "")
+                    }
+                    _ if state == Self::UNREACHABLE => Ran::exited(1, "", Self::WORDS),
+                    _ => match held.borrow().get(&state) {
+                        Some((index, at)) => Ran::exited(
+                            0,
+                            json!({ "timber": { "index": index, "at": at } }).to_string(),
+                            "",
+                        ),
+                        None => Ran::exited(1, "", format!("no state at {state}")),
+                    },
+                })
+            });
+            let store = Aliased::default();
+            let target = Adapter::new(
+                definition(text),
+                Path::new(CHECKOUT),
+                Box::new(store.clone()),
+                &Credentials::default(),
+            );
+            AdapterRig {
+                store,
+                marker: target.definition().read.is_some(),
+                target,
+                environments: Cell::new(0),
+                _tool: tool,
+            }
+        }
+
+        fn next(&self, state: Option<&str>) -> Environment {
+            self.environments.set(self.environments.get() + 1);
+            let own = format!("state-{}", self.environments.get());
+            environment(json!({ "state": state.unwrap_or(&own) }))
+        }
+    }
+
+    impl Rig for AdapterRig {
+        fn profile(&self) -> String {
+            NAME.into()
+        }
+    }
+
+    impl TargetRig for AdapterRig {
+        fn target(&self) -> &dyn Target {
+            &self.target
+        }
+
+        /// A version of one file published, and read at `digest` as a
+        /// store holds an index at its own: the suite stands in the
+        /// core's place, which makes a `Verified` after its verify
+        /// (a-reconciler-verifies-before-every-apply).
+        fn verified(&self, digest: &Digest) -> Verified {
+            let published = publish(&self.store.store, None, &[("worker", "the worker")], &[]);
+            self.store
+                .aliases
+                .borrow_mut()
+                .insert(digest.clone(), published.index().clone());
+            Verified::new(digest.clone(), published.version().clone(), published.tag())
+        }
+
+        /// The adapter is pushed to, handed the head at desired, so
+        /// `head` is left unread.
+        fn environment(&self, _head: Option<&Digest>) -> Environment {
+            self.next(None)
+        }
+
+        fn unreadable_environment(&self) -> (Environment, String) {
+            if !self.marker {
+                return (
+                    self.next(None),
+                    "the scripted adapter reads nothing of what runs, so it holds no marker of \
+                     what it applied"
+                        .into(),
+                );
+            }
+            (self.next(Some(Self::UNREACHABLE)), Self::WORDS.into())
+        }
+
+        fn holds_marker(&self) -> bool {
+            self.marker
+        }
+
+        fn foreign_settings(&self) -> (Environment, String) {
+            let mut environment = self.next(None);
+            environment.settings["token"] = json!("a credential");
+            (environment, "token".into())
+        }
+    }
+
+    #[test]
+    fn an_adapter_that_reads_what_runs_keeps_the_targets_contract() {
+        run(target::GROUP, &target::scenarios(), &|| {
+            Box::new(AdapterRig::new(READS))
+        })
+        .assert();
+    }
+
+    #[test]
+    fn an_adapter_with_no_read_keeps_the_targets_contract() {
+        let report = run(target::GROUP, &target::scenarios(), &|| {
+            Box::new(AdapterRig::new(
+                "apply = [[\"tool\", \"deploy\", \"{{state}}\"]]\n[settings]\nstate = {}\n",
+            ))
+        });
+        report.assert();
+        let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
+        assert_eq!(not, ["converged and reported"], "{report}");
     }
 }
