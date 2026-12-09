@@ -141,6 +141,11 @@ both, and never chooses between them.
 | `Refused` | one refusal of a publish, a move, the policy's or a person's, or an apply, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
 | `Declared` | the policy a landing declares: each environment with its component, the channel it follows and what runs its apply, and each channel in force with the channel it is bound to and the environments it comes after; the publish records it, held once where the repository's newest declares the same |
 
+The cloud reads a repository's environments, the channel each follows
+and what runs its apply, from the repository's newest `Declared` event
+alone, and reads no repository's content. An apply still reads the
+policy from the landed revision, so a `Declared` event moves nothing.
+
 timber never removes or rewrites an event. Its tables keep a row for
 each event, never a head alone, so a copy that starts from the cloud's
 snapshot still reads every entry of each chain. A wrong move is undone

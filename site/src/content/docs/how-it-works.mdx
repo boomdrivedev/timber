@@ -82,8 +82,13 @@ and environment definitions packaged from git. A machine an agent runs on
 writes only to the cache and to quarantine. A poisoned upload sits in
 quarantine and goes nowhere.
 
-`timber publish` offers what a landing made: for a revision the branch
-has landed, it puts each output's artifact in the store with one
+`timber publish` offers what a landing made. For a revision the branch
+has landed, it first records in the drive's store the policy the landing
+declares, each environment with the channel it follows and what runs its
+apply, and each channel's binding and `after`, where it differs from the
+repository's newest, before it publishes any component; a policy that
+cannot be read or recorded stops no version, and the publish's answer
+and its exit say so. It then puts each output's artifact in the store with one
 provenance signed in the publisher's own identity, carrying the landing's
 verdicts for that build exactly as the landing made them, and puts the
 version's index last, once every artifact and its claims are held. Each
