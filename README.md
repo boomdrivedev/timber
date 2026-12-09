@@ -6,7 +6,7 @@ landing's checks built from the same store, moves each channel by a
 move whoever makes it signs, held in a signed ledger, serves npm and
 Cargo from it under a policy, and pushes a version to a Nix fleet. The design is settled in
 [boomdrivedev/blueprints](https://github.com/boomdrivedev/blueprints); the
-[roadmap](https://boomdrivedev.github.io/timber/roadmap/) says what each
+[roadmap](https://timber.dev/roadmap/) says what each
 bolt delivered and what phases 2 and 3 add.
 
 **Build once, sign everything, promote with proof, in your own account.**
@@ -22,7 +22,7 @@ a build cache, an artifact repository and a release system, and the bytes
 each move was checked against are the bytes that run. Your artifacts, in
 your account.
 
-- **The site:** https://boomdrivedev.github.io/timber
+- **The site:** https://timber.dev
 - **The design book:** https://boomdrivedev.github.io/blueprints/timber/
 - **The statement**, timber's invariants as numbered clauses, is
   `design/timber/requirements.md` in boomdrivedev/blueprints.
@@ -115,7 +115,7 @@ neither of them knows timber exists.
 
 ```sh
 devenv shell -- moon run site:build   # the site, with every internal link checked
-devenv shell -- site-dev              # http://localhost:4321/timber/
+devenv shell -- site-dev              # http://localhost:4321/
 ```
 
 CI releases each push to main that git-cliff finds a new version in.

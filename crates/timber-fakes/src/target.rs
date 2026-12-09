@@ -2,14 +2,16 @@
 //! the head the core hands it; per environment, what it runs or that it
 //! cannot be read; whether it holds a marker of what it applied; and the
 //! settings keys it reads (timber-keeps-no-credential), as a test
-//! scripts it.
+//! scripts it. Beside it, the fake maker of targets from definitions,
+//! answering each adapter's name with the fake target or the words a test
+//! sets (timber-meets-each-system-through-an-adapter).
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::json;
+use serde_json::{json, Value};
 use timber_seams::{
-    Digest, Environment, EnvironmentName, Head, Running, Seam, SeamError, SeamResult, Source,
-    Target, Verified,
+    Adapters, Digest, Environment, EnvironmentName, Head, Running, Seam, SeamError, SeamResult,
+    Source, Target, TargetProfile, Verified,
 };
 
 use crate::Fake;
@@ -178,5 +180,96 @@ impl Target for FakeTarget {
         self.ask(TargetOp::Report, given, runs(environment), |s, source| {
             s.running(environment, source).cloned()
         })
+    }
+}
+
+/// The fake maker's one operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdaptersOp {
+    Defined,
+}
+
+/// What the fake maker answers each adapter's name with: the fake target
+/// a test sets for it, or the words a test gives to answer it unreadable
+/// with.
+#[derive(Clone, Default)]
+pub struct AdaptersState {
+    made: BTreeMap<TargetProfile, Result<FakeTarget, String>>,
+}
+
+/// A maker of targets from definitions in memory, recording each name and
+/// definition it is handed, in order.
+pub type FakeAdapters = Fake<AdaptersState, AdaptersOp>;
+
+impl Default for FakeAdapters {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The table a definition of `name` is written under, which the maker's
+/// unreadable answer names.
+fn table(name: &TargetProfile) -> String {
+    format!("[adapters.{name}]")
+}
+
+impl FakeAdapters {
+    /// A maker that makes no adapter: every name answers unreadable
+    /// naming it.
+    pub fn new() -> Self {
+        Fake::with(Seam::Target, AdaptersState::default())
+    }
+
+    /// `name` answered with `target`, whose clone the core is handed, so
+    /// the test's handle sees every asking.
+    pub fn makes(&self, name: &TargetProfile, target: &FakeTarget) {
+        self.state().made.insert(name.clone(), Ok(target.clone()));
+    }
+
+    /// `name` answered unreadable with `words`, the maker's own.
+    pub fn refuses(&self, name: &TargetProfile, words: impl Into<String>) {
+        self.state().made.insert(name.clone(), Err(words.into()));
+    }
+
+    /// Each adapter's name and definition the maker was handed, in order.
+    pub fn handed(&self) -> Vec<(TargetProfile, Value)> {
+        self.calls()
+            .into_iter()
+            .map(|call| {
+                let name = call.given["name"].as_str().unwrap_or_default();
+                (TargetProfile::new(name), call.given["definition"].clone())
+            })
+            .collect()
+    }
+}
+
+impl Adapters for FakeAdapters {
+    fn defined(&self, name: &TargetProfile, definition: &Value) -> SeamResult<Box<dyn Target>> {
+        let given = json!({ "name": name, "definition": definition });
+        let mut made = None;
+        self.ask(
+            AdaptersOp::Defined,
+            given,
+            table(name),
+            |s, source| match s.made.get(name) {
+                Some(Ok(target)) => {
+                    made = Some(target.clone());
+                    Ok(name.clone())
+                }
+                Some(Err(words)) => Err(SeamError::unreadable(
+                    source,
+                    table(name),
+                    Some(words.clone()),
+                )),
+                None => Err(SeamError::unreadable(
+                    source,
+                    table(name),
+                    Some(format!("the fake maker makes no adapter {name}")),
+                )),
+            },
+        )?;
+        Ok(Box::new(
+            made.expect("a name the maker answered is one a test set"),
+        ))
     }
 }

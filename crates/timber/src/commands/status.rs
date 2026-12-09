@@ -37,8 +37,8 @@ use timber_core::{
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    Branch, ChannelName, CloudSync, ComponentName, Digest, Moves, Promotion, Read, Seam, SeamError,
-    SeamResult, Source, StoreSync,
+    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Moves, Promotion, Read, Seam,
+    SeamError, SeamResult, Source, StoreSync,
 };
 
 use crate::commands::now;
@@ -533,8 +533,10 @@ fn counts(out: &mut dyn Write, counts: &EnvironmentCounts) -> io::Result<()> {
 
 /// One environment's line: its state and the channel it follows, what it
 /// runs with when it converged, what it should run, what its channel
-/// moves on, and where its reports were read from the host's copy, when
-/// they were fetched; then, beneath, the store's words, each answer given
+/// moves on, what runs its apply where it names one, `applied by` then
+/// `ci`, `kind` or `schedule` and the name
+/// (an-apply-runs-wherever-the-operator-binds-it), and where its reports
+/// were read from the host's copy, when they were fetched; then, beneath, the store's words, each answer given
 /// in place of one of those with its source's words, once where several
 /// are one answer, and the notes of every version between
 /// (absent-refused-and-unreadable-are-three-answers,
@@ -590,6 +592,13 @@ fn environment(
             parts.push(format!("after {}", after.join(" and ")));
         }
         None => {}
+    }
+    if let Some(applied_by) = &environment.applied_by {
+        parts.push(match applied_by {
+            AppliedBy::Ci(name) => format!("applied by ci {name}"),
+            AppliedBy::Kind(name) => format!("applied by kind {name}"),
+            AppliedBy::Schedule(name) => format!("applied by schedule {name}"),
+        });
     }
     let kept = match &environment.runs {
         Ok(runs) => match &runs.read {

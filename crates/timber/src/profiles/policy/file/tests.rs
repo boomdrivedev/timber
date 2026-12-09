@@ -1044,7 +1044,9 @@ fn environment(
         target: target.map(|(profile, settings)| TargetTable {
             profile: TargetProfile::new(profile),
             settings,
+            definition: None,
         }),
+        applied_by: None,
     }
 }
 
@@ -1166,6 +1168,185 @@ fn a_targets_settings_are_carried_as_written() {
             Some(("pushed", settings))
         )])
     );
+}
+
+// Requirement: The repository defines adapters under `[adapters.<name>]`
+
+/// `[environments.web.production]` of `web` following `stable`, its
+/// target `fly` with `app`, beside `adapters`, the file's `[adapters]`
+/// tables as written.
+fn fly_production(adapters: &str) -> String {
+    format!(
+        "{}{adapters}\n[environments.web.production]\nchannel = \"stable\"\n\
+         target.fly = {{ app = \"acme-web\" }}\n",
+        component("web")
+    )
+}
+
+/// The one environment the file at `at` declares.
+fn the_one(repo: &Repo, at: &Revision) -> DeclaredEnvironment {
+    let environments = repo.policy().environments(at).unwrap();
+    let [one] = environments.as_slice() else {
+        panic!("the file declares {environments:?}")
+    };
+    one.clone()
+}
+
+#[test]
+fn an_environment_carries_the_repositorys_definition_of_its_adapter() {
+    let repo = Repo::new();
+    let at = repo.at(&fly_production(
+        "[adapters.fly]\ncredentials = \"value\"\n\
+         apply = [[\"flyctl\", \"deploy\", \"--app\", \"{{app}}\"]]\n\n\
+         [adapters.fly.settings]\napp = {}\n\n\
+         [adapters.other]\napply = [[\"other\"]]\n",
+    ));
+    let target = the_one(&repo, &at)
+        .target
+        .expect("production names a target");
+    assert_eq!(target.profile, TargetProfile::new("fly"));
+    assert_eq!(target.settings, serde_json::json!({ "app": "acme-web" }));
+    assert_eq!(
+        target.definition,
+        Some(serde_json::json!({
+            "credentials": "value",
+            "apply": [["flyctl", "deploy", "--app", "{{app}}"]],
+            "settings": { "app": {} },
+        }))
+    );
+}
+
+#[test]
+fn an_environment_carries_no_definition_the_file_does_not_write() {
+    let repo = Repo::new();
+    let at = repo.at(&fly_production(
+        "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
+    ));
+    let target = the_one(&repo, &at)
+        .target
+        .expect("production names a target");
+    assert_eq!(target.profile, TargetProfile::new("fly"));
+    assert_eq!(target.definition, None);
+    let at = repo.at(&fly_production(""));
+    assert_eq!(the_one(&repo, &at).target.unwrap().definition, None);
+}
+
+#[test]
+fn a_definition_is_carried_unjudged() {
+    let repo = Repo::new();
+    let at = repo.at(&fly_production(
+        "[adapters.fly]\ncommand = \"flyctl deploy\"\n",
+    ));
+    let target = the_one(&repo, &at)
+        .target
+        .expect("production names a target");
+    assert_eq!(
+        target.definition,
+        Some(serde_json::json!({ "command": "flyctl deploy" }))
+    );
+}
+
+// Requirement: An environment's `runs` names one of three bindings
+
+/// `environment`, its apply run by `by`.
+fn applied(environment: DeclaredEnvironment, by: AppliedBy) -> DeclaredEnvironment {
+    DeclaredEnvironment {
+        applied_by: Some(by),
+        ..environment
+    }
+}
+
+#[test]
+fn an_environment_applied_by_ci_names_its_service() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[environments.control-plane.production]\nchannel = \"stable\"\n\
+         runs = {{ ci = \"github-actions\" }}\n",
+        component("control-plane")
+    ));
+    assert_eq!(
+        repo.policy().environments(&at),
+        Ok(vec![applied(
+            environment(
+                Some("control-plane"),
+                "production",
+                "stable",
+                false,
+                &[],
+                None
+            ),
+            AppliedBy::Ci("github-actions".into()),
+        )])
+    );
+}
+
+#[test]
+fn an_environment_applied_by_a_kind_names_it_as_written() {
+    for kind in ["timber/apply", "acme/apply@2"] {
+        let repo = Repo::new();
+        let at = repo.at(&format!(
+            "[environments.cache]\nchannel = \"beta\"\n\
+             target.nix_cache = {{ attic = \"fleet:site\" }}\nruns = {{ kind = \"{kind}\" }}\n"
+        ));
+        assert_eq!(
+            repo.policy().listed(&at),
+            Ok(sorted(givens(None))),
+            "{kind}"
+        );
+        assert_eq!(
+            repo.policy().environments(&at),
+            Ok(vec![applied(
+                environment(
+                    None,
+                    "cache",
+                    "beta",
+                    false,
+                    &[],
+                    Some(("nix_cache", serde_json::json!({ "attic": "fleet:site" }))),
+                ),
+                AppliedBy::Kind(kind.into()),
+            )]),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn an_environment_applied_by_a_scheduler_names_it_as_written() {
+    for scheduler in ["dagu", "systemd"] {
+        let repo = Repo::new();
+        let at = repo.at(&format!(
+            "[environments.close]\nchannel = \"stable\"\nruns = {{ schedule = \"{scheduler}\" }}\n"
+        ));
+        assert_eq!(
+            repo.policy().environments(&at),
+            Ok(vec![applied(
+                environment(None, "close", "stable", false, &[], None),
+                AppliedBy::Schedule(scheduler.into()),
+            )]),
+            "{scheduler}"
+        );
+    }
+}
+
+#[test]
+fn an_environment_applied_by_nothing_writes_no_runs() {
+    let repo = Repo::new();
+    let at = repo.at("[environments.site]\nchannel = \"stable\"\n\
+         target.nix_cache = { attic = \"fleet:site\" }\n");
+    let answered = repo.policy().environments(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![environment(
+            None,
+            "site",
+            "stable",
+            false,
+            &[],
+            Some(("nix_cache", serde_json::json!({ "attic": "fleet:site" }))),
+        )]
+    );
+    assert_eq!(answered[0].applied_by, None);
 }
 
 // Requirement: The environments are unreadable as the channels are

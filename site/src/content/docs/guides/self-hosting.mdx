@@ -20,12 +20,12 @@ names the profiles a host binds.
 - **A store you own.** An OCI registry you already have, Amazon ECR,
   GitHub's registry, Harbor, zot or the reference distribution, or an OCI
   image layout in a directory on disk, read and written with no server.
-  The [stores](/timber/guides/integrations/stores/) guide lists them.
+  The [stores](/guides/integrations/stores/) guide lists them.
 - **A signer you hold.** A key in a key service your host's cloud
   identity may use and never export, a key file on the host as sluice's
   signers keep theirs, or, in main's CI job, the job's own workflow
   identity, a short-lived certificate Sigstore issues for it at each
-  signature. The [signers](/timber/guides/integrations/signers/)
+  signature. The [signers](/guides/integrations/signers/)
   guide says which fits where.
 - **The policy in the repository.** `.config/timber.toml` at the landed
   revision says what the repository publishes and through which
@@ -65,7 +65,7 @@ a host at a registry or a key service. It names the store, the landing,
 the signer and the credentials a target's tool reads, and nothing the
 repository binds (92). It names no store of
 timber's own records: those are timber's store for the command's drive
-(see [timber's store](/timber/guides/integrations/ledgers/)), and a
+(see [timber's store](/guides/integrations/ledgers/)), and a
 `[ledger]` table, which once named a git ref or the store's claims, is
 gone and is unreadable, naming it. It names no gate either: a `[gate]`
 table is unreadable, naming it, since no gate accepts a version:
@@ -121,7 +121,7 @@ to the given ones (118):
   `timber/host/signing.key` under the same data directory, made by the
   first claim it signs, its public half beside it as `signing.key.pub`,
   signing as the host's short name, which that public half fixes (C.8;
-  see [signers](/timber/guides/integrations/signers/)). Every other
+  see [signers](/guides/integrations/signers/)). Every other
   command signs nothing.
 - **The credentials**: none, so an environment whose target names a
   credential is unreadable, naming it and the file.
@@ -214,10 +214,10 @@ the repository's own refs. An empty file is no file.
   holding only that credential, absolute or beginning `~/` (118). The
   file never holds a credential, and the binding never opens the file a
   path names: it hands the path to the target, which hands it to its
-  tool, as the [Dash0 target](/timber/guides/integrations/targets/#dash0s-dashboards)
+  tool, as the [Dash0 target](/guides/integrations/targets/#dash0s-dashboards)
   hands Dash0's CLI its token, or, where its tool takes a credential
   only in a variable, reads it when it runs and hands it to that tool's
-  runs alone, as the [GitHub release target](/timber/guides/integrations/targets/#a-github-release)
+  runs alone, as the [GitHub release target](/guides/integrations/targets/#a-github-release)
   hands `gh` its token (64). A value that is no string, or a path
   of neither form, is unreadable naming the file and `[credentials]
   <name>`, never the value, and binds nothing in its place.
@@ -675,7 +675,7 @@ two channels, an environment not declared, or one that comes after
 itself, is unreadable naming the table. A manual environment's channel
 moves by `timber promote`; an `after` channel moves at `timber follow`
 to the version the environments it names last reported they run, never
-at an apply, as [the targets page](/timber/guides/integrations/targets/#an-environment-after-another)
+at an apply, as [the targets page](/guides/integrations/targets/#an-environment-after-another)
 says.
 
 The policy lists a repository's channels, each with its component and
@@ -1173,7 +1173,7 @@ the policy names among `stable`'s approvers, and moves it with `timber
 promote`. Each developer's laptop and each agent host pushes to
 quarantine with a signer the policy admits for that, and none of them
 moves a channel. Environments subscribe to the channels and converge
-through the [targets](/timber/guides/integrations/targets/) the
+through the [targets](/guides/integrations/targets/) the
 repository binds, each apply checking the move it runs.
 
 ## What stays yours

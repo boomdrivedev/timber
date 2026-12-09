@@ -1,0 +1,3 @@
+# Settings written as a list of names.
+settings = ["app"]
+apply = [["flyctl", "deploy"]]

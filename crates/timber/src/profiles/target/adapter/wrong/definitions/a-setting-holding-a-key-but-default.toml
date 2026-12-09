@@ -1,0 +1,5 @@
+# A setting that says more than its default.
+apply = [["flyctl", "deploy", "--app", "{{app}}"]]
+
+[settings]
+app = { required = true }

@@ -1,6 +1,6 @@
 ---
 title: Targets
-description: The target seam, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
+description: The target seam, adapters defined in TOML, an Alchemy program's stage, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
 sidebar:
   order: 7
 ---
@@ -11,18 +11,60 @@ push or pull; the target answers what the environment wants, what it
 runs, and converges the two. Any number of targets are bound at once, by
 the repository's authors (92).
 
-An environment names its target by its profile: its `target` table
-holds exactly one key, the profile's name, and that key's table is the
-target's own settings, which the target reads and timber's core never
-does (C.10, 136). Every target profile built is bound, and each
-environment picks one by that key; an environment naming a profile no
-binding holds is answered absent, naming the profile.
+An environment names its target by its adapter: its `target` table
+holds exactly one key, the adapter's name, and that key's table is the
+adapter's own settings, which the target reads and timber's core never
+does (C.10, 136). An adapter is a definition in TOML of the programs an
+apply runs, or a profile timber holds in code; every adapter is bound
+by its name, and each environment picks one by that key. An environment
+naming an adapter no one defines is answered absent, naming it. See
+[adapters](#adapters).
 
 ```toml
 [environments.example-srv.cache]
 channel = "beta"
 target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }
 ```
+
+## What runs an environment's apply
+
+An environment converges when something runs `timber apply` for it. Its
+table names what that is with `runs`, a table of exactly one key, `ci`,
+`kind` or `schedule`, whose value is a name:
+
+```toml
+[environments.control-plane.production]
+channel = "stable"
+runs = { ci = "github-actions" }    # or { kind = "timber/apply" } or { schedule = "dagu" }
+```
+
+| `runs` | what runs the apply |
+|---|---|
+| `{ ci = "github-actions" }` | the repository's CI: the cloud starts the job that timber's setup writes |
+| `{ kind = "timber/apply" }` | a kind: the cloud offers a launch of the kind, and any host of the drive that can take it runs the apply |
+| `{ schedule = "dagu" }` | a scheduler, such as Dagu, cron or a systemd timer, which runs `timber apply` on its own clock; nothing starts it |
+
+`github-actions` is the one CI service `ci` takes, since it is the one
+whose job the cloud starts. Another CI service, such as GitLab or
+Buildkite, runs as a `schedule`, by a scheduled pipeline of its own. A
+kind's name and a scheduler's are carried as written: flume reads a
+kind's name when the cloud offers its launch, and a scheduler's name is
+for a person to read.
+
+A binding names no workflow, token or host: there is no key to write one
+under. A `runs` that is no table, that names no key or two, that names a
+key but `ci`, `kind` and `schedule`, or whose value is no name or is
+empty, makes the policy unreadable, naming the environment's table and
+the key; so does a `ci` that names another service. An environment that
+writes no `runs` names nothing that runs its apply, and converges when
+someone runs `timber apply`.
+
+`timber apply` does the same work whatever runs it, and reads nothing of
+`runs`: it checks the same claims, applies the same version and signs
+its report as the host that ran it. Each run closes the difference
+between the version the channel's head names and the one the
+environment last reported, and a run that finds none does nothing.
+timber itself starts no CI job, offers no launch and runs no scheduler.
 
 ## The contract
 
@@ -55,6 +97,7 @@ credential has nowhere in the repository's file to sit (45).
 | a Nix fleet, via Clan, pulled | pull: each machine verifies and applies the release assigned to it, realising store paths from the cache | designed |
 | a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
+| a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the environment names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
 | a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; see below | built, `github_release` |
 
 A target's credential is the environment's, reached at the moment of
@@ -62,10 +105,229 @@ use; timber keeps none. Where a target's own tool reads its credential
 from a file, the host's bindings file names that file's path in
 `[credentials]`, by the name the environment's table gives it, and
 timber hands the path to the tool, which alone reads it (118; see
-[the host's bindings](/timber/guides/self-hosting/#the-hosts-bindings)).
+[the host's bindings](/guides/self-hosting/#the-hosts-bindings)).
 Where the tool takes a credential only in a variable, as `gh` and
 `cachix` do, the target reads the file when it runs and hands the credential to that
 operation's runs of the tool alone, writing it nowhere (64).
+
+## Adapters
+
+timber meets each system through an adapter. The four built above,
+`clan`, `nix_cache`, `dash0` and `github_release`, are adapters of
+timber's own held in code by those names, since each reads more than one
+run of a tool says. Every other system is an adapter written as a
+definition: a table of TOML naming the programs an apply runs, the
+settings an environment gives them, how the environment's credentials
+reach them, and how to read what runs. An environment names an adapter
+and its settings, never a command line.
+
+### A definition
+
+```toml
+[adapters.fly]
+credentials = "value"
+drop = ["FLY_*"]
+apply = [["flyctl", "deploy", "--app", "{{app}}", "--config", "{{config}}", "--image-label", "{{version}}"]]
+
+[adapters.fly.settings]
+app = {}
+config = { default = "fly.toml" }
+
+[adapters.fly.read]
+run = [["sh", "deploy/what-runs.sh", "{{app}}"]]
+index = "/timber/index"
+at = "/timber/at"
+```
+
+| key | what |
+|---|---|
+| `apply` | required: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
+| `settings` | each setting an environment gives, `{}` where it is required, `{ default = "…" }` where it may be left out; a default may name `{{component}}` and `{{environment}}` |
+| `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
+| `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
+| `env` | variables the runs see, each set to its text |
+| `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
+| `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
+| `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
+
+A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
+what timber gives every run, `{{component}}`, `{{environment}}` and
+`{{scratch}}`; an apply's runs and `env` also name the version,
+`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` and `{{at}}`. Each
+placeholder is filled inside one argument, and no run passes through a
+shell, so a setting holding a space is one argument. Any other key, or a
+placeholder that names nothing, makes the definition unreadable, naming
+its table, where it is written and the key (45).
+
+### Timber's own, the host's and the repository's
+
+A definition is written in one of three places, and one name is answered
+by one of them, taken whole and never merged:
+
+1. the repository's `.config/timber.toml`, under `[adapters.<name>]`, at
+   the landed revision, as the rest of the policy is read;
+2. else the host's bindings file, under `[adapters.<name>]` (see
+   [the host's bindings](/guides/self-hosting/#the-hosts-bindings));
+3. else timber's own: a profile in code, or a definition timber ships.
+
+So a host can define an adapter for a system timber does not know, or
+stand its own over one of timber's, and a repository can stand its own
+over both. A definition the host's file cannot read makes every command
+it binds unreadable, as a broken `[credentials]` does; one the
+repository's file cannot read stops that environment's apply before any
+program runs.
+
+### An environment's table
+
+```toml
+[environments.web.production]
+channel = "stable"
+
+[environments.web.production.target.fly]
+app = "acme-web"
+credentials = { FLY_API_TOKEN = "fly-production" }
+```
+
+The table under `target.<adapter>` holds the definition's settings, each
+a string, and, where the definition takes credentials, `credentials`:
+each variable a run reads a credential in, mapped to the name the host's
+`[credentials]` gives that credential's file. A key the definition does
+not name, a setting that is no string, or a required setting left out
+answers desired, current and apply unreadable, naming the environment
+and the key, and nothing runs. No credential may sit in `PATH`, `HOME`,
+`TMPDIR`, a variable the definition's `env` sets, or one beginning
+`TIMBER_`. A credential by `value` is read from its file at the moment of
+the operation, its trailing whitespace trimmed, and handed to that
+operation's runs alone; one the host's file does not name, a file that
+cannot be read, or a file of whitespace alone stops the operation before
+any program runs (118).
+
+### Where a run runs
+
+Every run runs in the checkout `timber apply` runs in, or in `folder`
+inside it once its placeholders are filled; a folder that is absolute or
+leaves the checkout stops the operation. Where the definition names
+`at_revision = true`, the apply first asks git for the checkout's head
+and its tracked files' changes, and refuses unless the head is the
+revision the verified version's index names and no tracked file is
+changed, naming both revisions or the checkout. The apply's runs then
+read the repository's own files at the version's revision, as a program
+such as an Alchemy stack's must.
+
+### What a run sees
+
+Each run sees the host's variables less those `drop` names, and less
+every `TIMBER_*` of the host's; then `env`; then the credentials; then,
+for an apply, the verified version:
+
+| variable | what |
+|---|---|
+| `TIMBER_INDEX` | the version's index, `sha256:…` |
+| `TIMBER_VERSION` | the version |
+| `TIMBER_TAG` | the version's tag |
+| `TIMBER_FILES` | a folder of the apply's own holding each file artifact of the version, under its name |
+| `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
+
+`{{scratch}}` is an empty folder made for each operation, where a
+definition points its tool's own home so no profile of the host's is
+read; it and the version's files are removed once the operation ends,
+whatever it answers. The runs of an apply run in order, and the first
+that exits other than zero stops it, its standard error the answer
+(59, 90).
+
+### The read
+
+`current` and `report` run the read and take the last run's standard
+output as one JSON document: the digest the environment runs at `index`,
+and the time it converged at `at`, as text (89, 91). A run that fails,
+an answer that is no JSON, or a pointer that finds nothing, no digest or
+no text is unread with the reason, never a guess. The read knows no
+version: the core asks `current` before it judges the head's claims, so
+a read names none of the version's placeholders, and `folder`, where
+reads run too, names none either (42). The program records what it runs
+where its read finds it; an apply hands it `TIMBER_INDEX` and
+`TIMBER_AT` to record.
+
+A definition with no `read` holds no marker: current and report answer
+unread, saying the adapter reads nothing of what runs, and every apply
+runs its runs again (119).
+
+## An Alchemy program's stage
+
+`alchemy` is an adapter timber ships, a definition read and bound as any
+other: each stage of an [Alchemy](https://alchemy.run) program is an
+environment that names `alchemy` and its stage. A host's or a
+repository's `[adapters.alchemy]` stands over it.
+
+```toml
+[environments.control-plane.production]
+channel = "stable"
+policy = "manual"
+
+[environments.control-plane.production.target.alchemy]
+stage = "production"
+folder = "workers/control-plane"
+credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = "cf-account" }
+```
+
+| key | what |
+|---|---|
+| `stage` | required: the stage the apply deploys and the read reads |
+| `stack` | the stack's name, as the program gives it to `Alchemy.Stack`; the environment's component by default |
+| `folder` | the program's folder in the checkout; the checkout's root, `.`, by default |
+| `program` | the program's file in `folder`; `alchemy.run.ts` by default |
+| `credentials` | each variable the program reads a credential in, such as `CLOUDFLARE_API_TOKEN`, mapped to the name the host's `[credentials]` gives the credential's file |
+
+So an environment of the component `control-plane` that names `stage`
+alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
+`control-plane`.
+
+### Apply
+
+The apply runs `alchemy deploy <program> --stage <stage> --yes`, once, in
+the program's folder. The signed move is the yes: each apply checks the
+move and the claims the channel requires before it runs anything (42).
+The program is the repository's own source, so the definition names
+`at_revision = true`: the apply runs only in a checkout at the revision
+the version's index names, with no change to a tracked file, and is
+refused otherwise, naming both revisions or the checkout. What runs the
+apply checks the version's revision out first.
+
+`alchemy` is found on `PATH`, as `gh` and `clan` are: `timber apply`
+runs in the repository's shell, which pins the Alchemy the program is
+tested with. Each credential is read from its file at the moment of the
+operation and handed by value, in the variable the environment names, to
+that operation's runs alone.
+
+### What the program sees
+
+No run reads the host's own Alchemy or Cloudflare settings: every
+variable of the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is dropped,
+`ALCHEMY_HOME` is the operation's own empty folder, so no profile of the
+host's is read, and `ALCHEMY_TELEMETRY_DISABLED` is `1`. The credentials
+the environment names are set after, then the version's `TIMBER_INDEX`,
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`.
+
+### What the stage runs
+
+Alchemy keeps a stack's output in its state once a deploy succeeds.
+The program records what it runs by returning `timber` among its
+stack's outputs:
+
+```ts
+return {
+  url: worker.url,
+  timber: { index: process.env.TIMBER_INDEX, at: process.env.TIMBER_AT },
+};
+```
+
+`current` and `report` run `alchemy state read <stack>/<stage>/output
+--config <program>`, in the program's folder, and take the index from
+`/timber/index` and the time from `/timber/at` (89, 91). The read answers
+the version of the last deploy that finished. A stage never deployed is
+unread in Alchemy's own words, and the apply deploys it. A program that
+returns no `timber` holds no marker: current is unread naming
+`/timber/index`, never a guess, and every apply deploys again.
 
 ## The Nix binary cache
 

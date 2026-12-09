@@ -1,0 +1,4 @@
+# A runs naming a workflow beside its CI service.
+[environments.site]
+channel = "stable"
+runs = { ci = "github-actions", workflow = "deploy.yml" }

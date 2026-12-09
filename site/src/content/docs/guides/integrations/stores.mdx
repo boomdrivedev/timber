@@ -143,7 +143,7 @@ component the distribution protocol allows, `@acme/site` written
 A registry that makes repositories only by a creation template, ECR
 among them, refuses a put into one nobody made, and the refusal names
 the repository in the registry's own words (see
-[self-hosting](/timber/guides/self-hosting/)). An artifact is an OCI manifest whose artifact type names
+[self-hosting](/guides/self-hosting/)). An artifact is an OCI manifest whose artifact type names
 the ecosystem, whose layers are the ecosystem's own bytes and whose
 config is its own metadata, in exactly the bytes the layout writes, so
 one artifact has one digest in both (1). An attestation is a DSSE
@@ -205,7 +205,7 @@ runs.
 
 The layout is bound for a host by its bindings file, `[store] layout =
 "<path>"`, and a registry by `[store] registry = "<host>/<root>"`
-(see [self-hosting](/timber/guides/self-hosting/)). A host with no
+(see [self-hosting](/guides/self-hosting/)). A host with no
 file, or a file with no `[store]`, binds the layout at
 `~/.local/share/timber/layout`, under `$XDG_DATA_HOME` where it is
 set, and names it in its record by that path in full (118, C.2). A
@@ -228,7 +228,7 @@ at the digest it was listed at, and keeps every other; it removes
 nothing but cache entries, and no version a move reached (54), the
 record of claimed versions (22) or the ledger (34). timber never starts
 it: a scheduled workflow of the repository's own runs it (see
-[self-hosting](/timber/guides/self-hosting/)). A build whose entry is
+[self-hosting](/guides/self-hosting/)). A build whose entry is
 gone builds again (54).
 
 Each member says when an entry was pushed and removes one its own way

@@ -12,7 +12,6 @@ import { chromium } from "playwright";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "../dist");
-const base = "/timber";
 const [out = resolve(here, "../shots"), ...only] = process.argv.slice(2);
 const pages = {
   start: "/",
@@ -36,15 +35,14 @@ const types = {
 };
 const server = createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  if (!path.startsWith(base)) return res.writeHead(404).end();
-  let file = join(dist, path.slice(base.length));
+  let file = join(dist, path);
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
   if (!existsSync(file)) return res.writeHead(404).end();
   res
     .writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" })
     .end(readFileSync(file));
 }).listen(0);
-const origin = `http://127.0.0.1:${server.address().port}${base}`;
+const origin = `http://127.0.0.1:${server.address().port}`;
 
 mkdirSync(out, { recursive: true });
 // The full Chromium, which is the one the devenv shell's Nix store holds.

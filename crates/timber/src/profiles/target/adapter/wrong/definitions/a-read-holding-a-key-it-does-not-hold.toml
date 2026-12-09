@@ -1,0 +1,8 @@
+# A read naming a format, which a read does not hold.
+apply = [["tool", "deploy"]]
+
+[read]
+run = [["tool", "status"]]
+index = "/index"
+at = "/at"
+format = "json"

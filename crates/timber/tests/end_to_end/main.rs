@@ -29,6 +29,7 @@ mod ports;
 mod registry;
 mod scratch;
 
+mod adapter;
 mod build_moon;
 mod build_stamp;
 mod cargo_projection;

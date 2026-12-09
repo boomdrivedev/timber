@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/no-apply.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names no apply, which is required: the runs of the apply, in order, each the program and its arguments

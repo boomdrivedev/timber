@@ -1,0 +1,4 @@
+# A runs whose CI binding is a table naming a workflow.
+[environments.site]
+channel = "stable"
+runs = { ci = { workflow = "deploy.yml" } }

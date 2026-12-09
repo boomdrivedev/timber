@@ -60,12 +60,16 @@ component asked where status names one (136). Under `environments` come
 four counts, how many run what they should, are behind, wait on a
 person and cannot be read, each environment in exactly one; then a line
 for each environment, its state, the channel it follows, what it runs
-and since when, what it should run, and what its channel moves on:
+and since when, what it should run, and what its channel moves on. The
+line ends with what runs its apply, `applied by` then `ci`, `kind` or
+`schedule` and the name, where the environment's `runs` names one, and
+with nothing of it where it names none (see
+[what runs an environment's apply](/guides/integrations/targets/#what-runs-an-environments-apply)):
 
 ```text
 environments
   0 running what they should, 1 behind, 0 waiting, 0 unreadable
-  srv  behind on repository/stable: runs 0.2.0 (sha256:…) since 2026-11-05T09:00:00Z; should run 0.4.0 (sha256:…)
+  srv  behind on repository/stable: runs 0.2.0 (sha256:…) since 2026-11-05T09:00:00Z; should run 0.4.0 (sha256:…); applied by ci github-actions
        ahead, the versions between:
          0.3.0 at 4f2c…
            ## [0.3.0] - 2026-11-04
@@ -124,9 +128,11 @@ store for the drive holds, absent on a drive no publish recorded in
 channel never promoted are three answers, each carrying the store's own
 words, and one channel's or one
 environment's answer leaves every other shown (58, 59).
-`timber status --json` prints the same answer as one document, and
-asking reaches no signer and no target and writes nothing but the
-host's copies (60).
+`timber status --json` prints the same answer as one document, each
+environment carrying what runs its apply as `applied_by`, one key, `ci`,
+`kind` or `schedule`, whose value is the name, as the policy file writes
+`runs`, and no `applied_by` where it names none; and asking reaches no
+signer and no target and writes nothing but the host's copies (60).
 
 ## The pages
 
