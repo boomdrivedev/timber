@@ -15,9 +15,13 @@ use timber_core::{
 };
 use timber_fakes::{
     BuildOp, FakeProjection, FakeStore, Fault, LandingOp, LedgerOp, PolicyOp, ProjectionOp,
-    SignerOp, StoreOp, Times, NOW,
+    Recording, SignerOp, StoreOp, Times, NOW,
 };
 use timber_seams::Ledger as _;
+use timber_seams::{
+    moved_name, ChannelId, ChannelName, DeclaredEnvironment, DeclaredPolicy, EnvironmentName,
+    MovedTo, PolicyEnvironment,
+};
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
     Contents, Digest, EcosystemName, Envelope, Held, IndexMeta, Landing, Layout, Manifest, Miss,
@@ -1973,9 +1977,10 @@ fn a_publish_moves_no_channel_and_reaches_no_target() {
     let asked: Vec<LedgerOp> = world.fakes.ledger.calls().iter().map(|c| c.op).collect();
     assert_eq!(
         asked,
-        [LedgerOp::Record],
-        "a publish asked the keeper more than its record"
+        [LedgerOp::Record, LedgerOp::Record],
+        "a publish asked the keeper more than its policy's record and its publish's"
     );
+    assert_eq!(records(&world), ["policy", "publish"]);
     assert_eq!(target.calls(), []);
     let named: Vec<_> = world
         .fakes
@@ -2747,4 +2752,225 @@ fn a_publish_to_a_store_with_no_roots_answers_nothing_of_a_root() {
         "the store was asked for a mark"
     );
     assert_eq!(record(&world), []);
+}
+
+// Requirement: A publish records the policy its landing declares
+
+/// The kind of each record the keeper was asked, in order.
+fn records(world: &World) -> Vec<String> {
+    world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .filter(|c| c.op == LedgerOp::Record)
+        .map(|c| {
+            c.given["record"]["record"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect()
+}
+
+/// The environment `name` of `component`, following its channel
+/// `channel` and applied by `applied_by`.
+fn environment(
+    component: &str,
+    name: &str,
+    channel: &str,
+    applied_by: Option<AppliedBy>,
+) -> DeclaredEnvironment {
+    DeclaredEnvironment {
+        name: EnvironmentName::new(name),
+        channel: ChannelId::new(
+            Some(ComponentName::new(component)),
+            ChannelName::new(channel),
+        ),
+        waits: false,
+        approvers: vec![],
+        target: None,
+        applied_by,
+    }
+}
+
+/// `environment` as a declared policy names it.
+fn named(environment: &DeclaredEnvironment) -> PolicyEnvironment {
+    PolicyEnvironment {
+        component: environment.channel.component_name(),
+        environment: environment.name.clone(),
+        channel: environment.channel.name.clone(),
+        applied_by: environment.applied_by.clone(),
+    }
+}
+
+#[test]
+fn a_publish_records_its_landings_policy_before_its_versions() {
+    let mut world = World::new();
+    let target = world.fakes.target(&TargetProfile::new("fake"));
+    let srv = environment(
+        "lib",
+        "srv",
+        "beta",
+        Some(AppliedBy::Ci("github-actions".into())),
+    );
+    world.fakes.policy.declares_at(&world.head, srv.clone());
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let policy = DeclaredPolicy {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        environments: vec![named(&srv)],
+        channels: vec![],
+    };
+    assert_eq!(publish.policy, Ok(policy.clone()));
+    assert_eq!(records(&world), ["policy", "publish"]);
+    assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
+    let (version, _) = version_of(publish.components[0].1.as_ref().unwrap());
+    assert_eq!(version, &Version::new("0.2.0"));
+    assert_eq!(target.calls(), [], "the publish reached the target");
+    let json = serde_json::to_value(&publish).unwrap();
+    assert_eq!(json["policy"]["answer"], "ok", "{json}");
+    assert_eq!(
+        json["policy"]["value"]["environments"][0]["applied_by"],
+        serde_json::json!({ "ci": "github-actions" }),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_landing_that_touched_no_component_records_its_policy() {
+    let world = World::new();
+    world.repo.tag("lib-v0.2.0", &world.head);
+    let docs = world.repo.touch("docs: a readme", &["docs"]);
+    world.fakes.landing.land(&world.main, &docs);
+    let srv = environment("lib", "srv", "beta", None);
+    world.fakes.policy.declares_at(&docs, srv.clone());
+    let publish = world
+        .publish(&Ask {
+            revision: docs.clone(),
+            ..world.ask()
+        })
+        .unwrap();
+    assert!(
+        publish
+            .components
+            .iter()
+            .all(|(_, a)| matches!(a, Ok(Published::Unchanged { .. }))),
+        "{publish:?}"
+    );
+    let held = world.fakes.ledger.policies_recorded();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].revision, docs);
+    assert_eq!(held[0].environments, [named(&srv)]);
+    assert_eq!(publish.policy, Ok(held[0].clone()));
+}
+
+#[test]
+fn a_publish_of_one_component_records_the_whole_policy() {
+    let world = World::new();
+    let (srv, www) = (
+        environment("lib", "srv", "beta", None),
+        environment("web", "www", "stable", None),
+    );
+    world.fakes.policy.declares_at(&world.head, srv.clone());
+    world.fakes.policy.declares_at(&world.head, www.clone());
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let policy = publish.policy.expect("the policy was recorded");
+    assert_eq!(policy.environments, [named(&srv), named(&www)]);
+    assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
+}
+
+#[test]
+fn environments_that_cannot_be_read_stop_no_component() {
+    let world = World::new();
+    world.fakes.policy.fault(
+        PolicyOp::Environments,
+        Fault::Unreadable("bad table".into()),
+        Times::UntilHealed,
+    );
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let (version, _) = version_of(publish.components[0].1.as_ref().unwrap());
+    assert_eq!(version, &Version::new("0.2.0"));
+    match &publish.policy {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("bad table"), "{u:?}");
+            assert_eq!(u.source.seam, Seam::Policy);
+        }
+        other => panic!("a policy that cannot be read answered {other:?}"),
+    }
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+    assert_eq!(world.fakes.ledger.publishes_recorded().len(), 1);
+    assert_eq!(records(&world), ["publish"]);
+}
+
+#[test]
+fn a_policy_the_keeper_cannot_hold_stops_no_component() {
+    let world = World::new();
+    world.fakes.ledger.fault_recording(
+        Recording::Policy,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let (version, _) = version_of(publish.components[0].1.as_ref().unwrap());
+    assert_eq!(version, &Version::new("0.2.0"));
+    match &publish.policy {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
+            assert_eq!(u.source.seam, Seam::Ledger);
+        }
+        other => panic!("a policy the keeper cannot hold answered {other:?}"),
+    }
+    let published = world.fakes.ledger.publishes_recorded();
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(published[0].version, Version::new("0.2.0"));
+    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+}
+
+#[test]
+fn a_revision_not_landed_records_no_policy() {
+    let world = World::new();
+    let ask = Ask {
+        branch: Branch::new("release"),
+        ..world.ask()
+    };
+    assert!(matches!(world.publish(&ask), Err(SeamError::Refused(_))));
+    assert_eq!(world.fakes.policy.calls(), [], "the policy was asked");
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(records(&world), ["refusal"]);
+}
+
+#[test]
+fn a_publish_under_a_root_left_records_no_policy() {
+    let world = World::new();
+    world.fakes.roots.bind(&repository("acme", "site"));
+    let store = &world.fakes.store;
+    let mark = store
+        .put_bytes(
+            &MovedTo {
+                to: repository("acme", "web"),
+            }
+            .to_bytes(),
+        )
+        .unwrap()
+        .digest;
+    store.name(&moved_name(), &mark, None).unwrap();
+    match world.publish(&world.ask()) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::RootMoved {
+                from: repository("acme", "site"),
+                to: repository("acme", "web"),
+            }
+        ),
+        other => panic!("a publish under a root left answered {other:?}"),
+    }
+    let asked: Vec<PolicyOp> = world.fakes.policy.calls().iter().map(|c| c.op).collect();
+    assert!(
+        !asked.contains(&PolicyOp::Channels) && !asked.contains(&PolicyOp::Environments),
+        "the policy's channels or environments were asked: {asked:?}"
+    );
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(records(&world), ["refusal"]);
 }

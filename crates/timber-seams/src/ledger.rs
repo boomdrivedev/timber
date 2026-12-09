@@ -15,8 +15,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope,
-    EnvironmentName, Name, Read, RepositoryName, Revision, SeamResult, SignerId, Source, Version,
+    AppliedBy, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Moves, Name, PolicyChannels, Read,
+    RepositoryName, Revision, SeamResult, SignerId, Source, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -267,14 +268,110 @@ pub struct ActRefused {
     pub at: u64,
 }
 
-/// What the keeper records beside the chains: a publish, a report or a
-/// refusal (timbers-records-are-events-of-its-store-for-each-drive).
+/// The policy a landed revision declares, as the publish of the landing
+/// hands it to the keeper: the branch and the revision, each environment
+/// the policy declares and each channel in force, in the order the
+/// policy answers them (timbers-records-are-events-of-its-store-for-each-drive).
+/// It carries no target's settings and acts on nothing: an apply reads
+/// the policy from the landed revision
+/// (the-policy-is-read-from-a-landed-revision).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredPolicy {
+    pub branch: Branch,
+    pub revision: Revision,
+    pub environments: Vec<PolicyEnvironment>,
+    pub channels: Vec<PolicyChannel>,
+}
+
+/// An environment of a declared policy: its component, the channel it
+/// follows, which is the one made for it where it waits or comes after
+/// another, and what runs its apply where the policy names it
+/// (an-apply-runs-wherever-the-operator-binds-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyEnvironment {
+    pub component: ComponentName,
+    pub environment: EnvironmentName,
+    pub channel: ChannelName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_by: Option<AppliedBy>,
+}
+
+/// A channel in force of a declared policy: its component, the channel
+/// of that component it is bound to or none, and the environments it
+/// comes after, in the order the policy writes them
+/// (a-channel-is-its-component-and-its-name).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyChannel {
+    pub component: ComponentName,
+    pub channel: ChannelName,
+    pub bound_to: Option<ChannelName>,
+    #[serde(default)]
+    pub after: Vec<EnvironmentName>,
+}
+
+impl DeclaredPolicy {
+    /// The policy that `revision` of `branch` declares, made from the
+    /// policy seam's answers: each environment with its channel's
+    /// component, and each channel in force with the channel it is bound
+    /// to and the environments it comes after. A given held off is not
+    /// in force and is left out.
+    pub fn of(
+        branch: Branch,
+        revision: Revision,
+        channels: &PolicyChannels,
+        environments: &[DeclaredEnvironment],
+    ) -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch,
+            revision,
+            environments: environments
+                .iter()
+                .map(|environment| PolicyEnvironment {
+                    component: environment.channel.component_name(),
+                    environment: environment.name.clone(),
+                    channel: environment.channel.name.clone(),
+                    applied_by: environment.applied_by.clone(),
+                })
+                .collect(),
+            channels: channels
+                .in_force
+                .iter()
+                .map(|declared| PolicyChannel {
+                    component: declared.channel.component_name(),
+                    channel: declared.channel.name.clone(),
+                    bound_to: declared.bound_to().map(|to| to.name),
+                    after: match &declared.moves {
+                        Moves::Bound { after, .. } => after.clone(),
+                        Moves::EachPublish { .. } | Moves::Promotion => vec![],
+                    },
+                })
+                .collect(),
+        }
+    }
+
+    /// Whether `other` declares the same environments and channels as
+    /// this policy; the branch and the revision are not compared.
+    pub fn declares_the_same(&self, other: &DeclaredPolicy) -> bool {
+        self.environments == other.environments && self.channels == other.channels
+    }
+
+    /// Whether the policy declares no environment and no channel, which
+    /// a keeper holding no policy takes as the one it holds.
+    pub fn declares_nothing(&self) -> bool {
+        self.environments.is_empty() && self.channels.is_empty()
+    }
+}
+
+/// What the keeper records beside the chains: a publish, a report, a
+/// refusal or the policy a landing declares
+/// (timbers-records-are-events-of-its-store-for-each-drive).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "record", rename_all = "snake_case")]
 pub enum Record {
     Publish(Publish),
     Report(EnvironmentReport),
     Refusal(ActRefused),
+    Policy(DeclaredPolicy),
 }
 
 /// A report the keeper answers: the index it is about and its envelope as
@@ -369,12 +466,17 @@ pub trait Ledger {
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn chain(&self, channel: &ChannelId) -> SeamResult<Chain>;
 
-    /// `record` held: a publish, a report or a refusal. One whose like the
-    /// keeper holds already is answered held and kept once: a publish by
-    /// its component and version, a report by its envelope's digest. A
-    /// record is held whatever the store's sync, waiting on the host's
-    /// copy until it goes (a-refused-push-waits-on-its-copy-and-is-shown);
-    /// where the store cannot take it, unreadable with the store's words.
+    /// `record` held: a publish, a report, a refusal or a policy. One whose
+    /// like the keeper holds already is answered held and kept once: a
+    /// publish by its component and version, a report by its envelope's
+    /// digest. A policy is written only where the repository's newest
+    /// policy, read from the source, declares other environments or
+    /// channels, holding none counting as a policy that declares neither;
+    /// where the keeper does not read its store from the source, it writes
+    /// the policy whatever it holds. A record is held whatever the store's
+    /// sync, waiting on the host's copy until it goes
+    /// (a-refused-push-waits-on-its-copy-and-is-shown); where the store
+    /// cannot take it, unreadable with the store's words.
     fn record(&self, record: &Record) -> SeamResult<()>;
 
     /// The publishes the keeper holds of `component`, or of every
@@ -399,6 +501,13 @@ pub trait Ledger {
     /// were recorded, each as it was recorded; absent where it holds none,
     /// and unreadable naming a record that cannot be read, never absent.
     fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
+
+    /// Every policy the keeper holds of the repository, under the root it
+    /// is bound for, in the order recorded, each as recorded; absent where
+    /// it holds none, and unreadable naming a record that cannot be read,
+    /// never absent. Where it never read its store from the source and
+    /// cannot reach it, unreadable with the source's words.
+    fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>>;
 
     /// The sync of the store the keeper keeps, read with no call to a
     /// remote.
@@ -426,7 +535,7 @@ pub trait Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{round_trip, Signature, IN_TOTO};
+    use crate::{round_trip, DeclaredChannel, HeldChannel, Signature, IN_TOTO};
 
     fn promotion() -> Promotion {
         Promotion {
@@ -680,9 +789,218 @@ mod tests {
         }
     }
 
+    fn lib(name: &str) -> ChannelId {
+        ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name))
+    }
+
+    fn environment(
+        name: &str,
+        channel: ChannelId,
+        applied_by: Option<AppliedBy>,
+    ) -> DeclaredEnvironment {
+        DeclaredEnvironment {
+            name: EnvironmentName::new(name),
+            channel,
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by,
+        }
+    }
+
+    fn policy(revision: &str) -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new(revision),
+            environments: vec![PolicyEnvironment {
+                component: ComponentName::new("lib"),
+                environment: EnvironmentName::new("srv"),
+                channel: ChannelName::new("beta"),
+                applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+            }],
+            channels: vec![PolicyChannel {
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("beta"),
+                bound_to: None,
+                after: vec![],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_declared_policy_is_made_from_the_policys_answers() {
+        let channels = PolicyChannels {
+            in_force: vec![
+                DeclaredChannel {
+                    channel: lib("beta"),
+                    moves: Moves::EachPublish { prereleases: false },
+                },
+                DeclaredChannel {
+                    channel: lib("eu"),
+                    moves: Moves::Bound {
+                        to: ChannelName::new("us"),
+                        after: vec![EnvironmentName::new("us")],
+                    },
+                },
+                DeclaredChannel {
+                    channel: lib("prod"),
+                    moves: Moves::Promotion,
+                },
+            ],
+            held: vec![HeldChannel {
+                channel: DeclaredChannel {
+                    channel: lib("stable"),
+                    moves: Moves::Bound {
+                        to: ChannelName::new("beta"),
+                        after: vec![],
+                    },
+                },
+                switch: "stable = {}".into(),
+            }],
+        };
+        let environments = [
+            environment(
+                "srv",
+                lib("beta"),
+                Some(AppliedBy::Kind("timber/apply".into())),
+            ),
+            environment("prod", lib("prod"), None),
+        ];
+        let made = DeclaredPolicy::of(
+            Branch::new("main"),
+            Revision::new("4f2a9c1"),
+            &channels,
+            &environments,
+        );
+        let lib_ = ComponentName::new("lib");
+        assert_eq!(made.branch, Branch::new("main"));
+        assert_eq!(made.revision, Revision::new("4f2a9c1"));
+        assert_eq!(
+            made.environments,
+            vec![
+                PolicyEnvironment {
+                    component: lib_.clone(),
+                    environment: EnvironmentName::new("srv"),
+                    channel: ChannelName::new("beta"),
+                    applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                },
+                PolicyEnvironment {
+                    component: lib_.clone(),
+                    environment: EnvironmentName::new("prod"),
+                    channel: ChannelName::new("prod"),
+                    applied_by: None,
+                },
+            ]
+        );
+        assert_eq!(
+            made.channels,
+            vec![
+                PolicyChannel {
+                    component: lib_.clone(),
+                    channel: ChannelName::new("beta"),
+                    bound_to: None,
+                    after: vec![],
+                },
+                PolicyChannel {
+                    component: lib_.clone(),
+                    channel: ChannelName::new("eu"),
+                    bound_to: Some(ChannelName::new("us")),
+                    after: vec![EnvironmentName::new("us")],
+                },
+                PolicyChannel {
+                    component: lib_,
+                    channel: ChannelName::new("prod"),
+                    bound_to: None,
+                    after: vec![],
+                },
+            ],
+            "the held given `stable` is left out"
+        );
+
+        let undeclared = DeclaredPolicy::of(
+            Branch::new("main"),
+            Revision::new("4f2a9c1"),
+            &PolicyChannels::default(),
+            &[environment(
+                "production",
+                ChannelId::new(None, ChannelName::new("stable")),
+                None,
+            )],
+        );
+        assert_eq!(
+            undeclared.environments[0].component,
+            ComponentName::new("repository")
+        );
+        assert!(!undeclared.declares_nothing());
+        assert!(DeclaredPolicy::of(
+            Branch::new("main"),
+            Revision::new("4f2a9c1"),
+            &PolicyChannels::default(),
+            &[],
+        )
+        .declares_nothing());
+    }
+
+    #[test]
+    fn two_policies_of_two_revisions_declare_the_same() {
+        let first = policy("4f2a9c1");
+        let later = DeclaredPolicy {
+            branch: Branch::new("release"),
+            ..policy("7b0e3d9")
+        };
+        assert!(first.declares_the_same(&later));
+        assert!(later.declares_the_same(&first));
+
+        let other_runs = DeclaredPolicy {
+            environments: vec![PolicyEnvironment {
+                applied_by: Some(AppliedBy::Ci("github-actions".into())),
+                ..policy("4f2a9c1").environments[0].clone()
+            }],
+            ..policy("4f2a9c1")
+        };
+        assert!(!first.declares_the_same(&other_runs));
+
+        let after = DeclaredPolicy {
+            channels: vec![PolicyChannel {
+                after: vec![EnvironmentName::new("us")],
+                ..policy("4f2a9c1").channels[0].clone()
+            }],
+            ..policy("4f2a9c1")
+        };
+        assert!(!first.declares_the_same(&after));
+    }
+
     #[test]
     fn each_record_and_answer_round_trips_through_json() {
         let report = sealed(&promotion().claim(Revision::new("77b0e3d")));
+        let ci = DeclaredPolicy {
+            environments: vec![PolicyEnvironment {
+                applied_by: Some(AppliedBy::Ci("github-actions".into())),
+                ..policy("4f2a9c1").environments[0].clone()
+            }],
+            ..policy("4f2a9c1")
+        };
+        let written = serde_json::to_value(Record::Policy(ci.clone())).unwrap();
+        assert_eq!(written["record"], "policy", "{written}");
+        assert_eq!(
+            written["environments"][0]["applied_by"],
+            serde_json::json!({ "ci": "github-actions" }),
+            "{written}"
+        );
+        round_trip(Record::Policy(ci));
+        let none = DeclaredPolicy {
+            environments: vec![PolicyEnvironment {
+                applied_by: None,
+                ..policy("4f2a9c1").environments[0].clone()
+            }],
+            ..policy("4f2a9c1")
+        };
+        let written = serde_json::to_value(&none).unwrap();
+        assert!(
+            written["environments"][0].get("applied_by").is_none(),
+            "{written}"
+        );
+        round_trip(Record::Policy(none));
         round_trip(published());
         round_trip(Publish {
             notes: None,

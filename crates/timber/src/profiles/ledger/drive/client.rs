@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports,
-    Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName,
+    HeldReports, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
+    Source, StoreSync,
 };
 use weir_resident::store::{DriveId, OpenError};
 
@@ -413,6 +414,10 @@ impl Ledger for Client {
         self.ask(false, Ask::Refusals)
     }
 
+    fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        self.ask(false, Ask::Policies)
+    }
+
     fn sync(&self) -> SeamResult<StoreSync> {
         self.ask(false, Ask::Sync)
     }
@@ -433,7 +438,9 @@ mod tests {
     use std::sync::Mutex;
 
     use tempfile::TempDir;
-    use timber_seams::{Branch, ChannelName, Revision, Version};
+    use timber_seams::{
+        AppliedBy, Branch, ChannelName, PolicyChannel, PolicyEnvironment, Revision, Version,
+    };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
 
     use super::*;
@@ -462,6 +469,55 @@ mod tests {
 
     fn beta() -> ChannelId {
         ChannelId::new(None, ChannelName::new("beta"))
+    }
+
+    /// The policy of `4f2a9c1` declaring `srv` of `lib`, following `beta`
+    /// and applied by the kind `timber/apply`, and the channel `beta`.
+    fn policy() -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            environments: vec![PolicyEnvironment {
+                component: ComponentName::new("lib"),
+                environment: EnvironmentName::new("srv"),
+                channel: ChannelName::new("beta"),
+                applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+            }],
+            channels: vec![PolicyChannel {
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("beta"),
+                bound_to: None,
+                after: vec![],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_policy_recorded_through_the_serving_process_reads_back() {
+        let state = TempDir::new().unwrap();
+        let leading = serving(state.path(), None);
+        let (start, starts) = counting();
+        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
+        assert!(matches!(client.policies(), Err(SeamError::Absent(_))));
+        client.record(&Record::Policy(policy())).unwrap();
+        assert_eq!(client.policies().unwrap(), [policy()]);
+        assert!(!client.holds_alone(), "the command opened the store");
+        assert_eq!(leading.drives(), ["local"]);
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_policy_recorded_in_a_store_opened_alone_reads_back() {
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
+        client.record(&Record::Policy(policy())).unwrap();
+        assert!(client.holds_alone());
+        assert_eq!(client.policies().unwrap(), [policy()]);
+        drop(client);
+        let (start, _) = counting();
+        let again = Client::new(state.path(), &local(), &app(), &[], None, start);
+        assert_eq!(again.policies().unwrap(), [policy()]);
     }
 
     /// A credential store that keeps no key.

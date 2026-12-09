@@ -391,6 +391,9 @@ fn the_ledgers_append_comes_before_every_store_write() {
         fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
             self.0.refusals()
         }
+        fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+            self.0.policies()
+        }
         fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
             self.0.sync()
         }
@@ -862,6 +865,9 @@ impl Ledger for Raced {
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
         self.inner.refusals()
     }
+    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+        self.inner.policies()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.inner.sync()
     }
@@ -1220,6 +1226,9 @@ impl Ledger for BetaKept {
     }
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
         self.0.refusals()
+    }
+    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+        self.0.policies()
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()

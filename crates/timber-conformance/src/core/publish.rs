@@ -20,7 +20,13 @@
 //! repository's first publish carrying its history to its new root, and a
 //! publish under a root left refused
 //! (every-record-is-readable-with-no-timber-process-running,
-//! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head); and
+//! the policy a landing declares: a landing's policy recorded before its
+//! version, a landing that touched no component recording its policy, a
+//! policy that cannot be read and a policy the keeper cannot hold each
+//! stopping no component, and a revision not landed recording no policy
+//! (timbers-records-are-events-of-its-store-for-each-drive,
+//! the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,7 +34,11 @@ use std::rc::Rc;
 use timber_core::{
     answer_json, layout_policy_body, publish, Provenance, Publish, Published, CACHE, NOTES,
 };
-use timber_fakes::{FakeBuild, FakeStore, PROFILE};
+use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
+use timber_seams::{
+    AppliedBy, ComponentName, DeclaredEnvironment, DeclaredPolicy, EnvironmentName, PolicyChannel,
+    PolicyEnvironment, REPOSITORY_COMPONENT,
+};
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
     Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest, Miss, Name,
@@ -142,8 +152,41 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[22, 58],
             run: a_publish_under_a_root_left_is_refused,
         },
+        Scenario {
+            name: "a landing's policy recorded",
+            plays: None,
+            cites: POLICY_CITES,
+            run: a_landings_policy_recorded,
+        },
+        Scenario {
+            name: "a landing that touched no component",
+            plays: None,
+            cites: POLICY_CITES,
+            run: a_landing_that_touched_no_component,
+        },
+        Scenario {
+            name: "a policy that cannot be read",
+            plays: None,
+            cites: POLICY_CITES,
+            run: a_policy_that_cannot_be_read,
+        },
+        Scenario {
+            name: "a policy the keeper cannot hold",
+            plays: None,
+            cites: POLICY_CITES,
+            run: a_policy_the_keeper_cannot_hold,
+        },
+        Scenario {
+            name: "a revision not landed records no policy",
+            plays: None,
+            cites: POLICY_CITES,
+            run: a_revision_not_landed_records_no_policy,
+        },
     ]
 }
+
+/// The clauses each scenario of the policy a landing declares cites.
+const POLICY_CITES: &[u16] = &[57, 58, 61, 65, 131, 136];
 
 /// The world's two outputs, as the policy file declares them.
 const OUTPUTS: [&str; 2] = ["site", "server"];
@@ -550,8 +593,8 @@ fn a_landed_revision_published(world: &FakeWorld) {
     // (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
     assert_eq!(world.chain_calls(), [], "a chain was asked");
     assert!(
-        world.only_publishes_recorded(),
-        "the keeper recorded {:?}, not the publish alone",
+        world.only_publishes_and_policies_recorded(),
+        "the keeper recorded {:?}, not the publish and its policy alone",
         world.records_given()
     );
     assert_eq!(world.target_calls(), [], "a target was asked");
@@ -1019,14 +1062,32 @@ fn channels_declared_or_not(world: &FakeWorld) {
         "the publish where a channel is declared",
     );
     assert_eq!(
-        with, plain,
-        "declaring a channel changed what a publish answers"
+        with.components, plain.components,
+        "declaring a channel changed what a publish answers of its components"
+    );
+    fn channels(publish: &Publish) -> Result<Vec<PolicyChannel>, &SeamError> {
+        publish.policy.as_ref().map(|p| p.channels.clone())
+    }
+    assert_eq!(
+        channels(&plain),
+        Ok(vec![]),
+        "the policy of a world that declares no channel names one"
+    );
+    assert_eq!(
+        channels(&with),
+        Ok(vec![PolicyChannel {
+            component: ComponentName::new(REPOSITORY_COMPONENT),
+            channel: ChannelName::new(crate::world::STABLE),
+            bound_to: None,
+            after: vec![],
+        }]),
+        "the policy of a world that declares a channel does not name it"
     );
     for (w, case) in [(world, "no channel"), (&declared, "a channel declared")] {
         assert_eq!(w.chain_calls(), [], "{case}: a chain was asked");
         assert!(
-            w.only_publishes_recorded(),
-            "{case}: the keeper recorded {:?}, not the publish alone",
+            w.only_publishes_and_policies_recorded(),
+            "{case}: the keeper recorded {:?}, not the publish and its policy alone",
             w.records_given()
         );
         assert_eq!(w.target_calls(), [], "{case}: a target was asked");
@@ -1543,4 +1604,196 @@ fn a_publish_under_a_root_left_is_refused(world: &FakeWorld) {
     assert!(world.build_calls().is_empty(), "the build was asked");
     assert_eq!(world.shared().tag_at(TAG), None, "{TAG} was claimed");
     assert_eq!(record(world, &world.head), [], "the record was written");
+}
+
+/// The environment `srv` of the world's one component, following `beta`
+/// and applied by the repository's CI service `github-actions`.
+fn srv() -> DeclaredEnvironment {
+    DeclaredEnvironment {
+        name: EnvironmentName::new("srv"),
+        channel: ChannelId::new(None, ChannelName::new("beta")),
+        waits: false,
+        approvers: vec![],
+        target: None,
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+    }
+}
+
+/// [`srv`] as a declared policy names it.
+fn srv_named() -> PolicyEnvironment {
+    PolicyEnvironment {
+        component: ComponentName::new(REPOSITORY_COMPONENT),
+        environment: EnvironmentName::new("srv"),
+        channel: ChannelName::new("beta"),
+        applied_by: Some(AppliedBy::Ci("github-actions".into())),
+    }
+}
+
+/// The publish's policy, unreadable with `words`, or the scenario fails
+/// naming `case`.
+fn policy_unreadable(publish: &Publish, words: &str, seam: Seam, case: &str) {
+    match &publish.policy {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some(words), "{case}: {u:?}");
+            assert_eq!(u.source.seam, seam, "{case}: {u:?}");
+        }
+        other => panic!("{case} answered {other:?}"),
+    }
+}
+
+/// A landing whose policy declares `srv` following `beta` and applied by
+/// the CI service `github-actions`, published: the keeper records the
+/// policy before the version's publish, and the answer names it
+/// (timbers-records-are-events-of-its-store-for-each-drive).
+fn a_landings_policy_recorded(world: &FakeWorld) {
+    passing(world, &world.head);
+    world.fakes.policy.declares_at(&world.head, srv());
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    let policy = DeclaredPolicy {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        environments: vec![srv_named()],
+        channels: vec![],
+    };
+    assert_eq!(
+        world.records_given(),
+        ["policy", "publish"],
+        "the policy was not recorded before the version's publish"
+    );
+    assert_eq!(
+        world.fakes.ledger.policies_recorded(),
+        std::slice::from_ref(&policy),
+        "the keeper holds another policy than the landing's"
+    );
+    assert_eq!(
+        publish.policy,
+        Ok(policy),
+        "the publish's answer names another policy"
+    );
+    assert!(
+        matches!(
+            &publish.components[..],
+            [(_, Ok(Published::Version { .. }))]
+        ),
+        "the version was not published: {publish:?}"
+    );
+    assert_eq!(world.target_calls(), [], "a target was asked");
+}
+
+/// In a repository declaring `lib` and `app`, a revision that touched
+/// neither since its last release, whose policy declares `srv` of `lib`,
+/// published: every component unchanged, and the keeper holds the
+/// policy. The repository's one undeclared component covers every path,
+/// so the scenario runs over a world of two components of its own.
+fn a_landing_that_touched_no_component(_: &FakeWorld) {
+    let world = &FakeWorld::two_components();
+    world.repo().tag("lib-v0.2.0", &world.head);
+    let docs = world
+        .repo()
+        .commit(&[("README.md", "a readme\n")], "docs: a readme");
+    world.repo().push();
+    world.land(&docs, &[]);
+    let srv = DeclaredEnvironment {
+        channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta")),
+        ..srv()
+    };
+    world.fakes.policy.declares_at(&docs, srv);
+    let publish = ok(world.publish(&world.ask(&docs)), "the publish");
+    assert!(
+        publish
+            .components
+            .iter()
+            .all(|(_, answer)| matches!(answer, Ok(Published::Unchanged { .. }))),
+        "a component was not unchanged: {publish:?}"
+    );
+    let held = world.fakes.ledger.policies_recorded();
+    assert_eq!(held.len(), 1, "the keeper holds {held:?}");
+    assert_eq!(held[0].revision, docs, "the policy names another revision");
+    assert_eq!(
+        held[0].environments,
+        [PolicyEnvironment {
+            component: ComponentName::new("lib"),
+            ..srv_named()
+        }]
+    );
+    assert_eq!(publish.policy, Ok(held[0].clone()));
+}
+
+/// The policy's environments unreadable with `bad table`: the version is
+/// published, the policy answers unreadable with those words, and the
+/// keeper holds no policy and no refusal
+/// (absent-refused-and-unreadable-are-three-answers).
+fn a_policy_that_cannot_be_read(world: &FakeWorld) {
+    passing(world, &world.head);
+    world.fakes.policy.fault(
+        PolicyOp::Environments,
+        Fault::Unreadable("bad table".into()),
+        Times::UntilHealed,
+    );
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    assert!(
+        matches!(
+            &publish.components[..],
+            [(_, Ok(Published::Version { .. }))]
+        ),
+        "the version was not published: {publish:?}"
+    );
+    policy_unreadable(
+        &publish,
+        "bad table",
+        Seam::Policy,
+        "a policy that cannot be read",
+    );
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+    assert_eq!(world.records_given(), ["publish"]);
+}
+
+/// The keeper's record of a policy unreadable with `disk full`: the
+/// version is published and its publish recorded, and the policy answers
+/// unreadable with those words.
+fn a_policy_the_keeper_cannot_hold(world: &FakeWorld) {
+    passing(world, &world.head);
+    world.fakes.ledger.fault_recording(
+        Recording::Policy,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
+    assert!(
+        matches!(
+            &publish.components[..],
+            [(_, Ok(Published::Version { .. }))]
+        ),
+        "the version was not published: {publish:?}"
+    );
+    policy_unreadable(
+        &publish,
+        "disk full",
+        Seam::Ledger,
+        "a policy the keeper cannot hold",
+    );
+    let published = world.fakes.ledger.publishes_recorded();
+    assert_eq!(published.len(), 1, "the keeper holds {published:?}");
+    assert_eq!(published[0].version, Version::new(VERSION));
+    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+}
+
+/// A revision the branch has not landed, published: the policy is asked
+/// nothing, and the keeper records the publish's refusal and no policy.
+fn a_revision_not_landed_records_no_policy(world: &FakeWorld) {
+    world.outputs(
+        &world.head,
+        &[("site", Outcome::Pass), ("server", Outcome::Pass)],
+    );
+    assert!(
+        matches!(
+            world.publish(&world.ask(&world.head)),
+            Err(SeamError::Refused(_))
+        ),
+        "a revision not landed was published"
+    );
+    assert_eq!(world.fakes.policy.calls(), [], "the policy was asked");
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(world.records_given(), ["refusal"]);
 }

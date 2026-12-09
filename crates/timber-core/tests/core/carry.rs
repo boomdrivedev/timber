@@ -297,6 +297,9 @@ impl Ledger for BoundAlone<'_> {
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
         self.bound.refusals()
     }
+    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+        self.bound.policies()
+    }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.bound.sync()
     }

@@ -1,7 +1,9 @@
 //! The keeper's operations over timber's open store for a drive: a
 //! promotion appended as one commit at the head the store's leader reads,
 //! each channel's chain read in commit order across the repository's
-//! roots, each publish, report and refusal recorded and answered back, and
+//! roots, each publish, report and refusal recorded and answered back,
+//! each policy a landing declares recorded once where the repository's
+//! newest declares other environments or channels and answered back, and
 //! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-ledger-is-a-signed-chain-held-behind-a-seam,
 //! timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader).
@@ -22,7 +24,10 @@
 //! unreadable with them where it was never read so. An append takes only
 //! a read from the source (nothing-acts-on-a-chain-read-as-last-read). A
 //! record is held whatever the read, and waits on the host's copy
-//! (a-refused-push-waits-on-its-copy-and-is-shown).
+//! (a-refused-push-waits-on-its-copy-and-is-shown); a policy is compared
+//! with the newest only while the store is read from its source, and
+//! written whatever it holds otherwise, since a copy behind may lack a
+//! newer one another host recorded.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -31,10 +36,11 @@ use base64::Engine;
 use livestore_schema::EventInput;
 use serde_json::{Map, Value};
 use timber_seams::{
-    canonical, utc, utc_seconds, Act, ActRefused, Branch, Chain, ChannelId, Claim, CloudSync,
-    ComponentName, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, NotesFrom,
-    Promotion, Publish, PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError,
-    SeamResult, Source, StoreSync, SyncFailure, Version, Why,
+    canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
+    Claim, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName, HeldReport,
+    HeldReports, NotesFrom, PolicyChannel, PolicyEnvironment, Promotion, Publish, PushRefusal,
+    Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Source, StoreSync,
+    SyncFailure, Version, Why,
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -443,7 +449,11 @@ impl<'a> Keeper<'a> {
 
     /// `record` held, whatever the read: a publish once by its component
     /// and version, a report once by its envelope's digest, each refusal
-    /// as it comes.
+    /// as it comes, and a policy written only where the repository's
+    /// newest, read from the source, declares other environments or
+    /// channels, none counting as a policy that declares neither; where
+    /// the store is not read from its source, the policy is written
+    /// whatever it holds.
     pub async fn record(&self, record: &Record) -> SeamResult<()> {
         let bound = v1::Repository(self.keeping.bound().to_string());
         let event = match record {
@@ -505,6 +515,28 @@ impl<'a> Keeper<'a> {
                     envelope: v1::Envelope(encoded(&report.envelope)),
                 })
             }
+            Record::Policy(policy) => {
+                let what = format!("the policy of {}", policy.revision);
+                if self.read() == Ok(Read::Source) {
+                    let newest = self.rows(
+                        &format!(
+                            "select * from policies where repository = {} order by seq desc limit 1",
+                            literal(self.keeping.bound())
+                        ),
+                        &what,
+                    )?;
+                    let held = match newest.first() {
+                        Some(row) => policy_of(row)
+                            .map_err(|said| self.unreadable(&what, said))?
+                            .declares_the_same(policy),
+                        None => policy.declares_nothing(),
+                    };
+                    if held {
+                        return Ok(());
+                    }
+                }
+                Event::Declared(declared(bound, policy))
+            }
             Record::Refusal(refused) => Event::Refused(v1::Refused {
                 repository: bound,
                 act: match refused.act {
@@ -534,7 +566,9 @@ impl<'a> Keeper<'a> {
         let what = match &event {
             Event::Published(_) => "the record of a publish",
             Event::Reported(_) => "the record of a report",
-            _ => "the record of a refusal",
+            Event::Declared(_) => "the record of a policy",
+            Event::Promoted(_) => "the record of a promotion",
+            Event::Refused(_) => "the record of a refusal",
         };
         self.commit(vec![event], what).await
     }
@@ -626,6 +660,30 @@ impl<'a> Keeper<'a> {
         Ok(held)
     }
 
+    /// Every policy held of the bound root, in the order recorded, each as
+    /// recorded: absent where none is held, and unreadable with the sync's
+    /// words where the store was never read from its source. A moved
+    /// repository's policies are those recorded under its root now.
+    pub fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        let what = "the policies";
+        self.read().map_err(|said| self.unreadable(what, said))?;
+        let held = self
+            .rows(
+                &format!(
+                    "select * from policies where repository = {} order by seq",
+                    literal(self.keeping.bound())
+                ),
+                what,
+            )?
+            .iter()
+            .map(|row| policy_of(row).map_err(|said| self.unreadable(what, said)))
+            .collect::<SeamResult<Vec<DeclaredPolicy>>>()?;
+        if held.is_empty() {
+            return Err(SeamError::absent(&self.source(), "policies"));
+        }
+        Ok(held)
+    }
+
     /// The store's sync, read with no call to a remote.
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
@@ -683,6 +741,113 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
     row.get(column)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("a row holds no {column}"))
+}
+
+/// The event of `policy`, recorded under the root `bound` now: what runs
+/// each environment's apply written as the binding `by` and its `name`.
+fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
+    v1::Declared {
+        repository: bound,
+        branch: policy.branch.to_string(),
+        revision: v1::Revision(policy.revision.to_string()),
+        environments: policy
+            .environments
+            .iter()
+            .map(|e| v1::DeclaredEnvironmentsItem {
+                component: v1::Component(e.component.to_string()),
+                environment: v1::Environment(e.environment.to_string()),
+                channel: v1::Channel(e.channel.to_string()),
+                applied_by: e.applied_by.as_ref().map(applied_by_written),
+            })
+            .collect(),
+        channels: policy
+            .channels
+            .iter()
+            .map(|c| v1::DeclaredChannelsItem {
+                component: v1::Component(c.component.to_string()),
+                channel: v1::Channel(c.channel.to_string()),
+                bound_to: c.bound_to.as_ref().map(ToString::to_string),
+                after: c
+                    .after
+                    .iter()
+                    .map(|e| v1::Environment(e.to_string()))
+                    .collect(),
+            })
+            .collect(),
+        at: utc(now()),
+    }
+}
+
+/// What runs an apply as the event writes it: the binding by `by` and its
+/// one name by `name`, since weir takes no union of strings.
+fn applied_by_written(applied_by: &AppliedBy) -> v1::DeclaredEnvironmentsItemAppliedBy {
+    use v1::DeclaredEnvironmentsItemAppliedByBy as By;
+    let (by, name) = match applied_by {
+        AppliedBy::Ci(name) => (By::Ci, name),
+        AppliedBy::Kind(name) => (By::Kind, name),
+        AppliedBy::Schedule(name) => (By::Schedule, name),
+    };
+    v1::DeclaredEnvironmentsItemAppliedBy {
+        by,
+        name: name.clone(),
+    }
+}
+
+/// What runs an apply, read back from the event's `by` and `name`.
+fn applied_by_read(written: &v1::DeclaredEnvironmentsItemAppliedBy) -> AppliedBy {
+    use v1::DeclaredEnvironmentsItemAppliedByBy as By;
+    let name = written.name.clone();
+    match written.by {
+        By::Ci => AppliedBy::Ci(name),
+        By::Kind => AppliedBy::Kind(name),
+        By::Schedule => AppliedBy::Schedule(name),
+    }
+}
+
+/// The value of a row's json column `column`, which the store answers as
+/// its text or as the value itself, read as `T`.
+fn json_column<T: serde::de::DeserializeOwned>(
+    row: &Map<String, Value>,
+    column: &str,
+) -> Result<T, String> {
+    let read = match row.get(column) {
+        Some(Value::String(json)) => serde_json::from_str(json),
+        Some(other) => serde_json::from_value(other.clone()),
+        None => return Err(format!("a row holds no {column}")),
+    };
+    read.map_err(|e| format!("a policy's {column} do not read: {e}"))
+}
+
+/// The policy a row of `policies` holds.
+fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
+    let environments: Vec<v1::DeclaredEnvironmentsItem> = json_column(row, "environments")?;
+    let channels: Vec<v1::DeclaredChannelsItem> = json_column(row, "channels")?;
+    Ok(DeclaredPolicy {
+        branch: Branch::new(text_of(row, "branch")?),
+        revision: Revision::new(text_of(row, "revision")?),
+        environments: environments
+            .iter()
+            .map(|e| PolicyEnvironment {
+                component: ComponentName::new(e.component.0.as_str()),
+                environment: EnvironmentName::new(e.environment.0.as_str()),
+                channel: ChannelName::new(e.channel.0.as_str()),
+                applied_by: e.applied_by.as_ref().map(applied_by_read),
+            })
+            .collect(),
+        channels: channels
+            .iter()
+            .map(|c| PolicyChannel {
+                component: ComponentName::new(c.component.0.as_str()),
+                channel: ChannelName::new(c.channel.0.as_str()),
+                bound_to: c.bound_to.as_deref().map(ChannelName::new),
+                after: c
+                    .after
+                    .iter()
+                    .map(|e| EnvironmentName::new(e.0.as_str()))
+                    .collect(),
+            })
+            .collect(),
+    })
 }
 
 /// The publish a row of `publishes` holds.
@@ -773,4 +938,208 @@ fn fork(chain: &[(Envelope, Option<Digest>)]) -> Option<Why> {
             claims,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::super::open::{self, LOCAL};
+    use super::*;
+
+    fn local() -> DriveId {
+        DriveId::new(LOCAL).unwrap()
+    }
+
+    fn repository(name: &str) -> RepositoryName {
+        RepositoryName {
+            owner: "Acme".into(),
+            name: name.into(),
+        }
+    }
+
+    async fn opened(kit: &Kit) -> OpenStore {
+        open::open(
+            kit.state(),
+            &local(),
+            None,
+            kit.tasks().tracker(),
+            kit.tasks().token().child_token(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("the store did not open: {error}"))
+    }
+
+    /// The policy of `revision` declaring `environment` of `lib`, following
+    /// `beta` and applied by `applied_by`, and the channel `beta`.
+    fn policy(revision: &str, environment: &str, applied_by: Option<AppliedBy>) -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new(revision),
+            environments: vec![PolicyEnvironment {
+                component: ComponentName::new("lib"),
+                environment: EnvironmentName::new(environment),
+                channel: ChannelName::new("beta"),
+                applied_by,
+            }],
+            channels: vec![PolicyChannel {
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("beta"),
+                bound_to: None,
+                after: vec![],
+            }],
+        }
+    }
+
+    fn rows(store: &OpenStore) -> Vec<Map<String, Value>> {
+        store
+            .leader()
+            .expect("the store is open")
+            .query("select * from policies order by seq")
+            .unwrap()
+    }
+
+    #[test]
+    fn a_policy_is_held_once_where_the_newest_declares_the_same() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            for revision in ["4f2a9c1", "7b0e3d9"] {
+                keeper
+                    .record(&Record::Policy(policy(revision, "srv", None)))
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(keeper.policies(), Ok(vec![policy("4f2a9c1", "srv", None)]));
+            assert_eq!(rows(&store).len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_policy_back_as_it_was_is_written_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            let made = [
+                policy("a1", "srv", None),
+                policy("b2", "web", None),
+                policy("c3", "srv", None),
+            ];
+            for policy in &made {
+                keeper
+                    .record(&Record::Policy(policy.clone()))
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(keeper.policies(), Ok(made.to_vec()));
+            assert_eq!(rows(&store).len(), 3);
+        });
+    }
+
+    #[test]
+    fn a_first_policy_that_declares_nothing_writes_no_event() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            let nothing = DeclaredPolicy {
+                environments: vec![],
+                channels: vec![],
+                ..policy("4f2a9c1", "srv", None)
+            };
+            keeper
+                .record(&Record::Policy(nothing.clone()))
+                .await
+                .unwrap();
+            assert!(rows(&store).is_empty());
+            assert!(matches!(keeper.policies(), Err(SeamError::Absent(_))));
+
+            keeper
+                .record(&Record::Policy(policy("7b0e3d9", "srv", None)))
+                .await
+                .unwrap();
+            keeper
+                .record(&Record::Policy(nothing.clone()))
+                .await
+                .unwrap();
+            assert_eq!(
+                keeper.policies(),
+                Ok(vec![policy("7b0e3d9", "srv", None), nothing]),
+                "a policy that declares nothing after one that declares is written"
+            );
+        });
+    }
+
+    #[test]
+    fn each_repositorys_policies_are_its_own() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let (app, site) = (
+                Keeping::new(&repository("App"), &[]),
+                Keeping::new(&repository("Site"), &[]),
+            );
+            let (app, site) = (
+                Keeper::new(&store, &app, &reading),
+                Keeper::new(&store, &site, &reading),
+            );
+            app.record(&Record::Policy(policy("4f2a9c1", "srv", None)))
+                .await
+                .unwrap();
+            site.record(&Record::Policy(policy("7b0e3d9", "srv", None)))
+                .await
+                .unwrap();
+            assert_eq!(app.policies(), Ok(vec![policy("4f2a9c1", "srv", None)]));
+            assert_eq!(site.policies(), Ok(vec![policy("7b0e3d9", "srv", None)]));
+            let written = rows(&store);
+            assert_eq!(written.len(), 2, "{written:?}");
+            assert_eq!(written[0]["repository"], "acme/app");
+            assert_eq!(written[1]["repository"], "acme/site");
+        });
+    }
+
+    #[test]
+    fn applied_by_is_written_as_by_and_name_and_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            let made = [
+                (
+                    policy("a1", "srv", Some(AppliedBy::Ci("github-actions".into()))),
+                    serde_json::json!({ "by": "ci", "name": "github-actions" }),
+                ),
+                (
+                    policy("b2", "srv", Some(AppliedBy::Kind("timber/apply".into()))),
+                    serde_json::json!({ "by": "kind", "name": "timber/apply" }),
+                ),
+                (
+                    policy("c3", "srv", Some(AppliedBy::Schedule("nightly".into()))),
+                    serde_json::json!({ "by": "schedule", "name": "nightly" }),
+                ),
+                (policy("d4", "srv", None), Value::Null),
+            ];
+            for (policy, _) in &made {
+                keeper
+                    .record(&Record::Policy(policy.clone()))
+                    .await
+                    .unwrap();
+            }
+            let written = rows(&store);
+            for (row, (_, applied_by)) in written.iter().zip(&made) {
+                let environments: Value = json_column(row, "environments").unwrap();
+                assert_eq!(environments[0]["applied_by"], *applied_by, "{row:?}");
+            }
+            assert_eq!(
+                keeper.policies(),
+                Ok(made.iter().map(|(policy, _)| policy.clone()).collect())
+            );
+        });
+    }
 }

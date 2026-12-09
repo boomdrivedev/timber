@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A policy a landing declares",
+  "description": "The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each environment with the channel it follows and what runs its apply, and each channel in force with its binding and the environments it comes after.",
+  "x-permission": "timber.publish",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repository", "branch", "revision", "environments", "channels", "at"],
+  "properties": {
+    "repository": { "$ref": "shared.schema.json#/$defs/repository" },
+    "branch": {
+      "description": "The branch that landed the revision.",
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "description": "The landed revision that declares the policy.",
+      "$ref": "shared.schema.json#/$defs/revision"
+    },
+    "environments": {
+      "description": "Each environment the policy declares, in the order the policy answers them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["component", "environment", "channel", "applied_by"],
+        "properties": {
+          "component": {
+            "description": "The component of the channel the environment follows.",
+            "$ref": "shared.schema.json#/$defs/component"
+          },
+          "environment": { "$ref": "shared.schema.json#/$defs/environment" },
+          "channel": {
+            "description": "The channel the environment follows: the one made for it where it waits or comes after another.",
+            "$ref": "shared.schema.json#/$defs/channel"
+          },
+          "applied_by": {
+            "description": "What runs the environment's apply, as the policy writes `runs`, or null where it writes none.",
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["by", "name"],
+            "properties": {
+              "by": {
+                "description": "The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.",
+                "type": "string",
+                "enum": ["ci", "kind", "schedule"]
+              },
+              "name": {
+                "description": "The binding's one name, as the policy writes it.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "channels": {
+      "description": "Each channel in force, in the order the policy answers them; never a given held off.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["component", "channel", "bound_to", "after"],
+        "properties": {
+          "component": { "$ref": "shared.schema.json#/$defs/component" },
+          "channel": { "$ref": "shared.schema.json#/$defs/channel" },
+          "bound_to": {
+            "description": "The channel of the same component this one is bound to, or null where it moves on each publish or by a promotion alone.",
+            "type": ["string", "null"],
+            "minLength": 1
+          },
+          "after": {
+            "description": "The environments of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.",
+            "type": "array",
+            "items": { "$ref": "shared.schema.json#/$defs/environment" }
+          }
+        }
+      }
+    },
+    "at": {
+      "description": "When the policy was recorded.",
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "examples": [
+    {
+      "repository": "acme/app",
+      "branch": "main",
+      "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+      "environments": [
+        {
+          "component": "repository",
+          "environment": "production",
+          "channel": "stable",
+          "applied_by": { "by": "ci", "name": "github-actions" }
+        }
+      ],
+      "channels": [
+        { "component": "repository", "channel": "eu", "bound_to": "us", "after": ["us"] },
+        { "component": "repository", "channel": "stable", "bound_to": null, "after": [] }
+      ],
+      "at": "2026-12-07T09:25:05Z"
+    },
+    {
+      "repository": "acme/app",
+      "branch": "main",
+      "revision": "77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+      "environments": [
+        { "component": "lib", "environment": "site", "channel": "beta", "applied_by": null }
+      ],
+      "channels": [
+        { "component": "lib", "channel": "beta", "bound_to": null, "after": [] },
+        { "component": "lib", "channel": "stable", "bound_to": null, "after": [] }
+      ],
+      "at": "2026-12-07T09:31:40Z"
+    }
+  ]
+}

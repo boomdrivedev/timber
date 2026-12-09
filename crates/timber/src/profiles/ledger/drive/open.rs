@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use livestore_schema::query_builder::{OnConflict, QueryBuilderError, SqlQuery};
-use livestore_schema::{Column, MaterializeContext, MaterializeError, Schema, SqlStatement, Table};
+use livestore_schema::{
+    Column, MaterializeContext, MaterializeError, Schema, SchemaBuilder, SqlStatement, Table,
+};
 use serde_json::{json, Value};
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 use tokio_util::sync::CancellationToken;
@@ -255,17 +257,57 @@ pub static REFUSALS: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("at"))
 });
 
+/// Each policy a landing declares, by the sequence of its event, so a
+/// repository's newest is its row of the greatest sequence
+/// (timbers-records-are-events-of-its-store-for-each-drive).
+pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("policies")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("branch"))
+        .column(Column::text("revision"))
+        .column(Column::json("environments"))
+        .column(Column::json("channels"))
+        .column(Column::text("at"))
+});
+
 /// The sequence of the event a materializer is given, its place in the
 /// store's log.
 fn seq(context: &MaterializeContext<'_>) -> Value {
     json!(context.event.seq_num.global)
 }
 
-/// The store's LiveStore schema: its four tables, and the materializer of
+/// The store's LiveStore schema: its five tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
 /// read again leaves one row, and every event is a row
-/// (timbers-records-are-events-of-its-store-for-each-drive).
+/// (timbers-records-are-events-of-its-store-for-each-drive). A store
+/// written under the first four takes the table `policies` at its next
+/// opening.
 pub fn schema() -> Arc<Schema> {
+    let policies = &*POLICIES;
+    four_tables()
+        .table(policies.clone())
+        .materialize::<v1::Declared, _>(move |e, context| {
+            row(
+                policies,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("branch", json!(e.branch)),
+                    ("revision", json!(e.revision.0)),
+                    ("environments", json!(e.environments)),
+                    ("channels", json!(e.channels)),
+                    ("at", json!(e.at)),
+                ],
+            )
+        })
+        .build()
+}
+
+/// The schema's first four tables, of the publishes, the promotions, the
+/// reports and the refusals, with their materializers, as the store was
+/// written before it kept policies.
+fn four_tables() -> SchemaBuilder {
     let (publishes, promotions, reports, refusals) =
         (&*PUBLISHES, &*PROMOTIONS, &*REPORTS, &*REFUSALS);
     Schema::builder()
@@ -341,7 +383,6 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )
         })
-        .build()
 }
 
 /// The statement that writes `values` as `table`'s row under its
@@ -566,6 +607,7 @@ mod tests {
                 ("v1.Reported", example("Reported", 0)),
                 ("v1.Refused", example("Refused", 0)),
                 ("v1.Refused", example("Refused", 1)),
+                ("v1.Declared", example("Declared", 0)),
             ];
             let inputs = events
                 .iter()
@@ -577,6 +619,7 @@ mod tests {
                 ("promotions", 2),
                 ("reports", 1),
                 ("refusals", 2),
+                ("policies", 1),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
             }
@@ -584,6 +627,58 @@ mod tests {
             assert_eq!(promotions[0]["seq"], 2);
             assert_eq!(promotions[1]["seq"], 3);
             assert_eq!(promotions[1]["predecessor"], Value::Null);
+            let policies = rows(&store, "policies");
+            assert_eq!(policies[0]["seq"], 7);
+            assert_eq!(policies[0]["repository"], "acme/app");
+            assert_eq!(policies[0]["branch"], "main");
+            let declared = example("Declared", 0);
+            assert_eq!(
+                json_of(&policies[0]["environments"]),
+                declared["environments"]
+            );
+            assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
+        });
+    }
+
+    /// A json column's value, as the store answers it: its text read back,
+    /// or the value itself.
+    fn json_of(column: &Value) -> Value {
+        match column {
+            Value::String(text) => serde_json::from_str(text).unwrap(),
+            other => other.clone(),
+        }
+    }
+
+    #[test]
+    fn a_store_written_before_the_policies_table_opens_with_it() {
+        kit::run(Setup::default(), |kit| async move {
+            let opening = Opening::new(kit.state(), STORE, LOCAL, four_tables().build(), spoken());
+            let before = weir_resident::store::open(
+                opening,
+                kit.tasks().tracker(),
+                kit.tasks().token().child_token(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("the four-table store did not open: {error}"));
+            let input: EventInput = Event::Published(published()).input().unwrap();
+            before.commit(vec![input]).await.unwrap();
+            before.shut().await.unwrap();
+            drop(before);
+
+            let again = opened(&kit, &local(), None).await;
+            let kept = rows(&again, "publishes");
+            assert_eq!(kept.len(), 1, "{kept:?}");
+            assert_eq!(kept[0]["version"], "0.2.0");
+            assert_eq!(rows(&again, "policies"), Vec::<Value>::new());
+            let path =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Declared.schema.json");
+            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let declared = Event::read("v1.Declared", file["examples"][0].clone()).unwrap();
+            again.commit(vec![declared.input().unwrap()]).await.unwrap();
+            let policies = rows(&again, "policies");
+            assert_eq!(policies.len(), 1, "{policies:?}");
+            assert_eq!(policies[0]["seq"], 2);
+            assert_eq!(rows(&again, "publishes").len(), 1);
         });
     }
 

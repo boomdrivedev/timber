@@ -10,8 +10,8 @@ use std::future::Future;
 use std::path::Path;
 
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports,
-    Ledger, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName,
+    HeldReports, Ledger, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
 };
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -135,6 +135,10 @@ impl Ledger for Alone {
 
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.with_keeper(|keeper| keeper.refusals())
+    }
+
+    fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        self.with_keeper(|keeper| keeper.policies())
     }
 
     fn sync(&self) -> SeamResult<StoreSync> {

@@ -258,6 +258,9 @@ mod tests {
         fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
             nothing(Seam::Ledger, "refusals")
         }
+        fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+            nothing(Seam::Ledger, "policies")
+        }
         fn sync(&self) -> SeamResult<StoreSync> {
             nothing(Seam::Ledger, "sync")
         }
@@ -408,6 +411,7 @@ mod tests {
             asked(ledger.published(Some(&component.name))),
             asked(ledger.reports(&environment.name, &component.name)),
             asked(ledger.refusals()),
+            asked(ledger.policies()),
             asked(ledger.sync()),
             asked(ledger.read()),
         ];
@@ -475,6 +479,7 @@ mod tests {
                 "published",
                 "reports",
                 "refusals",
+                "policies",
                 "sync",
                 "read"
             ]
