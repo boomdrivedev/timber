@@ -97,7 +97,7 @@ satisfied it, and when (33, 39, 105, core.9).
 #### Scenario: A claim that names no asker's kind
 
 - **WHEN** the chain's head is a promotion claim made before the asker's kind, whose body names none
-- **THEN** it is read as a host's move, and the channel is read at the version it moved to
+- **THEN** it is read naming no asker's kind, the channel is read at the version it moved to, and it counts for no move (`move-checks`)
 
 ### Requirement: Only an approver asks for a channel that names approvers
 

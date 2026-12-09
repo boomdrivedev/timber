@@ -105,9 +105,9 @@ Sigstore bundle v0.3:
 - `dsseEnvelope`: the statement and the one signature.
 
 The certificate carries one extension of timber's, the passkey
-extension, under an OID in the `2.25` arc (X.667) that the first task
-mints once from a random UUID and fixes in the profile. Its value is an
-OCTET STRING holding UTF-8 JSON:
+extension, under an OID in the arc of the private enterprise number that
+IANA assigns, `1.3.6.1.4.1.<number>`, fixed in the profile. Its
+value is an OCTET STRING holding UTF-8 JSON:
 
 ```json
 {
@@ -131,9 +131,11 @@ it again, under the authority's signature.
 
 Alternatives: the member in the certificate's SAN and the assertion in
 the bundle beside it, where nothing the authority signed binds the
-passkey to the member; an OID under a private enterprise number, which
-Boomdrive does not hold; CBOR for the value, which the cloud's authority,
-in TypeScript, writes less readily than JSON.
+passkey to the member; an OID in the `2.25` arc (X.667) minted from a
+random UUID, whose one 128-bit arc `const-oid`'s 32-bit arcs do not
+parse, so neither `x509-cert` nor `sigstore-verify` reads the
+certificate; CBOR for the value, which the cloud's authority, in
+TypeScript, writes less readily than JSON.
 
 ### 3. The passkey profile tells a member's signature and signs nothing
 
@@ -335,7 +337,7 @@ Tasks propose, with this change's design as their provenance:
   approvers.
 - A chain whose head is a person's move a key signed refuses each apply
   until a member's move is recorded after it. Such heads exist only on
-  this bolt, which lands whole. A head that names no asker counts as
-  before.
+  this bolt, which lands whole. A head that names no asker's kind
+  counts for no move, as before this change.
 - Envelopes, chains and the store's schema keep their form; nothing is
   rewritten. Rollback is the bolt's.

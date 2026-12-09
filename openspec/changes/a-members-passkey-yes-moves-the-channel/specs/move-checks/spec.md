@@ -40,6 +40,23 @@ none, since its bound channel's move asked it.
 - **WHEN** `stable` is bound to `beta`, `beta` held `0.2.0`, and `chuck` signs a move of `stable` to `0.2.0`
 - **THEN** the check asks no run of `0.2.0`'s provenance, and judges it against the claims the policy requires
 
+### Requirement: A signed move recorded is a person's
+
+A signed move given to be recorded SHALL name `person` as its asker's
+kind. One naming another kind, or none, SHALL be refused naming the kind
+it names and saying a signed move recorded is a person's, and nothing
+SHALL be appended.
+
+#### Scenario: A signed move of the policy's kind
+
+- **WHEN** `timber promote --signed` is given a move naming `ci` as its asker's kind, which `chuck` signed
+- **THEN** it is refused naming `ci`, saying a signed move recorded is a person's, and nothing is appended
+
+#### Scenario: A signed move that names no kind
+
+- **WHEN** `timber promote --signed` is given a move naming no asker's kind, which `chuck` signed
+- **THEN** it is refused saying it names no asker's kind and a signed move recorded is a person's, and nothing is appended
+
 ## MODIFIED Requirements
 
 ### Requirement: A check resolves the version's name to its index first
@@ -79,8 +96,8 @@ policy's move, with its cause, the publish by the version's revision and
 the index its name resolved to, or the reports by their digests;
 `person` for a person's move, which its ask writes and its member signs,
 with no cause (`a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
-A signed move recorded that names another kind SHALL be refused. A claim
-naming none SHALL read as a host's.
+A claim naming no asker's kind SHALL still be read, and SHALL count for
+no move.
 
 #### Scenario: The policy's move on a publish
 
@@ -97,15 +114,10 @@ naming none SHALL read as a host's.
 - **WHEN** `timber promote 0.2.0 --to stable` asks a move of `stable`, `chuck` signs it, and `timber promote --signed` records it
 - **THEN** `stable`'s promotion names `person` as its asker's kind, no cause and no one who asked
 
-#### Scenario: A signed move of the policy's kind
-
-- **WHEN** `timber promote --signed` is given a move naming `ci` as its asker's kind, which `chuck` signed
-- **THEN** it is refused naming `ci`, saying a signed move recorded is a person's, and nothing is appended
-
 #### Scenario: A claim from before
 
 - **WHEN** `stable`'s chain holds a promotion the gate's signer made, which names no asker's kind
-- **THEN** the channel is read with that promotion as a host's move, and is not unreadable
+- **THEN** the channel is read at the version that promotion moved it to and is not unreadable, and a check of that move refuses it
 
 ### Requirement: A move's signer is one the channel's policy names for its kind
 
@@ -115,8 +127,8 @@ it naming the signer and that list (9,
 `a-channel-move-is-signed-by-whoever-makes-it`): for `ci`, the
 promoters, with a cause that fits how the channel moves; for `person`,
 the approvers, or each member the policy lets claim a promotion where it
-names none, never of a channel an `after` makes; for no asker, a host's
-move from before, the promoters.
+names none, never of a channel an `after` makes. A move that names no
+asker's kind SHALL count through no list.
 
 #### Scenario: The policy's move by a signer that is no promoter
 
@@ -156,12 +168,17 @@ move from before, the promoters.
 #### Scenario: A host's move from before
 
 - **WHEN** the head of `stable`'s chain is a promotion `gate` signed before this change, naming no asker's kind, and the policy still lets `gate` claim a promotion
-- **THEN** an apply of an environment on `stable` counts its signer through `stable`'s promoters
+- **THEN** an apply of an environment on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
 
 #### Scenario: A host's move whose signer the policy no longer names
 
 - **WHEN** the head of `stable`'s chain is a promotion `gate` signed before this change, naming no asker's kind, and the policy no longer lets `gate` claim a promotion
-- **THEN** an apply of an environment on `stable` is refused naming `gate` and `stable`'s promoters, and the target is asked to apply nothing
+- **THEN** an apply of an environment on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
+
+#### Scenario: A promoter's move that names no kind, of a channel that waits on a person
+
+- **WHEN** `stable` names `desk` as its one approver and `main` as its promoter, and the head of its chain names no asker's kind and is signed by `main` in a run on the governed branch
+- **THEN** an apply of an environment on `stable` is refused naming the head's claim, `main` and that it names no asker's kind, and the target is asked to apply nothing
 
 ### Requirement: A person's move is made in no CI job's run
 

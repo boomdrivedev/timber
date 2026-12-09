@@ -39,6 +39,17 @@ be unreadable naming the path, and the core SHALL not be asked.
 - **WHEN** `timber promote --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
 - **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
 
+### Requirement: Policy shows each approver as a member under its root
+
+`timber policy` SHALL show each member who may sign a person's move of a
+channel with its member id and the root it is listed under, and with
+`--json` each approver with its root's name (143).
+
+#### Scenario: A member shown under its root
+
+- **WHEN** `timber policy` runs at a head whose file lists `chuck` as `passkey = "mbr_7Q2@acme"` and names `approvers = ["chuck"]` under `[channels.stable]`
+- **THEN** it shows `stable` signed for a person by `chuck`, the member `mbr_7Q2` under `acme`, and with `--json` the approver `chuck` names the root `acme`
+
 ## RENAMED Requirements
 
 - FROM: `### Requirement: Promote is bound by the host's signing and ledger, or the givens`
@@ -109,8 +120,7 @@ acceptance, the claims each version requires, and the policy for a
 layout, and every channel the channels answer lists, the givens beside
 the repository's own, each with its component, how it moves, whether a
 following channel takes prereleases, the claims its policy requires,
-its promoters and who may sign a person's move of it, each member with
-its member id and the root it is listed under (C.10, 131, 82, 143).
+its promoters and who may sign a person's move of it (C.10, 131, 82).
 
 #### Scenario: The givens beside a line
 
