@@ -66,10 +66,16 @@ pub enum ClaimKind {
     /// An environment runs a version's index, as the host that ran the
     /// apply observed it after the target converged.
     Report,
+    /// The publisher's link to a version's landing, about its index: the
+    /// landed revision and the digest of each verdict the landing
+    /// recorded for it (every-publish-signs-a-link-to-its-landing), in
+    /// timber's own form until the catalogued kinds move
+    /// (every-claim-takes-the-catalogued-kind-that-carries-it).
+    Link,
 }
 
 impl ClaimKind {
-    const ALL: [ClaimKind; 10] = [
+    const ALL: [ClaimKind; 11] = [
         ClaimKind::Provenance,
         ClaimKind::Verdict,
         ClaimKind::Test,
@@ -80,6 +86,7 @@ impl ClaimKind {
         ClaimKind::Carried,
         ClaimKind::LayoutPolicy,
         ClaimKind::Report,
+        ClaimKind::Link,
     ];
 
     pub fn name(self) -> &'static str {
@@ -94,6 +101,7 @@ impl ClaimKind {
             ClaimKind::Carried => "carried",
             ClaimKind::LayoutPolicy => "layout_policy",
             ClaimKind::Report => "report",
+            ClaimKind::Link => "link",
         }
     }
 
@@ -197,6 +205,68 @@ impl Claim {
             revision: statement.predicate.revision,
             build: statement.predicate.build,
             body: statement.predicate.body,
+        })
+    }
+}
+
+/// A publish's link to its landing: the version's index it is about, the
+/// landed revision it is made for, and the digest of each signed verdict
+/// the landing recorded for that revision, every one in the order the
+/// landing answers them, none where it recorded none
+/// (every-publish-signs-a-link-to-its-landing). It names no build: it is
+/// the hop from a version to its landing, and each provenance names its
+/// build.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub index: Digest,
+    pub revision: Revision,
+    pub verdicts: Vec<Digest>,
+}
+
+/// A link's body: `{ "landing": { "verdicts": [...] } }`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkBody {
+    landing: LinkLanding,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkLanding {
+    verdicts: Vec<Digest>,
+}
+
+impl Link {
+    /// The claim about the index, of the kind `link`, made for the
+    /// landed revision with no build identity, whose body names each
+    /// verdict's digest in order
+    /// (every-claim-names-its-revision-and-its-build).
+    pub fn claim(&self) -> Claim {
+        Claim {
+            subject: self.index.clone(),
+            kind: ClaimKind::Link,
+            revision: self.revision.clone(),
+            build: None,
+            body: serde_json::to_value(LinkBody {
+                landing: LinkLanding {
+                    verdicts: self.verdicts.clone(),
+                },
+            })
+            .expect("a link is plain data"),
+        }
+    }
+
+    /// The link `claim` holds, or `None` for a claim of another kind,
+    /// one whose body is not a link's, or one naming a build.
+    pub fn of(claim: &Claim) -> Option<Link> {
+        if claim.kind != ClaimKind::Link || claim.build.is_some() {
+            return None;
+        }
+        let body: LinkBody = serde_json::from_value(claim.body.clone()).ok()?;
+        Some(Link {
+            index: claim.subject.clone(),
+            revision: claim.revision.clone(),
+            verdicts: body.landing.verdicts,
         })
     }
 }
@@ -353,6 +423,7 @@ mod tests {
 
     #[test]
     fn every_kind_reads_back_from_its_predicate_type() {
+        assert!(ClaimKind::ALL.contains(&ClaimKind::Link));
         for kind in ClaimKind::ALL {
             let c = Claim {
                 kind,
@@ -425,6 +496,78 @@ mod tests {
     }
 
     #[test]
+    fn a_link_reads_back_naming_its_revision_and_each_verdict_in_order() {
+        let verdicts = vec![Digest::of(b"test passed"), Digest::of(b"lint failed")];
+        let link = Link {
+            index: Digest::of(b"index"),
+            revision: Revision::new("4f2a9c1"),
+            verdicts: verdicts.clone(),
+        };
+        let c = link.claim();
+        let statement: Value = serde_json::from_slice(&c.payload()).unwrap();
+        assert_eq!(
+            statement["predicateType"],
+            "https://agentplot.github.io/timber/claim/link/v1"
+        );
+        assert!(statement["predicate"].get("build").is_none(), "{statement}");
+        assert_eq!(
+            statement["predicate"]["body"],
+            json!({"landing": {"verdicts": [verdicts[0].as_str(), verdicts[1].as_str()]}})
+        );
+        let back = Claim::from_envelope(&sealed(&c, "main")).unwrap();
+        assert_eq!(back.kind, ClaimKind::Link);
+        assert_eq!(back.subject, Digest::of(b"index"));
+        assert_eq!(back.revision, Revision::new("4f2a9c1"));
+        assert_eq!(back.build, None);
+        assert_eq!(Link::of(&back), Some(link.clone()));
+        assert_eq!(Link::of(&back).unwrap().verdicts, verdicts);
+        assert_eq!(serde_json::to_value(ClaimKind::Link).unwrap(), "link");
+
+        let reordered = Link {
+            verdicts: vec![verdicts[1].clone(), verdicts[0].clone()],
+            ..link.clone()
+        };
+        assert_ne!(reordered.claim().payload(), c.payload());
+
+        assert_eq!(
+            Link::of(&Claim {
+                kind: ClaimKind::LayoutPolicy,
+                ..c.clone()
+            }),
+            None
+        );
+        assert_eq!(
+            Link::of(&Claim {
+                body: json!({"outputs": ["site"]}),
+                ..c.clone()
+            }),
+            None
+        );
+        assert_eq!(
+            Link::of(&Claim {
+                build: Some(BuildId::new("b7e1")),
+                ..c
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn a_link_of_a_landing_with_no_verdict_names_none() {
+        let link = Link {
+            index: Digest::of(b"index"),
+            revision: Revision::new("4f2a9c1"),
+            verdicts: vec![],
+        };
+        let c = link.claim();
+        assert_eq!(c.body, json!({"landing": {"verdicts": []}}));
+        let back = Link::of(&Claim::from_envelope(&sealed(&c, "main")).unwrap()).unwrap();
+        assert_eq!(back.revision, Revision::new("4f2a9c1"));
+        assert_eq!(back.verdicts, Vec::<Digest>::new());
+        assert_eq!(back, link);
+    }
+
+    #[test]
     fn the_same_envelope_gives_the_same_digest() {
         let e = sealed(&claim(None), "main");
         let held_elsewhere: Envelope = serde_json::from_slice(&canonical(&e)).unwrap();
@@ -493,6 +636,12 @@ mod tests {
         for kind in ClaimKind::ALL {
             round_trip(kind);
         }
+        assert!(ClaimKind::ALL.contains(&ClaimKind::Link));
+        round_trip(Link {
+            index: Digest::of(b"index"),
+            revision: Revision::new("4f2a9c1"),
+            verdicts: vec![Digest::of(b"verdict")],
+        });
         round_trip(claim(None));
         round_trip(claim(Some("b7e1")));
         round_trip(sealed(&claim(None), "host"));
