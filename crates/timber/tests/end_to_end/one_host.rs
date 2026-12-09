@@ -335,3 +335,48 @@ fn where_the_policy_names_two_publishers_and_no_promoter_follow_moves_nothing() 
         "beta's chain holds a promotion"
     );
 }
+
+// Each publish records in the drive's store the policy its landing
+// declares (timbers-records-are-events-of-its-store-for-each-drive).
+
+#[test]
+fn a_publish_records_the_policy_its_landing_declares() {
+    let host = OneHost::under(|laptop| {
+        format!(
+            "[signers.{LAPTOP}]\nssh = \"{laptop}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
+             [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n\n\
+             [environments.site]\nchannel = \"beta\"\nruns = {{ kind = \"timber/apply\" }}\n"
+        )
+    });
+    let landed = host.land("feat: the site");
+    let (code, json) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(0), "{json}");
+    let (version, _) = offered(&json);
+    assert_eq!(version, "0.1.0", "{json}");
+    let policy = &json["value"]["policy"];
+    assert_eq!(policy["answer"], "ok", "{json}");
+    assert_eq!(policy["value"]["revision"], landed.as_str(), "{json}");
+    assert_eq!(policy["value"]["branch"], "main", "{json}");
+    assert_eq!(
+        policy["value"]["environments"],
+        serde_json::json!([{
+            "component": "repository",
+            "environment": "site",
+            "channel": "beta",
+            "applied_by": { "kind": "timber/apply" },
+        }]),
+        "{json}"
+    );
+    let held = host
+        .binding()
+        .seams
+        .ledger
+        .policies()
+        .unwrap_or_else(|not| panic!("the drive's store holds no policy: {not}"));
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(
+        serde_json::to_value(&held[0]).unwrap(),
+        policy["value"],
+        "the drive's store holds another policy than the answer names"
+    );
+}
