@@ -205,9 +205,14 @@ pub struct NotesFrom {
 
 /// A publish of a version: the component, the version and its tag, the
 /// revision and branch it was published from, the index's digest and the
-/// store it was offered to, and, where the index names notes, what they
-/// were rendered from. It holds no artifact's bytes, no envelope and no
-/// credential (timber-keeps-no-credential).
+/// store it was offered to, where the index names notes, what they were
+/// rendered from, and its signed link to its landing, whole, the
+/// envelope as attached beside the index
+/// (every-publish-signs-a-link-to-its-landing,
+/// timbers-records-are-events-of-its-store-for-each-drive). It holds no
+/// artifact's bytes, no envelope but its link and no credential
+/// (timber-keeps-no-credential). A publish is held once by its component
+/// and version, whatever link a later record of it carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Publish {
     pub component: ComponentName,
@@ -220,6 +225,10 @@ pub struct Publish {
     /// None for an index offered with no notes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<NotesFrom>,
+    /// None for a publish recorded before links, or rebuilt from an index
+    /// that carries none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Envelope>,
 }
 
 /// A report an apply signed: the environment, its component and the
@@ -468,8 +477,9 @@ pub trait Ledger {
 
     /// `record` held: a publish, a report, a refusal or a policy. One whose
     /// like the keeper holds already is answered held and kept once: a
-    /// publish by its component and version, a report by its envelope's
-    /// digest. A policy is written only where the repository's newest
+    /// publish by its component and version, whatever link a later record
+    /// of it carries, a report by its envelope's digest. A publish is held
+    /// with its link whole. A policy is written only where the repository's newest
     /// policy, read from the source, declares other environments or
     /// channels, holding none counting as a policy that declares neither;
     /// where the keeper does not read its store from the source, it writes
@@ -481,8 +491,10 @@ pub trait Ledger {
 
     /// The publishes the keeper holds of `component`, or of every
     /// component where none is given, in the order they were recorded,
-    /// each as it was recorded; absent where it holds none, and unreadable
-    /// naming a record that cannot be read, never absent.
+    /// each as it was first recorded, with its link byte for byte or none;
+    /// absent where it holds none, and unreadable naming a record that
+    /// cannot be read, a link held under another digest among them, never
+    /// absent.
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>>;
 
     /// Every report the keeper holds of `environment` of `component`, each
@@ -535,7 +547,7 @@ pub trait Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{round_trip, DeclaredChannel, HeldChannel, Signature, IN_TOTO};
+    use crate::{round_trip, DeclaredChannel, HeldChannel, Link, Signature, IN_TOTO};
 
     fn promotion() -> Promotion {
         Promotion {
@@ -786,6 +798,7 @@ mod tests {
                 last: Some("lib-v0.1.0".into()),
                 commits: vec![Revision::new("4f2a9c1")],
             }),
+            link: None,
         }
     }
 
@@ -1006,6 +1019,28 @@ mod tests {
             notes: None,
             ..published()
         });
+        let link = sealed(
+            &Link {
+                index: published().index,
+                revision: published().revision,
+                verdicts: vec![Digest::of(b"a verdict")],
+            }
+            .claim(),
+        );
+        let linked = Publish {
+            link: Some(link.clone()),
+            ..published()
+        };
+        let written = serde_json::to_value(&linked).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Envelope>(written["link"].clone()).unwrap(),
+            link,
+            "{written}"
+        );
+        round_trip(linked.clone());
+        round_trip(Record::Publish(linked));
+        let written = serde_json::to_value(published()).unwrap();
+        assert!(written.get("link").is_none(), "{written}");
         round_trip(NotesFrom {
             last: None,
             commits: vec![],

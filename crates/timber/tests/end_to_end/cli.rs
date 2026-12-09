@@ -454,6 +454,7 @@ fn the_built_binary_answers_status_from_the_hosts_record() {
             index: index.clone(),
             store: store(),
             notes: None,
+            link: None,
         },
     );
 
@@ -518,6 +519,7 @@ fn a_broken_bindings_file_is_the_channels_answer_and_the_record_still_answers() 
             index: Digest::of(b"the index"),
             store: store(),
             notes: None,
+            link: None,
         },
     );
     host.bind("[landing\n");
@@ -729,6 +731,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
             index: index.clone(),
             store: store(),
             notes: None,
+            link: None,
         },
     );
     // One promotion of stable on origin's ledger refs, where the given

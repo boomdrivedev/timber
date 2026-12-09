@@ -1035,6 +1035,7 @@ impl<'a> Run<'a> {
                 index: index.clone(),
                 store: store.clone(),
                 notes: notes.as_ref().map(|_| noted_of(versioned)),
+                link: None,
             }))?;
         Ok(Published::Version {
             component: component.name.clone(),

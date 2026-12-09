@@ -220,6 +220,7 @@ mod tests {
             index: Digest::of(version.as_bytes()),
             store: Source::new(Seam::Store, "layout, /srv/timber"),
             notes: None,
+            link: None,
         }
     }
 

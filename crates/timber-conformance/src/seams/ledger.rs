@@ -416,6 +416,7 @@ fn publish(component: &str, version: &str) -> Publish {
             last: None,
             commits: vec![Revision::new("4f2a9c1")],
         }),
+        link: None,
     }
 }
 

@@ -174,6 +174,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 index,
                 store: ask.store.clone(),
                 notes,
+                link: None,
             });
         }
 

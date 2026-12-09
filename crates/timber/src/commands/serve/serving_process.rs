@@ -332,6 +332,7 @@ fn entry(revision: &Revision, notes: Option<Noted>) -> timber_seams::Publish {
         index: Digest::of(b"0.1.0's index"),
         store: Source::new(Seam::Store, "layout /srv/timber/layout"),
         notes,
+        link: None,
     }
 }
 

@@ -53,6 +53,7 @@ fn entry(component: &str, version: &str, revision: &str) -> Publish {
         index: Digest::of(version.as_bytes()),
         store: world::store(),
         notes: None,
+        link: None,
     }
 }
 
@@ -119,6 +120,7 @@ fn a_publish_names_the_version_and_nothing_the_store_holds() {
                 last: Some("lib-v0.1.0".into()),
                 commits: vec![world.head.clone()],
             }),
+            link: None,
         }]
     );
     let text = serde_json::to_string(&held(&world)).unwrap();

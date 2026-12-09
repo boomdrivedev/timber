@@ -875,6 +875,7 @@ fn publish_of(row: &Map<String, Value>) -> Result<Publish, String> {
                 .map(|c| Revision::new(c.0))
                 .collect(),
         }),
+        link: None,
     })
 }
 

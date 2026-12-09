@@ -230,6 +230,7 @@ fn status_after_a_publish(world: &FakeWorld) {
                 last: Some("v0.1.0".into()),
                 commits: vec![world.head.clone()],
             }),
+            link: None,
         }],
         "status answered another version, revision or index than the publish's, \
          or another entry than the commits the notes were rendered from"
