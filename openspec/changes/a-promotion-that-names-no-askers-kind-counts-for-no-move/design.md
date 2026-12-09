@@ -147,7 +147,14 @@ attaches a promotion's body about the index naming `ci`, as
 - [The keeper's chain of a channel has a head from before the kinds] →
   Each apply of an environment on the channel is refused until a move
   names its kind. A person's move or the policy's moves from that head
-  and counts on its own, since apply checks the head alone.
+  and counts on its own, since apply tests the kind of the head alone.
+- [A bound channel's chain holds a promotion that names no kind] →
+  `check::held_by` reads the bound channel's chain for the versions its
+  promotions moved to, as status reads it, so such a promotion still
+  holds the version it moved to, and the applied channel's head counts
+  through its own kind. Counting it as holding nothing would refuse
+  every move of the bound channel to a version its bound channel took
+  before the kinds were named.
 - [The layout's words name a promotion that a signer the policy does
   not name attached] → The words are beside the refusal, never in its
   reason, and name a claim the store holds. The refusal names the
