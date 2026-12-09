@@ -283,6 +283,7 @@ fn the_keepers_group_over_timber_local() {
             "an empty chain read as last read",
             "a keeper read from its source, then cut off",
             "a keeper never read from its source",
+            "a policy recorded as last read",
         ],
         "{report:?}"
     );
