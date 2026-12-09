@@ -237,6 +237,12 @@ mod tests {
     fn printed(rooted: Rooted) -> String {
         let publish = Publish {
             rooted: Some(rooted),
+            policy: Ok(timber_seams::DeclaredPolicy {
+                branch: Branch::new("main"),
+                revision: timber_seams::Revision::new("4f2a9c1"),
+                environments: vec![],
+                channels: vec![],
+            }),
             components: vec![],
         };
         let mut out = Vec::new();

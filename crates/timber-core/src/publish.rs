@@ -1,14 +1,22 @@
 //! `timber publish`: one landed revision turned into a version of each
-//! component it publishes, in this order: landed, declared, rooted,
-//! ensured, judged, claimed, packed, put, attested, indexed, named,
-//! recorded, answered (publish-refuses-a-revision-that-has-not-landed,
+//! component it publishes, in this order: landed, declared, rooted, the
+//! policy, then for each component ensured, judged, claimed, packed, put,
+//! attested, indexed, named, recorded, answered
+//! (publish-refuses-a-revision-that-has-not-landed,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
 //! every-outputs-outcome-is-read-before-anything-is-offered,
 //! the-version-is-derived-from-history-after-the-landing,
 //! the-version-is-derived-and-claimed-before-anything-is-packed). Rooted
 //! is the record's root read against the store's, a first root recorded
 //! and a moved repository's history carried to the root bound before
-//! anything is built. Where the repository's file writes a policy for
+//! anything is built. The policy is the channels and the environments
+//! the landed revision declares, handed to the keeper as the landing's
+//! policy before any component is derived, whatever the publish then
+//! offers (timbers-records-are-events-of-its-store-for-each-drive); one
+//! that cannot be read or held is answered apart and stops no component,
+//! and the publish starts nothing it names
+//! (the-core-starts-nothing-after-an-offer-or-a-landing). Where the
+//! repository's file writes a policy for
 //! layouts at the landed revision, the index carries it as the
 //! publisher's layout-policy claim, attached before anything is named
 //! (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
@@ -34,10 +42,10 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     artifact_name, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
-    CacheEntry, Claim, ClaimKind, Component, ComponentName, Declarations, Digest, Ecosystem,
-    EcosystemName, Held, IndexMeta, Manifest, Name, Outcome, Output, OutputName, OutputTask,
-    PackAt, Projection, Record, Report, RepositoryName, Required, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Verdict, Version, Why,
+    CacheEntry, Claim, ClaimKind, Component, ComponentName, Declarations, DeclaredPolicy, Digest,
+    Ecosystem, EcosystemName, Held, IndexMeta, Manifest, Name, Outcome, Output, OutputName,
+    OutputTask, PackAt, Projection, Record, Report, RepositoryName, Required, Revision, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, Verdict, Version, Why,
 };
 
 use crate::cache::{cache_name, fill};
@@ -72,13 +80,15 @@ pub struct Ask {
 }
 
 /// A publish's answer: the root it recorded or the history it carried,
-/// none where it wrote nothing of a root; then per component, in the
-/// order the policy declares them, what it published or why it did not;
-/// one component's answer does not stop the next
+/// none where it wrote nothing of a root; the policy it handed the
+/// keeper, or why it handed none; then per component, in the order the
+/// policy declares them, what it published or why it did not; neither
+/// the policy's answer nor one component's stops the next
 /// (a-version-is-derived-for-one-declared-component).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publish {
     pub rooted: Option<Rooted>,
+    pub policy: SeamResult<DeclaredPolicy>,
     pub components: Vec<(ComponentName, SeamResult<Published>)>,
 }
 
@@ -176,7 +186,10 @@ impl Serialize for Publish {
                 value
             })
             .collect();
-        let mut value = json!({ "components": components });
+        let mut value = json!({
+            "policy": answer_json(&self.policy),
+            "components": components,
+        });
         if let Some(rooted) = &self.rooted {
             value["rooted"] = json!(rooted);
         }
@@ -198,8 +211,14 @@ fn bound(seam: Seam) -> Source {
 /// else is read; then, once the policy's declarations are read, the root:
 /// a move read and a moved repository's history carried before any
 /// component is derived, built, claimed or offered, its refusal the
-/// publish's; then each component the ask names, or the landing touched,
-/// is published in the order the policy declares them. Each version
+/// publish's; then the policy the landed revision declares, its channels
+/// and its environments, is handed to the keeper, whatever the ask names,
+/// and answered apart: one that cannot be read or held stops no component
+/// and is recorded as no refusal
+/// (timbers-records-are-events-of-its-store-for-each-drive,
+/// absent-refused-and-unreadable-are-three-answers); then each component
+/// the ask names, or the landing touched, is published in the order the
+/// policy declares them. Each version
 /// published is recorded through the keeper once its name moved to its
 /// index, and each refusal, of the publish or of one component, is
 /// recorded as a refusal of the act `publish` after its answer is made
@@ -220,6 +239,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
     let rooted = carry::root(seams, history, &landed, &declared)?;
+    let policy = policy(seams, &landed);
     let versions: Vec<Derived> = match &ask.component {
         Some(name) => {
             let component = declared
@@ -274,7 +294,30 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
             }
         })
         .collect();
-    Ok(Publish { rooted, components })
+    Ok(Publish {
+        rooted,
+        policy,
+        components,
+    })
+}
+
+/// The policy the landed revision declares, its channels and its
+/// environments as the policy seam answers them at it
+/// (the-policy-is-read-from-a-landed-revision), handed to the keeper as
+/// the policy of that revision and its branch; the policy seam's or the
+/// keeper's answer where it cannot be read or held. It starts nothing
+/// the policy names (the-core-starts-nothing-after-an-offer-or-a-landing).
+fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
+    let channels = seams.policy.channels(landed.revision())?;
+    let environments = seams.policy.environments(landed.revision())?;
+    let policy = DeclaredPolicy::of(
+        landed.branch().clone(),
+        landed.revision().clone(),
+        &channels,
+        &environments,
+    );
+    seams.ledger.record(&Record::Policy(policy.clone()))?;
+    Ok(policy)
 }
 
 /// One publish's state across its components: the landing's verdicts,
