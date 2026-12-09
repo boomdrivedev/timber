@@ -1,0 +1,11 @@
+{"format": "weir-known/1", "reader": "change/timbers-records-live-in-its-store-for-each-drive", "known_at": "2026-12-08T04:02:40Z"}
+{"format": "weir-known/1", "reader": "change/timber-checks-each-moves-signer-with-no-gate", "known_at": "2026-12-08T07:22:34Z"}
+{"format": "weir-known/1", "reader": "change/mains-ci-job-signs-moves-by-its-workflow-identity", "known_at": "2026-12-08T11:03:28Z"}
+{"format": "weir-known/1", "reader": "change/each-apply-checks-that-a-bound-channel-held-the-version", "known_at": "2026-12-08T18:14:32Z"}
+{"format": "weir-known/1", "reader": "change/a-promotion-that-names-no-askers-kind-counts-for-no-move", "known_at": "2026-12-09T03:51:19Z"}
+{"format": "weir-known/1", "reader": "fix/timber-keeps-each-drives-releases-in-its-store-1", "known_at": "2026-12-09T17:17:51Z"}
+{"format": "weir-known/1", "reader": "change/timbers-store-records-the-policy-each-landing-declares", "known_at": "2026-12-09T18:04:14Z"}
+{"format": "weir-delivery/1", "key": "19:landed", "readers": ["change/each-published-event-carries-its-signed-link-to-its-landing"], "message": "[sluice] #19 landed on bolt/timber-keeps-each-drives-releases-in-its-store as fe0a643.", "recorded_at": "2026-12-09T19:10:27Z", "expires_at": "2026-12-16T19:10:27Z"}
+{"format": "weir-handover/1", "key": "19:landed", "reader": "change/each-published-event-carries-its-signed-link-to-its-landing", "by": "inbox", "at": "2026-12-09T19:11:17Z"}
+{"format": "weir-confirmation/1", "key": "19:landed", "reader": "change/each-published-event-carries-its-signed-link-to-its-landing", "at": "2026-12-09T19:11:27Z"}
+{"format": "weir-known/1", "reader": "change/each-published-event-carries-its-signed-link-to-its-landing", "known_at": "2026-12-09T19:11:27Z"}

@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 7,
+  "branch": "bolt/timber-keeps-each-drives-releases-in-its-store",
+  "head": "14409ae07d0cf8cbfb7992c0b999863cba966148",
+  "from": {
+    "agent": "boomdrive-planner",
+    "worktree": "change/timber-checks-each-moves-signer-with-no-gate",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-checks-each-moves-signer-with-no-gate",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-08T07:19:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c35511c480a6c1e575a5d13a4ec5c428f0830d0f",
+    "on": "f69cfd12ec0530ff4604219e26bdadde324b408b",
+    "submissions": [
+      7
+    ]
+  },
+  "result": "passed",
+  "landed_as": "976fb4e65a0d68448636239b666098048f47a0d8",
+  "trace": "00-e42e4f3704aa4aee7a4db1b9febd8181-f4b3eec7bff6f330-01",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 112000
+}

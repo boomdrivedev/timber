@@ -1,0 +1,53 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 16,
+  "branch": "bolt/timber-keeps-each-drives-releases-in-its-store",
+  "head": "ac4e319d9c164790e31845694065ae6d52fcfc02",
+  "from": {
+    "agent": "boomdrive-planner",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T16:45:07Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/timber-conformance/src/core/apply.rs",
+      "crates/timber-conformance/src/fakes.rs",
+      "crates/timber-conformance/src/lib.rs",
+      "crates/timber-conformance/src/seams/policy.rs",
+      "crates/timber-conformance/tests/suite/fakes.rs",
+      "crates/timber-core/src/apply.rs",
+      "crates/timber-core/src/status.rs",
+      "crates/timber-core/tests/core/publish.rs",
+      "crates/timber-core/tests/core/status.rs",
+      "crates/timber/src/bindings/mod.rs",
+      "crates/timber/src/bindings/snapshots/each_wrong_bindings_file_answers_as_its_snapshot@a-key-that-is-no-table.toml.snap",
+      "crates/timber/src/bindings/snapshots/each_wrong_bindings_file_answers_as_its_snapshot@a-table-the-file-does-not-bind.toml.snap",
+      "crates/timber/src/commands/command_line.rs",
+      "crates/timber/src/commands/status.rs",
+      "crates/timber/src/profiles/policy/file/mod.rs",
+      "crates/timber/tests/end_to_end/policy_file.rs",
+      "nix/tests/settings.nix",
+      "openspec/specs/conformance-suite/spec.md",
+      "openspec/specs/environment-apply/spec.md",
+      "openspec/specs/environment-status/spec.md",
+      "openspec/specs/host-bindings-module/spec.md",
+      "openspec/specs/host-bindings/spec.md",
+      "openspec/specs/policy-file/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "openspec/specs/seam-fakes/spec.md",
+      "site/src/content/docs/guides/integrations/index.mdx",
+      "site/src/content/docs/guides/integrations/landings.mdx",
+      "site/src/content/docs/guides/integrations/ledgers.mdx",
+      "site/src/content/docs/guides/self-hosting.mdx"
+    ],
+    "with": []
+  },
+  "trace": "00-a6756d05b196b9098da66beb595632f7-d663a6a6cc85ae23-01",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1"
+}

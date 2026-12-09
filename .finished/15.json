@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 15,
+  "branch": "bolt/timber-keeps-each-drives-releases-in-its-store",
+  "head": "43e5087be87e7b84e7071519c0aaab7df1d2f2f4",
+  "from": {
+    "agent": "change/a-promotion-that-names-no-askers-kind-counts-for-no-move",
+    "worktree": "change/a-promotion-that-names-no-askers-kind-counts-for-no-move",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-promotion-that-names-no-askers-kind-counts-for-no-move",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T03:51:29Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "874ade4e36056ba83ad32e348ca01a6d90d08073",
+    "on": "414c87e74c5c624f4304dbe35627ae2575ad39eb",
+    "submissions": [
+      15
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8c85cefb8b010234b78b7d13489ea8634c56f3ba",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 110000
+}

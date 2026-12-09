@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 19,
+  "branch": "bolt/timber-keeps-each-drives-releases-in-its-store",
+  "head": "0067220700ea706c4d34e55e60bc298e54b83e1d",
+  "from": {
+    "agent": "change/each-published-event-carries-its-signed-link-to-its-landing",
+    "worktree": "change/each-published-event-carries-its-signed-link-to-its-landing",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--each-published-event-carries-its-signed-link-to-its-landing",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-09T19:06:15Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "5c792649bf7ca0552c1021d603b4340c2483c9d4",
+    "on": "b3e548bf9cce7a5c454565ca53c93d46b8fb43d0",
+    "submissions": [
+      19
+    ]
+  },
+  "result": "passed",
+  "landed_as": "fe0a643df08b76197c1aa5ba34448f3f4e27c649",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 216000
+}

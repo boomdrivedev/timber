@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-keeps-each-drives-releases-in-its-store",
+  "log": "sluice/log@1",
+  "base": "fe0a643df08b76197c1aa5ba34448f3f4e27c649",
+  "verified": true,
+  "covered_by": {
+    "at": "fe0a643df08b76197c1aa5ba34448f3f4e27c649",
+    "result": "passed",
+    "ran": 14,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 9,
+  "next_candidate": 9,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "fe0a643df08b76197c1aa5ba34448f3f4e27c649",
+  "kept": "2026-12-09T19:11:27Z"
+}
