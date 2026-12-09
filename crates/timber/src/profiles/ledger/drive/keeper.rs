@@ -488,6 +488,7 @@ impl<'a> Keeper<'a> {
                             .map(|c| v1::Revision(c.to_string()))
                             .collect(),
                     }),
+                    link: None,
                     at: utc(now()),
                 })
             }

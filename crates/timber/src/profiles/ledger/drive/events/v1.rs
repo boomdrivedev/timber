@@ -190,7 +190,7 @@ pub struct Promoted {
     pub predecessor: ::std::option::Option<::std::string::String>,
     pub repository: Repository,
 }
-///A version of a component was published: its name moved to its index in the store the host binds.
+///A version of a component was published: its name moved to its index in the store the host binds. It carries the publish's signed link to its landing whole, where the publish has one.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -208,6 +208,8 @@ pub struct Published {
     pub component: Component,
     ///The digest of the version's index.
     pub index: Digest,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub link: ::std::option::Option<PublishedLink>,
     ///What the version's notes were rendered from, where its index names notes, or null.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub notes: ::std::option::Option<PublishedNotes>,
@@ -219,6 +221,15 @@ pub struct Published {
     ///The tag the version was claimed under in the history.
     pub tag: ::std::string::String,
     pub version: Version,
+}
+///The publish's signed link to its landing, whole, where it has one: left out of an event written before links, and of a publish rebuilt from an index that carries none.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedLink {
+    ///The digest of the link's envelope.
+    pub digest: Digest,
+    ///The link's envelope whole, as signed and attached beside the index.
+    pub envelope: Envelope,
 }
 ///What the version's notes were rendered from, where its index names notes, or null.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -475,6 +486,14 @@ impl ::livestore_schema::SchemaType for Environment {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
+impl ::livestore_schema::SchemaType for PublishedLink {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            ("digest", <Digest as ::livestore_schema::SchemaType>::schema()),
+            ("envelope", <Envelope as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for PublishedNotes {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -561,7 +580,7 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         ),
         (
             "Published",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A publish\",\n  \"description\": \"A version of a component was published: its name moved to its index in the store the host binds.\",\n  \"x-permission\": \"timber.publish\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"repository\",\n    \"component\",\n    \"version\",\n    \"tag\",\n    \"revision\",\n    \"branch\",\n    \"index\",\n    \"store\",\n    \"notes\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"version\": { \"$ref\": \"shared.schema.json#/$defs/version\" },\n    \"tag\": {\n      \"description\": \"The tag the version was claimed under in the history.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision the version was published from.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"branch\": {\n      \"description\": \"The branch the revision landed on.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"index\": {\n      \"description\": \"The digest of the version's index.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"store\": {\n      \"description\": \"The store the index was offered to, as the host's bindings name it.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"notes\": {\n      \"description\": \"What the version's notes were rendered from, where its index names notes, or null.\",\n      \"type\": [\"object\", \"null\"],\n      \"additionalProperties\": false,\n      \"required\": [\"last\", \"commits\"],\n      \"properties\": {\n        \"last\": {\n          \"description\": \"The last release tag, as the history spells it, or null where there is none.\",\n          \"type\": [\"string\", \"null\"]\n        },\n        \"commits\": {\n          \"description\": \"Each commit the notes were rendered from, in the order the history gives them.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"shared.schema.json#/$defs/revision\" }\n        }\n      }\n    },\n    \"at\": {\n      \"description\": \"When the version was published.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"lib\",\n      \"version\": \"0.2.0\",\n      \"tag\": \"lib-v0.2.0\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"branch\": \"main\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"store\": \"registry, ghcr.io/acme/app\",\n      \"notes\": { \"last\": \"lib-v0.1.0\", \"commits\": [\"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\"] },\n      \"at\": \"2026-12-07T09:25:07Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"repository\",\n      \"version\": \"1.0.0\",\n      \"tag\": \"v1.0.0\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"branch\": \"main\",\n      \"index\": \"sha256:5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f\",\n      \"store\": \"layout, /srv/timber\",\n      \"notes\": null,\n      \"at\": \"2026-12-07T09:31:44Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A publish\",\n  \"description\": \"A version of a component was published: its name moved to its index in the store the host binds. It carries the publish's signed link to its landing whole, where the publish has one.\",\n  \"x-permission\": \"timber.publish\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"repository\",\n    \"component\",\n    \"version\",\n    \"tag\",\n    \"revision\",\n    \"branch\",\n    \"index\",\n    \"store\",\n    \"notes\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"version\": { \"$ref\": \"shared.schema.json#/$defs/version\" },\n    \"tag\": {\n      \"description\": \"The tag the version was claimed under in the history.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision the version was published from.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"branch\": {\n      \"description\": \"The branch the revision landed on.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"index\": {\n      \"description\": \"The digest of the version's index.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"store\": {\n      \"description\": \"The store the index was offered to, as the host's bindings name it.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"notes\": {\n      \"description\": \"What the version's notes were rendered from, where its index names notes, or null.\",\n      \"type\": [\"object\", \"null\"],\n      \"additionalProperties\": false,\n      \"required\": [\"last\", \"commits\"],\n      \"properties\": {\n        \"last\": {\n          \"description\": \"The last release tag, as the history spells it, or null where there is none.\",\n          \"type\": [\"string\", \"null\"]\n        },\n        \"commits\": {\n          \"description\": \"Each commit the notes were rendered from, in the order the history gives them.\",\n          \"type\": \"array\",\n          \"items\": { \"$ref\": \"shared.schema.json#/$defs/revision\" }\n        }\n      }\n    },\n    \"link\": {\n      \"description\": \"The publish's signed link to its landing, whole, where it has one: left out of an event written before links, and of a publish rebuilt from an index that carries none.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"digest\", \"envelope\"],\n      \"properties\": {\n        \"digest\": {\n          \"description\": \"The digest of the link's envelope.\",\n          \"$ref\": \"shared.schema.json#/$defs/digest\"\n        },\n        \"envelope\": {\n          \"description\": \"The link's envelope whole, as signed and attached beside the index.\",\n          \"$ref\": \"shared.schema.json#/$defs/envelope\"\n        }\n      }\n    },\n    \"at\": {\n      \"description\": \"When the version was published.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"lib\",\n      \"version\": \"0.2.0\",\n      \"tag\": \"lib-v0.2.0\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"branch\": \"main\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"store\": \"registry, ghcr.io/acme/app\",\n      \"notes\": { \"last\": \"lib-v0.1.0\", \"commits\": [\"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\"] },\n      \"link\": {\n        \"digest\": \"sha256:3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a\",\n        \"envelope\": \"eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0=\"\n      },\n      \"at\": \"2026-12-07T09:25:07Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"repository\",\n      \"version\": \"1.0.0\",\n      \"tag\": \"v1.0.0\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"branch\": \"main\",\n      \"index\": \"sha256:5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f\",\n      \"store\": \"layout, /srv/timber\",\n      \"notes\": null,\n      \"at\": \"2026-12-07T09:31:44Z\"\n    }\n  ]\n}\n",
         ),
         (
             "Refused",
