@@ -666,10 +666,14 @@ impl FakeWorld {
             .collect()
     }
 
-    /// Whether every record given to the keeper is a publish, and one was.
-    pub fn only_publishes_recorded(&self) -> bool {
+    /// Whether every record given to the keeper is a publish or the
+    /// policy a landing declares, and a publish was.
+    pub fn only_publishes_and_policies_recorded(&self) -> bool {
         let given = self.records_given();
-        !given.is_empty() && given.iter().all(|kind| kind == "publish")
+        given.iter().any(|kind| kind == "publish")
+            && given
+                .iter()
+                .all(|kind| kind == "publish" || kind == "policy")
     }
 
     /// Every operation asked of every target bound.

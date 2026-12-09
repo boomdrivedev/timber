@@ -230,8 +230,8 @@ fn a_verdict_from_a_signer_the_policy_does_not_name(world: &FakeWorld) {
     );
     assert_eq!(world.chain_calls(), [], "a chain was asked");
     assert!(
-        world.only_publishes_recorded(),
-        "the keeper recorded {:?}, not the publish alone",
+        world.only_publishes_and_policies_recorded(),
+        "the keeper recorded {:?}, not the publish and its policy alone",
         world.records_given()
     );
     assert_eq!(world.target_calls(), [], "a target was asked");
