@@ -1,7 +1,10 @@
 # Verify: a-promotion-that-names-no-askers-kind-counts-for-no-move
 
-Verified on 2026-12-08 at `14ddaadb`, on the branch
-`change/a-promotion-that-names-no-askers-kind-counts-for-no-move`.
+Verified on 2026-12-08 at `bb5808a6`, on the branch
+`change/a-promotion-that-names-no-askers-kind-counts-for-no-move`. The
+branch holds the tip of `bolt/timber-keeps-each-drives-releases-in-its-store`,
+`414c87e7`, which landed #13,
+`each-apply-checks-that-a-bound-channel-held-the-version`.
 
 **Verdict: the whole checks pass and the work meets the change's specs.
 The change goes to OpenSpec's archive.**
@@ -23,34 +26,21 @@ The `check-fast` tasks that report counts:
 |---|---|
 | `seams:test` | 116 passed |
 | `fakes:test` | 3 passed |
-| `core:test` | 571 and 24 passed |
+| `core:test` | 582 and 24 passed |
 | `cli:test` | 888 and 54 passed |
 | `conformance:test` | 37 and 37 passed |
-| `conformance:coverage` | 145 clauses: 124 cited, 21 pending |
+| `conformance:coverage` | 145 clauses: 124 cited, 21 pending, read at blueprints `fecf4d9` |
 | `root:specs` | 52 passed |
 | `root:changes` | 1 open change, valid under `openspec validate --strict` and archiving to specs that are valid |
 | `root:changes-cases` | every case holds |
-| `site:build` | 18 pages built |
-
-Two failures were found in the earlier run of the whole checks at
-`268ddcd1`. Both now pass:
-
-- `cli:test`: the two `sync_…` tests in
-  `crates/timber/src/commands/command_line.rs`. The `published` fixture
-  attaches a promotion about the index that names `ci` (task 3.3).
-- `cli:tools`: `surfaces::the_command_line_answers_from_the_one_core`
-  and `surfaces::the_served_page_answers_from_the_one_core`.
-  `FakeWorld::promote_fake_by_person` gives each status scenario that
-  applies an environment a promotion that names a person's move, and
-  "an environment after another" moves `second` by the policy's move
-  (task 4.3).
+| `site:build` | 18 pages built, every internal link valid |
 
 ## OpenSpec
 
 - `openspec validate a-promotion-that-names-no-askers-kind-counts-for-no-move --strict`:
   the change is valid.
 - `openspec instructions apply --change a-promotion-that-names-no-askers-kind-counts-for-no-move --json`:
-  `state: all_done`, 15 of 15 tasks done.
+  `state: all_done`, 16 of 16 tasks done.
 - Task 5.1, Boom:
   `a-promotion-that-names-no-askers-kind-reads-as-written-and-every-check-refuses-it@9177d6d2f312`
   is proposed in entry 3608. No version is accepted. Acceptance is a
@@ -79,7 +69,13 @@ Two failures were found in the earlier run of the whole checks at
     list is asked for a move that names no kind.
   - `a_move_that_names_no_askers_kind_is_refused_naming_its_claim_and_signer_before_it_is_told`
     checks that the signer seam is asked to verify nothing.
-- **environment-apply:** apply takes the kind from `signed`. Two tests
+  - The requirement #13 added, "A bound channel's move is to a version
+    its bound channel held", stands beside this change's: `check::held_by`
+    is the one check that apply (`crates/timber-core/src/apply.rs`) and
+    a move (`crates/timber-core/src/ledger.rs`) call for it.
+- **environment-apply:** apply takes the kind from `signed`, which runs
+  before `check::moves_from` and `check::held_by`, so a head that names
+  no kind is refused before the bound channel's chain is read. Two tests
   in `tests/core/apply.rs` check that the head is refused naming its
   claim, its signer and that it names no kind, that the target is asked
   nothing, and that the refusal is recorded as the act `apply`:
@@ -87,6 +83,15 @@ Two failures were found in the earlier run of the whole checks at
     with `gate`
   - `a_promoters_move_that_names_no_kind_of_a_channel_that_waits_on_a_person_is_refused`,
     with `main` on `stable`, which waits on `desk`
+
+  A bound channel's chain is read for the versions its promotions moved
+  to, as status reads it, so a promotion there that names no kind still
+  holds its version
+  (`a_head_its_bound_channel_held_by_a_move_that_names_no_kind_is_handed_the_target`,
+  task 2.7). This meets "A claim that names no asker's kind SHALL still
+  be read" in `move-checks`: the move counted is the applied channel's
+  head, which names its own kind. The design's Risks section records
+  this reading.
 - **promotion:** both walks of an attached chain refuse a claim that
   names no kind, and nothing is appended:
   - `ledger::kept`, with the refusal recorded as `promote`
@@ -116,6 +121,15 @@ Two failures were found in the earlier run of the whole checks at
     (`crates/timber-conformance/src/core/layouts.rs`) is in the layouts'
     group.
 
+The change's modified requirements and #13's are disjoint. In
+`environment-apply` this change modifies "Apply checks the head's signer
+for its kind", and #13 modified the judgment's and the head's move-from
+requirements and added "Apply checks that a bound channel held the
+head's version". In `move-checks` #13 added a requirement and modified
+none. In `conformance-suite` #13 modified the apply group, and this
+change the checks' group. The archive replaces no requirement that #13
+wrote.
+
 ### Met, but untested or tested in part
 
 - **move-checks**, "A host's move whose signer the policy no longer
@@ -134,12 +148,5 @@ behaviour holds through the one function that every check calls.
 ## The archive
 
 The change is archived with
-`openspec archive a-promotion-that-names-no-askers-kind-counts-for-no-move --yes`.
-
-`bolt/timber-keeps-each-drives-releases-in-its-store` has moved past
-this branch's base, `249f18a5`. Its tip, `414c87e7`, landed
-`each-apply-checks-that-a-bound-channel-held-the-version`, which changes
-`openspec/specs/environment-apply/spec.md` and
-`openspec/specs/move-checks/spec.md`. The archive applies this change's
-deltas to the specs on this branch only. The landing that brings both
-together reconciles them.
+`openspec archive a-promotion-that-names-no-askers-kind-counts-for-no-move --yes`,
+onto specs that already hold #13's landing.
