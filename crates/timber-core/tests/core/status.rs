@@ -53,6 +53,7 @@ fn entry(component: &str, version: &str, revision: &str) -> Publish {
         index: Digest::of(version.as_bytes()),
         store: world::store(),
         notes: None,
+        link: None,
     }
 }
 
@@ -105,6 +106,9 @@ fn kept(world: &World, publish: Publish) {
 fn a_publish_names_the_version_and_nothing_the_store_holds() {
     let world = World::new();
     let (version, index) = published(&world);
+    // The one envelope the entry holds is its link, byte for byte the one
+    // beside the index.
+    let [link] = <[_; 1]>::try_from(world.fakes.store.claims_of(&index).unwrap()).unwrap();
     assert_eq!(
         held(&world),
         [Publish {
@@ -119,9 +123,14 @@ fn a_publish_names_the_version_and_nothing_the_store_holds() {
                 last: Some("lib-v0.1.0".into()),
                 commits: vec![world.head.clone()],
             }),
+            link: Some(link),
         }]
     );
-    let text = serde_json::to_string(&held(&world)).unwrap();
+    let unlinked: Vec<Publish> = held(&world)
+        .into_iter()
+        .map(|p| Publish { link: None, ..p })
+        .collect();
+    let text = serde_json::to_string(&unlinked).unwrap();
     assert!(
         !text.contains("lib grows") && !text.contains("##"),
         "{text}"

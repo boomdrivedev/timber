@@ -9,7 +9,10 @@
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing). Where
 //! the policy names two publishers and no promoter, the publish offers
 //! the version, `timber follow` is refused naming `beta`'s promoters, and
-//! no channel moves. The binary runs with its home, its configuration and
+//! no channel moves. A publish signs its link to its landing, which the
+//! layout holds beside the index and verify tells
+//! (every-publish-signs-a-link-to-its-landing). The binary runs with its
+//! home, its configuration and
 //! its state in the scratch directory, and none of the `SLUICE_*` or
 //! `MOON_*` variables of a gate that may be running these tests. Needs
 //! moon, so it is in the tools layer.
@@ -379,4 +382,46 @@ fn a_publish_records_the_policy_its_landing_declares() {
         policy["value"],
         "the drive's store holds another policy than the answer names"
     );
+}
+
+// Each publish signs a link to its landing, attached beside the index,
+// and verify tells it with the index's claims
+// (every-publish-signs-a-link-to-its-landing).
+
+#[test]
+fn a_publish_signs_its_link_and_the_store_holds_it() {
+    let host = OneHost::new();
+    let landed = host.land("feat: the site");
+    let (code, json) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(0), "{json}");
+    let (version, index) = offered(&json);
+    let link = &json["value"]["components"][0]["value"]["link"];
+    assert_eq!(link["kind"], "link", "{json}");
+    assert_eq!(link["signer"], LAPTOP, "{json}");
+    assert_eq!(link["on"], index.as_str(), "{json}");
+    let envelope = Digest::parse(link["envelope"].as_str().expect("the link's envelope"))
+        .unwrap_or_else(|bad| panic!("the link's envelope is no digest: {bad}"));
+    let beside: Vec<Digest> = host
+        .layout()
+        .claims_of(&index)
+        .unwrap()
+        .iter()
+        .map(timber_seams::Envelope::digest)
+        .collect();
+    assert!(
+        beside.contains(&envelope),
+        "the store holds no envelope {envelope} beside the index: {beside:?}"
+    );
+
+    let (code, verified) = host.timber(&["verify", &version]);
+    assert_eq!(verified["answer"], "ok", "{verified}");
+    assert_eq!(code, Some(0), "{verified}");
+    let claims = verified["value"]["claims"]
+        .as_array()
+        .expect("verify's claims");
+    let told: Vec<&Value> = claims.iter().filter(|c| c["kind"] == "link").collect();
+    assert_eq!(told.len(), 1, "{verified}");
+    assert_eq!(told[0]["made_by"], LAPTOP, "{verified}");
+    assert_eq!(told[0]["envelope"], envelope.as_str(), "{verified}");
+    assert_eq!(told[0]["on"], index.as_str(), "{verified}");
 }

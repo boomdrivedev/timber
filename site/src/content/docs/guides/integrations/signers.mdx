@@ -53,7 +53,12 @@ timber signs no acceptance.
 The policy file names each signer under `[signers.<name>]`, with the one
 key its profile verifies it by and `kinds`, what it may claim:
 `provenance`, `verdict` (with `checks`), `test`, `review`, `rebuild`,
-`promotion` and `report`. `acceptance` is no kind a signer claims, and
+`promotion`, `report` and `link`. A `link` is the publisher's claim about
+a version's index that names its landing: the landed revision and the
+digest of each verdict the landing recorded for it, which each publish
+signs before the version is named. A `require` of kind `link` is asked
+of every artifact, and a link on the index satisfies it.
+`acceptance` is no kind a signer claims, and
 no `require` names it: each check of a move works out from a version's
 claims whether it carries every claim `[acceptance]` requires, and
 `acceptance` written in a `kinds` or a `require` is unreadable naming

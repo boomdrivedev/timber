@@ -538,6 +538,7 @@ mod tests {
             index: Digest::of(b"0.2.0's index"),
             store: Source::new(Seam::Store, "fake"),
             notes: None,
+            link: None,
         }
     }
 

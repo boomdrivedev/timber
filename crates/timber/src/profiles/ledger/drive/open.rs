@@ -195,7 +195,9 @@ pub fn accounts_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> O
     Some(config.join("flume").join("accounts"))
 }
 
-/// Each publish, by the sequence of its event.
+/// Each publish, by the sequence of its event, with its link's digest
+/// and envelope as the event holds them, or neither where it holds no
+/// link (timbers-records-are-events-of-its-store-for-each-drive).
 pub static PUBLISHES: LazyLock<Table> = LazyLock::new(|| {
     Table::new("publishes")
         .column(Column::integer("seq").primary_key())
@@ -208,6 +210,8 @@ pub static PUBLISHES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("index"))
         .column(Column::text("store"))
         .column(Column::json("notes").nullable())
+        .column(Column::text("link_digest").nullable())
+        .column(Column::text("link").nullable())
         .column(Column::text("at"))
 });
 
@@ -282,7 +286,9 @@ fn seq(context: &MaterializeContext<'_>) -> Value {
 /// read again leaves one row, and every event is a row
 /// (timbers-records-are-events-of-its-store-for-each-drive). A store
 /// written under the first four takes the table `policies` at its next
-/// opening.
+/// opening, and one written before `publishes` kept links takes its
+/// columns `link_digest` and `link`, its rows written again from the
+/// events, each event before links with neither.
 pub fn schema() -> Arc<Schema> {
     let policies = &*POLICIES;
     four_tables()
@@ -329,6 +335,11 @@ fn four_tables() -> SchemaBuilder {
                     ("index", json!(e.index.0)),
                     ("store", json!(e.store)),
                     ("notes", json!(e.notes)),
+                    (
+                        "link_digest",
+                        json!(e.link.as_ref().map(|link| &link.digest.0)),
+                    ),
+                    ("link", json!(e.link.as_ref().map(|link| &link.envelope.0))),
                     ("at", json!(e.at)),
                 ],
             )
@@ -430,6 +441,11 @@ mod tests {
 
     use super::*;
     use crate::profiles::ledger::drive::events::Event;
+    use crate::profiles::ledger::drive::keeper::{Keeper, Keeping, Reading};
+    use timber_seams::{
+        Branch, ComponentName, Digest, Envelope, Link, Publish, Record, RepositoryName, Revision,
+        Signature, SignerId, Version, IN_TOTO,
+    };
 
     fn local() -> DriveId {
         DriveId::new(LOCAL).unwrap()
@@ -623,6 +639,10 @@ mod tests {
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
             }
+            let publishes = rows(&store, "publishes");
+            let published = example("Published", 0);
+            assert_eq!(publishes[0]["link_digest"], published["link"]["digest"]);
+            assert_eq!(publishes[0]["link"], published["link"]["envelope"]);
             let promotions = rows(&store, "promotions");
             assert_eq!(promotions[0]["seq"], 2);
             assert_eq!(promotions[1]["seq"], 3);
@@ -679,6 +699,131 @@ mod tests {
             assert_eq!(policies.len(), 1, "{policies:?}");
             assert_eq!(policies[0]["seq"], 2);
             assert_eq!(rows(&again, "publishes").len(), 1);
+        });
+    }
+
+    /// `publishes` as the store wrote it before it kept links, and its
+    /// materializer as it was then.
+    fn publishes_before_links() -> SchemaBuilder {
+        let before = Table::new("publishes")
+            .column(Column::integer("seq").primary_key())
+            .column(Column::text("repository"))
+            .column(Column::text("component"))
+            .column(Column::text("version"))
+            .column(Column::text("tag"))
+            .column(Column::text("revision"))
+            .column(Column::text("branch"))
+            .column(Column::text("index"))
+            .column(Column::text("store"))
+            .column(Column::json("notes").nullable())
+            .column(Column::text("at"));
+        Schema::builder()
+            .table(before.clone())
+            .materialize::<v1::Published, _>(move |e, context| {
+                row(
+                    &before,
+                    [
+                        ("seq", seq(context)),
+                        ("repository", json!(e.repository.0)),
+                        ("component", json!(e.component.0)),
+                        ("version", json!(e.version.0)),
+                        ("tag", json!(e.tag)),
+                        ("revision", json!(e.revision.0)),
+                        ("branch", json!(e.branch)),
+                        ("index", json!(e.index.0)),
+                        ("store", json!(e.store)),
+                        ("notes", json!(e.notes)),
+                        ("at", json!(e.at)),
+                    ],
+                )
+            })
+    }
+
+    #[test]
+    fn a_store_written_before_the_publishes_link_opens_with_it() {
+        kit::run(Setup::default(), |kit| async move {
+            let opening = Opening::new(
+                kit.state(),
+                STORE,
+                LOCAL,
+                publishes_before_links().build(),
+                spoken(),
+            );
+            let before = weir_resident::store::open(
+                opening,
+                kit.tasks().tracker(),
+                kit.tasks().token().child_token(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("the store before links did not open: {error}"));
+            let unlinked = v1::Published {
+                link: None,
+                ..published()
+            };
+            before
+                .commit(vec![Event::Published(unlinked).input().unwrap()])
+                .await
+                .unwrap();
+            let written = rows(&before, "publishes");
+            assert_eq!(written.len(), 1, "{written:?}");
+            assert!(written[0].get("link").is_none(), "{written:?}");
+            before.shut().await.unwrap();
+            drop(before);
+
+            let again = opened(&kit, &local(), None).await;
+            let kept = rows(&again, "publishes");
+            assert_eq!(kept.len(), 1, "{kept:?}");
+            assert_eq!(kept[0]["version"], "0.2.0");
+            assert_eq!(kept[0]["link"], Value::Null);
+            assert_eq!(kept[0]["link_digest"], Value::Null);
+
+            let keeping = Keeping::new(
+                &RepositoryName {
+                    owner: "acme".into(),
+                    name: "app".into(),
+                },
+                &[],
+            );
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&again, &keeping, &reading);
+            let index = Digest::of(b"0.3.0's index");
+            let claim = Link {
+                index: index.clone(),
+                revision: Revision::new("4f2a9c1"),
+                verdicts: vec![],
+            }
+            .claim();
+            let link = Envelope::signed(
+                IN_TOTO,
+                claim.payload(),
+                Signature {
+                    signer: SignerId::new("main"),
+                    keyid: String::new(),
+                    sig: vec![1, 2, 3],
+                    material: None,
+                },
+            );
+            let after = Publish {
+                component: ComponentName::new("lib"),
+                version: Version::new("0.3.0"),
+                tag: "lib-v0.3.0".into(),
+                revision: Revision::new("4f2a9c1"),
+                branch: Branch::new("main"),
+                index,
+                store: Source::new(Seam::Store, "registry, ghcr.io/acme/app"),
+                notes: None,
+                link: Some(link.clone()),
+            };
+            keeper
+                .record(&Record::Publish(after.clone()))
+                .await
+                .unwrap();
+            let held = keeper.published(None).unwrap();
+            assert_eq!(held.len(), 2, "{held:?}");
+            assert_eq!(held[0].version, Version::new("0.2.0"));
+            assert_eq!(held[0].link, None);
+            assert_eq!(held[1], after);
+            assert_eq!(held[1].link, Some(link));
         });
     }
 

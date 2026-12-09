@@ -1594,7 +1594,8 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::Acceptance
         | ClaimKind::Promotion
         | ClaimKind::LayoutPolicy
-        | ClaimKind::Report => AskedOf::Every,
+        | ClaimKind::Report
+        | ClaimKind::Link => AskedOf::Every,
         ClaimKind::Verdict
         | ClaimKind::Test
         | ClaimKind::Review

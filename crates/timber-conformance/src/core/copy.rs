@@ -129,8 +129,8 @@ fn a_version_copied_with_its_claims(world: &FakeWorld) {
         .collect();
     assert_eq!(
         kinds,
-        [ClaimKind::Acceptance, ClaimKind::Promotion],
-        "the index's acceptance and promotion were not carried"
+        [ClaimKind::Link, ClaimKind::Acceptance, ClaimKind::Promotion],
+        "the index's link, acceptance and promotion were not carried"
     );
     let Held::Manifest(Manifest::Index(_)) = ok(to.read(&index), "read of the index") else {
         panic!("the target holds no index at {index}")

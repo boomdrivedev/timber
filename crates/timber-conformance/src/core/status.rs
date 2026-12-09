@@ -41,7 +41,7 @@ use timber_seams::{
     TargetTable, Version, Why,
 };
 
-use crate::core::publish::{one, passing, TAG, VERSION};
+use crate::core::publish::{link_on, one, passing, TAG, VERSION};
 use crate::core::surfaces::notes_held;
 use crate::world::{FakeWorld, GATE, HOST, PROMOTED, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
@@ -203,6 +203,7 @@ fn status_after_a_publish(world: &FakeWorld) {
     let Ok(Held::Bytes(carried)) = world.fakes.store.read(&notes.bytes) else {
         panic!("{} holds no bytes", notes.bytes)
     };
+    let link = link_on(world, index);
     let asked = world.asked();
     let record = world.record();
     let given = world.records_given();
@@ -230,6 +231,7 @@ fn status_after_a_publish(world: &FakeWorld) {
                 last: Some("v0.1.0".into()),
                 commits: vec![world.head.clone()],
             }),
+            link: Some(link),
         }],
         "status answered another version, revision or index than the publish's, \
          or another entry than the commits the notes were rendered from"
@@ -271,7 +273,18 @@ fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
         timber_seams::Ledger::published(&world.fakes.ledger, None),
         "the keeper's publishes",
     );
-    let text = serde_json::to_string(&held[0]).expect("a publish is plain data");
+    // The entry keeps no envelope but its link, byte for byte the one
+    // beside the index.
+    assert_eq!(
+        held[0].link,
+        Some(link_on(world, index)),
+        "the entry keeps another link than the index carries"
+    );
+    let unlinked = timber_seams::Publish {
+        link: None,
+        ..held[0].clone()
+    };
+    let text = serde_json::to_string(&unlinked).expect("a publish is plain data");
     let entry: Value = serde_json::from_str(&text).expect("a publish reads back as JSON");
     for (key, value) in [
         ("component", COMPONENT),

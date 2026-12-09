@@ -701,6 +701,31 @@ mod tests {
     }
 
     #[test]
+    fn a_link_requirement_reads_back_asked_of_every_artifact() {
+        let main = NamedSigner {
+            kinds: vec![ClaimKind::Link],
+            ..main()
+        };
+        let link = RequiredClaim {
+            kind: ClaimKind::Link,
+            check: None,
+            environment: None,
+            signers: vec![main],
+            asked_of: AskedOf::Every,
+        };
+        let json = serde_json::to_value(&link).unwrap();
+        assert_eq!(json["kind"], "link", "{json}");
+        assert_eq!(json["signers"][0]["kinds"], json!(["link"]), "{json}");
+        assert!(json.get("asked_of").is_none(), "{json}");
+        round_trip(link.clone());
+        let read: RequiredClaim = serde_json::from_value(json).unwrap();
+        assert_eq!(read, link);
+        assert_eq!(read.kind, ClaimKind::Link);
+        assert_eq!(read.asked_of, AskedOf::Every);
+        assert!(read.asked_of.asks(true) && read.asked_of.asks(false));
+    }
+
+    #[test]
     fn a_declared_channel_names_its_component_or_none_and_how_it_moves() {
         let stable = DeclaredChannel {
             channel: lib("stable"),

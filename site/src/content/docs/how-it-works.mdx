@@ -91,7 +91,13 @@ cannot be read or recorded stops no version, and the publish's answer
 and its exit say so. It then puts each output's artifact in the store with one
 provenance signed in the publisher's own identity, carrying the landing's
 verdicts for that build exactly as the landing made them, and puts the
-version's index last, once every artifact and its claims are held. Each
+version's index last, once every artifact and its claims are held. Once
+the index is put, the publish signs a link to its landing: a claim about
+the index that names the landed revision and the digest of each verdict
+the landing recorded for it. It attaches the link beside the index
+before the version is named, so every version the store names carries
+one, and records it whole with the publish in the drive's store, where a
+reader checks its signature with nothing else at hand. Each
 version carries its notes: git-cliff, the version rule's own tool,
 renders the commits the version was derived from under the repository's
 own `cliff.toml` at that revision, or git-cliff's default where it keeps

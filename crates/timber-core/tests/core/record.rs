@@ -9,7 +9,8 @@ use timber_core::{
 };
 use timber_fakes::{Fault, LedgerOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Branch, Digest, Ledger, Name, Outcome, Publish, Record, Report, Revision, SeamError, Store, Why,
+    Branch, Claim, ClaimKind, Digest, Envelope, Ledger, Name, Outcome, Publish, Record, Report,
+    Revision, SeamError, SignerId, Store, Why,
 };
 
 /// Every publish the keeper holds, none where it holds none.
@@ -86,7 +87,143 @@ fn store_ops_since(world: &World, since: usize) -> Vec<StoreOp> {
         .collect()
 }
 
+/// The first link the fake store holds beside `index`.
+fn link_beside(world: &World, index: &Digest) -> Envelope {
+    world
+        .fakes
+        .store
+        .claims_of(index)
+        .unwrap()
+        .into_iter()
+        .find(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Link))
+        .unwrap_or_else(|| panic!("{index} carries no link"))
+}
+
+/// The links the fake store holds beside `index`, in the order attached.
+fn links_beside(world: &World, index: &Digest) -> Vec<Envelope> {
+    world
+        .fakes
+        .store
+        .claims_of(index)
+        .unwrap()
+        .into_iter()
+        .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Link))
+        .collect()
+}
+
 // Requirement: The record is rebuilt from the store and git
+
+#[test]
+fn a_rebuilt_publish_carries_the_link_beside_its_index() {
+    let world = World::new();
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    let before = held(&world);
+    world.fakes.ledger.deleted();
+
+    let answer = rebuilt(&world);
+    assert_eq!(versions(&answer), [("lib", "0.2.0")]);
+    let link = answer.entries[0]
+        .0
+        .link
+        .clone()
+        .expect("the rebuilt publish holds no link");
+    let beside = link_beside(&world, index);
+    assert_eq!(link, beside);
+    assert_eq!(link.payload, beside.payload);
+    assert_eq!(link.signatures, beside.signatures);
+    assert_eq!(held(&world), before, "the rebuilt record differs");
+    let signs = world
+        .fakes
+        .signer
+        .calls()
+        .iter()
+        .filter(|c| c.op == timber_fakes::SignerOp::Sign)
+        .count();
+    assert_eq!(signs, 4, "the rebuild signed something");
+}
+
+#[test]
+fn a_version_published_before_links_is_rebuilt_with_none() {
+    let world = World::new();
+    let published = world::published_before_links(&world);
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    assert_eq!(links_beside(&world, index), [], "the index carries a link");
+    world.fakes.ledger.deleted();
+
+    let answer = rebuilt(&world);
+    assert_eq!(versions(&answer), [("lib", "0.2.0")]);
+    assert_eq!(answer.entries[0].1, Ok(RecordedAs::Recorded));
+    assert_eq!(answer.entries[0].0.link, None);
+    let [kept] = <[_; 1]>::try_from(held(&world)).unwrap();
+    assert_eq!(kept.link, None, "the rebuilt publish holds a link");
+    assert_eq!(
+        links_beside(&world, index),
+        [],
+        "the rebuild attached a link"
+    );
+}
+
+#[test]
+fn of_two_hosts_links_the_first_attached_is_rebuilt() {
+    let world = World::new();
+    world.fakes.signer.hold(&SignerId::new("laptop"));
+    let laptops = Ask {
+        signer: SignerId::new("laptop"),
+        ..world.ask_for("lib")
+    };
+    let published = world.publish_one(&laptops).unwrap();
+    world.fakes.signer.hold(&SignerId::new(world::HOST));
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    let links = links_beside(&world, index);
+    assert_eq!(links.len(), 2, "each host's link is not beside the index");
+    world.fakes.ledger.deleted();
+
+    let answer = rebuilt(&world);
+    let link = answer.entries[0].0.link.clone().expect("no link rebuilt");
+    assert_eq!(
+        link, links[0],
+        "the rebuild took another link than the first"
+    );
+    assert_eq!(
+        link.sole().map(|s| s.signer.as_str()),
+        Some("laptop"),
+        "the rebuilt link is not laptop's"
+    );
+}
+
+#[test]
+fn a_publish_held_with_no_link_is_answered_held_and_left_as_it_is() {
+    let world = World::new();
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let [publish] = <[_; 1]>::try_from(held(&world)).unwrap();
+    assert!(publish.link.is_some(), "the publish holds no link");
+    // As a publish recorded before links left it: no link, while its
+    // index carries one.
+    world.fakes.ledger.deleted();
+    let unlinked = Publish {
+        link: None,
+        ..publish
+    };
+    world
+        .fakes
+        .ledger
+        .record(&Record::Publish(unlinked.clone()))
+        .unwrap();
+
+    let answer = rebuilt(&world);
+    assert_eq!(versions(&answer), [("lib", "0.2.0")]);
+    assert_eq!(answer.entries[0].1, Ok(RecordedAs::Held));
+    assert!(answer.entries[0].0.link.is_some(), "no link was rebuilt");
+    assert_eq!(held(&world), [unlinked], "the held publish was changed");
+}
 
 #[test]
 fn a_published_versions_publish_deleted_and_rebuilt_is_the_one_publish_recorded() {
@@ -106,6 +243,15 @@ fn a_published_versions_publish_deleted_and_rebuilt_is_the_one_publish_recorded(
     let mut kept = held(&world);
     kept.sort_by(|a, b| a.component.cmp(&b.component));
     assert_eq!(kept, entries, "the rebuilt record differs");
+    for entry in &rebuilt {
+        assert_eq!(
+            entry.link.as_ref(),
+            Some(&link_beside(&world, &entry.index)),
+            "{} {} was rebuilt with another link than its index carries",
+            entry.component,
+            entry.version
+        );
+    }
     let noted: Vec<Option<Noted>> = rebuilt.iter().map(|e| e.notes.clone()).collect();
     assert_eq!(
         noted,

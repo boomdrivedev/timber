@@ -12,14 +12,14 @@ alone, reaching no store, signer or target and writing nothing.
 After a publish moves a version's name to its index, the keeper SHALL
 record one publish for that version naming its component, version, tag,
 revision, branch, the index's digest and the store it was offered to,
-the store as the host's bindings name it, and, where the index names
-notes, the last release tag and the revisions of the commits its notes
-were rendered from (61, 118, 134, core.20).
+the store as the host's bindings name it, where the index names notes,
+the last release tag and the revisions of the commits its notes were
+rendered from, and its link whole (61, 118, 134, 144, core.20).
 
 #### Scenario: An entry after a publish
 
 - **WHEN** a version is published
-- **THEN** the keeper holds one publish for that component and version naming the revision, the branch, the index's digest, the store and the revisions its notes were rendered from, and no envelope, artifact digest, notes' text or credential
+- **THEN** the keeper holds one publish for that component and version naming the revision, the branch, the index's digest, the store, the revisions its notes were rendered from and its link, and no other envelope, no artifact digest, no notes' text and no credential
 
 #### Scenario: The store as the bindings name it
 
@@ -86,12 +86,13 @@ A rebuild SHALL record from what the bound store and git hold: for each
 component the policy file declares at a landed revision, each tag
 carrying its prefix that names a revision the branch landed, and whose
 name the store resolves to that component's index at that version, one
-publish, the same a publish of it records (61 to 63).
+publish, the same a publish of it records, its link the first the store
+holds beside that index made for the tag's revision, or none (61 to 63).
 
 #### Scenario: S12, everything kept is deleted and rebuilt
 
 - **WHEN** two components' versions are published and promoted, an environment reports, the drive's store `timber_local` is deleted, and the record is rebuilt
-- **THEN** the keeper holds the same publishes, the notes' commits among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each environment following one saying its channel is empty; and once the next move of each channel, the policy's or a person's, moves it again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and environments as before
+- **THEN** the keeper holds the same publishes, the notes' commits and the links among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each environment following one saying its channel is empty; and once the next move of each channel, the policy's or a person's, moves it again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and environments as before
 
 #### Scenario: A claimed version with no index
 
@@ -107,6 +108,16 @@ publish, the same a publish of it records (61 to 63).
 
 - **WHEN** a tag's index names no notes and the record is rebuilt
 - **THEN** that version's publish names no notes' commits
+
+#### Scenario: A version published before links
+
+- **WHEN** a tag's index carries no link and the record is rebuilt
+- **THEN** that version's publish holds no link
+
+#### Scenario: A version two hosts published
+
+- **WHEN** a tag's index carries a link by `laptop` and then a link by `main`, and the record is rebuilt
+- **THEN** that version's publish holds `laptop`'s link, byte for byte as attached
 
 ### Requirement: A rebuild writes only the record
 
@@ -129,9 +140,10 @@ nothing but the keeper's publishes and reports, appending no promotion
 ### Requirement: A rebuild never rewrites what the record holds
 
 A rebuild SHALL leave a record the keeper already holds with the same
-content as it is and answer it held, SHALL answer a publish held with
-other content refused naming its component and version, leaving it as
-it is, and SHALL remove nothing (63).
+content as it is and answer it held, a publish compared on every part
+but its link, SHALL answer a publish held with other content refused
+naming its component and version, leaving it as it is, and SHALL remove
+nothing (63).
 
 #### Scenario: A rebuild over a whole record
 
@@ -142,6 +154,11 @@ it is, and SHALL remove nothing (63).
 
 - **WHEN** the keeper holds a publish of a version naming another index than the store names for its tag, and the record is rebuilt
 - **THEN** that publish is answered refused naming its component and version, it is unchanged, and every other version is rebuilt
+
+#### Scenario: An entry held with no link
+
+- **WHEN** the keeper holds a publish of a version with no link, as one recorded before this change, its index now carries a link, and the record is rebuilt
+- **THEN** that publish is answered held, and it is unchanged
 
 ### Requirement: A rebuild that cannot read is unreadable, and writes nothing
 
@@ -189,13 +206,15 @@ answer SHALL stand (58, 60, 132, 134, core.19).
 ### Requirement: An entry keeps nothing the store or git holds besides
 
 An entry SHALL keep nothing the store or git holds besides what it
-names: no artifact, no claim, no notes' text and no credential (61, 64,
-core.20, core.21).
+names: no artifact, no claim but its link, no notes' text and no
+credential (61, 64, core.20, core.21). Its link is the publish's record
+of its landing, carried whole as every event of timber's store carries
+its claim (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: An entry of a version with notes and claims
 
 - **WHEN** a version whose index names two artifacts, each with claims attached, and notes is published
-- **THEN** its entry holds no artifact's bytes or digest, no envelope, no notes' text and no credential
+- **THEN** its entry holds no artifact's bytes or digest, no envelope but its link, no notes' text and no credential
 
 ### Requirement: A rebuilt entry's notes are derived again at the tag's revision
 

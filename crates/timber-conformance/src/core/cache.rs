@@ -694,6 +694,7 @@ fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
                 index: Digest::of(b"an index published before"),
                 store: world.store(),
                 notes: None,
+                link: None,
             }),
         ),
         "the record's entry",

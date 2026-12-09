@@ -477,6 +477,70 @@ impl Store for BeforeNotes {
     }
 }
 
+/// A store that holds as its fake does but drops each link attached to
+/// it, as a store a publish before links left holds none.
+pub struct BeforeLinks(pub FakeStore);
+
+impl Store for BeforeLinks {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
+        self.0.put_bytes(bytes)
+    }
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
+        self.0.put_artifact(manifest)
+    }
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
+        let link = Claim::from_envelope(attestation).is_some_and(|c| c.kind == ClaimKind::Link);
+        if link {
+            return Ok(Put {
+                digest: attestation.digest(),
+                held_already: false,
+            });
+        }
+        self.0.attach(subject, attestation)
+    }
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
+        self.0.claims_of(digest)
+    }
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
+        self.0.name(name, to, expected)
+    }
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
+        self.0.resolve(name)
+    }
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
+        self.0.read(digest)
+    }
+    fn versions(
+        &self,
+        ecosystem: &timber_seams::Ecosystem,
+        name: &timber_seams::EcosystemName,
+    ) -> SeamResult<Vec<timber_seams::Version>> {
+        self.0.versions(ecosystem, name)
+    }
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
+        self.0.cache_entries()
+    }
+    fn remove_cache_entry(
+        &self,
+        build: &timber_seams::BuildId,
+        at: &timber_seams::Digest,
+    ) -> SeamResult<()> {
+        self.0.remove_cache_entry(build, at)
+    }
+}
+
+/// `world`'s `lib` published by a publisher before links: its index
+/// carries no link, whatever its publish recorded.
+pub fn published_before_links(world: &World) -> Published {
+    let history = world.history();
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(BeforeLinks(world.fakes.store.clone()));
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
+    publish.components.into_iter().next().unwrap().1.unwrap()
+}
+
 /// `world`'s `lib` published by a publisher before notes: its index names
 /// the two outputs' artifacts and no notes, and its publish recorded
 /// through the keeper names no notes' commits, as that publisher recorded

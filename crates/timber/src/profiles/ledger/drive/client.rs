@@ -464,6 +464,7 @@ mod tests {
             index: Digest::of(version.as_bytes()),
             store: Source::new(Seam::Store, "layout, /srv/timber"),
             notes: None,
+            link: None,
         }
     }
 
@@ -504,6 +505,65 @@ mod tests {
         assert!(!client.holds_alone(), "the command opened the store");
         assert_eq!(leading.drives(), ["local"]);
         assert_eq!(starts.load(Ordering::SeqCst), 0);
+    }
+
+    /// A publish of `version` of `lib` with its link, signed by `main`.
+    fn linked(version: &str) -> Publish {
+        let claim = timber_seams::Link {
+            index: Digest::of(version.as_bytes()),
+            revision: Revision::new("4f2a9c1"),
+            verdicts: vec![Digest::of(b"a verdict")],
+        }
+        .claim();
+        Publish {
+            link: Some(timber_seams::Envelope::signed(
+                timber_seams::IN_TOTO,
+                claim.payload(),
+                timber_seams::Signature {
+                    signer: timber_seams::SignerId::new("main"),
+                    keyid: String::new(),
+                    sig: vec![1, 2, 3],
+                    material: None,
+                },
+            )),
+            ..publish(version)
+        }
+    }
+
+    #[test]
+    fn a_publish_recorded_through_the_serving_process_reads_back_with_its_link() {
+        let state = TempDir::new().unwrap();
+        let leading = serving(state.path(), None);
+        let (start, starts) = counting();
+        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
+        client.record(&Record::Publish(linked("0.2.0"))).unwrap();
+        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+        let held = client.published(None).unwrap();
+        assert_eq!(held, [linked("0.2.0"), publish("0.1.0")]);
+        assert_eq!(
+            held[0].link.as_ref().map(timber_seams::Envelope::digest),
+            linked("0.2.0")
+                .link
+                .as_ref()
+                .map(timber_seams::Envelope::digest)
+        );
+        assert!(!client.holds_alone(), "the command opened the store");
+        assert_eq!(leading.drives(), ["local"]);
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_publish_recorded_in_a_store_opened_alone_reads_back_with_its_link() {
+        let state = TempDir::new().unwrap();
+        let (start, _) = counting();
+        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
+        client.record(&Record::Publish(linked("0.2.0"))).unwrap();
+        assert!(client.holds_alone());
+        assert_eq!(client.published(None).unwrap(), [linked("0.2.0")]);
+        drop(client);
+        let (start, _) = counting();
+        let again = Client::new(state.path(), &local(), &app(), &[], None, start);
+        assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
     }
 
     #[test]

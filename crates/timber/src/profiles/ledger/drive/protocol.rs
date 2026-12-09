@@ -20,8 +20,10 @@ pub const SOCKET: &str = "keeper.sock";
 /// The version of the protocol, which the `hello` names: an asker that
 /// speaks another asks nothing of it. Version 2 takes the record of a
 /// policy and the ask `policies`, which a serving process of version 1
-/// cannot read.
-pub const PROTOCOL: u32 = 2;
+/// cannot read. Version 3 carries a publish's link, which a serving
+/// process of version 2 would take and drop, since a publish reads
+/// unknown fields without refusal.
+pub const PROTOCOL: u32 = 3;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -121,13 +123,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_2() {
+    fn the_hello_names_protocol_3() {
         assert_eq!(
             serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 2 })
+            serde_json::json!({ "hello": "timber", "protocol": 3 })
         );
-        let one: Hello = serde_json::from_str(r#"{"hello":"timber","protocol":1}"#).unwrap();
-        assert_ne!(one, Hello::ours(), "a serving process of version 1 is ours");
+        for before in [1, 2] {
+            let hello: Hello = serde_json::from_value(
+                serde_json::json!({ "hello": "timber", "protocol": before }),
+            )
+            .unwrap();
+            assert_ne!(
+                hello,
+                Hello::ours(),
+                "a serving process of version {before} is ours"
+            );
+        }
         assert_eq!(
             serde_json::to_value(Ask::Policies).unwrap(),
             serde_json::json!({ "op": "policies" })

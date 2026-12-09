@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A publish",
-  "description": "A version of a component was published: its name moved to its index in the store the host binds.",
+  "description": "A version of a component was published: its name moved to its index in the store the host binds. It carries the publish's signed link to its landing whole, where the publish has one.",
   "x-permission": "timber.publish",
   "type": "object",
   "additionalProperties": false,
@@ -61,6 +61,22 @@
         }
       }
     },
+    "link": {
+      "description": "The publish's signed link to its landing, whole, where it has one: left out of an event written before links, and of a publish rebuilt from an index that carries none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "envelope"],
+      "properties": {
+        "digest": {
+          "description": "The digest of the link's envelope.",
+          "$ref": "shared.schema.json#/$defs/digest"
+        },
+        "envelope": {
+          "description": "The link's envelope whole, as signed and attached beside the index.",
+          "$ref": "shared.schema.json#/$defs/envelope"
+        }
+      }
+    },
     "at": {
       "description": "When the version was published.",
       "type": "string",
@@ -78,6 +94,10 @@
       "index": "sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e",
       "store": "registry, ghcr.io/acme/app",
       "notes": { "last": "lib-v0.1.0", "commits": ["4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c"] },
+      "link": {
+        "digest": "sha256:3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a",
+        "envelope": "eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0="
+      },
       "at": "2026-12-07T09:25:07Z"
     },
     {
