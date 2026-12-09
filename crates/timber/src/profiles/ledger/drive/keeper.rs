@@ -534,7 +534,9 @@ impl<'a> Keeper<'a> {
         let what = match &event {
             Event::Published(_) => "the record of a publish",
             Event::Reported(_) => "the record of a report",
-            _ => "the record of a refusal",
+            Event::Declared(_) => "the record of a policy",
+            Event::Promoted(_) => "the record of a promotion",
+            Event::Refused(_) => "the record of a refusal",
         };
         self.commit(vec![event], what).await
     }

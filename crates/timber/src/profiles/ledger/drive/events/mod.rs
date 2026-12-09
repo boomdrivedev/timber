@@ -5,7 +5,13 @@ pub mod v1;
 pub const VERSIONS: &[u32] = &[1];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
-pub const NAMES: &[&str] = &["v1.Promoted", "v1.Published", "v1.Refused", "v1.Reported"];
+pub const NAMES: &[&str] = &[
+    "v1.Declared",
+    "v1.Promoted",
+    "v1.Published",
+    "v1.Refused",
+    "v1.Reported",
+];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
@@ -21,10 +27,16 @@ pub fn check(
 /// holds `<Name>`, and `V<N><Name>` in each later version `<N>`.
 #[derive(Clone, Debug)]
 pub enum Event {
+    Declared(v1::Declared),
     Promoted(v1::Promoted),
     Published(v1::Published),
     Refused(v1::Refused),
     Reported(v1::Reported),
+}
+impl ::std::convert::From<v1::Declared> for Event {
+    fn from(event: v1::Declared) -> Self {
+        Event::Declared(event)
+    }
 }
 impl ::std::convert::From<v1::Promoted> for Event {
     fn from(event: v1::Promoted) -> Self {
@@ -53,6 +65,7 @@ impl Event {
     /// The event's name, `v<N>.<Name>`.
     pub fn name(&self) -> &'static str {
         match self {
+            Event::Declared(_) => "v1.Declared",
             Event::Promoted(_) => "v1.Promoted",
             Event::Published(_) => "v1.Published",
             Event::Refused(_) => "v1.Refused",
@@ -62,6 +75,7 @@ impl Event {
     /// The number of the event's version.
     pub fn version(&self) -> u32 {
         match self {
+            Event::Declared(_) => 1,
             Event::Promoted(_) => 1,
             Event::Published(_) => 1,
             Event::Refused(_) => 1,
@@ -72,6 +86,7 @@ impl Event {
     /// its type could not write it, which its check refuses.
     pub fn args(&self) -> ::serde_json::Value {
         let written = match self {
+            Event::Declared(event) => ::serde_json::to_value(event),
             Event::Promoted(event) => ::serde_json::to_value(event),
             Event::Published(event) => ::serde_json::to_value(event),
             Event::Refused(event) => ::serde_json::to_value(event),
@@ -95,6 +110,9 @@ impl Event {
             name: name.to_string(),
         };
         match name {
+            "v1.Declared" => {
+                ::serde_json::from_value(args).map(Event::Declared).map_err(|_| unread())
+            }
             "v1.Promoted" => {
                 ::serde_json::from_value(args).map(Event::Promoted).map_err(|_| unread())
             }
@@ -126,6 +144,9 @@ impl Event {
         self.check()?;
         Ok(
             match self {
+                Event::Declared(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
                 Event::Promoted(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
