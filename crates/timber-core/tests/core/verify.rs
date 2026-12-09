@@ -355,6 +355,18 @@ fn a_provenance_and_its_carried_verdicts_are_told_by_their_signers() {
         assert_eq!(told.counts, check == "test", "{told:?}");
     }
     assert_eq!(carried[0].carried_in, Some(provenances[0].envelope.clone()));
+    // The publish's link, the one claim on the index, told with the rest.
+    let Published::Version { index, link, .. } = &published else {
+        unreachable!()
+    };
+    let links: Vec<&Told> = verified
+        .claims
+        .iter()
+        .filter(|t| t.kind == Some(ClaimKind::Link))
+        .collect();
+    assert_eq!(links.len(), 1, "{:?}", verified.claims);
+    assert_eq!(links[0].on, *index);
+    assert_eq!(links[0].envelope, link.envelope);
 }
 
 // Requirement: An expired signer is reported as such
