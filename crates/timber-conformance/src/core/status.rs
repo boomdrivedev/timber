@@ -27,10 +27,11 @@
 //! status-reads-what-an-environment-runs-from-its-reports).
 
 use serde_json::{json, Value};
+use timber_core::after::{follow, After, FollowAsk};
 use timber_core::{
     apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction,
     EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, MovesOn, Noted, Overview,
-    OverviewAsk, Published, RebuildAsk, Runs, State, StatusAsk,
+    OverviewAsk, Promoted, Published, RebuildAsk, Runs, State, StatusAsk,
 };
 use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
@@ -1038,9 +1039,9 @@ fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::SeamResult<T>) -> Stri
 fn an_environment_running_what_it_should(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     reported(world, SRV, WHEN);
-    world.promote_fake(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, VERSION);
     let newest = reported(world, SRV, WHEN + 60);
     let before = untouched(world);
 
@@ -1090,10 +1091,10 @@ fn an_environment_running_what_it_should(world: &FakeWorld) {
 fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
     let [first, second, third] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(STABLE, GROWN);
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, GROWN);
     let notes = [
         notes_held(world, &second.index),
         notes_held(world, &third.index),
@@ -1138,12 +1139,12 @@ fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
 fn an_environment_its_channel_moved_back(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
     let report = reported(world, SRV, WHEN);
     // A wrong move undone by a promotion back
     // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let notes = notes_held(world, &second.index);
 
     let answer = asked(world);
@@ -1175,9 +1176,9 @@ fn an_environment_waiting_on_a_person(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     accepting(world, &[DESK], Some(STABLE));
     declares(world, DESK, DESK, true, &[OPS]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(DESK, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(DESK, "0.1.0");
     let report = reported(world, DESK, WHEN);
 
     let answer = asked(world);
@@ -1224,17 +1225,39 @@ fn an_environment_after_another(world: &FakeWorld) {
         Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new(FIRST)),
-            promoted_by: vec![named(GATE, &[ClaimKind::Promotion])],
+            promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
             approvers: Approvers::NoneNamed(vec![named(GATE, &[ClaimKind::Promotion])]),
         },
     );
     declares(world, FIRST, FIRST, true, &[OPS]);
     declares(world, SECOND, SECOND, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(FIRST, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(FIRST, "0.1.0");
     reported(world, FIRST, WHEN);
-    world.promote_fake(SECOND, "0.1.0");
+    // second moves by the policy's move on first's report, which the
+    // host, its promoter, makes in a run on main
+    // (an-after-channel-moves-only-to-what-every-environment-last-reported).
+    let follows = ok(
+        follow(
+            &world.seams(),
+            &world.history(),
+            &FollowAsk {
+                branch: world.main.clone(),
+                component: None,
+                signer: SignerId::new(HOST),
+                at: WHEN + 30,
+            },
+        ),
+        "the policy's move on first's report",
+    );
+    assert!(
+        matches!(
+            follows.channels.as_slice(),
+            [(moved, Ok(After::Promoted(Promoted::Moved { .. })))] if *moved == channel(SECOND)
+        ),
+        "second did not move on first's report: {follows:?}"
+    );
     let report = reported(world, SECOND, WHEN + 60);
 
     let answer = asked(world);
@@ -1296,7 +1319,7 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
     let [first, ..] = three_versions(world);
     lets_report(world, vec![named(DEPLOYER, &[ClaimKind::Report])]);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
 
     let answer = asked(world);
@@ -1335,8 +1358,8 @@ fn an_environment_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) {
     accepting(world, &[edge], None);
     declares(world, "web", edge, false, &[]);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(edge, "0.1.0");
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(edge, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
     world.fakes.ledger.fault(
         LedgerOp::Chain,
@@ -1373,8 +1396,8 @@ fn an_environments_reports_read_across_a_chain_as_last_read(world: &FakeWorld) {
     const WORDS: &str = "connection refused";
     let [_, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
     let report = reported(world, SRV, WHEN);
     let first = asked(world);
     assert_eq!(
@@ -1420,10 +1443,10 @@ pub(crate) fn one_behind_and_one_not(world: &FakeWorld) -> [Released; 3] {
     let released = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
     declares(world, EU, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     reported(world, SRV, WHEN);
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(STABLE, GROWN);
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, GROWN);
     reported(world, EU, WHEN + 60);
     released
 }
@@ -1560,7 +1583,7 @@ fn one_environment_of_each_state_counted_on_the_part_and_the_row(world: &FakeWor
     accepting(world, &[DESK], Some(STABLE));
     declares(world, DESK, DESK, true, &[OPS]);
     declares(world, "lab", BETA, false, &[]);
-    world.promote_fake(DESK, "0.1.0");
+    world.promote_fake_by_person(DESK, "0.1.0");
     reported(world, DESK, WHEN + 120);
 
     let answer = asked(world);
