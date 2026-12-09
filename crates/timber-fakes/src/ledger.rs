@@ -2,9 +2,10 @@
 //! (a-channel-is-its-component-and-its-name), a chain of promotion
 //! claims, each held with the predecessor it named, and the chain as it
 //! last answered it, which it answers as last read once made
-//! unreachable; and beside the chains, each publish, report and refusal
-//! it is given, in memory, and the sync a test sets, no backend where it
-//! sets none (timbers-records-are-events-of-its-store-for-each-drive).
+//! unreachable; and beside the chains, each publish, report, refusal and
+//! policy it is given, in memory, and the sync a test sets, no backend
+//! where it sets none
+//! (timbers-records-are-events-of-its-store-for-each-drive).
 
 use std::collections::BTreeMap;
 
@@ -33,7 +34,7 @@ pub enum LedgerOp {
 }
 
 /// The act of a record, which a test faults apart from the others: a
-/// publish, a report or a refusal.
+/// publish, a report, a refusal or a policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recording {
     Publish,
@@ -62,7 +63,7 @@ struct Link {
 
 /// Each channel's chain, in the order held; per channel, the claims it
 /// last answered and when, by the fakes' clock, [`NOW`]; each publish,
-/// report and refusal recorded, in order; per environment and component,
+/// report, refusal and policy recorded, in order; per environment and component,
 /// the reports it last answered and when; when its own read last answered
 /// from the source; the sync it answers; and the words it answers with
 /// once unreachable.
@@ -73,6 +74,7 @@ pub struct LedgerState {
     publishes: Vec<Publish>,
     reports: Vec<EnvironmentReport>,
     refusals: Vec<ActRefused>,
+    policies: Vec<DeclaredPolicy>,
     reported: BTreeMap<(EnvironmentName, ComponentName), (Vec<HeldReport>, u64)>,
     read: Option<u64>,
     sync: StoreSync,
@@ -93,7 +95,7 @@ impl LedgerState {
 
     /// The source's words where it cannot be reached and the keeper never
     /// answered from it, which its read, its publishes and its refusals
-    /// answer unreadable with.
+    /// answer unreadable with, and its policies too.
     fn never_read(&self) -> Option<&String> {
         self.unreachable
             .as_ref()
@@ -109,6 +111,7 @@ impl Default for LedgerState {
             publishes: Vec::new(),
             reports: Vec::new(),
             refusals: Vec::new(),
+            policies: Vec::new(),
             reported: BTreeMap::new(),
             read: None,
             sync: StoreSync::NoBackend,
@@ -182,8 +185,10 @@ impl FakeLedger {
     /// with the time of that answer and the words, one answered holding
     /// none as a chain of no claims; one never answered, and every append,
     /// unreadable with them; and the keeper's read as last read at the
-    /// latest of those answers, and its read, its publishes and its
-    /// refusals unreadable with them where none was answered
+    /// latest of those answers, and its read, its publishes, its refusals
+    /// and its policies unreadable with them where none was answered; and
+    /// a policy recorded is kept whatever it holds, since it cannot read
+    /// its newest from the source
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     pub fn unreachable(&self, words: impl Into<String>) {
         self.state().unreachable = Some(words.into());
@@ -206,8 +211,8 @@ impl FakeLedger {
         self.state().sync = sync;
     }
 
-    /// The store holding the keeper deleted: every chain, publish, report
-    /// and refusal gone, as a host's lost copy of the drive `local` leaves
+    /// The store holding the keeper deleted: every chain, publish, report,
+    /// refusal and policy gone, as a host's lost copy of the drive `local` leaves
     /// it.
     pub fn deleted(&self) {
         let sync = self.state().sync.clone();
@@ -230,6 +235,11 @@ impl FakeLedger {
     /// Every publish recorded, in the order recorded, read with no call.
     pub fn publishes_recorded(&self) -> Vec<Publish> {
         self.state().publishes.clone()
+    }
+
+    /// Every policy kept, in the order kept, read with no call.
+    pub fn policies_recorded(&self) -> Vec<DeclaredPolicy> {
+        self.state().policies.clone()
     }
 }
 
@@ -344,12 +354,18 @@ impl Ledger for FakeLedger {
                     }
                 }
                 Record::Refusal(refused) => s.refusals.push(refused.clone()),
-                Record::Policy(_) => {
-                    return Err(SeamError::unreadable(
-                        source,
-                        "the record of a policy",
-                        Some("the fake keeper keeps no policy yet".into()),
-                    ));
+                Record::Policy(policy) => {
+                    // Only while reachable does the keeper read its newest
+                    // policy from the source; once not, it keeps the policy
+                    // whatever it holds.
+                    let held = s.unreachable.is_none()
+                        && match s.policies.last() {
+                            Some(newest) => newest.declares_the_same(policy),
+                            None => policy.declares_nothing(),
+                        };
+                    if !held {
+                        s.policies.push(policy.clone());
+                    }
                 }
             }
             Ok(())
@@ -447,12 +463,18 @@ impl Ledger for FakeLedger {
             LedgerOp::Policies,
             json!({}),
             "the policies",
-            |_, source| {
-                Err(SeamError::unreadable(
-                    source,
-                    "the policies",
-                    Some("the fake keeper keeps no policy yet".into()),
-                ))
+            |s, source| {
+                if let Some(words) = s.never_read() {
+                    return Err(SeamError::unreadable(
+                        source,
+                        "the policies",
+                        Some(words.clone()),
+                    ));
+                }
+                if s.policies.is_empty() {
+                    return Err(SeamError::absent(source, "policies"));
+                }
+                Ok(s.policies.clone())
             },
         )
     }
@@ -502,7 +524,9 @@ impl Ledger for FakeLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use timber_seams::{Act, Branch, Revision, Source, Version};
+    use timber_seams::{
+        Act, Branch, ChannelName, PolicyChannel, PolicyEnvironment, Revision, Source, Version,
+    };
 
     fn publish() -> Publish {
         Publish {
@@ -552,6 +576,136 @@ mod tests {
         assert_eq!(keeper.refusals_recorded(), [refusal()]);
 
         keeper.heal_recording(Recording::Publish);
+        keeper.record(&Record::Publish(publish())).unwrap();
+        assert_eq!(keeper.publishes_recorded(), [publish()]);
+    }
+
+    fn policy(revision: &str, environment: &str) -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new(revision),
+            environments: vec![PolicyEnvironment {
+                component: ComponentName::new("lib"),
+                environment: EnvironmentName::new(environment),
+                channel: ChannelName::new("beta"),
+                applied_by: None,
+            }],
+            channels: vec![PolicyChannel {
+                component: ComponentName::new("lib"),
+                channel: ChannelName::new("beta"),
+                bound_to: None,
+                after: vec![],
+            }],
+        }
+    }
+
+    fn nothing(revision: &str) -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new(revision),
+            environments: vec![],
+            channels: vec![],
+        }
+    }
+
+    #[test]
+    fn a_policy_is_kept_once_where_the_last_kept_declares_the_same() {
+        let keeper = FakeLedger::new();
+        keeper
+            .record(&Record::Policy(policy("4f2a9c1", "srv")))
+            .unwrap();
+        keeper
+            .record(&Record::Policy(policy("7b0e3d9", "srv")))
+            .unwrap();
+        assert_eq!(keeper.policies(), Ok(vec![policy("4f2a9c1", "srv")]));
+        assert_eq!(keeper.policies_recorded(), [policy("4f2a9c1", "srv")]);
+        let records: Vec<_> = keeper
+            .calls()
+            .into_iter()
+            .filter(|c| c.op == LedgerOp::Record)
+            .collect();
+        assert_eq!(records.len(), 2, "{records:?}");
+    }
+
+    #[test]
+    fn a_policy_back_as_it_was_is_kept_again() {
+        let keeper = FakeLedger::new();
+        for (revision, environment) in [("a1", "srv"), ("b2", "web"), ("c3", "srv")] {
+            keeper
+                .record(&Record::Policy(policy(revision, environment)))
+                .unwrap();
+        }
+        assert_eq!(
+            keeper.policies(),
+            Ok(vec![
+                policy("a1", "srv"),
+                policy("b2", "web"),
+                policy("c3", "srv")
+            ])
+        );
+    }
+
+    #[test]
+    fn a_first_policy_that_declares_nothing_is_kept_as_none() {
+        let keeper = FakeLedger::new();
+        keeper.record(&Record::Policy(nothing("4f2a9c1"))).unwrap();
+        assert!(matches!(keeper.policies(), Err(SeamError::Absent(_))));
+        assert_eq!(keeper.policies_recorded(), []);
+
+        keeper
+            .record(&Record::Policy(policy("7b0e3d9", "srv")))
+            .unwrap();
+        keeper.record(&Record::Policy(nothing("9c8d7e6"))).unwrap();
+        assert_eq!(
+            keeper.policies(),
+            Ok(vec![policy("7b0e3d9", "srv"), nothing("9c8d7e6")])
+        );
+    }
+
+    #[test]
+    fn an_unreachable_fake_keeps_a_policy_whatever_it_holds() {
+        let keeper = FakeLedger::new();
+        keeper
+            .record(&Record::Policy(policy("4f2a9c1", "srv")))
+            .unwrap();
+        assert_eq!(keeper.policies(), Ok(vec![policy("4f2a9c1", "srv")]));
+        assert_eq!(keeper.read(), Ok(Read::Source));
+        keeper.unreachable("connection refused");
+        keeper
+            .record(&Record::Policy(policy("7b0e3d9", "srv")))
+            .unwrap();
+        assert_eq!(
+            keeper.policies(),
+            Ok(vec![policy("4f2a9c1", "srv"), policy("7b0e3d9", "srv")])
+        );
+
+        let never = FakeLedger::new();
+        never.unreachable("connection refused");
+        never.record(&Record::Policy(nothing("4f2a9c1"))).unwrap();
+        match never.policies() {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("connection refused"), "{u:?}")
+            }
+            other => panic!("a keeper never read answered its policies {other:?}"),
+        }
+        assert_eq!(never.policies_recorded(), [nothing("4f2a9c1")]);
+    }
+
+    #[test]
+    fn a_policys_record_scripted_unreadable_holds_no_policy_and_a_publish_goes_through() {
+        let keeper = FakeLedger::new();
+        keeper.fault_recording(
+            Recording::Policy,
+            Fault::Unreadable("disk full".into()),
+            Times::UntilHealed,
+        );
+        match keeper.record(&Record::Policy(policy("4f2a9c1", "srv"))) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
+            }
+            other => panic!("a faulted policy's record answered {other:?}"),
+        }
+        assert_eq!(keeper.policies_recorded(), []);
         keeper.record(&Record::Publish(publish())).unwrap();
         assert_eq!(keeper.publishes_recorded(), [publish()]);
     }
