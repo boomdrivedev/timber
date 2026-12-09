@@ -1266,7 +1266,7 @@ the policy makes, or `person` for a move a person asks for. A `ci` body
 SHALL also name its cause: `{ "publish": { "revision", "index" } }`,
 the publish it follows, or `{ "reports": [<digest>…] }`, the reports it
 moved on by their digests. A body that names no asker's kind SHALL be
-read as a host's, as a move made before
+read naming none and no cause, and SHALL be no host's move
 (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
 
 #### Scenario: The policy's move on a publish read back
@@ -1287,7 +1287,7 @@ read as a host's, as a move made before
 #### Scenario: A body written before
 
 - **WHEN** a promotion's body that names no asker's kind is read
-- **THEN** it reads as a host's move with no cause, and written again it gives the same form
+- **THEN** it reads naming no asker's kind and no cause, and written again it gives the same form
 
 ### Requirement: An acceptance is read as made and never signed
 
@@ -1358,3 +1358,16 @@ CI job's run, naming its signer and the run (58).
 
 - **WHEN** each of the three refusals is written in its machine-readable form and read back
 - **THEN** it is the same refusal, naming what it names
+
+### Requirement: A promotion that names no asker's kind is a refusal of its own
+
+A move's refusal SHALL name, besides those a promotion gives and those
+of a move's run, a promotion whose body names no asker's kind: the
+channel, the digest of its claim and the signer its envelope names, in
+words that say the promotion names no asker's kind and counts for no
+move (58, `offering-is-never-trusting`).
+
+#### Scenario: The refusal read back
+
+- **WHEN** the refusal of a promotion of `lib/stable` that names no asker's kind, naming its claim's digest and `gate`, is written in its machine-readable form and read back
+- **THEN** it is the same refusal, and its words name `lib/stable`, the claim's digest, `gate` and that it names no asker's kind
