@@ -12,12 +12,18 @@
 //! (timbers-records-are-events-of-its-store-for-each-drive); and how the
 //! keeper reads its store, as last read once its source is cut off, and
 //! its read, publishes and refusals unreadable where it never read from
-//! the source (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+//! the source (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
+//! and the policies a landing declares: a policy recorded and read back,
+//! held once for a later revision; a policy back as it was, written again;
+//! a first policy that declares nothing, which writes none; and a policy
+//! recorded as last read, written whatever the keeper holds
+//! (timbers-records-are-events-of-its-store-for-each-drive).
 
 use timber_seams::{
-    Act, ActRefused, Branch, Chain, ChannelId, ChannelName, ComponentName, Digest, Envelope,
-    EnvironmentName, EnvironmentReport, HeldReport, Ledger, NotesFrom, Publish, Read, Record,
-    Revision, Seam, SeamError, Source, Version, Why,
+    Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
+    DeclaredPolicy, Digest, Envelope, EnvironmentName, EnvironmentReport, HeldReport, Ledger,
+    NotesFrom, PolicyChannel, PolicyEnvironment, Publish, Read, Record, Revision, Seam, SeamError,
+    Source, Version, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -139,6 +145,30 @@ pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
             plays: None,
             cites: &[58, 60, 61],
             run: a_keeper_never_read_from_its_source,
+        },
+        Scenario {
+            name: "a policy recorded and read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policy_recorded_and_read_back,
+        },
+        Scenario {
+            name: "a policy back as it was",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policy_back_as_it_was,
+        },
+        Scenario {
+            name: "a first policy that declares nothing",
+            plays: None,
+            cites: &[61, 63],
+            run: a_first_policy_that_declares_nothing,
+        },
+        Scenario {
+            name: "a policy recorded as last read",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policy_recorded_as_last_read,
         },
     ]
 }
@@ -655,4 +685,138 @@ fn refusal(rig: &dyn LedgerRig) -> ActRefused {
         words: "refused: the claim `acceptance` is wanting".into(),
         at: rig.now(),
     }
+}
+
+/// The policy of `revision` on `main` declaring `srv` of `lib`, following
+/// `beta` and applied by the kind `timber/apply`, and the channel `beta`
+/// of `lib` bound to none, with `channels` beside it.
+fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
+    let lib = ComponentName::new("lib");
+    let mut declared = vec![PolicyChannel {
+        component: lib.clone(),
+        channel: ChannelName::new("beta"),
+        bound_to: None,
+        after: vec![],
+    }];
+    declared.extend_from_slice(channels);
+    DeclaredPolicy {
+        branch: Branch::new("main"),
+        revision: Revision::new(revision),
+        environments: vec![PolicyEnvironment {
+            component: lib,
+            environment: EnvironmentName::new("srv"),
+            channel: ChannelName::new("beta"),
+            applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+        }],
+        channels: declared,
+    }
+}
+
+/// The channel `eu` of `lib`, bound to `us` and coming after `us`.
+fn eu() -> PolicyChannel {
+    PolicyChannel {
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new("eu"),
+        bound_to: Some(ChannelName::new("us")),
+        after: vec![EnvironmentName::new("us")],
+    }
+}
+
+/// A policy recorded, then recorded again for a later revision: both
+/// answered held, and the keeper answers the one policy as first given
+/// (timbers-records-are-events-of-its-store-for-each-drive).
+fn a_policy_recorded_and_read_back(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let first = policy("4f2a9c1", &[]);
+    ok(
+        ledger.record(&Record::Policy(first.clone())),
+        "the record of a policy",
+    );
+    ok(
+        ledger.record(&Record::Policy(policy("7b0e3d9", &[]))),
+        "the record of the same policy for a later revision",
+    );
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        [first],
+        "a policy declared by two landings is not held once, as first given"
+    );
+}
+
+/// A policy A, then B whose channel `eu` comes after `us`, then A again:
+/// the keeper answers A, B and A, in that order, since only the newest
+/// counts.
+fn a_policy_back_as_it_was(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = [
+        policy("4f2a9c1", &[]),
+        policy("7b0e3d9", &[eu()]),
+        policy("9c8d7e6", &[]),
+    ];
+    for policy in &made {
+        ok(
+            ledger.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        made,
+        "a policy back as it was is not held again after the one between"
+    );
+}
+
+/// A keeper holding no policy records one declaring no environment and no
+/// channel: held, and its policies absent.
+fn a_first_policy_that_declares_nothing(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let nothing = DeclaredPolicy {
+        environments: vec![],
+        channels: vec![],
+        ..policy("4f2a9c1", &[])
+    };
+    ok(
+        ledger.record(&Record::Policy(nothing)),
+        "the record of a policy that declares nothing",
+    );
+    absent(
+        ledger.policies(),
+        Seam::Ledger,
+        "policies",
+        "the policies of a keeper given only a policy that declares nothing",
+    );
+}
+
+/// A policy recorded and read back, the keeper then cut off from its
+/// source, and the same policy recorded again: held, and written whatever
+/// the keeper holds, since it cannot read its newest from the source
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn a_policy_recorded_as_last_read(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = policy("4f2a9c1", &[]);
+    ok(
+        ledger.record(&Record::Policy(made.clone())),
+        "the record of a policy",
+    );
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        std::slice::from_ref(&made),
+        "the policy read back is not the one recorded"
+    );
+    assert_eq!(
+        ok(ledger.read(), "the read"),
+        Read::Source,
+        "a keeper read from its source does not say so"
+    );
+    rig.unreachable();
+    let ledger = rig.ledger();
+    ok(
+        ledger.record(&Record::Policy(made.clone())),
+        "the record of a policy as last read",
+    );
+    assert_eq!(
+        ok(ledger.policies(), "the policies as last read"),
+        [made.clone(), made],
+        "a policy recorded as last read is not written whatever the keeper holds"
+    );
 }
