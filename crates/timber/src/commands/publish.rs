@@ -194,6 +194,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
                 tag,
                 revision,
                 index,
+                link,
                 artifacts,
                 notes,
                 ..
@@ -202,6 +203,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
                     out,
                     "{component} {version} ({tag}) from {revision}: index {index}"
                 )?;
+                // The link to its landing beside the index, before its
+                // artifacts (every-publish-signs-a-link-to-its-landing).
+                writeln!(out, "  link by {}, envelope {}", link.signer, link.envelope)?;
                 for artifact in artifacts {
                     writeln!(
                         out,
@@ -298,6 +302,76 @@ mod tests {
                 last: Some("lib-v0.1.0".into()),
             }),
         )
+    }
+
+    #[test]
+    fn the_text_names_each_versions_link_beneath_its_line() {
+        let index = Digest::of(b"0.2.0's index");
+        let link = timber_core::Attached {
+            kind: timber_seams::ClaimKind::Link,
+            signer: timber_seams::SignerId::new("main"),
+            envelope: Digest::of(b"the link's envelope"),
+            on: index.clone(),
+        };
+        let artifact = timber_core::PublishedArtifact {
+            digest: Digest::of(b"lib's artifact"),
+            bytes: Digest::of(b"lib's bytes"),
+            ecosystem: timber_seams::Ecosystem::new("cargo"),
+            name: timber_seams::EcosystemName::new("lib"),
+            store_name: Name::new("artifact/cargo/lib@0.2.0"),
+            output: timber_seams::OutputName::new("lib-pack"),
+            build: timber_seams::BuildId::new("b7e1"),
+            same_again: true,
+            claims: vec![timber_core::Attached {
+                kind: timber_seams::ClaimKind::Provenance,
+                signer: timber_seams::SignerId::new("main"),
+                envelope: Digest::of(b"the provenance's envelope"),
+                on: Digest::of(b"lib's artifact"),
+            }],
+        };
+        let published = Published::Version {
+            component: ComponentName::new("lib"),
+            version: timber_seams::Version::new("0.2.0"),
+            tag: "lib-v0.2.0".into(),
+            revision: Revision::new("4f2a9c1"),
+            branch: Branch::new("main"),
+            index: index.clone(),
+            link: link.clone(),
+            artifacts: vec![artifact.clone()],
+            notes: None,
+            store: Source::new(Seam::Store, "layout, /srv/timber"),
+        };
+        let publish = Publish {
+            rooted: None,
+            policy: Ok(nothing()),
+            components: vec![(ComponentName::new("lib"), Ok(published))],
+        };
+        let lines: Vec<String> = written(publish.clone())
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            lines[1..4],
+            [
+                format!("lib 0.2.0 (lib-v0.2.0) from 4f2a9c1: index {index}"),
+                format!("  link by main, envelope {}", link.envelope),
+                format!(
+                    "  cargo lib {}, named artifact/cargo/lib@0.2.0, from lib-pack by build b7e1",
+                    artifact.digest
+                ),
+            ],
+            "{lines:?}"
+        );
+        let json = answer_json(&Ok(publish));
+        assert_eq!(
+            json["value"]["components"][0]["value"]["link"],
+            serde_json::to_value(&link).unwrap(),
+            "{json}"
+        );
+        assert_eq!(
+            json["value"]["components"][0]["value"]["link"]["kind"], "link",
+            "{json}"
+        );
     }
 
     #[test]
