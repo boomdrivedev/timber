@@ -20,11 +20,12 @@ use timber_core::{
 };
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId, ChannelName,
-    Check, Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
-    EnvironmentName, Held, IndexMeta, Ledger, Left, Manifest, Moves, NamedSigner, Outcome, Output,
-    OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
-    SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
+    AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
+    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem,
+    EcosystemName, EnvironmentName, Held, IndexMeta, Ledger, Left, Manifest, Moves, NamedSigner,
+    Outcome, Output, OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim,
+    Revision, Seam, SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable,
+    Verdict, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
@@ -1148,7 +1149,9 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
                 target: Some(TargetTable {
                     profile: TargetProfile::new("fake"),
                     settings: serde_json::json!({}),
+                    definition: None,
                 }),
+                applied_by: None,
             },
         );
     }
@@ -1762,6 +1765,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
             waits: false,
             approvers: vec![],
             target: None,
+            applied_by: None,
         },
     );
     host.fakes.policy.require(
@@ -1897,6 +1901,61 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
         beneath += 1 + shown.len();
     }
     assert_eq!(lines[beneath], "", "{printed}");
+}
+
+#[test]
+fn what_runs_an_environments_apply_prints_on_its_line_and_in_its_json() {
+    let host = Host::new();
+    let (landed, _) = srv_behind(&host);
+    for (name, applied_by) in [
+        ("srv", Some(AppliedBy::Kind("timber/apply".into()))),
+        ("desk", None),
+    ] {
+        host.fakes.policy.declares_at(
+            &landed,
+            DeclaredEnvironment {
+                name: EnvironmentName::new(name),
+                channel: stable(),
+                waits: false,
+                approvers: vec![],
+                target: None,
+                applied_by,
+            },
+        );
+    }
+
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    let srv = srv_line(&lines, &printed);
+    assert!(
+        lines[srv].ends_with("; applied by kind timber/apply"),
+        "{printed}"
+    );
+    let desk = lines
+        .iter()
+        .find(|l| l.starts_with("  desk  "))
+        .unwrap_or_else(|| panic!("no line for desk: {printed}"));
+    assert!(!desk.contains("applied by"), "{printed}");
+
+    let (code, json) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let environments = json["value"]["environments"]["value"]["environments"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no environments: {json}"));
+    let named = |name: &str| {
+        environments
+            .iter()
+            .find(|e| e["environment"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {json}"))
+    };
+    assert_eq!(
+        named("srv")["applied_by"],
+        serde_json::json!({ "kind": "timber/apply" }),
+        "{json}"
+    );
+    assert!(named("desk").get("applied_by").is_none(), "{json}");
 }
 
 // Requirement: The keeper answers the reports as it last read them

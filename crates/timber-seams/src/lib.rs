@@ -233,6 +233,12 @@ mod tests {
         }
     }
 
+    impl Adapters for Nowhere {
+        fn defined(&self, _: &TargetProfile, _: &Value) -> SeamResult<Box<dyn Target>> {
+            nothing(Seam::Target, "defined")
+        }
+    }
+
     impl Ledger for Nowhere {
         fn append(&self, _: &ChannelId, _: &Envelope, _: Option<&Digest>) -> SeamResult<Digest> {
             nothing(Seam::Ledger, "append")
@@ -323,6 +329,7 @@ mod tests {
         let policy: Box<dyn Policy> = Box::new(Nowhere);
         let projection: Box<dyn Projection> = Box::new(Nowhere);
         let target: Box<dyn Target> = Box::new(Nowhere);
+        let adapters: Box<dyn Adapters> = Box::new(Nowhere);
         let ledger: Box<dyn Ledger> = Box::new(Nowhere);
 
         let operations = [
@@ -388,6 +395,7 @@ mod tests {
                 &Verified::new(d.clone(), Version::new("1.0.0"), "v1.0.0"),
             )),
             asked(target.report(&environment)),
+            asked(adapters.defined(&TargetProfile::new("fly"), &Value::Null)),
             asked(ledger.append(&stable, &envelope, None)),
             asked(ledger.chain(&stable)),
             asked(ledger.record(&Record::Report(EnvironmentReport {
@@ -456,7 +464,7 @@ mod tests {
         );
         assert_eq!(
             named(Seam::Target),
-            ["desired", "current", "apply", "report"]
+            ["desired", "current", "apply", "report", "defined"]
         );
         assert_eq!(
             named(Seam::Ledger),
@@ -518,6 +526,7 @@ mod tests {
             ]
             .into_iter()
             .collect(),
+            adapters: Box::new(Nowhere),
             roots: Box::new(NoRoots),
         };
         let environment = |component: &str| Environment {

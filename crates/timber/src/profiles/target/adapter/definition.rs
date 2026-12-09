@@ -1,0 +1,650 @@
+//! The one reader of an adapter's definition, the same for timber's own,
+//! the host's and the repository's
+//! (timber-meets-each-system-through-an-adapter): a table of TOML naming
+//! the settings its environments give, how their credentials reach its
+//! programs, the host's variables its programs must not read, the
+//! variables it sets, the runs of its apply, in order, and its read of
+//! what runs. Every string of a run, of `env` and of `folder` may name
+//! `{{<setting>}}` and what timber gives, and the reader checks each
+//! placeholder against the settings and the place it stands in: a read
+//! and `folder` name nothing of the version, since the core asks what
+//! runs before it judges the version's claims
+//! (a-reconciler-verifies-before-every-apply).
+//!
+//! ```toml
+//! [adapters.fly]
+//! credentials = "value"
+//! drop = ["FLY_*"]
+//! apply = [["flyctl", "deploy", "--app", "{{app}}", "--image-label", "{{version}}"]]
+//!
+//! [adapters.fly.settings]
+//! app = {}
+//!
+//! [adapters.fly.read]
+//! run = [["flyctl", "releases", "--app", "{{app}}", "--json"]]
+//! index = "/0/Metadata/timber_index"
+//! at = "/0/CreatedAt"
+//! ```
+//!
+//! Anything else, a key it does not hold or a key of another form, is the
+//! words that make the definition unreadable, naming its table, where it
+//! is written, and the key or the placeholder.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What timber gives every run, beside the settings: the environment's
+/// component, its name, and an empty folder of the operation's own.
+pub const GIVEN: [&str; 3] = ["component", "environment", "scratch"];
+
+/// What timber gives an apply's runs and `env` alone: the verified
+/// version's index, its version, its tag, the folder of its files, and
+/// the moment the apply's first run starts.
+pub const VERSION: [&str; 5] = ["index", "version", "tag", "files", "at"];
+
+/// What a setting's default may name.
+const DEFAULTS: [&str; 2] = ["component", "environment"];
+
+/// The keys a definition holds.
+const KEYS: [&str; 8] = [
+    "settings",
+    "credentials",
+    "drop",
+    "env",
+    "at_revision",
+    "folder",
+    "apply",
+    "read",
+];
+
+/// The keys a read holds.
+const READ_KEYS: [&str; 3] = ["run", "index", "at"];
+
+/// How a definition hands each credential an environment names to its
+/// programs, in the variable the environment names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handed {
+    /// The path of the credential's file, which timber never opens.
+    Path,
+    /// The file's text, its trailing whitespace trimmed, read at the
+    /// moment of the operation.
+    Value,
+}
+
+/// A setting an environment gives: required where it has no default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setting {
+    pub default: Option<String>,
+}
+
+/// One run: the program, found on `PATH`, and its arguments, each one
+/// argument once its placeholders are filled.
+pub type Run = Vec<String>;
+
+/// How a definition reads what runs: its runs, in order, and where the
+/// last run's answer, a JSON document, holds the index and the time it
+/// converged, each a JSON pointer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Read {
+    pub run: Vec<Run>,
+    pub index: String,
+    pub at: String,
+}
+
+/// A definition that reads, its strings as written, placeholders and all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Definition {
+    /// The adapter's name.
+    pub name: String,
+    /// Where it is written: `timber's own alchemy`, the bindings file's
+    /// path, or `the repository's .config/timber.toml`.
+    pub origin: String,
+    pub at_revision: bool,
+    pub folder: Option<String>,
+    pub credentials: Option<Handed>,
+    pub drop: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub apply: Vec<Run>,
+    pub settings: BTreeMap<String, Setting>,
+    pub read: Option<Read>,
+}
+
+/// One piece of a string as a definition writes it: text as written, or
+/// a placeholder by its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Piece<'a> {
+    Text(&'a str),
+    Placeholder(&'a str),
+}
+
+/// `text` in its pieces, or `None` where a `{{` is never closed.
+pub fn pieces(text: &str) -> Option<Vec<Piece<'_>>> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("{{") {
+        if open > 0 {
+            pieces.push(Piece::Text(&rest[..open]));
+        }
+        let after = &rest[open + 2..];
+        let close = after.find("}}")?;
+        pieces.push(Piece::Placeholder(&after[..close]));
+        rest = &after[close + 2..];
+    }
+    if !rest.is_empty() {
+        pieces.push(Piece::Text(rest));
+    }
+    Some(pieces)
+}
+
+/// `text` with each placeholder filled from `values`; `None` where it
+/// names one `values` holds no value for.
+pub fn filled(text: &str, values: &BTreeMap<String, String>) -> Option<String> {
+    let mut out = String::new();
+    for piece in pieces(text)? {
+        match piece {
+            Piece::Text(text) => out.push_str(text),
+            Piece::Placeholder(name) => out.push_str(values.get(name)?),
+        }
+    }
+    Some(out)
+}
+
+/// The places of a definition a placeholder stands in, each naming what
+/// may stand there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// An apply's run or `env`: the settings, what timber gives every
+    /// run, and the version.
+    Apply,
+    /// A read's run or `folder`: the settings and what timber gives every
+    /// run, nothing of the version.
+    Unversioned,
+    /// A setting's default: the component and the environment alone.
+    Default,
+}
+
+/// The reader of one definition: its table as an answer names it, and
+/// where it is written.
+struct Reader<'a> {
+    table: String,
+    origin: &'a str,
+}
+
+impl Reader<'_> {
+    /// The words that make the definition unreadable: its table, where it
+    /// is written, and `said`.
+    fn no(&self, said: impl std::fmt::Display) -> String {
+        format!("{} in {} {said}", self.table, self.origin)
+    }
+
+    fn at_revision(&self, value: Option<&toml::Value>) -> Result<bool, String> {
+        match value {
+            None => Ok(false),
+            Some(toml::Value::Boolean(b)) => Ok(*b),
+            Some(_) => Err(self.no(
+                "names at_revision, which is no boolean: true where the apply runs only in a \
+                 checkout at the version's revision",
+            )),
+        }
+    }
+
+    fn credentials(&self, value: Option<&toml::Value>) -> Result<Option<Handed>, String> {
+        match value.map(toml::Value::as_str) {
+            None => Ok(None),
+            Some(Some("path")) => Ok(Some(Handed::Path)),
+            Some(Some("value")) => Ok(Some(Handed::Value)),
+            Some(other) => Err(self.no(format!(
+                "names credentials = {}, and credentials is path, each credential handed as its \
+                 file's path, or value, as its file's text",
+                other.map_or_else(|| value.unwrap().to_string(), |s| format!("{s:?}"))
+            ))),
+        }
+    }
+
+    fn drop(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
+        let Some(value) = value else {
+            return Ok(Vec::new());
+        };
+        let names = strings(value).ok_or_else(|| {
+            self.no(
+                "names drop, which is no list of strings: drop names the host's variables its \
+                 programs must not read, each by its name or by a prefix ending *",
+            )
+        })?;
+        for name in &names {
+            let inner = name.strip_suffix('*').unwrap_or(name);
+            if inner.is_empty() || inner.contains('*') {
+                return Err(self.no(format!(
+                    "names {name} in drop, and drop names variables, each by its name or by a \
+                     prefix ending *"
+                )));
+            }
+        }
+        Ok(names)
+    }
+
+    fn settings(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, Setting>, String> {
+        let Some(value) = value else {
+            return Ok(BTreeMap::new());
+        };
+        let table = value.as_table().ok_or_else(|| {
+            self.no(
+                "names settings, which is no table: settings maps each setting's name to its \
+                 table, {} where the environment gives it and { default = \"…\" } where it may not",
+            )
+        })?;
+        let mut settings = BTreeMap::new();
+        for (name, setting) in table {
+            if name == "credentials" {
+                return Err(self.no(
+                    "names settings.credentials, and credentials is the environment's table of \
+                     the host's credentials, never a setting",
+                ));
+            }
+            if GIVEN.contains(&name.as_str()) || VERSION.contains(&name.as_str()) {
+                return Err(self.no(format!(
+                    "names settings.{name}, which timber gives as {{{{{name}}}}}, and a setting \
+                     is named for no placeholder timber gives"
+                )));
+            }
+            let keys = setting.as_table().ok_or_else(|| {
+                self.no(format!(
+                    "names settings.{name}, which is no table: a setting's table holds at most \
+                     default"
+                ))
+            })?;
+            if let Some(key) = keys.keys().find(|k| *k != "default") {
+                return Err(self.no(format!(
+                    "names settings.{name}.{key}, and a setting's table holds at most default"
+                )));
+            }
+            let default = match keys.get("default") {
+                None => None,
+                Some(toml::Value::String(text)) => Some(text.clone()),
+                Some(_) => {
+                    return Err(self.no(format!(
+                        "names settings.{name}.default, which is no string, and a setting is a \
+                         string"
+                    )))
+                }
+            };
+            settings.insert(name.clone(), Setting { default });
+        }
+        Ok(settings)
+    }
+
+    fn env(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, String>, String> {
+        let Some(value) = value else {
+            return Ok(BTreeMap::new());
+        };
+        let no = || {
+            self.no(
+                "names env, which is no table of strings: env sets each variable it names to its \
+                 text",
+            )
+        };
+        value
+            .as_table()
+            .ok_or_else(no)?
+            .iter()
+            .map(|(name, text)| Ok((name.clone(), text.as_str().ok_or_else(no)?.to_string())))
+            .collect()
+    }
+
+    fn folder(&self, value: Option<&toml::Value>) -> Result<Option<String>, String> {
+        match value {
+            None => Ok(None),
+            Some(toml::Value::String(text)) => Ok(Some(text.clone())),
+            Some(_) => Err(self.no(
+                "names folder, which is no string: folder is the path inside the checkout its \
+                 runs run in",
+            )),
+        }
+    }
+
+    /// The runs `value` lists, as `place` names them.
+    fn runs(&self, value: &toml::Value, place: &str) -> Result<Vec<Run>, String> {
+        let no_list = || {
+            self.no(format!(
+                "names {place}, which is no list of runs: a run is a list of strings, the program \
+                 and its arguments"
+            ))
+        };
+        let runs = value.as_array().ok_or_else(no_list)?;
+        if runs.is_empty() {
+            return Err(self.no(format!(
+                "names {place} = [], and {place} is a list of one run or more"
+            )));
+        }
+        runs.iter()
+            .map(|run| {
+                let run = strings(run).ok_or_else(|| {
+                    self.no(format!(
+                        "names a run in {place} that is no list of strings: a run is the program \
+                         and its arguments, each a string"
+                    ))
+                })?;
+                if run.is_empty() {
+                    return Err(self.no(format!(
+                        "names an empty run in {place}, and a run holds its program and its \
+                         arguments"
+                    )));
+                }
+                Ok(run)
+            })
+            .collect()
+    }
+
+    fn read(&self, value: Option<&toml::Value>) -> Result<Option<Read>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let holds = "a read holds run, index and at";
+        let table = value
+            .as_table()
+            .ok_or_else(|| self.no(format!("names read, which is no table: {holds}")))?;
+        if let Some(key) = table.keys().find(|k| !READ_KEYS.contains(&k.as_str())) {
+            return Err(self.no(format!(
+                "names read.{key}, which a read does not hold: {holds}"
+            )));
+        }
+        let wanting = |key: &str| self.no(format!("names read with no {key}, and {holds}"));
+        let run = self.runs(table.get("run").ok_or_else(|| wanting("run"))?, "read.run")?;
+        let pointer = |key: &str| -> Result<String, String> {
+            match table.get(key) {
+                None => Err(wanting(key)),
+                Some(toml::Value::String(p)) if p.starts_with('/') => Ok(p.clone()),
+                Some(toml::Value::String(p)) => Err(self.no(format!(
+                    "names read.{key} = {p:?}, which is no JSON pointer: a pointer begins /"
+                ))),
+                Some(_) => Err(self.no(format!(
+                    "names read.{key}, which is no string: a JSON pointer into the read's answer"
+                ))),
+            }
+        };
+        Ok(Some(Read {
+            run,
+            index: pointer("index")?,
+            at: pointer("at")?,
+        }))
+    }
+
+    /// Each placeholder of `text`, which stands in `place` as `named`
+    /// names it, checked against `settings`.
+    fn placeholders(
+        &self,
+        text: &str,
+        named: &str,
+        place: Place,
+        settings: &BTreeMap<String, Setting>,
+    ) -> Result<(), String> {
+        let pieces = pieces(text)
+            .ok_or_else(|| self.no(format!("names {{{{ with no }}}} in {named}: {text:?}")))?;
+        for piece in pieces {
+            let Piece::Placeholder(name) = piece else {
+                continue;
+            };
+            let shown = format!("{{{{{name}}}}}");
+            match place {
+                Place::Default if DEFAULTS.contains(&name) => {}
+                Place::Default => {
+                    return Err(self.no(format!(
+                        "names {shown} in {named}, and a default names {{{{component}}}} and \
+                         {{{{environment}}}} alone"
+                    )))
+                }
+                _ if settings.contains_key(name) || GIVEN.contains(&name) => {}
+                Place::Apply if VERSION.contains(&name) => {}
+                Place::Unversioned if VERSION.contains(&name) => {
+                    return Err(self.no(format!(
+                        "names {shown} in {named}, and {named} names no placeholder of the \
+                         version, since timber asks what runs before it judges the version's \
+                         claims"
+                    )))
+                }
+                _ => {
+                    return Err(self.no(format!(
+                        "names {shown} in {named}, which is no setting and nothing timber gives: \
+                         the settings are {}, timber gives every run {{{{component}}}}, \
+                         {{{{environment}}}} and {{{{scratch}}}}, and an apply {{{{index}}}}, \
+                         {{{{version}}}}, {{{{tag}}}}, {{{{files}}}} and {{{{at}}}}",
+                        listed(settings.keys().map(String::as_str))
+                    )))
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `value`'s strings, where it is a list of strings.
+fn strings(value: &toml::Value) -> Option<Vec<String>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|item| item.as_str().map(str::to_string))
+        .collect()
+}
+
+/// Names as an answer lists them: `none`, `a`, `a and b`, `a, b and c`.
+fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let names: Vec<&str> = names.collect();
+    match names.as_slice() {
+        [] => "none".into(),
+        [one] => (*one).into(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The definition `table` writes of the adapter `name`, written in
+/// `origin`, or the words that make it unreadable, naming
+/// `[adapters.<name>]`, `origin`, and the key or the placeholder.
+pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition, String> {
+    let reader = Reader {
+        table: format!("[adapters.{name}]"),
+        origin,
+    };
+    if let Some(key) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
+        return Err(reader.no(format!(
+            "names {key}, which a definition does not hold: a definition holds {}, and an \
+             environment names no command line",
+            listed(KEYS.into_iter())
+        )));
+    }
+    let at_revision = reader.at_revision(table.get("at_revision"))?;
+    let credentials = reader.credentials(table.get("credentials"))?;
+    let drop = reader.drop(table.get("drop"))?;
+    let settings = reader.settings(table.get("settings"))?;
+    let env = reader.env(table.get("env"))?;
+    let folder = reader.folder(table.get("folder"))?;
+    let apply = reader.runs(
+        table.get("apply").ok_or_else(|| {
+            reader.no(
+                "names no apply, which is required: the runs of the apply, in order, each the \
+                 program and its arguments",
+            )
+        })?,
+        "apply",
+    )?;
+    let read = reader.read(table.get("read"))?;
+
+    for (setting, Setting { default }) in &settings {
+        if let Some(default) = default {
+            let named = format!("settings.{setting}.default");
+            reader.placeholders(default, &named, Place::Default, &settings)?;
+        }
+    }
+    for (variable, text) in &env {
+        let named = format!("env.{variable}");
+        reader.placeholders(text, &named, Place::Apply, &settings)?;
+    }
+    if let Some(folder) = &folder {
+        reader.placeholders(folder, "folder", Place::Unversioned, &settings)?;
+    }
+    for text in apply.iter().flatten() {
+        reader.placeholders(text, "apply", Place::Apply, &settings)?;
+    }
+    for text in read.iter().flat_map(|r| r.run.iter().flatten()) {
+        reader.placeholders(text, "read", Place::Unversioned, &settings)?;
+    }
+    Ok(Definition {
+        name: name.to_string(),
+        origin: origin.to_string(),
+        at_revision,
+        folder,
+        credentials,
+        drop,
+        env,
+        apply,
+        settings,
+        read,
+    })
+}
+
+impl Definition {
+    /// The variables `env` sets, which no credential may stand in.
+    pub fn sets(&self) -> BTreeSet<&str> {
+        self.env.keys().map(String::as_str).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ORIGIN: &str = "the repository's .config/timber.toml";
+
+    fn table(text: &str) -> toml::Table {
+        toml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_definition_reads_in_full() {
+        let definition = read(
+            &table(
+                r#"
+                at_revision = true
+                folder = "{{folder}}"
+                credentials = "value"
+                drop = ["ALCHEMY_*", "CLOUDFLARE_API_TOKEN"]
+                env = { ALCHEMY_HOME = "{{scratch}}", RELEASE = "{{tag}}" }
+                apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "--yes"]]
+
+                [settings]
+                stage = {}
+                stack = { default = "{{component}}" }
+                folder = { default = "." }
+                program = { default = "alchemy.run.ts" }
+
+                [read]
+                run = [["alchemy", "state", "read", "{{stack}}/{{stage}}/output", "--config", "{{program}}"]]
+                index = "/timber/index"
+                at = "/timber/at"
+                "#,
+            ),
+            "alchemy",
+            ORIGIN,
+        )
+        .unwrap();
+        let setting = |default: Option<&str>| Setting {
+            default: default.map(str::to_string),
+        };
+        assert_eq!(
+            definition,
+            Definition {
+                name: "alchemy".into(),
+                origin: ORIGIN.into(),
+                at_revision: true,
+                folder: Some("{{folder}}".into()),
+                credentials: Some(Handed::Value),
+                drop: vec!["ALCHEMY_*".into(), "CLOUDFLARE_API_TOKEN".into()],
+                env: BTreeMap::from([
+                    ("ALCHEMY_HOME".into(), "{{scratch}}".into()),
+                    ("RELEASE".into(), "{{tag}}".into()),
+                ]),
+                apply: vec![[
+                    "alchemy",
+                    "deploy",
+                    "{{program}}",
+                    "--stage",
+                    "{{stage}}",
+                    "--yes"
+                ]
+                .map(String::from)
+                .to_vec()],
+                settings: BTreeMap::from([
+                    ("folder".into(), setting(Some("."))),
+                    ("program".into(), setting(Some("alchemy.run.ts"))),
+                    ("stack".into(), setting(Some("{{component}}"))),
+                    ("stage".into(), setting(None)),
+                ]),
+                read: Some(Read {
+                    run: vec![[
+                        "alchemy",
+                        "state",
+                        "read",
+                        "{{stack}}/{{stage}}/output",
+                        "--config",
+                        "{{program}}"
+                    ]
+                    .map(String::from)
+                    .to_vec()],
+                    index: "/timber/index".into(),
+                    at: "/timber/at".into(),
+                }),
+            }
+        );
+        assert_eq!(
+            definition.sets(),
+            BTreeSet::from(["ALCHEMY_HOME", "RELEASE"])
+        );
+    }
+
+    #[test]
+    fn a_definition_of_apply_alone_reads_with_nothing_else() {
+        let definition = read(
+            &table(r#"apply = [["sh", "deploy.sh", "{{index}}"], ["sh", "done.sh"]]"#),
+            "scripted",
+            "/home/a/.config/timber/config.toml",
+        )
+        .unwrap();
+        assert_eq!(definition.apply.len(), 2);
+        assert!(!definition.at_revision);
+        assert_eq!(definition.folder, None);
+        assert_eq!(definition.credentials, None);
+        assert!(definition.drop.is_empty() && definition.env.is_empty());
+        assert!(definition.settings.is_empty());
+        assert_eq!(definition.read, None);
+    }
+
+    #[test]
+    fn a_string_is_filled_in_its_pieces() {
+        let values = BTreeMap::from([
+            ("stack".to_string(), "control-plane".to_string()),
+            ("stage".to_string(), "two words".to_string()),
+        ]);
+        assert_eq!(
+            filled("{{stack}}/{{stage}}/output", &values).as_deref(),
+            Some("control-plane/two words/output")
+        );
+        assert_eq!(
+            filled("no placeholder }}", &values).as_deref(),
+            Some("no placeholder }}")
+        );
+        assert_eq!(filled("{{files}}", &values), None);
+        assert_eq!(filled("{{stack", &values), None);
+    }
+
+    /// Every case of `wrong/definitions/` read as the repository's
+    /// definition of `fly`, its answer compared with its snapshot
+    /// (wrong-input-is-one-table-of-cases-for-each-input).
+    #[test]
+    fn every_wrong_definition_is_refused_in_its_own_words() {
+        insta::with_settings!({ prepend_module_to_snapshot => false }, {
+            insta::glob!("wrong/definitions/*.toml", |case| {
+                let text = std::fs::read_to_string(case).unwrap();
+                let read = read(&table(&text), "fly", ORIGIN);
+                insta::assert_snapshot!(crate::wrong::answers([("read".to_string(), read)]));
+            });
+        });
+    }
+}

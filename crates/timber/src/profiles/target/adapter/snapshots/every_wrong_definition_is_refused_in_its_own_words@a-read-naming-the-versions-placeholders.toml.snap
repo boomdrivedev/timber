@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-read-naming-the-versions-placeholders.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names {{files}} in read, and read names no placeholder of the version, since timber asks what runs before it judges the version's claims

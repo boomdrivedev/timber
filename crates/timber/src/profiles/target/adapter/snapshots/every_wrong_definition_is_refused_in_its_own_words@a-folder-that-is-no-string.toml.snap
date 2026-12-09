@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-folder-that-is-no-string.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names folder, which is no string: folder is the path inside the checkout its runs run in

@@ -1,0 +1,2 @@
+# An apply written as one command line.
+apply = "flyctl deploy"

@@ -1,0 +1,3 @@
+# A folder inside the version's files, where a read also runs.
+folder = "{{files}}/program"
+apply = [["tool", "deploy"]]

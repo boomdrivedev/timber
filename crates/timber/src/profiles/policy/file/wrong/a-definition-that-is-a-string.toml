@@ -1,0 +1,7 @@
+# A definition that is a command line, not a table.
+[adapters]
+fly = "flyctl deploy"
+
+[environments.site]
+channel = "stable"
+target.fly = { app = "acme-web" }

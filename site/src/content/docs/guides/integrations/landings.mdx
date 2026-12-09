@@ -31,7 +31,7 @@ names.
 | a plain git branch | C.6 | where sluice does not run a branch, a revision is landed when the branch's history contains it, and there are no verdicts | built |
 
 The landing is bound for a host by its bindings file (see
-[self-hosting](/timber/guides/self-hosting/)): `[landing] sluice = {
+[self-hosting](/guides/self-hosting/)): `[landing] sluice = {
 remote = "origin" }` or `branch = { remote = "origin" }`, the remote
 optional. With a remote, sluice's records or the branches are read from
 it; without one, from the repository's own refs and files.
@@ -48,7 +48,7 @@ remote in the bindings file, the one line that picks one. A written
 `[landing]` binds exactly what it names: one with no `remote` reads the
 repository's own refs, `origin` or not. Each channel's chain is kept in
 timber's store for the drive, never on the landing's remote (see
-[timber's store](/timber/guides/integrations/ledgers/)).
+[timber's store](/guides/integrations/ledgers/)).
 
 ## Read as last fetched
 

@@ -1,0 +1,5 @@
+# Adapters written as one command line, not a table of definitions.
+adapters = "flyctl deploy"
+
+[store]
+registry = "registry.example.com/timber"

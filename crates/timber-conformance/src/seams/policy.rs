@@ -11,10 +11,10 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind, Component,
-    ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, Ecosystem, EnvironmentName,
-    HeldChannel, Moves, NamedSigner, OutputName, Policy, Required, RequiredClaim, Revision, Seam,
-    SignerId, TargetProfile, TargetTable,
+    AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
+    Component, ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, Ecosystem,
+    EnvironmentName, HeldChannel, Moves, NamedSigner, OutputName, Policy, Required, RequiredClaim,
+    Revision, Seam, SignerId, TargetProfile, TargetTable,
 };
 
 use crate::seams::{absent, unreadable};
@@ -69,20 +69,23 @@ pub trait PolicyRig: Rig {
 
 /// An environment as a repository declares it: its name, the channel it
 /// names, the signers it waits on where it waits, none where it moves on
-/// its own, and its target.
+/// its own, its target, and what runs its apply, none where it names none
+/// (an-apply-runs-wherever-the-operator-binds-it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declares {
     pub name: EnvironmentName,
     pub channel: ChannelName,
     pub waits_on: Option<Vec<SignerId>>,
     pub target: Option<TargetTable>,
+    pub applied_by: Option<AppliedBy>,
 }
 
 impl Declares {
     /// The environment as the policy answers it: following the channel it
     /// names where it moves on its own, and where it waits the channel
     /// made for it, named for it, waiting on its signers
-    /// (an-environment-that-waits-converges-only-by-a-promotion).
+    /// (an-environment-that-waits-converges-only-by-a-promotion), and what
+    /// runs its apply as declared.
     pub fn answered(&self) -> DeclaredEnvironment {
         let channel = match self.waits_on {
             Some(_) => ChannelName::new(self.name.as_str()),
@@ -94,6 +97,7 @@ impl Declares {
             waits: self.waits_on.is_some(),
             approvers: self.waits_on.clone().unwrap_or_default(),
             target: self.target.clone(),
+            applied_by: self.applied_by.clone(),
         }
     }
 }
@@ -531,12 +535,15 @@ fn target(profile: &str, settings: serde_json::Value) -> Option<TargetTable> {
     Some(TargetTable {
         profile: TargetProfile::new(profile),
         settings,
+        definition: None,
     })
 }
 
 /// A policy answers each environment it declares, by name, with the
 /// channel it follows, the one made for it where it waits, whom it waits
-/// on, and its target's profile and settings as written.
+/// on, its target's profile and settings as written, and what runs its
+/// apply as declared, or none
+/// (an-apply-runs-wherever-the-operator-binds-it).
 fn environments_declared(rig: &dyn PolicyRig) {
     let cache = Declares {
         name: EnvironmentName::new("cache"),
@@ -546,12 +553,14 @@ fn environments_declared(rig: &dyn PolicyRig) {
             "pushed",
             json!({ "at": "a place of its own", "outputs": ["site", "docs"], "tries": 3 }),
         ),
+        applied_by: Some(AppliedBy::Kind("timber/apply".into())),
     };
     let prod = Declares {
         name: EnvironmentName::new("prod"),
         channel: ChannelName::new("stable"),
         waits_on: Some(vec![SignerId::new("box")]),
         target: target("pulled", json!({ "at": { "place": "another" } })),
+        applied_by: None,
     };
     // Declared in another order than the answer's, which is by name.
     let at = rig.environments(&[prod.clone(), cache.clone()]);
@@ -559,7 +568,7 @@ fn environments_declared(rig: &dyn PolicyRig) {
     assert_eq!(
         answer,
         [cache.answered(), prod.answered()],
-        "the policy answered other environments, channels, waits, approvers or targets than it declares, or not by name"
+        "the policy answered other environments, channels, waits, approvers, targets or what runs each apply than it declares, or not by name"
     );
 }
 

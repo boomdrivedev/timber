@@ -1,6 +1,7 @@
 //! One group per seam, each over a rig a caller supplies, the binding's,
-//! and the host's bindings file's.
+//! the host's bindings file's, and the maker of targets from definitions'.
 
+pub mod adapters;
 pub mod binding;
 pub mod build;
 pub mod host;

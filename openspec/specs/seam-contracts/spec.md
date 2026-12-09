@@ -468,11 +468,12 @@ channels of one name SHALL be two chains (125).
 ### Requirement: The core is handed one binding
 
 The core SHALL be handed the seams as one binding holding exactly one
-store, one build, one landing, one policy and one keeper, the signers
-bound for the host, and any number of projections by ecosystem and
-targets by the profile each implements (92), and SHALL reach no seam
-except through it (core.2). An environment SHALL name the profile of its
-target, and the core SHALL find that target by it.
+store, one build, one landing, one policy, one keeper and one maker of
+targets from definitions, the signers bound for the host, and any
+number of projections by ecosystem and targets by the adapter each is
+bound as (92), and SHALL reach no seam except through it (core.2). An
+environment SHALL name its target's adapter, and the core SHALL find
+that target by it.
 
 #### Scenario: A binding with two projections
 
@@ -662,9 +663,9 @@ The policy SHALL answer environments, given a landed revision, with
 every environment declared there, ordered by component and then name,
 each with the channel it follows, the one made for it where it waits or
 comes after another (41, C.10), whether it waits, whom it waits on, and
-its target where it names one: the target's profile and that profile's
-own settings, as written (136, C.10). Where none is declared, the answer
-SHALL be an empty list, never absent.
+its target where it names one: its adapter, its settings and the
+repository's definition of it, as written (136, C.10). Where none is
+declared, the answer SHALL be an empty list, never absent.
 
 #### Scenario: A manual environment and its target
 
@@ -680,6 +681,11 @@ SHALL be an empty list, never absent.
 
 - **WHEN** an environments answer with a target's settings is written in its machine-readable form and read back
 - **THEN** it is the same, the settings included
+
+#### Scenario: A target with the repository's definition, written and read back
+
+- **WHEN** an environments answer whose target carries the repository's definition of its adapter is written in its machine-readable form and read back
+- **THEN** it is the same, the definition included, and an answer whose target carries none reads back with none
 
 ### Requirement: A bound channel names the environments it comes after
 
@@ -1371,3 +1377,58 @@ move (58, `offering-is-never-trusting`).
 
 - **WHEN** the refusal of a promotion of `lib/stable` that names no asker's kind, naming its claim's digest and `gate`, is written in its machine-readable form and read back
 - **THEN** it is the same refusal, and its words name `lib/stable`, the claim's digest, `gate` and that it names no asker's kind
+
+### Requirement: The maker of targets from definitions
+
+The binding's maker SHALL answer, given an adapter's name and the
+repository's definition of it as written, a target that applies through
+that definition, or unreadable naming the definition's table and what
+it cannot read, before any target is asked anything
+(`timber-meets-each-system-through-an-adapter`).
+
+#### Scenario: A definition the maker reads
+
+- **WHEN** the maker is handed `fly` and a definition that reads
+- **THEN** it answers a target, which answers desired, current, apply and report as the definition gives them
+
+#### Scenario: A definition the maker cannot read
+
+- **WHEN** the maker is handed `fly` and a definition holding `command`
+- **THEN** it answers unreadable naming `[adapters.fly]` and `command`
+
+### Requirement: The policy's environments carry what runs each apply
+
+The policy's environments answer SHALL carry, for each environment, what
+runs its apply as the policy writes it: a CI service, a kind or a
+scheduler, each with its one name as written, or nothing where the
+environment names none (`an-apply-runs-wherever-the-operator-binds-it`).
+The policy SHALL carry it and act on none of it.
+
+#### Scenario: An environment applied by a kind
+
+- **WHEN** the policy at a revision declares `cache` of `web`, following `beta`, applied by the kind `timber/apply`
+- **THEN** environments answers `cache` of `web` following `beta`, applied by the kind `timber/apply`
+
+#### Scenario: An environment that names nothing
+
+- **WHEN** the policy at a revision declares `prod`, which names nothing that runs its apply
+- **THEN** environments answers `prod` with nothing that runs its apply
+
+### Requirement: What runs an environment's apply, written and read back
+
+The environments answer's machine-readable form SHALL write what runs
+an environment's apply under `applied_by`, as one key, `ci`, `kind` or
+`schedule`, whose value is the name, as the policy file writes `runs`,
+and SHALL write no `applied_by` for an environment that names none. It
+SHALL read an environment written with no `applied_by` as naming none
+(57).
+
+#### Scenario: Written and read back
+
+- **WHEN** an environments answer holding `production`, applied by the CI service `github-actions`, is written in its machine-readable form and read back
+- **THEN** `production` is written with `applied_by` `{ "ci": "github-actions" }`, and reads back the same
+
+#### Scenario: An answer written before
+
+- **WHEN** an environments answer whose environments carry no `applied_by` is read
+- **THEN** each environment reads as naming nothing that runs its apply, and writes back with no `applied_by`

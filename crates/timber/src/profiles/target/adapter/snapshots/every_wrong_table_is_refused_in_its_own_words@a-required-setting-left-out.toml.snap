@@ -1,0 +1,7 @@
+---
+source: crates/timber/src/profiles/target/adapter/table.rs
+expression: "crate::wrong::answers([(\"read\".to_string(),\nTable::read(&alchemy(true), &environment, &source()),),\n(\"read where the adapter takes no credentials\".to_string(),\nTable::read(&alchemy(false), &environment, &source()),),])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/tables/a-required-setting-left-out.toml
+---
+read: the target (alchemy) could not read setting stage of environment production of control-plane; it said: the table names no stage, which the alchemy adapter requires; the alchemy adapter reads stack, stage and credentials
+read where the adapter takes no credentials: the target (alchemy) could not read setting stage of environment production of control-plane; it said: the table names no stage, which the alchemy adapter requires; the alchemy adapter reads stack and stage

@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-key-it-does-not-hold.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names command, which a definition does not hold: a definition holds settings, credentials, drop, env, at_revision, folder, apply and read, and an environment names no command line

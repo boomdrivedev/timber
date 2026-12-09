@@ -1,0 +1,31 @@
+# timber's own alchemy adapter: a stage of an Alchemy program, deployed
+# at the version's revision and read from its stack's output, which the
+# program records `timber` in (timber-meets-each-system-through-an-adapter).
+
+[adapters.alchemy]
+at_revision = true
+folder = "{{folder}}"
+credentials = "value"
+drop = ["ALCHEMY_*", "CLOUDFLARE_*"]
+env = { ALCHEMY_HOME = "{{scratch}}", ALCHEMY_TELEMETRY_DISABLED = "1" }
+apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "--yes"]]
+
+[adapters.alchemy.settings]
+stage = {}
+stack = { default = "{{component}}" }
+folder = { default = "." }
+program = { default = "alchemy.run.ts" }
+
+[adapters.alchemy.read]
+run = [
+  [
+    "alchemy",
+    "state",
+    "read",
+    "{{stack}}/{{stage}}/output",
+    "--config",
+    "{{program}}",
+  ],
+]
+index = "/timber/index"
+at = "/timber/at"
