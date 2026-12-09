@@ -4,7 +4,7 @@ Verified on 2026-12-08 at `14ddaadb`, on the branch
 `change/a-promotion-that-names-no-askers-kind-counts-for-no-move`.
 
 **Verdict: the whole checks pass and the work meets the change's specs.
-The change goes to OpenSpec's archive.**
+The change is archived.**
 
 ## The whole checks
 
@@ -133,8 +133,27 @@ behaviour holds through the one function that every check calls.
 
 ## The archive
 
-The change is archived with
-`openspec archive a-promotion-that-names-no-askers-kind-counts-for-no-move --yes`.
+The change was archived with
+`openspec archive a-promotion-that-names-no-askers-kind-counts-for-no-move --yes`,
+as `2026-12-08-a-promotion-that-names-no-askers-kind-counts-for-no-move`.
+The archive applied the change's deltas to six specs: 5 requirements
+added and 7 modified, none removed or renamed.
+
+| spec | added | modified |
+|---|---|---|
+| `conformance-suite` | 2 | 1 |
+| `consumer-layouts` | 1 | 0 |
+| `environment-apply` | 0 | 1 |
+| `move-checks` | 1 | 2 |
+| `promotion` | 0 | 2 |
+| `seam-contracts` | 1 | 1 |
+
+OpenSpec gave one warning, which does not block the archive: "Consider
+splitting changes with more than 10 deltas".
+
+After the archive, `root:changes` (`check-changes.sh`) found no open
+change and the specs valid under `openspec validate --strict`, as the
+change's tasks ask.
 
 `bolt/timber-keeps-each-drives-releases-in-its-store` has moved past
 this branch's base, `249f18a5`. Its tip, `414c87e7`, landed
