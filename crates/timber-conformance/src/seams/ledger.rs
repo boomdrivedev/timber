@@ -17,13 +17,18 @@
 //! held once for a later revision; a policy back as it was, written again;
 //! a first policy that declares nothing, which writes none; and a policy
 //! recorded as last read, written whatever the keeper holds
-//! (timbers-records-are-events-of-its-store-for-each-drive).
+//! (timbers-records-are-events-of-its-store-for-each-drive); and each
+//! publish's link: a publish's link read back byte for byte, and one
+//! recorded with none answered with none; and a publish recorded again
+//! with another link, held once with the first
+//! (timbers-records-are-events-of-its-store-for-each-drive,
+//! every-publish-signs-a-link-to-its-landing).
 
 use timber_seams::{
-    Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
-    DeclaredPolicy, Digest, Envelope, EnvironmentName, EnvironmentReport, HeldReport, Ledger,
+    canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
+    DeclaredPolicy, Digest, Envelope, EnvironmentName, EnvironmentReport, HeldReport, Ledger, Link,
     NotesFrom, PolicyChannel, PolicyEnvironment, Publish, Read, Record, Revision, Seam, SeamError,
-    Source, Version, Why,
+    Signature, SignerId, Source, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
@@ -169,6 +174,18 @@ pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
             plays: None,
             cites: &[60, 61, 63],
             run: a_policy_recorded_as_last_read,
+        },
+        Scenario {
+            name: "a publish's link read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_publishs_link_read_back,
+        },
+        Scenario {
+            name: "a publish recorded again with another link",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_publish_recorded_again_with_another_link,
         },
     ]
 }
@@ -819,5 +836,88 @@ fn a_policy_recorded_as_last_read(rig: &dyn LedgerRig) {
         ok(ledger.policies(), "the policies as last read"),
         [made.clone(), made],
         "a policy recorded as last read is not written whatever the keeper holds"
+    );
+}
+
+/// The link of `publish`'s index, made for its revision and naming one
+/// verdict, signed by `signer`: the keeper holds it as given and checks
+/// no signature.
+fn link(publish: &Publish, signer: &str) -> Envelope {
+    let claim = Link {
+        index: publish.index.clone(),
+        revision: publish.revision.clone(),
+        verdicts: vec![Digest::of(b"the landing's test verdict")],
+    }
+    .claim();
+    Envelope::signed(
+        IN_TOTO,
+        claim.payload(),
+        Signature {
+            signer: SignerId::new(signer),
+            keyid: String::new(),
+            sig: signer.as_bytes().to_vec(),
+            material: None,
+        },
+    )
+}
+
+/// `publish` carrying `link`.
+fn linked(publish: Publish, link: Envelope) -> Publish {
+    Publish {
+        link: Some(link),
+        ..publish
+    }
+}
+
+fn a_publishs_link_read_back(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let second = publish("lib", "0.2.0");
+    let its_link = link(&second, "main");
+    let second = linked(second, its_link.clone());
+    let first = publish("lib", "0.1.0");
+    for made in [&second, &first] {
+        ok(
+            ledger.record(&Record::Publish(made.clone())),
+            &format!("the record of {}", made.version),
+        );
+    }
+    let held = ok(ledger.published(None), "every publish");
+    assert_eq!(
+        held,
+        [second, first],
+        "the publishes read back are not those recorded, each with its link or none"
+    );
+    let back = held[0]
+        .link
+        .as_ref()
+        .expect("0.2.0 was answered with no link");
+    assert_eq!(
+        canonical(back),
+        canonical(&its_link),
+        "0.2.0's link was not answered byte for byte"
+    );
+    assert_eq!(
+        back.digest(),
+        its_link.digest(),
+        "0.2.0's link was answered under another digest"
+    );
+    assert_eq!(held[1].link, None, "0.1.0 was answered with a link");
+}
+
+fn a_publish_recorded_again_with_another_link(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = publish("lib", "0.2.0");
+    let (laptops, mains) = (link(&made, "laptop"), link(&made, "main"));
+    let first = linked(made.clone(), laptops);
+    for (time, record) in [("first", &first), ("second", &linked(made, mains))] {
+        ok(
+            ledger.record(&Record::Publish(record.clone())),
+            &format!("the {time} record of 0.2.0"),
+        );
+    }
+    assert_eq!(
+        ok(ledger.published(None), "every publish"),
+        [first],
+        "a publish recorded again with another link is not held once with the first"
     );
 }
