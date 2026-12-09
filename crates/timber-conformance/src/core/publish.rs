@@ -26,7 +26,11 @@
 //! policy that cannot be read and a policy the keeper cannot hold each
 //! stopping no component, and a revision not landed recording no policy
 //! (timbers-records-are-events-of-its-store-for-each-drive,
-//! the-core-starts-nothing-after-an-offer-or-a-landing).
+//! the-core-starts-nothing-after-an-offer-or-a-landing); and the
+//! publish's link: a version's link naming the landed revision and each
+//! verdict, attached before the first name and recorded whole, a
+//! landing with no verdict linked with none, and the same revision again
+//! signing no second link (every-publish-signs-a-link-to-its-landing).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -182,8 +186,29 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: POLICY_CITES,
             run: a_revision_not_landed_records_no_policy,
         },
+        Scenario {
+            name: "a version's link",
+            plays: None,
+            cites: LINK_CITES,
+            run: a_versions_link,
+        },
+        Scenario {
+            name: "a landing with no verdict linked",
+            plays: None,
+            cites: LINK_CITES,
+            run: a_landing_with_no_verdict_linked,
+        },
+        Scenario {
+            name: "the same revision linked once",
+            plays: None,
+            cites: LINK_CITES,
+            run: the_same_revision_linked_once,
+        },
     ]
 }
+
+/// The clauses each scenario of the publish's link cites.
+const LINK_CITES: &[u16] = &[7, 11, 78, 144];
 
 /// The clauses each scenario of the policy a landing declares cites.
 const POLICY_CITES: &[u16] = &[57, 58, 61, 65, 131, 136];
@@ -244,6 +269,17 @@ pub(crate) fn one(answer: SeamResult<Publish>) -> SeamResult<Published> {
         .next()
         .expect("one component")
         .1
+}
+
+/// The one link the fake store holds beside `index`.
+pub(crate) fn link_on(world: &FakeWorld, index: &Digest) -> Envelope {
+    let links: Vec<Envelope> = ok(world.fakes.store.claims_of(index), "the index's claims")
+        .into_iter()
+        .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Link))
+        .collect();
+    let [link] = <[Envelope; 1]>::try_from(links)
+        .unwrap_or_else(|links| panic!("the index carries {} links", links.len()));
+    link
 }
 
 /// The version a published answer names, and its index.
@@ -397,8 +433,8 @@ fn a_landed_revision_published(world: &FakeWorld) {
     );
 
     // Every artifact and its claims before the index, then the layout
-    // policy on it, then the names: each artifact's by its ecosystem,
-    // name and version, then the version's
+    // policy on it, then its link, then the names: each artifact's by its
+    // ecosystem, name and version, then the version's
     // (every-outputs-outcome-is-read-before-anything-is-offered,
     // an-artifacts-name-points-at-its-versions-index).
     let writes = world.writes();
@@ -439,6 +475,15 @@ fn a_landed_revision_published(world: &FakeWorld) {
         ),
         "another claim was attached next to the index"
     );
+    let Some(Write::Attach { subject, envelope }) = writes.get(at + 2) else {
+        panic!("the link was not attached after the layout policy: {writes:?}")
+    };
+    let link = Claim::from_envelope(envelope).expect("a claim of timber's form");
+    assert_eq!(
+        (subject, link.kind),
+        (index, ClaimKind::Link),
+        "another claim was attached after the layout policy"
+    );
     let made: Vec<Write> = artifacts
         .iter()
         .map(|a| {
@@ -457,9 +502,9 @@ fn a_landed_revision_published(world: &FakeWorld) {
         })
         .collect();
     assert_eq!(
-        &writes[at + 2..],
+        &writes[at + 3..],
         made,
-        "after the layout policy, each artifact's name and then the version's were not made from nothing at the index, alone"
+        "after the layout policy and the link, each artifact's name and then the version's were not made from nothing at the index, alone"
     );
 
     // One provenance per artifact, in the host's identity, about that
@@ -524,7 +569,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
     for call in world.fakes.signer.calls() {
         let kind = &call.given["claim"]["kind"];
         assert!(
-            kind == "provenance" || kind == "layout_policy",
+            kind == "provenance" || kind == "layout_policy" || kind == "link",
             "the host signed a claim not its own to make: {kind}"
         );
     }
@@ -1108,8 +1153,8 @@ fn attestations_beside_their_digest(world: &FakeWorld) {
         .collect();
     assert_eq!(
         signed.len(),
-        3,
-        "one claim per artifact, the notes among them"
+        4,
+        "one claim per artifact, the notes among them, and the link"
     );
     for envelope in &signed {
         let subject = Claim::from_envelope(envelope)
@@ -1129,8 +1174,22 @@ fn attestations_beside_their_digest(world: &FakeWorld) {
             );
         }
     }
+    // The record keeps no envelope but the link, byte for byte the one
+    // beside the index (timbers-records-are-events-of-its-store-for-each-drive).
     for (path, bytes, _) in world.record() {
-        let text = String::from_utf8_lossy(&bytes);
+        let publish: timber_seams::Publish =
+            serde_json::from_slice(&bytes).expect("a publish reads back");
+        assert_eq!(
+            publish.link.as_ref(),
+            Some(&link_on(world, &publish.index)),
+            "{} keeps another link than the index carries",
+            path.display()
+        );
+        let text = serde_json::to_string(&timber_seams::Publish {
+            link: None,
+            ..publish
+        })
+        .expect("a publish is plain data");
         for envelope in &signed {
             assert!(
                 !text.contains(envelope.digest().as_str()) && !text.contains("signature"),
@@ -1796,4 +1855,138 @@ fn a_revision_not_landed_records_no_policy(world: &FakeWorld) {
     assert_eq!(world.fakes.policy.calls(), [], "the policy was asked");
     assert_eq!(world.fakes.ledger.policies_recorded(), []);
     assert_eq!(world.records_given(), ["refusal"]);
+}
+
+/// The links the fake store holds beside `index`, each with its envelope,
+/// in the order attached.
+fn links_on(world: &FakeWorld, index: &Digest) -> Vec<(Envelope, timber_seams::Link)> {
+    ok(world.fakes.store.claims_of(index), "the index's claims")
+        .into_iter()
+        .filter_map(|e| {
+            let link = timber_seams::Link::of(&Claim::from_envelope(&e)?)?;
+            Some((e, link))
+        })
+        .collect()
+}
+
+/// The link a published answer names.
+fn link_of(published: &Published) -> &timber_core::Attached {
+    match published {
+        Published::Version { link, .. } => link,
+        Published::Unchanged { .. } => panic!("the component is unchanged: {published:?}"),
+    }
+}
+
+/// How many links the fake signer signed.
+fn links_signed(world: &FakeWorld) -> usize {
+    world
+        .fakes
+        .signer
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == timber_fakes::SignerOp::Sign && c.given["claim"]["kind"] == "link")
+        .count()
+}
+
+fn a_versions_link(world: &FakeWorld) {
+    let verdicts = passing(world, &world.head);
+    assert_eq!(verdicts.len(), 2, "the landing records two verdicts");
+    let published = ok(one(world.publish(&world.ask(&world.head))), "the publish");
+    let (version, index) = version_of(&published);
+    assert_eq!(version.as_str(), VERSION);
+    let [(envelope, link)] = <[_; 1]>::try_from(links_on(world, index))
+        .unwrap_or_else(|links| panic!("the index carries {} links", links.len()));
+    assert_eq!(
+        envelope.sole().map(|s| &s.signer),
+        Some(&world.host),
+        "the link is not the publishing host's"
+    );
+    assert_eq!(
+        (&link.revision, &link.verdicts),
+        (
+            &world.head,
+            &verdicts
+                .iter()
+                .map(|v| v.envelope.digest())
+                .collect::<Vec<_>>()
+        ),
+        "the link names another revision, or other verdicts than the landing's in its order"
+    );
+
+    // Attached beside the index before the first artifact's name.
+    let writes = world.writes();
+    let attached = writes
+        .iter()
+        .position(|w| matches!(w, Write::Attach { envelope: e, .. } if *e == envelope))
+        .expect("the link was never attached");
+    let named = writes
+        .iter()
+        .position(|w| matches!(w, Write::Name { .. }))
+        .expect("nothing was named");
+    assert!(
+        attached < named,
+        "the link was attached after the first name: {writes:?}"
+    );
+
+    // Recorded whole with the publish, and answered.
+    let held = ok(
+        timber_seams::Ledger::published(&world.fakes.ledger, None),
+        "the keeper's publishes",
+    );
+    assert_eq!(held.len(), 1, "the keeper holds {held:?}");
+    let kept = held[0]
+        .link
+        .as_ref()
+        .expect("the keeper's publish holds no link");
+    assert_eq!(
+        timber_seams::canonical(kept),
+        timber_seams::canonical(&envelope),
+        "the keeper's link is not the one beside the index, byte for byte"
+    );
+    assert_eq!(
+        *link_of(&published),
+        timber_core::Attached {
+            kind: ClaimKind::Link,
+            signer: world.host.clone(),
+            envelope: envelope.digest(),
+            on: index.clone(),
+        },
+        "the answer names another link"
+    );
+}
+
+fn a_landing_with_no_verdict_linked(world: &FakeWorld) {
+    world.land(&world.head, &[]);
+    world.outputs(
+        &world.head,
+        &[("site", Outcome::Pass), ("server", Outcome::Pass)],
+    );
+    let published = ok(one(world.publish(&world.ask(&world.head))), "the publish");
+    let (_, index) = version_of(&published);
+    let [(_, link)] = <[_; 1]>::try_from(links_on(world, index))
+        .unwrap_or_else(|links| panic!("the index carries {} links", links.len()));
+    assert_eq!(link.revision, world.head, "the link names another revision");
+    assert_eq!(link.verdicts, [], "a landing with no verdict linked one");
+}
+
+fn the_same_revision_linked_once(world: &FakeWorld) {
+    passing(world, &world.head);
+    let first = ok(
+        one(world.publish(&world.ask(&world.head))),
+        "the first publish",
+    );
+    let second = ok(
+        one(world.publish(&world.ask(&world.head))),
+        "the second publish",
+    );
+    let (_, index) = version_of(&second);
+    assert_eq!(links_signed(world), 1, "the second publish signed a link");
+    let links = links_on(world, index);
+    assert_eq!(links.len(), 1, "the index carries {} links", links.len());
+    assert_eq!(
+        link_of(&first),
+        link_of(&second),
+        "the two answers name other links"
+    );
+    assert_eq!(link_of(&second).envelope, links[0].0.digest());
 }
