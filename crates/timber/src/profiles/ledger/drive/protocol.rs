@@ -18,8 +18,10 @@ use super::keeper::Keeper;
 pub const SOCKET: &str = "keeper.sock";
 
 /// The version of the protocol, which the `hello` names: an asker that
-/// speaks another asks nothing of it.
-pub const PROTOCOL: u32 = 1;
+/// speaks another asks nothing of it. Version 2 takes the record of a
+/// policy and the ask `policies`, which a serving process of version 1
+/// cannot read.
+pub const PROTOCOL: u32 = 2;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -62,6 +64,7 @@ pub enum Ask {
         component: ComponentName,
     },
     Refusals,
+    Policies,
     Sync,
     Read,
 }
@@ -107,7 +110,27 @@ pub async fn answer(keeper: &Keeper<'_>, ask: Ask) -> SeamResult<Value> {
             component,
         } => value(keeper.reports(&environment, &component)?),
         Ask::Refusals => value(keeper.refusals()?),
+        Ask::Policies => value(keeper.policies()?),
         Ask::Sync => value(keeper.sync()?),
         Ask::Read => value(keeper.read_now()?),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hello_names_protocol_2() {
+        assert_eq!(
+            serde_json::to_value(Hello::ours()).unwrap(),
+            serde_json::json!({ "hello": "timber", "protocol": 2 })
+        );
+        let one: Hello = serde_json::from_str(r#"{"hello":"timber","protocol":1}"#).unwrap();
+        assert_ne!(one, Hello::ours(), "a serving process of version 1 is ours");
+        assert_eq!(
+            serde_json::to_value(Ask::Policies).unwrap(),
+            serde_json::json!({ "op": "policies" })
+        );
+    }
 }
