@@ -32,9 +32,9 @@ use livestore_schema::EventInput;
 use serde_json::{Map, Value};
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, Branch, Chain, ChannelId, Claim, CloudSync,
-    ComponentName, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, NotesFrom,
-    Promotion, Publish, PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError,
-    SeamResult, Source, StoreSync, SyncFailure, Version, Why,
+    ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName, HeldReport, HeldReports,
+    NotesFrom, Promotion, Publish, PushRefusal, Read, Record, RepositoryName, Revision, Seam,
+    SeamError, SeamResult, Source, StoreSync, SyncFailure, Version, Why,
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -505,6 +505,12 @@ impl<'a> Keeper<'a> {
                     envelope: v1::Envelope(encoded(&report.envelope)),
                 })
             }
+            Record::Policy(_) => {
+                return Err(self.unreadable(
+                    "the record of a policy",
+                    "timber's store keeps no policy yet",
+                ));
+            }
             Record::Refusal(refused) => Event::Refused(v1::Refused {
                 repository: bound,
                 act: match refused.act {
@@ -626,6 +632,11 @@ impl<'a> Keeper<'a> {
             return Err(SeamError::absent(&self.source(), "refusals"));
         }
         Ok(held)
+    }
+
+    /// Every policy held: none yet, since timber's store keeps no policy.
+    pub fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        Err(self.unreadable("the policies", "timber's store keeps no policy yet"))
     }
 
     /// The store's sync, read with no call to a remote.

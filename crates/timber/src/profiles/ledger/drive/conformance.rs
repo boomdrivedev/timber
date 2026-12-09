@@ -16,9 +16,9 @@ use timber_conformance::seams::ledger::{self, LedgerRig};
 use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ChannelName, ComponentName, Digest, Envelope, EnvironmentName,
-    HeldReports, Ledger, Moved, Promotion, Publish, Read, Record, RepositoryName, Revision,
-    Satisfied, SeamError, SeamResult, Signer, SignerId, StoreSync, Version, Why,
+    ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, Envelope,
+    EnvironmentName, HeldReports, Ledger, Moved, Promotion, Publish, Read, Record, RepositoryName,
+    Revision, Satisfied, SeamError, SeamResult, Signer, SignerId, StoreSync, Version, Why,
 };
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
 use weir_resident::health::{CloudSync, SyncFailure, SyncHealth};
@@ -179,6 +179,9 @@ impl Ledger for DriveRig {
     }
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.alone(|alone| alone.refusals())
+    }
+    fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        self.alone(|alone| alone.policies())
     }
     fn sync(&self) -> SeamResult<StoreSync> {
         self.alone(|alone| alone.sync())

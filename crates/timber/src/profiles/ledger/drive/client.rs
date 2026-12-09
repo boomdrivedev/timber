@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName, HeldReports,
-    Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, Source, StoreSync,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName,
+    HeldReports, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
+    Source, StoreSync,
 };
 use weir_resident::store::{DriveId, OpenError};
 
@@ -378,6 +379,13 @@ impl Ledger for Client {
     }
 
     fn record(&self, record: &Record) -> SeamResult<()> {
+        if let Record::Policy(_) = record {
+            return Err(SeamError::unreadable(
+                &self.source(),
+                "the record of a policy",
+                Some("timber's store keeps no policy yet".into()),
+            ));
+        }
         self.ask(
             true,
             Ask::Record {
@@ -411,6 +419,14 @@ impl Ledger for Client {
 
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.ask(false, Ask::Refusals)
+    }
+
+    fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        Err(SeamError::unreadable(
+            &self.source(),
+            "the policies",
+            Some("timber's store keeps no policy yet".into()),
+        ))
     }
 
     fn sync(&self) -> SeamResult<StoreSync> {

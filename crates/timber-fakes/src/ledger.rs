@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, Digest, Envelope, EnvironmentName,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName,
     EnvironmentReport, HeldReport, HeldReports, Ledger, Publish, Read, Record, RepositoryName,
     Seam, SeamError, SeamResult, StoreSync, Why,
 };
@@ -26,6 +26,7 @@ pub enum LedgerOp {
     Published,
     Reports,
     Refusals,
+    Policies,
     Sync,
     Read,
     Across,
@@ -38,6 +39,7 @@ pub enum Recording {
     Publish,
     Report,
     Refusal,
+    Policy,
 }
 
 impl Recording {
@@ -46,6 +48,7 @@ impl Recording {
             Record::Publish(_) => Recording::Publish,
             Record::Report(_) => Recording::Report,
             Record::Refusal(_) => Recording::Refusal,
+            Record::Policy(_) => Recording::Policy,
         }
     }
 }
@@ -341,6 +344,13 @@ impl Ledger for FakeLedger {
                     }
                 }
                 Record::Refusal(refused) => s.refusals.push(refused.clone()),
+                Record::Policy(_) => {
+                    return Err(SeamError::unreadable(
+                        source,
+                        "the record of a policy",
+                        Some("the fake keeper keeps no policy yet".into()),
+                    ));
+                }
             }
             Ok(())
         })
@@ -428,6 +438,21 @@ impl Ledger for FakeLedger {
                     return Err(SeamError::absent(source, "refusals"));
                 }
                 Ok(s.refusals.clone())
+            },
+        )
+    }
+
+    fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
+        self.ask(
+            LedgerOp::Policies,
+            json!({}),
+            "the policies",
+            |_, source| {
+                Err(SeamError::unreadable(
+                    source,
+                    "the policies",
+                    Some("the fake keeper keeps no policy yet".into()),
+                ))
             },
         )
     }
