@@ -12,7 +12,13 @@
 //! those the version rule derives the version from again at the tag's
 //! revision, under the policy there
 //! (the-version-is-derived-from-history-after-the-landing,
-//! a-versions-notes-are-rendered-by-the-version-rules-tool). A tag whose
+//! a-versions-notes-are-rendered-by-the-version-rules-tool). Its link is
+//! the first envelope the store holds beside that index, in the store's
+//! order, that reads as a link about it made for the tag's revision, or
+//! none where the store holds none, as an index published before links
+//! carries none; a rebuild signs no link
+//! (every-publish-signs-a-link-to-its-landing,
+//! timbers-records-are-events-of-its-store-for-each-drive). A tag whose
 //! name the store does not hold gets no publish, as a publish that
 //! stopped before its index records none. Each report attached in the
 //! store beside such an index, of an environment the policy declares for
@@ -29,14 +35,15 @@
 //! only a move appends
 //! (the-ledger-is-a-signed-chain-held-behind-a-seam), and a refusal is
 //! kept in the store alone. A record the keeper holds already is left as
-//! it is, held or refused, and nothing is removed.
+//! it is, held or refused, a publish compared on every part but its link,
+//! since one recorded before links holds none, and nothing is removed.
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     utc, version_name, Branch, Claim, ComponentName, Digest, EnvironmentReport, Held, IndexMeta,
-    Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source, Version,
-    Why,
+    Link, Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source,
+    Version, Why,
 };
 
 use crate::notes::noted;
@@ -164,6 +171,14 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
             } else {
                 None
             };
+            // The first link beside the index made for the tag's revision,
+            // as the first publish of it attached it, or none.
+            let link = seams.store.claims_of(&index)?.into_iter().find(|envelope| {
+                Claim::from_envelope(envelope)
+                    .as_ref()
+                    .and_then(Link::of)
+                    .is_some_and(|l| l.index == index && l.revision == tag.revision)
+            });
             indexes.push(index.clone());
             entries.push(Publish {
                 component: component.name.clone(),
@@ -174,7 +189,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 index,
                 store: ask.store.clone(),
                 notes,
-                link: None,
+                link,
             });
         }
 
@@ -229,8 +244,8 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
     }
 
     // The records, each recorded once every read has answered: a publish
-    // held already left as it is, held with the same content and refused
-    // naming it with other.
+    // held already left as it is, held with the same content but its link
+    // and refused naming it with other.
     let held = match seams.ledger.published(None) {
         Ok(held) => held,
         Err(SeamError::Absent(_)) => Vec::new(),
@@ -262,14 +277,15 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
 
 /// `entry` recorded through the keeper where the keeper holds no publish
 /// of its component and version among `held`; held where it holds one of
-/// the same content, and refused naming its component and version where
-/// it holds one of other, which is left as it is.
+/// the same content on every part but its link, and refused naming its
+/// component and version where it holds one of other, which is left as
+/// it is.
 fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamResult<RecordedAs> {
     match held
         .iter()
         .find(|p| p.component == entry.component && p.version == entry.version)
     {
-        Some(same) if same == entry => Ok(RecordedAs::Held),
+        Some(same) if unlinked(same) == unlinked(entry) => Ok(RecordedAs::Held),
         Some(other) => Err(SeamError::refused(
             &Source::new(Seam::Ledger, crate::BOUND),
             Why::Said,
@@ -287,6 +303,16 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
             .ledger
             .record(&Record::Publish(entry.clone()))
             .map(|()| RecordedAs::Recorded),
+    }
+}
+
+/// `publish` with no link, as a held publish is compared with the one a
+/// rebuild makes: one recorded before links holds none, and its index may
+/// carry one since.
+fn unlinked(publish: &Publish) -> Publish {
+    Publish {
+        link: None,
+        ..publish.clone()
     }
 }
 
