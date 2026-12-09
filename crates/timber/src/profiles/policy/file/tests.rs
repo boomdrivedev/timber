@@ -215,6 +215,37 @@ fn acceptance_requires_its_claims_in_the_order_written() {
 }
 
 #[test]
+fn a_signer_may_claim_a_link_and_a_require_names_one() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "[signers.main]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"link\"]\n\n\
+         [acceptance]\nrequire = [{{ kind = \"link\", signers = [\"main\"] }}]\n"
+    ));
+    let required = repo
+        .policy()
+        .policy_for(&at, &Audience::Acceptance)
+        .unwrap();
+    let main = NamedSigner {
+        id: SignerId::new("main"),
+        verified_by: LAPTOP_KEY.into(),
+        kinds: vec![ClaimKind::Link],
+        checks: vec![],
+    };
+    assert_eq!(
+        required,
+        Required::Acceptance {
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Link,
+                check: None,
+                environment: None,
+                signers: vec![main],
+                asked_of: AskedOf::Every,
+            }],
+        }
+    );
+}
+
+#[test]
 fn no_file_and_no_table_are_absent_naming_the_audience() {
     let repo = Repo::new();
     let none = repo.commit();
