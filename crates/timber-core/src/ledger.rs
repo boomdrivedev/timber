@@ -460,19 +460,9 @@ pub(crate) fn moved(
     }
 
     // A bound channel takes only what its bound channel, of its own
-    // component, held (a-channel-is-its-component-and-its-name).
-    if let Some(bound_to) = m.listed.bound_to() {
-        if !held_by(seams.ledger.as_ref(), &bound_to, &to.index)? {
-            return Err(SeamError::refused(
-                &ledger_source(),
-                Why::NeverHeld {
-                    channel: channel.clone(),
-                    bound_to,
-                },
-                None,
-            ));
-        }
-    }
+    // component, held, as every check of a move tells it
+    // ([`check::held_by`]; a-channel-is-its-component-and-its-name).
+    check::held_by(seams.ledger.as_ref(), m.listed, &to.index)?;
 
     // For the policy's move, the version's build record: each artifact
     // built by one of the channel's promoters in a run on the governed
@@ -635,23 +625,6 @@ pub(crate) fn kept(
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),
         attached,
     })
-}
-
-/// Whether `index` is the subject of a promotion in `bound_to`'s chain,
-/// whether or not the channel is still at it
-/// (a-channel-is-its-component-and-its-name). A chain the ledger answers
-/// as last read serves, since a chain only grows.
-fn held_by(ledger: &dyn Ledger, bound_to: &ChannelId, index: &Digest) -> SeamResult<bool> {
-    let claims = match ledger.chain(bound_to) {
-        Ok(chain) => chain.claims,
-        Err(SeamError::Absent(_)) => Vec::new(),
-        Err(not) => return Err(not),
-    };
-    Ok(claims
-        .iter()
-        .filter_map(Claim::from_envelope)
-        .filter_map(|claim| Promotion::of(&claim))
-        .any(|promotion| promotion.to.index == *index))
 }
 
 /// The store brought to `channel`'s chain as the ledger holds it: each

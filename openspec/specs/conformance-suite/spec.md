@@ -1088,11 +1088,12 @@ cites it (rule core.33).
 
 A core group, apply, SHALL run the core's apply over the fakes, a
 scenario for each requirement of `environment-apply`: the head's move
-checked, its signer, where it moves from and its claims, before the
-target is asked anything; each check that fails; an empty channel; an
-unbound profile; an environment already at the head. They SHALL cite
-9, 31, 35, 40, 42, 88, 90 and 136 as each exercises them
-(`a-reconciler-verifies-before-every-apply`; rules core.29, core.33).
+checked, its signer, where it moves from, a bound channel's history
+and its claims, before the target is asked anything; each check that
+fails; an empty channel; an unbound profile; an environment already at
+the head. They SHALL cite 9, 31, 35, 37, 40, 42, 88, 90 and 136 as each
+exercises them (`a-reconciler-verifies-before-every-apply`; rules
+core.29, core.33).
 
 #### Scenario: The head applied after its claims are judged
 
@@ -1113,6 +1114,11 @@ unbound profile; an environment already at the head. They SHALL cite
 
 - **WHEN** the head of `beta`'s chain names an index it moves from other than the one its predecessor moved to
 - **THEN** the apply is refused naming the index the head should move from and the one it names, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
+
+#### Scenario: A head its bound channel never held stops the apply
+
+- **WHEN** an environment follows `stable`, bound to `beta`, and the head of `stable`'s chain, signed by a signer its kind names and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
+- **THEN** the apply is refused naming `stable` and `beta`, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
 
 ### Requirement: The register after the Nix cache target
 

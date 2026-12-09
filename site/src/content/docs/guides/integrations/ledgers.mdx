@@ -47,8 +47,9 @@ it moves to and from, the move it follows, who signed it and its kind,
 the policy it was judged under with the claims that satisfied it, and
 when. Every apply checks the move at the head of its channel again: its
 signer for its kind, the run it was made in, that it moves from where
-the move before it left the channel, for the policy's move the version's
-build record, and the claims its version carries.
+the move before it left the channel, for a bound channel that the chain
+of the channel it is bound to held the version, for the policy's move
+the version's build record, and the claims its version carries.
 
 Each move is told before it is appended. `timber follow` and
 `timber promote` sign their move, then verify their own signature through the

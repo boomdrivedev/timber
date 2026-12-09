@@ -9,9 +9,9 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeSigner, LedgerOp, PolicyOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Moved, Moves,
-    NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Signer, SignerId, Store, Version, Why,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger, Moved,
+    Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim, Revision, Seam,
+    SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -1308,5 +1308,138 @@ fn a_move_that_names_no_askers_kind_is_refused_naming_its_claim_and_signer_befor
             }
         ),
         Ok(Asker::Ci)
+    );
+}
+
+// Requirement: A bound channel's move is to a version its bound channel
+// held
+
+/// `stable`, bound to `beta`.
+fn stable_bound_to_beta() -> DeclaredChannel {
+    declared(
+        "stable",
+        Moves::Bound {
+            to: ChannelName::new("beta"),
+            after: vec![],
+        },
+    )
+}
+
+fn lib_beta() -> ChannelId {
+    ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"))
+}
+
+/// `beta`'s chain in the world's ledger moved to each of `versions` in
+/// turn, each promotion signed by `ci` as the fake signer signs and
+/// appended after the one before it.
+fn beta_moved_to(world: &World, versions: &[&str]) {
+    let ci = SignerId::new("ci");
+    world.fakes.signer.hold(&ci);
+    let mut head: Option<Digest> = None;
+    let mut from: Option<&str> = None;
+    for version in versions {
+        let promotion = Promotion {
+            channel: ChannelName::new("beta"),
+            asked_by: ci.clone(),
+            asker: Some(Asker::Ci),
+            cause: Some(a_publish()),
+            ..a_move(from, version)
+        };
+        let envelope = world
+            .fakes
+            .signer
+            .sign(&promotion.claim(Revision::new("4f2a9c1")), &ci)
+            .expect("the fake signer signs a held identity");
+        head = Some(
+            world
+                .fakes
+                .ledger
+                .append(&lib_beta(), &envelope, head.as_ref())
+                .expect("the fake ledger appends after its head"),
+        );
+        from = Some(version);
+    }
+}
+
+fn held_by_stable(world: &World, version: &str) -> SeamResult<()> {
+    check::held_by(
+        &world.fakes.ledger,
+        &stable_bound_to_beta(),
+        &Digest::of(version.as_bytes()),
+    )
+}
+
+fn never_held() -> Why {
+    Why::NeverHeld {
+        channel: stable(),
+        bound_to: lib_beta(),
+    }
+}
+
+#[test]
+fn a_version_the_bound_channel_moved_to_and_has_since_left_counts() {
+    let world = World::new();
+    beta_moved_to(&world, &["0.2.0", "0.3.0"]);
+    assert_eq!(held_by_stable(&world, "0.2.0"), Ok(()));
+    assert_eq!(held_by_stable(&world, "0.3.0"), Ok(()));
+}
+
+#[test]
+fn a_version_no_promotion_of_the_bound_channel_moved_to_is_refused_naming_both() {
+    let world = World::new();
+    beta_moved_to(&world, &["0.2.0", "0.3.0"]);
+    let Err(SeamError::Refused(r)) = held_by_stable(&world, "0.4.0") else {
+        panic!("a version beta never held counted")
+    };
+    assert_eq!(r.source.seam, Seam::Ledger);
+    assert_eq!(r.why, never_held());
+    assert_eq!(
+        r.why.to_string(),
+        "lib/stable is bound to lib/beta, whose chain never held the version"
+    );
+}
+
+#[test]
+fn a_bound_channel_the_ledger_holds_no_chain_of_holds_nothing() {
+    let world = World::new();
+    assert_eq!(refused_why(held_by_stable(&world, "0.2.0")), never_held());
+}
+
+#[test]
+fn a_bound_channels_chain_answered_as_last_read_serves() {
+    let world = World::new();
+    beta_moved_to(&world, &["0.2.0"]);
+    world
+        .fakes
+        .ledger
+        .chain(&lib_beta())
+        .expect("beta's chain is read once from the source");
+    world.fakes.ledger.unreachable("ref unreadable");
+    assert!(matches!(
+        world.fakes.ledger.chain(&lib_beta()).map(|c| c.read),
+        Ok(timber_seams::Read::Kept { .. })
+    ));
+    assert_eq!(held_by_stable(&world, "0.2.0"), Ok(()));
+    assert_eq!(refused_why(held_by_stable(&world, "0.3.0")), never_held());
+}
+
+#[test]
+fn a_channel_bound_to_none_counts_with_no_chain_read() {
+    let world = World::new();
+    let before = world.fakes.ledger.calls().len();
+    for moves in [Moves::EachPublish { prereleases: false }, Moves::Promotion] {
+        assert_eq!(
+            check::held_by(
+                &world.fakes.ledger,
+                &declared("stable", moves),
+                &Digest::of(b"0.4.0"),
+            ),
+            Ok(())
+        );
+    }
+    let asked = world.fakes.ledger.calls()[before..].to_vec();
+    assert!(
+        asked.iter().all(|c| c.op != LedgerOp::Chain),
+        "a chain was read for a channel bound to none: {asked:?}"
     );
 }

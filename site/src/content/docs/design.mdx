@@ -62,7 +62,8 @@ otherwise:
   in a run of main's workflow for a version it built there, and a
   person's key for a person's move, never a CI job's; every apply checks
   the move, its signer for its kind, the run it was made in, where it
-  moves from and the claims its version carries; an independent rebuild
+  moves from, for a bound channel that the channel it is bound to held
+  the version, and the claims its version carries; an independent rebuild
   before `stable` moves.
 - Policies and environment definitions edited in git and packaged on
   landing; promotions as signed events, never edits.
