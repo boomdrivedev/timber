@@ -18,7 +18,10 @@
 //!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
-//! core's answer carries it.
+//! core's answer carries it; then the policy it handed the keeper, by its
+//! revision and how many environments and channels it declares, or why
+//! it handed none (timbers-records-are-events-of-its-store-for-each-drive).
+//! The exit is the worst of the components' answers and the policy's.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -64,8 +67,20 @@ pub fn run(
     } else {
         text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
-    match &answer {
-        Ok(publish) => render::worst(publish.components.iter().map(|(_, a)| render::exit(a))),
+    exit(&answer)
+}
+
+/// The exit of a publish: the worst of its components' answers and its
+/// policy's, or its whole refusal's.
+fn exit(answer: &SeamResult<Publish>) -> i32 {
+    match answer {
+        Ok(publish) => render::worst(
+            publish
+                .components
+                .iter()
+                .map(|(_, a)| render::exit(a))
+                .chain(std::iter::once(render::exit(&publish.policy))),
+        ),
         Err(not) => render::code(not),
     }
 }
@@ -156,6 +171,19 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
     if let Some(rooted) = &publish.rooted {
         root(out, rooted)?;
     }
+    match &publish.policy {
+        Ok(policy) => writeln!(
+            out,
+            "policy at {}: {} environments, {} channels",
+            policy.revision,
+            policy.environments.len(),
+            policy.channels.len()
+        )?,
+        Err(not) => {
+            writeln!(out, "policy:")?;
+            render::not(out, "  ", not)?;
+        }
+    }
     if publish.components.is_empty() {
         writeln!(out, "no component was touched since its last release")?;
     }
@@ -223,7 +251,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use timber_core::carry::{Carried, CarriedChannel, CarriedVersion, Marked};
-    use timber_seams::{ChannelId, ChannelName, Digest, Name, RepositoryName};
+    use timber_seams::{
+        ChannelId, ChannelName, DeclaredPolicy, Digest, EnvironmentName, Name, PolicyChannel,
+        PolicyEnvironment, RepositoryName, Revision, Seam,
+    };
 
     use super::*;
 
@@ -234,20 +265,102 @@ mod tests {
         }
     }
 
-    fn printed(rooted: Rooted) -> String {
-        let publish = Publish {
-            rooted: Some(rooted),
-            policy: Ok(timber_seams::DeclaredPolicy {
-                branch: Branch::new("main"),
-                revision: timber_seams::Revision::new("4f2a9c1"),
-                environments: vec![],
-                channels: vec![],
-            }),
-            components: vec![],
-        };
+    /// A policy of `4f2a9c1` declaring nothing.
+    fn nothing() -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            environments: vec![],
+            channels: vec![],
+        }
+    }
+
+    fn written(publish: Publish) -> String {
         let mut out = Vec::new();
         text(&mut out, &Ok(publish)).unwrap();
         String::from_utf8(out).unwrap()
+    }
+
+    fn printed(rooted: Rooted) -> String {
+        written(Publish {
+            rooted: Some(rooted),
+            policy: Ok(nothing()),
+            components: vec![],
+        })
+    }
+
+    /// `lib`, unchanged since `lib-v0.1.0`.
+    fn unchanged() -> (ComponentName, SeamResult<Published>) {
+        (
+            ComponentName::new("lib"),
+            Ok(Published::Unchanged {
+                component: ComponentName::new("lib"),
+                last: Some("lib-v0.1.0".into()),
+            }),
+        )
+    }
+
+    #[test]
+    fn the_text_names_the_policy_before_the_components() {
+        let environment = |name: &str| PolicyEnvironment {
+            component: ComponentName::new("lib"),
+            environment: EnvironmentName::new(name),
+            channel: ChannelName::new("beta"),
+            applied_by: None,
+        };
+        let channel = |name: &str| PolicyChannel {
+            component: ComponentName::new("lib"),
+            channel: ChannelName::new(name),
+            bound_to: None,
+            after: vec![],
+        };
+        let policy = DeclaredPolicy {
+            environments: vec![environment("srv"), environment("web")],
+            channels: vec![channel("beta"), channel("eu"), channel("stable")],
+            ..nothing()
+        };
+        let publish = Publish {
+            rooted: Some(Rooted::Recorded {
+                root: root("acme", "site"),
+            }),
+            policy: Ok(policy.clone()),
+            components: vec![unchanged()],
+        };
+        assert_eq!(
+            written(publish.clone()),
+            "recorded the root acme/site\n\
+             policy at 4f2a9c1: 2 environments, 3 channels\n\
+             lib unchanged since lib-v0.1.0\n"
+        );
+        let json = answer_json(&Ok(publish.clone()));
+        assert_eq!(json["value"]["policy"], answer_json(&Ok(policy)), "{json}");
+        assert_eq!(exit(&Ok(publish)), render::exit::<()>(&Ok(())));
+    }
+
+    #[test]
+    fn a_policy_that_cannot_be_read_prints_its_words_and_exits_unreadable() {
+        let unreadable = SeamError::unreadable(
+            &Source::new(Seam::Policy, "file"),
+            "the environments",
+            Some("bad table".into()),
+        );
+        let publish = Publish {
+            rooted: None,
+            policy: Err(unreadable.clone()),
+            components: vec![unchanged()],
+        };
+        let text = written(publish.clone());
+        let mut beneath = Vec::new();
+        render::not(&mut beneath, "  ", &unreadable).unwrap();
+        assert_eq!(
+            text,
+            format!(
+                "policy:\n{}lib unchanged since lib-v0.1.0\n",
+                String::from_utf8(beneath).unwrap()
+            )
+        );
+        assert!(text.contains("bad table"), "{text}");
+        assert_eq!(exit(&Ok(publish)), render::code(&unreadable));
     }
 
     #[test]
@@ -257,7 +370,9 @@ mod tests {
         });
         assert_eq!(
             text,
-            "recorded the root acme/site\nno component was touched since its last release\n"
+            "recorded the root acme/site\n\
+             policy at 4f2a9c1: 0 environments, 0 channels\n\
+             no component was touched since its last release\n"
         );
     }
 
@@ -305,6 +420,7 @@ mod tests {
                 "carried acme/app's history to acme/site: 2 versions, 2 channels\n\
                  \x20 v1.0.0 passed over: acme/app does not hold it\n\
                  \x20 beta made at {index}, its head {head}\n\
+                 policy at 4f2a9c1: 0 environments, 0 channels\n\
                  no component was touched since its last release\n"
             )
         );
