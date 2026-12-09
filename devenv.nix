@@ -424,6 +424,20 @@ in
     pkgs.curl
     pkgs.git-cliff
     proto
+    # bindgen's libclang and C headers from nixpkgs, on each system: the
+    # hook sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS. LiveStore's
+    # crates, at the revision weir's workspace names, turn on rusqlite's
+    # `session` feature, which turns on libsqlite3-sys's
+    # `buildtime_bindgen`, so bindgen runs at each build of the cli crate
+    # and no bundled bindings stand in for it. Without the hook, bindgen
+    # finds the host's libclang: on Linux one that needs the host's
+    # libstdc++, which the shell's loader does not find, and on macOS
+    # Xcode's, which the tree does not pin (tools-at-their-pinned-versions).
+    # flume's shell takes it so too
+    # (flumes-crates-take-bindgens-libclang-from-nixpkgs-through-one-list);
+    # the package takes it on Linux alone, as sluice's does (flake.nix;
+    # timbers-shell-takes-bindgens-libclang-from-nixpkgs-on-each-system).
+    pkgs.rustPlatform.bindgenHook
     # The site (site/): bun builds it, and Playwright drives the headless
     # Chromium its screenshots are taken in (site/scripts/shots.mjs).
     bun
