@@ -139,6 +139,7 @@ both, and never chooses between them.
 | `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
 | `Reported` | one apply's report of an environment, as its host signed it, with the index it is about |
 | `Refused` | one refusal of a publish, a move, the policy's or a person's, or an apply, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
+| `Declared` | the policy a landing declares: each environment with its component, the channel it follows and what runs its apply, and each channel in force with the channel it is bound to and the environments it comes after; the publish records it, held once where the repository's newest declares the same |
 
 timber never removes or rewrites an event. Its tables keep a row for
 each event, never a head alone, so a copy that starts from the cloud's
@@ -152,8 +153,12 @@ root alone; a carry appends nothing.
 ## The keeper
 
 The core reaches the store through one seam, the keeper: it appends and
-reads chains, records a publish, a report or a refusal, and answers the
-publishes, the reports and the sync (120, 121). A channel is its
+reads chains, records a publish, a report, a refusal or a policy, and
+answers the publishes, the reports, the refusals, the policies and the
+sync (120, 121). It writes a policy only where the repository's newest
+policy event, read from the source, declares other environments or
+channels; read as last read, it writes the policy whatever its copy
+holds. A channel is its
 component and its name, so two components' `beta` are two chains (125).
 The keeper never removes or reorders a claim, and answers the same
 chain to every reader of one drive for as long as it holds it (122).
