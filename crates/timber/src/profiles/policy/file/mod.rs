@@ -46,6 +46,16 @@
 //! ssh = "ssh-ed25519 DDDD… deployer@box"
 //! kinds = ["report"]
 //!
+//! # A member of the account, under the trusted root the repository holds
+//! # at .config/timber/roots/acme.json: a person, whose passkey signs a
+//! # person's move, and who promotes nothing.
+//! [roots.acme]
+//! trusted_root = ".config/timber/roots/acme.json"
+//!
+//! [signers.chuck]
+//! passkey = "mbr_7Q2@acme"
+//! kinds = ["promotion"]
+//!
 //! [acceptance]
 //! require = [
 //!   { kind = "provenance", signers = ["laptop"] },
@@ -56,19 +66,19 @@
 //! require = [{ kind = "provenance", signers = ["laptop"] }]
 //!
 //! # A line under web's given stable: a rebuild after the claims each
-//! # version requires, stable still bound to beta, and only main may sign
+//! # version requires, stable still bound to beta, and only chuck may sign
 //! # a person's move of it.
 //! [channels.web.stable]
 //! require = [{ kind = "rebuild", signers = ["box"] }]
-//! approvers = ["main"]
+//! approvers = ["chuck"]
 //!
 //! # prod waits on a yes: its own channel, prod, bound to stable, which
-//! # only main may move by hand. Its target is named by its profile, the
+//! # only chuck may move by hand. Its target is named by its profile, the
 //! # one key of its target table, whose table is the target's own.
 //! [environments.web.prod]
 //! channel = "stable"
 //! policy = "manual"
-//! approvers = ["main"]
+//! approvers = ["chuck"]
 //!
 //! [environments.web.prod.target.pushed]
 //! at = "a place of the target's own"
@@ -85,7 +95,12 @@
 //! A signer's table names exactly one key besides `kinds` and `checks`,
 //! whose text is what its signer profile verifies it by, handed on whole so
 //! each signer profile reads its own
-//! (a-claim-counts-only-through-a-signer-the-policy-names). No signer
+//! (a-claim-counts-only-through-a-signer-the-policy-names). `passkey` lists
+//! a member as `<member id>@<root>`, the member id the root's authority
+//! certifies and the name of a `[roots]` table, and the signer is handed
+//! with that root's name and bytes, so the profile that verifies a member
+//! reads no file; one with no `@`, or naming a root no table holds, is
+//! unreadable naming the signer's table (143). No signer
 //! claims an acceptance and no `require` names one: timber signs none, and
 //! each check of a move works out from a version's claims whether it
 //! carries what `[acceptance]` requires, so `acceptance` written in a
@@ -93,6 +108,17 @@
 //! (a-channel-move-is-signed-by-whoever-makes-it). Each audience's
 //! `require` keeps its order, which fixes the first claim found wanting
 //! (absent-refused-and-unreadable-are-three-answers).
+//!
+//! A `[roots.<name>]` table names one trusted root by `trusted_root`, the
+//! path from the repository's top of a file in Sigstore's trusted root
+//! form, which the profile takes with git from the same tree as the
+//! policy file, never from a checkout, and checks names a certificate
+//! authority and a log; the signer profile that verifies under it reads
+//! the rest (143, the-policy-is-read-from-a-landed-revision,
+//! another-systems-root-counts-only-where-the-policy-names-it). A table
+//! naming no `trusted_root`, another key, a path that leaves the
+//! repository, a file the tree does not hold or one that is no such
+//! trusted root makes the file unreadable naming the table.
 //!
 //! Each claim `[acceptance]` or a channel requires is answered with the
 //! artifacts it is asked of, read from its kind alone
@@ -168,23 +194,26 @@
 //! alone, the claims each version requires being asked by every check
 //! beside it, and names as its promoters, who may sign the policy's move
 //! of it, every signer `[signers]` lets claim a promotion, whatever the
-//! line names (a-channel-move-is-signed-by-whoever-makes-it,
+//! line names, but a member (a-channel-move-is-signed-by-whoever-makes-it,
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
 //! an `after` makes then requires a report of each environment it comes
 //! after, in `after`'s order, by every signer `[signers]` lets claim a
 //! report, and by no signer where it lets none, so no version is judged to
 //! carry one and the channel never moves
 //! (a-claim-counts-only-through-a-signer-the-policy-names). A channel
-//! declared by hand is promoted by the signers its `require` names that may
-//! claim a promotion. A channel's table may name `approvers`, signers
-//! `[signers]` holds that may claim a promotion, the only ones that may
-//! then sign a person's move of it; where none is named, every signer
-//! `[signers]` lets claim a promotion may, answered as no approvers named.
-//! An approver that may not claim a promotion is unreadable naming the
-//! table and the name. A repository writes them on a manual environment for
-//! the channel it makes, which takes its environment's, and never under
-//! that channel. A policy that lets no signer claim a promotion moves no
-//! channel.
+//! declared by hand is promoted by the signers but members its `require`
+//! names that may claim a promotion. A member is never a promoter: a
+//! member signs a person's move alone (only-the-gate-accepts-or-promotes).
+//! A channel's table may name `approvers`, members `[signers]` lists by
+//! `passkey` that may claim a promotion, the only ones that may then sign
+//! a person's move of it; where none is named, every member `[signers]`
+//! lets claim a promotion may, answered as no approvers named. An approver
+//! that may not claim a promotion, or that is no member, is unreadable
+//! naming the table and the name, since a person's move counts only
+//! through a member's signature. A repository writes them on a manual
+//! environment for the channel it makes, which takes its environment's,
+//! and never under that channel. A policy that lets no signer claim a
+//! promotion moves no channel.
 //!
 //! A file with no `[layout]` answers for a layout the given policy for one,
 //! marked as given, a version a counted move reached and no other: a
@@ -220,14 +249,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
+use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, EnvironmentName,
     HeldChannel, Keeping, Moves, NamedSigner, OutputName, Policy, PolicyChannels, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignerId, Source, TargetProfile,
+    RequiredClaim, Revision, Root, Seam, SeamError, SeamResult, SignerId, Source, TargetProfile,
     TargetTable,
 };
 use toml::Spanned;
@@ -241,6 +271,14 @@ mod tests;
 
 /// The policy file, at the root of the revision's tree.
 pub const POLICY_FILE: &str = ".config/timber.toml";
+
+/// The one key of a `[roots.<name>]` table: the path, in the repository,
+/// of the trusted root it names (143).
+const TRUSTED_ROOT: &str = "trusted_root";
+
+/// A file the revision read holds, by its path in the repository, as git
+/// answers it: `None` where the revision holds none.
+type Blob<'a> = &'a dyn Fn(&str) -> SeamResult<Option<Vec<u8>>>;
 
 /// The given channels shipped with timber, a fragment in the policy
 /// file's own form.
@@ -302,6 +340,8 @@ struct Givens {
 struct File {
     #[serde(default)]
     signers: BTreeMap<Spanned<String>, toml::Table>,
+    #[serde(default)]
+    roots: BTreeMap<String, toml::Table>,
     acceptance: Option<toml::Table>,
     layout: Option<toml::Table>,
     cache: Option<toml::Table>,
@@ -366,7 +406,7 @@ struct EnvironmentTable {
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// and as written in the file's order.
+/// and as written in the file's order, each member with its root.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
@@ -496,13 +536,18 @@ impl PolicyFile {
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
     }
 
-    /// The policy file's text in `commit`'s tree, `None` where the tree
-    /// holds none.
-    fn text(&self, commit: &str) -> SeamResult<Option<Vec<u8>>> {
-        let listed = self.git(&["ls-tree", "-z", commit, "--", POLICY_FILE], &[0])?;
+    /// The file at `path` in `commit`'s tree, `None` where the tree holds
+    /// no file there.
+    fn blob(&self, commit: &str, path: &str) -> SeamResult<Option<Vec<u8>>> {
+        let listed = self.git(&["ls-tree", "-z", commit, "--", path], &[0])?;
         let Some(blob) = String::from_utf8_lossy(&listed.stdout)
             .split('\0')
-            .find_map(|entry| entry.split_whitespace().nth(2).map(str::to_string))
+            .find_map(|entry| {
+                let mut fields = entry.split_whitespace();
+                (fields.nth(1) == Some("blob"))
+                    .then(|| fields.next().map(str::to_string))
+                    .flatten()
+            })
         else {
             return Ok(None);
         };
@@ -520,13 +565,20 @@ impl PolicyFile {
 
     /// The policy file at `revision` with the fragment beneath it: the
     /// fragment read first, then the revision resolved and its tree's
-    /// file taken with git, and the text judged apart from git
-    /// (the-policy-is-read-from-a-landed-revision).
+    /// file taken with git, and the text judged apart from git, each root
+    /// it names taken with git from the same tree, never from a checkout
+    /// (the-policy-is-read-from-a-landed-revision, 143).
     fn at(&self, revision: &Revision) -> SeamResult<AtRevision> {
         let givens = self.givens()?.clone();
         let commit = self.commit(revision)?;
-        let text = self.text(&commit)?;
-        AtRevision::new(self.source().clone(), revision.clone(), givens, text)
+        let text = self.blob(&commit, POLICY_FILE)?;
+        AtRevision::new(
+            self.source().clone(),
+            revision.clone(),
+            givens,
+            text,
+            &|path| self.blob(&commit, path),
+        )
     }
 }
 
@@ -542,14 +594,16 @@ struct AtRevision {
 
 impl AtRevision {
     /// `text`, the file `revision`'s tree holds, `None` where it holds
-    /// none, parsed whole and its signers read; unreadable with the
-    /// parser's words where it cannot be, so a file one operation cannot
-    /// read no other reads either.
+    /// none, parsed whole, its signers read and each root it names read
+    /// from the same tree through `blob`; unreadable with the parser's
+    /// words where it cannot be, so a file one operation cannot read no
+    /// other reads either.
     fn new(
         source: Source,
         revision: Revision,
         givens: Givens,
         text: Option<Vec<u8>>,
+        blob: Blob,
     ) -> SeamResult<AtRevision> {
         let mut at = AtRevision {
             source,
@@ -563,9 +617,14 @@ impl AtRevision {
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
         let file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        let mut roots = BTreeMap::new();
+        for (name, table) in &file.roots {
+            let read = root(name, table, blob)?.map_err(unreadable)?;
+            roots.insert(name.clone(), read);
+        }
         let mut written = Vec::new();
         for (name, table) in &file.signers {
-            let named = signer(name.as_ref(), table).map_err(unreadable)?;
+            let named = signer(name.as_ref(), table, &roots).map_err(unreadable)?;
             written.push((name.span().start, named));
         }
         written.sort_by_key(|(at, _)| *at);
@@ -939,10 +998,13 @@ fn moves_of(full: &str, keys: &ChannelTable) -> Result<Moves, String> {
     Ok(moves)
 }
 
-/// The approvers the table `full` names, each one `[signers]` holds and
-/// lets claim a promotion, since an approver signs a person's move, and
-/// the list never empty, since an empty one would read as naming no one;
-/// none where it names none (a-channel-move-is-signed-by-whoever-makes-it).
+/// The approvers the table `full` names, each one `[signers]` holds, lets
+/// claim a promotion and lists as a member by `passkey`, since an approver
+/// signs a person's move and a person's move counts only through a
+/// member's signature, and the list never empty, since an empty one would
+/// read as naming no one; none where it names none
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// only-the-gate-accepts-or-promotes).
 fn approvers_of(
     full: &str,
     approvers: &Option<Vec<SignerId>>,
@@ -953,7 +1015,7 @@ fn approvers_of(
     };
     if approvers.is_empty() {
         return Err(format!(
-            "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any signer that may claim a promotion (C.10)"
+            "{full} names no approver, and an empty approvers would read as naming no one; leave it out for any member that may claim a promotion (C.10)"
         ));
     }
     for approver in approvers {
@@ -972,6 +1034,11 @@ fn approvers_of(
         if !promotes {
             return Err(format!(
                 "{full} names the approver {approver}, which [signers.{approver}] lets claim no promotion, and an approver signs a person's move (C.10)"
+            ));
+        }
+        if !table.contains_key(PASSKEY) {
+            return Err(format!(
+                "{full} names the approver {approver}, which [signers.{approver}] lists by no {PASSKEY}, and an approver is a member listed by {PASSKEY}: a person's move counts only through a member's signature"
             ));
         }
     }
@@ -1618,6 +1685,14 @@ fn by_name(signers: &[NamedSigner]) -> BTreeMap<String, NamedSigner> {
         .collect()
 }
 
+/// `signers` but the members among them, who sign a person's move alone
+/// and promote nothing (only-the-gate-accepts-or-promotes).
+fn no_members<'a>(
+    signers: impl Iterator<Item = &'a NamedSigner>,
+) -> impl Iterator<Item = &'a NamedSigner> {
+    signers.filter(|s| s.root.is_none())
+}
+
 /// The signers that may claim `kind` among `signers`, once each, in the
 /// order first named (offering-is-never-trusting).
 fn may_claim<'a>(
@@ -1634,16 +1709,17 @@ fn may_claim<'a>(
 }
 
 /// The policy for the channel `resolved`: for one given or made, its
-/// line's claims, promoted by every signer that may claim a promotion,
-/// and for one an `after` makes, then a report of each environment it
-/// comes after, in `after`'s order, by every signer that may claim a
-/// report, none where none may
+/// line's claims, promoted by every signer but a member that may claim a
+/// promotion, and for one an `after` makes, then a report of each
+/// environment it comes after, in `after`'s order, by every signer that
+/// may claim a report, none where none may
 /// (a-claim-counts-only-through-a-signer-the-policy-names); for one
-/// declared by hand, its table's claims, promoted by the signers they
-/// name that may claim a promotion; and for any, the approvers its table
-/// names, or for one made its environment's, each as `[signers]` names
-/// it, or, none named, every signer that may claim a promotion
-/// (a-channel-move-is-signed-by-whoever-makes-it).
+/// declared by hand, its table's claims, promoted by the signers but
+/// members they name that may claim a promotion; and for any, the
+/// approvers its table names, or for one made its environment's, each as
+/// `[signers]` names it, or, none named, every member that may claim a
+/// promotion (a-channel-move-is-signed-by-whoever-makes-it,
+/// only-the-gate-accepts-or-promotes).
 fn channel_policy(
     resolved: &Resolved,
     signers: &BTreeMap<String, NamedSigner>,
@@ -1651,7 +1727,7 @@ fn channel_policy(
     let claims = claims_of(&resolved.table, &resolved.require, signers, asked_of)?;
     let (claims, promoted_by) = match resolved.origin {
         Origin::Given | Origin::Made => {
-            let promoters = may_claim(signers.values(), ClaimKind::Promotion);
+            let promoters = may_claim(no_members(signers.values()), ClaimKind::Promotion);
             let mut all = claims;
             if let Moves::Bound { after, .. } = &resolved.moves {
                 let reporters = may_claim(signers.values(), ClaimKind::Report);
@@ -1666,7 +1742,10 @@ fn channel_policy(
             (all, promoters)
         }
         Origin::Declared => {
-            let promoters = may_claim(claims.iter().flat_map(|c| &c.signers), ClaimKind::Promotion);
+            let promoters = may_claim(
+                no_members(claims.iter().flat_map(|c| &c.signers)),
+                ClaimKind::Promotion,
+            );
             (claims, promoters)
         }
     };
@@ -1688,16 +1767,28 @@ fn channel_policy(
         },
         promoted_by,
         approvers: if approvers.is_empty() {
-            Approvers::NoneNamed(may_claim(signers.values(), ClaimKind::Promotion))
+            Approvers::NoneNamed(may_claim(
+                signers.values().filter(|s| s.root.is_some()),
+                ClaimKind::Promotion,
+            ))
         } else {
             Approvers::Named(approvers)
         },
     })
 }
 
+/// The key of a `[signers.<name>]` table that lists a member under a
+/// root, as `<member id>@<root>` (143).
+const PASSKEY: &str = "passkey";
+
 /// `[signers.<name>]` read as the signer a policy names: its one
-/// verifier, and what it may claim.
-fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
+/// verifier, and what it may claim; for a member, listed by `passkey`,
+/// the root of `roots` it is listed under (143).
+fn signer(
+    name: &str,
+    table: &toml::Table,
+    roots: &BTreeMap<String, Root>,
+) -> Result<NamedSigner, String> {
     let verifiers: Vec<(&String, &toml::Value)> = table
         .iter()
         .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks"))
@@ -1721,6 +1812,11 @@ fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
     let verified_by = value
         .as_str()
         .ok_or_else(|| format!("[signers.{name}] {key} is not a string"))?;
+    let root = if key == PASSKEY {
+        Some(member_root(name, verified_by, roots)?)
+    } else {
+        None
+    };
     let kinds: Vec<ClaimKind> = list(name, table, "kinds")?;
     if kinds.contains(&ClaimKind::Acceptance) {
         return Err(format!(
@@ -1732,7 +1828,99 @@ fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
         verified_by: verified_by.to_string(),
         kinds,
         checks: list(name, table, "checks")?,
+        root,
     })
+}
+
+/// The root of `roots` the member `listed`, `<member id>@<root>`, is
+/// listed under, or why `[signers.<name>]` cannot be read: a listing with
+/// no `@`, no member id or no root, or naming a root no `[roots]` table
+/// holds (143).
+fn member_root(name: &str, listed: &str, roots: &BTreeMap<String, Root>) -> Result<Root, String> {
+    let (member, root) = listed
+        .split_once('@')
+        .filter(|(member, root)| !member.is_empty() && !root.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "[signers.{name}] names {PASSKEY} = {listed:?}, and a member is listed as <member id>@<root>"
+            )
+        })?;
+    roots.get(root).cloned().ok_or_else(|| {
+        format!(
+            "[signers.{name}] lists {member} under the root {root}, which no [roots] table holds; name it as [roots.{root}]"
+        )
+    })
+}
+
+/// `[roots.<name>]` read as the root a policy names: the file its one
+/// key, `trusted_root`, names by its path in the repository, as `blob`
+/// answers it at the revision read, which parses as Sigstore's trusted
+/// root naming a certificate authority and a log (143,
+/// another-systems-root-counts-only-where-the-policy-names-it); git's
+/// answer where it cannot read the tree, and the words why the table
+/// cannot be read otherwise.
+fn root(name: &str, table: &toml::Table, blob: Blob) -> SeamResult<Result<Root, String>> {
+    let header = format!("[roots.{name}]");
+    if let Some(key) = table.keys().find(|key| key.as_str() != TRUSTED_ROOT) {
+        return Ok(Err(format!(
+            "{header} names {key}, and a root's table names {TRUSTED_ROOT} alone"
+        )));
+    }
+    let Some(value) = table.get(TRUSTED_ROOT) else {
+        return Ok(Err(format!(
+            "{header} names no {TRUSTED_ROOT}, the path in the repository of the trusted root it names"
+        )));
+    };
+    let Some(written) = value.as_str() else {
+        return Ok(Err(format!(
+            "{header} {TRUSTED_ROOT} is not a path, the path in the repository of the trusted root it names"
+        )));
+    };
+    let Some(path) = inside(written) else {
+        return Ok(Err(format!(
+            "{header} names {TRUSTED_ROOT} = {written:?}, a path that leaves the repository; name the path from the repository's top"
+        )));
+    };
+    let Some(bytes) = blob(&path)? else {
+        return Ok(Err(format!(
+            "{header} names {TRUSTED_ROOT} = {written:?}, and the revision holds no file {path}"
+        )));
+    };
+    Ok(trusted(&bytes)
+        .map(|()| Root {
+            name: name.to_string(),
+            bytes,
+        })
+        .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
+}
+
+/// `written`, a path in the repository from its top, as git names it,
+/// `None` where it is empty, absolute or leaves the repository.
+fn inside(written: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in Path::new(written).components() {
+        match part {
+            Component::Normal(part) => parts.push(part.to_str()?),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// `bytes` parse as Sigstore's trusted root naming at least one
+/// certificate authority and one log, or the words why not, the parser's
+/// where it could not parse them.
+fn trusted(bytes: &[u8]) -> Result<(), String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let root = TrustedRoot::from_json(text).map_err(|e| e.to_string())?;
+    if root.certificate_authorities.is_empty() {
+        return Err("it names no certificate authority".into());
+    }
+    if root.tlogs.is_empty() {
+        return Err("it names no transparency log".into());
+    }
+    Ok(())
 }
 
 /// A signer's `field`, a list, empty where the table names none.
@@ -1802,6 +1990,7 @@ impl AtRevision {
             file,
             signers,
             written,
+            ..
         }) = &self.read
         else {
             return Err(absent());
@@ -1964,6 +2153,7 @@ impl File {
     fn none() -> File {
         File {
             signers: BTreeMap::new(),
+            roots: BTreeMap::new(),
             acceptance: None,
             layout: None,
             cache: None,

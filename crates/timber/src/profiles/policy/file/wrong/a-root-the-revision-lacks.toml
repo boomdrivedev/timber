@@ -1,0 +1,4 @@
+# A root's path naming a file the revision does not hold: no
+# a-root-the-revision-lacks.json beside this case.
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"

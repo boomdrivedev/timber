@@ -28,6 +28,13 @@ text! {
 }
 
 text! {
+    /// A member of an account, by the member id the root's certificate
+    /// authority names in a member's certificate
+    /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    MemberId
+}
+
+text! {
     /// A check, by the name the landing gives it
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     Check
@@ -340,15 +347,33 @@ impl Envelope {
 }
 
 /// A signer as a policy names it: its identity, what verifies it (a text
-/// its signer profile reads, a public key or a key's name), and the
-/// kinds of claim, and for a verdict the checks, it may claim
-/// (a-claim-counts-only-through-a-signer-the-policy-names).
+/// its signer profile reads, a public key or a key's name), the kinds of
+/// claim, and for a verdict the checks, it may claim
+/// (a-claim-counts-only-through-a-signer-the-policy-names), and, for a
+/// member, the root the member is certified under (143).
+///
+/// A listing with no root writes no `root`, so a key's or a workflow
+/// identity's listing keeps the bytes it had before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSigner {
     pub id: SignerId,
     pub verified_by: String,
     pub kinds: Vec<ClaimKind>,
     pub checks: Vec<Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<Root>,
+}
+
+/// A trusted root a policy names, by the name the policy gives it and its
+/// bytes as the repository holds them, Sigstore's trusted root JSON
+/// naming a certificate authority and a log
+/// (another-systems-root-counts-only-where-the-policy-names-it). The
+/// core reads none of it: the signer profile that verifies under it does,
+/// so no profile reads a file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Root {
+    pub name: String,
+    pub bytes: Vec<u8>,
 }
 
 #[cfg(test)]
@@ -652,7 +677,63 @@ mod tests {
             verified_by: "a key's name".into(),
             kinds: vec![ClaimKind::Verdict],
             checks: vec![Check::new("test"), Check::new("lint")],
+            root: None,
         });
+    }
+
+    fn member_listing() -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new("chuck"),
+            verified_by: "mbr_7Q2@acme".into(),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root: Some(Root {
+                name: "acme".into(),
+                bytes: b"{\"mediaType\": \"application/vnd.dev.sigstore.trustedroot+json;version=0.1\"}\n"
+                    .to_vec(),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_members_listing_reads_back_carrying_its_root_byte_for_byte() {
+        let listing = member_listing();
+        let json = serde_json::to_string(&listing).unwrap();
+        let back: NamedSigner = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, listing);
+        assert_eq!(
+            back.root
+                .as_ref()
+                .map(|r| (r.name.as_str(), r.bytes.as_slice())),
+            listing
+                .root
+                .as_ref()
+                .map(|r| (r.name.as_str(), r.bytes.as_slice()))
+        );
+    }
+
+    #[test]
+    fn a_keys_listing_writes_no_root_and_keeps_its_bytes() {
+        let key = NamedSigner {
+            id: SignerId::new("desk"),
+            verified_by: "ssh-ed25519 AAAAC3Nza desk".into(),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root: None,
+        };
+        let written = serde_json::to_value(&key).unwrap();
+        assert!(written.get("root").is_none(), "{written}");
+        assert_eq!(
+            written,
+            json!({
+                "id": "desk",
+                "verified_by": "ssh-ed25519 AAAAC3Nza desk",
+                "kinds": ["promotion"],
+                "checks": [],
+            })
+        );
+        let before: NamedSigner = serde_json::from_value(written).unwrap();
+        assert_eq!(before, key);
     }
 
     #[test]

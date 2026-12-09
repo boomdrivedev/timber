@@ -506,7 +506,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             },
             from: None,
             predecessor: None,
-            asked_by: ci.clone(),
+            asked_by: Some(ci.clone()),
             asker: Some(timber_seams::Asker::Ci),
             cause: Some(timber_seams::Cause::Publish {
                 revision: Revision::new("p1b11s4"),
@@ -567,6 +567,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     verified_by: "ci's key".into(),
                     kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
+                    root: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1003,6 +1004,7 @@ fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
                     verified_by: "the host's key".into(),
                     kinds: vec![ClaimKind::Report],
                     checks: vec![],
+                    root: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1052,6 +1054,7 @@ fn host_signer() -> NamedSigner {
             ClaimKind::Report,
         ],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -1300,7 +1303,7 @@ fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0
     let chain = promotions(&host.fakes, &ChannelId::new(None, ChannelName::new("beta")));
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
-    assert_eq!(chain[0].asked_by, SignerId::new("host"));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new("host")));
 
     // Again: beta is there, nothing is appended, and the exit is 0.
     let (code, printed) = host.run(&["follow", "0.1.0"]);
@@ -1515,7 +1518,7 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             to: moved(version),
             from: i.checked_sub(1).map(|j| moved(versions[j])),
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new("host"),
+            asked_by: Some(SignerId::new("host")),
             asker: None,
             cause: None,
             policy: timber_seams::Satisfied {
@@ -1778,6 +1781,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
                 verified_by: "the host's key".into(),
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
+                root: None,
             }],
         },
     );
@@ -2184,13 +2188,14 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
 /// own, bound to `bound_to` where it names a channel, promoted by
-/// `promoters`, and a person's move of it signed by `approvers`, or by
-/// the promoters where it names none.
+/// `promoters`, and a person's move of it signed by `approvers`, each a
+/// member `mbr_<name>` under `acme`, or by no member where it names none.
 fn channel_policy(
     host: &Host,
     channel: &str,
@@ -2200,6 +2205,14 @@ fn channel_policy(
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
+    let member = |m: &&str| NamedSigner {
+        verified_by: format!("mbr_{m}@acme"),
+        root: Some(timber_seams::Root {
+            name: "acme".into(),
+            bytes: b"acme's trusted root".to_vec(),
+        }),
+        ..promoting(m)
+    };
     host.fakes.policy.require(
         Audience::Channel(id.clone()),
         Required::Channel {
@@ -2207,9 +2220,9 @@ fn channel_policy(
             bound_to: bound_to.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
             approvers: if approvers.is_empty() {
-                Approvers::NoneNamed(promoters.iter().map(promoting).collect())
+                Approvers::NoneNamed(vec![])
             } else {
-                Approvers::Named(approvers.iter().map(promoting).collect())
+                Approvers::Named(approvers.iter().map(member).collect())
             },
         },
     );
@@ -2345,7 +2358,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     host.fakes.policy.follows(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
     host.fakes.policy.follows(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["ci"]);
+    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
 
     let (lines, json) = policy_lines(&host);
     let printed = lines.join("\n");
@@ -2358,7 +2371,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     let alpha = at("  alpha, each publish, prereleases too");
     assert_eq!(
         lines[alpha + 3],
-        "    signed for a person by any signer that may claim a promotion",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     let stable = at("  stable, bound to beta");
@@ -2370,7 +2383,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     );
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by ci",
+        "    signed for a person by chuck (member mbr_chuck under acme)",
         "{printed}"
     );
 
@@ -2385,9 +2398,10 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
+    let chuck = &stable["policy"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
-        stable["policy"]["value"]["channel"]["approvers"]["named"][0]["id"],
-        "ci"
+        (&chuck["id"], &chuck["root"]["name"]),
+        (&"chuck".into(), &"acme".into())
     );
 }
 
@@ -2459,6 +2473,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         verified_by: "the host's key".into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     };
     fakes.policy.require(
         Audience::Channel(stable()),
@@ -2596,7 +2611,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     );
     assert_eq!(
         lines[channels + 8],
-        "    signed for a person by any signer that may claim a promotion",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     assert!(

@@ -363,6 +363,7 @@ impl Signer for Kms {
                 signer: named.id.clone(),
                 expired,
                 ran: None,
+                member: None,
             });
         }
         Err(refused(not_made(attestation, &sigs)))

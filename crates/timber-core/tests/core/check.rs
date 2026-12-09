@@ -20,6 +20,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
@@ -1047,7 +1048,7 @@ fn a_move(from: Option<&str>, to: &str) -> Promotion {
         to: moved(to),
         from: from.map(moved),
         predecessor: from.map(|f| Digest::of(format!("the move to {f}").as_bytes())),
-        asked_by: SignerId::new("desk"),
+        asked_by: Some(SignerId::new("desk")),
         asker: Some(Asker::Person),
         cause: None,
         policy: timber_seams::Satisfied {
@@ -1143,7 +1144,7 @@ fn told_in_run(world: &World, signer: &str, asker: Asker) -> SeamResult<()> {
     let (declared, required) = beta();
     let promotion = Promotion {
         channel: ChannelName::new("beta"),
-        asked_by: SignerId::new(signer),
+        asked_by: Some(SignerId::new(signer)),
         asker: Some(asker),
         cause: (asker == Asker::Ci).then(a_publish),
         ..a_move(None, "0.2.0")
@@ -1248,7 +1249,7 @@ fn a_move_that_names_no_askers_kind_is_refused_naming_its_claim_and_signer_befor
         .in_run(&SignerId::new("ci"), Some(&world.main));
     let promotion = Promotion {
         channel: ChannelName::new("beta"),
-        asked_by: SignerId::new("ci"),
+        asked_by: Some(SignerId::new("ci")),
         asker: None,
         cause: Some(a_publish()),
         ..a_move(None, "0.2.0")
@@ -1340,7 +1341,7 @@ fn beta_moved_to(world: &World, versions: &[&str]) {
     for version in versions {
         let promotion = Promotion {
             channel: ChannelName::new("beta"),
-            asked_by: ci.clone(),
+            asked_by: Some(ci.clone()),
             asker: Some(Asker::Ci),
             cause: Some(a_publish()),
             ..a_move(from, version)

@@ -877,7 +877,7 @@ impl FakeWorld {
             },
             from: None,
             predecessor: None,
-            asked_by: SignerId::new(signer),
+            asked_by: Some(SignerId::new(signer)),
             asker,
             cause: (asker == Some(timber_seams::Asker::Ci)).then(|| timber_seams::Cause::Publish {
                 revision: self.start.clone(),
@@ -1084,6 +1084,7 @@ impl FakeWorld {
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
             checks: vec![],
+            root: None,
         };
         let gate = named(GATE, &[ClaimKind::Promotion]);
         let mut claims = Vec::new();
@@ -1232,7 +1233,7 @@ impl FakeWorld {
             },
             from,
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new(GATE),
+            asked_by: Some(SignerId::new(GATE)),
             asker,
             cause: None,
             policy: timber_seams::Satisfied {

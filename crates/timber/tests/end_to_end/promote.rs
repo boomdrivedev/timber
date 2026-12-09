@@ -357,7 +357,7 @@ fn a_given_stable_is_promoted_by_a_person_with_no_channels_written() {
         &stable(),
     ));
     assert_eq!(head.to.index, first);
-    assert_eq!(head.asked_by, SignerId::new(DESK));
+    assert_eq!(head.asked_by, Some(SignerId::new(DESK)));
     assert_eq!(head.asker, Some(Asker::Person));
     assert_eq!(chain.len(), 1);
     let claim = binding
@@ -543,6 +543,6 @@ fn an_approvers_asking_moves_the_channel() {
         &rc(),
     ));
     assert_eq!(head.to.index, first);
-    assert_eq!(head.asked_by, SignerId::new(DESK));
+    assert_eq!(head.asked_by, Some(SignerId::new(DESK)));
     assert_eq!(head.asker, Some(Asker::Person));
 }

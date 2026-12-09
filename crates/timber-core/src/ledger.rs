@@ -495,7 +495,7 @@ pub(crate) fn moved(
         to: to.clone(),
         from: at.clone(),
         predecessor: last.map(|(digest, _)| digest),
-        asked_by: asked_by.clone(),
+        asked_by: Some(asked_by.clone()),
         asker: Some(asker),
         cause,
         policy: Satisfied {

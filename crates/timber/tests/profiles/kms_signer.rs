@@ -463,6 +463,7 @@ fn verified_on_a_host_bound_to_no_key() {
             signer: SignerId::new("fleet"),
             expired: false,
             ran: None,
+            member: None,
         })
     );
 }
@@ -480,6 +481,7 @@ fn the_name_the_envelope_gives_decides_nothing() {
             signer: SignerId::new("fleet"),
             expired: false,
             ran: None,
+            member: None,
         })
     );
 }
@@ -586,6 +588,7 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
             signer: SignerId::new("fleet"),
             expired: true,
             ran: None,
+            member: None,
         })
     );
     world.stand_in.set_state(&world.key, "Enabled");
@@ -595,6 +598,7 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
             signer: SignerId::new("fleet"),
             expired: false,
             ran: None,
+            member: None,
         })
     );
 }

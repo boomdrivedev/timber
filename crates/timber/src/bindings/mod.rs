@@ -603,6 +603,7 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
         verified_by: verified_by.to_string(),
         kinds: Vec::new(),
         checks: Vec::new(),
+        root: None,
     })
 }
 

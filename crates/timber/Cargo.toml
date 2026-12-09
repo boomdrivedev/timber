@@ -25,6 +25,10 @@ glob.workspace = true
 libc.workspace = true
 nodejs-semver.workspace = true
 p256.workspace = true
+passkey-types.workspace = true
+coset.workspace = true
+# The passkey signer reads its extension from a member's certificate.
+x509-cert.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
@@ -79,7 +83,10 @@ aws-smithy-http-client = { workspace = true, features = ["test-util"] }
 http.workspace = true
 insta.workspace = true
 tempfile.workspace = true
-x509-cert.workspace = true
+# The stand-in member's device: a passkey in software, on passkey-rs's
+# own cryptography.
+passkey-authenticator.workspace = true
+passkey-crypto.workspace = true
 
 [lib]
 doctest = false

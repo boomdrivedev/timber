@@ -49,6 +49,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     }
 }
 
@@ -1427,7 +1428,7 @@ fn head_moved_by(
         to: moved(to),
         from: from.map(moved),
         predecessor: predecessor.clone(),
-        asked_by: SignerId::new(signer),
+        asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
         policy: timber_seams::Satisfied {
@@ -1981,7 +1982,7 @@ fn beta_moved_naming(world: &World, asker: Option<timber_seams::Asker>, to: &[(&
             to: moved(*step),
             from: from.map(moved),
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new(GATE),
+            asked_by: Some(SignerId::new(GATE)),
             asker,
             cause: None,
             policy: timber_seams::Satisfied {

@@ -5,6 +5,7 @@
 
 pub mod host_key;
 pub mod kms;
+pub mod passkey;
 #[cfg(test)]
 mod tests;
 pub mod workflow;
@@ -449,6 +450,7 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
                 verified_by: key.as_str().to_string(),
                 kinds: Vec::new(),
                 checks: Vec::new(),
+                root: None,
             }))
         }
         // A workflow identity is learned only at a signature, so the host
@@ -478,5 +480,6 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
         verified_by: line.to_string(),
         kinds: Vec::new(),
         checks: Vec::new(),
+        root: None,
     }))
 }

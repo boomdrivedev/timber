@@ -410,7 +410,7 @@ fn publish(store: &FakeStore) {
         },
         from: None,
         predecessor: None,
-        asked_by: promoter.clone(),
+        asked_by: Some(promoter.clone()),
         asker: Some(Asker::Ci),
         cause: None,
         policy: Satisfied {
@@ -490,6 +490,7 @@ impl Consumer {
                         verified_by: "ci's key".into(),
                         kinds: vec![ClaimKind::Promotion],
                         checks: vec![],
+                        root: None,
                     }],
                     asked_of: AskedOf::Every,
                 }],

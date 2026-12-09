@@ -315,6 +315,7 @@ pub fn signed(
                 signer: signer.clone(),
                 expired: told.expired,
                 ran,
+                member: None,
             },
         ));
     }

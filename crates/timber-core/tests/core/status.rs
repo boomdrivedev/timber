@@ -489,7 +489,7 @@ fn sealed_to(
         to: to.clone(),
         from: from.cloned(),
         predecessor: predecessor.cloned(),
-        asked_by: SignerId::new("gate"),
+        asked_by: Some(SignerId::new("gate")),
         asker: None,
         cause: None,
         policy: Satisfied {
@@ -973,7 +973,7 @@ fn a_channel_promoted_to_two_versions_answers_each_versions_notes_as_its_index_h
         })
     );
     for (_, promotion) in &chain {
-        assert_eq!(promotion.asked_by, SignerId::new("gate"));
+        assert_eq!(promotion.asked_by, Some(SignerId::new("gate")));
     }
     assert_eq!(
         stable.notes,
@@ -1205,6 +1205,7 @@ fn deployer() -> timber_seams::NamedSigner {
         verified_by: format!("{DEPLOYER}'s key"),
         kinds: vec![timber_seams::ClaimKind::Report],
         checks: vec![],
+        root: None,
     }
 }
 

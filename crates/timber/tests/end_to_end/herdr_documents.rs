@@ -131,7 +131,7 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
             to: to.clone(),
             from,
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new("ci"),
+            asked_by: Some(SignerId::new("ci")),
             asker: Some(Asker::Ci),
             cause: None,
             policy: Satisfied {

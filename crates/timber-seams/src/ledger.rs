@@ -91,8 +91,12 @@ pub enum Cause {
 /// A body that names no asker's kind, such as one made before the kinds
 /// were named, reads with none and no cause and is written back as it
 /// was, so its claim keeps its digest; it is no host's move and counts
-/// for no move (offering-is-never-trusting). It is defined with the seam
-/// because a ledger profile walks by it.
+/// for no move (offering-is-never-trusting). A person's move names no one
+/// who asked: its asker is the member its signature's certificate names,
+/// and no field of the body is a name its asker fills
+/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified); a body made
+/// before that names who asked reads and writes as it did. It is defined
+/// with the seam because a ledger profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -100,7 +104,8 @@ pub struct Promotion {
     pub to: Moved,
     pub from: Option<Moved>,
     pub predecessor: Option<Digest>,
-    pub asked_by: SignerId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<SignerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asker: Option<Asker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -562,7 +567,7 @@ mod tests {
                 index: Digest::of(b"0.1.0's index"),
             }),
             predecessor: Some(Digest::of(b"the claim before")),
-            asked_by: SignerId::new("main"),
+            asked_by: Some(SignerId::new("main")),
             asker: Some(Asker::Person),
             cause: None,
             policy: Satisfied {
@@ -695,6 +700,31 @@ mod tests {
             let body = written(&made);
             assert_eq!(body["asker"], "person", "{body}");
             assert!(body.get("cause").is_none(), "{body}");
+        }
+
+        #[test]
+        fn a_persons_move_names_no_asker_and_reads_back_naming_none() {
+            let made = Promotion {
+                asked_by: None,
+                ..promotion()
+            };
+            let back = read_back(&made);
+            assert_eq!(back, made);
+            assert_eq!(back.asked_by, None);
+            let body = written(&made);
+            assert!(body.get("asked_by").is_none(), "{body}");
+            assert_eq!(body["asker"], "person", "{body}");
+            round_trip(made);
+        }
+
+        #[test]
+        fn a_body_that_names_who_asked_written_before_reads_and_writes_as_it_did() {
+            let mut before = written(&promotion());
+            before["asked_by"] = json!("desk");
+            let read: Promotion = serde_json::from_value(before.clone()).unwrap();
+            assert_eq!(read.asked_by, Some(SignerId::new("desk")));
+            assert_eq!(read.asker, Some(Asker::Person));
+            assert_eq!(written(&read), before);
         }
 
         #[test]

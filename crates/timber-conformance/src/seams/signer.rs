@@ -5,8 +5,8 @@
 
 use serde_json::json;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Ran, Revision, Seam, SeamError, Signer,
-    SignerId, Why,
+    Claim, ClaimKind, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Revision, Seam,
+    SeamError, Signer, SignerId, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -33,6 +33,13 @@ pub trait SignerRig: Rig {
     /// The run of a CI job the identity at hand signs a claim about
     /// [`REVISION`] in, none where it signs in no run, as a key does.
     fn ran(&self) -> Option<Ran>;
+
+    /// The member the identity at hand signs as, which verify names, none
+    /// where it is no member, as a key or a workflow identity is
+    /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    fn member(&self) -> Option<MemberId> {
+        None
+    }
 
     /// A signer a policy names that is not the identity at hand.
     fn stranger(&self) -> NamedSigner;
@@ -176,6 +183,7 @@ fn signed_and_verified(rig: &dyn SignerRig) {
             signer: identity,
             expired: false,
             ran: rig.ran(),
+            member: rig.member(),
         },
         "verify named another signer, or another run"
     );
@@ -246,6 +254,7 @@ fn an_expired_identity(rig: &dyn SignerRig) {
             signer: identity,
             expired: true,
             ran: rig.ran(),
+            member: rig.member(),
         },
         "an expired identity was not told as expired"
     );
@@ -317,6 +326,7 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
             signer: identity,
             expired: false,
             ran: rig.ran(),
+            member: rig.member(),
         },
         "verify with no service reached named another signer, or another run"
     );

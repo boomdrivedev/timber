@@ -528,6 +528,7 @@ mod own {
                 verified_by: arn.into(),
                 kinds: vec![],
                 checks: vec![],
+                root: None,
             }))
         );
     }
@@ -543,6 +544,7 @@ mod own {
                 verified_by: line,
                 kinds: vec![],
                 checks: vec![],
+                root: None,
             }))
         );
     }
