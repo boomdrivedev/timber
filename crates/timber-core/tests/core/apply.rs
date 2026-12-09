@@ -1508,8 +1508,43 @@ fn a_head_that_moves_from_elsewhere_is_refused_naming_both_and_the_target_asked_
     recorded_as_apply(&world);
 }
 
+/// That `answer` refuses the head of `stable`'s chain, signed by
+/// `signer`, as naming no asker's kind, in words naming its claim, the
+/// signer and that it names no kind, and that the keeper recorded it as
+/// the act `apply`.
+fn refused_naming_no_kind(world: &World, answer: SeamResult<Applied>, signer: &str) {
+    let head = world
+        .fakes
+        .ledger
+        .chain(&stable())
+        .unwrap()
+        .claims
+        .last()
+        .map(Envelope::digest)
+        .expect("stable has a head");
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("answered {answer:?}, not a refusal")
+    };
+    assert_eq!(
+        not.why,
+        Why::NoAskersKind {
+            channel: stable(),
+            claim: head.clone(),
+            signer: Some(SignerId::new(signer)),
+        }
+    );
+    let words = not.why.to_string();
+    assert!(
+        words.contains(&head.to_string())
+            && words.contains(signer)
+            && words.contains("names no asker's kind"),
+        "{words}"
+    );
+    recorded_as_apply(world);
+}
+
 #[test]
-fn a_move_made_before_the_kinds_counts_through_the_promoters_and_is_applied() {
+fn a_move_made_before_the_kinds_is_refused_naming_its_claim_and_the_target_asked_nothing() {
     let Applying {
         world,
         target,
@@ -1523,15 +1558,40 @@ fn a_move_made_before_the_kinds_counts_through_the_promoters_and_is_applied() {
         Some(("0.2.0", &second)),
         ("0.1.0", &first),
     );
-    let applied = applied(&world).expect("the apply answered");
-    assert_eq!(applied.index, first);
-    // The target runs 0.1.0 already, so the checked move is handed on
-    // and nothing is applied.
-    assert_eq!(
-        ops(&target)[..2],
-        [TargetOp::Desired, TargetOp::Current],
-        "the move was not handed to the target"
+    refused_naming_no_kind(&world, applied(&world), GATE);
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+}
+
+#[test]
+fn a_promoters_move_that_names_no_kind_of_a_channel_that_waits_on_a_person_is_refused() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    let Required::Channel { claims, .. } = stable_policy(REBUILD) else {
+        unreachable!("stable's policy is a channel's")
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to: None,
+            promoted_by: vec![named("main", &[ClaimKind::Promotion])],
+            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion])]),
+        },
     );
+    head_moved_in(
+        &world,
+        "main",
+        Some(&world.main),
+        (None, None),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    refused_naming_no_kind(&world, applied(&world), "main");
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
 }
 
 // Requirement: Apply checks a policy's move's run and the version's build
@@ -1812,6 +1872,13 @@ fn stable_bound_to_beta() -> Required {
 /// index, signed by the gate as a person's move and appended after the
 /// one before it, as `beta`'s own moves append it.
 fn beta_moved_to(world: &World, to: &[(&str, &Digest)]) {
+    beta_moved_naming(world, Some(timber_seams::Asker::Person), to);
+}
+
+/// `beta`'s chain moved as [`beta_moved_to`] moves it, each promotion
+/// naming `asker`, or no asker's kind where it is `None`, as a move made
+/// before the kinds were named.
+fn beta_moved_naming(world: &World, asker: Option<timber_seams::Asker>, to: &[(&str, &Digest)]) {
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(GATE));
     let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
@@ -1828,7 +1895,7 @@ fn beta_moved_to(world: &World, to: &[(&str, &Digest)]) {
             from: from.map(moved),
             predecessor: predecessor.clone(),
             asked_by: SignerId::new(GATE),
-            asker: Some(timber_seams::Asker::Person),
+            asker,
             cause: None,
             policy: timber_seams::Satisfied {
                 revision: world.head.clone(),
@@ -1927,6 +1994,48 @@ fn a_head_its_bound_channel_held_and_has_since_left_is_handed_the_target() {
         .policy
         .require(Audience::Channel(stable()), stable_bound_to_beta());
     beta_moved_to(&world, &[("0.1.0", &first), ("0.2.0", &second)]);
+    head_moved(
+        &world,
+        GATE,
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    target.runs(
+        &cache(),
+        Running {
+            digest: second.clone(),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+        },
+    );
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, first);
+    assert!(applied.applied, "{applied:?}");
+    assert!(
+        ops(&target).contains(&TargetOp::Apply),
+        "the target was not handed the version: {:?}",
+        ops(&target)
+    );
+}
+
+/// A bound channel's chain is read for the versions its promotions moved
+/// to, as status reads it: a promotion there that names no asker's kind,
+/// a move made before the kinds were named, still holds the version it
+/// moved to, while the head of the applied channel names its own kind and
+/// counts on its own.
+#[test]
+fn a_head_its_bound_channel_held_by_a_move_that_names_no_kind_is_handed_the_target() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(stable()), stable_bound_to_beta());
+    beta_moved_naming(&world, None, &[("0.1.0", &first)]);
     head_moved(
         &world,
         GATE,

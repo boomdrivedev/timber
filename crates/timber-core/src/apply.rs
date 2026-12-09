@@ -316,7 +316,7 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let made = check::signed(
+    let (asker, made) = check::signed(
         seams,
         &listed,
         &required,
@@ -324,7 +324,7 @@ fn applying(
         &head_move.promotion,
         None,
     )?;
-    check::ran(&ask.branch, &head_move.promotion, &made)?;
+    check::ran(&ask.branch, asker, &made)?;
     check::moves_from(
         &environment.channel,
         head_move.before.as_ref(),
@@ -346,7 +346,7 @@ fn applying(
             counted: &head_move.promotion.policy.claims,
         },
     )?;
-    if head_move.promotion.asker == Some(Asker::Ci) {
+    if asker == Asker::Ci {
         judging.built(seams, &ask.branch, required.promoted_by())?;
     }
     judging.judge(seams, &required)?.counted()?;

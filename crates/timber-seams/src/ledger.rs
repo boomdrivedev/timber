@@ -87,9 +87,11 @@ pub enum Cause {
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 /// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
-/// A body that names no asker's kind is a host's move made before the
-/// kinds were named, and is written back with none. It is defined with
-/// the seam because a ledger profile walks by it.
+/// A body that names no asker's kind, such as one made before the kinds
+/// were named, reads with none and no cause and is written back as it
+/// was, so its claim keeps its digest; it is no host's move and counts
+/// for no move (offering-is-never-trusting). It is defined with the seam
+/// because a ledger profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -575,20 +577,22 @@ mod tests {
         }
 
         #[test]
-        fn a_body_written_before_reads_as_a_hosts_move_and_writes_back_the_same() {
+        fn a_body_that_names_no_askers_kind_reads_and_writes_back_the_same() {
             let mut before = written(&promotion());
             let fields = before.as_object_mut().unwrap();
             fields.remove("asker");
             fields.remove("cause");
-            let read: Promotion = serde_json::from_value(before.clone()).unwrap();
+            let claim = Claim {
+                body: before.clone(),
+                ..promotion().claim(Revision::new("77b0e3d"))
+            };
+            let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap())
+                .expect("a body that names no asker's kind still reads");
             assert_eq!(read.asker, None);
             assert_eq!(read.cause, None);
             assert_eq!(written(&read), before);
-            let claim = Claim {
-                body: before,
-                ..promotion().claim(Revision::new("77b0e3d"))
-            };
-            assert_eq!(Promotion::of(&claim), Some(read));
+            let again = read.claim(Revision::new("77b0e3d"));
+            assert_eq!(again.payload(), claim.payload());
         }
 
         #[test]

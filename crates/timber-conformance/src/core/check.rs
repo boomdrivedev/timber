@@ -116,6 +116,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[32, 35],
             run: told_before_it_is_appended,
         },
+        Scenario {
+            name: "a promotion that names no kind, met by every check",
+            plays: None,
+            cites: &[9, 32, 47],
+            run: a_promotion_that_names_no_kind_met_by_every_check,
+        },
     ]
 }
 
@@ -680,17 +686,30 @@ fn refusal(answer: SeamResult<()>) -> Why {
     }
 }
 
-fn each_kind_counted_through_its_own_list(_: &FakeWorld) {
+fn each_kind_counted_through_its_own_list(world: &FakeWorld) {
     let (beta, policy) = beta_of_ci_and_desk();
     let publish = a_publish();
-    let sign = |signer: &str, asker: Option<Asker>, cause: Option<&Cause>| {
+    let sign = |signer: &str, asker: Asker, cause: Option<&Cause>| {
         check::may_sign(&beta, &policy, &SignerId::new(signer), asker, cause)
     };
-    assert_eq!(sign("ci", Some(Asker::Ci), Some(&publish)), Ok(()));
-    assert_eq!(sign("desk", Some(Asker::Person), None), Ok(()));
-    assert_eq!(sign("ci", None, None), Ok(()));
+    assert_eq!(sign("ci", Asker::Ci, Some(&publish)), Ok(()));
+    assert_eq!(sign("desk", Asker::Person, None), Ok(()));
+    let to = Moved {
+        version: Version::new(VERSION),
+        index: Digest::of(b"the index"),
+    };
+    let (head, promotion) = kindless(&beta.channel, "ci", to, &Revision::new("4f2a9c1"));
     assert_eq!(
-        refusal(sign("ci", Some(Asker::Person), None)),
+        refusal(check::signed(&world.seams(), &beta, &policy, &head, &promotion, None).map(|_| ())),
+        Why::NoAskersKind {
+            channel: beta.channel.clone(),
+            claim: head.digest(),
+            signer: Some(SignerId::new("ci")),
+        },
+        "a head by ci naming no asker counted through a list"
+    );
+    assert_eq!(
+        refusal(sign("ci", Asker::Person, None)),
         Why::NotApprover {
             channel: beta.channel.clone(),
             asker: SignerId::new("ci"),
@@ -698,7 +717,7 @@ fn each_kind_counted_through_its_own_list(_: &FakeWorld) {
         }
     );
     assert_eq!(
-        refusal(sign("desk", Some(Asker::Ci), Some(&publish))),
+        refusal(sign("desk", Asker::Ci, Some(&publish))),
         Why::NotPromoter {
             channel: beta.channel.clone(),
             signer: SignerId::new("desk"),
@@ -715,7 +734,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
             &beta,
             &policy,
             &SignerId::new("ci"),
-            Some(Asker::Ci),
+            Asker::Ci,
             Some(&reports)
         )),
         Why::CauseUnfit {
@@ -732,13 +751,9 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
             after: vec![EnvironmentName::new("first")],
         },
     };
-    let Err(SeamError::Refused(r)) = check::may_sign(
-        &second,
-        &policy,
-        &SignerId::new("ci"),
-        Some(Asker::Person),
-        None,
-    ) else {
+    let Err(SeamError::Refused(r)) =
+        check::may_sign(&second, &policy, &SignerId::new("ci"), Asker::Person, None)
+    else {
         panic!("a person's move of a channel an after makes counted")
     };
     assert_eq!(
@@ -1321,4 +1336,211 @@ fn told_before_it_is_appended(world: &FakeWorld) {
 /// `beta`'s name in the store.
 pub(crate) fn beta_name() -> Name {
     timber_seams::channel_name(&beta())
+}
+
+/// A promotion of `channel` to `to`, made at `revision`, naming no
+/// asker's kind, signed by `signer` holding its identity: as a host
+/// signed one before the kinds were named.
+fn kindless(
+    channel: &ChannelId,
+    signer: &str,
+    to: Moved,
+    revision: &Revision,
+) -> (Envelope, Promotion) {
+    let promotion = Promotion {
+        channel: channel.name.clone(),
+        component: channel.component_name(),
+        to,
+        from: None,
+        predecessor: None,
+        asked_by: SignerId::new(signer),
+        asker: None,
+        cause: None,
+        policy: Satisfied {
+            revision: revision.clone(),
+            claims: vec![],
+        },
+        at: crate::world::WHEN,
+    };
+    let theirs = FakeSigner::new();
+    theirs.hold(&SignerId::new(signer));
+    let envelope = ok(
+        theirs.sign(&promotion.claim(revision.clone()), &SignerId::new(signer)),
+        "the kindless promotion's sign",
+    );
+    (envelope, promotion)
+}
+
+/// The refusal of `claim`, a promotion of `channel` by `ci` naming no
+/// asker's kind.
+fn names_no_kind(channel: &ChannelId, claim: &Envelope) -> Why {
+    Why::NoAskersKind {
+        channel: channel.clone(),
+        claim: claim.digest(),
+        signer: Some(SignerId::new(CI)),
+    }
+}
+
+/// `published`'s version as `channel`'s attached chain: a promotion of it
+/// by `ci` naming no asker's kind attached to its index, and the
+/// channel's name in the store at that index, the keeper holding none of
+/// `channel`; that promotion.
+fn attached_kindless(world: &FakeWorld, channel: &ChannelId, published: &Published) -> Envelope {
+    let (version, index) = version_of(published);
+    let to = Moved {
+        version: version.clone(),
+        index: index.clone(),
+    };
+    let (attached, _) = kindless(channel, CI, to, &revision_of(published));
+    ok(world.fakes.store.attach(index, &attached), "the attach");
+    ok(
+        world
+            .fakes
+            .store
+            .name(&timber_seams::channel_name(channel), index, None),
+        "the channel's name",
+    );
+    attached
+}
+
+fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
+    let stable = ChannelId::new(None, ChannelName::new(crate::world::STABLE));
+
+    // The head of the keeper's chain of stable, which an apply checks.
+    let published = offered_for_ci(world, CI, &stable, false);
+    let (version, index) = version_of(&published);
+    let to = Moved {
+        version: version.clone(),
+        index: index.clone(),
+    };
+    let (head, _) = kindless(&stable, CI, to, &revision_of(&published));
+    ok(
+        timber_seams::Ledger::append(&world.fakes.ledger, &stable, &head, None),
+        "the head's append",
+    );
+    let signs = world.signs();
+    let (answer, asked) = applied_on(world, &stable);
+    let (why, _) = refusal_of(answer, "the apply of a head that names no kind");
+    assert_eq!(
+        why,
+        names_no_kind(&stable, &head),
+        "the apply of a head that names no kind was refused for another reason"
+    );
+    assert!(
+        why.to_string().contains("names no asker's kind"),
+        "the apply's refusal does not say the head names no kind: {why}"
+    );
+    assert!(!asked, "the target was asked of a head that names no kind");
+    assert_eq!(world.signs(), signs, "the refused apply signed");
+
+    // The walk of timber promote through stable's attached chain.
+    let promoting = FakeWorld::new();
+    let published = offered_for_ci(&promoting, CI, &stable, false);
+    let (version, _) = version_of(&published);
+    let attached = attached_kindless(&promoting, &stable, &published);
+    let (signs, calls) = (promoting.signs(), promoting.ledger_calls().len());
+    let answer = timber_core::promote(
+        &promoting.seams_signing_as(CI),
+        &promoting.history(),
+        &timber_core::PromoteAsk {
+            signer: SignerId::new(CI),
+            ..promoting.promote_ask(
+                crate::world::STABLE,
+                timber_core::To::Version(version.clone()),
+            )
+        },
+    );
+    assert_eq!(
+        refusal_of(
+            answer,
+            "a promote whose walk meets a claim that names no kind"
+        )
+        .0,
+        names_no_kind(&stable, &attached),
+        "the promote was refused for another reason"
+    );
+    assert_eq!(promoting.signs(), signs, "the refused promote signed");
+    assert!(
+        !promoting.ledger_calls()[calls..].contains(&timber_fakes::LedgerOp::Append),
+        "the refused promote appended"
+    );
+
+    // The walk of timber follow through beta's attached chain.
+    let following = FakeWorld::new();
+    let published = offered_for_ci(&following, CI, &beta(), true);
+    let attached = attached_kindless(&following, &beta(), &published);
+    let (why, signed, appended) = followed_by_ci(&following, &published);
+    assert_eq!(
+        why,
+        names_no_kind(&beta(), &attached),
+        "the follow was refused for another reason"
+    );
+    assert_eq!(
+        (signed, appended),
+        (0, 0),
+        "the refused follow signed or appended"
+    );
+
+    // A layout's admission under a consumer's given requiring ci's
+    // promotion.
+    let consuming = FakeWorld::new();
+    consuming.land(&consuming.head, &[]);
+    let ci = named(CI, &[ClaimKind::Promotion], &[]);
+    let by_ci = RequiredClaim {
+        kind: ClaimKind::Promotion,
+        check: None,
+        environment: None,
+        signers: vec![ci.clone()],
+        asked_of: AskedOf::Every,
+    };
+    consuming.fakes.policy.require_at(
+        &consuming.head,
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![by_ci.clone()],
+            given: true,
+            signers: vec![ci],
+        },
+    );
+    let (index, artifact) = consuming.artifact(crate::world::FILE, "site", "1.0.0");
+    let promotion = consuming.attach_promotion(&index, "1.0.0", None, CI);
+    consuming.lockfile(crate::world::FILE, &[("site", "1.0.0")]);
+    let synced = ok(consuming.sync_checkout(&consuming.head, 1, &[]), "the sync");
+    let [(_, Ok(timber_core::Refresh::Refreshed(layout)))] = synced.layouts.as_slice() else {
+        panic!(
+            "the sync answered {:?}, not one layout rendered",
+            synced.layouts
+        )
+    };
+    let pin = layout
+        .pins
+        .iter()
+        .find(|p| p.pin.version.as_str() == "1.0.0")
+        .expect("the layout names the pin");
+    let (why, words) = refusal_of(
+        pin.answer.clone(),
+        "the version a kindless promotion reached",
+    );
+    assert_eq!(
+        why,
+        Why::VersionWanting {
+            version: artifact.meta.clone(),
+            index,
+            wanting: by_ci,
+            checked: vec![SignerId::new(CI)],
+        },
+        "the version a kindless promotion reached was refused naming another claim"
+    );
+    assert!(
+        words.contains(promotion.digest().as_str()) && words.contains("names no asker's kind"),
+        "the layout's refusal does not name the kindless promotion: {words}"
+    );
+    let renders =
+        consuming.fakes.projections[&timber_seams::Ecosystem::new(crate::world::FILE)].renders();
+    assert!(
+        renders
+            .last()
+            .is_none_or(|(_, artifacts)| artifacts.is_empty()),
+        "the layout holds the version a kindless promotion reached: {renders:?}"
+    );
 }

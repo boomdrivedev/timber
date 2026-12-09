@@ -18,7 +18,7 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim,
+    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName,
     ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
     EnvironmentName, IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion,
     Request, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId,
@@ -1022,7 +1022,8 @@ fn promoted_by_ci() -> RequiredClaim {
 }
 
 /// `version` of `pkg` published to `store` with its index named where a
-/// pin resolves, carrying a promotion by `ci` where `promoted`.
+/// pin resolves, carrying a promotion by `ci` where `promoted`, the
+/// policy's move about the index naming its asker's kind, `ci`.
 fn publish(store: &FakeStore, version: &str, promoted: bool) {
     let meta = ArtifactMeta::new(eco(), EcosystemName::new("pkg"), Version::new(version)).unwrap();
     let layer = store
@@ -1051,13 +1052,28 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
         let ci = SignerId::new("ci");
         let signer = FakeSigner::new();
         signer.hold(&ci);
-        let claim = Claim {
-            subject: index.clone(),
-            kind: ClaimKind::Promotion,
-            revision: Revision::new("p1b11s4"),
-            build: None,
-            body: Value::Null,
-        };
+        let claim = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new("pkg"),
+            to: Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: ci.clone(),
+            asker: Some(timber_seams::Asker::Ci),
+            cause: Some(timber_seams::Cause::Publish {
+                revision: Revision::new("p1b11s4"),
+                index: index.clone(),
+            }),
+            policy: Satisfied {
+                revision: Revision::new("p1b11s4"),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
+        }
+        .claim(Revision::new("p1b11s4"));
         store
             .attach(&index, &signer.sign(&claim, &ci).unwrap())
             .unwrap();

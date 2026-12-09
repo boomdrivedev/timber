@@ -851,6 +851,48 @@ impl FakeWorld {
         envelope
     }
 
+    /// A promotion of `beta` to `version` at `index`, its body about the
+    /// index naming `asker` as its asker's kind, none where it names none,
+    /// signed by `signer` and attached to the index; the policy's move
+    /// names the publish of the index at the world's start as its cause
+    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    /// A layout reads its index and its kind alone.
+    pub fn attach_promotion(
+        &self,
+        index: &Digest,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+        signer: &str,
+    ) -> Envelope {
+        let promotion = timber_seams::Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+            to: timber_seams::Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: SignerId::new(signer),
+            asker,
+            cause: (asker == Some(timber_seams::Asker::Ci)).then(|| timber_seams::Cause::Publish {
+                revision: self.start.clone(),
+                index: index.clone(),
+            }),
+            policy: timber_seams::Satisfied {
+                revision: self.start.clone(),
+                claims: vec![],
+            },
+            at: PROMOTED,
+        };
+        self.attach(
+            index,
+            ClaimKind::Promotion,
+            serde_json::to_value(&promotion).expect("a promotion is plain data"),
+            signer,
+        )
+    }
+
     /// The repository the clone is of, as its landing's remote names
     /// it: `agentplot/consumer` (one-serving-process-answers-a-host).
     pub fn repository(&self) -> RepositoryName {
@@ -1135,11 +1177,35 @@ impl FakeWorld {
     /// A promotion of `channel` to `version`, a version the fake store
     /// names `v<version>`, appended to the fake ledger after the chain's
     /// head, from the version the head moved to, asked by the gate and
-    /// sealed by a fake signer holding its identity; its claim's digest
+    /// sealed by a fake signer holding its identity, in no run; its
+    /// claim's digest
     /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
     /// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-    /// Each is made a second after the one before.
+    /// Each is made a second after the one before. It names no asker's
+    /// kind, as a move made before the kinds were named does: for a world
+    /// that only reads the chain, which still reads, since a check of a
+    /// move counts it for no move (offering-is-never-trusting).
     pub fn promote_fake(&self, channel: &str, version: &str) -> Digest {
+        self.promote_fake_naming(channel, version, None)
+    }
+
+    /// What [`FakeWorld::promote_fake`] appends, naming a person's move:
+    /// for a world that applies or moves from the head, of a channel whose
+    /// policy names the gate among who may sign a person's move, as
+    /// [`FakeWorld::channel_policy`] does, and that no `after` makes
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    pub fn promote_fake_by_person(&self, channel: &str, version: &str) -> Digest {
+        self.promote_fake_naming(channel, version, Some(timber_seams::Asker::Person))
+    }
+
+    /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
+    /// or none.
+    fn promote_fake_naming(
+        &self,
+        channel: &str,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+    ) -> Digest {
         let channel = ChannelId::new(None, ChannelName::new(channel));
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
@@ -1163,7 +1229,7 @@ impl FakeWorld {
             from,
             predecessor: predecessor.clone(),
             asked_by: SignerId::new(GATE),
-            asker: None,
+            asker,
             cause: None,
             policy: timber_seams::Satisfied {
                 revision: self.head.clone(),

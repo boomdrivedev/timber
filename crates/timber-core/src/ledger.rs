@@ -369,10 +369,10 @@ pub(crate) fn moved(
     // an-after-channel-moves-only-to-what-every-environment-last-reported).
     match &m.asked {
         Asked::Policy { cause, signer, .. } => {
-            check::may_sign(m.listed, m.required, signer, Some(Asker::Ci), Some(cause))?;
+            check::may_sign(m.listed, m.required, signer, Asker::Ci, Some(cause))?;
         }
         Asked::By { asker, .. } => {
-            check::may_sign(m.listed, m.required, asker, Some(Asker::Person), None)?;
+            check::may_sign(m.listed, m.required, asker, Asker::Person, None)?;
         }
     }
 
@@ -517,8 +517,8 @@ pub(crate) fn moved(
     // A host can name in `[signing]` a signer whose listing its key or
     // identity does not match, and a move's run is known only once it is
     // signed (a-channel-move-is-signed-by-whoever-makes-it).
-    let made = check::signed(seams, m.listed, m.required, &envelope, &promotion, None)?;
-    check::ran(m.branch, &promotion, &made)?;
+    let (asker, made) = check::signed(seams, m.listed, m.required, &envelope, &promotion, None)?;
+    check::ran(m.branch, asker, &made)?;
 
     // Held by the ledger before the store is written, after the chain
     // the store's claims project where the keeper held none of it, never
@@ -576,15 +576,16 @@ impl Kept {
 /// the keeper holds none of it while the channel's name in the store
 /// names an index, the chain the claims attached there project, walked
 /// back ([`attached::walk`]) and each claim counted through the signers
-/// the channel's policy, `required`, names for its kind of move
-/// ([`check::signers_for`]), made in the run its kind asks on `branch`
-/// ([`check::ran`]): a claim that does not count refuses the move
-/// naming it and its signer, and a fork among them naming both; nothing is
-/// appended either way, and the walk is appended only with the move's own
-/// promotion ([`Kept::bring`])
+/// the channel's policy, `required`, names for the kind of move it names
+/// ([`check::signed`]), made in the run its kind asks on `branch`
+/// ([`check::ran`]): a claim that names no asker's kind or does not count
+/// refuses the move naming it and its signer, and a fork among them naming
+/// both; nothing is appended either way, and the walk is appended only
+/// with the move's own promotion ([`Kept::bring`])
 /// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append,
 /// a-channel-move-is-signed-by-whoever-makes-it,
-/// a-claim-counts-only-through-a-signer-the-policy-names).
+/// a-claim-counts-only-through-a-signer-the-policy-names,
+/// offering-is-never-trusting).
 pub(crate) fn kept(
     seams: &Seams,
     branch: &Branch,
@@ -606,7 +607,7 @@ pub(crate) fn kept(
         });
     };
     for link in &attached {
-        let made = check::signed(
+        let (asker, made) = check::signed(
             seams,
             listed,
             required,
@@ -618,7 +619,7 @@ pub(crate) fn kept(
                 link.promotion.to.index
             )),
         )?;
-        check::ran(branch, &link.promotion, &made)?;
+        check::ran(branch, asker, &made)?;
     }
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),

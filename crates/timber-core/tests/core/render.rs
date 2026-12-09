@@ -19,10 +19,11 @@ use timber_core::{
 };
 use timber_fakes::{FakeProjection, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Check, Claim, ClaimKind,
-    ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest, Name,
-    NamedSigner, Outcome, OutputName, Pin, Pinned, Range, Required, RequiredClaim, Requirement,
-    Revision, Seam, SeamError, Signer, SignerId, Store, Verdict, Version, Why,
+    Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
+    ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest,
+    Moved, Name, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Range, Required,
+    RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer, SignerId, Store,
+    Verdict, Version, Why,
 };
 
 const ECO: &str = "eco";
@@ -256,6 +257,39 @@ fn signed(subject: &Digest, kind: ClaimKind, body: serde_json::Value, signer: &s
     theirs.sign(&claim, &id).unwrap()
 }
 
+/// A promotion about `index`, of `asker`'s kind, none where it names
+/// none, signed as `signer`: the policy's move names the publish of
+/// `index` as its cause. A layout reads its index and its kind alone.
+fn promoted_as(index: &Digest, asker: Option<Asker>, signer: &str) -> Envelope {
+    let promotion = Promotion {
+        channel: timber_seams::ChannelName::new("beta"),
+        component: ComponentName::new("pkg"),
+        to: Moved {
+            version: Version::new("1.1.0"),
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: SignerId::new(signer),
+        asker,
+        cause: (asker == Some(Asker::Ci)).then(|| Cause::Publish {
+            revision: Revision::new("p1b11s4"),
+            index: index.clone(),
+        }),
+        policy: Satisfied {
+            revision: Revision::new("p1b11s4"),
+            claims: vec![],
+        },
+        at: 1_793_000_000,
+    };
+    signed(
+        index,
+        ClaimKind::Promotion,
+        serde_json::to_value(&promotion).unwrap(),
+        signer,
+    )
+}
+
 /// The publisher's layout policy requiring `claims`, about `index`.
 fn publishers(index: &Digest, claims: &[RequiredClaim], signer: &str) -> Envelope {
     signed(
@@ -441,7 +475,7 @@ fn the_consumers_written_line_judges_over_a_publishers_claim() {
 fn with_no_line_of_its_own_a_version_is_judged_under_its_publishers_through_a_trusted_signer() {
     let index = Digest::of(b"index");
     let on_index = [
-        signed(&index, ClaimKind::Promotion, json!(null), CI),
+        promoted_as(&index, Some(Asker::Ci), CI),
         publishers(&index, &[promotion(), provenance()], HOST),
         publishers(&index, &[promotion(), provenance()], CI),
         publishers(&Digest::of(b"another index"), &[provenance()], CI),
@@ -524,7 +558,7 @@ fn a_required_claim_through_a_signer_the_host_does_not_trust_is_found_wanting() 
     };
     let on_index = [
         publishers(&located.index, std::slice::from_ref(&ci_or_box), CI),
-        signed(&located.index, ClaimKind::Promotion, json!(null), "box"),
+        promoted_as(&located.index, Some(Asker::Ci), "box"),
     ];
     let seams = fakes.seams();
     let (_, claims) = policy_for(&seams, None, &trusts(&[CI]), &located.index, &on_index)
@@ -584,12 +618,7 @@ fn the_files_given_judges_where_no_publishers_policy_counts_its_promoters_not_na
 fn with_no_policy_file_the_given_is_a_promotion_by_a_signer_the_host_trusts() {
     let (fakes, located, _) = promoted_by_ci();
     let seams = fakes.seams();
-    let on_index = [signed(
-        &located.index,
-        ClaimKind::Promotion,
-        json!(null),
-        CI,
-    )];
+    let on_index = [promoted_as(&located.index, Some(Asker::Ci), CI)];
     let (policy, claims) = policy_for(&seams, None, &trusts(&[CI]), &located.index, &on_index)
         .unwrap()
         .unwrap();
@@ -800,12 +829,7 @@ fn a_claim_its_file_names_no_signer_for_is_read_through_the_hosts_trust() {
         true,
         vec![named("laptop", &[ClaimKind::Provenance], &[])],
     );
-    let on_index = [signed(
-        &located.index,
-        ClaimKind::Promotion,
-        json!(null),
-        "laptop",
-    )];
+    let on_index = [promoted_as(&located.index, Some(Asker::Ci), "laptop")];
     let (policy, claims) = policy_for(
         &seams,
         Some(&ones),
@@ -830,12 +854,7 @@ fn a_claim_its_file_names_no_signer_for_is_read_through_the_hosts_trust() {
         (wanted.kind, checked),
         (ClaimKind::Promotion, vec![SignerId::new(HOST)])
     );
-    let by_host = [signed(
-        &located.index,
-        ClaimKind::Promotion,
-        json!(null),
-        HOST,
-    )];
+    let by_host = [promoted_as(&located.index, Some(Asker::Ci), HOST)];
     assert_eq!(
         judge(&seams, &claims, &located, &by_host, &[]),
         Ok(Ok(vec![])),
@@ -964,7 +983,7 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
 fn promoted_by_ci() -> (Fakes, Located, Envelope) {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
-    let promotion = signed(&located.index, ClaimKind::Promotion, json!(null), CI);
+    let promotion = promoted_as(&located.index, Some(Asker::Ci), CI);
     (fakes, located, promotion)
 }
 
@@ -991,16 +1010,71 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
     );
 }
 
+// Requirement: A promotion that names no asker's kind admits no version
+
+#[test]
+fn a_promotion_that_names_no_askers_kind_leaves_the_version_refused_naming_it() {
+    let (fakes, located, _) = promoted_by_ci();
+    let kindless = promoted_as(&located.index, None, CI);
+    let answer = judge(
+        &fakes.seams(),
+        &[promotion()],
+        &located,
+        std::slice::from_ref(&kindless),
+        &[],
+    )
+    .unwrap();
+    let Err(SeamError::Refused(not)) = &answer else {
+        panic!("judged {answer:?}")
+    };
+    let words = not.said.clone().unwrap_or_default();
+    assert!(
+        words.contains(kindless.digest().as_str())
+            && words.contains(CI)
+            && words.contains("names no asker's kind"),
+        "{words}"
+    );
+    let (wanted, checked) = wanting(answer);
+    assert_eq!(wanted, promotion());
+    assert_eq!(checked, [SignerId::new(CI)]);
+    assert_eq!(
+        fakes.signer.calls(),
+        [],
+        "a promotion that names no kind was told"
+    );
+}
+
+#[test]
+fn a_claim_of_the_promotions_kind_whose_body_is_no_promotions_leaves_the_version_refused() {
+    let (fakes, located, _) = promoted_by_ci();
+    let bodiless = signed(&located.index, ClaimKind::Promotion, json!(null), CI);
+    let answer = judge(
+        &fakes.seams(),
+        &[promotion()],
+        &located,
+        std::slice::from_ref(&bodiless),
+        &[],
+    )
+    .unwrap();
+    let Err(SeamError::Refused(not)) = &answer else {
+        panic!("judged {answer:?}")
+    };
+    assert_eq!(not.said, None, "{not:?}");
+    let (wanted, checked) = wanting(answer);
+    assert_eq!(wanted, promotion());
+    assert_eq!(checked, [SignerId::new(CI)]);
+    assert_eq!(
+        fakes.signer.calls(),
+        [],
+        "a claim that is no promotion was told"
+    );
+}
+
 #[test]
 fn a_claim_by_a_signer_the_policy_does_not_name_does_not_count() {
     let (fakes, located, _) = promoted_by_ci();
     let before = fakes.store.calls().len();
-    let strangers = signed(
-        &located.index,
-        ClaimKind::Promotion,
-        json!(null),
-        "stranger",
-    );
+    let strangers = promoted_as(&located.index, Some(Asker::Ci), "stranger");
     let answer = judge(
         &fakes.seams(),
         &[promotion()],
@@ -1135,7 +1209,7 @@ impl Checkout {
         fs::create_dir_all(&tree).unwrap();
         let layouts = Layouts::open(dir.path().join("git").join("timber").join("layouts"));
         let pkg = published(&fakes.store, "pkg", "1.1.0");
-        let moves = signed(&pkg.index, ClaimKind::Promotion, json!(null), CI);
+        let moves = promoted_as(&pkg.index, Some(Asker::Ci), CI);
         fakes.store.attach(&pkg.index, &moves).unwrap();
         Checkout {
             fakes,
@@ -1785,7 +1859,7 @@ impl Checkout {
     fn publish(&self, name: &str, version: &str, moved: bool) -> Located {
         let located = published(&self.fakes.store, name, version);
         if moved {
-            let moves = signed(&located.index, ClaimKind::Promotion, json!(null), CI);
+            let moves = promoted_as(&located.index, Some(Asker::Ci), CI);
             self.fakes.store.attach(&located.index, &moves).unwrap();
         }
         located
@@ -2398,7 +2472,7 @@ fn two_misses_at_once_on_two_threads_leave_both_held() {
                 );
                 for v in ["1.2.0", "1.3.0"] {
                     let located = published(&fakes.store, "pkg", v);
-                    let moves = signed(&located.index, ClaimKind::Promotion, json!(null), CI);
+                    let moves = promoted_as(&located.index, Some(Asker::Ci), CI);
                     fakes.store.attach(&located.index, &moves).unwrap();
                 }
                 let mut fakes = fakes;

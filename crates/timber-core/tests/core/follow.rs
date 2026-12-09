@@ -1697,8 +1697,10 @@ mod on_publish {
     }
 
     /// `beta`'s name in the store at a version before, whose attached
-    /// claim, made by `signer` naming `asker` as its kind, moves `beta` to
-    /// it, the keeper holding none of `beta`: that claim.
+    /// claim, made by `signer` naming `asker` as its kind, none where it
+    /// names none, moves `beta` to it, the keeper holding none of `beta`:
+    /// that claim. The policy's move, `ci`, names the publish of that
+    /// version as its cause and is signed in a run on the governed branch.
     fn beta_attached(world: &World, signer: &str, asker: Option<Asker>) -> timber_seams::Envelope {
         let before = world
             .fakes
@@ -1708,6 +1710,13 @@ mod on_publish {
             .digest;
         let theirs = timber_fakes::FakeSigner::new();
         theirs.hold(&SignerId::new(signer));
+        let cause = (asker == Some(Asker::Ci)).then(|| {
+            theirs.in_run(&SignerId::new(signer), Some(&world.main));
+            Cause::Publish {
+                revision: world.start.clone(),
+                index: before.clone(),
+            }
+        });
         let promotion = Promotion {
             channel: ChannelName::new("beta"),
             component: ComponentName::new("lib"),
@@ -1719,7 +1728,7 @@ mod on_publish {
             predecessor: None,
             asked_by: SignerId::new(signer),
             asker,
-            cause: None,
+            cause,
             policy: timber_seams::Satisfied {
                 revision: world.start.clone(),
                 claims: vec![],
@@ -1745,7 +1754,7 @@ mod on_publish {
     #[test]
     fn a_following_channels_chain_from_before_the_drives_store_is_brought_first() {
         let (world, _) = beta_world();
-        let attached = beta_attached(&world, HOST, None);
+        let attached = beta_attached(&world, HOST, Some(Asker::Ci));
         let answer = channels(followed(&world, "0.2.0"));
         assert!(moved(&answer[0].1), "{answer:?}");
         let chain = world.fakes.ledger.chain(&beta()).unwrap().claims;
@@ -1758,7 +1767,7 @@ mod on_publish {
     #[test]
     fn an_attached_claim_no_signer_of_its_kind_made_refuses_the_move_and_brings_nothing() {
         let (world, _) = beta_world();
-        beta_attached(&world, "stranger", None);
+        beta_attached(&world, "stranger", Some(Asker::Ci));
         let before = counts(&world);
         let answer = channels(followed(&world, "0.2.0"));
         let r = refusal(&answer[0].1);
@@ -1818,10 +1827,50 @@ mod on_publish {
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
         );
-        beta_attached(&world, HOST, None);
+        beta_attached(&world, HOST, Some(Asker::Ci));
         let answer = channels(followed(&world, "0.2.0"));
-        refusal(&answer[0].1);
+        assert!(
+            !matches!(refusal(&answer[0].1).why, Why::NoAskersKind { .. }),
+            "{answer:?}"
+        );
         assert!(chain_of(&world, &beta()).is_empty());
+    }
+
+    #[test]
+    fn an_attached_claim_that_names_no_askers_kind_refuses_the_move_and_brings_nothing() {
+        let (world, _) = beta_world();
+        let attached = beta_attached(&world, HOST, None);
+        let before = counts(&world);
+        let answer = channels(followed(&world, "0.2.0"));
+        let r = refusal(&answer[0].1);
+        assert_eq!(
+            r.why,
+            Why::NoAskersKind {
+                channel: beta(),
+                claim: attached.digest(),
+                signer: Some(SignerId::new(HOST)),
+            }
+        );
+        let words = r.why.to_string();
+        assert!(
+            words.contains(attached.digest().as_str())
+                && words.contains(HOST)
+                && words.contains("names no asker's kind"),
+            "{words}"
+        );
+        assert!(
+            r.said
+                .as_deref()
+                .is_some_and(|s| s.contains(attached.digest().as_str())),
+            "{r:?}"
+        );
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+        assert!(chain_of(&world, &beta()).is_empty());
+        assert_eq!(
+            world.fakes.store.resolve(&channel_name(&beta())).ok(),
+            Some(Claim::from_envelope(&attached).unwrap().subject),
+            "beta was moved"
+        );
     }
 
     // Requirement: A move the policy makes counts only on the version's

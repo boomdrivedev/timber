@@ -456,7 +456,7 @@ fn sync_on_a_branch_the_repository_lacks_is_absent_and_one_that_did_not_land_it_
 /// `version` of `name` in `eco` put in the host's store with its index,
 /// the name a pin resolves through moved to it, and, where `promoted`,
 /// a promotion by `ci` attached to the index, as a counted move leaves
-/// one.
+/// one: the policy's move about the index naming its asker's kind, `ci`.
 fn published(host: &Host, name: &str, version: &str, promoted: bool) {
     let store = &host.fakes.store;
     let meta = ArtifactMeta::new(
@@ -496,13 +496,28 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
         let ci = SignerId::new("ci");
         let theirs = timber_fakes::FakeSigner::new();
         theirs.hold(&ci);
-        let claim = Claim {
-            subject: index.clone(),
-            kind: ClaimKind::Promotion,
-            revision: Revision::new("p1b11s4"),
-            build: None,
-            body: Value::Null,
-        };
+        let claim = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new(name),
+            to: timber_seams::Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: ci.clone(),
+            asker: Some(timber_seams::Asker::Ci),
+            cause: Some(timber_seams::Cause::Publish {
+                revision: Revision::new("p1b11s4"),
+                index: index.clone(),
+            }),
+            policy: timber_seams::Satisfied {
+                revision: Revision::new("p1b11s4"),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
+        }
+        .claim(Revision::new("p1b11s4"));
         store
             .attach(&index, &theirs.sign(&claim, &ci).unwrap())
             .unwrap();

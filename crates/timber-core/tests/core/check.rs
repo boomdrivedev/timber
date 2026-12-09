@@ -875,7 +875,7 @@ fn a_publish() -> Cause {
 fn signed(
     channel: &(DeclaredChannel, Required),
     signer: &str,
-    asker: Option<Asker>,
+    asker: Asker,
     cause: Option<&Cause>,
 ) -> SeamResult<()> {
     check::may_sign(&channel.0, &channel.1, &SignerId::new(signer), asker, cause)
@@ -896,11 +896,10 @@ fn ids(ids: &[&str]) -> Vec<SignerId> {
 fn each_kind_of_move_counts_through_its_own_list() {
     let beta = beta();
     let publish = a_publish();
-    assert_eq!(signed(&beta, "ci", Some(Asker::Ci), Some(&publish)), Ok(()));
-    assert_eq!(signed(&beta, "desk", Some(Asker::Person), None), Ok(()));
-    assert_eq!(signed(&beta, "ci", None, None), Ok(()));
+    assert_eq!(signed(&beta, "ci", Asker::Ci, Some(&publish)), Ok(()));
+    assert_eq!(signed(&beta, "desk", Asker::Person, None), Ok(()));
     assert_eq!(
-        refused_why(signed(&beta, "ci", Some(Asker::Person), None)),
+        refused_why(signed(&beta, "ci", Asker::Person, None)),
         Why::NotApprover {
             channel: beta.0.channel.clone(),
             asker: SignerId::new("ci"),
@@ -908,15 +907,7 @@ fn each_kind_of_move_counts_through_its_own_list() {
         }
     );
     assert_eq!(
-        refused_why(signed(&beta, "desk", Some(Asker::Ci), Some(&publish))),
-        Why::NotPromoter {
-            channel: beta.0.channel.clone(),
-            signer: SignerId::new("desk"),
-            promoters: ids(&["ci"]),
-        }
-    );
-    assert_eq!(
-        refused_why(signed(&beta, "desk", None, None)),
+        refused_why(signed(&beta, "desk", Asker::Ci, Some(&publish))),
         Why::NotPromoter {
             channel: beta.0.channel.clone(),
             signer: SignerId::new("desk"),
@@ -929,12 +920,7 @@ fn each_kind_of_move_counts_through_its_own_list() {
 fn a_stolen_build_credential_signs_no_move_that_counts() {
     let beta = beta();
     assert_eq!(
-        refused_why(signed(
-            &beta,
-            "builder",
-            Some(Asker::Ci),
-            Some(&a_publish())
-        )),
+        refused_why(signed(&beta, "builder", Asker::Ci, Some(&a_publish()))),
         Why::NotPromoter {
             channel: beta.0.channel.clone(),
             signer: SignerId::new("builder"),
@@ -948,7 +934,7 @@ fn the_policys_move_needs_a_cause_that_fits_how_the_channel_moves() {
     let beta = beta();
     let reports = Cause::Reports(vec![Digest::of(b"first's report")]);
     assert_eq!(
-        refused_why(signed(&beta, "ci", Some(Asker::Ci), Some(&reports))),
+        refused_why(signed(&beta, "ci", Asker::Ci, Some(&reports))),
         Why::CauseUnfit {
             channel: beta.0.channel.clone(),
             cause: Some(reports.clone()),
@@ -956,7 +942,7 @@ fn the_policys_move_needs_a_cause_that_fits_how_the_channel_moves() {
         }
     );
     assert_eq!(
-        refused_why(signed(&beta, "ci", Some(Asker::Ci), None)),
+        refused_why(signed(&beta, "ci", Asker::Ci, None)),
         Why::CauseUnfit {
             channel: beta.0.channel.clone(),
             cause: None,
@@ -967,7 +953,7 @@ fn the_policys_move_needs_a_cause_that_fits_how_the_channel_moves() {
     let stable = (declared("stable", Moves::Promotion), beta.1.clone());
     let publish = a_publish();
     let Why::CauseUnfit { cause, moves, .. } =
-        refused_why(signed(&stable, "ci", Some(Asker::Ci), Some(&publish)))
+        refused_why(signed(&stable, "ci", Asker::Ci, Some(&publish)))
     else {
         panic!("a publish's move of a channel that follows none was not refused as unfit")
     };
@@ -983,12 +969,9 @@ fn the_policys_move_needs_a_cause_that_fits_how_the_channel_moves() {
         ),
         beta.1.clone(),
     );
-    assert_eq!(
-        signed(&second, "ci", Some(Asker::Ci), Some(&reports)),
-        Ok(())
-    );
+    assert_eq!(signed(&second, "ci", Asker::Ci, Some(&reports)), Ok(()));
     assert!(matches!(
-        refused_why(signed(&second, "ci", Some(Asker::Ci), Some(&a_publish()))),
+        refused_why(signed(&second, "ci", Asker::Ci, Some(&a_publish()))),
         Why::CauseUnfit { .. }
     ));
 }
@@ -1005,7 +988,7 @@ fn a_persons_move_of_a_channel_an_after_makes_is_refused_naming_the_signer() {
         ),
         beta().1,
     );
-    let Err(SeamError::Refused(r)) = signed(&second, "desk", Some(Asker::Person), None) else {
+    let Err(SeamError::Refused(r)) = signed(&second, "desk", Asker::Person, None) else {
         panic!("a person's move of a channel an after makes was not refused")
     };
     assert_eq!(
@@ -1039,10 +1022,10 @@ fn a_persons_move_where_the_channel_names_no_approvers_counts_through_the_promot
             approvers: Approvers::NoneNamed(vec![main, desk]),
         },
     );
-    assert_eq!(signed(&stable, "desk", Some(Asker::Person), None), Ok(()));
-    assert_eq!(signed(&stable, "main", Some(Asker::Person), None), Ok(()));
+    assert_eq!(signed(&stable, "desk", Asker::Person, None), Ok(()));
+    assert_eq!(signed(&stable, "main", Asker::Person, None), Ok(()));
     assert_eq!(
-        refused_why(signed(&stable, "laptop", Some(Asker::Person), None)),
+        refused_why(signed(&stable, "laptop", Asker::Person, None)),
         Why::NotApprover {
             channel: stable.0.channel.clone(),
             asker: SignerId::new("laptop"),
@@ -1170,7 +1153,7 @@ fn told_in_run(world: &World, signer: &str, asker: Asker) -> SeamResult<()> {
         &promotion.claim(Revision::new("4f2a9c1")),
         &SignerId::new(signer),
     )?;
-    let made = check::signed(
+    let (kind, made) = check::signed(
         &world.fakes.seams(),
         &declared,
         &required,
@@ -1178,7 +1161,8 @@ fn told_in_run(world: &World, signer: &str, asker: Asker) -> SeamResult<()> {
         &promotion,
         None,
     )?;
-    check::ran(&world.main, &promotion, &made)
+    assert_eq!(kind, asker);
+    check::ran(&world.main, kind, &made)
 }
 
 #[test]
@@ -1252,18 +1236,79 @@ fn a_persons_move_made_in_no_run_counts_its_signer() {
     assert_eq!(told_in_run(&world, "desk", Asker::Person), Ok(()));
 }
 
+// Requirement: Every check refuses a move that names no asker's kind
+
 #[test]
-fn a_hosts_move_that_names_no_askers_kind_asks_no_run() {
+fn a_move_that_names_no_askers_kind_is_refused_naming_its_claim_and_signer_before_it_is_told() {
+    let world = World::new();
+    let (declared, required) = beta();
+    world
+        .fakes
+        .signer
+        .in_run(&SignerId::new("ci"), Some(&world.main));
     let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        asked_by: SignerId::new("ci"),
         asker: None,
+        cause: Some(a_publish()),
         ..a_move(None, "0.2.0")
     };
-    let made = timber_seams::Made {
-        signer: SignerId::new("ci"),
-        expired: false,
-        ran: None,
+    world.fakes.signer.hold(&SignerId::new("ci"));
+    let envelope = world
+        .fakes
+        .signer
+        .sign(
+            &promotion.claim(Revision::new("4f2a9c1")),
+            &SignerId::new("ci"),
+        )
+        .unwrap();
+    let before = world.fakes.signer.calls().len();
+    let answer = check::signed(
+        &world.fakes.seams(),
+        &declared,
+        &required,
+        &envelope,
+        &promotion,
+        Some("the head of beta".into()),
+    );
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("a move that names no asker's kind was not refused: {answer:?}")
     };
-    assert_eq!(check::ran(&Branch::new("main"), &promotion, &made), Ok(()));
+    assert_eq!(
+        not.why,
+        Why::NoAskersKind {
+            channel: beta().0.channel,
+            claim: envelope.digest(),
+            signer: Some(SignerId::new("ci")),
+        }
+    );
+    assert_eq!(not.source.seam, Seam::Policy);
+    assert_eq!(not.said.as_deref(), Some("the head of beta"));
+    let words = SeamError::Refused(not).to_string();
+    assert!(
+        words.contains(&envelope.digest().to_string())
+            && words.contains("ci")
+            && words.contains("lib/beta")
+            && words.contains("names no asker's kind"),
+        "{words}"
+    );
+    assert!(
+        !world.fakes.signer.calls()[before..]
+            .iter()
+            .any(|c| c.op == SignerOp::Verify),
+        "the signer seam was asked to verify a move that names no kind"
+    );
+    assert_eq!(check::kind(&envelope, &promotion).ok(), None);
+    assert_eq!(
+        check::kind(
+            &envelope,
+            &Promotion {
+                asker: Some(Asker::Ci),
+                ..promotion
+            }
+        ),
+        Ok(Asker::Ci)
+    );
 }
 
 // Requirement: A bound channel's move is to a version its bound channel
