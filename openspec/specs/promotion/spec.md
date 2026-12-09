@@ -63,7 +63,7 @@ of the claims that satisfied it, and when (33, 39, 105, core.9).
 #### Scenario: A claim that names no asker's kind
 
 - **WHEN** the chain's head is a promotion claim made before the asker's kind, whose body names none
-- **THEN** it is read naming no asker's kind, the channel is read at the version it moved to, and it counts for no move (`move-checks`)
+- **THEN** it is read as a host's move, and the channel is read at the version it moved to
 
 ### Requirement: The ledger holds the move before the store
 
@@ -314,7 +314,7 @@ move naming it.
 
 #### Scenario: A chain from before the drive's store
 
-- **WHEN** `stable` names no approvers, its name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `desk`, each naming `person` as its asker's kind, which `[signers]` lets claim a promotion, the keeper holds none of `stable`, and a person promotes `stable` to `0.3.0`
+- **WHEN** `stable`'s name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `gate`, which name no asker's kind and which `[signers]` still lets claim a promotion, the keeper holds none of `stable`, and a person promotes `stable` to `0.3.0`
 - **THEN** `stable`'s chain holds the two claims as attached and then the new one, which names the claim to `0.2.0` as its predecessor
 
 #### Scenario: A following channel's chain from before the drive's store
@@ -331,11 +331,6 @@ move naming it.
 
 - **WHEN** `stable` names `ops` as its one approver, and the walk meets an attached person's move of `stable` signed by `ci`, one of its promoters
 - **THEN** the move is refused naming that claim and `ci`, and the keeper appends nothing
-
-#### Scenario: An attached claim that names no asker's kind
-
-- **WHEN** `stable`'s name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `gate`, which name no asker's kind and which `[signers]` still lets claim a promotion, the keeper holds none of `stable`, and a person promotes `stable` to `0.3.0`
-- **THEN** the move is refused naming the claim to `0.1.0`, the chain's first, `gate` and that it names no asker's kind, and the keeper appends nothing
 
 ### Requirement: A walked chain is appended only with the move's own promotion
 

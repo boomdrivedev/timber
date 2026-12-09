@@ -177,10 +177,10 @@ Before the target is asked anything, the core SHALL check the head's
 signer against those the channel's policy names for its kind of move
 (`move-checks`, `a-channel-move-is-signed-by-whoever-makes-it`): the
 promoters for the policy's move, whose cause fits how the channel
-moves; for a person's move the approvers, or with none named the
-signers `[signers]` lets claim a promotion. Any other SHALL refuse the
-apply naming the signer and who may sign; a head naming no kind, naming
-the head.
+moves, or for a claim that names no asker's kind; for a person's move
+the approvers, or with none named the signers `[signers]` lets claim a
+promotion. Any other SHALL refuse the apply naming the signer and who
+may sign.
 
 #### Scenario: A policy's move by no promoter
 
@@ -200,7 +200,7 @@ the head.
 #### Scenario: A move made before the asker's kind
 
 - **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
-- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the keeper records one refusal of the act `apply` naming the environment and the version
+- **THEN** the target is handed the head's version
 
 ### Requirement: Apply checks the head moves from where its predecessor moved to
 
