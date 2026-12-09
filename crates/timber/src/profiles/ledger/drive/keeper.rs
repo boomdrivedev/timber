@@ -1,7 +1,8 @@
 //! The keeper's operations over timber's open store for a drive: a
 //! promotion appended as one commit at the head the store's leader reads,
 //! each channel's chain read in commit order across the repository's
-//! roots, each publish, report and refusal recorded and answered back,
+//! roots, each publish, with its link whole, report and refusal recorded
+//! and answered back,
 //! each policy a landing declares recorded once where the repository's
 //! newest declares other environments or channels and answered back, and
 //! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
@@ -488,7 +489,10 @@ impl<'a> Keeper<'a> {
                             .map(|c| v1::Revision(c.to_string()))
                             .collect(),
                     }),
-                    link: None,
+                    link: publish.link.as_ref().map(|link| v1::PublishedLink {
+                        digest: v1::Digest(link.digest().to_string()),
+                        envelope: v1::Envelope(encoded(link)),
+                    }),
                     at: utc(now()),
                 })
             }
@@ -585,8 +589,11 @@ impl<'a> Keeper<'a> {
 
     /// The publishes held of `component`, or of every component, in the
     /// order recorded across the roots, each once by its component and
-    /// version: absent where none is held, and unreadable with the sync's
-    /// words where the store was never read from its source.
+    /// version as first recorded, with its link byte for byte or none:
+    /// absent where none is held, unreadable naming the publish where its
+    /// link reads under another digest than the one held, and unreadable
+    /// with the sync's words where the store was never read from its
+    /// source.
     pub fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         let of = component.map_or("any component".to_string(), |c| c.to_string());
         let what = format!("the publishes of {of}");
@@ -711,14 +718,25 @@ pub(crate) fn encoded(envelope: &Envelope) -> String {
 /// The envelope a row carries, read back byte for byte and held to the
 /// row's digest.
 fn envelope_of(row: &Map<String, Value>, what: &str) -> Result<Envelope, String> {
+    envelope_in(row, "envelope", "digest", what)
+}
+
+/// The envelope a row carries in its column `envelope`, read back byte
+/// for byte and held to the digest in its column `digest`.
+fn envelope_in(
+    row: &Map<String, Value>,
+    envelope: &str,
+    digest: &str,
+    what: &str,
+) -> Result<Envelope, String> {
     let text = row
-        .get("envelope")
+        .get(envelope)
         .and_then(Value::as_str)
-        .ok_or_else(|| format!("{what}: a row holds no envelope"))?;
+        .ok_or_else(|| format!("{what}: a row holds no {envelope}"))?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(text)
         .map_err(|e| format!("{what}: an envelope is no base64: {e}"))?;
-    let digest = digest_of(row, "digest")?;
+    let digest = digest_of(row, digest)?;
     if Digest::of(&bytes) != digest {
         return Err(format!(
             "{what}: the envelope held as {digest} has the digest {}",
@@ -851,7 +869,25 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
     })
 }
 
-/// The publish a row of `publishes` holds.
+/// The link a row of `publishes` holds, read back byte for byte and held
+/// to its digest, or none where the row holds neither; a row that holds
+/// one of the two and not the other does not read
+/// (timbers-records-are-events-of-its-store-for-each-drive).
+fn link_of(row: &Map<String, Value>) -> Result<Option<Envelope>, String> {
+    let what = format!(
+        "the publish of {} of {}",
+        text_of(row, "version")?,
+        text_of(row, "component")?
+    );
+    match (named_of(row, "link")?, named_of(row, "link_digest")?) {
+        (None, None) => Ok(None),
+        (Some(_), Some(_)) => envelope_in(row, "link", "link_digest", &what).map(Some),
+        (Some(_), None) => Err(format!("{what}: its row holds a link and no link's digest")),
+        (None, Some(_)) => Err(format!("{what}: its row holds a link's digest and no link")),
+    }
+}
+
+/// The publish a row of `publishes` holds, with its link.
 fn publish_of(row: &Map<String, Value>) -> Result<Publish, String> {
     let notes = match row.get("notes") {
         None | Some(Value::Null) => None,
@@ -876,7 +912,7 @@ fn publish_of(row: &Map<String, Value>) -> Result<Publish, String> {
                 .map(|c| Revision::new(c.0))
                 .collect(),
         }),
-        link: None,
+        link: link_of(row)?,
     })
 }
 
@@ -1102,6 +1138,144 @@ mod tests {
             assert_eq!(written.len(), 2, "{written:?}");
             assert_eq!(written[0]["repository"], "acme/app");
             assert_eq!(written[1]["repository"], "acme/site");
+        });
+    }
+
+    /// A publish of `version` of `lib` carrying `link`.
+    fn publish(version: &str, link: Option<Envelope>) -> Publish {
+        Publish {
+            component: ComponentName::new("lib"),
+            version: Version::new(version),
+            tag: format!("lib-v{version}"),
+            revision: Revision::new("4f2a9c1"),
+            branch: Branch::new("main"),
+            index: Digest::of(version.as_bytes()),
+            store: Source::new(Seam::Store, "layout, /srv/timber"),
+            notes: None,
+            link,
+        }
+    }
+
+    /// A link about `version`'s index signed by `signer`.
+    fn link(version: &str, signer: &str) -> Envelope {
+        let claim = timber_seams::Link {
+            index: Digest::of(version.as_bytes()),
+            revision: Revision::new("4f2a9c1"),
+            verdicts: vec![Digest::of(b"a verdict")],
+        }
+        .claim();
+        Envelope::signed(
+            timber_seams::IN_TOTO,
+            claim.payload(),
+            timber_seams::Signature {
+                signer: timber_seams::SignerId::new(signer),
+                keyid: String::new(),
+                sig: vec![1, 2, 3],
+                material: None,
+            },
+        )
+    }
+
+    fn publishes(store: &OpenStore) -> Vec<Map<String, Value>> {
+        store
+            .leader()
+            .expect("the store is open")
+            .query("select * from publishes order by seq")
+            .unwrap()
+    }
+
+    #[test]
+    fn a_publish_reads_back_with_its_link_byte_for_byte() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            let linked = link("0.2.0", "main");
+            let made = publish("0.2.0", Some(linked.clone()));
+            keeper.record(&Record::Publish(made.clone())).await.unwrap();
+            let held = keeper.published(None).unwrap();
+            assert_eq!(held, [made]);
+            let back = held[0].link.as_ref().expect("the publish holds its link");
+            assert_eq!(canonical(back), canonical(&linked));
+            assert_eq!(back.digest(), linked.digest());
+            let rows = publishes(&store);
+            assert_eq!(rows.len(), 1, "{rows:?}");
+            assert_eq!(rows[0]["link_digest"], linked.digest().as_str());
+            assert_eq!(rows[0]["link"], encoded(&linked).as_str());
+        });
+    }
+
+    #[test]
+    fn a_publish_recorded_with_no_link_reads_back_with_none() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            let made = publish("0.1.0", None);
+            keeper.record(&Record::Publish(made.clone())).await.unwrap();
+            let held = keeper.published(None).unwrap();
+            assert_eq!(held, [made]);
+            assert_eq!(held[0].link, None);
+            let rows = publishes(&store);
+            assert_eq!(rows[0]["link_digest"], Value::Null, "{rows:?}");
+            assert_eq!(rows[0]["link"], Value::Null, "{rows:?}");
+        });
+    }
+
+    #[test]
+    fn a_publish_recorded_again_with_another_link_keeps_the_first() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            let first = publish("0.2.0", Some(link("0.2.0", "laptop")));
+            let again = publish("0.2.0", Some(link("0.2.0", "main")));
+            keeper
+                .record(&Record::Publish(first.clone()))
+                .await
+                .unwrap();
+            keeper.record(&Record::Publish(again)).await.unwrap();
+            keeper
+                .record(&Record::Publish(publish("0.2.0", None)))
+                .await
+                .unwrap();
+            assert_eq!(keeper.published(None), Ok(vec![first]));
+            assert_eq!(publishes(&store).len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_link_held_under_another_digest_is_unreadable() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let path =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Published.schema.json");
+            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let example = file["examples"][0].clone();
+            let event: v1::Published = serde_json::from_value(example.clone()).unwrap();
+            let link = event.link.clone().expect("the first example has a link");
+            store
+                .commit(vec![Event::Published(event).input().unwrap()])
+                .await
+                .unwrap();
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeper = Keeper::new(&store, &keeping, &reading);
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&link.envelope.0)
+                .unwrap();
+            match keeper.published(None) {
+                Err(SeamError::Unreadable(u)) => {
+                    let said = u.said.unwrap_or_default();
+                    assert!(said.contains("the publish of 0.2.0 of lib"), "{said}");
+                    assert!(said.contains(&link.digest.0), "{said}");
+                    assert!(said.contains(Digest::of(&bytes).as_str()), "{said}");
+                }
+                other => panic!("a link under another digest answered {other:?}"),
+            }
         });
     }
 
