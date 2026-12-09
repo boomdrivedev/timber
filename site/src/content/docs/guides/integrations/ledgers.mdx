@@ -135,7 +135,7 @@ both, and never chooses between them.
 
 | event | what it holds |
 |---|---|
-| `Published` | one publish: the component, version, tag, revision, branch and index, the store it went to, and the commits its notes were rendered from |
+| `Published` | one publish: the component, version, tag, revision, branch and index, the store it went to, the commits its notes were rendered from, and the publish's signed link to its landing whole, its envelope as signed with its digest; an event written before links holds none and reads as written |
 | `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
 | `Reported` | one apply's report of an environment, as its host signed it, with the index it is about |
 | `Refused` | one refusal of a publish, a move, the policy's or a person's, or an apply, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
@@ -160,7 +160,10 @@ root alone; a carry appends nothing.
 The core reaches the store through one seam, the keeper: it appends and
 reads chains, records a publish, a report, a refusal or a policy, and
 answers the publishes, the reports, the refusals, the policies and the
-sync (120, 121). It writes a policy only where the repository's newest
+sync (120, 121). It answers each publish with its link byte for byte,
+held to its digest, or with none where it was recorded with none, and
+holds a publish once by its component and version whatever link a later
+record of it carries. It writes a policy only where the repository's newest
 policy event, read from the source, declares other environments or
 channels; read as last read, it writes the policy whatever its copy
 holds. A channel is its
