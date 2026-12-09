@@ -4,10 +4,10 @@
 //! on a runner that keeps nothing, and the built binary's `timber push
 //! --left` there, bound by a file naming a layout and nothing else,
 //! writes what the run left; the clone is deleted; sluice lands the
-//! candidate; and a fresh clone bound to the same layout, sluice, a key
-//! and the job that tells the gate publishes the landed revision,
-//! offering the bytes the first clone's tasks wrote, with moon running
-//! none of them. With one archive gone before the push, the publish is
+//! candidate; and a fresh clone bound to the same layout, sluice and a
+//! key publishes the landed revision, offering the bytes the first
+//! clone's tasks wrote, with moon running none of them, and moving no
+//! channel. With one archive gone before the push, the publish is
 //! refused naming its output. The tasks write random bytes, so bytes a
 //! task made again would differ. The hosts are homes and configuration
 //! directories in the scratch directory, and the binary runs with none of
@@ -24,7 +24,7 @@ use std::process::Command;
 
 use scratch::gate::Gate;
 use scratch::recorder::Recorder;
-use scratch::{git_command, moon_exec, policy_file, ssh_keygen, Repo, Scratch};
+use scratch::{git_command, moon_exec, named_origin, policy_file, ssh_keygen, Repo, Scratch};
 use serde_json::Value;
 use timber::profiles::store::layout::Layout;
 use timber_seams::{Digest, Held, Manifest, Store};
@@ -209,20 +209,22 @@ impl Pool {
         host.timber(job, &["push", "--left", "--json"])
     }
 
-    /// A fresh clone, bound to the layout, sluice on `origin`, a key of
-    /// its own and the job that tells the gate, since the policy lets the
-    /// publisher offer and names no acceptance
-    /// (the-core-starts-nothing-after-an-offer-or-a-landing), publishing
-    /// `landed`; the clone, and the publish's exit and answer.
+    /// A fresh clone, its `origin` named `agentplot/pool` so the keeper
+    /// keeps its records by that name
+    /// (timbers-records-are-events-of-its-store-for-each-drive), bound to
+    /// the layout, sluice on `origin` and a key of its own, publishing
+    /// `landed`, which offers the version and moves no channel
+    /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing); the
+    /// clone, and the publish's exit and answer.
     fn publish(&self, landed: &str) -> (Repo, Option<i32>, Value) {
         let clone = self.scratch.clone_as("publisher");
+        named_origin(&clone, &self.scratch.remote, "agentplot/pool");
         let host = Host::new(&self.scratch, PUBLISHER);
         keygen(&host.home.join(".config/timber/signing"), "host@publisher");
         host.bind(&format!(
             "[store]\nlayout = {:?}\n\n\
              [landing]\nsluice = {{ remote = \"origin\" }}\n\n\
-             [signing]\nsigner = \"{PUBLISHER}\"\nkey = \"~/.config/timber/signing\"\n\n\
-             [gate]\njob = \"the gate's job a push to main wakes\"\n",
+             [signing]\nsigner = \"{PUBLISHER}\"\nkey = \"~/.config/timber/signing\"\n",
             self.layout.display().to_string()
         ));
         let (code, published) = host.timber(&clone, &["publish", landed, "--json"]);
@@ -257,6 +259,7 @@ fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
     assert_eq!(code, Some(0), "{published}");
     let component = component(&published);
     assert_eq!(component["answer"], "ok", "{published}");
+    assert!(component.get("gate").is_none(), "{published}");
     let artifacts = component["value"]["artifacts"].as_array().unwrap();
     assert_eq!(artifacts.len(), OUTPUTS.len(), "{published}");
 

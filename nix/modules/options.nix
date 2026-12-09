@@ -10,8 +10,14 @@
 # such as `landing.branch = { }`, is written, since it binds its profile. A
 # key the module does not declare passes to the file, and timber, which
 # refuses a table it does not bind, judges it. That a seam's table names
-# one profile, that `kms` stands alone, and every given binding are
-# timber's, refused or given at its read, naming the table. A signing key
+# one profile, that `kms` stands alone, that `workflow` takes
+# `github-actions` beside `signer` alone, that `sigstore` names both its
+# paths, and every given binding are timber's, refused or given at its
+# read, naming the table. A `ledger`
+# fails evaluation naming it: each chain is kept in timber's store for the
+# drive, which the file does not bind. A `gate` fails evaluation naming it:
+# no gate accepts a version, and main's CI job runs `timber follow` as a
+# step of its own after its publish. A signing key
 # and a credential are named by their paths outside the store, since the
 # file is in the store, which every user reads: one in the store, one that
 # is no path, or a Nix path value, fails evaluation saying so, and the
@@ -116,6 +122,21 @@ let
   );
 
   remote = unset types.str "The remote the landing reads, by its name in the checkout. Where unset, the repository's own refs.";
+
+  # `ledger`, which the file does not bind: each chain is kept in timber's
+  # store for the drive (timbers-records-are-events-of-its-store-for-each-drive).
+  ledgerSet = lib.optional (cfg.settings ? ledger) {
+    assertion = false;
+    message = "services.timber.settings.ledger binds nothing: each chain is kept in timber's store for the drive, which the bindings file does not bind; remove it";
+  };
+
+  # `gate`, which the file does not bind: no gate accepts a version, and
+  # each channel move is signed by whoever makes it
+  # (a-channel-move-is-signed-by-whoever-makes-it).
+  gateSet = lib.optional (cfg.settings ? gate) {
+    assertion = false;
+    message = "services.timber.settings.gate binds nothing: no gate accepts a version, and main's CI job runs `timber follow` as a step of its own after its publish; remove it";
+  };
 in
 {
   options.services.timber = {
@@ -148,37 +169,22 @@ in
               }) "`branch = { }`: a plain branch's landing, its refs read from `remote` (C.6).";
             })
             "`[landing]`: what says a revision landed, named by its one key, `sluice` or `branch`. Where unset, sluice where the repository's `HEAD` commit holds `.config/sluice.toml`, and a plain branch otherwise, over the checkout's `origin` or its one remote (118, C.5, C.6).";
-        ledger =
-          unset
-            (table {
-              git_ref =
-                unset
-                  (table {
-                    remote = unset types.str "The remote the chain is pushed to and fetched from, with the host's own git credentials. Where unset, the repository's own refs.";
-                  })
-                  "`git_ref = { }`: each channel's chain in the repository's refs, `refs/timber/ledger/<channel>` (C.13).";
-              store =
-                unset (table { })
-                  "`store = { }`: each channel's chain held as the promotion claims in the store `[store]` names (C.14).";
-            })
-            "`[ledger]`: where each channel's chain is held, named by its one key, `git_ref` or `store`. Where unset, the git ref on the landing's remote, or the repository's own refs where the landing has none (118, C.13).";
         signing =
           unset
             (table {
               signer = unset types.str "The name the host signs as, beside `key` (C.8).";
               key = unset onHost "The path of the signer's SSH private key on this host, absolute or under `~/`, outside the Nix store, which every user reads (C.8).";
               kms = unset types.str "A key in AWS KMS by its key ARN, alone in the table: the signer's name is the ARN. The credential is the host's AWS chain, found at each signature and kept nowhere (C.7, 64).";
+              workflow = unset types.str "`github-actions`, beside `signer`: a GitHub Actions job's workflow identity, signing as `signer` with a certificate for the job's ID token, asked at each signature and kept nowhere, so the table names no key (C.9, 64).";
             })
-            "`[signing]`: the host's signer, `signer` and its `key`, or a key in AWS KMS, `kms`, alone. Where unset, for a publish, a promote or an apply, the host key at `timber/host/signing.key` under the user's data directory, made by the first claim it signs (118, C.8).";
-        gate =
+            "`[signing]`: the host's signer, `signer` and its `key`, a key in AWS KMS, `kms`, alone, or `signer` and `workflow = \"github-actions\"`, a GitHub Actions job's workflow identity. Where unset, for a publish, a promote, a follow or an apply, the host key at `timber/host/signing.key` under the user's data directory, made by the first claim it signs (118, C.7 to C.9).";
+        sigstore =
           unset
             (table {
-              publish =
-                unset (table { })
-                  "`publish = { }`: this host's own publish tells its gate of each version it offered, in the same run (130).";
-              job = unset types.str "The words naming a job outside timber that a forge's or a store's event wakes; timber runs nothing for it, and a publish says the gate is told by those words (130, C.16).";
+              root = unset types.str "The path of the Sigstore instance's trusted root, in Sigstore's JSON, absolute or under `~/` (142).";
+              signing = unset types.str "The path of the Sigstore instance's signing configuration, in Sigstore's JSON, absolute or under `~/`, naming its certificate authority and its log (C.9).";
             })
-            "`[gate]`: what tells the host's gate of a version a publish offered, by one key, `publish` or `job`. Where unset, the host's own publish (118, 130, C.16).";
+            "`[sigstore]`: the Sigstore instance the workflow identity signs through and verifies under, `root` and `signing` both. Where unset, Sigstore's public-good instance as the pinned Sigstore crates carry it, whose log is public (118, C.9).";
         trust = unset (types.attrsOf (types.attrsOf types.str)) "`[trust.<signer>]`: each signer the host trusts, by its name, a table of the one key its profile verifies it by, such as `ssh`, a public key and never a credential (118, C.10). Where unset, the host trusts its own signer alone.";
         adapters = unset (types.attrsOf toml) "`[adapters.<name>]`: the host's `[adapters]`, each adapter it defines by its name, a definition in the form timber's own take: the settings its environments give, how their credentials reach its programs, the host's variables it drops and those it sets, the runs of its apply and its read of what runs. timber reads each with the one reader of definitions, and the host's stands over timber's own of its name; the file names no environment's target, which is the repository's to name. Where unset, the host defines no adapter.";
         credentials = unset (types.attrsOf onHost) "`[credentials]`: each credential by its name, as an environment's target table names it, the path of a file on the host that holds that credential alone, absolute or under `~/`, outside the Nix store, which every user reads. timber hands the path to the target's own tool, which alone reads it; the module reads and copies no credential (118; record 0033). Where unset, the host names no credential.";
@@ -197,6 +203,6 @@ in
 
   config = lib.mkMerge [
     { services.timber.text = render (prune cfg.settings); }
-    (lib.mkIf cfg.enable { assertions = keyOutside ++ credentialsOutside; })
+    (lib.mkIf cfg.enable { assertions = keyOutside ++ credentialsOutside ++ ledgerSet ++ gateSet; })
   ];
 }

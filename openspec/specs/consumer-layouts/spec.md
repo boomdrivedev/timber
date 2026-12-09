@@ -66,7 +66,7 @@ the checkout (113, 65, core.22).
 - **THEN** the policy was asked at the landed revision, and a version lacking that claim is refused
 
 #### Scenario: The consumer's line over the publisher's
-- **WHEN** a consumer whose file writes a layout line requiring provenance syncs a version whose index carries a layout-policy claim requiring acceptance, by a signer the consumer reads one through
+- **WHEN** a consumer whose file writes a layout line requiring provenance syncs a version whose index carries a layout-policy claim requiring a promotion, by a signer the consumer reads one through
 - **THEN** the version is judged under the consumer's own line, and the answer and the record name it at the consumer's revision
 
 ### Requirement: A consumer whose file names signers reads under its file alone
@@ -77,16 +77,15 @@ signers its file names that may make that claim, verified by the keys
 its file names (C.10, 116, core.7).
 
 #### Scenario: The file's signers alone
-- **WHEN** a consumer whose file names `gate` for acceptance and writes no layout line, on a host that trusts `box`, syncs a version accepted by `box` alone
-- **THEN** the version is refused naming acceptance as the claim found wanting, checked against `gate` alone
+- **WHEN** a consumer whose file names `ci` for promotion and writes no layout line, on a host that trusts `box`, syncs a version whose index carries a promotion by `box` alone
+- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `ci` alone
 
 ### Requirement: A claim the file names no signer for is read through the host's trust
 For a claim its file names no signer for, and for every claim where it
 has no policy file, a consumer SHALL read through the host's trusted
 signers: the host's own signer and the signers its bindings name, each
 allowed that one claim, so a host consumes what it published itself
-(C.10, 118). The one host 108 admits as the gate SHALL be the gate for
-publishing, never for reading.
+(C.10, 118).
 
 #### Scenario: A claim the file names no signer for
 - **WHEN** a consumer whose file names `curator` for layout policies and no signer for provenance, on a host that trusts `box` alone, syncs a version whose index carries `curator`'s layout-policy claim requiring provenance by `laptop` or `box`, and whose artifact carries a provenance by `laptop` alone
@@ -102,11 +101,11 @@ never counted (C.10, 118, 9). Two counted claims of different content
 SHALL be unreadable, naming both, neither chosen.
 
 #### Scenario: Judged under the publisher's policy
-- **WHEN** a consumer with no policy file, on a host that trusts the signer `gate`, syncs a version whose index carries a layout-policy claim by `gate` requiring acceptance by `gate`, and an acceptance claim by `gate`
+- **WHEN** a consumer with no policy file, on a host that trusts the signer `ci`, syncs a version whose index carries a layout-policy claim by `ci` requiring a promotion by `ci`, and a promotion by `ci`
 - **THEN** the version is held, and the answer and the record say it was judged under the publisher's policy at the revision the claim names
 
 #### Scenario: A consumer file with no layout line
-- **WHEN** a consumer whose file names a gate, no signer for layout policies and no layout line, on a host that trusts `gate`, syncs a version whose index carries a layout-policy claim by `gate`
+- **WHEN** a consumer whose file names `ci` for promotion, no signer for layout policies and no layout line, on a host that trusts `ci`, syncs a version whose index carries a layout-policy claim by `ci`
 - **THEN** the version is judged under the publisher's policy, not the consumer's given
 
 #### Scenario: A publisher's policy the host does not trust
@@ -124,51 +123,23 @@ its file's signers for it, else the host's trusted signers, verified by
 the key the consumer reads it by (C.10, core.7).
 
 #### Scenario: A required claim by a signer the host does not trust
-- **WHEN** a consumer with no policy file, on a host that trusts `gate` alone, syncs a version whose counted publisher's policy requires acceptance by `gate` or `box`, and the only acceptance claim is by `box`
-- **THEN** the version is refused naming acceptance as the claim found wanting, checked against `gate` alone
-
-### Requirement: The given where neither writes a layout policy
-Where the consumer writes no layout policy and no layout-policy claim on
-the version's index counts, the version SHALL be judged under the given
-policy for a layout: acceptance by the signers the consumer's file lets
-claim acceptance (C.10, 116), else, where it names none or has no
-policy file, by the host's trusted signers (118), never by the file's
-one publisher. Every version SHALL thus be judged under a policy, and
-none held with none (core.17).
-
-#### Scenario: A consumer with no layout line, and no publisher's
-- **WHEN** a consumer whose policy file holds no layout line syncs, among versions whose indexes carry no layout-policy claim, one its file's gate accepted and one it did not
-- **THEN** the accepted version is held under the given at the consumer's revision, and the other is refused naming acceptance as the claim found wanting
-
-#### Scenario: No policy file and no publisher's
-- **WHEN** a consumer with no policy file, on a host that trusts `gate`, syncs a version whose index carries no layout-policy claim and an acceptance by `gate`
-- **THEN** the version is held under the given, and the answer and the record name the given with no revision
-
-#### Scenario: A host reads what it accepted itself
-- **WHEN** a consumer with no policy file syncs on a host whose bindings file names `[signing]` for the signer `laptop` and no `[trust]`, a version whose index carries an acceptance by `laptop`
-- **THEN** the version is held under the given, read through the host's own signer
-
-#### Scenario: One publisher in the file is no reader's gate
-- **WHEN** a consumer whose file names one signer, `laptop`, for provenance, none for acceptance and no layout line, on a host whose own signer is `box`, syncs a version accepted by `laptop` and one accepted by `box`
-- **THEN** the version `box` accepted is held under the given at the consumer's revision, and the other is refused naming acceptance, checked against the host's trusted signers and not `laptop`
-
-#### Scenario: A host that trusts no signer
-- **WHEN** a consumer with no policy file syncs on a host whose bindings file names no `[signing]` and no `[trust]`
-- **THEN** every version the store names is refused naming acceptance with no signer checked, and the layout holds none
+- **WHEN** a consumer with no policy file, on a host that trusts `ci` alone, syncs a version whose counted publisher's policy requires a promotion by `ci` or `box`, and the only promotion is by `box`
+- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `ci` alone
 
 ### Requirement: Only versions whose claims satisfy the policy are held
 A version SHALL be held only when, for each claim the policy requires,
 in the policy's order, a claim attached to the version's index or to the
 artifact counts: made by a signer the policy names for that claim and
 allowed its kind and check (47, 9, 116, core.7). A claim by an expired
-signer SHALL count and be reported expired (81, 117).
+signer SHALL count and be reported expired
+(81, a-lapsed-signers-signature-is-made-and-expired).
 
 #### Scenario: Every required claim counts
-- **WHEN** the policy requires acceptance by the gate's signer and provenance by the build host's, and the index carries the one and the artifact the other, each by its named signer
+- **WHEN** the policy requires a promotion by `ci` and provenance by the build host's signer, and the index carries the one and the artifact the other, each by its named signer
 - **THEN** the version is held
 
 #### Scenario: A claim by a signer the policy does not name
-- **WHEN** the only acceptance claim on a version's index is by a signer the policy does not name
+- **WHEN** the only promotion on a version's index is by a signer the policy does not name
 - **THEN** the version is not held, and the claim stays attached as it was
 
 ### Requirement: A refused version is answered naming the claim found wanting
@@ -179,8 +150,8 @@ checked (99, 58). A version held by an earlier sync and refused now
 SHALL leave the layout (47).
 
 #### Scenario: A version that fails the policy
-- **WHEN** a pinned version lacks the acceptance claim the policy requires first and carries the provenance it requires second
-- **THEN** the answer names the version, the index, acceptance as the claim found wanting and the signers it was checked against, and the layout does not hold the version
+- **WHEN** a pinned version lacks the promotion the policy requires first and carries the provenance it requires second
+- **THEN** the answer names the version, the index, the promotion as the claim found wanting and the signers it was checked against, and the layout does not hold the version
 
 #### Scenario: A version refused after it was held
 - **WHEN** a layout holds a version and the consumer's policy, landed since, requires a claim the version lacks, and the checkout is synced again
@@ -389,3 +360,61 @@ SHALL be read from the store.
 
 - **WHEN** a served layout is asked for a version the store names and the policy admits, which requires nothing of the family
 - **THEN** the answer is that version held, and the store was asked about that version alone
+
+### Requirement: The given where neither writes a layout policy requires a counted move
+Where the consumer writes no layout policy and no layout-policy claim on
+the version's index counts, the version SHALL be judged under the given
+policy for a layout: a promotion by the signers the consumer's file lets
+claim one (C.10, 116), else, where it names none or has no policy file,
+through the host's trusted signers (118), never by one the file lets
+claim provenance alone. A version SHALL thus be held only once a
+counted move reached it, and never with no policy (core.17).
+
+#### Scenario: A consumer with no layout line, and no publisher's
+- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs, among versions whose indexes carry no layout-policy claim, one whose index carries a promotion by `ci` and one whose index carries none
+- **THEN** the first is held under the given at the consumer's revision, and the other is refused naming the promotion as the claim found wanting
+
+#### Scenario: No policy file and no publisher's
+- **WHEN** a consumer with no policy file, on a host that trusts `ci`, syncs a version whose index carries no layout-policy claim and a promotion by `ci`
+- **THEN** the version is held under the given, and the answer and the record name the given with no revision
+
+#### Scenario: A host reads what it moved itself
+- **WHEN** a consumer with no policy file syncs on a host whose bindings file names `[signing]` for the signer `laptop` and no `[trust]`, a version whose index carries a promotion by `laptop`
+- **THEN** the version is held under the given, read through the host's own signer
+
+#### Scenario: One publisher in the file is no reader's promoter
+- **WHEN** a consumer whose file names one signer, `laptop`, for provenance, none for promotion and no layout line, on a host whose own signer is `box`, syncs a version whose index carries a promotion by `laptop` and one whose index carries a promotion by `box`
+- **THEN** the version `box` moved is held under the given at the consumer's revision, and the other is refused naming the promotion, checked against the host's trusted signers and not `laptop`
+
+#### Scenario: An acceptance and no promotion
+- **WHEN** a consumer with no policy file, on a host that trusts `gate`, syncs a version whose index carries no layout-policy claim, an acceptance by `gate` and no promotion
+- **THEN** the version is refused naming the promotion as the claim found wanting, and the acceptance stays attached and counts for nothing
+
+#### Scenario: A host that trusts no signer
+- **WHEN** a consumer with no policy file syncs on a host whose bindings file names no `[signing]` and no `[trust]`
+- **THEN** every version the store names is refused naming the promotion with no signer checked, and the layout holds none
+
+### Requirement: A promotion that names no asker's kind admits no version
+
+A promotion attached to a version's index SHALL count toward a promotion
+the policy requires only where its body is a promotion's, about that
+index, and names its asker's kind, `ci` or `person`, before its
+signature is told (`move-checks`, `offering-is-never-trusting`). A
+version that no other promotion satisfies SHALL be refused naming the
+promotion as the claim found wanting, its words naming each promotion
+that names no kind.
+
+#### Scenario: A promotion that names no asker's kind
+
+- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs a version whose index carries no layout-policy claim and one promotion by `ci`, whose body names no asker's kind
+- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `ci`, its words name that promotion's claim and that it names no asker's kind, and the layout does not hold the version
+
+#### Scenario: A promotion that names its asker's kind
+
+- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs a version whose index carries no layout-policy claim and one promotion by `ci`, whose body names `ci` as its asker's kind
+- **THEN** the version is held under the given at the consumer's revision
+
+#### Scenario: A claim of the promotion's kind whose body is no promotion's
+
+- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs a version whose index carries a claim of the promotion's kind by `ci` whose body is not a promotion's
+- **THEN** the version is refused naming the promotion as the claim found wanting, and the claim stays attached as it was

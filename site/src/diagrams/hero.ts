@@ -1,16 +1,17 @@
 // The start page's diagram, still: the whole of timber in one picture.
 // sluice lands a commit; timber publish versions what the build left from
 // history, packs and signs it, and offers it into the store, in the user's
-// own account, where its attestations hang off its digest as referrers. The
-// gate reads the policy, in the repo, and stamps the offered artifact
-// accepted; the channels point at accepted versions and move only by a
-// promotion, each written to the ledger first. Two paths leave the store:
+// own account, where its attestations hang off its digest as referrers. Each
+// move is checked against the policy, in the repo, and signed by whoever
+// makes it: main's CI job moves beta by timber follow, a person's key moves
+// stable, each written to the ledger, in timber's store, first, and each
+// apply checks the move again. Two paths leave the store:
 // consumers read, through sync and serve, into a laptop's and a build's
 // layouts under the policy; environments converge, each following a
 // channel through a reconciler, pushed to or pulling, now or after an
-// approval, reporting what it runs beside what it should. One claim: the bytes that
-// passed the gate are the bytes that run; your hands are on the policy and
-// the promotions. Drawn twice, wide and tall; Figure.astro shows the one
+// approval, reporting what it runs beside what it should. One claim: the bytes
+// each move was checked against are the bytes that run; your hands are on the
+// policy and the moves. Drawn twice, wide and tall; Figure.astro shows the one
 // that fits.
 
 export type Layout = "wide" | "tall";
@@ -44,12 +45,12 @@ const head = (x: number, y: number, dir: "r" | "d" | "u" | "l") => {
 const dot = (x: number, y: number, cls = "ok") =>
   `<circle cx="${x}" cy="${y}" r="4" class="${c(cls)}"/>`;
 
-/** The gate: a hexagon with its left and right points at (x, y) and (x + w, y). */
-const gate = (x: number, y: number, w: number) => {
+/** The check of a move: a hexagon with its left and right points at (x, y) and (x + w, y). */
+const check = (x: number, y: number, w: number) => {
   const h = 16;
   const d = `M${x},${y} L${x + 10},${y - h} H${x + w - 10} L${x + w},${y} L${x + w - 10},${y + h} H${x + 10} Z`;
   return (
-    `<path d="${d}" class="${c("gate")}"/>` + text(x + w / 2, y + 4, "xs b acc", "gate", "middle")
+    `<path d="${d}" class="${c("check")}"/>` + text(x + w / 2, y + 4, "xs b acc", "check", "middle")
   );
 };
 /** The policy: a page with a folded corner, its top-left at (x, y). */
@@ -76,7 +77,7 @@ const style = `
 .${P} .${P}-chipt{fill:var(--d-accent);font-size:10.5px;font-weight:600}
 .${P} .${P}-state{fill:var(--d-bg);stroke:var(--d-muted);stroke-width:1.2}
 .${P} .${P}-okpill{fill:var(--d-bg);stroke:var(--d-ok);stroke-width:1.5}
-.${P} .${P}-gate{fill:var(--d-accent-soft);stroke:var(--d-accent);stroke-width:1.5}
+.${P} .${P}-check{fill:var(--d-accent-soft);stroke:var(--d-accent);stroke-width:1.5}
 .${P} .${P}-page{fill:var(--d-bg);stroke:var(--d-muted);stroke-width:1.2;stroke-linejoin:round}
 .${P} .${P}-beta{fill:var(--d-accent)} .${P} .${P}-betat{fill:var(--d-on-accent);font-size:11.5px;font-weight:600}
 .${P} .${P}-stable{fill:var(--d-bg);stroke:var(--d-fg);stroke-width:1.5}
@@ -88,9 +89,9 @@ const style = `
 .${P} .${P}-okt{fill:var(--d-ok);font-weight:600} .${P} .${P}-badt{fill:var(--d-bad);font-weight:600}
 `;
 
-const title = "timber: from a landing, through the gate, to the environments";
+const title = "timber: from a landing, through a checked move, to the environments";
 const desc =
-  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. The gate reads the policy, which lives in the repo, and stamps the offered artifact accepted. Two channels point at accepted versions, beta at 1.4.2 and stable at 1.4.1; only a promotion moves a channel, and every move is written to the ledger first: stable 1.4.0 to 1.4.1 by an approver, beta 1.4.1 to 1.4.2 by the gate. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Environments converge: from each channel, reconcilers carry the version to the environments that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and verifies before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes that passed the gate are the bytes that run; your hands are on the policy and the promotions.";
+  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. Each move is checked against the policy, which lives in the repo, and counts the version only where it carries every claim the policy requires. Two channels point at versions so counted, beta at 1.4.2 and stable at 1.4.1; only a signed move moves a channel, signed by whoever makes it, and every move is written first to the ledger, an event of timber's store for your drive: stable 1.4.0 to 1.4.1 by a person's key, beta 1.4.1 to 1.4.2 by main's CI job running timber follow. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Environments converge: from each channel, reconcilers carry the version to the environments that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and checks the move before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes each move was checked against are the bytes that run; your hands are on the policy and the moves.";
 
 const envs: Array<{ name: string; channel: string; how: string; runs: string; should: string }> = [
   { name: "laptop", channel: "beta", how: "push · auto", runs: "1.4.2", should: "1.4.2" },
@@ -103,12 +104,12 @@ const envs: Array<{ name: string; channel: string; how: string; runs: string; sh
     should: "1.4.1",
   },
 ];
-const ledger = ["stable 1.4.0 → 1.4.1 · approver", "beta 1.4.1 → 1.4.2 · gate"];
+const ledger = ["stable 1.4.0 → 1.4.1 · a person's key", "beta 1.4.1 → 1.4.2 · main's CI job"];
 const reconciler =
-  "a reconciler converges each: pushed to, or pulling; now, or after an approval; it verifies before it applies";
+  "a reconciler converges each: pushed to, or pulling; now, or after an approval; it checks the move before it applies";
 const reads = "consumers read; environments converge.";
 const claim =
-  "The bytes that passed the gate are the bytes that run; your hands are on the policy and the promotions.";
+  "The bytes each move was checked against are the bytes that run; your hands are on the policy and the moves.";
 
 /** One environment's card: the channel it follows, how it converges, what it runs beside what it should. */
 const envCard = (o: string[], x: number, y: number, w: number, e: (typeof envs)[number]) => {
@@ -150,7 +151,7 @@ function wide(): string {
   o.push(text(184, 116, "xs m", "pack · sign · offered"));
   o.push(path("M320,93 H333") + head(340, 93, "r"));
 
-  // The store: the artifact and its referrers, the gate and the policy,
+  // The store: the artifact and its referrers, the check and the policy,
   // the channels and the ledger.
   o.push(rect(340, 58, 320, 320, "panel", 10));
   o.push(rect(356, 78, 112, 48, "art"));
@@ -163,14 +164,14 @@ function wide(): string {
     o.push(text(538, y + 15, "chipt", s, "middle"));
   }
   o.push(text(356, 172, "xxs m", "its attestations hang off its digest, as referrers"));
-  // offered → gate → accepted; the gate reads the policy.
+  // offered → check → counted; the check reads the policy.
   o.push(rect(356, 184, 64, 28, "state", 14));
   o.push(text(388, 202, "xs m", "offered", "middle"));
   o.push(path("M420,198 H437") + head(444, 198, "r"));
-  o.push(gate(444, 198, 56));
+  o.push(check(444, 198, 56));
   o.push(path("M500,198 H517") + head(524, 198, "r"));
   o.push(rect(524, 184, 84, 28, "okpill", 14));
-  o.push(text(566, 202, "xs okt", "accepted", "middle"));
+  o.push(text(566, 202, "xs okt", "counted", "middle"));
   o.push(path("M472,214 V224", "ref"));
   o.push(page(464, 224));
   o.push(text(488, 238, "xxs m", "policy, in the repo"));
@@ -184,7 +185,7 @@ function wide(): string {
   for (const [i, s] of ledger.entries()) o.push(text(368, 311 + i * 16, "xxs mono", s));
   o.push(text(632, 311, "xxs m", "ledger", "end"));
   o.push(text(356, 356, "xxs m", "only a promotion moves a channel;"));
-  o.push(text(356, 370, "xxs m", "every move is in the ledger first"));
+  o.push(text(356, 370, "xxs m", "every move is in timber's store first"));
   o.push(path("M660,93 H677") + head(684, 93, "r"));
 
   // The consumer path: sync and serve, to a laptop and a build, under the policy.
@@ -262,14 +263,14 @@ function tall(): string {
     o.push(text(x + 216, y + 15, "chipt", s, "middle"));
   }
   o.push(text(x + 16, 316, "xxs m", "its attestations hang off its digest, as referrers"));
-  // offered → gate → accepted; the gate reads the policy.
+  // offered → check → counted; the check reads the policy.
   o.push(rect(x + 16, 328, 64, 28, "state", 14));
   o.push(text(x + 48, 346, "xs m", "offered", "middle"));
   o.push(path(`M${x + 80},342 H${x + 97}`) + head(x + 104, 342, "r"));
-  o.push(gate(x + 104, 342, 56));
+  o.push(check(x + 104, 342, 56));
   o.push(path(`M${x + 160},342 H${x + 177}`) + head(x + 184, 342, "r"));
   o.push(rect(x + 184, 328, 84, 28, "okpill", 14));
-  o.push(text(x + 226, 346, "xs okt", "accepted", "middle"));
+  o.push(text(x + 226, 346, "xs okt", "counted", "middle"));
   o.push(path(`M${x + 132},358 V368`, "ref"));
   o.push(page(x + 124, 368));
   o.push(text(x + 148, 382, "xxs m", "policy, in the repo"));
@@ -283,7 +284,7 @@ function tall(): string {
   for (const [i, s] of ledger.entries()) o.push(text(x + 28, 453 + i * 16, "xxs mono", s));
   o.push(text(x + 258, 469, "xxs m", "ledger", "end"));
   o.push(text(x + 16, 498, "xxs m", "only a promotion moves a channel;"));
-  o.push(text(x + 16, 512, "xxs m", "every move is in the ledger first"));
+  o.push(text(x + 16, 512, "xxs m", "every move is in timber's store first"));
   o.push(path(`M${x + 135},522 V535`) + head(x + 135, 542, "d"));
   o.push(text(x + 145, 536, "xxs m", "sync · serve"));
 
@@ -333,15 +334,15 @@ function tall(): string {
   for (const [i, s] of [
     "a reconciler converges each: pushed to, or pulling;",
     "now, or after an approval;",
-    "it verifies before it applies",
+    "it checks the move before it applies",
   ].entries()) {
     o.push(text(x, 996 + i * 14, "xs m", s));
   }
 
   // The claim.
-  o.push(text(x, 1054, "sm b", "The bytes that passed the gate"));
+  o.push(text(x, 1054, "sm b", "The bytes each move was checked against"));
   o.push(text(x, 1072, "sm b", "are the bytes that run; your hands"));
-  o.push(text(x, 1090, "sm b", "are on the policy and the promotions."));
+  o.push(text(x, 1090, "sm b", "are on the policy and the moves."));
   return svg(W, H, o, "t");
 }
 

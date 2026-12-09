@@ -77,16 +77,24 @@ refused naming both, and nothing SHALL be applied (40, rule core.16).
 
 ### Requirement: Apply judges the head's claims before it hands over the version
 
-The core SHALL judge the claims the policy for the environment's channel
-requires, at the landed head, of the head's index before the target is
-handed anything; a claim found wanting SHALL refuse the apply naming
-that claim, the target asked to apply nothing (42, 58, rule core.29). No
-apply path SHALL skip the judgment.
+The core SHALL judge (`move-checks`) the claims each version requires
+and then those the policy for the environment's channel requires, at
+the landed head, of the head's index, once every other check of its
+move is made and before the target is handed anything; a claim found
+wanting SHALL refuse the apply naming that claim, the target asked to
+apply nothing (42, 58, rule core.29,
+`a-reconciler-verifies-before-every-apply`). No apply path SHALL skip
+the judgment.
 
 #### Scenario: A head whose claim is wanting
 
 - **WHEN** the policy for `stable` requires a rebuild by `box`, and the index `stable`'s head names carries none
 - **THEN** the apply is refused naming the rebuild and `box`, and the target was asked to apply nothing
+
+#### Scenario: A head wanting a claim each version requires
+
+- **WHEN** `[acceptance]` requires provenance by `laptop` of each version, and the index `stable`'s head names carries an acceptance the gate signed before and no provenance by `laptop`
+- **THEN** the apply is refused naming the provenance and `laptop`, and the target was asked to apply nothing
 
 ### Requirement: Apply hands the target the verified version
 
@@ -150,6 +158,171 @@ store, reading through a store binding that is opened and never made.
 
 - **WHEN** an environment is applied on a host whose bound layout does not exist
 - **THEN** no layout is made
+
+### Requirement: A refused apply is recorded
+
+An apply the core answers refused SHALL be recorded through the keeper
+as a refusal of the act `apply`, naming the environment, its component,
+the channel it follows, the version and index it was to apply, the
+refusing source and its words verbatim. An apply answered unreadable
+SHALL record none. A keeper that cannot record it SHALL leave apply's
+answer as it is, with the keeper's words beside it.
+
+#### Scenario: A head whose claims are wanting
+
+- **WHEN** apply judges the head of `srv`'s channel and a claim its policy requires is wanting
+- **THEN** apply answers refused naming the claim, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and the claim's words
+
+#### Scenario: A head whose signer may not sign its kind
+
+- **WHEN** apply checks the head of `srv`'s channel and its signer is not one the channel's policy names for its kind of move
+- **THEN** apply answers refused naming the signer and who may sign, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and the signer
+
+#### Scenario: A head that moves from elsewhere, recorded
+
+- **WHEN** the head of `srv`'s channel names an index it moved from other than the one the claim before it moved to
+- **THEN** apply answers refused naming both indexes, nothing is handed to the target, and the fake keeper records one refusal of the act `apply` naming `srv`, the version and both indexes
+
+### Requirement: Apply checks the head's signer for its kind
+
+Before the target is asked anything, the core SHALL check the head's
+signer against those the channel's policy names for its kind of move
+(`move-checks`, `a-channel-move-is-signed-by-whoever-makes-it`): the
+promoters for the policy's move, whose cause fits how the channel
+moves; for a person's move the approvers, or with none named the
+signers `[signers]` lets claim a promotion. Any other SHALL refuse the
+apply naming the signer and who may sign; a head naming no kind, naming
+the head.
+
+#### Scenario: A policy's move by no promoter
+
+- **WHEN** `[signers]` lets `main` alone claim a promotion, and the head of `beta`'s chain is a policy's move signed by `laptop`
+- **THEN** the apply is refused naming `laptop` and `main`, and the target is asked nothing
+
+#### Scenario: A person's move by no approver
+
+- **WHEN** `stable` names `ops` as its one approver, and the head of its chain is a person's move signed by `main`, one of its promoters
+- **THEN** the apply is refused naming `main` and `ops`, and the target is asked nothing
+
+#### Scenario: A policy's move whose cause does not fit
+
+- **WHEN** `beta` follows each publish, and the head of its chain is a policy's move signed by one of its promoters whose cause is reports
+- **THEN** the apply is refused naming the cause and how `beta` moves, and the target is asked nothing
+
+#### Scenario: A move made before the asker's kind
+
+- **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
+- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the keeper records one refusal of the act `apply` naming the environment and the version
+
+### Requirement: Apply checks the head moves from where its predecessor moved to
+
+Before the target is asked anything, the core SHALL check that the head
+promotion moves from the index the claim before it in the chain moved
+to, or from nothing where it is the chain's first (35, 105,
+`move-checks`). A head that names another SHALL refuse the apply naming
+the index it should move from and the one it names, the target asked
+to apply nothing.
+
+#### Scenario: A head that moves from elsewhere
+
+- **WHEN** `beta`'s chain holds a move to `i1` and then a head that names `i0` as the index it moved from
+- **THEN** the apply is refused naming `i1` and `i0`, and the target is asked nothing
+
+#### Scenario: A first move that names where it moved from
+
+- **WHEN** `beta`'s chain holds one claim, which names `i0` as the index it moved from
+- **THEN** the apply is refused naming nothing as where it should move from, and `i0`, and the target is asked nothing
+
+#### Scenario: A first move from nothing
+
+- **WHEN** `beta`'s chain holds one claim, moving it from nothing to `i1`, its signer counts and every claim the policy requires is held
+- **THEN** the target is handed `i1`
+
+### Requirement: Apply moves no channel and tells nothing after its report
+
+Apply SHALL move no channel, and SHALL tell nothing and start nothing
+after it signs its report: a channel an `after` makes SHALL move only
+at the policy's move, `timber follow`
+(`an-after-channel-moves-only-to-what-every-environment-last-reported`,
+`the-core-starts-nothing-after-an-offer-or-a-landing`). Apply's answer
+SHALL carry no `after` member.
+
+#### Scenario: A report that a channel comes after
+
+- **WHEN** `second` comes after `first`, and apply converges `first` and signs its report
+- **THEN** the keeper holds no new promotion of any channel, `second` stays where it was, and apply's answer carries no `after` member
+
+### Requirement: Apply checks a policy's move's run and the version's build record
+
+Where the head of the environment's channel is a `ci` move, the core
+SHALL check, before the target is asked anything and after its signer
+counts for its kind, that it was made in a run on the governed branch,
+and that the version's build record counts (`move-checks`). The first
+that fails SHALL refuse the apply naming why, recorded as a refusal of
+the act `apply`.
+
+#### Scenario: A head main's workflow signed for a version it built
+
+- **WHEN** `beta`'s head is a `ci` move `main` signed in a run on `main`, each artifact of its version carries `main`'s provenance made in a run on `main` at the version's revision, and every claim the policy requires is held
+- **THEN** the target is handed the head's version
+
+#### Scenario: A head signed with a promoter's key
+
+- **WHEN** `beta`'s head is a `ci` move signed by a promoter listed by a host key
+- **THEN** the apply is refused naming the signer and that the move was made in no run, the target is asked nothing, and the keeper records a refusal of the act `apply`
+
+#### Scenario: A head whose version was built elsewhere
+
+- **WHEN** `beta`'s head is a `ci` move `main` signed in a run on `main`, and its version's notes carry provenance from `laptop` alone
+- **THEN** the apply is refused naming the notes and the build record, and the target is asked nothing
+
+### Requirement: Apply refuses a person's move made in a CI job's run
+
+Where the head of the environment's channel is a `person` move whose
+signature was made in a CI job's run, the core SHALL refuse the apply
+naming its signer and the run, before the target is asked anything,
+whatever list the signer is on
+(`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
+
+#### Scenario: main's workflow signed stable's person's move
+
+- **WHEN** `stable` names no approvers, `main` may claim a promotion and is listed by main's workflow, and `stable`'s head is a `person` move `main` signed in a run on `main`
+- **THEN** the apply is refused naming `main` and the run, and the target is asked nothing
+
+### Requirement: Apply checks that a bound channel held the head's version
+
+Where the environment's channel is bound to another, the core SHALL
+check, before the target is asked anything, once the head's signer and
+where it moves from are checked and before its version is judged, that
+the bound channel's chain holds a promotion to the index the head moved
+to (37, `move-checks`, `a-reconciler-verifies-before-every-apply`). A
+head it never held SHALL refuse the apply naming the channel and the
+channel it is bound to, recorded as a refusal of the act `apply`.
+
+#### Scenario: A head stable's bound channel never held
+
+- **WHEN** `stable` is bound to `beta`, and the head of `stable`'s chain, signed by a signer the policy names for its kind and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
+- **THEN** the apply is refused naming `stable` and `beta`, the target is asked nothing, and the fake keeper records one refusal of the act `apply` naming the environment, the version and the refusal's words
+
+#### Scenario: A head beta held and has since left
+
+- **WHEN** `stable` is bound to `beta`, `beta`'s chain moved to `i1` and then to `i2`, the head of `stable`'s chain moves it to `i1` and counts for its kind, and every claim the policy requires is held
+- **THEN** the target is handed `i1`
+
+#### Scenario: The head of a channel an after makes
+
+- **WHEN** `second` comes after `first`, and the head of `second`'s chain is a policy's move to an index no promotion in `first`'s chain moved to
+- **THEN** the apply of `second` is refused naming `second` and `first`, and the target is asked nothing
+
+#### Scenario: Where the head moves from is checked first
+
+- **WHEN** `stable` is bound to `beta`, and the head of `stable`'s chain both names an index it moved from other than the one its predecessor moved to and moves to an index `beta`'s chain never held
+- **THEN** the apply is refused naming the index the head should move from and the one it names, and `beta`'s chain is not read
+
+#### Scenario: A channel bound to none reads no other chain
+
+- **WHEN** the environment follows `beta`, which moves on each publish, and its head counts
+- **THEN** the apply reads no chain but `beta`'s
 
 ### Requirement: Apply is the same whatever runs it
 

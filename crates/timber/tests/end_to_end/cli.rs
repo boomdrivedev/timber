@@ -10,30 +10,23 @@ use std::process::Command;
 use clap::Parser;
 use serde_json::Value;
 use tempfile::TempDir;
-use timber::bindings::Teller;
 use timber::commands::serve::host::{self as serving, Host as ServingHost};
 use timber::commands::sync::{run_on as sync_on, SyncArgs};
 use timber::profiles::policy::file::PolicyFile;
 use timber::{run, Binding, Cli};
-use timber_core::{
-    answer_json, artifact_name, in_force, Entry, History, InForceAsk, Kept, RepositoryName,
-};
+use timber_core::{answer_json, artifact_name, in_force, History, InForceAsk, RepositoryName};
 use timber_fakes::{FakeSharedHistory, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner, OutputName,
-    Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam, SeamResult,
-    SharedHistory, Signer, SignerId, Source, Store, Version,
+    Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, IndexMeta, Manifest, NamedSigner,
+    OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim, Revision, Seam,
+    SeamResult, SharedHistory, Signer, SignerId, Source, Store, Version,
 };
 
 /// The store as the host's bindings name it, which the record keeps.
 fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
 }
-
-/// The job the host's bindings name as what tells the gate, so no
-/// publish here asks it.
-const JOB: &str = "the gate's job in another place";
 
 /// The one component of the repository, its one output packed in `eco`.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"eco\"\n";
@@ -62,9 +55,13 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .to_string()
 }
 
+/// The address the scratch repository's `origin` names it by, git
+/// reading it from the bare shared history beside it.
+const NAMED: &str = "https://example.com/agentplot/site.git";
+
 /// A repository on `main` whose shared history is a bare one beside it,
-/// with the policy and one feature committed, and the fakes bound to
-/// publish its head.
+/// its remote's address naming `agentplot/site`, with the policy and one
+/// feature committed, and the fakes bound to publish its head.
 struct Host {
     _root: TempDir,
     repo: PathBuf,
@@ -90,7 +87,14 @@ impl Host {
             .clone(root.path().join("shared.git").to_str().unwrap(), &repo)
             .unwrap();
         cloned.set_head("refs/heads/main").unwrap();
+        cloned.remote_set_url("origin", NAMED).unwrap();
         let mut config = cloned.config().unwrap();
+        config
+            .set_str(
+                &format!("url.{}.insteadOf", root.path().join("shared.git").display()),
+                NAMED,
+            )
+            .unwrap();
         config.set_str("branch.main.remote", "origin").unwrap();
         config
             .set_str("branch.main.merge", "refs/heads/main")
@@ -128,10 +132,10 @@ impl Host {
 
     fn binding(&self) -> Binding {
         Binding {
+            drive: timber::profiles::ledger::drive::open::local(),
             seams: self.fakes.seams(),
             store: store(),
             signer: Some(SignerId::new("host")),
-            gate: Teller::Job(JOB.into()),
             trust: Vec::new(),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         }
@@ -281,10 +285,14 @@ fn policy_declared() -> timber_seams::Declarations {
 
 // Requirement: Sync fills the checkout's cache from a landed revision
 
+/// The signer whose move of a channel the policy for layouts counts.
+const PROMOTER: &str = "ci";
+
 /// `version` of `name` in `eco` put in the host's store with its index,
-/// the name a pin resolves through moved to it, and, where `accepted`,
-/// the gate's acceptance attached to the index.
-fn published(host: &Host, name: &str, version: &str, accepted: bool) {
+/// the name a pin resolves through moved to it, and, where `promoted`,
+/// the promotion of `beta` to it by [`PROMOTER`] attached to the index,
+/// as a move of the channel attaches it.
+fn published(host: &Host, name: &str, version: &str, promoted: bool) {
     let store = &host.fakes.store;
     let meta = ArtifactMeta::new(
         Ecosystem::new("eco"),
@@ -319,27 +327,39 @@ fn published(host: &Host, name: &str, version: &str, accepted: bool) {
         &Version::new(version),
     );
     store.name(&pointer, &index, None).unwrap();
-    if accepted {
-        let gate = SignerId::new("gate");
+    if promoted {
+        let promoter = SignerId::new(PROMOTER);
         let theirs = timber_fakes::FakeSigner::new();
-        theirs.hold(&gate);
-        let claim = Claim {
-            subject: index.clone(),
-            kind: ClaimKind::Acceptance,
-            revision: Revision::new("p1b11s4"),
-            build: None,
-            body: Value::Null,
+        theirs.hold(&promoter);
+        let promotion = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new(name),
+            to: timber_seams::Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: promoter.clone(),
+            asker: Some(Asker::Ci),
+            cause: None,
+            policy: timber_seams::Satisfied {
+                revision: Revision::new("p1b11s4"),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
         };
+        let claim = promotion.claim(Revision::new("p1b11s4"));
         store
-            .attach(&index, &theirs.sign(&claim, &gate).unwrap())
+            .attach(&index, &theirs.sign(&claim, &promoter).unwrap())
             .unwrap();
     }
 }
 
-/// The host's checkout pinning `pkg 1.1.0`, which the gate accepted,
-/// `lib 2.0.0`, which it did not, and `left-pad 1.3.0`, which the store
-/// does not name, under a policy for layouts requiring the gate's
-/// acceptance.
+/// The host's checkout pinning `pkg 1.1.0`, which a move of `beta`
+/// reached, `lib 2.0.0`, which none did, and `left-pad 1.3.0`, which the
+/// store does not name, under a policy for layouts requiring a promotion
+/// by [`PROMOTER`].
 fn pinning_one_of_each(host: &Host) {
     pinning_one_of_each_served(host);
     // The fake stands for a projection whose clients read files, so the
@@ -370,13 +390,13 @@ fn pinning_one_of_each_served(host: &Host) {
         Audience::Layout,
         Required::Layout {
             claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Promotion,
                 check: None,
                 environment: None,
                 signers: vec![NamedSigner {
-                    id: SignerId::new("gate"),
-                    verified_by: "the gate's key".into(),
-                    kinds: vec![ClaimKind::Acceptance],
+                    id: SignerId::new(PROMOTER),
+                    verified_by: "ci's key".into(),
+                    kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
                 }],
                 asked_of: AskedOf::Every,
@@ -402,11 +422,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_pushes_through_the_given_lan
         host.head.as_str()
     );
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(
-        !Kept::at(&history).dir().exists(),
-        "the push kept something"
-    );
+    assert_eq!(publishes(&host), [], "the push kept something");
     assert!(!file.exists(), "the push wrote a bindings file");
     assert!(!host.given_key().exists(), "the push made a key");
 }
@@ -427,9 +443,9 @@ fn the_built_binary_on_a_host_with_no_bindings_file_pushes_through_the_given_lan
 fn the_built_binary_answers_status_from_the_hosts_record() {
     let host = Host::new();
     let index = Digest::of(b"the index");
-    let history = History::open(&host.repo).unwrap();
-    Kept::at(&history)
-        .write(&Entry {
+    record_publish(
+        &host,
+        timber_seams::Publish {
             component: ComponentName::new("repository"),
             version: Version::new("0.1.0"),
             tag: "v0.1.0".into(),
@@ -438,8 +454,9 @@ fn the_built_binary_answers_status_from_the_hosts_record() {
             index: index.clone(),
             store: store(),
             notes: None,
-        })
-        .unwrap();
+            link: None,
+        },
+    );
 
     assert!(!host.bindings_file().exists());
     let out = host.binary(&["status", "--json"]);
@@ -470,15 +487,13 @@ fn the_built_binary_answers_status_from_the_hosts_record() {
 
 // Requirement: Verify lists reports as it lists every claim
 
-// Requirement: The apply's host tells its own gate of a report
-
 // Requirement: Status shows each version's notes from git
 
 // Requirement: An unbound host answers absent
-/// The digest `chained` names as the claim that satisfied the policy for
-/// `version`'s promotion.
-fn acceptance(version: &str) -> Digest {
-    Digest::of(format!("{version}'s acceptance").as_bytes())
+/// The digest a promotion of `version` names as the claim that satisfied
+/// the policy it was judged under: the version's provenance.
+fn provenance(version: &str) -> Digest {
+    Digest::of(format!("{version}'s provenance").as_bytes())
 }
 
 // Requirement: The environments on the command line
@@ -493,9 +508,9 @@ fn acceptance(version: &str) -> Digest {
 #[test]
 fn a_broken_bindings_file_is_the_channels_answer_and_the_record_still_answers() {
     let host = Host::new();
-    let history = History::open(&host.repo).unwrap();
-    Kept::at(&history)
-        .write(&Entry {
+    record_publish(
+        &host,
+        timber_seams::Publish {
             component: ComponentName::new("repository"),
             version: Version::new("0.1.0"),
             tag: "v0.1.0".into(),
@@ -504,8 +519,9 @@ fn a_broken_bindings_file_is_the_channels_answer_and_the_record_still_answers() 
             index: Digest::of(b"the index"),
             store: store(),
             notes: None,
-        })
-        .unwrap();
+            link: None,
+        },
+    );
     host.bind("[landing\n");
     let out = host.binary(&["status", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
@@ -526,6 +542,25 @@ fn a_broken_bindings_file_is_the_channels_answer_and_the_record_still_answers() 
         "{json}"
     );
     assert_eq!(json["value"]["published"]["answer"], "ok", "{json}");
+    assert_eq!(
+        (&json["drive"], &json["store"]),
+        (
+            &serde_json::json!("local"),
+            &serde_json::json!("timber_local")
+        ),
+        "{json}"
+    );
+
+    let out = host.binary(&["status"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        printed
+            .lines()
+            .any(|line| line.starts_with("drive local, store timber_local")),
+        "{printed}"
+    );
+    assert_eq!(printed.lines().last(), Some("drive local"), "{printed}");
 }
 
 #[test]
@@ -552,6 +587,11 @@ fn status_in_a_directory_that_is_no_repository_exits_3_naming_it() {
 #[test]
 fn status_page_where_the_remote_names_no_owner_and_name_is_unreadable_and_names_nothing() {
     let host = Host::new();
+    let shared = host.root().join("shared.git");
+    git(
+        &host.repo,
+        &["remote", "set-url", "origin", shared.to_str().unwrap()],
+    );
     let out = host.binary(&["status", "--page", "--json"]);
     assert_eq!(out.status.code(), Some(3), "{out:?}");
     let json: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -600,8 +640,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_is_bound_to_the_given_profil
     );
     assert_eq!(host.tags(), Vec::<String>::new());
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(!Kept::at(&history).dir().exists());
+    assert_eq!(publishes(&host), []);
     assert!(
         !layout.exists(),
         "the refused publish made the given layout"
@@ -640,8 +679,7 @@ fn the_built_binary_in_a_checkout_with_several_remotes_and_no_origin_names_them_
     );
     assert_eq!(host.tags(), Vec::<String>::new());
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(!Kept::at(&history).dir().exists());
+    assert_eq!(publishes(&host), []);
     assert!(
         !host.root().join("data").exists(),
         "a layout or a key was made"
@@ -672,8 +710,6 @@ fn the_built_binary_with_no_home_and_no_configuration_directory_answers_absent_n
     );
     assert_eq!(host.tags(), Vec::<String>::new());
     assert_eq!(host.changed(), Vec::<String>::new());
-    let history = History::open(&host.repo).unwrap();
-    assert!(!Kept::at(&history).dir().exists());
     assert!(!data.exists(), "a layout or a key was made");
     assert!(!state.exists(), "a record or a lock was made");
     assert!(!host.bindings_file().exists());
@@ -684,9 +720,9 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
     let host = Host::new();
     host.push_main();
     let index = Digest::of(b"the index");
-    let history = History::open(&host.repo).unwrap();
-    Kept::at(&history)
-        .write(&Entry {
+    record_publish(
+        &host,
+        timber_seams::Publish {
             component: ComponentName::new("repository"),
             version: Version::new("0.1.0"),
             tag: "v0.1.0".into(),
@@ -695,8 +731,9 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
             index: index.clone(),
             store: store(),
             notes: None,
-        })
-        .unwrap();
+            link: None,
+        },
+    );
     // One promotion of stable on origin's ledger refs, where the given
     // ledger is kept, and none in the checkout's own.
     let promotion = Promotion {
@@ -709,9 +746,11 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
         from: None,
         predecessor: None,
         asked_by: SignerId::new("host"),
+        asker: None,
+        cause: None,
         policy: timber_seams::Satisfied {
             revision: host.head.clone(),
-            claims: vec![acceptance("0.1.0")],
+            claims: vec![provenance("0.1.0")],
         },
         at: 1_793_000_000,
     };
@@ -720,12 +759,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
         .signer
         .sign(&promotion.claim(host.head.clone()), &SignerId::new("host"))
         .unwrap();
-    let origin = timber::profiles::ledger::git_ref::GitRef::new(&host.repo, Some("origin".into()));
-    timber_seams::Ledger::append(&origin, &stable(), &envelope, None).unwrap();
-    git(
-        &host.repo,
-        &["update-ref", "-d", "refs/timber/ledger/stable"],
-    );
+    timber_seams::Ledger::append(&drive_store(&host), &stable(), &envelope, None).unwrap();
 
     let out = host.binary(&["status", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
@@ -867,10 +901,10 @@ fn over_the_file(host: &Host) -> Binding {
     let mut seams = host.fakes.seams();
     seams.policy = Box::new(PolicyFile::new(&host.repo));
     Binding {
+        drive: timber::profiles::ledger::drive::open::local(),
         seams,
         store: store(),
         signer: None,
-        gate: Teller::Job(JOB.into()),
         trust: Vec::new(),
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
     }
@@ -882,10 +916,11 @@ fn policy_through_the_command_line_prints_the_givens_beside_a_line_value_for_val
     fs::write(
         host.repo.join(".config/timber.toml"),
         format!(
-            "{POLICY}\n[signers.gate]\nssh = \"ssh-ed25519 GGGG\"\nkinds = [\"acceptance\"]\n\n\
+            "{POLICY}\n[signers.ci]\nssh = \"ssh-ed25519 CCCC\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
              [signers.verifier]\nssh = \"ssh-ed25519 VVVV\"\nkinds = [\"rebuild\"]\n\n\
              [acceptance]\nrequire = []\n\n\
-             [channels.stable]\nrequire = [{{ kind = \"rebuild\", signers = [\"verifier\"] }}]\n"
+             [channels.stable]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"ci\"] }},\n  \
+             {{ kind = \"rebuild\", signers = [\"verifier\"] }},\n]\n"
         ),
     )
     .unwrap();
@@ -923,7 +958,9 @@ fn policy_through_the_command_line_prints_the_givens_beside_a_line_value_for_val
     );
     let policy = &stable["policy"]["value"]["channel"];
     assert_eq!(policy["bound_to"], "beta");
-    assert_eq!(policy["promoted_by"][0]["id"], "gate");
+    // A given channel is promoted by every signer the file lets claim a
+    // promotion, and its line's claims are its policy's alone.
+    assert_eq!(policy["promoted_by"][0]["id"], "ci");
     let claims = &policy["claims"];
     let kinds: Vec<&str> = claims
         .as_array()
@@ -931,8 +968,8 @@ fn policy_through_the_command_line_prints_the_givens_beside_a_line_value_for_val
         .iter()
         .map(|c| c["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["acceptance", "rebuild"]);
-    assert_eq!(claims[0]["signers"][0]["id"], "gate");
+    assert_eq!(kinds, ["provenance", "rebuild"]);
+    assert_eq!(claims[0]["signers"][0]["id"], "ci");
     assert!(claims[0].get("asked_of").is_none(), "{claims}");
     assert_eq!(claims[1]["asked_of"], "built", "{claims}");
     assert_eq!(channels.len(), 2, "{printed}");
@@ -1132,9 +1169,9 @@ fn a_signer_no_bound_profile_reads_makes_verify_unreadable() {
         host.repo.join(".config/timber.toml"),
         format!(
             "{POLICY}\n[signers.laptop]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n\
-             [signers.x]\nkey = \"hello\"\nkinds = [\"acceptance\"]\n\n\
+             [signers.x]\nkey = \"hello\"\nkinds = [\"review\"]\n\n\
              [acceptance]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"laptop\"] }},\n  \
-             {{ kind = \"acceptance\", signers = [\"x\"] }},\n]\n",
+             {{ kind = \"review\", signers = [\"x\"] }},\n]\n",
             key.public_key().to_openssh().unwrap()
         ),
     )
@@ -1224,4 +1261,43 @@ fn the_binary_names_its_revision_and_its_build() {
             timber::BUILD
         )
     );
+}
+
+/// The drive `local`'s store of `host`, opened alone in the host's state
+/// folder, keeping the records of the repository its remote names.
+fn drive_store(host: &Host) -> timber::profiles::ledger::drive::alone::Alone {
+    use timber::profiles::ledger::drive::{alone::Alone, keeper, open};
+    let state = host.root().join("state").join("timber");
+    let drive = open::local();
+    let repository = timber::bindings::repository_named(&host.repo, Some("origin"))
+        .expect("the host's remote names its repository");
+    Alone::open(
+        &state,
+        &drive,
+        None,
+        keeper::Keeping::new(&repository, &[]),
+        keeper::Reading::new(&state, &drive, false),
+    )
+    .expect("the drive's store opens")
+}
+
+/// `publish` recorded in the host's drive store, as a publish there
+/// records it.
+fn record_publish(host: &Host, publish: timber_seams::Publish) {
+    timber_seams::Ledger::record(&drive_store(host), &timber_seams::Record::Publish(publish))
+        .expect("the publish is recorded");
+}
+
+/// Every publish the host's drive store holds, none where it holds none;
+/// where the checkout's remote names no repository, none, the drive's
+/// store not even made.
+fn publishes(host: &Host) -> Vec<timber_seams::Publish> {
+    if timber::bindings::repository_named(&host.repo, Some("origin")).is_err() {
+        assert!(
+            !host.root().join("state/timber/stores").exists(),
+            "a store was made for a checkout whose remote names no repository"
+        );
+        return Vec::new();
+    }
+    timber_seams::Ledger::published(&drive_store(host), None).unwrap_or_default()
 }

@@ -48,7 +48,7 @@ is_publish() {
 
 deny() { # the refused command, as its program and verb
   local reason
-  reason="This repository publishes through timber alone: \`$1\` would put bytes in a registry that no landing's verdicts named and no gate accepted. Land the work first, then run \`timber publish <revision>\` for the landed revision; timber derives the version, packs and offers every component's artifacts and attaches their claims."
+  reason="This repository publishes through timber alone: \`$1\` would put bytes in a registry that no landing's verdicts named and no counted move reached. Land the work first, then run \`timber publish <revision>\` for the landed revision; timber derives the version, packs and offers every component's artifacts and attaches their claims."
   jq -n --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
   exit 0
 }

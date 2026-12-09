@@ -26,6 +26,7 @@
 
 use std::io::{self, BufRead as _, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -47,11 +48,17 @@ use crate::commands::status::overview_in;
 use crate::{render, Binding, REVISION};
 
 pub mod host;
+pub mod keeper;
 pub mod page;
 #[cfg(test)]
 mod serving_process;
+#[cfg(test)]
+mod tests;
 
+use crate::profiles::ledger::drive::open::Accounts;
+use crate::profiles::ledger::drive::protocol::SOCKET;
 use host::{Host, Serving, SERVING_NAME};
+use keeper::Leading;
 
 /// How long the process waits with nothing asked before it ends.
 pub const IDLE: Duration = Duration::from_secs(600);
@@ -115,10 +122,13 @@ fn serving(address: SocketAddr) -> Source {
 }
 
 /// The serving process at `address` over `host`, each checkout bound as
-/// the host binds it ([`Host::bind_for`]), ending once nothing has asked
-/// for `idle` and no checkout the host's file names holds a rendered
-/// layout its projection serves ([`host::serves_a_layout`]); while one
-/// does, the idle time starts again, since the ecosystem's client cannot
+/// the host binds it ([`Host::bind_for`]), leading timber's store of each
+/// drive a command asks of it on `keeper.sock` in the host's state folder
+/// ([`keeper::Leading`]), ending once nothing has asked for `idle`, no
+/// event of a store it leads waits to sync, and no checkout the host's
+/// file names holds a rendered layout its projection serves
+/// ([`host::serves_a_layout`]); while one does, the idle time starts
+/// again, since the ecosystem's client cannot
 /// start the process (one-serving-process-answers-a-host). It takes the
 /// host's serving lock before it binds the address, and answers
 /// [`Served::Held`] at once where another holds it; an address that
@@ -133,6 +143,18 @@ pub fn serve_on(address: SocketAddr, host: &Host, idle: Duration) -> SeamResult<
         idle,
         Arc::new(move |checkout: &Path, command| bound.bind_for(checkout, command)),
     )
+}
+
+/// The host's serving lock as this process took it, let go as it is
+/// dropped, on each return of the process. It is unlocked, not only
+/// closed: the lock is held by every copy of its descriptor, and a
+/// process another thread spawns holds one until it runs.
+struct Taken(std::fs::File);
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 /// How the process binds a checkout on any of its threads.
@@ -152,9 +174,9 @@ pub fn serve_with(
     // copy of the lock's descriptor until it runs; the lock is asked
     // again for a moment before another is taken to hold it.
     let asked = Instant::now();
-    loop {
+    let lock = loop {
         match lock.try_lock() {
-            Ok(()) => break,
+            Ok(()) => break Taken(lock),
             Err(std::fs::TryLockError::WouldBlock) if asked.elapsed() >= HELD => {
                 return Ok(Served::Held)
             }
@@ -167,7 +189,7 @@ pub fn serve_with(
                 ))
             }
         }
-    }
+    };
     let unbound = |e: io::Error| {
         SeamError::unreadable(
             &serving(address),
@@ -177,8 +199,47 @@ pub fn serve_with(
     };
     let listener = TcpListener::bind(address).map_err(unbound)?;
     listener.set_nonblocking(true).map_err(unbound)?;
+    // The stores' socket, made again over one a process before it left:
+    // the lock is this process's, so no other answers on it.
+    let socket = host.state.join(SOCKET);
+    let unsocketed = |e: io::Error| {
+        SeamError::unreadable(
+            &Source::host(&socket),
+            socket.display().to_string(),
+            Some(e.to_string()),
+        )
+    };
+    let _ = std::fs::remove_file(&socket);
+    let keepers = UnixListener::bind(&socket).map_err(unsocketed)?;
+    keepers.set_nonblocking(true).map_err(unsocketed)?;
+    let leading = Arc::new(
+        Leading::new(
+            &host.state,
+            host.accounts().map(|folder| Accounts::at(&folder)),
+        )
+        .map_err(unsocketed)?,
+    );
     let asked = Arc::new(Mutex::new(Instant::now()));
     loop {
+        match keepers.accept() {
+            Ok((stream, _)) => {
+                *asked.lock().expect("the moment asked") = Instant::now();
+                let leading = Arc::clone(&leading);
+                let asked = Arc::clone(&asked);
+                thread::spawn(move || {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = leading.serve(stream);
+                    *asked.lock().expect("the moment asked") = Instant::now();
+                });
+                continue;
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
+            Err(e) => return Err(unsocketed(e)),
+        }
         match listener.accept() {
             Ok((stream, _)) => {
                 *asked.lock().expect("the moment asked") = Instant::now();
@@ -192,11 +253,14 @@ pub fn serve_with(
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 if asked.lock().expect("the moment asked").elapsed() >= idle {
-                    if host::serves_a_layout(host, &*bind) {
+                    if host::serves_a_layout(host, &*bind) || leading.waiting() {
                         *asked.lock().expect("the moment asked") = Instant::now();
                         continue;
                     }
                     drop(listener);
+                    drop(keepers);
+                    let _ = std::fs::remove_file(&socket);
+                    drop(leading);
                     drop(lock);
                     return Ok(Served::Idle);
                 }
@@ -395,12 +459,18 @@ pub fn respond_with(
             };
             match last {
                 "status.json" => {
-                    let answer = overview_of(host, bind, &repository);
-                    Response::json(status_of(&answer), &answer_json(&answer))
+                    let (answer, drive) = overview_of(host, bind, &repository);
+                    Response::json(
+                        status_of(&answer),
+                        &crate::commands::status::document(&answer, drive.as_ref()),
+                    )
                 }
                 "status" => {
-                    let answer = overview_of(host, bind, &repository);
-                    Response::html(status_of(&answer), page::repository(&repository, &answer))
+                    let (answer, drive) = overview_of(host, bind, &repository);
+                    Response::html(
+                        status_of(&answer),
+                        page::repository(&repository, &answer, drive.as_ref()),
+                    )
                 }
                 _ => not_found(path),
             }
@@ -518,10 +588,24 @@ fn not_found(path: &str) -> Response {
 }
 
 /// The status answer in the checkout that last named `repository`, as
-/// `timber status --json` makes it there.
-fn overview_of(host: &Host, bind: Bind<'_>, repository: &RepositoryName) -> SeamResult<Overview> {
-    let checkout = host::checkout_of(host, repository)?;
-    overview_in(&bind(&checkout, For::Status), &checkout, "main", None, None)
+/// `timber status --json` makes it there, and the drive whose store its
+/// binding read, none where no checkout names it or its binding failed
+/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+fn overview_of(
+    host: &Host,
+    bind: Bind<'_>,
+    repository: &RepositoryName,
+) -> (SeamResult<Overview>, Option<weir_resident::store::DriveId>) {
+    let checkout = match host::checkout_of(host, repository) {
+        Ok(checkout) => checkout,
+        Err(not) => return (Err(not), None),
+    };
+    let binding = bind(&checkout, For::Status);
+    let drive = binding.as_ref().ok().map(|b| b.drive.clone());
+    (
+        overview_in(&binding, &checkout, "main", None, None, None),
+        drive,
+    )
 }
 
 /// Every repository the host's file names, in turn, each row made by the
@@ -535,8 +619,14 @@ fn repositories(host: &Host, bind: Bind<'_>) -> SeamResult<Repositories> {
         .into_iter()
         .map(|(repository, checkout)| {
             let checkout = checkout?;
-            let overview =
-                overview_in(&bind(&checkout, For::Status), &checkout, "main", None, None)?;
+            let overview = overview_in(
+                &bind(&checkout, For::Status),
+                &checkout,
+                "main",
+                None,
+                None,
+                None,
+            )?;
             Ok(row(&repository, &overview))
         })
         .collect();

@@ -11,30 +11,21 @@
 //! (the-host-binds-its-seams-in-one-file); timber keeps no credential
 //! that reaches a target (timber-keeps-no-credential).
 //!
-//! After the core's apply has answered a report claim, the command tells
-//! the host's gate of it as the publish command tells it of a version:
-//! where the bindings file names this host's own steps as what tells it,
-//! or names no `[gate]` (the-host-binds-its-seams-in-one-file), it asks
-//! the core to move each channel that comes after the environment, in the
-//! same run, and prints each channel's answer beside the apply's; where
-//! the file names a job, it says so and asks the gate nothing
-//! (the-core-starts-nothing-after-an-offer-or-a-landing). The core's
-//! apply reaches nothing of the gate: this step, the host's binding of
-//! what tells it, calls one and then the other. Its exit is the worst of
-//! the apply's, the report's and each channel's, a channel held counting
-//! as refused (absent-refused-and-unreadable-are-three-answers).
+//! An apply moves no channel and tells nothing after its report: a
+//! channel an `after` makes moves only at `timber follow`, the policy's
+//! move (an-after-channel-moves-only-to-what-every-environment-last-reported,
+//! the-core-starts-nothing-after-an-offer-or-a-landing). Its exit is the
+//! worst of the apply's and the report's
+//! (absent-refused-and-unreadable-are-three-answers).
 
 use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use serde_json::{json, Value};
-use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{answer_json, apply, Applied, ApplyAsk};
 use timber_seams::{Branch, ComponentName, EnvironmentName, SeamError, SeamResult};
 
-use crate::bindings::Teller;
-use crate::commands::{now, promote};
+use crate::commands::now;
 use crate::{render, unsigned, Binding};
 
 #[derive(Debug, Args)]
@@ -49,78 +40,30 @@ pub struct ApplyArgs {
     /// environment.
     #[arg(long, default_value = "main")]
     pub branch: String,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
 }
 
-/// The core's apply answer and, where it answered a report claim, what
-/// tells the gate of it; none where the report is not one, so no gate is
-/// asked.
-struct Converged {
-    applied: Applied,
-    after: Option<Gate>,
-}
-
-/// What became of telling the gate of an environment's report.
-#[derive(Clone, Debug, PartialEq)]
-enum Gate {
-    /// This host's apply told its own gate, and this is its answer for
-    /// each channel that comes after the environment.
-    Told(SeamResult<Follows>),
-    /// A job outside timber tells the gate, in the file's words; the
-    /// gate was not asked, and no channel moved.
-    Job(String),
-}
-
-impl Gate {
-    /// The apply's `after` member, in the core's one form.
-    fn json(&self) -> Value {
-        match self {
-            Gate::Told(answer) => {
-                let mut value = answer_json(answer);
-                value["told_by"] = json!("apply");
-                value
-            }
-            Gate::Job(words) => json!({ "told_by": "job", "job": words }),
-        }
-    }
-
-    /// The exit code the gate's part adds: each channel's by its kind, a
-    /// channel held counting as refused; a job adds none, the apply
-    /// having done what it was asked.
-    fn code(&self) -> i32 {
-        match self {
-            Gate::Told(Err(not)) => render::code(not),
-            Gate::Told(Ok(follows)) => {
-                render::worst(follows.channels.iter().map(|(_, after)| match after {
-                    Ok(After::Held { .. }) => render::REFUSED,
-                    other => render::exit(other),
-                }))
-            }
-            Gate::Job(_) => render::OK,
-        }
-    }
-}
-
 pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
     let _ = if args.json {
-        json(out, &answer)
+        json(out, &answer, drive)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
-        Ok(converged) => render::worst(
-            [render::exit(&converged.applied.report)]
-                .into_iter()
-                .chain(converged.after.iter().map(Gate::code)),
-        ),
+        Ok(applied) => render::exit(&applied.report),
         Err(not) => render::code(not),
     }
 }
 
-fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Converged> {
+fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Applied> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let signer = binding.signer.clone().ok_or_else(unsigned)?;
     let history = binding.history(at)?;
@@ -131,42 +74,18 @@ fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
         signer,
         at: now(),
     };
-    let applied = apply(&binding.seams, &history, &ask)?;
-    // Only once the apply has answered a report claim: the gate, told of
-    // it, where this host's own steps are what tell it
-    // (the-core-starts-nothing-after-an-offer-or-a-landing).
-    let after = applied.report.is_ok().then(|| match &binding.gate {
-        Teller::Publish => Gate::Told(follow(
-            &binding.seams,
-            &history,
-            &FollowAsk {
-                branch: ask.branch.clone(),
-                component: Some(applied.component.clone()),
-                environment: applied.environment.clone(),
-                signer: ask.signer.clone(),
-                at: now(),
-            },
-        )),
-        Teller::Job(words) => Gate::Job(words.clone()),
-    });
-    Ok(Converged { applied, after })
+    apply(&binding.seams, &history, &ask)
 }
 
-/// The answer as one JSON document: the apply's, in the core's one form,
-/// with its `after` member where the gate was told.
-fn json(out: &mut dyn Write, answer: &SeamResult<Converged>) -> io::Result<()> {
-    let value = match answer {
-        Ok(converged) => {
-            let mut value = answer_json::<&Applied>(&Ok(&converged.applied));
-            if let Some(gate) = &converged.after {
-                value["value"]["after"] = gate.json();
-            }
-            value
-        }
-        Err(not) => answer_json::<()>(&Err(not.clone())),
-    };
-    serde_json::to_writer_pretty(&mut *out, &value)?;
-    writeln!(out)
+/// The answer as one JSON document: the apply's, in the core's one form.
+fn json(
+    out: &mut dyn Write,
+    answer: &SeamResult<Applied>,
+    drive: Option<&weir_resident::store::DriveId>,
+) -> io::Result<()> {
+    let mut value = answer_json(answer);
+    render::in_drive(&mut value, drive);
+    render::document(out, &value)
 }
 
 /// One part of the answer under its label: its value, or its own answer
@@ -191,12 +110,10 @@ fn part<T>(
 /// its chain's head names and whether it was applied; then what the
 /// environment ran before and what the target's report says it runs
 /// after, each its digest or its unread answer; and the report claim's
-/// digest, or the answer given in its place; and where the gate was
-/// told, what it answered for each channel that comes after the
-/// environment, or the job that tells it.
-fn text(out: &mut dyn Write, answer: &SeamResult<Converged>) -> io::Result<()> {
-    let (applied, after) = match answer {
-        Ok(converged) => (&converged.applied, &converged.after),
+/// digest, or the answer given in its place.
+fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
+    let applied = match answer {
+        Ok(applied) => applied,
         Err(not) => return render::not(out, "", not),
     };
     let done = if applied.applied {
@@ -213,69 +130,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Converged>) -> io::Result<()> {
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
     })?;
-    part(out, "report", &applied.report, ToString::to_string)?;
-    match after {
-        Some(gate) => self::gate(out, &applied.environment, gate),
-        None => Ok(()),
-    }
-}
-
-/// The gate's part, below the report: each channel that comes after the
-/// environment with its answer, a move as the promote command prints it,
-/// or the job that tells the gate.
-fn gate(out: &mut dyn Write, environment: &EnvironmentName, gate: &Gate) -> io::Result<()> {
-    let follows = match gate {
-        Gate::Job(words) => {
-            return writeln!(
-                out,
-                "  after: the gate is told by \"{words}\", and no channel moved"
-            )
-        }
-        Gate::Told(Err(not)) => {
-            writeln!(out, "  after:")?;
-            return render::not(out, "    ", not);
-        }
-        Gate::Told(Ok(follows)) => follows,
-    };
-    if follows.channels.is_empty() {
-        return writeln!(out, "  after: no channel comes after {environment}");
-    }
-    writeln!(out, "  after:")?;
-    for (channel, after) in &follows.channels {
-        match after {
-            Ok(After::Promoted(promoted)) => {
-                let mut moved = Vec::new();
-                promote::text(&mut moved, &Ok(promoted.clone()))?;
-                for line in String::from_utf8_lossy(&moved).lines() {
-                    writeln!(out, "    {line}")?;
-                }
-            }
-            Ok(After::Held { reports }) => {
-                writeln!(
-                    out,
-                    "    {channel} held, its environments not at one index:"
-                )?;
-                for (environment, newest) in reports {
-                    match newest {
-                        Ok(n) => writeln!(
-                            out,
-                            "      {environment} last reported {} ({})",
-                            n.report.version, n.report.index
-                        )?,
-                        Err(not) => {
-                            writeln!(out, "      {environment}:")?;
-                            render::not(out, "        ", not)?;
-                        }
-                    }
-                }
-            }
-            Err(not) => {
-                writeln!(out, "    {channel}:")?;
-                render::not(out, "      ", not)?;
-            }
-        }
-    }
-    Ok(())
+    part(out, "report", &applied.report, ToString::to_string)
 }
 
 #[cfg(test)]
@@ -290,14 +145,14 @@ mod tests {
     use timber_core::answer_json;
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
     use timber_seams::{
-        Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName, Claim, ClaimKind,
-        DeclaredEnvironment, Digest, Ecosystem, EcosystemName, IndexMeta, Ledger, Manifest, Moved,
-        NamedSigner, Promotion, Required, RequiredClaim, Revision, Running, Satisfied, Seam,
-        Signer, SignerId, Source, Store, TargetProfile, TargetTable, Version,
+        Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName, Claim,
+        ClaimKind, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, IndexMeta, Ledger,
+        Manifest, Moved, NamedSigner, Promotion, Required, RequiredClaim, Revision, Running,
+        Satisfied, Seam, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Version,
     };
 
     use super::*;
-    use crate::bindings::{self, For, Teller};
+    use crate::bindings::{self, For};
     use crate::commands::MOMENT;
     use crate::{profiles, Cli};
 
@@ -328,10 +183,12 @@ mod tests {
         }
     }
 
-    /// The gate, whose acceptance every channel here requires.
-    const GATE: &str = "gate";
+    /// The builder, whose provenance of each artifact every channel here
+    /// requires.
+    const BUILDER: &str = "builder";
 
-    /// The host, which signed the promotions.
+    /// The host, which signed the promotions, among every channel's
+    /// promoters here.
     const HOST: &str = "host";
 
     /// When the fake target's apply converges.
@@ -383,7 +240,8 @@ mod tests {
         }
     }
 
-    /// A channel's policy requiring a claim of each `(kind, signer)`.
+    /// A channel's policy requiring a claim of each `(kind, signer)`,
+    /// promoted by the host, which signs a person's move of it too.
     fn requiring(claims: &[(ClaimKind, &str)]) -> Required {
         Required::Channel {
             claims: claims
@@ -397,8 +255,8 @@ mod tests {
                 })
                 .collect(),
             bound_to: None,
-            promoted_by: vec![],
-            approvers: vec![],
+            promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
+            approvers: Approvers::NoneNamed(vec![named(HOST, &[ClaimKind::Promotion])]),
         }
     }
 
@@ -420,8 +278,9 @@ mod tests {
     }
 
     /// A repository on `main` declaring `swancloud-srv`, landed; the fakes
-    /// holding its 0.3.0 and 0.4.0, each index accepted by the gate; `beta`
-    /// and `stable` each promoted to 0.4.0 by the host; and the fake target
+    /// holding its 0.3.0 and 0.4.0, each artifact carrying the builder's
+    /// provenance; `beta` and `stable` each promoted to 0.4.0 by the host,
+    /// among their promoters; and the fake target
     /// bound under `fake`, `cache` running 0.3.0 on it.
     struct Scratch {
         dir: TempDir,
@@ -468,9 +327,16 @@ mod tests {
             scratch
         }
 
-        /// `swancloud-srv` at `version` put in the fake store, its index
-        /// carrying the gate's acceptance; the index's digest.
+        /// `swancloud-srv` at `version` tagged at the head and put in the
+        /// fake store, its one artifact carrying the builder's provenance;
+        /// the index's digest.
         fn published(&self, version: &str) -> Digest {
+            let repo = git2::Repository::open(&self.repo).unwrap();
+            let head = repo
+                .find_object(git2::Oid::from_str(self.head.as_str()).unwrap(), None)
+                .unwrap();
+            repo.tag_lightweight(&format!("swancloud-srv-v{version}"), &head, false)
+                .unwrap();
             let store = &self.fakes.store;
             let version = Version::new(version);
             let meta = ArtifactMeta::new(
@@ -493,29 +359,34 @@ mod tests {
             let index = IndexMeta::new(
                 ComponentName::new(COMPONENT),
                 version,
-                vec![Artifact { digest, meta }],
+                vec![Artifact {
+                    digest: digest.clone(),
+                    meta,
+                }],
             )
             .unwrap()
             .published_from(self.head.clone(), None);
             let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-            let gate = SignerId::new(GATE);
+            let builder = SignerId::new(BUILDER);
             let signer = FakeSigner::new();
-            signer.hold(&gate);
+            signer.hold(&builder);
             let claim = Claim {
-                subject: index.clone(),
-                kind: ClaimKind::Acceptance,
+                subject: digest.clone(),
+                kind: ClaimKind::Provenance,
                 revision: self.head.clone(),
                 build: None,
                 body: json!(null),
             };
             store
-                .attach(&index, &signer.sign(&claim, &gate).unwrap())
+                .attach(&digest, &signer.sign(&claim, &builder).unwrap())
                 .unwrap();
             index
         }
 
-        /// `channel` promoted by the host to 0.4.0, its first promotion,
-        /// its policy requiring the gate's acceptance.
+        /// `channel` promoted by the host to 0.4.0, its first promotion, a
+        /// person's move made in no run, its policy requiring the builder's
+        /// provenance and naming no approvers, so the host, which the policy
+        /// lets claim a promotion, counts for a person's move.
         fn promoted(&self, channel: &str) {
             let promotion = Promotion {
                 channel: ChannelName::new(channel),
@@ -527,6 +398,8 @@ mod tests {
                 from: None,
                 predecessor: None,
                 asked_by: SignerId::new(HOST),
+                asker: Some(timber_seams::Asker::Person),
+                cause: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![],
@@ -544,7 +417,7 @@ mod tests {
                 .unwrap();
             self.fakes.policy.require(
                 Audience::Channel(of(channel)),
-                requiring(&[(ClaimKind::Acceptance, GATE)]),
+                requiring(&[(ClaimKind::Provenance, BUILDER)]),
             );
         }
 
@@ -570,10 +443,10 @@ mod tests {
 
         fn binding(&self) -> Binding {
             Binding {
+                drive: crate::profiles::ledger::drive::open::local(),
                 seams: self.fakes.seams(),
                 store: Source::new(Seam::Store, "layout /srv/timber/layout"),
                 signer: Some(SignerId::new(HOST)),
-                gate: Teller::Job("the gate's job".into()),
                 trust: vec![],
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             }
@@ -640,7 +513,7 @@ mod tests {
                 format!("  before: {}", s.first),
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
-                "  after: the gate is told by \"the gate's job\", and no channel moved".into(),
+                "drive local".into(),
             ],
             "{printed}"
         );
@@ -662,14 +535,14 @@ mod tests {
         let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT, "--json"]);
         assert_eq!(code, render::OK, "{printed}");
         let mut printed: Value = serde_json::from_str(&printed).unwrap();
-        // The one thing beside the core's answer: the job that tells the
-        // gate of the report.
-        let after = printed["value"]
-            .as_object_mut()
-            .unwrap()
-            .remove("after")
-            .expect("the apply names what tells the gate");
-        assert_eq!(after, json!({ "told_by": "job", "job": "the gate's job" }));
+        assert!(
+            printed["value"].get("after").is_none(),
+            "the apply names a move after its report: {printed}"
+        );
+        // The one thing beside the core's answer: the drive whose store the
+        // apply recorded its report in.
+        let drive = printed.as_object_mut().unwrap().remove("drive");
+        assert_eq!(drive, Some(json!("local")));
         let core: SeamResult<Applied> = Ok(Applied {
             environment: EnvironmentName::new("cache"),
             component: ComponentName::new(COMPONENT),
@@ -688,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn a_target_that_keeps_no_marker_prints_its_unread_reason_asks_no_gate_and_exits_unreadable() {
+    fn a_target_that_keeps_no_marker_prints_its_unread_reason_and_exits_unreadable() {
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
         s.target.holds_no_marker();
@@ -711,6 +584,7 @@ mod tests {
                 "  report:".to_string(),
                 "    the target (fake) could not read what cache runs".to_string(),
                 NO_MARKER.to_string(),
+                "drive local".to_string(),
             ],
             "{printed}"
         );
@@ -745,7 +619,10 @@ mod tests {
         s.declares("prod", "stable", "fake", json!({}));
         s.fakes.policy.require(
             Audience::Channel(of("stable")),
-            requiring(&[(ClaimKind::Acceptance, GATE), (ClaimKind::Rebuild, "box")]),
+            requiring(&[
+                (ClaimKind::Provenance, BUILDER),
+                (ClaimKind::Rebuild, "box"),
+            ]),
         );
         let (code, printed) = s.run(&["apply", "prod"]);
         assert_eq!(code, render::REFUSED, "{printed}");
@@ -771,7 +648,8 @@ mod tests {
         assert_eq!(
             printed,
             format!(
-                "the policy (bound) holds no environment nowhere of swancloud-srv at {}\n",
+                "the policy (bound) holds no environment nowhere of swancloud-srv at {}\n\
+                 drive local\n",
                 s.head
             )
         );

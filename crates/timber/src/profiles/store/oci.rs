@@ -837,6 +837,7 @@ mod tests {
                 signer: timber_seams::SignerId::new("a tester"),
                 keyid: String::new(),
                 sig: vec![7, 7],
+                material: None,
             },
         )
     }

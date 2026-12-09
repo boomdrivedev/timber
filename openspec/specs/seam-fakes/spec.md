@@ -451,6 +451,50 @@ SHALL be recorded (`a-listed-signer-that-cannot-be-read-is-unreadable`).
 - **WHEN** a test names `hello` as a listing the fake signer does not read, and reads is asked of `hello` and of `a public key`
 - **THEN** the first is answered not read and the second read, each call recorded
 
+### Requirement: The fake keeper keeps publishes, reports and refusals
+
+The fake keeper SHALL keep in memory each publish, report and refusal
+it is given, answer them back as the keeper's contract says, record
+each call, and answer the sync a test sets, no backend where it sets
+none. It SHALL answer its read from the source until a test makes it
+unreachable, then as last read at the latest moment it answered from
+the source, unreadable where it answered none. A test SHALL be able to
+script any of these acts refused or unreadable.
+
+#### Scenario: A refusal kept
+
+- **WHEN** the core records a refused promotion through the fake keeper
+- **THEN** the fake keeper's calls name the refusal with its act, its source and its words
+
+#### Scenario: A record scripted unreadable
+
+- **WHEN** a test scripts the fake keeper's record of a publish unreadable with the words `disk full`
+- **THEN** recording a publish answers unreadable with `disk full`, the fake keeper holds no publish, and a refusal recorded meanwhile is held
+
+### Requirement: The fake signer tells the run a scripted identity signs in
+
+A test SHALL be able to script an identity of the fake signer as a CI
+job's, signing in a run on a branch it names, or on no branch. The fake
+SHALL then sign each claim as that identity in such a run at the
+claim's revision, carrying the run in the signature's material, and
+SHALL tell the run back at verify; an identity not so scripted SHALL
+sign in no run. A test SHALL be able to forge a signature's run.
+
+#### Scenario: main's CI job scripted
+
+- **WHEN** a test scripts `main` as signing in a run on `main`, and the fake signs a provenance about revision `4f2a9c1` as `main`
+- **THEN** verify names `main` and the run on `main` at `4f2a9c1`
+
+#### Scenario: A key's identity
+
+- **WHEN** the fake signs a claim as `desk`, which no test scripted as a CI job's
+- **THEN** verify names `desk` and no run
+
+#### Scenario: A run forged
+
+- **WHEN** a test forges a signature of `main` as made in a run on `dev`
+- **THEN** verify names `main` and the run on `dev`
+
 ### Requirement: The fake maker makes the target a test sets
 
 The fake binding's maker of targets from definitions SHALL answer each
@@ -468,3 +512,22 @@ it.
 
 - **WHEN** a test sets the maker to answer `fly` unreadable with words of its own
 - **THEN** the maker answers unreadable with those words, and records the call
+
+### Requirement: The fake keeper keeps policies
+
+The fake keeper SHALL keep in memory each policy it is given, holding
+one once where its newest declares the same environments and channels
+while it is reachable, and writing it whatever it holds once a test
+makes it unreachable, as the keeper's contract says. It SHALL answer
+them back, record each call, and let a test script a policy's record
+refused or unreadable while the other records are held.
+
+#### Scenario: A policy kept
+
+- **WHEN** the core records a policy through the fake keeper
+- **THEN** the fake keeper's calls name the record with the policy's revision, its environments and its channels, and its policies answer it
+
+#### Scenario: A policy's record scripted unreadable
+
+- **WHEN** a test scripts the fake keeper's record of a policy unreadable with the words `disk full`
+- **THEN** recording a policy answers unreadable with `disk full`, the fake keeper holds no policy, and a publish recorded meanwhile is held

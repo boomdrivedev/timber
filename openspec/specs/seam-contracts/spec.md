@@ -293,12 +293,12 @@ that signer and expired, never as current and never as absent (81).
 ### Requirement: The policy's contract
 
 The policy SHALL answer policy-for, given a repository at a landed
-revision and an audience of acceptance, a channel with its component,
-or a layout, with the claims required, each with the signers that may
-make it and what each may claim (82), or absent where no policy is
-declared. The policy for acceptance SHALL name no channel (83). The
-policy seam SHALL have no operation for the held givens apart from
-channels (136).
+revision and an audience of acceptance, the claims each version
+requires, a channel with its component, or a layout, with the claims
+required, each with the signers that may make it and what each may
+claim (82), or absent where no policy is declared. The policy for
+acceptance SHALL name no channel (83). The policy seam SHALL have no
+operation for the held givens apart from channels (136).
 
 #### Scenario: Acceptance names no channel
 
@@ -318,7 +318,7 @@ channels (136).
 #### Scenario: A channel's approvers
 
 - **WHEN** policy-for is asked for a channel whose policy names who may ask for it, and for one whose policy names none
-- **THEN** the first names those signers, and the second names none, which is any asker the gate verifies
+- **THEN** the first names those signers, and the second names none, which a check reads as any signer the policy lets claim a promotion
 
 #### Scenario: A given held off
 
@@ -460,6 +460,11 @@ channels of one name SHALL be two chains (125).
 - **WHEN** a promotion is appended to `beta` of `lib` and the chain of `beta` of `web` is asked
 - **THEN** the chain of `beta` of `web` is absent
 
+#### Scenario: The keeper's one profile
+
+- **WHEN** a host is bound with no bindings file and with one that names every table
+- **THEN** the keeper is timber's store for the command's drive in both, and no git ref or store attachment holds a chain
+
 ### Requirement: The core is handed one binding
 
 The core SHALL be handed the seams as one binding holding exactly one
@@ -519,9 +524,9 @@ A promotion claim's body SHALL be one type defined with the ledger seam,
 readable by a program and read back the same (57): the channel, the
 component, the version and index it moves to, the version and index it
 moves from or none for the channel's first, the digest of the promotion
-it follows or none, who asked, the revision the channel's policy was
-read at and the digests of the claims that satisfied it, and when, in
-seconds since the Unix epoch (33, 39, 105).
+it follows or none, who asked and its kind, the revision the channel's
+policy was read at and the digests of the claims that satisfied it, and
+when, in seconds since the Unix epoch (33, 39, 105).
 
 #### Scenario: A promotion's body read back
 
@@ -704,11 +709,11 @@ SHALL write such a channel as it wrote it before (57).
 ### Requirement: A report is a kind of claim
 
 A report SHALL be a claim kind a signer may be listed for, beside
-provenance, verdict, test, review, rebuild, acceptance and promotion
-(116, C.12). A claim the policy requires of kind report SHALL name the
-environment it is a report of, as a verdict names its check. It SHALL
-be asked of every artifact, and a report on the version's index SHALL
-satisfy it (7, 134).
+provenance, verdict, test, review, rebuild and promotion (116, C.12). A
+claim the policy requires of kind report SHALL name the environment it
+is a report of, as a verdict names its check. It SHALL be asked of
+every artifact, and a report on the version's index SHALL satisfy it
+(7, 134).
 
 #### Scenario: A report requirement written and read back
 
@@ -810,24 +815,32 @@ C.6).
 
 ### Requirement: The policy for a channel names its promoters, its askers and its binding
 
-The policy for a channel SHALL name the signers that may sign its
-promotion (32) and the signers that may ask for it, none meaning any
-asker the gate verifies (129, C.10), and the policy for a channel bound
-to another SHALL name the channel it is bound to (83).
+The policy for a channel SHALL name its promoters, who may sign the
+policy's move of it (a-channel-move-is-signed-by-whoever-makes-it), and
+its approvers, who may sign a person's move of it; where the channel
+names none, it SHALL say so and answer each signer the policy lets claim
+a promotion as one that may sign a person's move (C.10). The policy for
+a channel bound to another SHALL name the channel it is bound to (83).
 
 #### Scenario: A bound channel's policy
 
 - **WHEN** policy-for is asked for `stable`, bound to `beta`
-- **THEN** it names `beta` as the channel it is bound to, the signers that may sign its promotion and those that may ask for it
+- **THEN** it names `beta` as the channel it is bound to, its promoters and its approvers
+
+#### Scenario: A channel that names no approvers
+
+- **WHEN** policy-for is asked for `stable`, which names no approvers, and the policy lets `main` and `desk` claim a promotion
+- **THEN** it answers that `stable` names no approvers, and `main` and `desk` as the signers that may sign a person's move of it
 
 ### Requirement: The policy answers the channels in force
 
 The policy SHALL answer channels, given a repository at a landed
 revision, with every channel its policy declares or gives, once each,
 ordered by name and then by component, each with the one component it
-belongs to (125) and how it moves: on each accepted publish, with
-releases alone or prereleases too, by a promotion alone, or bound to a
-channel of the same component (37, 83, 131, C.10).
+belongs to (125) and how it moves: on each publish that carries the
+claims each version requires, by the policy's move, with releases alone
+or prereleases too, by a promotion alone, or bound to a channel of the
+same component (37, 83, 131, C.10).
 
 #### Scenario: Channels ordered by name, then component
 
@@ -1173,6 +1186,198 @@ every path under the given rule.
 - **WHEN** a declarations answer holding two components, a task, a rule and projections is written in its machine-readable form and read back
 - **THEN** it is the same value
 
+### Requirement: The keeper records a publish, a report and a refusal
+
+The keeper SHALL record a publish, a report or a refusal it is given,
+answering it held. A record whose like the keeper holds already SHALL be
+answered held and written once: a publish by its component and version,
+a report by its envelope's digest. Where the store cannot take it, the
+record SHALL be unreadable with the store's words.
+
+#### Scenario: A publish recorded twice
+
+- **WHEN** the same publish of `0.2.0` of `lib` is recorded twice
+- **THEN** both answer held, and the keeper answers one publish of `0.2.0`
+
+### Requirement: The keeper answers the publishes it holds
+
+The keeper SHALL answer the publishes of the repository it holds, of
+one component or of every one, in the order they were recorded, each as
+it was recorded, absent where it holds none, and unreadable naming a
+record that cannot be read, never as absent.
+
+#### Scenario: Two components' publishes
+
+- **WHEN** `0.1.0` of `lib` and `1.0.0` of `web` are recorded, and the publishes of `lib` are asked
+- **THEN** the keeper answers `0.1.0` of `lib` alone
+
+### Requirement: The keeper answers an environment's reports
+
+The keeper SHALL answer every report it holds of one environment and
+its component, each with the index it is about and its envelope as
+signed, uncounted, in the order they were recorded, and say how they
+were read as a chain does.
+
+#### Scenario: Two reports of one environment
+
+- **WHEN** reports of `srv` on `0.3.0` and on `0.4.0` are recorded
+- **THEN** the reports of `srv` answer both, each with its index and envelope
+
+### Requirement: The keeper answers the refusals it holds
+
+The keeper SHALL answer every refusal it holds of the repository, in the
+order they were recorded, each as it was recorded, absent where it holds
+none, and unreadable naming a record that cannot be read, never as
+absent.
+
+#### Scenario: A refusal read back
+
+- **WHEN** a refusal of the act `promote` naming `stable`, the branch `main` and an index is recorded, and the refusals are asked
+- **THEN** the keeper answers that refusal as it was recorded
+
+### Requirement: The keeper says how it reads its store
+
+The keeper SHALL answer how it reads its store now, reaching no remote:
+from the source; or as last read, with the moment it last read from the
+source and the source's words; and unreadable with those words where it
+never read from the source.
+
+#### Scenario: A keeper whose source cannot be reached
+
+- **WHEN** the keeper read its store from the source at a moment, and the source then cannot be reached
+- **THEN** its read answers as last read at that moment with the source's words
+
+#### Scenario: A keeper never read from its source
+
+- **WHEN** the keeper never read its store from the source, and the source cannot be reached
+- **THEN** its read, its publishes and its refusals answer unreadable with the source's words
+
+### Requirement: The keeper answers its sync
+
+The keeper SHALL answer the sync of the store it keeps: none where the
+store has no backend, else whether it is connected, how many events
+wait to go, its last error with its time, and the cloud's refusal of a
+push naming the event and the reason. Answering it SHALL reach no
+remote.
+
+#### Scenario: A store with no backend
+
+- **WHEN** the sync of the store of `local` is asked
+- **THEN** the keeper answers that it has no backend
+
+### Requirement: A promotion names its asker's kind, and the policy's move its cause
+
+A promotion claim's body SHALL name its asker's kind: `ci` for a move
+the policy makes, or `person` for a move a person asks for. A `ci` body
+SHALL also name its cause: `{ "publish": { "revision", "index" } }`,
+the publish it follows, or `{ "reports": [<digest>…] }`, the reports it
+moved on by their digests. A body that names no asker's kind SHALL be
+read naming none and no cause, and SHALL be no host's move
+(a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+
+#### Scenario: The policy's move on a publish read back
+
+- **WHEN** a promotion's body names the asker's kind `ci` and the cause of a publish at a revision and an index, and is written in its machine-readable form and read back
+- **THEN** it is the same body, naming `ci`, that revision and that index
+
+#### Scenario: The policy's move on reports read back
+
+- **WHEN** a promotion's body names the asker's kind `ci` and the cause of two reports by their digests, and is written in its machine-readable form and read back
+- **THEN** it is the same body, naming `ci` and both digests in the order made
+
+#### Scenario: A person's move read back
+
+- **WHEN** a promotion's body names the asker's kind `person`, and is written in its machine-readable form and read back
+- **THEN** it is the same body, naming `person` and no cause
+
+#### Scenario: A body written before
+
+- **WHEN** a promotion's body that names no asker's kind is read
+- **THEN** it reads naming no asker's kind and no cause, and written again it gives the same form
+
+### Requirement: An acceptance is read as made and never signed
+
+The claim kinds SHALL keep acceptance, so an acceptance claim a store
+holds reads back as made, of the acceptance kind. No act of timber SHALL
+sign one, and no policy SHALL name it as a kind a signer may claim or a
+claim required (timber-signs-under-the-public-catalogue-of-claim-kinds,
+verify-answers-a-claim-signed-under-timbers-old-type).
+
+#### Scenario: An old acceptance read back
+
+- **WHEN** an acceptance claim about an index, signed before timber signed none, is read back from its envelope
+- **THEN** it is a claim of the acceptance kind about that index, as made, and reading its body as a promotion's answers none
+
+#### Scenario: No act signs an acceptance
+
+- **WHEN** a version is published, moved by the policy's move, moved by a person and applied, over the fakes
+- **THEN** the fake signer records no sign of a claim of the acceptance kind
+
+### Requirement: A signature carries the material its profile verifies it by
+
+A signature SHALL carry, beside its signer, its key id and its bytes,
+the material its signer profile verifies it by where the policy's
+listing alone does not hold it: for a workflow identity's signature,
+its certificate and the log's entry, in the form Sigstore's bundle
+writes them. The core SHALL read none of it. A signature that carries
+none SHALL be written and read in the form it had before (10, 142).
+
+#### Scenario: A workflow identity's signature read back
+
+- **WHEN** an envelope whose signature carries a certificate and a log entry is written in its machine-readable form and read back
+- **THEN** it is the same envelope, its signature carrying the same certificate and log entry
+
+#### Scenario: A host key's signature written as before
+
+- **WHEN** an envelope whose signature carries no material is written in its machine-readable form
+- **THEN** its bytes are those it had before this change, and its digest is the same
+
+### Requirement: verify names the run a CI job's signature was made in
+
+verify SHALL answer, beside the signer and whether it expired, the run
+of a CI job that the signature was made in where its signer profile
+tells one: the branch it ran on, or none where it ran on no branch, and
+the revision it ran at. A signature made in no run, as a key's is, SHALL
+be answered with no run (13,
+`a-channel-move-is-signed-by-whoever-makes-it`).
+
+#### Scenario: A run read back
+
+- **WHEN** verify's answer naming `main`, not expired, made in a run on the branch `main` at revision `4f2a9c1`, is written in its machine-readable form and read back
+- **THEN** it is the same answer
+
+#### Scenario: A key's signature
+
+- **WHEN** verify tells a signature made with a host key
+- **THEN** its answer names the signer and no run
+
+### Requirement: The refusals of a move's run and of a version's build record
+
+A move's refusal SHALL name, besides those a promotion gives: a policy's
+move made in no run, or in a run on another branch than the one the
+policy governs, naming its signer, the branch and where it ran; a
+version whose build record is wanting, naming the first artifact, the
+branch, the version's revision and why; and a person's move made in a
+CI job's run, naming its signer and the run (58).
+
+#### Scenario: Each refusal read back
+
+- **WHEN** each of the three refusals is written in its machine-readable form and read back
+- **THEN** it is the same refusal, naming what it names
+
+### Requirement: A promotion that names no asker's kind is a refusal of its own
+
+A move's refusal SHALL name, besides those a promotion gives and those
+of a move's run, a promotion whose body names no asker's kind: the
+channel, the digest of its claim and the signer its envelope names, in
+words that say the promotion names no asker's kind and counts for no
+move (58, `offering-is-never-trusting`).
+
+#### Scenario: The refusal read back
+
+- **WHEN** the refusal of a promotion of `lib/stable` that names no asker's kind, naming its claim's digest and `gate`, is written in its machine-readable form and read back
+- **THEN** it is the same refusal, and its words name `lib/stable`, the claim's digest, `gate` and that it names no asker's kind
+
 ### Requirement: The maker of targets from definitions
 
 The binding's maker SHALL answer, given an adapter's name and the
@@ -1227,3 +1432,131 @@ SHALL read an environment written with no `applied_by` as naming none
 
 - **WHEN** an environments answer whose environments carry no `applied_by` is read
 - **THEN** each environment reads as naming nothing that runs its apply, and writes back with no `applied_by`
+
+### Requirement: The keeper records the policy a landing declares
+
+The keeper SHALL record a policy it is given, answering it held: the
+branch and the landed revision that declare it, each environment with
+its component, the channel it follows and what runs its apply or none,
+and each channel in force with its component, the channel it is bound
+to or none and the environments it comes after, in the order the policy
+answers them (65, 131, 136). Where the store cannot take it, the record
+SHALL be unreadable with the store's words.
+
+#### Scenario: A policy recorded and read back
+
+- **WHEN** a policy of revision `4f2a9c1` on `main` declaring `srv` of `lib`, following `beta` and applied by `{ kind = "timber/apply" }`, and the channel `beta` of `lib` bound to none, is recorded, and the policies are asked
+- **THEN** the record answers held, and the keeper answers that policy as it was given
+
+#### Scenario: A record the store cannot take
+
+- **WHEN** the store answers a policy's record unreadable with the words `disk full`
+- **THEN** the record is unreadable with `disk full`, and the keeper holds no policy
+
+### Requirement: A policy is held once where the newest declares the same
+
+The keeper SHALL write a policy only where the repository's newest
+policy it holds declares other environments or channels, holding none
+counting as a policy that declares neither; otherwise it SHALL answer it
+held and write nothing. It SHALL compare only while it reads its store
+from the source, and write the policy whatever it holds otherwise
+(`timbers-records-are-events-of-its-store-for-each-drive`).
+
+#### Scenario: One policy declared by two landings
+
+- **WHEN** one policy is recorded for revision `4f2a9c1` and then for revision `7b0e3d9`
+- **THEN** both answer held, and the keeper answers one policy, naming `4f2a9c1`
+
+#### Scenario: A policy back as it was
+
+- **WHEN** a policy A is recorded, then a policy B that declares another environment, then A again
+- **THEN** the keeper answers three policies, A, B and A, in that order
+
+#### Scenario: A first policy that declares nothing
+
+- **WHEN** the keeper holds no policy and a policy declaring no environment and no channel is recorded
+- **THEN** it answers held, and the policies are absent
+
+#### Scenario: A policy recorded as last read
+
+- **WHEN** a policy is recorded and read back, the keeper's source then cannot be reached, and the same policy is recorded again
+- **THEN** the record answers held, and the keeper holds the policy twice
+
+### Requirement: The keeper answers the policies it holds
+
+The keeper SHALL answer every policy it holds of the repository, under
+the root it is bound for, in the order recorded, each as recorded;
+absent where it holds none, and unreadable naming a record that cannot
+be read, never absent. Where it never read its store from the source and
+cannot reach it, the policies SHALL be unreadable with the source's
+words.
+
+#### Scenario: Two repositories in one keeper's store
+
+- **WHEN** `acme/app` and `acme/site` each record a policy in one drive's store, and `acme/app`'s keeper is asked its policies
+- **THEN** it answers `acme/app`'s policy alone
+
+#### Scenario: A keeper never read from its source
+
+- **WHEN** the keeper never read its store from the source, and the source cannot be reached
+- **THEN** its policies answer unreadable with the source's words
+
+### Requirement: A publish's link is a kind of claim
+
+The claim kinds SHALL include `link`: a claim about a version's index,
+made for the landed revision and naming no build identity, whose body
+names the digest of each signed verdict the landing recorded for that
+revision, in the order the landing answers them, and none where it
+recorded none (7, 78, 144). It SHALL be written under its own predicate
+type as every other kind is.
+
+#### Scenario: A link written and read back
+
+- **WHEN** a link about an index, made for revision `4f2a9c1` and naming the digests of two verdicts, is signed and read back from its envelope
+- **THEN** it is a claim of the kind `link` about that index, naming `4f2a9c1`, no build identity and both digests in the order given
+
+#### Scenario: A link of a landing that recorded no verdict
+
+- **WHEN** a link is made for a revision whose landing recorded no verdict, and read back
+- **THEN** it names the revision and no verdict
+
+### Requirement: A signer may claim a link, and a policy may require one
+
+The policy SHALL let a signer be listed for `link`, beside the other
+kinds (116). A claim the policy requires of kind `link` SHALL be asked
+of every artifact, and a link on the version's index SHALL satisfy it
+(7).
+
+#### Scenario: A link requirement written and read back
+
+- **WHEN** a requirement of a link by the signers `main` is written in its machine-readable form and read back
+- **THEN** it is the same value, of kind `link`, asked of every artifact
+
+#### Scenario: A link on the index
+
+- **WHEN** a version's index carries a link by `main`, and a channel's policy requires a link by `main`
+- **THEN** the requirement is satisfied for every artifact the index names
+
+### Requirement: The keeper records a publish with its link whole
+
+The keeper SHALL record a publish with its link, the link's envelope as
+signed, and SHALL answer it back byte for byte, its digest the digest of
+the envelope as recorded; a publish recorded with no link SHALL be
+answered with none. A record of a publish whose link reads under
+another digest than the one held SHALL be unreadable naming both, never
+answered (`timbers-records-are-events-of-its-store-for-each-drive`).
+
+#### Scenario: A publish recorded with its link
+
+- **WHEN** a publish of `0.2.0` of `lib` is recorded with its link, and the publishes are asked
+- **THEN** the keeper answers that publish with its link, byte for byte the envelope recorded
+
+#### Scenario: A publish recorded with no link
+
+- **WHEN** a publish of `0.1.0` of `lib` is recorded with no link, and the publishes are asked
+- **THEN** the keeper answers that publish with no link
+
+#### Scenario: A publish recorded twice, the second with another link
+
+- **WHEN** a publish of `0.2.0` of `lib` is recorded with one link, and then with another
+- **THEN** both answer held, and the keeper answers one publish of `0.2.0`, with the first link

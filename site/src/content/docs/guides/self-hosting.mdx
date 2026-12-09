@@ -23,17 +23,22 @@ names the profiles a host binds.
   The [stores](/guides/integrations/stores/) guide lists them.
 - **A signer you hold.** A key in a key service your host's cloud
   identity may use and never export, a key file on the host as sluice's
-  signers keep theirs, or a short-lived certificate from your own identity
-  provider, keyless. The [signers](/guides/integrations/signers/)
+  signers keep theirs, or, in main's CI job, the job's own workflow
+  identity, a short-lived certificate Sigstore issues for it at each
+  signature. The [signers](/guides/integrations/signers/)
   guide says which fits where.
 - **The policy in the repository.** `.config/timber.toml` at the landed
   revision says what the repository publishes and through which
   projections, the signers and what each may claim, what each audience
   requires, the channels, and the environments with their targets.
-- **The gate in your trusted place.** Acceptance and promotion run
-  wherever you trust a signer to stand: a laptop for one person, a
-  machine of its own for a team. A machine an agent runs on writes the
-  cache and quarantine, and never promotes.
+- **Moves signed by whoever makes them.** There is no gate: main's CI
+  job runs `timber follow` as a step of its own after `timber publish`,
+  moving `beta` signed by main's workflow identity, which the policy
+  names among its promoters, only for a version main's workflow built,
+  and a person moves `stable` with their own key, one its approvers
+  name.
+  Every apply checks the move it runs. A machine an agent runs on writes
+  the cache and quarantine, and moves no channel.
 - **sluice beside it.** timber reads sluice's refs for the landed
   revision and its signed verdicts; sluice does not know timber exists.
   A branch sluice does not run is landed by its history alone, with no
@@ -45,7 +50,8 @@ A solo user needs the binary and the policy file in the repository, and
 writes nothing else: the first publish makes the store, an OCI image
 layout in the user's data directory, and a host key beside it (118).
 sluice lands, timber pushes into the layout on disk, the same laptop
-accepts and promotes, and `timber sync` fills the laptop's own npm
+moves its channels by hand, a person's move, and `timber sync` fills the
+laptop's own npm
 cache, Cargo registry or Python index from the store. The layout syncs
 to a registry later, or never.
 
@@ -55,10 +61,14 @@ The operator's bindings for a host are one file,
 `~/.config/timber/config.toml`, or under `$XDG_CONFIG_HOME` where it
 is set, beside sluice's own `config.toml` and in the same form, readable
 with any file reader (118). A host needs none: the file is for pointing
-a host at a registry, a key service or a shared ledger. It names the
-store, the landing, the ledger, the signer, what tells the gate and the
-credentials a target's tool reads, and nothing the repository binds
-(92):
+a host at a registry or a key service. It names the store, the landing,
+the signer and the credentials a target's tool reads, and nothing the
+repository binds (92). It names no store of
+timber's own records: those are timber's store for the command's drive
+(see [timber's store](/guides/integrations/ledgers/)), and a
+`[ledger]` table, which once named a git ref or the store's claims, is
+gone and is unreadable, naming it. It names no gate either: a `[gate]`
+table is unreadable, naming it, since no gate accepts a version:
 
 ```toml
 [store]
@@ -69,19 +79,18 @@ layout = "~/.local/share/timber/layout"   # C.2
 sluice = { remote = "origin" }   # C.5; or: branch = { remote = "origin" }, C.6
                                  # remote optional; without one, local refs
 
-[ledger]
-git_ref = { remote = "origin" }  # C.13; or: store = {}, C.14, the chain in [store]
-                                 # remote optional; without one, the repository's own refs
-
 [signing]                         # sluice's own table, C.8
 signer = "laptop"
 key = "~/.config/timber/signing"
                                  # or a key in AWS KMS, C.7, alone:
                                  # kms = "arn:aws:kms:<region>:<account>:key/<key id>"
+                                 # or, in main's CI job, its workflow identity, C.9:
+                                 # signer = "main"
+                                 # workflow = "github-actions"
 
-[gate]                            # what tells the gate, C.16
-publish = {}                      # also with no [gate], 118
-                                 # or: job = "<the job's words>"
+# [sigstore]                      # another Sigstore instance, C.9; with none, the public-good one
+# root = "~/.config/timber/sigstore/trusted_root.json"
+# signing = "~/.config/timber/sigstore/signing_config.json"
 
 [credentials]                     # each a file holding only that credential, 118
 dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
@@ -92,7 +101,7 @@ to the given ones (118):
 
 - **The store**: an OCI layout at `~/.local/share/timber/layout`, or
   `timber/layout` under `$XDG_DATA_HOME` where it is set (C.2), named
-  in the host's record by that path in full.
+  in each publish recorded by that path in full.
 - **The landing**: sluice where the repository's `HEAD` commit holds
   `.config/sluice.toml`, read from the commit and never from the working
   tree, and a plain branch otherwise (C.5, C.6). Its remote is the
@@ -100,28 +109,28 @@ to the given ones (118):
   own refs then read. A checkout with several remotes and none of them
   `origin` answers every command unreadable, naming each remote and
   `[landing] remote`, the one line that picks one.
-- **The ledger**: the git ref on the landing's remote, written or given,
-  fetched before each read and pushed on each append as the branch is,
-  so a second machine of the same repository reads the same chain with
-  nothing written; the repository's own refs where the landing has no
-  remote (C.13).
-- **The signer**: for a publish or a promote, the host key at
+- **The keeper**, which no table binds: timber's store for the
+  command's drive, `--drive`, else `TIMBER_DRIVE`, else `local`, in
+  `stores/timber_<drive>/` of timber's state folder,
+  `~/.local/state/timber` or under `$XDG_STATE_HOME`, so a second
+  checkout of the same repository on the drive reads the same chain with
+  nothing written, and a drive an account's `host.toml` names syncs
+  through Boomdrive Cloud.
+- **The signer**: for a publish, a follow, a promote or an apply, the
+  host key at
   `timber/host/signing.key` under the same data directory, made by the
   first claim it signs, its public half beside it as `signing.key.pub`,
   signing as the host's short name, which that public half fixes (C.8;
   see [signers](/guides/integrations/signers/)). Every other
   command signs nothing.
-- **What tells the gate**: the host's own publish, as `[gate] publish =
-  {}` binds it (130).
 - **The credentials**: none, so an environment whose target names a
   credential is unreadable, naming it and the file.
 
 A file that names a table binds exactly what it names, and leaves the
 rest given: `[store] registry` alone writes under that registry's root and keeps
-the given landing, ledger, key and gate; `[signing] kms` alone signs
+the given landing and key; `[signing] kms` alone signs
 through that key and makes no host key; `[landing] branch = {}` reads
-the repository's own refs, and keeps the given ledger there too. An
-empty file is no file.
+the repository's own refs. An empty file is no file.
 
 - Each seam's table names its profile by its one key; a table naming
   none or two is refused, naming it. A path is absolute or begins `~/`.
@@ -131,10 +140,9 @@ empty file is no file.
   binds nothing given in its place: a file that is there is never guessed
   past. Only where no given path can be placed, neither
   `XDG_CONFIG_HOME` nor `HOME` set, is the binding absent, naming both.
-  `timber status` binds no signer and makes nothing, its fetch of the
-  ledger's refs into the repository's copy aside (60); a file it cannot
-  read is its channels' answer, and the host's record still answers
-  beside it.
+  `timber status` binds no signer and makes nothing (60); a file it
+  cannot read is its channels' answer, and the record, read from
+  timber's store for the drive, still answers beside it.
 - Only publish and push make the layout, the given one with its parents,
   where the path is missing or an empty directory, at the first thing
   they ask of the store, so a publish refused before it asks the store
@@ -144,12 +152,14 @@ empty file is no file.
   nothing, so a check job's file names `[store]` alone.
   verify, sync and rebuild never make or write one, and answer a layout
   that is not there unreadable, naming its path.
-- The host's record of the versions it published is a file per version
-  under the repository's common git directory, `timber/published/`,
-  which status reads. It can be deleted and rebuilt with `timber
-  rebuild`, which writes it again from the store and git: one entry for
-  each tag the branch landed whose name the store resolves to that
-  component's index.
+- The record of the versions published is a `Published` event of
+  timber's store for the drive for each, which status reads. The
+  drive's store can be deleted and rebuilt with `timber rebuild`, which
+  records again from the store and git one publish for each tag the
+  branch landed whose name the store resolves to that component's index,
+  and each report attached beside an index; it appends no promotion, and
+  each channel's chain comes back from the claims attached in the store
+  at its next move.
 - `[store] registry` names a registry's host and the root every
   repository of the store is under, `<host>/<root>`, such as
   `123456789012.dkr.ecr.us-east-1.amazonaws.com/timber`,
@@ -166,32 +176,39 @@ empty file is no file.
   and its SSO session, or the container's or the instance's role, found
   at each signature and kept nowhere (64). A table naming `kms` with
   `signer` or `key` is refused, naming `[signing]`.
+- `[signing]` with `signer` and `workflow = "github-actions"` is a
+  GitHub Actions job's workflow identity, for main's CI job: each claim
+  and each move is signed as `signer` with a certificate Sigstore issues
+  for the job's ID token, asked at that signature, and the table names
+  no key (C.9). `workflow` reads `github-actions` alone, needs a
+  `signer`, and stands beside no `key` and no `kms`; each other form is
+  refused, naming `[signing]`. Such a host promotes nothing: a person's
+  move is never signed by a CI job, and `timber promote` is refused
+  naming `[signing]` before anything is read. For a sync it trusts no
+  signer of its own, since its identity is learned only at a signature;
+  `[trust.<name>] workflow = "…"` names it.
+- `[sigstore]` names the Sigstore instance the workflow identity signs
+  through and verifies under, `root`, the path of its trusted root, and
+  `signing`, the path of its signing configuration, both in Sigstore's
+  own JSON (118, C.9). With none, it is Sigstore's public-good instance
+  as the pinned Sigstore crates carry it, whose log is public: each
+  signature logs the repository's owner, name, workflow, ref and
+  revision there for good. One key alone, another key, or a file that
+  does not parse is refused, naming it.
 - A machine that only verifies signs nothing: verify reads the keys the
   policy lists, makes no key, and needs only a copy of the layout and a
-  clone of the repository. Every host binds both
-  signers, the one its `[signing]` names signing and the other
-  verify-only, so it tells a host key's claims and a KMS key's alike.
-- `[ledger]` names where each channel's chain is held. `git_ref` keeps
-  it in the repository's refs, `refs/timber/ledger/<channel>`, or
-  `refs/timber/ledger/<component>/<channel>` where the repository
-  declares components (C.13, 125), pushed to and fetched from the remote
-  it names with the host's own git credentials, kept nowhere (64);
-  `store` keeps it as the promotion claims in the store `[store]` names,
-  walked from the channel's name there, `channel/<channel>` or
-  `channel/<component>/<channel>` (C.14), opened and never made. `timber
-  promote` signs with the host's `[signing]`, or the given key where the
-  file names none, and appends to the ledger `[ledger]` names, or the
-  given git ref on the landing's remote; promote never makes the layout.
-- `[gate]` names what tells the host's gate of a version a publish
-  offered, by one key (130). `publish = {}` is this host's own publish:
-  once the publish has answered, the same run tells the gate of each
-  version it offered, and prints the gate's answer beside the version's.
-  `job = "…"` names in your own words a job outside timber that a
-  forge's or a store's event wakes; timber runs nothing for it, and a
-  publish says the version is offered and the gate is told by those
-  words. A file with no `[gate]` binds `publish`, the host's default
-  (118), so a host whose gate is elsewhere names its `job`. A `[gate]`
-  naming no key, two, or another is refused, naming it.
+  clone of the repository. Every host binds every signer profile, the
+  one its `[signing]` names signing and the others verify-only, so it
+  tells a host key's, a KMS key's and a workflow identity's claims
+  alike; a workflow identity's reaching no service.
+- `timber follow` and `timber promote` sign with the host's
+  `[signing]`, or the given key where the file names none, and append to
+  the chain in timber's store for the drive; neither makes the layout.
+  Main's CI job runs `timber follow <version>` after `timber publish`, as
+  a step of its own, and `timber follow` with no version where a channel
+  an `after` makes is to move; a person runs `timber promote`. No ref under
+  `refs/timber/ledger/`, which held a chain before the store did, is
+  read or written.
 - `[credentials]` names each credential a target's own tool reads, by
   the name an environment's target table gives it, as the path of a file
   holding only that credential, absolute or beginning `~/` (118). The
@@ -336,8 +353,8 @@ GitHub's registry is bound as any registry, `[store] registry =
 - **The pool writes only its cache.** Give the job's repository write
   on `<root>/<owner>/<name>/cache/<build>` alone, and nothing on any
   other package, and let the job push with its own token. A package a
-  job makes on its own holds no name the gate accepted, and is refused
-  wherever it is read (95, 96, 135). Where the repository's prune
+  job makes on its own holds no name a move reached, and is refused
+  wherever it is read (135). Where the repository's prune
   workflow removes its old cache entries, the repository holds the admin
   role on its cache packages instead, and that role lets the pool's
   push token remove cache entries too: still only cache entries, which
@@ -383,6 +400,8 @@ services.timber = {
   settings = {
     store.registry = "123456789012.dkr.ecr.us-east-1.amazonaws.com/timber";
     signing.kms = "arn:aws:kms:us-east-1:123456789012:key/<key id>";
+    # or, for main's CI job: signing = { signer = "main"; workflow = "github-actions"; };
+    # and, for another Sigstore instance, sigstore.root and sigstore.signing.
     credentials.dash0 = "/run/secrets/dash0-token";
   };
 };
@@ -390,8 +409,12 @@ services.timber = {
 
 - **`settings` is the file, under its own names.** Each table and key is
   named as the file names it, `store.layout`, `landing.branch.remote`,
-  `ledger.git_ref.remote`, `signing.key`, `gate.job`,
-  `trust.<signer>.ssh`, and the module renders the file from them. A
+  `signing.key`, `signing.workflow`, `sigstore.root`, `trust.<signer>.ssh`,
+  and the module renders the file
+  from them. The module declares no `ledger` and no `gate`: a `ledger`
+  set fails evaluation, naming it, since each chain is kept in timber's
+  store for the drive, and a `gate` set fails naming it, since main's CI
+  job runs `timber follow`. A
   table or key left unset is left out of the file, so the given binding
   holds, as above (118). A table set empty, `landing.branch = { }`, is
   written, since it binds its profile. A key the module does not
@@ -464,28 +487,36 @@ ssh = "ssh-ed25519 BBBB…"
 kinds = ["verdict"]
 checks = ["cli:test", "core:test"]       # by the landing's names (116)
 
-[signers.gate]
-ssh = "ssh-ed25519 CCCC…"
-kinds = ["acceptance", "promotion"]
+[signers.main]                   # main's CI job, by its workflow identity
+workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
 
-[acceptance]
+[signers.desk]                   # a person's key
+ssh = "ssh-ed25519 DDDD…"
+kinds = ["promotion"]
+
+[acceptance]                     # the claims each version requires
 require = [
-  { kind = "provenance", signers = ["laptop"] },
+  { kind = "provenance", signers = ["main", "laptop"] },
   { kind = "verdict", check = "cli:test", signers = ["box"] },
 ]
 
 [layout]
-require = [{ kind = "provenance", signers = ["laptop"] }]
+require = [{ kind = "provenance", signers = ["main", "laptop"] }]
 
 # A line under stable, which every component is given: a verdict of
-# core:test after the gate's acceptance.
+# core:test after the claims each version requires.
 [channels.stable]
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 ```
 
 A signer's one key besides `kinds` and `checks` is what its signer
 profile verifies it by: for a host key, its public key as ssh-keygen
-lists one; for a key in AWS KMS, `kms = "<key ARN>"`. `require` names its signers by their `[signers]` names, and a
+lists one; for a key in AWS KMS, `kms = "<key ARN>"`. No signer claims
+`acceptance`, and no `require` names it: timber signs no acceptance, and
+each check of a move works out from a version's claims whether it
+carries what `[acceptance]` requires, so `acceptance` written in a
+`kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
 a checkout (65).
@@ -496,7 +527,7 @@ The given channels are a policy fragment shipped with timber, written
 in the policy file's own form and laid beneath your file (C.10):
 
 ```toml
-[channels.beta]             # moves on each accepted release
+[channels.beta]             # moves on each release, at timber follow
 on_each_publish = true
 
 [channels.stable]           # takes only a version beta has held
@@ -509,9 +540,11 @@ with `held = true`, its own mark, which your file never writes. It holds
 none off today: the held givens are `alpha/*` and `lts/*`, a channel for
 each branch and for each line, never a single `alpha` or `lts`, and they
 come with pattern channels.
-Each given channel in force requires the gate's acceptance, by the
-signers `[signers]` lets claim `acceptance`, and those same signers, the
-gate, are the ones whose promotion of it counts (32).
+Each given channel in force requires no claim of its own beyond the
+claims each version requires, and its promoters, who may sign the
+policy's move of it, are the signers `[signers]` lets claim a
+`promotion`; with no `approvers` named, those same signers may sign a
+person's move of it (32).
 
 Writing a held given's table, empty or with lines, is the one switch,
 since its keys are already written beneath. No key turns a channel on or off, nothing turns `beta`
@@ -519,7 +552,7 @@ or `stable` off, and `held` or `on` written in your file is unreadable
 naming the key. Each key you write replaces the fragment's:
 
 ```toml
-[channels.stable]           # a claim after the gate's acceptance
+[channels.stable]           # a claim after those each version requires
 require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 ```
 
@@ -540,26 +573,27 @@ unless you write your own (37). A channel that follows each publish
 takes the releases the version rule makes, and prereleases too only
 where its line says `prereleases = true`; `prereleases` under a channel
 that does not follow each publish is unreadable naming it. A line never
-widens who signs a given channel's promotion: a signer it names for a
-promotion is a claim the version must carry, and the gate stays the
-promoter. Bindings that come round to where they began are unreadable
+widens who signs a given channel's move: a signer it names for a
+promotion is a claim the version must carry, and the promoters stay the
+signers `[signers]` lets claim one. Bindings that come round to where they began are unreadable
 naming a table, since no version could reach the channel.
 
-`approvers` under a channel names who may ask for it to move, signers
-`[signers]` holds; with none named, any asker the gate verifies may, the
-host's own signer while no identity provider stands (129). You write it
+`approvers` under a channel names who may sign a person's move of it,
+signers `[signers]` holds that may claim a `promotion`; with none named,
+any signer that may claim one may (129). An approver that may not claim
+a promotion is unreadable naming the table and the name. You write it
 on the channel you mean, or on a manual environment for the channel that
 environment makes, never under a channel an environment makes. It
-narrows who asks and never who signs, and an empty list is unreadable,
-since it would read as naming no one:
+narrows who signs a person's move and never widens it, and an empty
+list is unreadable, since it would read as naming no one:
 
 ```toml
-[signers.ci]
-ssh = "ssh-ed25519 CCCC… ci@desk"
-kinds = ["acceptance"]
+[signers.desk]
+ssh = "ssh-ed25519 DDDD… person@desk"
+kinds = ["promotion"]
 
-[channels.stable]           # only ci may ask for stable to move
-approvers = ["ci"]
+[channels.stable]           # only desk may move stable by hand
+approvers = ["desk"]
 ```
 
 A channel of your own is a table under a name the fragment does not
@@ -567,21 +601,21 @@ hold, and moves as it says:
 
 ```toml
 [channels.edge]
-on_each_publish = true      # moves on each accepted release
+on_each_publish = true      # moves on each release, at timber follow
 
 [channels.next]
 bound_to = "beta"           # takes only what beta has held
 
-[channels.rc]               # moves by a promotion alone
-require = [{ kind = "acceptance", signers = ["gate"] }]
+[channels.rc]               # moves by a person's move alone
+require = [{ kind = "promotion", signers = ["desk"] }]
 
 [channels.nightly]
-on_each_publish = true      # moves on each accepted version,
+on_each_publish = true      # moves on each version,
 prereleases = true          # prereleases too
 ```
 
 A channel declared by hand is promoted by the signers its `require`
-names that may claim `promotion`, as `gate` may above. A table naming
+names that may claim `promotion`, as `desk` may above. A table naming
 both `on_each_publish` and `bound_to` is unreadable, since a bound
 channel takes no version from a publish (37).
 
@@ -622,9 +656,9 @@ after = ["us"]              # makes eu, bound to us
 ```
 
 These are listed like a channel of your own and are promoted by the
-gate's signers as a given channel is. Who may say yes to a manual
-environment is its own `approvers`, which the channel it makes takes as
-who may ask for it. A line under a made channel adds claims; one that
+signers `[signers]` lets claim a promotion, as a given channel is. Who
+may say yes to a manual environment is its own `approvers`, which the
+channel it makes takes as who may sign a person's move of it. A line under a made channel adds claims; one that
 changes how it moves, or names `approvers`, is unreadable naming its
 table, since the environment's words say both.
 
@@ -639,9 +673,9 @@ than `auto` or `manual`, a made channel named as any channel the
 fragment holds, held or not, environments named in `after` that follow
 two channels, an environment not declared, or one that comes after
 itself, is unreadable naming the table. A manual environment's channel
-moves by `timber promote`; an `after` channel moves when the
-environments it names report the version they run, after `timber
-apply`, as [the targets page](/guides/integrations/targets/#an-environment-after-another)
+moves by `timber promote`; an `after` channel moves at `timber follow`
+to the version the environments it names last reported they run, never
+at an apply, as [the targets page](/guides/integrations/targets/#an-environment-after-another)
 says.
 
 The policy lists a repository's channels, each with its component and
@@ -653,8 +687,8 @@ two never disagree (131).
 `timber policy` shows the one table in force at the branch's landed
 head, the givens beside your own lines: what acceptance and a layout
 require, then every channel in force, with how it moves, whether it
-takes prereleases, the claims its versions must carry, who promotes it
-and who may ask for it. Beneath them, under `held off`, it shows each
+takes prereleases, the claims its versions must carry, its promoters
+and who may sign a person's move of it. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
 switches it on, so a channel left off is seen one line away (C.10). The
 fragment timber ships holds none off, so it shows no `held off` part. The
@@ -675,13 +709,13 @@ layout
 
 channels
   beta, each publish
-    requires acceptance by gate
-    promoted by gate
-    may be asked for by any asker
+    requires no claim
+    promoted by main, desk
+    signed for a person by any signer that may claim a promotion
   stable, bound to beta
-    requires acceptance by gate, then verdict of core:test by box, of built artifacts alone
-    promoted by gate
-    may be asked for by ci
+    requires verdict of core:test by box, of built artifacts alone
+    promoted by main, desk
+    signed for a person by desk
 ```
 
 `--branch` names another governed branch, and `--json` prints the
@@ -689,136 +723,89 @@ answer as one document. It asks the landing and the policy alone and
 writes nothing (60); a head the branch has not landed is refused naming
 both, before the policy is read.
 
-### The gate and the channels that follow each publish
+### The policy's move
 
-The gate judges an offered version under `[acceptance]` as it stands at
-the branch's landed head when it judges, so a policy that lands binds
-every judgment after it (107), and a version once accepted stays
-accepted (94). It accepts the version whole or refuses it whole, naming
-the artifact and the claim it found wanting (28), and its acceptance is
-one more claim on the version's index: no byte changes (26).
+There is no gate. Main's CI job runs `timber follow <version>` as a step
+of its own after `timber publish`, and that is the policy's move: it
+moves `beta`, and every channel of yours with `on_each_publish = true`,
+of the version's component and of no other, a prerelease only those
+that take prereleases, each signed by the host's signer, main's CI
+job's workflow identity, which the channel's policy must name among its
+promoters (125, C.9, C.10). A publish moves no channel and tells
+nothing to move one.
+
+The policy's move counts only where main's workflow made it and built
+the version. Its own signature must be made in a run on the governed
+branch, and each artifact of the version must carry a provenance of the
+version's revision that one of the channel's promoters made in a run on
+that branch at that revision: the version's build record. It is checked
+once the index is read and the revision's landing checked, before the
+claims the policy requires are judged, and the first artifact wanting
+refuses the channel, naming it and why: no promoter's provenance, one
+made in no run, as a key's is, or one made on another branch or at
+another revision. A key's move, and a version built on a laptop or on
+another branch, move no channel.
+
+Each move is checked before anything is signed, against the policy as
+it stands at the branch's landed head when it moves, so a policy that
+lands binds every move after it (107). The version is judged artifact
+by artifact against the claims each version requires, `[acceptance]`'s
+`require`, and then the channel's own, in the policy's order; the first
+found wanting refuses that channel, naming the artifact and the claim
+(28), and the others move on their own. Nothing records that a version
+carries every claim, and an acceptance a store still holds from before
+counts for nothing.
 
 Each artifact is asked only the claims asked of artifacts made its way
 (134). A version's notes are rendered from its history with no build
 behind them, and carry the publisher's provenance naming no build: they
 are asked that provenance and the claims about the version as a whole,
-the gate's acceptance and a promotion, and never a verdict, a test, a
-review or a rebuild, which the policy file asks of built artifacts
-alone. The gate tells the notes are rendered from that provenance,
-counted through a signer `[acceptance]` names for provenance; an
-artifact whose provenance names its build, or whose only build-less
-provenance comes from a signer named for none, is judged as built and
-asked every claim. The notes still need the publisher's provenance: a
-version whose notes lack it is refused naming them.
+and never a verdict, a test, a review or a rebuild, which the policy
+file asks of built artifacts alone. The check tells the notes are
+rendered from that provenance, counted through a signer `[acceptance]`
+names for provenance; an artifact whose provenance names its build, or
+whose only build-less provenance comes from a signer named for none, is
+judged as built and asked every claim.
 
-`beta`, and every channel of yours with `on_each_publish = true`,
-follows each publish. When a publish's answer tells the gate of a
-version of a component and the gate accepts it, the gate judges the
-version under each following channel of that component, and of no
-other, a prerelease under only those that take prereleases, and where
-the channel's policy is met and names the gate among its promoters,
-promotes the channel itself, its own act, naming its own signer as who
-asked whatever `approvers` the channel names: the promotion is held in
-the ledger before the channel's name moves (95, 125, C.10). A following channel
-whose promoters leave the gate out is refused naming them, and the
-acceptance stands. Each following channel judges each artifact as
-acceptance told it was made, so a channel's verdict or rebuild never
-holds a version for its notes. The gate learns these channels from the policy's
-list, never from the file itself (131). A publish never moves a channel,
-and a version the gate is asked about by anyone else moves none.
+The move's claim names `ci` as its asker's kind and the publish as its
+cause, the version's revision and the index its name resolved to. Once
+signed, the move is told as every apply tells it, its signature through
+the promoters and the run it was made in, and only then held in the
+ledger, before the channel's name moves; a move no apply would count,
+as one a host signs as a name whose identity it does not hold, is
+refused, and nothing is appended. A channel the host's signer may not
+promote is refused naming the signer and the promoters, before
+anything is signed. Run again, a channel already at the version
+appends nothing.
 
-The gate never accepts what its own signer offered (27, 96). The one
-laptop that both offers and accepts is the one signer that may claim
-both, and its acceptance then says the host accepted what it offered,
-so a reader tells it from a separated one (108). A laptop with nothing
-written needs only to list its key for provenance:
+A laptop offers and moves no channel by `timber follow`: its key's move
+is made in no run, so it is refused naming the first artifact's build
+record. The laptop lists its key for provenance, and a person on it
+moves a channel by hand with `timber promote`:
 
 ```toml
 [signers.laptop]
 ssh = "ssh-ed25519 AAAA… laptop"
-kinds = ["provenance"]
+kinds = ["provenance", "promotion"]
 
 [acceptance]
 require = [{ kind = "provenance", signers = ["laptop"] }]
 ```
 
-Where `[signers]` names no signer that may claim acceptance and exactly
-one that may claim provenance, the policy file answers that signer as
-one that may claim acceptance too: it is the repository's gate, the one
-host, accepting what it offered and moving `beta` on each publish, with
-no line written for `beta` (118, 108, C.10). The gate reads this from
-the policy's answer and decides nothing of it. Writing
-`kinds = ["provenance", "acceptance"]` says the same in so many words.
-Naming any signer that may claim acceptance ends it: that signer is the
-gate, and the laptop's own provenance is refused as offered by the gate
-when it runs the gate itself.
-
-A policy that names several signers for provenance and none that may
-claim acceptance accepts nothing, since no one host offers and accepts:
-the policy for acceptance, and for `beta` and `stable`, is refused,
-wanting an acceptance no signer may make, in the policy's own words,
-`several publishers and no gate, name an accepting signer` (C.10). Each
-publish offers its version and the gate's answer beside it carries that
-refusal; no channel moves. The line that fixes it names the gate:
-
-```toml
-[signers.gate]
-ssh = "ssh-ed25519 CCCC…"
-kinds = ["acceptance", "promotion"]
-```
-
-On a fresh laptop the first publish makes the key, and its gate's answer
-says the version is not accepted until the policy lists it. List it,
-land the policy, and the next landing's publish is accepted:
+On a fresh laptop the first publish makes the key. To list it:
 
 1. Print the key's public half, one line naming the host:
    `cat ~/.local/share/timber/host/signing.key.pub`, or
    `$XDG_DATA_HOME/timber/host/signing.key.pub` where that is set.
 2. Copy the line as it stands into the policy under
    `[signers.<name>]`, the name the line ends with, as `ssh = "<line>"`
-   with `kinds = ["provenance"]`.
-3. Land the policy; from the next landing on, `timber publish`
-   accepts as one host and moves `beta`.
+   with `kinds = ["provenance", "promotion"]`.
+3. Land the policy; from the next landing on, its provenance counts,
+   and `timber promote <version> --to beta` moves `beta` by hand.
 
-Beside that policy, the laptop's bindings file needs no `[gate]` for
-`beta` to move: with none, the laptop's own publish tells its gate
-(118), as naming it does:
-
-```toml
-[gate]
-publish = {}
-```
-
-`beta` then moves on each publish, in the same run: `timber publish`
-offers the version, the gate accepts it as the laptop's signer, its
-`[signing]` or the given key, and the promotion is held in the ledger
-before `beta`'s name moves. The answer shows the acceptance and `beta`'s
-move beside the version, and the publish exits as a refusal where the
-gate refused the version or held `beta`, so a landing step that runs it
-fails when `beta` did not move. With no `[ledger]`, the promotion is
-held in the given git ref on the landing's remote.
-
-Beside that policy, the laptop's bindings file needs no `[gate]` for
-`beta` to move: with none, the laptop's own publish tells its gate
-(118), as naming it does:
-
-```toml
-[gate]
-publish = {}
-```
-
-`beta` then moves on each release a publish offers, in the same run:
-`timber publish` offers the version, the gate accepts it as the
-laptop's `[signing]` signer, and the promotion, the gate's own act, is
-held in the ledger `[ledger]` names before `beta`'s name moves. A
-prerelease is accepted the same way and moves only the channels that
-take prereleases, each whose line says `prereleases = true`, leaving `beta`
-where it was (C.10). The answer shows the acceptance and each channel's
-move beside the version, and the publish exits as a refusal where the
-gate refused the version or held a channel it moves, so a landing step
-that runs it fails when `beta` did not move to a release. With no
-`[ledger]`, the version is accepted and each channel's answer is absent
-naming it.
+A policy that lets no signer claim a promotion moves no channel: each
+following channel is refused naming the host's signer and that it has
+no promoter.
 
 ### Promoting
 
@@ -826,16 +813,15 @@ naming it.
 component, or of the one `--component` names, under the policy for that
 component's `stable` as it stands at the branch's landed head; a channel
 the policy does not list for the component is absent, naming both (125,
-131). The version's index must carry an acceptance a signer the
-channel's policy names made, and then every claim it requires, in order;
-the first found wanting is named with the signers that may make it (31,
-58). The host's `[signing]` signer must be among the channel's
-promoters, the gate's signers for a given channel and one an
-environment makes, so a host holding the gate's signer promotes
-`stable` with no line written (9, 32), and it is recorded as who asked.
-Where the channel names `approvers`, the host's signer must be one of
-them, or the promotion is refused naming it and who may ask, before
-anything is signed (32, C.10).
+131). It is a person's move: its claim names `person` as its asker's
+kind, and it is signed by the host's `[signing]` signer, which stands
+for the person and must be one of the channel's approvers, or, where it
+names none, a signer `[signers]` lets claim a promotion; otherwise it is
+refused naming the signer and who may sign, before anything is signed
+(9, 32, C.10). A channel an `after` makes takes no person's move. The
+version is judged as every move is, against the claims each version
+requires and then every claim the channel requires; the first found
+wanting is named with the signers that may make it (31, 58).
 A channel bound to another, as `stable` is to `beta`, takes only a
 version `beta` has held, now or before (37).
 
@@ -971,8 +957,14 @@ for each landing: sluice lands with a GitHub App's push, which starts a
 `push` workflow, as a push made with `GITHUB_TOKEN` would not. It
 publishes one landing at a time and never cancels one. Its store
 credential is a role it assumes by OIDC, since this job runs no check,
-and the publisher's host key is a secret of the GitHub environment
-`timber`, which this job alone uses.
+and it signs by its own workflow identity, which no person keeps: the
+job grants `id-token: write`, writes `[signing]` naming `main` and
+`workflow = "github-actions"`, and runs `timber publish` and then
+`timber follow`. Each claim and each move takes a certificate Sigstore
+issues for the job's ID token at that signature, logged in Sigstore's
+public log, which names the repository, the workflow, the ref and the
+revision for good; a private repository names another instance in
+`[sigstore]`.
 
 ```yaml
 name: timber
@@ -987,7 +979,7 @@ concurrency:
 
 permissions:
   contents: write # the version's tag (22)
-  id-token: write # the store's role, by OIDC
+  id-token: write # the store's role, and each signature's certificate, by OIDC
 
 jobs:
   publish:
@@ -1007,7 +999,6 @@ jobs:
       - name: Publish the landing
         env:
           GH_TOKEN: ${{ github.token }}
-          SIGNING_KEY: ${{ secrets.TIMBER_SIGNING_KEY }}
         run: |
           gh release download --repo boomdrivedev/timber \
             --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
@@ -1015,7 +1006,6 @@ jobs:
           mkdir -p ~/.docker ~/.config/timber
           echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
             > ~/.docker/config.json
-          (umask 077 && printf '%s\n' "$SIGNING_KEY" > ~/.config/timber/signing)
           cat > ~/.config/timber/config.toml <<'EOF'
           [store]
           registry = "123456789012.dkr.ecr.us-east-1.amazonaws.com/timber"
@@ -1024,29 +1014,45 @@ jobs:
           sluice = { remote = "origin" }
 
           [signing]
-          signer = "ci"
-          key = "~/.config/timber/signing"
+          signer = "main"
+          workflow = "github-actions"
           EOF
-          "$RUNNER_TEMP/timber" publish "$GITHUB_SHA" --json
+          "$RUNNER_TEMP/timber" publish "$GITHUB_SHA" --json | tee "$RUNNER_TEMP/publish.json"
+      # The policy's move, a step of its own: each version the publish
+      # offered moves the channels that follow each publish.
+      - name: Follow the publish
+        run: |
+          jq -r '.value.components[]
+            | select(.answer == "ok" and .value.published == "version")
+            | "\(.component) \(.value.version)"' "$RUNNER_TEMP/publish.json" |
+            while read -r component version; do
+              "$RUNNER_TEMP/timber" follow "$version" --component "$component"
+            done
 ```
+
+The job's workflow identity signs the moves as well as the provenance,
+so the policy names it among the promoters too, `kinds = ["provenance",
+"promotion"]`, and every move counts only in a run of this workflow on
+`main`, for a version this workflow built there.
 
 ### The publisher in the policy
 
-The policy file names the job's signer by the public half of that key,
-for provenance alone, and names it among the signers of the provenance
-`[acceptance]` requires:
+The policy file names the job's signer by its workflow identity, the
+workflow file on `refs/heads/main`, for provenance and for the policy's
+move, and names it among the signers of the provenance `[acceptance]`
+requires:
 
 ```toml
-[signers.ci]
-ssh = "ssh-ed25519 AAAA… timber@ci"
-kinds = ["provenance"]
+[signers.main]
+workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
 
 [acceptance]
-require = [{ kind = "provenance", signers = ["ci"] }]
+require = [{ kind = "provenance", signers = ["main"] }]
 ```
 
-The gate counts the job's provenance through that line, and from it
-tells the version's notes, which no build made, from its outputs: the
+Each check of a move counts the job's provenance through that line, and
+from it tells the version's notes, which no build made, from its outputs: the
 notes are asked that provenance and never a verdict, which the policy
 file asks of built artifacts alone (134).
 
@@ -1159,28 +1165,16 @@ fills the cache again (54, 135).
 
 ## A team
 
-A team needs a registry its hosts share, a signer bound to each host's
-identity rather than a file that travels, and a trusted place for the
-gate: a machine that holds the signer the acceptance policy names, which
-no agent writes to. Each developer's laptop and each agent host pushes
-to quarantine with a signer the policy admits for that; only the gate's
-signer may accept and promote. Environments subscribe to the channels the
-gate moves, and converge through the
-[targets](/guides/integrations/targets/) the repository binds.
-
-A host that only offers must name the job that tells the gate: without
-a `[gate]`, its publish asks its own gate, which refuses the version
-where the policy does not let the host's signer accept, and the publish
-exits as a refusal with the version still offered. With the job named,
-each publish says where the version went to be judged:
-
-```toml
-[gate]
-job = "the release job a push to main wakes"
-```
-
-timber runs nothing for the job and carries its words as written, and
-the publish asks the gate nothing.
+A team needs a registry its hosts share and a signer bound to each
+identity rather than a file that travels. There is no gate to host:
+main's CI job holds the key the policy names among the promoters of
+`beta`, and runs `timber follow` after its publish; a person holds a key
+the policy names among `stable`'s approvers, and moves it with `timber
+promote`. Each developer's laptop and each agent host pushes to
+quarantine with a signer the policy admits for that, and none of them
+moves a channel. Environments subscribe to the channels and converge
+through the [targets](/guides/integrations/targets/) the
+repository binds, each apply checking the move it runs.
 
 ## What stays yours
 

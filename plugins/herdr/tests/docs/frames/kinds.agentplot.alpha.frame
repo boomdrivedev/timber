@@ -3,26 +3,31 @@ landing: as last fetched 2026-10-26T07:34:00Z
   fatal: unable to access 'https://example.com/agentplot/alpha.git/': Could not resolve host: example.com
 
 beta (app) 1.2.0 sha256:aaaaaaaaaaaa, prereleases too
-  ← 1.2.0 from 1.1.0, asked by gate at 2026-10-26T07:33:21Z, claim sha256:666666666666
-  ← 1.1.0, the first, asked by gate at 2026-10-26T07:33:20Z, claim sha256:555555555555
+  ← 1.2.0 from 1.1.0, asked by ci at 2026-10-26T07:33:21Z, claim sha256:666666666666
+  ← 1.1.0, the first, asked by ci at 2026-10-26T07:33:20Z, claim sha256:555555555555
   notes of 1.2.0 sha256:aaaaaaaaaaaa:
     ## 1.2.0
     
     - feat: the pane
     - fix: the [1mkeys[0m
   notes of 1.1.0 sha256:999999999999: refused — the landing (branch, origin) refused: not landed: branch main, revision 2222222222222222222222222222222222222222
-stable (app) refused — the ledger (git ref, origin) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+stable (app) refused — the ledger (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
   error: two claims name one predecessor
    see the ledger's [31mlog[0m
 edge (app) empty, bound to beta, as last read 2026-10-26T07:33:50Z
     fatal: could not read from remote repository.
-nightly (app) absent — the ledger (git ref, origin) holds no chain of app/nightly
-canary (app) unreadable — the ledger (git ref, origin) could not read chain of app/canary
+nightly (app) absent — the ledger (drive, timber_local) holds no chain of app/nightly
+canary (app) unreadable — the ledger (drive, timber_local) could not read chain of app/canary
   fatal: unable to access 'origin': Could not resolve host
+
+drive local, store timber_local: connected, 2 events waiting to go
+  the cloud refuses a push of v1.Refused, since 2026-10-26T07:33:20Z
+  the event is past the size the cloud takes
+  for one event
 
 environments: 0 running what they should · 0 behind · 0 waiting on a person · 2 cannot be read
 prod cannot be read · follows app stable
-  runs and should run: refused — the ledger (git ref, origin) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+  runs and should run: refused — the ledger (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
     error: two claims name one predecessor
      see the ledger's [31mlog[0m
 web cannot be read · follows app beta

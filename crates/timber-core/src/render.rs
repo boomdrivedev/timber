@@ -22,9 +22,12 @@
 //! each version is judged under its publisher's, read from the one
 //! layout-policy claim on the version's index that counts, each claim it
 //! requires counted only through a signer the consumer reads it through
-//! too; and where no such claim counts, under the given, acceptance by the
-//! gate the consumer's file names
-//! (a-claim-counts-only-through-a-signer-the-policy-names). Every version
+//! too; and where no such claim counts, under the given, a promotion by
+//! the signers the consumer's file lets claim one, so a version is held
+//! only once a counted move reached it
+//! (a-claim-counts-only-through-a-signer-the-policy-names,
+//! a-channel-move-is-signed-by-whoever-makes-it). An acceptance a store
+//! still holds counts for nothing. Every version
 //! thus has a policy, so no layout holds a version judged under none
 //! (a-layout-holds-only-versions-its-policy-satisfies).
 //!
@@ -34,8 +37,8 @@
 //! only for a claim its file names no signer for, or with no policy file,
 //! through the host's trusted signers: its own signer and the signers its
 //! bindings name, so a host consumes what it published itself
-//! (the-host-binds-its-seams-in-one-file). The one host a policy may name
-//! both offerer and gate is for publishing, not reading. A version is
+//! (the-host-binds-its-seams-in-one-file). A signer the file lets claim
+//! provenance alone reads no promotion. A version is
 //! held only when each claim the policy requires, in its order, is
 //! satisfied by a claim attached to its index or its artifact that a
 //! signer the policy names made and may make
@@ -89,8 +92,9 @@ use serde_json::{json, Value};
 use timber_seams::{
     no_serving, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Check, Claim,
     ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest,
-    NamedSigner, Pin, Pinned, Policy, Projection, Request, Required, RequiredClaim, Requirement,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
+    NamedSigner, Pin, Pinned, Policy, Projection, Promotion, Request, Required, RequiredClaim,
+    Requirement, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version,
+    Why,
 };
 
 use crate::verify::{tell, Told};
@@ -248,8 +252,7 @@ struct LayoutPolicyBody {
 /// under its file alone; otherwise `trusted`, the host's own signer and
 /// the signers its bindings name, each allowed that claim alone, as for
 /// a consumer with no policy file
-/// (the-host-binds-its-seams-in-one-file). The one host a policy may
-/// name both offerer and gate is for publishing, not reading.
+/// (the-host-binds-its-seams-in-one-file).
 pub fn readers(
     own: Option<&Own>,
     trusted: &[NamedSigner],
@@ -342,19 +345,21 @@ fn narrowed(
         .collect()
 }
 
-/// The given policy for a layout and its claims: acceptance by the
-/// gate, as the consumer's file, `own`, gives it, its gate the file's
-/// (a-claim-counts-only-through-a-signer-the-policy-names); where the
-/// file names no signer that may claim acceptance, or with no policy
-/// file, read through the host's trusted signers ([`read_through`])
-/// (a-layout-holds-only-versions-its-policy-satisfies).
+/// The given policy for a layout and its claims: a promotion by the
+/// signers the consumer's file, `own`, lets claim one, as its file gives
+/// it (a-claim-counts-only-through-a-signer-the-policy-names); where the
+/// file names no signer that may claim a promotion, or with no policy
+/// file, read through the host's trusted signers ([`read_through`]), so a
+/// version is held once a counted move reached it
+/// (a-layout-holds-only-versions-its-policy-satisfies,
+/// a-channel-move-is-signed-by-whoever-makes-it).
 fn given(own: Option<&Own>, trusted: &[NamedSigner]) -> (PolicyOf, Vec<RequiredClaim>) {
     let (revision, claims) = match own {
         Some(own) => (Some(own.revision.clone()), own.claims.clone()),
         None => (
             None,
             vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Promotion,
                 check: None,
                 environment: None,
                 signers: Vec::new(),
@@ -474,9 +479,14 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// a-claim-counts-only-through-a-signer-the-policy-names). Each required
 /// claim, in the policy's order, is satisfied by an attestation, or a
 /// verdict carried in a provenance among them, that verify's telling
-/// says a signer the claim names made and may make. The first that none
-/// satisfies is refused [`Why::VersionWanting`], naming it and the
-/// signers checked. A claim by an expired signer counts, and the answer
+/// says a signer the claim names made and may make. A claim of the
+/// promotion's kind counts only where its body is a promotion's about the
+/// version's index and names its asker's kind ([`crate::check::kind`]), read
+/// before it is told: one that names none counts for nothing, and the
+/// signer seam is asked nothing of it (offering-is-never-trusting). The
+/// first that none satisfies is refused [`Why::VersionWanting`], naming it
+/// and the signers checked, its words naming each promotion that named no
+/// asker's kind. A claim by an expired signer counts, and the answer
 /// names the expired signers whose claims counted
 /// (a-lapsed-signers-signature-is-made-and-expired). A signer that
 /// cannot say is the outer answer.
@@ -494,10 +504,30 @@ pub fn judge(
     let mut expired: Vec<SignerId> = Vec::new();
     for wanted in required {
         let mut counted: Option<Told> = None;
+        let mut kindless: Vec<String> = Vec::new();
         'attached: for (on, envelopes) in attached {
             for envelope in envelopes {
                 let claim = Claim::from_envelope(envelope);
                 let kind = claim.as_ref().map(|c| c.kind);
+                // A promotion counts only as a promotion about the index
+                // that names its asker's kind, read before it is told
+                // (offering-is-never-trusting).
+                if kind == Some(ClaimKind::Promotion) && wanted.kind == ClaimKind::Promotion {
+                    let Some(promotion) = claim
+                        .as_ref()
+                        .and_then(Promotion::of)
+                        .filter(|p| p.to.index == located.index)
+                    else {
+                        continue;
+                    };
+                    if let Err(not) = crate::check::kind(envelope, &promotion) {
+                        kindless.push(match not {
+                            SeamError::Refused(r) => r.why.to_string(),
+                            other => other.to_string(),
+                        });
+                        continue;
+                    }
+                }
                 // A verdict counts only carried with its check, as verify
                 // tells it.
                 if kind == Some(wanted.kind) && wanted.kind != ClaimKind::Verdict {
@@ -550,7 +580,7 @@ pub fn judge(
                         wanting: wanted.clone(),
                         checked: wanted.signers.iter().map(|s| s.id.clone()).collect(),
                     },
-                    None,
+                    (!kindless.is_empty()).then(|| kindless.join("; ")),
                 )))
             }
         }

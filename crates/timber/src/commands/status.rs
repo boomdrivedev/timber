@@ -30,19 +30,22 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use clap::Args;
+use serde_json::Value;
 use timber_core::{
-    overview, overview_unbound, Between, Channel, ChannelStatus, Channels, Direction,
-    EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, History, Kept, Logged, MovesOn,
-    Overview, OverviewAsk, State, Status,
+    overview, overview_kept, overview_unbound, Between, Channel, ChannelStatus, Channels,
+    Direction, EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, History, Logged,
+    MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
-    AppliedBy, Branch, ChannelName, ComponentName, Digest, Moves, Promotion, Read, Seam, SeamError,
-    SeamResult, Source,
+    AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, Moves, Promotion, Read, Seam,
+    SeamError, SeamResult, Source, StoreSync,
 };
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host};
+use crate::profiles::ledger::drive::open;
 use crate::{render, Binding};
+use weir_resident::store::DriveId;
 
 #[derive(Debug, Args)]
 pub struct StatusArgs {
@@ -61,6 +64,10 @@ pub struct StatusArgs {
     /// serving process, starting the process where none answers.
     #[arg(long)]
     pub page: bool,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -77,8 +84,10 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     if args.page {
-        let answer = Host::of_environment()
-            .and_then(|host| page(at, &host, serve::address(), detached(&host)));
+        let answer = Host::of_environment().and_then(|host| {
+            let drive = open::command_drive(args.drive.as_deref())?;
+            page(at, &host, &drive, serve::address(), detached(&host))
+        });
         let _ = match (&answer, args.json) {
             (_, true) => render::json(out, &answer),
             (Ok(address), false) => writeln!(out, "{address}"),
@@ -86,27 +95,132 @@ pub fn run(
         };
         return render::exit(&answer);
     }
-    let answer = ask(args, binding, at);
+    let (answer, drive) = ask(args, binding, at);
+    let drive = drive.as_ref();
     let _ = match (&answer, args.json) {
-        (_, true) => render::json(out, &answer),
-        (Ok(overview), false) => text(out, overview),
+        (_, true) => render::document(out, &document(&answer, drive)),
+        (Ok(overview), false) => text(out, overview, drive),
         (Err(not), false) => render::not(out, "", not),
     };
     render::exit(&answer)
 }
 
-fn ask(args: &StatusArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Overview> {
-    overview_in(
+/// Status's answer as one JSON document, in the core's one form, with the
+/// drive it read as its member `drive` and that drive's store as its
+/// member `store`, where its binding was made or, the binding failing, a
+/// keeper was bound alone: what `timber status --json` prints and the
+/// serving process serves
+/// (every-surface-renders-the-one-cores-answer,
+/// timber-takes-its-drive-from-drive-timber-drive-or-local).
+pub(crate) fn document(answer: &SeamResult<Overview>, drive: Option<&DriveId>) -> Value {
+    let mut value = timber_core::answer_json(answer);
+    render::in_drive(&mut value, drive);
+    if let Some(drive) = drive {
+        value["store"] = Value::String(open::store_id(drive));
+    }
+    value
+}
+
+/// The drive status read and its store, as a person reads them.
+pub(crate) fn kept_in(drive: Option<&DriveId>) -> String {
+    match drive {
+        Some(drive) => format!("drive {}, store {}", drive.as_str(), open::store_id(drive)),
+        None => "the drive's store".to_string(),
+    }
+}
+
+/// The drive status read, its store, and the store's sync as the keeper
+/// gives it, beside the channels: no backend; or whether it is
+/// connected and how many events wait to go, with its last failure, the
+/// cloud's refusal of its token and of a push, each with when and its own
+/// words, unchanged, on lines of their own; or the sync's own answer
+/// (a-refused-push-waits-on-its-copy-and-is-shown).
+fn store(
+    out: &mut dyn Write,
+    drive: Option<&DriveId>,
+    sync: &SeamResult<StoreSync>,
+) -> io::Result<()> {
+    let named = kept_in(drive);
+    match sync {
+        Ok(StoreSync::NoBackend) => writeln!(out, "{named}: no backend"),
+        Ok(StoreSync::Cloud(cloud)) => {
+            writeln!(out, "{named}: {}", synced(cloud))?;
+            if let Some(failure) = &cloud.last_error {
+                writeln!(out, "  last failed {}", render::utc(failure.at))?;
+                words(out, &failure.words)?;
+            }
+            if let Some(refusal) = &cloud.token_refusal {
+                writeln!(out, "  the cloud refuses the token")?;
+                words(out, refusal)?;
+            }
+            if let Some(refusal) = &cloud.push_refusal {
+                writeln!(
+                    out,
+                    "  the cloud refuses a push of {}, since {}",
+                    refusal.event,
+                    render::utc(refusal.since)
+                )?;
+                words(out, &refusal.reason)?;
+            }
+            Ok(())
+        }
+        Err(not) => {
+            writeln!(out, "{named}")?;
+            render::not(out, "  ", not)
+        }
+    }
+}
+
+/// Whether a synced store is connected, and how many events wait to go.
+pub(crate) fn synced(cloud: &CloudSync) -> String {
+    let connected = if cloud.connected {
+        "connected"
+    } else {
+        "not connected"
+    };
+    match cloud.waiting {
+        1 => format!("{connected}, 1 event waiting to go"),
+        n => format!("{connected}, {n} events waiting to go"),
+    }
+}
+
+/// Status's answer over `binding`, and the drive whose store it read: the
+/// binding's, or, where the binding failed, the drive of the keeper bound
+/// alone, none where none was bound.
+fn ask(
+    args: &StatusArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+) -> (SeamResult<Overview>, Option<DriveId>) {
+    // Where the binding failed, the keeper bound alone still answers the
+    // record and the store's sync, and status names its drive
+    // (every-record-is-readable-with-no-timber-process-running).
+    let (alone, drive) = match binding {
+        Ok(binding) => (None, Some(binding.drive.clone())),
+        Err(_) => match open::command_drive(args.drive.as_deref()) {
+            Ok(drive) => match crate::bindings::keeper_alone(at, &drive) {
+                Ok(keeper) => (Some(keeper), Some(drive)),
+                Err(_) => (None, None),
+            },
+            Err(not) => return (Err(not), None),
+        },
+    };
+    let answer = overview_in(
         binding,
         at,
         &args.branch,
         args.component.as_deref(),
         args.revision.as_deref(),
-    )
+        alone
+            .as_ref()
+            .map(|keeper| keeper as &dyn timber_seams::Ledger),
+    );
+    (answer, drive)
 }
 
-/// The whole of status in the repository at `at` over `binding`, or over
-/// none where the binding failed, for `branch`, of `component` and
+/// The whole of status in the repository at `at` over `binding`, or,
+/// where the binding failed, over the keeper `alone` where one was bound
+/// apart from it, or over none, for `branch`, of `component` and
 /// `revision` where they are named, as of now: what the command line
 /// prints and the serving process serves
 /// (every-surface-renders-the-one-cores-answer,
@@ -117,6 +231,7 @@ pub(crate) fn overview_in(
     branch: &str,
     component: Option<&str>,
     revision: Option<&str>,
+    alone: Option<&dyn timber_seams::Ledger>,
 ) -> SeamResult<Overview> {
     let history = crate::history_of(binding, at)?;
     let ask = OverviewAsk {
@@ -128,29 +243,31 @@ pub(crate) fn overview_in(
         },
         at: now(),
     };
-    let kept = Kept::at(&history);
-    Ok(match binding {
-        Ok(binding) => overview(&binding.seams, &history, &kept, &ask),
-        Err(not) => overview_unbound(not.clone(), &history, &kept, &ask),
+    Ok(match (binding, alone) {
+        (Ok(binding), _) => overview(&binding.seams, &history, &ask),
+        (Err(not), Some(keeper)) => overview_kept(not.clone(), keeper, &history, &ask),
+        (Err(not), None) => overview_unbound(not.clone(), &ask),
     })
 }
 
 /// The address of the page of the repository whose checkout is at
 /// `checkout`, on the host's serving process at `address`: the
 /// repository its landing's remote names ([`host::repository_of`]) named
-/// to `host`, then the process found at `address`, or `start` run where
+/// to `host` with `drive`, whose store its page is read from, then the
+/// process found at `address`, or `start` run where
 /// none answers (one-serving-process-answers-a-host). Where the remote
 /// names no repository, that answer, writing nothing.
 pub fn page(
     checkout: &Path,
     host: &Host,
+    drive: &DriveId,
     address: SocketAddr,
     start: impl FnOnce() -> SeamResult<()>,
 ) -> SeamResult<String> {
     let repository = host::repository_of(host, checkout)?;
     let history = History::open(checkout)?;
     let root = history.workdir().unwrap_or_else(|| history.common_dir());
-    host::name(host, &repository, &root)?;
+    host::name(host, &repository, &root, drive)?;
     host::find_or_start(address, start)?;
     Ok(format!("http://{address}{}/status", repository.path()))
 }
@@ -184,7 +301,7 @@ pub(crate) fn detached(host: &Host) -> impl FnOnce() -> SeamResult<()> + '_ {
     }
 }
 
-fn text(out: &mut dyn Write, overview: &Overview) -> io::Result<()> {
+fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io::Result<()> {
     let asked = render::utc(overview.asked_at);
     match &overview.channels {
         Ok(channels) => {
@@ -203,11 +320,17 @@ fn text(out: &mut dyn Write, overview: &Overview) -> io::Result<()> {
         }
     }
     writeln!(out)?;
+    store(out, drive, &overview.sync)?;
+    writeln!(out)?;
     writeln!(out, "environments")?;
     environments(out, &overview.environments)?;
     writeln!(out)?;
     writeln!(out, "published from this host")?;
-    published(out, &overview.published)
+    published(out, &overview.published)?;
+    // The drive status read, last, as each command that records or reads
+    // answers it (timber-takes-its-drive-from-drive-timber-drive-or-local).
+    writeln!(out)?;
+    render::drive_line(out, drive)
 }
 
 /// How the landing read the branch's head, under the branch and the
@@ -449,7 +572,7 @@ fn environment(
         Some(MovesOn::Asking { bound_to, at }) => {
             let approvers: Vec<&str> = environment.approvers.iter().map(|a| a.as_str()).collect();
             let whom = if approvers.is_empty() {
-                "any asker the gate verifies".to_string()
+                "any signer that may claim a promotion".to_string()
             } else {
                 approvers.join(" or ")
             };
@@ -480,7 +603,7 @@ fn environment(
     let kept = match &environment.runs {
         Ok(runs) => match &runs.read {
             Read::Kept { at, said } => {
-                parts.push(format!("reports as last fetched {}", render::utc(*at)));
+                parts.push(format!("reports as last read {}", render::utc(*at)));
                 Some(said)
             }
             Read::Source => None,

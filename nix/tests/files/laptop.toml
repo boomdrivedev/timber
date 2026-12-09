@@ -1,11 +1,6 @@
 # Written by timber's flake module from services.timber.settings; a change goes there.
 
-[gate.publish]
-
 [landing.branch]
-
-[ledger.git_ref]
-remote = "origin"
 
 [signing]
 key = "~/.config/timber/signing"

@@ -7,10 +7,28 @@
 //! the ledger cannot reach answered as last read, an empty one among them
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); and two
 //! components' channels of one name kept as two chains
-//! (a-channel-is-its-component-and-its-name).
+//! (a-channel-is-its-component-and-its-name); and each publish, report
+//! and refusal recorded and answered back, a record given twice kept once
+//! (timbers-records-are-events-of-its-store-for-each-drive); and how the
+//! keeper reads its store, as last read once its source is cut off, and
+//! its read, publishes and refusals unreadable where it never read from
+//! the source (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
+//! and the policies a landing declares: a policy recorded and read back,
+//! held once for a later revision; a policy back as it was, written again;
+//! a first policy that declares nothing, which writes none; and a policy
+//! recorded as last read, written whatever the keeper holds
+//! (timbers-records-are-events-of-its-store-for-each-drive); and each
+//! publish's link: a publish's link read back byte for byte, and one
+//! recorded with none answered with none; and a publish recorded again
+//! with another link, held once with the first
+//! (timbers-records-are-events-of-its-store-for-each-drive,
+//! every-publish-signs-a-link-to-its-landing).
 
 use timber_seams::{
-    Chain, ChannelId, ChannelName, ComponentName, Envelope, Ledger, Read, Seam, SeamError, Why,
+    canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
+    DeclaredPolicy, Digest, Envelope, EnvironmentName, EnvironmentReport, HeldReport, Ledger, Link,
+    NotesFrom, PolicyChannel, PolicyEnvironment, Publish, Read, Record, Revision, Seam, SeamError,
+    Signature, SignerId, Source, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
@@ -96,6 +114,78 @@ pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
             plays: None,
             cites: &[60, 61],
             run: an_empty_chain_read_as_last_read,
+        },
+        Scenario {
+            name: "a publish, a report and a refusal held and read back",
+            plays: None,
+            cites: &[61, 62, 59],
+            run: a_publish_a_report_and_a_refusal_held_and_read_back,
+        },
+        Scenario {
+            name: "a record given twice held once",
+            plays: None,
+            cites: &[61, 63],
+            run: a_record_given_twice_held_once,
+        },
+        Scenario {
+            name: "publishes of two components apart",
+            plays: None,
+            cites: &[61],
+            run: publishes_of_two_components_apart,
+        },
+        Scenario {
+            name: "reports with their indexes and envelopes",
+            plays: None,
+            cites: &[60, 61],
+            run: reports_with_their_indexes_and_envelopes,
+        },
+        Scenario {
+            name: "a keeper read from its source, then cut off",
+            plays: None,
+            cites: &[60, 61],
+            run: a_keeper_read_from_its_source_then_cut_off,
+        },
+        Scenario {
+            name: "a keeper never read from its source",
+            plays: None,
+            cites: &[58, 60, 61],
+            run: a_keeper_never_read_from_its_source,
+        },
+        Scenario {
+            name: "a policy recorded and read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policy_recorded_and_read_back,
+        },
+        Scenario {
+            name: "a policy back as it was",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policy_back_as_it_was,
+        },
+        Scenario {
+            name: "a first policy that declares nothing",
+            plays: None,
+            cites: &[61, 63],
+            run: a_first_policy_that_declares_nothing,
+        },
+        Scenario {
+            name: "a policy recorded as last read",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policy_recorded_as_last_read,
+        },
+        Scenario {
+            name: "a publish's link read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_publishs_link_read_back,
+        },
+        Scenario {
+            name: "a publish recorded again with another link",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_publish_recorded_again_with_another_link,
         },
     ]
 }
@@ -325,5 +415,509 @@ fn two_components_channels_of_one_name(rig: &dyn LedgerRig) {
         ok(ledger.chain(&web), "beta of web's chain").claims,
         [theirs],
         "beta of web's chain holds other claims than its own"
+    );
+}
+
+/// A publish of `version` of `component`, from revision `4f2a9c1` on
+/// `main`, its notes rendered from one commit.
+fn publish(component: &str, version: &str) -> Publish {
+    Publish {
+        component: ComponentName::new(component),
+        version: Version::new(version),
+        tag: format!("{component}-v{version}"),
+        revision: Revision::new("4f2a9c1"),
+        branch: Branch::new("main"),
+        index: Digest::of(format!("{component} {version}'s index").as_bytes()),
+        store: Source::new(Seam::Store, "registry, ghcr.io/acme/app"),
+        notes: Some(NotesFrom {
+            last: None,
+            commits: vec![Revision::new("4f2a9c1")],
+        }),
+        link: None,
+    }
+}
+
+/// A report of `srv` of `web` following `stable`, about `index`, its
+/// envelope `envelope`.
+fn report(index: &Digest, envelope: &Envelope) -> EnvironmentReport {
+    EnvironmentReport {
+        environment: EnvironmentName::new("srv"),
+        component: ComponentName::new("web"),
+        channel: ChannelName::new("stable"),
+        index: index.clone(),
+        envelope: envelope.clone(),
+    }
+}
+
+fn srv() -> (EnvironmentName, ComponentName) {
+    (EnvironmentName::new("srv"), ComponentName::new("web"))
+}
+
+fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = publish("lib", "0.2.0");
+    ok(
+        ledger.record(&Record::Publish(made.clone())),
+        "the record of a publish",
+    );
+    let envelope = rig.promotion(&stable(), 1);
+    let index = Digest::of(b"0.4.0's index");
+    ok(
+        ledger.record(&Record::Report(report(&index, &envelope))),
+        "the record of a report",
+    );
+    let refused = ActRefused {
+        act: Act::Promote,
+        branch: Some(Branch::new("main")),
+        revision: Some(Revision::new("4f2a9c1")),
+        component: Some(ComponentName::new("lib")),
+        version: Some(Version::new("0.2.0")),
+        channel: Some(ChannelName::new("stable")),
+        environment: None,
+        index: Some(Digest::of(b"0.2.0's index")),
+        source: Source::new(Seam::Policy, "file"),
+        words: "refused: the claim `acceptance` is wanting".into(),
+        at: rig.now(),
+    };
+    ok(
+        ledger.record(&Record::Refusal(refused.clone())),
+        "the record of a refusal",
+    );
+    assert_eq!(
+        ok(ledger.published(None), "every publish"),
+        std::slice::from_ref(&made),
+        "the publish read back is not the one recorded"
+    );
+    assert_eq!(
+        ok(
+            ledger.published(Some(&ComponentName::new("lib"))),
+            "lib's publishes"
+        ),
+        [made],
+        "lib's publishes read back are not the one recorded"
+    );
+    let (environment, component) = srv();
+    let reports = ok(ledger.reports(&environment, &component), "srv's reports");
+    assert_eq!(
+        reports.reports,
+        [HeldReport { index, envelope }],
+        "the report read back is not the one recorded"
+    );
+    assert_eq!(
+        reports.read,
+        Read::Source,
+        "reports read from the keeper itself do not say so"
+    );
+    assert_eq!(
+        ok(ledger.refusals(), "the refusals"),
+        [refused],
+        "the refusal read back is not the one recorded"
+    );
+}
+
+fn a_record_given_twice_held_once(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = publish("lib", "0.2.0");
+    for time in ["first", "second"] {
+        ok(
+            ledger.record(&Record::Publish(made.clone())),
+            &format!("the {time} record of one publish"),
+        );
+    }
+    assert_eq!(
+        ok(ledger.published(None), "every publish"),
+        [made],
+        "a publish recorded twice is held twice"
+    );
+    let envelope = rig.promotion(&stable(), 1);
+    let index = Digest::of(b"0.4.0's index");
+    for time in ["first", "second"] {
+        ok(
+            ledger.record(&Record::Report(report(&index, &envelope))),
+            &format!("the {time} record of one report"),
+        );
+    }
+    let (environment, component) = srv();
+    assert_eq!(
+        ok(ledger.reports(&environment, &component), "srv's reports").reports,
+        [HeldReport { index, envelope }],
+        "a report recorded twice is held twice"
+    );
+}
+
+fn publishes_of_two_components_apart(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let (lib, web) = (publish("lib", "0.1.0"), publish("web", "1.0.0"));
+    for made in [&lib, &web] {
+        ok(
+            ledger.record(&Record::Publish(made.clone())),
+            "the record of a publish",
+        );
+    }
+    assert_eq!(
+        ok(
+            ledger.published(Some(&ComponentName::new("lib"))),
+            "lib's publishes"
+        ),
+        std::slice::from_ref(&lib),
+        "lib's publishes hold another component's"
+    );
+    assert_eq!(
+        ok(ledger.published(None), "every publish"),
+        [lib, web],
+        "every publish is not each in the order recorded"
+    );
+    absent(
+        ledger.published(Some(&ComponentName::new("docs"))),
+        Seam::Ledger,
+        "docs",
+        "the publishes of a component never published",
+    );
+}
+
+fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let (environment, component) = srv();
+    absent(
+        ledger.reports(&environment, &component),
+        Seam::Ledger,
+        "srv",
+        "the reports of an environment never reported",
+    );
+    let first = rig.promotion(&stable(), 1);
+    let second = rig.promotion(&stable(), 2);
+    let (older, newer) = (Digest::of(b"0.3.0's index"), Digest::of(b"0.4.0's index"));
+    for (index, envelope) in [(&older, &first), (&newer, &second)] {
+        ok(
+            ledger.record(&Record::Report(report(index, envelope))),
+            "the record of a report",
+        );
+    }
+    let other = EnvironmentReport {
+        environment: EnvironmentName::new("ap"),
+        ..report(&newer, &rig.promotion(&stable(), 3))
+    };
+    ok(
+        ledger.record(&Record::Report(other)),
+        "the record of another environment's report",
+    );
+    assert_eq!(
+        ok(ledger.reports(&environment, &component), "srv's reports").reports,
+        [
+            HeldReport {
+                index: older,
+                envelope: first,
+            },
+            HeldReport {
+                index: newer,
+                envelope: second,
+            },
+        ],
+        "srv's reports are not each with its index and envelope, in the order recorded"
+    );
+}
+
+/// The keeper's read from its source, then the source unreachable: its
+/// read answers as last read, at or after the moment it read from the
+/// source, with the source's words
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn a_keeper_read_from_its_source_then_cut_off(rig: &dyn LedgerRig) {
+    let first_read = rig.now();
+    assert_eq!(
+        ok(rig.ledger().read(), "the read"),
+        Read::Source,
+        "a keeper read from its source does not say so"
+    );
+    let words = rig.unreachable();
+    match rig.ledger().read() {
+        Ok(Read::Kept { at, said }) => {
+            assert!(
+                at >= first_read,
+                "the store was last read at {at}, before it was read at {first_read}"
+            );
+            assert_eq!(said, words, "the read as last read carries other words");
+        }
+        other => {
+            panic!("the read of a keeper read from its source, then cut off, answered {other:?}")
+        }
+    }
+}
+
+/// A publish and a refusal recorded through a keeper that never read its
+/// store from its source, then the source unreachable: its read, its
+/// publishes and its refusals answer unreadable with the source's words,
+/// never what it holds and never absent
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// absent-refused-and-unreadable-are-three-answers).
+fn a_keeper_never_read_from_its_source(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    ok(
+        ledger.record(&Record::Publish(publish("lib", "0.2.0"))),
+        "the record of a publish",
+    );
+    ok(
+        ledger.record(&Record::Refusal(refusal(rig))),
+        "the record of a refusal",
+    );
+    let words = rig.unreachable();
+    let ledger = rig.ledger();
+    unreadable(
+        ledger.read(),
+        Seam::Ledger,
+        &words,
+        "the read of a keeper never read from its source",
+    );
+    unreadable(
+        ledger.published(None),
+        Seam::Ledger,
+        &words,
+        "every publish of a keeper never read from its source",
+    );
+    unreadable(
+        ledger.published(Some(&ComponentName::new("lib"))),
+        Seam::Ledger,
+        &words,
+        "lib's publishes of a keeper never read from its source",
+    );
+    unreadable(
+        ledger.refusals(),
+        Seam::Ledger,
+        &words,
+        "the refusals of a keeper never read from its source",
+    );
+}
+
+/// A refused promotion of `0.2.0` of `lib` to `stable`, at the rig's
+/// moment.
+fn refusal(rig: &dyn LedgerRig) -> ActRefused {
+    ActRefused {
+        act: Act::Promote,
+        branch: Some(Branch::new("main")),
+        revision: Some(Revision::new("4f2a9c1")),
+        component: Some(ComponentName::new("lib")),
+        version: Some(Version::new("0.2.0")),
+        channel: Some(ChannelName::new("stable")),
+        environment: None,
+        index: Some(Digest::of(b"0.2.0's index")),
+        source: Source::new(Seam::Policy, "file"),
+        words: "refused: the claim `acceptance` is wanting".into(),
+        at: rig.now(),
+    }
+}
+
+/// The policy of `revision` on `main` declaring `srv` of `lib`, following
+/// `beta` and applied by the kind `timber/apply`, and the channel `beta`
+/// of `lib` bound to none, with `channels` beside it.
+fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
+    let lib = ComponentName::new("lib");
+    let mut declared = vec![PolicyChannel {
+        component: lib.clone(),
+        channel: ChannelName::new("beta"),
+        bound_to: None,
+        after: vec![],
+    }];
+    declared.extend_from_slice(channels);
+    DeclaredPolicy {
+        branch: Branch::new("main"),
+        revision: Revision::new(revision),
+        environments: vec![PolicyEnvironment {
+            component: lib,
+            environment: EnvironmentName::new("srv"),
+            channel: ChannelName::new("beta"),
+            applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+        }],
+        channels: declared,
+    }
+}
+
+/// The channel `eu` of `lib`, bound to `us` and coming after `us`.
+fn eu() -> PolicyChannel {
+    PolicyChannel {
+        component: ComponentName::new("lib"),
+        channel: ChannelName::new("eu"),
+        bound_to: Some(ChannelName::new("us")),
+        after: vec![EnvironmentName::new("us")],
+    }
+}
+
+/// A policy recorded, then recorded again for a later revision: both
+/// answered held, and the keeper answers the one policy as first given
+/// (timbers-records-are-events-of-its-store-for-each-drive).
+fn a_policy_recorded_and_read_back(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let first = policy("4f2a9c1", &[]);
+    ok(
+        ledger.record(&Record::Policy(first.clone())),
+        "the record of a policy",
+    );
+    ok(
+        ledger.record(&Record::Policy(policy("7b0e3d9", &[]))),
+        "the record of the same policy for a later revision",
+    );
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        [first],
+        "a policy declared by two landings is not held once, as first given"
+    );
+}
+
+/// A policy A, then B whose channel `eu` comes after `us`, then A again:
+/// the keeper answers A, B and A, in that order, since only the newest
+/// counts.
+fn a_policy_back_as_it_was(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = [
+        policy("4f2a9c1", &[]),
+        policy("7b0e3d9", &[eu()]),
+        policy("9c8d7e6", &[]),
+    ];
+    for policy in &made {
+        ok(
+            ledger.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        made,
+        "a policy back as it was is not held again after the one between"
+    );
+}
+
+/// A keeper holding no policy records one declaring no environment and no
+/// channel: held, and its policies absent.
+fn a_first_policy_that_declares_nothing(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let nothing = DeclaredPolicy {
+        environments: vec![],
+        channels: vec![],
+        ..policy("4f2a9c1", &[])
+    };
+    ok(
+        ledger.record(&Record::Policy(nothing)),
+        "the record of a policy that declares nothing",
+    );
+    absent(
+        ledger.policies(),
+        Seam::Ledger,
+        "policies",
+        "the policies of a keeper given only a policy that declares nothing",
+    );
+}
+
+/// A policy recorded and read back, the keeper then cut off from its
+/// source, and the same policy recorded again: held, and written whatever
+/// the keeper holds, since it cannot read its newest from the source
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+fn a_policy_recorded_as_last_read(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = policy("4f2a9c1", &[]);
+    ok(
+        ledger.record(&Record::Policy(made.clone())),
+        "the record of a policy",
+    );
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        std::slice::from_ref(&made),
+        "the policy read back is not the one recorded"
+    );
+    assert_eq!(
+        ok(ledger.read(), "the read"),
+        Read::Source,
+        "a keeper read from its source does not say so"
+    );
+    rig.unreachable();
+    let ledger = rig.ledger();
+    ok(
+        ledger.record(&Record::Policy(made.clone())),
+        "the record of a policy as last read",
+    );
+    assert_eq!(
+        ok(ledger.policies(), "the policies as last read"),
+        [made.clone(), made],
+        "a policy recorded as last read is not written whatever the keeper holds"
+    );
+}
+
+/// The link of `publish`'s index, made for its revision and naming one
+/// verdict, signed by `signer`: the keeper holds it as given and checks
+/// no signature.
+fn link(publish: &Publish, signer: &str) -> Envelope {
+    let claim = Link {
+        index: publish.index.clone(),
+        revision: publish.revision.clone(),
+        verdicts: vec![Digest::of(b"the landing's test verdict")],
+    }
+    .claim();
+    Envelope::signed(
+        IN_TOTO,
+        claim.payload(),
+        Signature {
+            signer: SignerId::new(signer),
+            keyid: String::new(),
+            sig: signer.as_bytes().to_vec(),
+            material: None,
+        },
+    )
+}
+
+/// `publish` carrying `link`.
+fn linked(publish: Publish, link: Envelope) -> Publish {
+    Publish {
+        link: Some(link),
+        ..publish
+    }
+}
+
+fn a_publishs_link_read_back(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let second = publish("lib", "0.2.0");
+    let its_link = link(&second, "main");
+    let second = linked(second, its_link.clone());
+    let first = publish("lib", "0.1.0");
+    for made in [&second, &first] {
+        ok(
+            ledger.record(&Record::Publish(made.clone())),
+            &format!("the record of {}", made.version),
+        );
+    }
+    let held = ok(ledger.published(None), "every publish");
+    assert_eq!(
+        held,
+        [second, first],
+        "the publishes read back are not those recorded, each with its link or none"
+    );
+    let back = held[0]
+        .link
+        .as_ref()
+        .expect("0.2.0 was answered with no link");
+    assert_eq!(
+        canonical(back),
+        canonical(&its_link),
+        "0.2.0's link was not answered byte for byte"
+    );
+    assert_eq!(
+        back.digest(),
+        its_link.digest(),
+        "0.2.0's link was answered under another digest"
+    );
+    assert_eq!(held[1].link, None, "0.1.0 was answered with a link");
+}
+
+fn a_publish_recorded_again_with_another_link(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = publish("lib", "0.2.0");
+    let (laptops, mains) = (link(&made, "laptop"), link(&made, "main"));
+    let first = linked(made.clone(), laptops);
+    for (time, record) in [("first", &first), ("second", &linked(made, mains))] {
+        ok(
+            ledger.record(&Record::Publish(record.clone())),
+            &format!("the {time} record of 0.2.0"),
+        );
+    }
+    assert_eq!(
+        ok(ledger.published(None), "every publish"),
+        [first],
+        "a publish recorded again with another link is not held once with the first"
     );
 }

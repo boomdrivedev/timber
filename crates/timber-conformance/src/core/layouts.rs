@@ -29,9 +29,9 @@ use timber_core::{
 };
 use timber_fakes::{Fault, StoreOp, Times};
 use timber_seams::{
-    Artifact, AskedOf, Audience, ClaimKind, Digest, Ecosystem, EcosystemName, NamedSigner, Pinned,
-    Range, Required, RequiredClaim, Requirement, Revision, SeamError, SeamResult, SignerId, Store,
-    Version, Why,
+    Artifact, AskedOf, Asker, Audience, ClaimKind, Digest, Ecosystem, EcosystemName, NamedSigner,
+    Pinned, Range, Required, RequiredClaim, Requirement, Revision, SeamError, SeamResult, SignerId,
+    Store, Version, Why,
 };
 
 use crate::world::{FakeWorld, FILE, HOST};
@@ -83,6 +83,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[47, 113],
             run: the_given_where_neither_writes_one,
+        },
+        Scenario {
+            name: "the given admits what a counted move reached",
+            plays: None,
+            cites: &[47, 113],
+            run: the_given_admits_what_a_counted_move_reached,
         },
         Scenario {
             name: "a version refused naming its claim",
@@ -150,11 +156,18 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[114, 49],
             run: the_served_address,
         },
+        Scenario {
+            name: "a promotion that names no kind over the fakes",
+            plays: None,
+            cites: &[47, 9],
+            run: a_promotion_that_names_no_kind_over_the_fakes,
+        },
     ]
 }
 
-/// The gate's signer, whose acceptance the layouts' policies require.
-const GATE: &str = "gate";
+/// The signer of main's CI job, whose promotion, attached to the index a
+/// counted move reached, the layouts' policies require.
+const MAIN: &str = "main";
 
 /// `id` named for `kinds`, verified by its own key.
 fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
@@ -166,13 +179,13 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
     }
 }
 
-/// Acceptance by the gate's signer.
-fn acceptance() -> RequiredClaim {
+/// A promotion by main's CI job's signer.
+fn promotion() -> RequiredClaim {
     RequiredClaim {
-        kind: ClaimKind::Acceptance,
+        kind: ClaimKind::Promotion,
         check: None,
         environment: None,
-        signers: vec![named(GATE, &[ClaimKind::Acceptance])],
+        signers: vec![named(MAIN, &[ClaimKind::Promotion])],
         asked_of: AskedOf::Every,
     }
 }
@@ -233,11 +246,11 @@ fn given_at(
 }
 
 /// `version` of `site` held in the store under its `artifact/` name; and,
-/// where `accepted`, the gate's acceptance attached to its index.
-fn site(world: &FakeWorld, version: &str, accepted: bool) -> (Digest, Artifact) {
+/// where `moved`, main's promotion attached to its index.
+fn site(world: &FakeWorld, version: &str, moved: bool) -> (Digest, Artifact) {
     let (index, artifact) = world.artifact(FILE, "site", version);
-    if accepted {
-        world.attach(&index, ClaimKind::Acceptance, Value::Null, GATE);
+    if moved {
+        world.attach_promotion(&index, version, Some(Asker::Ci), MAIN);
     }
     (index, artifact)
 }
@@ -313,7 +326,7 @@ fn renders(world: &FakeWorld) -> Vec<Vec<Digest>> {
 }
 
 fn a_lockfiles_versions_and_no_other(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     let one = site(world, "1.0.0", true);
     let two = site(world, "1.1.0", true);
     let three = site(world, "1.2.0", true);
@@ -364,7 +377,7 @@ fn a_lockfiles_versions_and_no_other(world: &FakeWorld) {
 }
 
 fn no_lockfile_no_layout(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     site(world, "1.0.0", true);
     let synced = synced(world, &revision, 1, &[]);
     assert_eq!(
@@ -381,7 +394,7 @@ fn no_lockfile_no_layout(world: &FakeWorld) {
 }
 
 fn a_pin_the_store_does_not_name(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     site(world, "1.0.0", true);
     world.lockfile(FILE, &[("site", "1.0.0"), ("left-pad", "1.3.0")]);
     let synced = synced(world, &revision, 1, &[]);
@@ -417,11 +430,11 @@ fn the_consumers_written_line_at_its_landed_revision(world: &FakeWorld) {
             signers: vec![],
         },
     );
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     let (index, _) = site(world, "1.0.0", false);
-    publishers(world, &index, &[], GATE);
+    publishers(world, &index, &[], MAIN);
     world.lockfile(FILE, &[("site", "1.0.0")]);
-    let synced = synced(world, &revision, 1, &trusts(&[GATE]));
+    let synced = synced(world, &revision, 1, &trusts(&[MAIN]));
 
     let layout = refreshed(&synced);
     assert_eq!(
@@ -438,7 +451,7 @@ fn the_consumers_written_line_at_its_landed_revision(world: &FakeWorld) {
         }),
         "the version was judged under another policy than the consumer's line"
     );
-    assert_eq!(wanting(refused).0, acceptance());
+    assert_eq!(wanting(refused).0, promotion());
     let asked: Vec<_> = world
         .fakes
         .policy
@@ -455,24 +468,24 @@ fn the_consumers_written_line_at_its_landed_revision(world: &FakeWorld) {
 
 fn the_publishers_policy_through_the_hosts_trust(world: &FakeWorld) {
     let revision = landed(world, None);
-    let gate_or_box = RequiredClaim {
-        kind: ClaimKind::Acceptance,
+    let main_or_box = RequiredClaim {
+        kind: ClaimKind::Promotion,
         check: None,
         environment: None,
         signers: vec![
-            named(GATE, &[ClaimKind::Acceptance]),
-            named("box", &[ClaimKind::Acceptance]),
+            named(MAIN, &[ClaimKind::Promotion]),
+            named("box", &[ClaimKind::Promotion]),
         ],
         asked_of: AskedOf::Every,
     };
-    let (by_gate, _) = site(world, "1.0.0", true);
-    publishers(world, &by_gate, std::slice::from_ref(&gate_or_box), GATE);
-    publishers(world, &by_gate, &[], "stranger");
+    let (by_main, _) = site(world, "1.0.0", true);
+    publishers(world, &by_main, std::slice::from_ref(&main_or_box), MAIN);
+    publishers(world, &by_main, &[], "stranger");
     let (by_box, _) = site(world, "1.1.0", false);
-    publishers(world, &by_box, std::slice::from_ref(&gate_or_box), GATE);
-    world.attach(&by_box, ClaimKind::Acceptance, Value::Null, "box");
+    publishers(world, &by_box, std::slice::from_ref(&main_or_box), MAIN);
+    world.attach_promotion(&by_box, "1.1.0", Some(Asker::Ci), "box");
     world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
-    let synced = synced(world, &revision, 1, &trusts(&[GATE]));
+    let synced = synced(world, &revision, 1, &trusts(&[MAIN]));
 
     let layout = refreshed(&synced);
     let held = pin(layout, "1.0.0");
@@ -489,16 +502,16 @@ fn the_publishers_policy_through_the_hosts_trust(world: &FakeWorld) {
         "the version was judged under another policy than its trusted publisher's"
     );
     let (claim, checked) = wanting(pin(layout, "1.1.0"));
-    assert_eq!(claim.kind, ClaimKind::Acceptance);
+    assert_eq!(claim.kind, ClaimKind::Promotion);
     assert_eq!(
         checked,
-        [SignerId::new(GATE)],
+        [SignerId::new(MAIN)],
         "a required claim counted through a signer the host does not trust"
     );
     let strangers = world
         .fakes
         .store
-        .claims_of(&by_gate)
+        .claims_of(&by_main)
         .expect("the index's claims")
         .iter()
         .filter(|e| e.sole().is_some_and(|s| s.signer.as_str() == "stranger"))
@@ -508,13 +521,13 @@ fn the_publishers_policy_through_the_hosts_trust(world: &FakeWorld) {
 
 fn the_publishers_above_the_consumers_given(world: &FakeWorld) {
     let revision = landed(world, None);
-    given_at(world, &revision, vec![acceptance()], acceptance().signers);
+    given_at(world, &revision, vec![promotion()], promotion().signers);
     let (published, artifact) = site(world, "1.0.0", false);
-    publishers(world, &published, &[provenance()], GATE);
+    publishers(world, &published, &[provenance()], MAIN);
     world.attach(&artifact.digest, ClaimKind::Provenance, json!({}), HOST);
     site(world, "1.1.0", true);
     world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
-    let synced = synced(world, &revision, 1, &trusts(&[GATE, HOST]));
+    let synced = synced(world, &revision, 1, &trusts(&[MAIN, HOST]));
 
     let layout = refreshed(&synced);
     assert_eq!(
@@ -555,11 +568,11 @@ fn the_given_where_neither_writes_one(world: &FakeWorld) {
     let (index, _) = site(world, "1.0.0", true);
     world.lockfile(FILE, &[("site", "1.0.0")]);
 
-    let trusting = synced(world, &revision, 1, &trusts(&[GATE]));
+    let trusting = synced(world, &revision, 1, &trusts(&[MAIN]));
     let held = pin(refreshed(&trusting), "1.0.0");
     assert!(
         held.answer.is_ok(),
-        "the version its host's trusted gate accepted answered {:?}",
+        "the version a move its host trusts reached answered {:?}",
         held.answer
     );
     assert_eq!(
@@ -581,19 +594,69 @@ fn the_given_where_neither_writes_one(world: &FakeWorld) {
     let (claim, checked) = wanting(pin(refreshed(&trusting_none), "1.0.0"));
     assert_eq!(
         (claim.kind, claim.check),
-        (ClaimKind::Acceptance, None),
-        "a host that trusts no signer refused naming another claim than acceptance"
+        (ClaimKind::Promotion, None),
+        "a host that trusts no signer refused naming another claim than the promotion"
     );
     assert_eq!(checked, [], "a host that trusts no signer checked one");
     assert_eq!(
         renders(world).last(),
         Some(&vec![]),
-        "a version no signer the host trusts accepted was rendered"
+        "a version no signer the host trusts moved was rendered"
+    );
+}
+
+/// The given policy for layouts requiring a promotion by `ci`: a version
+/// a move by `ci` reached is held, and one carrying only an acceptance by
+/// `ci` is refused naming the promotion, the acceptance counting for
+/// nothing (a-given-layout-admits-what-a-counted-move-reached).
+fn the_given_admits_what_a_counted_move_reached(world: &FakeWorld) {
+    let revision = landed(world, None);
+    let ci = named("ci", &[ClaimKind::Promotion]);
+    let by_ci = RequiredClaim {
+        signers: vec![ci.clone()],
+        ..promotion()
+    };
+    given_at(world, &revision, vec![by_ci.clone()], vec![ci]);
+    let (moved, artifact) = site(world, "1.0.0", false);
+    world.attach_promotion(&moved, "1.0.0", Some(Asker::Ci), "ci");
+    let (accepted, _) = site(world, "1.1.0", false);
+    world.attach(&accepted, ClaimKind::Acceptance, Value::Null, "ci");
+    world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
+    let synced = synced(world, &revision, 1, &[]);
+    let layout = refreshed(&synced);
+
+    let held = pin(layout, "1.0.0");
+    assert!(
+        held.answer.is_ok(),
+        "the version a move by ci reached answered {:?}",
+        held.answer
+    );
+    assert_eq!(
+        held.policy,
+        Some(PolicyOf::Given {
+            revision: Some(revision.clone())
+        }),
+        "the version was judged under another policy than the consumer's given"
+    );
+    let (claim, checked) = wanting(pin(layout, "1.1.0"));
+    assert_eq!(
+        claim, by_ci,
+        "the version an acceptance alone reached was refused naming another claim"
+    );
+    assert_eq!(
+        checked,
+        [SignerId::new("ci")],
+        "the promotion was checked against another signer than ci"
+    );
+    assert_eq!(
+        renders(world),
+        [vec![artifact.digest]],
+        "the render was given other than the version a move reached"
     );
 }
 
 fn a_version_refused_naming_its_claim(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance(), provenance()]));
+    let revision = landed(world, Some(vec![promotion(), provenance()]));
     let (index, artifact) = site(world, "1.0.0", false);
     world.attach(&artifact.digest, ClaimKind::Provenance, json!({}), HOST);
     world.lockfile(FILE, &[("site", "1.0.0")]);
@@ -604,12 +667,12 @@ fn a_version_refused_naming_its_claim(world: &FakeWorld) {
             Why::VersionWanting {
                 version: artifact.meta.clone(),
                 index,
-                wanting: acceptance(),
-                checked: vec![SignerId::new(GATE)],
+                wanting: promotion(),
+                checked: vec![SignerId::new(MAIN)],
             },
             "the refusal names another version, index, claim or signers"
         ),
-        other => panic!("the version lacking acceptance answered {other:?}"),
+        other => panic!("the version lacking a promotion answered {other:?}"),
     }
     assert_eq!(
         renders(world),
@@ -619,7 +682,7 @@ fn a_version_refused_naming_its_claim(world: &FakeWorld) {
 }
 
 fn a_version_refused_after_it_was_held(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     let (_, artifact) = site(world, "1.0.0", true);
     world.lockfile(FILE, &[("site", "1.0.0")]);
     let first = synced(world, &revision, 1, &[]);
@@ -634,7 +697,7 @@ fn a_version_refused_after_it_was_held(world: &FakeWorld) {
         &since,
         Audience::Layout,
         Required::Layout {
-            claims: vec![acceptance(), provenance()],
+            claims: vec![promotion(), provenance()],
             given: false,
             signers: vec![],
         },
@@ -649,7 +712,7 @@ fn a_version_refused_after_it_was_held(world: &FakeWorld) {
 }
 
 fn a_layout_that_cannot_be_refreshed(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     let (index, _) = site(world, "1.0.0", true);
     world.lockfile(FILE, &[("site", "1.0.0")]);
     synced(world, &revision, 1_767_225_600, &[]);
@@ -691,7 +754,7 @@ fn a_layout_that_cannot_be_refreshed(world: &FakeWorld) {
 }
 
 fn the_record_deleted_and_rebuilt(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     let (held, _) = site(world, "1.0.0", true);
     let (refused, _) = site(world, "1.1.0", false);
     world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
@@ -711,7 +774,7 @@ fn the_record_deleted_and_rebuilt(world: &FakeWorld) {
     let mut first = read();
     assert_eq!(first["held"][0]["index"], json!(held));
     assert_eq!(first["refused"][0]["index"], json!(refused));
-    assert_eq!(first["refused"][0]["wanting"], json!(acceptance()));
+    assert_eq!(first["refused"][0]["wanting"], json!(promotion()));
     assert_eq!(first["policy"], json!({ "own": { "revision": revision } }));
     assert_eq!(first["rendered_at"], 1);
 
@@ -734,18 +797,18 @@ fn the_record_deleted_and_rebuilt(world: &FakeWorld) {
 /// host's trusted signers read for no claim its file names one for.
 fn a_consumers_file_reads_under_its_own_signers_alone(world: &FakeWorld) {
     let revision = landed(world, None);
-    let gate = named(GATE, &[ClaimKind::Acceptance]);
+    let main = named(MAIN, &[ClaimKind::Promotion]);
     let curator = named("curator", &[ClaimKind::LayoutPolicy]);
     given_at(
         world,
         &revision,
-        vec![acceptance()],
-        vec![gate.clone(), curator.clone()],
+        vec![promotion()],
+        vec![main.clone(), curator.clone()],
     );
     let (by_box, _) = site(world, "1.0.0", false);
-    world.attach(&by_box, ClaimKind::Acceptance, Value::Null, "box");
-    let (by_gate, _) = site(world, "1.1.0", true);
-    publishers(world, &by_gate, &[provenance()], "box");
+    world.attach_promotion(&by_box, "1.0.0", Some(Asker::Ci), "box");
+    let (by_main, _) = site(world, "1.1.0", true);
+    publishers(world, &by_main, &[provenance()], "box");
     let (curated, artifact) = site(world, "1.2.0", false);
     let host_or_box = RequiredClaim {
         kind: ClaimKind::Provenance,
@@ -767,16 +830,16 @@ fn a_consumers_file_reads_under_its_own_signers_alone(world: &FakeWorld) {
     let layout = refreshed(&synced);
 
     let (claim, checked) = wanting(pin(layout, "1.0.0"));
-    assert_eq!(claim.kind, ClaimKind::Acceptance);
+    assert_eq!(claim.kind, ClaimKind::Promotion);
     assert_eq!(
         checked,
-        [SignerId::new(GATE)],
-        "acceptance was read through the host's trust beside the gate the file names"
+        [SignerId::new(MAIN)],
+        "the promotion was read through the host's trust beside the signer the file names"
     );
     let held = pin(layout, "1.1.0");
     assert!(
         held.answer.is_ok(),
-        "the version the file's gate accepted answered {:?}",
+        "the version a move by the file's signer reached answered {:?}",
         held.answer
     );
     assert_eq!(
@@ -805,9 +868,8 @@ fn a_consumers_file_reads_under_its_own_signers_alone(world: &FakeWorld) {
 
 /// A claim the consumer's file names no signer for is read through the
 /// host's trusted signers, its own among them, so a host consumes what
-/// it published itself; the one host a policy may name both offerer and
-/// gate is for publishing, not reading
-/// (the-host-binds-its-seams-in-one-file).
+/// it published and moved itself; a signer the file lets claim provenance
+/// alone reads no promotion (the-host-binds-its-seams-in-one-file).
 fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &FakeWorld) {
     let revision = landed(world, None);
     let laptop = named("laptop", &[ClaimKind::Provenance]);
@@ -815,7 +877,7 @@ fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &Fak
         world,
         &revision,
         vec![RequiredClaim {
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Promotion,
             check: None,
             environment: None,
             signers: vec![],
@@ -824,26 +886,26 @@ fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &Fak
         vec![laptop],
     );
     let (by_laptop, _) = site(world, "1.0.0", false);
-    world.attach(&by_laptop, ClaimKind::Acceptance, Value::Null, "laptop");
+    world.attach_promotion(&by_laptop, "1.0.0", Some(Asker::Ci), "laptop");
     let (by_host, _) = site(world, "1.1.0", false);
-    world.attach(&by_host, ClaimKind::Acceptance, Value::Null, HOST);
+    world.attach_promotion(&by_host, "1.1.0", Some(Asker::Ci), HOST);
     world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
-    let synced = synced(world, &revision, 1, &trusts(&[HOST, GATE]));
+    let synced = synced(world, &revision, 1, &trusts(&[HOST, MAIN]));
     let layout = refreshed(&synced);
 
     let (claim, checked) = wanting(pin(layout, "1.0.0"));
     assert_eq!(
         (claim.kind, checked),
         (
-            ClaimKind::Acceptance,
-            vec![SignerId::new(HOST), SignerId::new(GATE)]
+            ClaimKind::Promotion,
+            vec![SignerId::new(HOST), SignerId::new(MAIN)]
         ),
-        "acceptance was read through the file's one publisher as the gate, not the host's trust"
+        "the promotion was read through the file's one publisher, not the host's trust"
     );
     let held = pin(layout, "1.1.0");
     assert!(
         held.answer.is_ok(),
-        "the version the host accepted itself answered {:?}",
+        "the version the host moved itself answered {:?}",
         held.answer
     );
     assert_eq!(
@@ -864,11 +926,11 @@ fn requirement(name: &str, range: &str) -> Requirement {
 }
 
 /// `version` of `name` held in the store under its `artifact/` name, the
-/// gate's acceptance attached to its index where `accepted`.
-fn family(world: &FakeWorld, name: &str, version: &str, accepted: bool) -> (Digest, Artifact) {
+/// main's promotion attached to its index where `moved`.
+fn family(world: &FakeWorld, name: &str, version: &str, moved: bool) -> (Digest, Artifact) {
     let (index, artifact) = world.artifact(FILE, name, version);
-    if accepted {
-        world.attach(&index, ClaimKind::Acceptance, Value::Null, GATE);
+    if moved {
+        world.attach_promotion(&index, version, Some(Asker::Ci), MAIN);
     }
     (index, artifact)
 }
@@ -890,7 +952,7 @@ fn declares(world: &FakeWorld, ranges: &[Requirement]) {
 /// an-artifacts-name-points-at-its-versions-index,
 /// a-layout-holds-only-versions-its-policy-satisfies).
 fn the_newest_admitted_within_a_range(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     site(world, "1.0.0", true);
     let (_, held) = site(world, "1.1.0", true);
     site(world, "1.2.0", false);
@@ -919,7 +981,7 @@ fn the_newest_admitted_within_a_range(world: &FakeWorld) {
         .iter()
         .find(|a| a.pin.version.as_str() == "1.2.0")
         .unwrap_or_else(|| panic!("the answer names no 1.2.0 judged: {layout:?}"));
-    assert_eq!(wanting(refused).0, acceptance());
+    assert_eq!(wanting(refused).0, promotion());
     let asked: String = world.fakes.store.calls()[since..]
         .iter()
         .map(|c| c.given.to_string())
@@ -944,7 +1006,7 @@ fn the_newest_admitted_within_a_range(world: &FakeWorld) {
 /// that required it
 /// (the-core-closes-a-layout-through-the-projection-and-the-store).
 fn a_pinned_versions_dependencies_two_levels_down(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     let projection = &world.fakes.projections[&Ecosystem::new(FILE)];
     let (_, app) = family(world, "app", "1.0.0", true);
     family(world, "lib", "1.0.0", true);
@@ -1013,7 +1075,7 @@ fn recorded(world: &FakeWorld) -> Vec<String> {
 }
 
 fn a_miss_rendered_beside_what_the_layout_holds(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     let one = site(world, "1.0.0", true);
     let two = site(world, "1.1.0", true);
     world.lockfile(FILE, &[("site", "1.0.0")]);
@@ -1045,7 +1107,7 @@ fn a_miss_rendered_beside_what_the_layout_holds(world: &FakeWorld) {
 }
 
 fn a_refused_miss(world: &FakeWorld) {
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     site(world, "1.0.0", true);
     site(world, "1.2.0", false);
     world.lockfile(FILE, &[("site", "1.0.0")]);
@@ -1057,12 +1119,12 @@ fn a_refused_miss(world: &FakeWorld) {
         Err(SeamError::Refused(r)) => match &r.why {
             Why::VersionWanting { wanting, .. } => assert_eq!(
                 wanting,
-                &acceptance(),
+                &promotion(),
                 "the miss named another claim as wanting"
             ),
             other => panic!("the miss was refused for {other:?}"),
         },
-        other => panic!("a miss whose index lacks acceptance answered {other:?}"),
+        other => panic!("a miss whose index lacks a promotion answered {other:?}"),
     }
     assert_eq!(
         renders(world).len(),
@@ -1092,7 +1154,7 @@ fn the_served_address(world: &FakeWorld) {
     let address = format!("http://127.0.0.1:7420/agentplot/consumer/{FILE}/");
     assert_eq!(addresses, [address.clone(), address.clone()]);
 
-    let revision = landed(world, Some(vec![acceptance()]));
+    let revision = landed(world, Some(vec![promotion()]));
     site(world, "1.0.0", true);
     world.lockfile(FILE, &[("site", "1.0.0")]);
     let synced = synced(world, &revision, 1, &[]);
@@ -1100,5 +1162,70 @@ fn the_served_address(world: &FakeWorld) {
         synced.served.get(&ecosystem),
         Some(&Ok(address)),
         "the sync named its served layout at another address"
+    );
+}
+
+/// The given policy for layouts requiring a promotion by `ci`: of three
+/// versions, the one whose promotion names `ci` as its asker's kind is
+/// held, and the ones whose promotion by `ci` names no kind, or whose
+/// claim of the promotion's kind is no promotion's, are each refused
+/// naming the promotion (offering-is-never-trusting).
+fn a_promotion_that_names_no_kind_over_the_fakes(world: &FakeWorld) {
+    let revision = landed(world, None);
+    let ci = named("ci", &[ClaimKind::Promotion]);
+    let by_ci = RequiredClaim {
+        signers: vec![ci.clone()],
+        ..promotion()
+    };
+    given_at(world, &revision, vec![by_ci.clone()], vec![ci]);
+    let (named_ci, artifact) = site(world, "1.0.0", false);
+    world.attach_promotion(&named_ci, "1.0.0", Some(Asker::Ci), "ci");
+    let (kindless, _) = site(world, "1.1.0", false);
+    let no_kind = world.attach_promotion(&kindless, "1.1.0", None, "ci");
+    let (bodiless, _) = site(world, "1.2.0", false);
+    world.attach(&bodiless, ClaimKind::Promotion, Value::Null, "ci");
+    world.lockfile(
+        FILE,
+        &[("site", "1.0.0"), ("site", "1.1.0"), ("site", "1.2.0")],
+    );
+    let synced = synced(world, &revision, 1, &[]);
+    let layout = refreshed(&synced);
+
+    let held = pin(layout, "1.0.0");
+    assert!(
+        held.answer.is_ok(),
+        "the version a promotion naming ci reached answered {:?}",
+        held.answer
+    );
+    assert_eq!(
+        held.policy,
+        Some(PolicyOf::Given {
+            revision: Some(revision.clone())
+        }),
+        "the version was judged under another policy than the consumer's given"
+    );
+    for version in ["1.1.0", "1.2.0"] {
+        let (claim, checked) = wanting(pin(layout, version));
+        assert_eq!(
+            (claim, checked),
+            (by_ci.clone(), vec![SignerId::new("ci")]),
+            "{version} was refused naming another claim or signers"
+        );
+    }
+    match &pin(layout, "1.1.0").answer {
+        Err(SeamError::Refused(r)) => assert!(
+            r.said
+                .as_deref()
+                .is_some_and(|words| words.contains(no_kind.digest().as_str())
+                    && words.contains("names no asker's kind")),
+            "the refusal does not name the promotion that names no kind: {:?}",
+            r.said
+        ),
+        other => panic!("the version a kindless promotion reached answered {other:?}"),
+    }
+    assert_eq!(
+        renders(world),
+        [vec![artifact.digest]],
+        "the render was given other than the version a promotion naming ci reached"
     );
 }

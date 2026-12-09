@@ -9,12 +9,12 @@
 //! a-channels-head-is-read-from-its-chain;
 //! a-pushed-machines-report-is-a-claim-beside-its-version).
 //!
-//! Every version an environment ran came to it through its channel
-//! (a-channel-moves-only-from-the-version-it-is-at), so the claims
-//! attached to the indexes the channel's chain moved to hold every report
-//! of it. Reading them ([`reports`]) and counting them ([`newest_of`])
-//! are apart, so the gate and apply read the chain and the store with no
-//! copy ([`newest`]) and status reads them through the host's copy, each
+//! Each report an apply signs is recorded through the keeper before it is
+//! attached beside its index (timber-records-a-report-before-it-attaches-it),
+//! so the keeper holds every report of an environment. Reading them
+//! ([`kept_reports`]) and counting them ([`newest_of`]) are apart, so the
+//! policy's move and apply read them from the keeper's source alone ([`newest`],
+//! [`acted_reports`]) and status reads them as last read included, each
 //! counting alike. A report counts only through a signer the policy lets
 //! claim one ([`reporters`],
 //! a-claim-counts-only-through-a-signer-the-policy-names), and the newest
@@ -24,31 +24,33 @@
 //! counts is told. Reading writes nothing.
 //!
 //! A channel an `after` makes moves only where every environment it
-//! comes after last reported one index, and then by the one move a
-//! promotion makes, as the gate's own act: its policy judged, the host's
-//! signer one of its promoters, the ledger appended before the store is
-//! written
-//! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
-//! a-promotion-is-appended-only-after-its-predecessor-is-the-head,
-//! the-asker-of-a-promotion-is-a-signer-the-gate-verified). Which
-//! channels come after an environment is learned through the policy seam
+//! comes after last reported one index, and then by the policy's move,
+//! `timber follow` with no version, the one move every move makes: the
+//! host's signer one of its promoters, its policy judged as every check
+//! judges, the claim naming `ci` and the reports it moved on, the ledger
+//! appended before the store is written
+//! (a-channel-move-is-signed-by-whoever-makes-it,
+//! an-after-channel-moves-only-to-what-every-environment-last-reported,
+//! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+//! Which channels an `after` makes is learned through the policy seam
 //! alone, its channels answer (a-channel-is-its-component-and-its-name).
-//! Nothing here starts on its own: what calls an apply and then this is
-//! the host's binding of what tells its gate
+//! Nothing here starts on its own, and an apply moves no channel: main's
+//! CI job runs the move as a step of its own
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Audience, Branch, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Moved, Moves, NamedSigner, Required,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
+    utc, Act, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
+    DeclaredEnvironment, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, Ledger, Moved,
+    Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
-use crate::ledger::{held, moved, promotion_of, Asked, Move};
+use crate::ledger::{moved, Asked, Move};
 use crate::{
-    answer_json, channels_at, chosen, declared, policy_at, tell, History, Landed, Promoted,
-    Reported, BOUND,
+    answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
+    Promoted, Refusing, Reported, BOUND,
 };
 
 /// An environment's newest report: the digest of the claim's envelope
@@ -205,7 +207,7 @@ fn untold(reports: &Reports, attached: &ReportClaim, not: SeamError) -> SeamErro
 /// the one answer that lists every signer the policy names; none where it
 /// declares no policy for a layout
 /// (a-claim-counts-only-through-a-signer-the-policy-names). Apply, the
-/// gate's move on reports and status count an environment's reports
+/// policy's move on reports and status count an environment's reports
 /// through them alike
 /// (a-pushed-machines-report-is-a-claim-beside-its-version).
 pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>> {
@@ -220,83 +222,102 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
         .collect())
 }
 
-/// The gate's and apply's newest report of `environment` of `component`,
-/// which follows `channel`: the chain as the ledger holds it, unreadable
-/// naming it where the ledger answers it as last read or cannot read it
-/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target), the
-/// claims of each index it moved to as the store answers them, with no
-/// copy, unreadable naming the index whose claims the store could not
-/// read or holds none of
-/// (absent-refused-and-unreadable-are-three-answers), and of the reports
-/// among them the newest that counts through `reporters` ([`newest_of`])
-/// (a-channel-moves-only-from-the-version-it-is-at,
-/// nothing-acts-on-a-chain-read-as-last-read,
-/// a-channels-head-is-read-from-its-chain).
+/// The reports the keeper holds of `environment` of `component`, read by
+/// body, none yet counted, in the order recorded, and how the keeper read
+/// them: none where it holds none, read from its source; its own answer
+/// where it cannot read them
+/// (timbers-records-are-events-of-its-store-for-each-drive,
+/// status-reads-what-an-environment-runs-from-its-reports). A report
+/// whose envelope holds no report of that environment and component is
+/// passed over.
+pub fn kept_reports(
+    ledger: &dyn Ledger,
+    environment: &EnvironmentName,
+    component: &ComponentName,
+) -> SeamResult<(Reports, Read)> {
+    let held = match ledger.reports(environment, component) {
+        Ok(held) => held,
+        Err(SeamError::Absent(_)) => HeldReports {
+            reports: Vec::new(),
+            read: Read::Source,
+        },
+        Err(not) => return Err(not),
+    };
+    let attached = held
+        .reports
+        .into_iter()
+        .filter_map(|HeldReport { index, envelope }| {
+            let report = Claim::from_envelope(&envelope)
+                .as_ref()
+                .and_then(Reported::of)
+                .filter(|r| r.environment == *environment && r.component == *component)?;
+            Some(ReportClaim {
+                index,
+                envelope,
+                report,
+            })
+        })
+        .collect();
+    Ok((
+        Reports {
+            environment: environment.clone(),
+            component: component.clone(),
+            attached,
+        },
+        held.read,
+    ))
+}
+
+/// The reports the policy's move and apply count: the keeper's, read from its
+/// source alone, and unreadable naming the keeper with its words where it
+/// answers them as last read
+/// (nothing-acts-on-a-chain-read-as-last-read).
+pub fn acted_reports(
+    ledger: &dyn Ledger,
+    environment: &EnvironmentName,
+    component: &ComponentName,
+) -> SeamResult<Reports> {
+    match kept_reports(ledger, environment, component)? {
+        (reports, Read::Source) => Ok(reports),
+        (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
+            &Source::new(Seam::Ledger, BOUND),
+            format!(
+                "the reports of environment {environment} of {component}, which the keeper \
+                 answers as last read at {}",
+                utc(at)
+            ),
+            Some(said),
+        )),
+    }
+}
+
+/// The policy's move's and apply's newest report of `environment` of `component`:
+/// of the reports the keeper holds of it, read from its source
+/// ([`acted_reports`]), the newest that counts through `reporters`
+/// ([`newest_of`]) (nothing-acts-on-a-chain-read-as-last-read,
+/// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn newest(
     seams: &Seams,
     environment: &EnvironmentName,
     component: &ComponentName,
-    channel: &ChannelId,
     reporters: &[NamedSigner],
-) -> SeamResult<Newest> {
-    let mut indexes: Vec<Digest> = Vec::new();
-    for envelope in held(seams.ledger.as_ref(), channel)? {
-        indexes.push(promotion_of(channel, &envelope)?.to.index);
-    }
-    let reports = reports(
-        &mut |index| claims_of(seams, channel, index),
-        &indexes,
-        environment,
-        component,
-    )?;
-    newest_of(seams, reporters, &reports).map(|counted| counted.newest)
+) -> SeamResult<Counted> {
+    let reports = acted_reports(seams.ledger.as_ref(), environment, component)?;
+    newest_of(seams, reporters, &reports)
 }
 
-/// The claims attached to `index`, which `channel`'s chain moved to: an
-/// index the store does not hold is unreadable naming it, since the chain
-/// says a version was there and its reports cannot be read
-/// (absent-refused-and-unreadable-are-three-answers).
-pub(crate) fn claims_of(
-    seams: &Seams,
-    channel: &ChannelId,
-    index: &Digest,
-) -> SeamResult<Vec<Envelope>> {
-    seams
-        .store
-        .claims_of(index)
-        .map_err(|not| index_absent(channel, index, not))
-}
-
-/// An index whose claims the store answered absent, unreadable naming
-/// it; any other answer as it is.
-pub(crate) fn index_absent(channel: &ChannelId, index: &Digest, not: SeamError) -> SeamError {
-    match not {
-        SeamError::Absent(a) => SeamError::unreadable(
-            &a.source,
-            format!(
-                "the claims of {index}, which the chain of {channel} moved to and the store \
-                 holds none of"
-            ),
-            None,
-        ),
-        other => other,
-    }
-}
-
-/// What the gate's move on reports is asked: the environment applied, of
-/// the one component named or the only one declared
+/// What the policy's move on reports is asked: the one component named or
+/// the only one declared
 /// (a-version-belongs-to-a-declared-component,
 /// a-channel-is-its-component-and-its-name), the branch whose landed
 /// head holds the policy, the identity of the host running it, which
-/// signs each move and is recorded as who asked
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified), and the
-/// moment of the act, in seconds since the Unix epoch, so the core reads
-/// no clock.
+/// signs each move as main's CI job and is recorded as who asked
+/// (a-channel-move-is-signed-by-whoever-makes-it), and the moment of the
+/// act, in seconds since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FollowAsk {
     pub branch: Branch,
     pub component: Option<ComponentName>,
-    pub environment: EnvironmentName,
     pub signer: SignerId,
     pub at: u64,
 }
@@ -322,9 +343,8 @@ pub enum After {
     },
 }
 
-/// The channels an `after` makes that come after the environment
-/// applied, in the order the channels answer lists them, each answered
-/// on its own: a refusal of one leaves the moves of the others standing
+/// The channels an `after` makes, in the order the channels answer lists
+/// them, each answered on its own: a refusal of one leaves the moves of the others standing
 /// (a-channel-moves-only-from-the-version-it-is-at).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Follows {
@@ -349,8 +369,8 @@ fn each_report<S: Serializer>(
 }
 
 /// Each channel's answer in the one form, naming its channel with its
-/// component (a-channel-is-its-component-and-its-name), as the gate
-/// names each channel it moves.
+/// component (a-channel-is-its-component-and-its-name), as the policy's
+/// move on a publish names each channel it moves.
 fn each_channel<S: Serializer>(
     channels: &[(ChannelId, SeamResult<After>)],
     serializer: S,
@@ -367,35 +387,61 @@ fn each_channel<S: Serializer>(
 }
 
 /// Each channel in force at the branch's landed head that an `after`
-/// makes and that comes after the environment `ask` names, moved to what
-/// the environments it comes after last reported, in this order: the
-/// newest report of each, the channel held where any is absent or
-/// unreadable or they name two indexes, and otherwise moved to the one
-/// index by the one move a promotion makes ([`moved`]), the host's
-/// signer recorded as who asked, whatever approvers the channel names
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified,
+/// makes, of the component `ask` names, moved to what the environments
+/// it comes after last reported, in this order: the newest report of
+/// each, the channel held where any is absent or unreadable or they name
+/// two indexes, and otherwise moved to the one index by the one move
+/// every move makes ([`moved`]), the policy's, naming `ci` and the
+/// reports' digests as its cause, the host's signer recorded as who
+/// asked, whatever approvers the channel names
+/// (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-channel-is-its-component-and-its-name,
-/// an-environment-that-waits-converges-only-by-a-promotion). A host
-/// whose signer is none of a channel's promoters is refused for that
-/// channel naming both, and reads none of its reports
-/// (offering-is-never-trusting). An empty list where no channel comes
-/// after the environment.
+/// an-after-channel-moves-only-to-what-every-environment-last-reported).
+/// A channel there already appends nothing, so a run with nothing new
+/// appends nothing. A host whose signer is none of a channel's promoters
+/// is refused for that channel naming both, and reads none of its
+/// reports (offering-is-never-trusting). An empty list where no channel
+/// an `after` makes is in force. A refusal of the whole act, the branch's
+/// head not landed or several components and none named, is recorded as
+/// a refusal of the act `promote` naming the branch and its head, and no
+/// channel ([`recorded`];
+/// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
+    let mut refusing = Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: history.head(&ask.branch).ok(),
+        component: ask.component.clone(),
+        ..Refusing::of(Act::Promote, ask.at)
+    };
+    let answer = reports_followed(seams, history, ask, &mut refusing);
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The move on reports `ask` names, its refusals of the whole act
+/// unrecorded, `refusing` naming the component it resolved; each
+/// channel's refusal recorded on its own.
+fn reports_followed(
+    seams: &Seams,
+    history: &History,
+    ask: &FollowAsk,
+    refusing: &mut Refusing,
+) -> SeamResult<Follows> {
     // The branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), the component it
     // declares (a-version-belongs-to-a-declared-component), and the
-    // channels in force of it that come after the environment
+    // channels in force of it that an `after` makes
     // (a-channel-is-its-component-and-its-name).
     let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
+    refusing.component = Some(component.name.clone());
     let after: Vec<(DeclaredChannel, Vec<EnvironmentName>)> =
         channels_at(seams.policy.as_ref(), &at_head)?
             .into_iter()
             .filter(|c| c.channel.component_name() == component.name)
             .filter_map(|c| match &c.moves {
-                Moves::Bound { after, .. } if after.contains(&ask.environment) => {
+                Moves::Bound { after, .. } if !after.is_empty() => {
                     let after = after.clone();
                     Some((c, after))
                 }
@@ -417,9 +463,19 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
 
     // 2 to 4: each channel on its own
     // (a-channel-moves-only-from-the-version-it-is-at).
+    // A refused move is recorded through the keeper as a refusal of the
+    // act `promote`, naming the revision the policy was read at
+    // (timbers-records-are-events-of-its-store-for-each-drive).
     let channels = after
         .iter()
         .map(|(listed, after)| {
+            let mut refusing = Refusing {
+                branch: Some(ask.branch.clone()),
+                revision: Some(at_head.revision().clone()),
+                component: Some(component.name.clone()),
+                channel: Some(listed.channel.name.clone()),
+                ..Refusing::of(Act::Promote, ask.at)
+            };
             let moved = one(
                 seams,
                 history,
@@ -432,7 +488,9 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
                 },
                 listed,
                 after,
+                &mut refusing,
             );
+            let moved = recorded(seams.ledger.as_ref(), moved, refusing);
             (listed.channel.clone(), moved)
         })
         .collect();
@@ -455,13 +513,14 @@ struct Following<'a> {
 /// signers the policy lets claim a report, which its policy's report of
 /// that environment names
 /// (a-claim-counts-only-through-a-signer-the-policy-names), and the move
-/// to the one index they name.
+/// to the one index they name, `refusing` naming its version and index.
 fn one(
     seams: &Seams,
     history: &History,
     f: &Following<'_>,
     listed: &DeclaredChannel,
     after: &[EnvironmentName],
+    refusing: &mut Refusing,
 ) -> SeamResult<After> {
     let channel = &listed.channel;
     let head = f.at_head.revision();
@@ -512,9 +571,19 @@ fn one(
         }
         _ => return Ok(After::Held { reports }),
     };
+    refusing.version = Some(one.version.clone());
+    refusing.index = Some(one.index.clone());
+    let cause = Cause::Reports(
+        reports
+            .iter()
+            .filter_map(|(_, newest)| newest.as_ref().ok().map(|n| n.claim.clone()))
+            .collect(),
+    );
 
-    // The one move a promotion makes, the gate's own act
-    // (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+    // The one move every move makes, the policy's, naming `ci` and the
+    // reports it moved on
+    // (a-channel-move-is-signed-by-whoever-makes-it,
+    // a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
     moved(
         seams,
         history,
@@ -524,26 +593,26 @@ fn one(
             component: f.component,
             listed,
             required: &required,
-            asked: Asked::Gate {
+            asked: Asked::Policy {
                 to: &one,
-                gate: &f.ask.signer,
+                cause: &cause,
+                signer: &f.ask.signer,
             },
             at: f.ask.at,
         },
+        refusing,
     )
     .map(After::Promoted)
 }
 
-/// The newest report of `environment`, read across the chain of the
-/// channel it follows as the policy at the head declares it, and counted
-/// through the signers the policy lets claim a report
+/// The newest report of `environment`, as the keeper holds its reports,
+/// and counted through the signers the policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); absent
 /// naming the environment where the policy declares none of that name in
 /// the component (a-channel-moves-only-from-the-version-it-is-at).
 fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> SeamResult<Newest> {
     let component = &f.component.name;
-    let declared = f
-        .environments
+    f.environments
         .as_ref()
         .map_err(SeamError::clone)?
         .iter()
@@ -558,5 +627,5 @@ fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> 
             )
         })?;
     let reporters = f.reporters.as_ref().map_err(SeamError::clone)?;
-    newest(seams, environment, component, &declared.channel, reporters)
+    newest(seams, environment, component, reporters).map(|counted| counted.newest)
 }

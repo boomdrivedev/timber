@@ -6,5 +6,7 @@
       "profile": "/home/a/.local/state/timber/repositories"
     },
     "what": "repository agentplot/delta: no command run in a checkout of it on this host has named it"
-  }
+  },
+  "drive": "local",
+  "store": "timber_local"
 }

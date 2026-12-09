@@ -46,7 +46,7 @@ const style = `
 
 const title = "timber: a channel moves and its environments converge";
 const desc =
-  "The stable channel moves from 1.4.1 to 1.4.2 by a signed promotion, recorded in the ledger. Three environments follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, verifies the gate’s signature and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
+  "The stable channel moves from 1.4.1 to 1.4.2 by a signed promotion, recorded in the ledger, in timber's store for the drive. Three environments follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, checks the move’s signer and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
 
 const env = (
   o: string[],
@@ -79,7 +79,7 @@ function wide(): string {
   o.push(rect(20, 58, 236, 70, "box"));
   o.push(text(36, 82, "sm b", "an approver promotes"));
   o.push(text(36, 100, "xs mono m", "stable: 1.4.1 → 1.4.2"));
-  o.push(text(36, 116, "xs m", "recorded in the ledger first"));
+  o.push(text(36, 116, "xs m", "recorded in timber's store first"));
   o.push(path("M256,93 H293") + head(300, 93, "r"));
 
   o.push(rect(300, 58, 190, 70, "stable"));
@@ -123,7 +123,7 @@ function wide(): string {
     202,
     360,
     "Kubernetes · pulls",
-    "Flux watches the tag, verifies the gate’s signature",
+    "Flux watches the tag, checks the move’s signer",
     "a watcher reports what runs",
     "runs 1.4.2",
     true,
@@ -145,7 +145,7 @@ function tall(): string {
   o.push(text(20, 34, "hd", "A PROMOTION"));
   o.push(rect(20, 48, 320, 62, "box"));
   o.push(text(34, 70, "sm b", "an approver promotes"));
-  o.push(text(34, 88, "xs mono m", "stable: 1.4.1 → 1.4.2 · in the ledger first"));
+  o.push(text(34, 88, "xs mono m", "stable: 1.4.1 → 1.4.2 · in timber's store first"));
   o.push(path("M180,110 V123") + head(180, 130, "d"));
 
   o.push(rect(20, 130, 320, 52, "stable"));
@@ -184,7 +184,7 @@ function tall(): string {
     434,
     320,
     "Kubernetes · pulls",
-    "Flux verifies the gate’s signature, applies",
+    "Flux checks the move’s signer, applies",
     "a watcher reports what runs",
     "runs 1.4.2",
     true,

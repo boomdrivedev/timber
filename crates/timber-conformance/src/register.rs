@@ -28,10 +28,10 @@ pub struct Pending {
 
 const DRIVER: &str = "bolt 5 · the driver and the pool run publish";
 const CATALOGUED: &str = "every-claim-takes-the-catalogued-kind-that-carries-it";
-const KEYLESS: &str = "phase 2 · keyless signing";
+const PASSKEY: &str = "a-members-passkey-yes-is-the-channels-move";
 const REBUILD: &str = "phase 2 · the verifier's rebuild";
-const LINK: &str = "phase 2 · a publish's link";
 const PHASE_2: &str = "phase 2";
+const NO_GATE: &str = "a-channel-move-is-signed-by-whoever-makes-it";
 
 // One entry per line, as the module says, wider than the formatter's
 // width.
@@ -39,18 +39,24 @@ const PHASE_2: &str = "phase 2";
 pub const PENDING: &[Pending] = &[
     Pending { clause: 135, unit: DRIVER, why: "A check job pushes what its run left before the landing and a publish takes its outputs from the store, and no publish reads the store for them yet." },
     Pending { clause: 139, unit: DRIVER, why: "The build answers what a checkout's run left, and the build seam has no such operation yet." },
-    Pending { clause: 141, unit: CATALOGUED, why: "Every claim still takes a predicate type of timber's own, and a provenance, an acceptance, a rebuild and a test take the kinds SLSA and in-toto catalogue only once the signer seam's form changes (ADR 0022, rule core.57)." },
-    Pending { clause: 142, unit: KEYLESS, why: "A bundle of claims verified under a trusted root timber is given comes with keyless signing (C.9) and the open verifier, which phase 1 builds none of (ADR 0022, rule core.58)." },
-    Pending { clause: 143, unit: KEYLESS, why: "Another system's trusted root named as a signer comes with keyless signing (C.9), and phase 1 verifies under no root (ADR 0022, rule core.59)." },
+    Pending { clause: 141, unit: CATALOGUED, why: "Every claim still takes a predicate type of timber's own, and a provenance, an acceptance, a rebuild, a test and a publish's link take the kinds SLSA and in-toto catalogue, the link in-toto's Link, only once the signer seam's form changes (ADR 0022, rule core.57)." },
+    Pending { clause: 143, unit: PASSKEY, why: "Another system's trusted root named as a signer is a policy naming the account's Boomdrive root, which comes with a member's passkey; the workflow identity verifies under Sigstore's root alone (rule core.33)." },
     Pending { clause: 55, unit: REBUILD, why: "A verifier's rebuild reads no cache entry it did not write, and phase 1 leaves the rebuild to phase 2." },
     Pending { clause: 112, unit: REBUILD, why: "A verifier compares the digests of outputs, and phase 1 leaves the rebuild to phase 2." },
     Pending { clause: 133, unit: REBUILD, why: "A verifier's rebuild reads no compilation's cache another party wrote, and phase 1 leaves the rebuild to phase 2." },
-    Pending { clause: 144, unit: LINK, why: "A publish signs each output's provenance and the publisher's layout policy about its index, and no link naming the index and its landing; a link takes the form the family's tools share (weir 114), which weir's statement spells in no form yet, and no unit of phase 1 carves it." },
     Pending { clause: 44, unit: PHASE_2, why: "Pushed to or pulling is the environment's own, and every target of bolt 6 is pushed to; the Nix fleet's pull profile, the first that pulls, comes in phase 2." },
     Pending { clause: 126, unit: PHASE_2, why: "The roster is a target's, and no target of bolt 6 holds one; the pull profile's roster comes in phase 2." },
     Pending { clause: 127, unit: PHASE_2, why: "A channel declared by a pattern over branch names, which no unit of phase 1 carves." },
     Pending { clause: 128, unit: PHASE_2, why: "Several promotions in one act, which no unit of phase 1 carves." },
     Pending { clause: 129, unit: PHASE_2, why: "The asker named by an identity the owner's identity provider issued, and phase 1 binds none." },
+    Pending { clause: 25, unit: NO_GATE, why: "No act accepts a version: each check of a move works out from the version's claims whether it carries every claim the policy requires, and no claim records it." },
+    Pending { clause: 26, unit: NO_GATE, why: "No acceptance claim is attached to an index, so no scenario holds what an acceptance changes; a move attaches its own promotion alone." },
+    Pending { clause: 27, unit: NO_GATE, why: "No gate offers or accepts: a host's key counts for a move only through the list its kind names, which the check group and S9 play." },
+    Pending { clause: 94, unit: NO_GATE, why: "Nothing is accepted, so nothing accepted is un-accepted: each move is checked again under the policy at the landed head." },
+    Pending { clause: 95, unit: NO_GATE, why: "No gate is told of a publish: a publish moves nothing, and main's CI job runs `timber follow` as a step of its own." },
+    Pending { clause: 96, unit: NO_GATE, why: "No host holds a gate's key: the policy's move is signed by one of the channel's promoters, and a person's by an approver." },
+    Pending { clause: 108, unit: NO_GATE, why: "No host offers and accepts, since nothing accepts; one host's key that offers and moves counts through the lists the policy names." },
+    Pending { clause: 130, unit: NO_GATE, why: "No index is told to a gate, so none is judged as told: the policy's move resolves the version's name itself." },
 ];
 
 /// A part of a clause a scenario cites that waits: the part, the unit
@@ -172,7 +178,17 @@ mod tests {
             .iter()
             .flat_map(|c| c.cites.iter().copied())
             .collect();
-        for (clause, waits_on) in [(141, CATALOGUED), (142, KEYLESS), (143, KEYLESS)] {
+        assert!(
+            citations()
+                .iter()
+                .any(|c| c.group == "signer" && c.cites.contains(&142)),
+            "no scenario of the signer group cites 142"
+        );
+        assert!(
+            !PENDING.iter().any(|p| p.clause == 142),
+            "142 is cited, and still in the register"
+        );
+        for (clause, waits_on) in [(141, CATALOGUED), (143, PASSKEY)] {
             assert!(!cited.contains(&clause), "{clause} is cited");
             let entry = PENDING
                 .iter()
@@ -184,17 +200,31 @@ mod tests {
     }
 
     #[test]
-    fn the_clause_the_statement_added_at_144_waits_named() {
+    fn the_publishs_link_cites_144_and_leaves_the_register() {
         assert!(
-            !citations().iter().any(|c| c.cites.contains(&144)),
-            "144 is cited"
+            citations()
+                .iter()
+                .any(|c| c.group == "publish" && c.cites.contains(&144)),
+            "no scenario of the publish group cites 144"
         );
-        let entry = PENDING
+        assert!(
+            !PENDING.iter().any(|p| p.clause == 144),
+            "144 is cited, and still in the register"
+        );
+        assert!(
+            !PARTS.iter().any(|p| p.clause == 144),
+            "a part of 144 waits"
+        );
+        let catalogued = PENDING
             .iter()
-            .find(|p| p.clause == 144)
-            .expect("144 is not in the register");
-        assert_eq!(entry.unit, LINK, "144 waits on another unit");
-        assert!(!entry.why.trim().is_empty(), "144 waits for no reason");
+            .find(|p| p.clause == 141)
+            .expect("141 is not in the register");
+        assert_eq!(catalogued.unit, CATALOGUED, "141 waits on another unit");
+        assert!(
+            catalogued.why.contains("link") && catalogued.why.contains("in-toto's Link"),
+            "141's reason names no publish's link among the kinds that move: {}",
+            catalogued.why
+        );
     }
 
     #[test]

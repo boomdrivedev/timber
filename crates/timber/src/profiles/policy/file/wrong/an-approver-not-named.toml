@@ -1,11 +1,11 @@
 # An approver that [signers] does not name.
 [signers.ci]
 ssh = "ssh-ed25519 CCCC"
-kinds = ["acceptance"]
+kinds = ["promotion"]
 
 [signers.desk]
 ssh = "ssh-ed25519 DDDD"
-kinds = ["acceptance"]
+kinds = ["promotion"]
 
 [channels.stable]
 approvers = ["nobody"]

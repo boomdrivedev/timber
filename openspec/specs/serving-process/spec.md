@@ -49,8 +49,8 @@ The host SHALL keep one file of the repositories named to its serving
 process, at `$XDG_STATE_HOME/timber/repositories`, or
 `~/.local/state/timber/repositories` where that variable is unset or
 empty, readable with any file reader, one entry per repository naming
-its owner and name and the path of the checkout that last named it
-(62, 132).
+its owner and name, the path of the checkout that last named it, and
+the drive that checkout's command named (62, 132).
 
 #### Scenario: A repository none named
 
@@ -59,8 +59,8 @@ its owner and name and the path of the checkout that last named it
 
 #### Scenario: The last checkout to name it
 
-- **WHEN** two checkouts of one repository name it in turn
-- **THEN** the file holds one entry for the repository, naming the second checkout
+- **WHEN** two checkouts of one repository name it in turn, the second with `--drive d1`
+- **THEN** the file holds one entry for the repository, naming the second checkout and the drive `d1`, and its page reads the store `timber_d1`
 
 ### Requirement: A repository's page and its JSON are its status answer
 
@@ -240,14 +240,15 @@ of every version between beneath it (98, 132, 134).
 ### Requirement: Each request computes its answer anew and writes nothing but the host's copy
 
 Each request for a repository's page or JSON SHALL compute the answer
-anew, and SHALL write nothing but the host's copy of a chain a store
-ledger holds and of each environment's reports, reach the store only to
-fetch them, and ask no signer or target (60).
+anew from the keeper of the drive its entry names, SHALL record nothing
+through the keeper and write nothing but what the drive's store keeps of
+its own copy on the host, and SHALL ask the bound store, no signer and
+no target anything (60).
 
 #### Scenario: A page asked reaches no signer or target
 
 - **WHEN** a repository's page is asked
-- **THEN** the process asks no signer or target anything, and writes nothing but the host's copy of the chains and reports it fetched
+- **THEN** the process asks the bound store, no signer and no target anything, and the keeper records no publish, promotion, report or refusal
 
 ### Requirement: The root answers each repository on its own
 
@@ -276,12 +277,13 @@ the address, and no asker SHALL start a second (114, as sluice 129).
 
 ### Requirement: The process ends when idle and no layout is served
 
-The process SHALL end when nothing has asked it for ten minutes and no
+The process SHALL end when nothing has asked it for ten minutes, no
 checkout the host's file names holds a rendered layout whose projection
-serves it; while one does, the process SHALL stay, since the
-ecosystem's client cannot start it, and SHALL end at its next idle time
-once the layout or its checkout is gone (114, 115). A host may run it
-as a service of its own, and nothing SHALL tell a person to start one.
+serves it, and no event of a store it leads waits to sync; while one
+does, the process SHALL stay, since the ecosystem's client cannot start
+it and a short command cannot sync, and SHALL end at its next idle time
+once none does (114, 115). A host may run it as a service of its own,
+and nothing SHALL tell a person to start one.
 
 #### Scenario: Asked within the idle time
 
@@ -292,6 +294,11 @@ as a service of its own, and nothing SHALL tell a person to start one.
 
 - **WHEN** `timber status --page` finds no process answering
 - **THEN** it starts one itself, and tells no person to start one
+
+#### Scenario: An event waiting at the idle time
+
+- **WHEN** nothing asks the process for ten minutes, no layout is served, and one event of `timber_d1` waits to sync
+- **THEN** the process stays, and ends at its next idle time after the event has gone
 
 ### Requirement: A version a served layout lacks is rendered in its checkout on the request
 

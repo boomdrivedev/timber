@@ -48,6 +48,7 @@ use timber_seams::{Branch, Ecosystem, SeamError, SeamResult, Source};
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
 use crate::commands::status::detached;
+use crate::profiles::ledger::drive::open;
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -137,7 +138,7 @@ fn serving(
         let repository = repository.as_ref().map_err(SeamError::clone)?;
         let history = History::open(at)?;
         let root = history.workdir().unwrap_or_else(|| history.common_dir());
-        host::name(host, repository, &root)?;
+        host::name(host, repository, &root, &open::command_drive(None)?)?;
         host::find_or_start(address, start)
     };
     Some(found())
@@ -424,30 +425,32 @@ mod tests {
     use timber_core::{artifact_name, Own, RenderAsk};
     use timber_fakes::{FakeSigner, Fakes};
     use timber_seams::{
-        Artifact, ArtifactMeta, AskedOf, Claim, ClaimKind, ComponentName, EcosystemName, IndexMeta,
+        Artifact, ArtifactMeta, AskedOf, ClaimKind, ComponentName, EcosystemName, IndexMeta,
         Manifest, NamedSigner, Pin, Range, RequiredClaim, Requirement, Revision, Signer, SignerId,
         Store, Version,
     };
 
     use super::*;
 
-    const GATE: &str = "gate";
+    /// The signer whose moves of a channel the consumer's policy counts.
+    const CI: &str = "ci";
     const LANDED: &str = "4f2a9c1";
 
     fn eco() -> Ecosystem {
         Ecosystem::new("eco")
     }
 
-    /// Acceptance by the gate's signer.
-    fn acceptance() -> RequiredClaim {
+    /// A promotion by [`CI`], which a counted move attaches to the index
+    /// it moved a channel to.
+    fn promotion() -> RequiredClaim {
         RequiredClaim {
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Promotion,
             check: None,
             environment: None,
             signers: vec![NamedSigner {
-                id: SignerId::new(GATE),
-                verified_by: format!("{GATE}'s key"),
-                kinds: vec![ClaimKind::Acceptance],
+                id: SignerId::new(CI),
+                verified_by: format!("{CI}'s key"),
+                kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
             }],
             asked_of: AskedOf::Every,
@@ -455,8 +458,9 @@ mod tests {
     }
 
     /// `site` at `version` published to `fakes`' store and named, its
-    /// index accepted by the gate where `accepted`.
-    fn publish(fakes: &Fakes, version: &str, accepted: bool) {
+    /// index carrying a promotion by [`CI`] where `promoted`, the policy's
+    /// move about the index naming its asker's kind, `ci`.
+    fn publish(fakes: &Fakes, version: &str, promoted: bool) {
         let (name, version) = (EcosystemName::new("site"), Version::new(version));
         let meta = ArtifactMeta::new(eco(), name.clone(), version.clone()).unwrap();
         let store = &fakes.store;
@@ -479,32 +483,47 @@ mod tests {
         store
             .name(&artifact_name(&eco(), &name, &version), &index, None)
             .unwrap();
-        if accepted {
-            let gate = SignerId::new(GATE);
+        if promoted {
+            let ci = SignerId::new(CI);
             let signer = FakeSigner::new();
-            signer.hold(&gate);
-            let claim = Claim {
-                subject: index.clone(),
-                kind: ClaimKind::Acceptance,
-                revision: Revision::new("p1b11s4"),
-                build: None,
-                body: json!(null),
-            };
+            signer.hold(&ci);
+            let claim = timber_seams::Promotion {
+                channel: timber_seams::ChannelName::new("beta"),
+                component: ComponentName::new("site"),
+                to: timber_seams::Moved {
+                    version: version.clone(),
+                    index: index.clone(),
+                },
+                from: None,
+                predecessor: None,
+                asked_by: ci.clone(),
+                asker: Some(timber_seams::Asker::Ci),
+                cause: Some(timber_seams::Cause::Publish {
+                    revision: Revision::new("p1b11s4"),
+                    index: index.clone(),
+                }),
+                policy: timber_seams::Satisfied {
+                    revision: Revision::new("p1b11s4"),
+                    claims: vec![],
+                },
+                at: 1_793_000_000,
+            }
+            .claim(Revision::new("p1b11s4"));
             store
-                .attach(&index, &signer.sign(&claim, &gate).unwrap())
+                .attach(&index, &signer.sign(&claim, &ci).unwrap())
                 .unwrap();
         }
     }
 
     /// A sync over the fakes of a checkout whose manifest declares `site`
     /// by the range `1`, the store naming each of `published` and the
-    /// consumer's policy requiring acceptance by the gate, those accepted
+    /// consumer's policy requiring a promotion by [`CI`], those promoted
     /// admitted: its answer, its text and its exit.
     fn synced(published: &[(&str, bool)]) -> (SeamResult<CheckoutSynced>, String, i32) {
         let mut fakes = Fakes::new();
         fakes.projection(&eco());
-        for (version, accepted) in published {
-            publish(&fakes, version, *accepted);
+        for (version, promoted) in published {
+            publish(&fakes, version, *promoted);
         }
         let dir = TempDir::new().unwrap();
         let refreshed = timber_core::render::render(
@@ -518,7 +537,7 @@ mod tests {
                 })],
                 own: Some(Own {
                     revision: Revision::new(LANDED),
-                    claims: vec![acceptance()],
+                    claims: vec![promotion()],
                     given: false,
                     signers: vec![],
                 }),

@@ -4,5 +4,5 @@ expression: "asked(&text, &givens)"
 input_file: crates/timber/src/profiles/policy/file/wrong/a-claim-of-a-signer-not-named.toml
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
-layout: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [layout] requires a claim of the signer gate, which [signers] does not name
+layout: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [layout] requires a claim of the signer ci, which [signers] does not name
 channels, the channel beta, the channel stable, environments, cache, declarations: answered

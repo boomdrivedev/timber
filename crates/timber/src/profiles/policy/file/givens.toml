@@ -9,7 +9,7 @@
 # the patterns alpha/* and lts/*, never a single alpha or lts, and they
 # come with pattern channels (a-channel-is-its-component-and-its-name).
 
-# Every component has beta, moved by the gate on each accepted publish,
+# Every component has beta, moved by the policy's move on each publish,
 # taking releases alone.
 [channels.beta]
 on_each_publish = true

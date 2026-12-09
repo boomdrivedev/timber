@@ -8,8 +8,10 @@
 use std::io::{self, Write};
 
 use serde::Serialize;
+use serde_json::Value;
 use timber_core::{answer_json, Told};
 use timber_seams::{SeamError, SeamResult};
+use weir_resident::store::DriveId;
 
 /// An answer.
 pub const OK: i32 = 0;
@@ -50,8 +52,45 @@ pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
 
 /// `answer` as one JSON document, in the core's one form.
 pub fn json<T: Serialize>(out: &mut dyn Write, answer: &SeamResult<T>) -> io::Result<()> {
-    serde_json::to_writer_pretty(&mut *out, &answer_json(answer))?;
+    document(out, &answer_json(answer))
+}
+
+/// `answer` as one JSON document, as [`json`] writes it, with the drive
+/// whose store the command read or recorded in as its member `drive`
+/// where its binding was made ([`in_drive`]).
+pub fn json_in<T: Serialize>(
+    out: &mut dyn Write,
+    answer: &SeamResult<T>,
+    drive: Option<&DriveId>,
+) -> io::Result<()> {
+    let mut value = answer_json(answer);
+    in_drive(&mut value, drive);
+    document(out, &value)
+}
+
+/// `value`, one JSON document, written as every command writes one.
+pub fn document(out: &mut dyn Write, value: &Value) -> io::Result<()> {
+    serde_json::to_writer_pretty(&mut *out, value)?;
     writeln!(out)
+}
+
+/// The drive whose store a command read or recorded in, `drive`, set as
+/// the member `drive` of its JSON document `value`; none where its
+/// binding was not made, and so no store was read
+/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+pub fn in_drive(value: &mut Value, drive: Option<&DriveId>) {
+    if let Some(drive) = drive {
+        value["drive"] = Value::String(drive.as_str().to_string());
+    }
+}
+
+/// The line naming the drive whose store a command read or recorded in,
+/// last in its text; none where its binding was not made.
+pub fn drive_line(out: &mut dyn Write, drive: Option<&DriveId>) -> io::Result<()> {
+    match drive {
+        Some(drive) => writeln!(out, "drive {}", drive.as_str()),
+        None => Ok(()),
+    }
 }
 
 /// `not` as a person reads it: timber's reason, then the source's own
@@ -69,6 +108,14 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
         out.write_all(said.as_bytes())?;
         if !said.ends_with('\n') {
             writeln!(out)?;
+        }
+    }
+    if let SeamError::Refused(r) = not {
+        if let Some(words) = &r.unrecorded {
+            writeln!(
+                out,
+                "{indent}the keeper did not record the refusal: {words}"
+            )?;
         }
     }
     Ok(())

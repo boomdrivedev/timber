@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A report",
+  "description": "An apply signed a report of what an environment runs: the report's claim whole, as signed, about the index it converged on.",
+  "x-permission": "timber.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repository", "component", "environment", "channel", "index", "digest", "envelope"],
+  "properties": {
+    "repository": { "$ref": "shared.schema.json#/$defs/repository" },
+    "component": { "$ref": "shared.schema.json#/$defs/component" },
+    "environment": { "$ref": "shared.schema.json#/$defs/environment" },
+    "channel": {
+      "description": "The channel the environment follows.",
+      "$ref": "shared.schema.json#/$defs/channel"
+    },
+    "index": {
+      "description": "The digest of the index the report is about.",
+      "$ref": "shared.schema.json#/$defs/digest"
+    },
+    "digest": {
+      "description": "The digest of the report's envelope.",
+      "$ref": "shared.schema.json#/$defs/digest"
+    },
+    "envelope": { "$ref": "shared.schema.json#/$defs/envelope" }
+  },
+  "examples": [
+    {
+      "repository": "acme/app",
+      "component": "srv",
+      "environment": "production",
+      "channel": "stable",
+      "index": "sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e",
+      "digest": "sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f",
+      "envelope": "eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0="
+    }
+  ]
+}

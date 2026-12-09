@@ -13,22 +13,22 @@ use git2::{IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature};
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_core::{
-    answer_json, artifact_name, place, sync_checkout, CheckoutAsk, Entry, History, Kept, Layouts,
-    Noted, OverviewAsk, Reported, RepositoryName,
+    answer_json, artifact_name, place, sync_checkout, CheckoutAsk, History, Layouts, Noted,
+    OverviewAsk, Reported, RepositoryName,
 };
 use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, EnvironmentName,
-    IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request, Required,
-    RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source, Store as _,
-    Version,
+    Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName,
+    ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
+    EnvironmentName, IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion,
+    Request, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId,
+    Source, Store as _, Version,
 };
 
 use super::host::{name, Host, REPOSITORIES};
 use super::page::escape;
 use super::{respond_with, Response};
-use crate::bindings::{For, Teller};
+use crate::bindings::For;
 use crate::commands::MOMENT;
 use crate::{run, Binding, Cli};
 
@@ -128,7 +128,7 @@ impl World {
                     claims: vec![],
                     bound_to: bound_to.map(ChannelName::new),
                     promoted_by: vec![],
-                    approvers: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
                 },
             );
         }
@@ -145,8 +145,10 @@ impl World {
             head,
             fakes,
         };
-        Kept::at(&world.history())
-            .write(&entry(&world.head, None))
+        world
+            .fakes
+            .ledger
+            .record(&timber_seams::Record::Publish(entry(&world.head, None)))
             .unwrap();
         world
     }
@@ -173,10 +175,10 @@ impl World {
     /// The fakes as the one binding the checkout is bound to.
     fn binding(&self) -> Binding {
         Binding {
+            drive: crate::profiles::ledger::drive::open::local(),
             seams: self.fakes.seams(),
             store: Source::new(Seam::Store, "fake"),
             signer: None,
-            gate: Teller::Job("the gate's job".into()),
             trust: vec![],
             shared: std::sync::Arc::new(FakeSharedHistory),
         }
@@ -193,7 +195,13 @@ impl World {
             owner: owner.into(),
             name: name.into(),
         };
-        self::name(&self.host, &repository, &self.repo).unwrap();
+        self::name(
+            &self.host,
+            &repository,
+            &self.repo,
+            &crate::profiles::ledger::drive::open::local(),
+        )
+        .unwrap();
         repository
     }
 
@@ -223,7 +231,6 @@ impl World {
         let overview = timber_core::overview(
             &self.binding().seams,
             &history,
-            &Kept::at(&history),
             &OverviewAsk {
                 branch: Branch::new(MAIN),
                 component: None,
@@ -265,6 +272,8 @@ impl World {
                 from,
                 predecessor: predecessor.clone(),
                 asked_by: SignerId::new("gate"),
+                asker: None,
+                cause: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![acceptance(to.version.as_str())],
@@ -312,9 +321,9 @@ fn among(worlds: &[&World], method: &str, path: &str) -> Response {
     )
 }
 
-/// The record's entry of 0.1.0 at `revision`, with `notes`.
-fn entry(revision: &Revision, notes: Option<Noted>) -> Entry {
-    Entry {
+/// The publish of 0.1.0 at `revision`, with `notes`.
+fn entry(revision: &Revision, notes: Option<Noted>) -> timber_seams::Publish {
+    timber_seams::Publish {
         component: ComponentName::new("repository"),
         version: Version::new("0.1.0"),
         tag: "v0.1.0".into(),
@@ -323,6 +332,7 @@ fn entry(revision: &Revision, notes: Option<Noted>) -> Entry {
         index: Digest::of(b"0.1.0's index"),
         store: Source::new(Seam::Store, "layout /srv/timber/layout"),
         notes,
+        link: None,
     }
 }
 
@@ -463,6 +473,48 @@ fn the_page_names_every_channel_version_and_promotion_and_escapes_the_words() {
 }
 
 #[test]
+fn the_page_and_its_json_name_the_drive_its_store_and_the_stores_sync() {
+    let world = World::new();
+    let repository = world.named();
+    world.promote("stable", &["0.1.0"]);
+    let (_, json) = world.json(&format!("{}/status.json", repository.path()));
+    assert_eq!(json["drive"], "local", "{json}");
+    assert_eq!(json["store"], "timber_local", "{json}");
+    assert_eq!(
+        json["value"]["sync"]["value"]["sync"], "no_backend",
+        "{json}"
+    );
+    let (_, page) = world.get(&format!("{}/status", repository.path()));
+    assert!(
+        page.contains("<h2>Store</h2>\n<p>drive local, store timber_local: no backend</p>"),
+        "{page}"
+    );
+
+    world
+        .fakes
+        .ledger
+        .set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
+            connected: true,
+            waiting: 2,
+            last_error: None,
+            token_refusal: None,
+            push_refusal: Some(timber_seams::PushRefusal {
+                event: "v1.Refused".into(),
+                reason: "<the event is too large>".into(),
+                since: 1_767_225_600,
+            }),
+        }));
+    let (_, page) = world.get(&format!("{}/status", repository.path()));
+    for shown in [
+        "drive local, store timber_local: connected, 2 events waiting to go",
+        "the cloud refuses a push of <code>v1.Refused</code>, since 2026-01-01T00:00:00Z",
+        "<pre>&lt;the event is too large&gt;</pre>",
+    ] {
+        assert!(page.contains(shown), "{shown}: {page}");
+    }
+}
+
+#[test]
 fn the_page_and_its_json_say_the_landing_was_read_as_last_fetched_as_the_command_line_does() {
     let world = World::new();
     let repository = world.named();
@@ -585,16 +637,18 @@ fn the_notes_of_a_version_this_host_published_are_shown_beneath_its_row() {
         "fix: <i>the</i> record & its notes",
         &[("site/index.html", "<p>the record</p>")],
     );
-    let kept = Kept::at(&world.history());
-    fs::remove_dir_all(kept.dir()).unwrap();
-    kept.write(&entry(
-        &fix,
-        Some(Noted {
-            last: None,
-            commits: vec![fix.clone(), world.head.clone()],
-        }),
-    ))
-    .unwrap();
+    world.fakes.ledger.deleted();
+    world
+        .fakes
+        .ledger
+        .record(&timber_seams::Record::Publish(entry(
+            &fix,
+            Some(Noted {
+                last: None,
+                commits: vec![fix.clone(), world.head.clone()],
+            }),
+        )))
+        .unwrap();
     let repository = world.named();
     let (_, served) = world.json(&format!("{}/status.json", repository.path()));
     let version = &served["value"]["published"]["value"]["components"][0]["versions"][0];
@@ -648,17 +702,13 @@ fn another_path_is_404_and_another_method_405() {
 }
 
 #[test]
-fn no_request_writes_a_file_of_the_record_or_the_repository() {
+fn no_request_writes_a_file_of_the_repository_or_records_through_the_keeper() {
     let world = World::new();
     world.named();
     world.promote("stable", &["0.1.0"]);
-    let record = Kept::at(&world.history()).dir().to_path_buf();
     let repositories = world.host.state.join(REPOSITORIES);
-    let before = (
-        files(&world.repo),
-        files(&record),
-        fs::read(&repositories).unwrap(),
-    );
+    let keeper = world.fakes.ledger.calls().len();
+    let before = (files(&world.repo), fs::read(&repositories).unwrap());
     for path in [
         "/serving.json",
         "/",
@@ -671,13 +721,18 @@ fn no_request_writes_a_file_of_the_record_or_the_repository() {
         world.get(path);
     }
     assert_eq!(
-        (
-            files(&world.repo),
-            files(&record),
-            fs::read(&repositories).unwrap()
-        ),
+        (files(&world.repo), fs::read(&repositories).unwrap()),
         before,
-        "a request wrote a file of the record or the repository"
+        "a request wrote a file of the repository"
+    );
+    assert!(
+        world.fakes.ledger.calls()[keeper..]
+            .iter()
+            .all(|c| !matches!(
+                c.op,
+                timber_fakes::LedgerOp::Append | timber_fakes::LedgerOp::Record
+            )),
+        "a request recorded through the keeper"
     );
 }
 
@@ -761,6 +816,17 @@ fn srv_behind(world: &World) -> Revision {
     let envelope = signer
         .sign(&report.claim(world.head.clone()), &deployer)
         .unwrap();
+    timber_seams::Ledger::record(
+        &world.fakes.ledger,
+        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
+            environment: report.environment.clone(),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: runs.clone(),
+            envelope: envelope.clone(),
+        }),
+    )
+    .unwrap();
     world.fakes.store.attach(runs, &envelope).unwrap();
     second
 }
@@ -940,16 +1006,17 @@ fn pinned(version: &str) -> Pinned {
     }
 }
 
-/// Acceptance by the gate's signer, `gate`.
-fn accepted_by_the_gate() -> RequiredClaim {
+/// A promotion by `ci`, which a counted move attaches to the index it
+/// moved a channel to.
+fn promoted_by_ci() -> RequiredClaim {
     RequiredClaim {
-        kind: ClaimKind::Acceptance,
+        kind: ClaimKind::Promotion,
         check: None,
         environment: None,
         signers: vec![NamedSigner {
-            id: SignerId::new("gate"),
-            verified_by: "gate's key".into(),
-            kinds: vec![ClaimKind::Acceptance],
+            id: SignerId::new("ci"),
+            verified_by: "ci's key".into(),
+            kinds: vec![ClaimKind::Promotion],
             checks: vec![],
         }],
         asked_of: AskedOf::Every,
@@ -957,8 +1024,9 @@ fn accepted_by_the_gate() -> RequiredClaim {
 }
 
 /// `version` of `pkg` published to `store` with its index named where a
-/// pin resolves, accepted by the gate where `accepted`.
-fn publish(store: &FakeStore, version: &str, accepted: bool) {
+/// pin resolves, carrying a promotion by `ci` where `promoted`, the
+/// policy's move about the index naming its asker's kind, `ci`.
+fn publish(store: &FakeStore, version: &str, promoted: bool) {
     let meta = ArtifactMeta::new(eco(), EcosystemName::new("pkg"), Version::new(version)).unwrap();
     let layer = store
         .put_bytes(format!("pkg {version}").as_bytes())
@@ -982,28 +1050,43 @@ fn publish(store: &FakeStore, version: &str, accepted: bool) {
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let name = artifact_name(&eco(), &EcosystemName::new("pkg"), &Version::new(version));
     store.name(&name, &index, None).unwrap();
-    if accepted {
-        let gate = SignerId::new("gate");
+    if promoted {
+        let ci = SignerId::new("ci");
         let signer = FakeSigner::new();
-        signer.hold(&gate);
-        let claim = Claim {
-            subject: index.clone(),
-            kind: ClaimKind::Acceptance,
-            revision: Revision::new("p1b11s4"),
-            build: None,
-            body: Value::Null,
-        };
+        signer.hold(&ci);
+        let claim = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new("pkg"),
+            to: Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: ci.clone(),
+            asker: Some(timber_seams::Asker::Ci),
+            cause: Some(timber_seams::Cause::Publish {
+                revision: Revision::new("p1b11s4"),
+                index: index.clone(),
+            }),
+            policy: Satisfied {
+                revision: Revision::new("p1b11s4"),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
+        }
+        .claim(Revision::new("p1b11s4"));
         store
-            .attach(&index, &signer.sign(&claim, &gate).unwrap())
+            .attach(&index, &signer.sign(&claim, &ci).unwrap())
             .unwrap();
     }
 }
 
 /// A checkout of `agentplot/consumer` named to the host, over the
 /// world's fakes binding the ecosystem's fake projection, whose policy
-/// for layouts requires acceptance at its landed head; `pkg 1.2.0` and
-/// `1.1.0` published and accepted and `1.0.0` published unaccepted; the
-/// layout synced from a lockfile pinning `1.2.0`.
+/// for layouts requires a promotion by `ci` at its landed head; `pkg
+/// 1.2.0` and `1.1.0` published and promoted and `1.0.0` published and
+/// promoted by no one; the layout synced from a lockfile pinning `1.2.0`.
 struct Consumer {
     world: World,
     projection: FakeProjection,
@@ -1020,7 +1103,7 @@ impl Consumer {
             &world.head,
             Audience::Layout,
             Required::Layout {
-                claims: vec![accepted_by_the_gate()],
+                claims: vec![promoted_by_ci()],
                 given: false,
                 signers: vec![],
             },
@@ -1163,7 +1246,7 @@ fn a_version_the_policy_refuses_is_the_projections_refusal_and_the_layout_is_unc
     assert_eq!(response.status, 403, "{}", text(&response));
     let words = text(&response);
     assert!(words.contains("pkg 1.0.0"), "{words}");
-    assert!(words.contains("acceptance"), "{words}");
+    assert!(words.contains("a claim of promotion"), "{words}");
     assert_eq!(consumer.held(), ["1.2.0"]);
     assert_eq!(consumer.projection.renders().len(), 1, "rendered again");
 }

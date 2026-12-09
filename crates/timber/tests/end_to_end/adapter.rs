@@ -5,14 +5,16 @@
 //! and whose read runs `sh read.sh`, two scripts the repository holds, and
 //! an environment `production` following `beta` through `scripted`, with
 //! a state file of the test's own and a credential the host's bindings
-//! file names, handed by its path. One `timber publish` moves `beta`, and
-//! `timber apply production` runs `deploy.sh`, which writes the version's
+//! file names, handed by its path. One `timber publish` offers the
+//! version and moves nothing, a person's `timber promote` moves `beta` to
+//! it, and `timber apply production` runs `deploy.sh`, which writes the version's
 //! `TIMBER_INDEX`, `TIMBER_AT` and the credential's path to the state
 //! file, and reads it back through `read.sh`; a second apply finds the
 //! environment running that version and runs no `deploy.sh`. The scripts
 //! are shell programs that only a shell proves, so this runs in the binary
-//! tier (logic-is-tested-as-units-and-few-tests-run-the-binary). Needs
-//! moon.
+//! tier (logic-is-tested-as-units-and-few-tests-run-the-binary). The
+//! binary runs with its home, its configuration and its state in the
+//! scratch directory, the state holding the drive's store. Needs moon.
 
 use crate::scratch;
 
@@ -26,7 +28,8 @@ use serde_json::Value;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
 
-/// The identity the host signs as, and the gate's.
+/// The identity the host signs as, a person's, which may claim a
+/// promotion.
 const LAPTOP: &str = "laptop";
 
 /// The definition's apply: the version, its moment and the credential's
@@ -44,15 +47,17 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
                     printf '{\"timber\": {\"index\": \"%s\", \"at\": \"%s\"}}\\n' \"$index\" \"$at\"\n";
 
 /// The host: a scratch repository on a plain branch with moon's task and
-/// the scripts, a policy naming the host's key, `beta` following each
-/// publish, the adapter and the environment; a home and a configuration
-/// binding a layout, the branch, the git ref ledger, the key and the
-/// credential; and the state file and the credential's file, in the
-/// test's own folder.
+/// the scripts, its remote naming `agentplot/adapter`, a policy naming
+/// the host's key among the given `beta`'s promoters, the adapter and the
+/// environment; a home and a configuration binding a layout, the branch,
+/// the key and the credential, and a state directory of its own, which
+/// holds the drive's store; and the state file and the credential's file,
+/// in the test's own folder.
 struct Host {
     scratch: Scratch,
     home: PathBuf,
     config: PathBuf,
+    drive: PathBuf,
     state: PathBuf,
     credential: PathBuf,
 }
@@ -60,6 +65,7 @@ struct Host {
 impl Host {
     fn new() -> Host {
         let scratch = Scratch::new();
+        scratch.named("agentplot/adapter");
         let repo = &scratch.repo;
         // The shared history the version's name is claimed in
         // (the-version-is-derived-and-claimed-before-anything-is-packed).
@@ -68,6 +74,7 @@ impl Host {
 
         let home = scratch.path().join("home");
         let config = scratch.path().join("config");
+        let drive = scratch.path().join("state");
         let state = scratch.path().join("production.state");
         let credential = scratch.path().join("deploy-credential");
         fs::write(&credential, "a credential the script never reads\n").unwrap();
@@ -87,10 +94,8 @@ impl Host {
             &format!(
                 "\n[projections]\nsite = \"file\"\n\n\
                  [signers.{LAPTOP}]\nssh = \"{laptop}\"\n\
-                 kinds = [\"provenance\", \"acceptance\", \"promotion\", \"report\"]\n\n\
+                 kinds = [\"provenance\", \"promotion\", \"report\"]\n\n\
                  [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n\n\
-                 [channels.beta]\non_each_publish = true\n\
-                 require = [{{ kind = \"acceptance\", signers = [\"{LAPTOP}\"] }}]\n\n\
                  [adapters.scripted]\ncredentials = \"path\"\n\
                  apply = [[\"sh\", \"deploy.sh\", \"{{{{state}}}}\"]]\n\n\
                  [adapters.scripted.settings]\nstate = {{}}\n\n\
@@ -110,7 +115,6 @@ impl Host {
             format!(
                 "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
                  [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-                 [ledger]\ngit_ref = {{ remote = \"origin\" }}\n\n\
                  [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n\n\
                  [credentials]\ndeploy = \"{}\"\n",
                 credential.display()
@@ -121,6 +125,7 @@ impl Host {
             scratch,
             home,
             config,
+            drive,
             state,
             credential,
         }
@@ -153,6 +158,7 @@ impl Host {
             .current_dir(&self.repo().path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
+            .env("XDG_STATE_HOME", &self.drive)
             .output()
             .expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
@@ -182,10 +188,10 @@ fn an_environment_is_applied_through_the_repositorys_definition() {
     let component = &published["value"]["components"][0];
     let index = component["value"]["index"].as_str().unwrap().to_string();
     let version = component["value"]["version"].as_str().unwrap().to_string();
-    assert_eq!(
-        component["gate"]["value"]["judged"], "accepted",
-        "{published}"
-    );
+    assert!(component.get("gate").is_none(), "{published}");
+
+    let (code, promoted) = host.timber(&["promote", &version, "--to", "beta", "--json"]);
+    assert_eq!(code, Some(0), "{promoted}");
 
     let (code, applied) = host.timber(&["apply", "production", "--json"]);
     assert_eq!(code, Some(0), "{applied}");

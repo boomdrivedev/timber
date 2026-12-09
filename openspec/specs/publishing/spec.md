@@ -212,12 +212,14 @@ re-sign another party's verdict as its own (12, core.8, C.5).
 
 Every claim a publish makes SHALL be attached to the digest it is about
 in the store the artifact is offered to, and kept nowhere apart from
-that digest (8, core.27).
+that digest (8, core.27), but for the publish's link, which the
+keeper's record of the publish also carries whole
+(`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: Nothing attested elsewhere
 
 - **WHEN** a version is published
-- **THEN** every envelope the publish signed is answered by claims-of the digest it names as its subject, and the host's record holds no envelope
+- **THEN** every envelope the publish signed is answered by claims-of the digest it names as its subject, and the host's record holds no envelope but the link, byte for byte the one claims-of the index answers
 
 ### Requirement: The index is offered last, then the version is named
 
@@ -243,11 +245,11 @@ has published nothing (6, 17, 113, 138, core.12, core.6).
 
 A publish of a revision whose version's name already names an index,
 or for a declared component whose bare tag does, as a publish before
-version names carried their component left it, SHALL compare each packed artifact's digest with the digest the index
-names for that ecosystem name. All the same, it SHALL attach the
-publisher's layout policy where the index lacks it, make each artifact's
-name the store lacks at that index, write nothing else, and answer the
-same index (5, 18, 113, 138, S2).
+version names carried their component left it, SHALL compare each packed
+artifact's digest with the one the index names for that ecosystem name.
+All the same, it SHALL attach the layout policy and the link where the
+index lacks them, make each artifact's name the store lacks at it, write
+nothing else, and answer the same index (5, 18, 113, 138, 144, S2).
 
 #### Scenario: The same revision again
 
@@ -256,8 +258,8 @@ same index (5, 18, 113, 138, S2).
 
 #### Scenario: A version named before its artifacts were
 
-- **WHEN** the store holds a version's index and its tag but no artifact's name and no layout-policy claim, as a publish before this change left it, and the revision, whose file writes a policy for layouts, is published again
-- **THEN** the layout-policy claim is attached to that index, each artifact's name is then made from nothing at it, nothing is put, and the answer names the same index
+- **WHEN** the store holds a version's index and its tag but no artifact's name, no layout-policy claim and no link, as a publish before this change left it, and the revision, whose file writes a policy for layouts, is published again
+- **THEN** the layout-policy claim and the link are attached to that index, each artifact's name is then made from nothing at it, nothing is put, and the answer names the same index
 
 #### Scenario: A projection that packs differently
 
@@ -287,13 +289,21 @@ their claim and their text (19, 57, 134, 138).
 ### Requirement: A publish offers and does nothing more
 
 A publish SHALL never accept, promote, move a channel or reach a target,
-and SHALL move no name in the store but its version's and its
-artifacts' names (20, 138, core.10, I2).
+SHALL tell nothing of what it offered, and SHALL move no name in the
+store but its version's and its artifacts' names (20, 138, core.10,
+I2). A channel that follows each publish moves only at the policy's
+move, a step of its own after the publish
+(publish-offers-only-what-the-verdicts-name-and-moves-nothing).
 
 #### Scenario: No channel moved
 
 - **WHEN** a version of two artifacts is published with a target and a keeper bound
 - **THEN** the fake keeper and the fake target record no call, and the fake store records three names made, the two artifacts' and the version's
+
+#### Scenario: A following channel stays where it was
+
+- **WHEN** a version is published in a repository where `beta` follows each publish
+- **THEN** `beta`'s chain holds no new promotion, the store's name `beta` is not moved, and no claim but the publish's own is attached to the index
 
 ### Requirement: The index carries the publisher's layout policy
 
@@ -309,7 +319,7 @@ core.8, core.9).
 - **THEN** the index carries one layout-policy claim by the publishing host naming the revision and the claims that policy requires, attached before the first artifact's name was made
 
 #### Scenario: A publish with no layout line
-- **WHEN** a revision whose policy file names a gate signer and no `[layout]` is published
+- **WHEN** a revision whose policy file lists a signer that may claim a promotion and no `[layout]` is published
 - **THEN** the index carries no layout-policy claim, and the given is left for a consumer to lay beneath itself
 
 #### Scenario: A publish with no policy file
@@ -386,14 +396,14 @@ name no repository, and the publish SHALL go on.
 
 A publish of a declared component SHALL make the version's store name
 `<component>:<tag>`, and a publish of a repository that declares none
-the bare tag, as it did before; the gate's acceptance, a promotion, the
-host's record and verify SHALL resolve a version by the same name (22,
-125, C.1, core.4).
+the bare tag, as it did before; the policy's move, a person's
+promotion, the host's record and verify SHALL resolve a version by the
+same name (22, 125, C.1, core.4).
 
 #### Scenario: A declared component published and accepted
 
-- **WHEN** the component `lib` with prefix `lib-v` is published at 1.2.0, and the gate is asked to accept `lib` 1.2.0
-- **THEN** the fake store's name `lib:lib-v1.2.0` resolves to the index, the store holds no name `lib-v1.2.0`, and the gate resolves `lib:lib-v1.2.0` to that index
+- **WHEN** the component `lib` with prefix `lib-v` is published at 1.2.0, and the policy's move, `timber follow`, is asked of `lib` 1.2.0
+- **THEN** the fake store's name `lib:lib-v1.2.0` resolves to the index, the store holds no name `lib-v1.2.0`, and the policy's move resolves `lib:lib-v1.2.0` to that index
 
 #### Scenario: A version held under its bare tag
 
@@ -541,12 +551,12 @@ cache entry SHALL be carried.
 
 #### Scenario: A move carried
 
-- **WHEN** a repository that published `v1.2.0` and moved `beta` to it under `acme/app` publishes from a checkout whose remote now names `acme/site`
-- **THEN** `acme/app` holds the mark naming `acme/site`, `acme/site` holds `v1.2.0` with its acceptance and promotion and `beta` at its index, and the record's last root is `acme/site`, each before the new version is claimed
+- **WHEN** a repository that published `v1.2.0`, whose index carries an acceptance as an older timber attached it, and moved `beta` to it under `acme/app` publishes from a checkout whose remote now names `acme/site`
+- **THEN** `acme/app` holds the mark naming `acme/site`, `acme/site` holds `v1.2.0` with every claim on it, the acceptance as it was made and the promotion among them, and `beta` at its index, and the record's last root is `acme/site`, each before the new version is claimed
 
 #### Scenario: A version published before the move promoted after it
 
-- **WHEN** after the carry the gate promotes `v1.2.0` to `stable` at `acme/site`, `stable` being at `v1.1.0` under `acme/app`
+- **WHEN** after the carry a person promotes `v1.2.0` to `stable` at `acme/site` with `timber promote`, `stable` being at `v1.1.0` under `acme/app`
 - **THEN** the promotion is appended after the head `stable` had under `acme/app`
 
 #### Scenario: Cache entries stay
@@ -615,3 +625,181 @@ it wrote nothing (57).
 
 - **WHEN** a publish carries two versions and one channel from `acme/app` to `acme/site`
 - **THEN** its answer names both roots, both versions as copied and the channel with its head
+
+### Requirement: A moved repository's chains are read across its roots
+
+The keeper SHALL read a channel's chain across the roots the record of
+claimed versions names, oldest first, each root's promotions in the
+order they were appended, and SHALL append under the bound root alone.
+A carry SHALL hand the keeper those roots, the bound one last, before
+it reads any chain, and SHALL append nothing to the ledger (105, 120,
+121).
+
+#### Scenario: A move read across its roots
+
+- **WHEN** a repository that moved `beta` to `v1.2.0` under `acme/app` publishes from a checkout whose remote now names `acme/site`, through a keeper the host's bindings bind for `acme/site` with no roots, and the policy's move then moves `beta` again
+- **THEN** the carry appends no promotion, and `beta`'s chain answers the promotion appended under `acme/app` and then the one under `acme/site`, which names it as its predecessor
+
+### Requirement: A refused publish is recorded
+
+A publish the core answers refused SHALL be recorded through the keeper
+as a refusal of the act `publish`, naming the branch, the revision, the
+component and version where the refusal names them, the refusing source
+and its words verbatim, after the answer is made and before it is
+returned. A keeper that cannot record it SHALL leave the publish's
+answer as it is, with the keeper's words beside it.
+
+#### Scenario: A revision the branch has not landed
+
+- **WHEN** a revision the fake landing has not landed on the branch is published
+- **THEN** the answer is refused naming the branch and the revision, the fake build, projections, signer and store record no call, and the fake keeper records one refusal of the act `publish` naming them
+
+#### Scenario: A publish that offered nothing more
+
+- **WHEN** a publish is refused because the store answers an artifact's put with another digest
+- **THEN** the fake keeper records the refusal naming the store and its words, and no publish
+
+### Requirement: A publish records the policy its landing declares
+
+Once the root is read, and before any component is derived, a publish
+SHALL read the channels and the environments the policy declares at the
+landed revision and hand them to the keeper as that revision's and
+branch's policy, whatever it then publishes (65, 131, 136,
+`timbers-records-are-events-of-its-store-for-each-drive`). It SHALL
+start nothing the policy names
+(`the-core-starts-nothing-after-an-offer-or-a-landing`).
+
+#### Scenario: A policy recorded before the version
+
+- **WHEN** a revision whose policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }` is published as `0.2.0` of `lib`
+- **THEN** the fake keeper records the policy, naming the revision, the branch, `srv`, `beta` and what runs its apply, before it records the publish of `0.2.0`, and the fake target records no call
+
+#### Scenario: A landing that touched no component
+
+- **WHEN** a revision that touched no component since its last release is published, and its policy declares `srv`
+- **THEN** every component is answered unchanged, and the fake keeper holds the policy naming `srv`
+
+#### Scenario: One component asked for
+
+- **WHEN** a publish names `lib` in a repository that declares `lib` and `web`, each with an environment
+- **THEN** the policy recorded names both environments, each with its component
+
+#### Scenario: A revision not landed
+
+- **WHEN** a revision the fake landing has not landed on the branch is published
+- **THEN** the fake policy is asked nothing, and the fake keeper records no policy
+
+#### Scenario: A publish under a root left
+
+- **WHEN** a publish runs from a checkout whose record marks its root left
+- **THEN** the publish is refused as before, and the fake keeper records no policy
+
+### Requirement: A policy that cannot be read or held stops no component
+
+A policy whose channels or environments the policy seam answers
+unreadable or absent, or that the keeper cannot hold, SHALL be answered
+apart in the publish's answer with its source's words, and every
+component SHALL be published as it would be otherwise. No refusal SHALL
+be recorded for it, since an answer absent or unreadable records none
+(58, 59).
+
+#### Scenario: Environments that cannot be read
+
+- **WHEN** the fake policy answers the environments unreadable with the words `bad table`, and a revision is published as `0.2.0` of `lib`
+- **THEN** `0.2.0` is published and recorded, the publish's policy answers unreadable with `bad table`, and the fake keeper holds no policy and no refusal
+
+#### Scenario: A keeper that cannot hold the policy
+
+- **WHEN** the fake keeper's record of a policy is scripted unreadable with the words `disk full`, and a revision is published as `0.2.0` of `lib`
+- **THEN** `0.2.0` is published and its publish recorded, and the publish's policy answers unreadable with `disk full`
+
+### Requirement: A publish answers the policy it handed the keeper
+
+A publish's answer SHALL name the policy it handed the keeper: the
+revision and branch, each environment with its component, the channel it
+follows and what runs its apply or none, and each channel in force with
+its component, the channel it is bound to or none and the environments
+it comes after; or why it handed none. A publish refused whole SHALL
+name no policy (57).
+
+#### Scenario: The policy in the answer
+
+- **WHEN** a revision whose policy declares `eu` after `us` is published and its answer is read as JSON
+- **THEN** the answer's `policy` is an answer naming the revision, `us` and `eu` each with its channel, and the channel `eu` bound to `us` and coming after `us`
+
+### Requirement: Each publish signs a link to its landing
+
+A publish SHALL sign, for each version it publishes, a link about the
+version's index in the identity of the party running it, made for the
+landed revision and naming the digest of each verdict the landing
+recorded for that revision, every one and not only those naming the
+version's builds, or none where it recorded none (11, 78, 144,
+`every-publish-signs-a-link-to-its-landing`).
+
+#### Scenario: A landing that recorded two verdicts
+
+- **WHEN** a revision whose landing recorded a passing `test` verdict and a failing `lint` verdict on another build is published as `0.2.0`
+- **THEN** `0.2.0`'s index carries one link by the publishing host, naming the revision and both verdicts' envelope digests in the landing's order
+
+#### Scenario: A landing that recorded no verdict
+
+- **WHEN** a revision whose landing recorded no verdict is published
+- **THEN** the index carries one link naming the revision and no verdict
+
+### Requirement: The link is attached before the version is named
+
+The link SHALL be attached beside the index after the index is put and
+the publisher's layout policy attached, and before any artifact's name
+or the version's name is made, so a version the store names carries its
+link (8, 138, 144). A link that cannot be signed or attached SHALL stop
+the version before its name is made.
+
+#### Scenario: The order of a link
+
+- **WHEN** a version whose revision's file writes a policy for layouts is published
+- **THEN** the fake store records the index put, then the layout-policy claim, then the link attached to the index, and only then the first artifact's name
+
+#### Scenario: A signer that cannot sign the link
+
+- **WHEN** the signer signs each provenance and answers the link's signing unreadable with the words `agent locked`
+- **THEN** the version is answered unreadable with `agent locked`, its name and every artifact's name resolve to nothing, and the keeper holds no publish of it
+
+### Requirement: A repeat publish signs no second link
+
+A publish of a version whose index carries a link by the publish's
+signer, made for the same revision and naming the same verdicts, SHALL
+sign none, and SHALL answer and record that link; where the index
+carries none of its signer with that body, it SHALL sign one and attach
+it (10, 144).
+
+#### Scenario: The same revision again
+
+- **WHEN** a revision is published twice by the same host
+- **THEN** the index carries one link, and both answers name it by the same envelope digest
+
+#### Scenario: Another host's repeat
+
+- **WHEN** a revision published by the host `laptop` is published again by the host `main`
+- **THEN** the index carries a link by `laptop` and a link by `main`, and the second answer names `main`'s
+
+### Requirement: A publish answers its link
+
+A publish's answer SHALL name, for each version it published, its link:
+its kind, its signer, its envelope's digest and the index it is
+attached to (19, 57, 144).
+
+#### Scenario: The answer names the link
+
+- **WHEN** a version is published and its answer is read as JSON
+- **THEN** it names the link of kind `link`, the publishing host, the envelope digest the fake store holds beside the index, and the index's digest
+
+### Requirement: The keeper's publish carries its link
+
+The publish of each version SHALL be recorded through the keeper with
+its link whole, the envelope attached beside the index
+(`timbers-records-are-events-of-its-store-for-each-drive`, 61).
+
+#### Scenario: The link recorded
+
+- **WHEN** a version is published
+- **THEN** the fake keeper holds one publish of it whose link is byte for byte the link the fake store holds beside the index, and verifies under the publishing host

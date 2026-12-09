@@ -7,8 +7,9 @@
 pub mod after;
 pub mod apply;
 pub mod cache;
+pub mod check;
 pub mod copy;
-pub mod gate;
+pub mod follow;
 pub mod layouts;
 pub mod naming;
 pub mod promotion;

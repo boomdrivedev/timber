@@ -4,8 +4,7 @@
 //! of their scenarios script what no real profile can be told to do.
 
 use std::cell::RefCell;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::SystemTime;
@@ -13,19 +12,19 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 use timber_core::{
     artifact_name, cache_name, publish, sync_checkout, verify, Ask, CheckoutAsk, CheckoutSynced,
-    History, Kept, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
+    History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
 use timber_fakes::{
     BuildOp, Call, FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes,
     LedgerOp, StoreOp, TargetOp,
 };
 use timber_seams::{
-    Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem, EcosystemName,
-    Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name, NamedSigner,
-    Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Report,
-    Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer, SignerId, Source,
-    Store, TargetProfile, Verdict, Version,
+    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
+    Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
+    EcosystemName, Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name,
+    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
+    Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer,
+    SignerId, Source, Store, TargetProfile, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -172,6 +171,12 @@ pub struct FakeWorld {
     /// The store and ledger bound once the repository moved, in place of
     /// the fakes' own.
     moved: RefCell<Option<(FakeStore, FakeLedger)>>,
+    /// Each signer a move was bound to sign with ahead of the host's, so
+    /// [`FakeWorld::signs`] counts what each was asked.
+    signing: RefCell<Vec<FakeSigner>>,
+    /// The identities main's CI job signs as, each signing in a run on
+    /// `main` in every signer the world binds.
+    in_runs: RefCell<Vec<SignerId>>,
 }
 
 /// A move of the world's repository: the root it left, bound with the
@@ -307,6 +312,7 @@ impl FakeWorld {
         fakes.policy.declares(declared);
         let host = SignerId::new(HOST);
         fakes.signer.hold(&host);
+        fakes.signer.in_run(&host, Some(&Branch::new(MAIN)));
         fakes.projection(&Ecosystem::new(FILE));
         fakes.projection(&Ecosystem::new(IMAGE));
         let environment = Environment {
@@ -327,7 +333,35 @@ impl FakeWorld {
             packs: Rc::new(RefCell::new(Vec::new())),
             seeded: RefCell::new(Vec::new()),
             moved: RefCell::new(None),
+            signing: RefCell::new(Vec::new()),
+            in_runs: RefCell::new(vec![SignerId::new(HOST)]),
         }
+    }
+
+    /// `id` signs as main's CI job from now, in a run on `main`, in the
+    /// host's signer and in every signer a move is bound to after; the
+    /// host's identity is scripted so from the start
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    pub fn in_run(&self, id: &str) {
+        let id = SignerId::new(id);
+        self.fakes.signer.in_run(&id, Some(&self.main));
+        for signer in self.signing.borrow().iter() {
+            signer.in_run(&id, Some(&self.main));
+        }
+        self.in_runs.borrow_mut().push(id);
+    }
+
+    /// A signer holding `id`, signing in a run on `main` where `id` is one
+    /// main's CI job signs as ([`FakeWorld::in_run`]), and kept, so
+    /// [`FakeWorld::signs`] counts what it is asked.
+    fn signer_holding(&self, id: &str) -> FakeSigner {
+        let signer = FakeSigner::new();
+        signer.hold(&SignerId::new(id));
+        for ci in self.in_runs.borrow().iter() {
+            signer.in_run(ci, Some(&self.main));
+        }
+        self.signing.borrow_mut().push(signer.clone());
+        signer
     }
 
     /// The world's store bound for `root`, as a registry's is for the
@@ -498,6 +532,7 @@ impl FakeWorld {
             signer: self.host.clone(),
             store: self.store(),
             tree: self.repo().path.display().to_string(),
+            at: timber_fakes::NOW,
         }
     }
 
@@ -547,14 +582,9 @@ impl FakeWorld {
         history_at(&self.repo().path).expect("the clone is a repository")
     }
 
-    /// The host's record of what it published from the clone.
-    pub fn kept(&self) -> Kept {
-        Kept::at(&self.history())
-    }
-
     pub fn publish(&self, ask: &Ask) -> SeamResult<Publish> {
         let history = self.history();
-        publish(&self.seams(), &history, &Kept::at(&history), ask)
+        publish(&self.seams(), &history, ask)
     }
 
     pub fn verify(&self, ask: &VerifyAsk) -> SeamResult<Verified> {
@@ -609,6 +639,43 @@ impl FakeWorld {
         changes(self.fakes.ledger.calls())
     }
 
+    /// Every operation asked of the keeper's chains: each append and each
+    /// read of a chain.
+    pub fn chain_calls(&self) -> Vec<LedgerOp> {
+        self.ledger_calls()
+            .into_iter()
+            .filter(|op| matches!(op, LedgerOp::Append | LedgerOp::Chain))
+            .collect()
+    }
+
+    /// The kind of each record given to the keeper, in the order given:
+    /// `publish`, `report` or `refusal`
+    /// (timbers-records-are-events-of-its-store-for-each-drive).
+    pub fn records_given(&self) -> Vec<String> {
+        self.fakes
+            .ledger
+            .calls()
+            .into_iter()
+            .filter(|c| c.op == LedgerOp::Record)
+            .map(|c| {
+                c.given["record"]["record"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// Whether every record given to the keeper is a publish or the
+    /// policy a landing declares, and a publish was.
+    pub fn only_publishes_and_policies_recorded(&self) -> bool {
+        let given = self.records_given();
+        given.iter().any(|kind| kind == "publish")
+            && given
+                .iter()
+                .all(|kind| kind == "publish" || kind == "policy")
+    }
+
     /// Every operation asked of every target bound.
     pub fn target_calls(&self) -> Vec<TargetOp> {
         self.fakes
@@ -627,43 +694,60 @@ impl FakeWorld {
         self.packs.borrow().clone()
     }
 
-    /// The host's record deleted, its directory and every file in it,
-    /// as a person who deletes what timber keeps does
-    /// (every-record-is-readable-with-no-timber-process-running).
-    pub fn delete_record(&self) {
-        let dir = self.kept().dir().to_path_buf();
-        fs::remove_dir_all(&dir)
-            .unwrap_or_else(|e| panic!("the record at {} was not deleted: {e}", dir.display()));
-    }
-
-    /// Every file of the host's record, by path, with its bytes and when
-    /// it was last written; none when the record holds nothing.
-    pub fn record(&self) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
-        fn walk(dir: &Path, found: &mut Vec<(PathBuf, Vec<u8>, SystemTime)>) {
-            let Ok(entries) = fs::read_dir(dir) else {
-                return;
+    /// Every file timber keeps beside the repository's git, under its
+    /// common git directory's `timber/`: none, since the keeper holds
+    /// every record and no copy is kept
+    /// (timbers-records-are-events-of-its-store-for-each-drive).
+    pub fn files_beside_git(&self) -> Vec<PathBuf> {
+        let root = self.history().common_dir().join("timber");
+        let mut found = Vec::new();
+        let mut dirs = vec![root];
+        while let Some(dir) = dirs.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
             };
-            for entry in entries {
-                let path = entry.expect("the record is readable").path();
+            for entry in entries.flatten() {
+                let path = entry.path();
                 if path.is_dir() {
-                    walk(&path, found);
+                    dirs.push(path);
                 } else {
-                    let modified = fs::metadata(&path)
-                        .and_then(|m| m.modified())
-                        .expect("the record is readable");
-                    let bytes = fs::read(&path).expect("the record is readable");
-                    found.push((path, bytes, modified));
+                    found.push(path);
                 }
             }
         }
-        let mut found = Vec::new();
-        walk(self.kept().dir(), &mut found);
         found.sort();
         found
     }
 
-    /// How many operations every fake has been asked, all told, leaving
-    /// out the store's calls the world asked itself.
+    /// The drive's store deleted, every record the keeper held gone, as a
+    /// person who deletes what timber keeps does
+    /// (every-record-is-readable-with-no-timber-process-running).
+    pub fn delete_record(&self) {
+        self.fakes.ledger.deleted();
+    }
+
+    /// Each publish the keeper holds, by its component and tag as a path,
+    /// `<component>/<tag>.json`, with its JSON, in the order of those
+    /// paths; none when the keeper holds none.
+    pub fn record(&self) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
+        let held = self.fakes.ledger.publishes_recorded();
+        let mut found: Vec<(PathBuf, Vec<u8>, SystemTime)> = held
+            .into_iter()
+            .map(|publish| {
+                let path =
+                    PathBuf::from(publish.component.as_str()).join(format!("{}.json", publish.tag));
+                let bytes = serde_json::to_vec(&publish).expect("a publish is plain data");
+                (path, bytes, SystemTime::UNIX_EPOCH)
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// How many operations every fake but the keeper has been asked, all
+    /// told, leaving out the store's calls the world asked itself; the
+    /// keeper's are read by [`FakeWorld::chain_calls`] and
+    /// [`FakeWorld::records_given`].
     pub fn asked(&self) -> usize {
         let fakes = &self.fakes;
         self.core_store_calls().len()
@@ -671,7 +755,6 @@ impl FakeWorld {
             + fakes.landing.calls().len()
             + fakes.signer.calls().len()
             + fakes.policy.calls().len()
-            + fakes.ledger.calls().len()
             + fakes
                 .projections
                 .values()
@@ -772,6 +855,48 @@ impl FakeWorld {
         envelope
     }
 
+    /// A promotion of `beta` to `version` at `index`, its body about the
+    /// index naming `asker` as its asker's kind, none where it names none,
+    /// signed by `signer` and attached to the index; the policy's move
+    /// names the publish of the index at the world's start as its cause
+    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    /// A layout reads its index and its kind alone.
+    pub fn attach_promotion(
+        &self,
+        index: &Digest,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+        signer: &str,
+    ) -> Envelope {
+        let promotion = timber_seams::Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+            to: timber_seams::Moved {
+                version: Version::new(version),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: SignerId::new(signer),
+            asker,
+            cause: (asker == Some(timber_seams::Asker::Ci)).then(|| timber_seams::Cause::Publish {
+                revision: self.start.clone(),
+                index: index.clone(),
+            }),
+            policy: timber_seams::Satisfied {
+                revision: self.start.clone(),
+                claims: vec![],
+            },
+            at: PROMOTED,
+        };
+        self.attach(
+            index,
+            ClaimKind::Promotion,
+            serde_json::to_value(&promotion).expect("a promotion is plain data"),
+            signer,
+        )
+    }
+
     /// The repository the clone is of, as its landing's remote names
     /// it: `agentplot/consumer` (one-serving-process-answers-a-host).
     pub fn repository(&self) -> RepositoryName {
@@ -866,7 +991,7 @@ impl Projection for Watched {
 /// the host's.
 pub const GATE: &str = "gate";
 
-/// The moment the world's gate judges at, in seconds since the Unix
+/// The moment the world's moves are made at, in seconds since the Unix
 /// epoch.
 pub const WHEN: u64 = 1_767_225_600;
 
@@ -880,44 +1005,36 @@ impl FakeWorld {
         revision
     }
 
-    /// What the gate is asked of `version` on `main`, told of it by
-    /// `told`, signing as `gate`.
-    pub fn gate_ask(
-        &self,
-        version: &str,
-        told: timber_core::ToldBy,
-        gate: &str,
-    ) -> timber_core::AcceptAsk {
-        timber_core::AcceptAsk {
+    /// What the policy's move on a publish is asked of `version` of
+    /// `component`, or of the one component, on `main`, signing as the
+    /// host, whose key stands for main's CI job.
+    pub fn follow_ask(&self, version: &str, component: Option<&str>) -> timber_core::FollowPublish {
+        timber_core::FollowPublish {
             branch: self.main.clone(),
-            component: None,
+            component: component.map(ComponentName::new),
             version: Version::new(version),
-            told,
-            gate: SignerId::new(gate),
-            when: WHEN,
+            signer: self.host.clone(),
+            at: WHEN,
         }
+    }
+
+    /// The policy's move on a publish `ask` names, over the world's seams.
+    pub fn follow(
+        &self,
+        ask: &timber_core::FollowPublish,
+    ) -> SeamResult<timber_core::PublishFollowed> {
+        timber_core::follow_publish(&self.seams(), &self.history(), ask)
     }
 
     /// The fakes as the one binding, a signer of its own holding each of
-    /// `holding` bound after the host's.
+    /// `holding` bound after the host's, each kept so
+    /// [`FakeWorld::signs`] counts what it is asked.
     pub fn seams_holding(&self, holding: &[&str]) -> Seams {
         let mut seams = self.seams();
         for id in holding {
-            let signer = FakeSigner::new();
-            signer.hold(&SignerId::new(*id));
-            seams.signers.push(Box::new(signer));
+            seams.signers.push(Box::new(self.signer_holding(id)));
         }
         seams
-    }
-
-    /// The gate's judgment of `ask`, each of `holding` at hand beside the
-    /// host's identity.
-    pub fn judge(
-        &self,
-        ask: &timber_core::AcceptAsk,
-        holding: &[&str],
-    ) -> SeamResult<timber_core::Judged> {
-        timber_core::accept(&self.seams_holding(holding), &self.history(), ask)
     }
 }
 
@@ -955,12 +1072,12 @@ impl FakeWorld {
         envelope.digest()
     }
 
-    /// The fake policy for `channel`, of the one component: the gate's
-    /// acceptance required and, where `rebuild`, a rebuild by
-    /// [`REBUILDER`], the gate named for acceptance and promotion and the
-    /// rebuild signer for rebuilds; bound to `bound_to` where it names a
-    /// channel; and the gate its one promoter
-    /// (offering-is-never-trusting).
+    /// The fake policy for `channel`, of the one component: where
+    /// `rebuild`, a rebuild by [`REBUILDER`] required, the rebuild signer
+    /// named for rebuilds; bound to `bound_to` where it names a channel;
+    /// and the signer [`GATE`] names, which the policy lets claim a
+    /// promotion, its one promoter and, naming no approvers, who may sign a
+    /// person's move of it (a-channel-move-is-signed-by-whoever-makes-it).
     pub fn channel_policy(&self, channel: &str, rebuild: bool, bound_to: Option<&str>) {
         let named = |id: &str, kinds: &[ClaimKind]| timber_seams::NamedSigner {
             id: SignerId::new(id),
@@ -968,14 +1085,8 @@ impl FakeWorld {
             kinds: kinds.to_vec(),
             checks: vec![],
         };
-        let gate = named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion]);
-        let mut claims = vec![timber_seams::RequiredClaim {
-            kind: ClaimKind::Acceptance,
-            check: None,
-            environment: None,
-            signers: vec![gate.clone()],
-            asked_of: timber_seams::AskedOf::Every,
-        }];
+        let gate = named(GATE, &[ClaimKind::Promotion]);
+        let mut claims = Vec::new();
         if rebuild {
             claims.push(timber_seams::RequiredClaim {
                 kind: ClaimKind::Rebuild,
@@ -990,8 +1101,8 @@ impl FakeWorld {
             timber_seams::Required::Channel {
                 claims,
                 bound_to: bound_to.map(ChannelName::new),
-                promoted_by: vec![gate],
-                approvers: vec![],
+                promoted_by: vec![gate.clone()],
+                approvers: Approvers::NoneNamed(vec![gate]),
             },
         );
     }
@@ -1010,14 +1121,30 @@ impl FakeWorld {
         }
     }
 
-    /// The fakes as the one binding with a signer holding the gate's
-    /// identity bound first, as on the one host that is the gate.
-    pub fn seams_as_gate(&self) -> Seams {
+    /// The fakes as the one binding with a signer holding `id` bound
+    /// first, so each move is signed as `id`, the host whose key it is;
+    /// the signer kept, so [`FakeWorld::signs`] counts what it is asked.
+    pub fn seams_signing_as(&self, id: &str) -> Seams {
         let mut seams = self.seams();
-        let gate = FakeSigner::new();
-        gate.hold(&SignerId::new(GATE));
-        seams.signers.insert(0, Box::new(gate));
+        seams.signers.insert(0, Box::new(self.signer_holding(id)));
         seams
+    }
+
+    /// The fakes as the one binding with a signer holding the gate's
+    /// identity bound first ([`FakeWorld::seams_signing_as`]).
+    pub fn seams_as_gate(&self) -> Seams {
+        self.seams_signing_as(GATE)
+    }
+
+    /// How many claims every signer the world bound was asked to sign:
+    /// the host's and each a move was bound to sign with
+    /// ([`FakeWorld::seams_signing_as`]).
+    pub fn signs(&self) -> usize {
+        std::iter::once(&self.fakes.signer)
+            .chain(self.signing.borrow().iter())
+            .flat_map(|signer| signer.calls())
+            .filter(|c| c.op == timber_fakes::SignerOp::Sign)
+            .count()
     }
 
     /// The promotion `ask` names, over [`FakeWorld::seams_as_gate`].
@@ -1045,7 +1172,7 @@ impl FakeWorld {
                     claims: vec![],
                     bound_to: bound_to.map(ChannelName::new),
                     promoted_by: vec![],
-                    approvers: vec![],
+                    approvers: Approvers::NoneNamed(vec![]),
                 },
             );
         }
@@ -1054,11 +1181,35 @@ impl FakeWorld {
     /// A promotion of `channel` to `version`, a version the fake store
     /// names `v<version>`, appended to the fake ledger after the chain's
     /// head, from the version the head moved to, asked by the gate and
-    /// sealed by a fake signer holding its identity; its claim's digest
+    /// sealed by a fake signer holding its identity, in no run; its
+    /// claim's digest
     /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
     /// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-    /// Each is made a second after the one before.
+    /// Each is made a second after the one before. It names no asker's
+    /// kind, as a move made before the kinds were named does: for a world
+    /// that only reads the chain, which still reads, since a check of a
+    /// move counts it for no move (offering-is-never-trusting).
     pub fn promote_fake(&self, channel: &str, version: &str) -> Digest {
+        self.promote_fake_naming(channel, version, None)
+    }
+
+    /// What [`FakeWorld::promote_fake`] appends, naming a person's move:
+    /// for a world that applies or moves from the head, of a channel whose
+    /// policy names the gate among who may sign a person's move, as
+    /// [`FakeWorld::channel_policy`] does, and that no `after` makes
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    pub fn promote_fake_by_person(&self, channel: &str, version: &str) -> Digest {
+        self.promote_fake_naming(channel, version, Some(timber_seams::Asker::Person))
+    }
+
+    /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
+    /// or none.
+    fn promote_fake_naming(
+        &self,
+        channel: &str,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+    ) -> Digest {
         let channel = ChannelId::new(None, ChannelName::new(channel));
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
@@ -1082,6 +1233,8 @@ impl FakeWorld {
             from,
             predecessor: predecessor.clone(),
             asked_by: SignerId::new(GATE),
+            asker,
+            cause: None,
             policy: timber_seams::Satisfied {
                 revision: self.head.clone(),
                 claims: vec![],
@@ -1164,7 +1317,7 @@ mod tests {
         assert_eq!(world.shared().tag_at("v0.1.0"), Some(world.start.clone()));
         let remote = repo.origin();
         assert_eq!(
-            Path::new(&remote).canonicalize().unwrap(),
+            std::path::Path::new(&remote).canonicalize().unwrap(),
             world.shared().path.canonicalize().unwrap()
         );
         let next = repo.commit(&[("site/index.html", "<p>again</p>")], "fix: again");
@@ -1206,6 +1359,7 @@ mod tests {
                 signer: world.host.clone(),
                 keyid: String::new(),
                 sig: vec![1],
+                material: None,
             },
         );
         store.attach(&digest, &envelope).unwrap();

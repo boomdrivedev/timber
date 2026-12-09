@@ -34,7 +34,8 @@
                     "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
                   },
                   "predecessor": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
-                  "asked_by": "gate",
+                  "asked_by": "ci",
+                  "asker": "ci",
                   "policy": {
                     "revision": "2222222222222222222222222222222222222222",
                     "claims": [
@@ -55,7 +56,8 @@
                       },
                       "from": null,
                       "predecessor": null,
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "2222222222222222222222222222222222222222",
                         "claims": [
@@ -79,7 +81,8 @@
                         "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
                       },
                       "predecessor": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "2222222222222222222222222222222222222222",
                         "claims": [
@@ -134,7 +137,8 @@
                   },
                   "from": null,
                   "predecessor": null,
-                  "asked_by": "gate",
+                  "asked_by": "ci",
+                  "asker": "ci",
                   "policy": {
                     "revision": "2222222222222222222222222222222222222222",
                     "claims": [
@@ -155,7 +159,8 @@
                       },
                       "from": null,
                       "predecessor": null,
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "2222222222222222222222222222222222222222",
                         "claims": [
@@ -199,6 +204,12 @@
             "notes": []
           }
         ]
+      }
+    },
+    "sync": {
+      "answer": "ok",
+      "value": {
+        "sync": "no_backend"
       }
     },
     "environments": {
@@ -343,11 +354,13 @@
       "answer": "absent",
       "absent": {
         "source": {
-          "seam": "host",
-          "profile": "/scratch/gizmo/repo/.git/timber/published"
+          "seam": "ledger",
+          "profile": "drive, timber_local"
         },
-        "what": "version it published"
+        "what": "publishes of any component"
       }
     }
-  }
+  },
+  "drive": "local",
+  "store": "timber_local"
 }

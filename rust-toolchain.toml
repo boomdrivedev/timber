@@ -3,8 +3,9 @@
 # toolchain lacks is found further along PATH, in rustup's default
 # toolchain, at whatever version that host has
 # (tools-at-their-pinned-versions). check-toolchain.sh holds the channel
-# to .prototools.
+# to .prototools. 1.99.1 is the least release that builds LiveStore's Rust
+# client, which timber's store for each drive takes.
 [toolchain]
-channel = "1.98.1"
+channel = "1.99.1"
 components = ["clippy", "rustfmt"]
 profile = "minimal"

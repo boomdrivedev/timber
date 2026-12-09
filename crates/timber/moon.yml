@@ -34,9 +34,28 @@ tasks:
     inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The drive profile's events, src/profiles/ledger/drive/events/, are
+  # what weir's generator writes from schema/ now, file for file and byte
+  # for byte (each-stores-events-have-one-schema-and-one-generator). It
+  # builds and runs examples/schema-generated.rs, the one check of it,
+  # which the profile's unit test calls too. weir compares in memory, so
+  # it runs no test, writes nothing and reaches no network, and the gate
+  # runs it. It fails naming each file that differs, is missing or names
+  # no version. cargo takes the crates as Cargo.lock locks them
+  # (--locked). It builds the crate's library, so it builds in a target
+  # folder of its own (root:targets).
+  schema-generated:
+    command: 'cargo run --quiet --locked -p timber --example schema-generated'
+    inputs: ['/schema/**/*', '/crates/timber/src/profiles/ledger/drive/events/**/*', '/crates/timber/examples/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/schema-generated'}
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
   # The crate's unit and seam tiers are `test`, the task every Rust
   # project inherits (.moon/tasks/rust.yml): the library's tests and the
-  # profiles' program, `tests/profiles`.
+  # profiles' program, `tests/profiles`. The drive profile's unit test
+  # reads schema/ and the example's check, so they are its inputs too.
+  test:
+    inputs: ['/schema/**/*', 'examples/**/*']
   #
   # `test-files`, which it inherits too, builds the binary, so it builds in
   # a target folder of its own (root:targets), which
@@ -134,6 +153,21 @@ tasks:
     inputs: ['$TIMBER_TOOLS_KMS_KEY', '$TIMBER_TOOLS_KMS_STRANGER']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/kms'}
     tags: [check-kms]
+  # The workflow identity signer's group against Sigstore's public-good
+  # instance, signing as the job's own workflow identity with the job's
+  # own ID token, behind the `tools` feature; it refuses to run, naming
+  # ACTIONS_ID_TOKEN_REQUEST_URL, where the job gives no ID token. Only a
+  # GitHub Actions job holding the `id-token: write` permission gives one,
+  # so it runs outside the gate under a tag of its own, in
+  # .github/workflows/keyless.yml, which a person dispatches
+  # (no-gate-check-needs-a-persons-sign-in). Each run logs timber's own
+  # workflow identity in Sigstore's public log.
+  keyless:
+    extends: 'end-to-end'
+    script: 'cargo test -p timber --features tools --test end_to_end live::keyless_instance::'
+    inputs: ['$ACTIONS_ID_TOKEN_REQUEST_URL', '$GITHUB_WORKFLOW_REF', '$GITHUB_REF', '$GITHUB_SHA']
+    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/keyless'}
+    tags: [check-keyless]
   # The clan push profile's target group, and an apply of two versions
   # and a move back, against the throwaway machine of the clan fleet the
   # host names in devenv.local.nix (env.TIMBER_TOOLS_FLEET, as

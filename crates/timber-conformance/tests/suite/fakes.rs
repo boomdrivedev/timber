@@ -3,12 +3,12 @@
 //! (every-profile-passes-the-one-conformance-suite).
 
 use timber_conformance::core::{
-    after, apply, cache, copy, gate, layouts, naming, promotion, publish, record, status, verify,
-    version,
+    after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record, status,
+    verify, version,
 };
 use timber_conformance::fakes::{
-    FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig, FakePolicyRig,
-    FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig,
+    FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
 };
 use timber_conformance::seams::ledger::LedgerRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
@@ -253,6 +253,10 @@ impl LedgerRig for KeptLedgerRig {
         self.0.ledger.unreachable(WORDS);
         WORDS.into()
     }
+
+    fn now(&self) -> u64 {
+        self.0.now()
+    }
 }
 
 #[test]
@@ -305,8 +309,16 @@ fn the_core_copies_over_the_fakes() {
 }
 
 #[test]
-fn the_core_judges_at_the_gate_over_the_fakes() {
-    run(gate::GROUP, &gate::scenarios(), &|| {
+fn the_core_follows_the_policy_over_the_fakes() {
+    run(follow::GROUP, &follow::scenarios(), &|| {
+        Box::new(FakeWorld::new())
+    })
+    .assert();
+}
+
+#[test]
+fn the_core_checks_each_move_over_the_fakes() {
+    run(check::GROUP, &check::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
     .assert();
@@ -404,6 +416,58 @@ fn the_core_reports_and_follows_the_reports_over_the_fakes() {
         Box::new(FakeWorld::new())
     })
     .assert();
+}
+
+/// The fake signer tells the run a scripted identity signs in, none for
+/// an identity no test scripted, and a run a test forged.
+#[test]
+fn the_fake_signer_keeps_the_signers_contract_telling_each_run() {
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Branch, Claim, ClaimKind, Digest, Ran, Revision, Signer, SignerId};
+
+    let fake = FakeSigner::new();
+    let provenance = Claim {
+        subject: Digest::of(b"an index"),
+        kind: ClaimKind::Provenance,
+        revision: Revision::new("4f2a9c1"),
+        build: None,
+        body: serde_json::json!({}),
+    };
+    let (main, desk) = (SignerId::new("main"), SignerId::new("desk"));
+    let on = |branch: &str| Ran {
+        branch: Some(Branch::new(branch)),
+        revision: Revision::new("4f2a9c1"),
+    };
+
+    fake.in_run(&main, Some(&Branch::new("main")));
+    fake.hold(&main);
+    let by_main = fake.sign(&provenance, &main).unwrap();
+    let made = fake.verify(&by_main, &[named(&main)]).unwrap();
+    assert_eq!((made.signer, made.ran), (main.clone(), Some(on("main"))));
+
+    fake.hold(&desk);
+    let by_desk = fake.sign(&provenance, &desk).unwrap();
+    let made = fake.verify(&by_desk, &[named(&desk)]).unwrap();
+    assert_eq!((made.signer, made.ran), (desk, None));
+
+    let forged = FakeSigner::forge_run(&by_main, Some(&on("dev")));
+    let made = fake.verify(&forged, &[named(&main)]).unwrap();
+    assert_eq!((made.signer, made.ran), (main.clone(), Some(on("dev"))));
+
+    fake.in_run(&main, None);
+    fake.hold(&main);
+    let on_no_branch = fake.sign(&provenance, &main).unwrap();
+    let made = fake.verify(&on_no_branch, &[named(&main)]).unwrap();
+    assert_eq!(
+        made.ran,
+        Some(Ran {
+            branch: None,
+            revision: Revision::new("4f2a9c1")
+        })
+    );
+    fake.in_no_run(&main);
+    let in_no_run = fake.sign(&provenance, &main).unwrap();
+    assert_eq!(fake.verify(&in_no_run, &[named(&main)]).unwrap().ran, None);
 }
 
 #[test]

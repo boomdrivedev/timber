@@ -11,6 +11,20 @@
         "channels": []
       }
     },
+    "sync": {
+      "answer": "ok",
+      "value": {
+        "sync": "cloud",
+        "connected": false,
+        "waiting": 1,
+        "last_error": {
+          "words": "dial tcp: connection refused",
+          "at": 1792999000
+        },
+        "token_refusal": "the token has expired",
+        "push_refusal": null
+      }
+    },
     "environments": {
       "answer": "unreadable",
       "unreadable": {
@@ -29,5 +43,7 @@
         "components": []
       }
     }
-  }
+  },
+  "drive": "local",
+  "store": "timber_local"
 }

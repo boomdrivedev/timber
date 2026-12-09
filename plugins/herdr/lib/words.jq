@@ -223,7 +223,7 @@ def environment_lines:
      end)
   + ($e.moves_on | if . == null then []
      elif .by == "asking" then
-       "  waits on \(if ($e.approvers | length) == 0 then "any asker the gate verifies" else $e.approvers | map(clean) | join(" or ") end) for \(.bound_to | clean)" as $lead
+       "  waits on \(if ($e.approvers | length) == 0 then "any signer that may claim a promotion" else $e.approvers | map(clean) | join(" or ") end) for \(.bound_to | clean)" as $lead
        | (.at | if .answer == "ok" then [{text: "\($lead) at \(.value | head_words)"}] else not_lines("\($lead): "; "  ") end)
      elif .by == "reports" then [{text: "  after \(.after | map(clean) | join(", "))"}]
      else [{text: "  moves on \(tojson | clean)"}] end)
@@ -250,14 +250,40 @@ def published_lines:
        | .[]]
   end;
 
+# A source's own words, verbatim, a line of the frame each, under
+# $indent.
+def said_lines($indent): strings | rtrimstr("\n") | split("\n") | .[] | {text: "\($indent)\(clean)"};
+
+# The drive the document $d was read from and its store, then the
+# store's sync as the keeper gives it, as `timber status` says them: no
+# backend; or whether it is connected and how many events wait to go,
+# with its last failure, the cloud's refusal of its token and of a push,
+# each with when and its own words; or the sync's own answer
+# (a-refused-push-waits-on-its-copy-and-is-shown).
+def store_lines($d):
+  (if $d.drive == null then "the drive's store"
+   else "drive \($d.drive | clean), store \($d.store | clean)" end) as $named
+  | if .answer != "ok" then [{text: $named}] + not_lines("  "; "  ")
+    elif .value.sync == "no_backend" then [{text: "\($named): no backend"}]
+    else .value as $c
+    | [{text: "\($named): \(if $c.connected then "connected" else "not connected" end), \($c.waiting) \(if $c.waiting == 1 then "event" else "events" end) waiting to go"}]
+      + (if $c.last_error == null then [] else
+          [{text: "  last failed \($c.last_error.at | utc)"}] + [$c.last_error.words | said_lines("  ")] end)
+      + (if $c.token_refusal == null then [] else
+          [{text: "  the cloud refuses the token"}] + [$c.token_refusal | said_lines("  ")] end)
+      + (if $c.push_refusal == null then [] else
+          [{text: "  the cloud refuses a push of \($c.push_refusal.event | clean), since \($c.push_refusal.since | utc)"}]
+          + [$c.push_refusal.reason | said_lines("  ")] end)
+    end;
+
 # One repository whole, as the process answers it at its path, what
 # `timber status --json` prints in its checkout: the branch and the
-# landed revision its policy was read at, each channel, the
-# environments' counts and every environment, and what this host
-# published.
+# landed revision its policy was read at, each channel, the drive's
+# store and its sync, the environments' counts and every environment,
+# and what this host published.
 def one($repo):
   if .answer != "ok" then [{text: $repo}, {text: ""}] + not_lines(""; "")
-  else .value as $o
+  else . as $d | .value as $o
   | (if $o.channels.answer == "ok" then
       [{text: "\($repo) · \($o.branch | clean) at \($o.channels.value.revision | rev), as of \($o.asked_at | utc)"}]
       + ($o.channels.value.landing | landing_lines)
@@ -268,6 +294,7 @@ def one($repo):
       [{text: "\($repo) · \($o.branch | clean), as of \($o.asked_at | utc)"}, {text: ""}]
       + ($o.channels | not_lines("channels: "; ""))
     end)
+  + [{text: ""}] + ($o.sync | store_lines($d))
   + [{text: ""}] + ($o.environments | environments_lines("environments: "; ""))
   + ($o.environments | environment_list)
   + [{text: ""}] + ($o.published | published_lines)

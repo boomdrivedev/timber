@@ -1,40 +1,21 @@
-//! The host's record rebuilt from the store and git to the same state,
-//! over the fakes and a real history.
+//! The drive's record rebuilt into the keeper from the store and git to
+//! the same state, over the fakes and a real history.
 
 use crate::world;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use crate::world::{build_of, output, store, World};
 use timber_core::{
-    answer_json, rebuild, Ask, Entry, Filter, Noted, Published, RebuildAsk, Rebuilt, Written, BOUND,
+    answer_json, rebuild, Ask, Noted, Published, RebuildAsk, Rebuilt, RecordedAs, BOUND,
 };
-use timber_fakes::{Fault, PolicyOp, StoreOp, Times};
-use timber_seams::{Branch, Digest, Name, Outcome, Report, Revision, SeamError, Store, Why};
+use timber_fakes::{Fault, LedgerOp, PolicyOp, StoreOp, Times};
+use timber_seams::{
+    Branch, Claim, ClaimKind, Digest, Envelope, Ledger, Name, Outcome, Publish, Record, Report,
+    Revision, SeamError, SignerId, Store, Why,
+};
 
-fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
-    let mut found = Vec::new();
-    let Ok(entries) = fs::read_dir(dir) else {
-        return found;
-    };
-    for entry in entries {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            found.extend(files(&path));
-        } else {
-            let modified = fs::metadata(&path).unwrap().modified().unwrap();
-            found.push((path.clone(), fs::read(&path).unwrap(), modified));
-        }
-    }
-    found.sort();
-    found
-}
-
-/// The record's files by path and bytes, leaving out when each was
-/// written.
-fn bytes(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    files(dir).into_iter().map(|(p, b, _)| (p, b)).collect()
+/// Every publish the keeper holds, none where it holds none.
+fn held(world: &World) -> Vec<Publish> {
+    world.fakes.ledger.published(None).unwrap_or_default()
 }
 
 fn ask(world: &World, revision: &Revision) -> RebuildAsk {
@@ -49,7 +30,6 @@ fn rebuilt(world: &World) -> Rebuilt {
     rebuild(
         &world.fakes.seams(),
         &world.history(),
-        &world.kept(),
         &ask(world, &world.head),
     )
     .unwrap_or_else(|not| panic!("the rebuild answered {not:?}"))
@@ -80,10 +60,12 @@ fn published_on(world: &World, branch: &Branch) {
 
 /// Both components published on `main`: `web` 0.1.0 at the start and
 /// `lib` 0.2.0 at the head, and `lib-v0.1.0` claimed at the start with
-/// no index in the store; every entry the record holds.
-fn published(world: &World) -> Vec<Entry> {
+/// no index in the store; every publish the keeper holds, by component.
+fn published(world: &World) -> Vec<Publish> {
     published_on(world, &world.main.clone());
-    world.kept().read(&Filter::default()).unwrap()
+    let mut held = held(world);
+    held.sort_by(|a, b| a.component.cmp(&b.component));
+    held
 }
 
 fn versions(rebuilt: &Rebuilt) -> Vec<(&str, &str)> {
@@ -105,27 +87,171 @@ fn store_ops_since(world: &World, since: usize) -> Vec<StoreOp> {
         .collect()
 }
 
+/// The first link the fake store holds beside `index`.
+fn link_beside(world: &World, index: &Digest) -> Envelope {
+    world
+        .fakes
+        .store
+        .claims_of(index)
+        .unwrap()
+        .into_iter()
+        .find(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Link))
+        .unwrap_or_else(|| panic!("{index} carries no link"))
+}
+
+/// The links the fake store holds beside `index`, in the order attached.
+fn links_beside(world: &World, index: &Digest) -> Vec<Envelope> {
+    world
+        .fakes
+        .store
+        .claims_of(index)
+        .unwrap()
+        .into_iter()
+        .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.kind == ClaimKind::Link))
+        .collect()
+}
+
 // Requirement: The record is rebuilt from the store and git
 
 #[test]
-fn a_published_versions_entry_deleted_and_rebuilt_is_the_file_publish_wrote() {
+fn a_rebuilt_publish_carries_the_link_beside_its_index() {
     let world = World::new();
-    let entries = published(&world);
-    let kept = world.kept();
-    let before = bytes(kept.dir());
-    assert_eq!(before.len(), 2, "{before:?}");
-    fs::remove_dir_all(kept.dir()).unwrap();
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    let before = held(&world);
+    world.fakes.ledger.deleted();
 
     let answer = rebuilt(&world);
-    assert_eq!(answer.record, kept.dir().display().to_string());
+    assert_eq!(versions(&answer), [("lib", "0.2.0")]);
+    let link = answer.entries[0]
+        .0
+        .link
+        .clone()
+        .expect("the rebuilt publish holds no link");
+    let beside = link_beside(&world, index);
+    assert_eq!(link, beside);
+    assert_eq!(link.payload, beside.payload);
+    assert_eq!(link.signatures, beside.signatures);
+    assert_eq!(held(&world), before, "the rebuilt record differs");
+    let signs = world
+        .fakes
+        .signer
+        .calls()
+        .iter()
+        .filter(|c| c.op == timber_fakes::SignerOp::Sign)
+        .count();
+    assert_eq!(signs, 4, "the rebuild signed something");
+}
+
+#[test]
+fn a_version_published_before_links_is_rebuilt_with_none() {
+    let world = World::new();
+    let published = world::published_before_links(&world);
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    assert_eq!(links_beside(&world, index), [], "the index carries a link");
+    world.fakes.ledger.deleted();
+
+    let answer = rebuilt(&world);
+    assert_eq!(versions(&answer), [("lib", "0.2.0")]);
+    assert_eq!(answer.entries[0].1, Ok(RecordedAs::Recorded));
+    assert_eq!(answer.entries[0].0.link, None);
+    let [kept] = <[_; 1]>::try_from(held(&world)).unwrap();
+    assert_eq!(kept.link, None, "the rebuilt publish holds a link");
+    assert_eq!(
+        links_beside(&world, index),
+        [],
+        "the rebuild attached a link"
+    );
+}
+
+#[test]
+fn of_two_hosts_links_the_first_attached_is_rebuilt() {
+    let world = World::new();
+    world.fakes.signer.hold(&SignerId::new("laptop"));
+    let laptops = Ask {
+        signer: SignerId::new("laptop"),
+        ..world.ask_for("lib")
+    };
+    let published = world.publish_one(&laptops).unwrap();
+    world.fakes.signer.hold(&SignerId::new(world::HOST));
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { index, .. } = &published else {
+        unreachable!()
+    };
+    let links = links_beside(&world, index);
+    assert_eq!(links.len(), 2, "each host's link is not beside the index");
+    world.fakes.ledger.deleted();
+
+    let answer = rebuilt(&world);
+    let link = answer.entries[0].0.link.clone().expect("no link rebuilt");
+    assert_eq!(
+        link, links[0],
+        "the rebuild took another link than the first"
+    );
+    assert_eq!(
+        link.sole().map(|s| s.signer.as_str()),
+        Some("laptop"),
+        "the rebuilt link is not laptop's"
+    );
+}
+
+#[test]
+fn a_publish_held_with_no_link_is_answered_held_and_left_as_it_is() {
+    let world = World::new();
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let [publish] = <[_; 1]>::try_from(held(&world)).unwrap();
+    assert!(publish.link.is_some(), "the publish holds no link");
+    // As a publish recorded before links left it: no link, while its
+    // index carries one.
+    world.fakes.ledger.deleted();
+    let unlinked = Publish {
+        link: None,
+        ..publish
+    };
+    world
+        .fakes
+        .ledger
+        .record(&Record::Publish(unlinked.clone()))
+        .unwrap();
+
+    let answer = rebuilt(&world);
+    assert_eq!(versions(&answer), [("lib", "0.2.0")]);
+    assert_eq!(answer.entries[0].1, Ok(RecordedAs::Held));
+    assert!(answer.entries[0].0.link.is_some(), "no link was rebuilt");
+    assert_eq!(held(&world), [unlinked], "the held publish was changed");
+}
+
+#[test]
+fn a_published_versions_publish_deleted_and_rebuilt_is_the_one_publish_recorded() {
+    let world = World::new();
+    let entries = published(&world);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    world.fakes.ledger.deleted();
+
+    let answer = rebuilt(&world);
     assert_eq!(versions(&answer), [("lib", "0.2.0"), ("web", "0.1.0")]);
     for (entry, written) in &answer.entries {
-        assert_eq!(*written, Ok(Written::Wrote), "{entry:?}");
+        assert_eq!(*written, Ok(RecordedAs::Recorded), "{entry:?}");
     }
-    let mut rebuilt: Vec<Entry> = answer.entries.iter().map(|(e, _)| e.clone()).collect();
+    let mut rebuilt: Vec<Publish> = answer.entries.iter().map(|(e, _)| e.clone()).collect();
     rebuilt.sort_by(|a, b| a.component.cmp(&b.component));
     assert_eq!(rebuilt, entries);
-    assert_eq!(bytes(kept.dir()), before, "the rebuilt record differs");
+    let mut kept = held(&world);
+    kept.sort_by(|a, b| a.component.cmp(&b.component));
+    assert_eq!(kept, entries, "the rebuilt record differs");
+    for entry in &rebuilt {
+        assert_eq!(
+            entry.link.as_ref(),
+            Some(&link_beside(&world, &entry.index)),
+            "{} {} was rebuilt with another link than its index carries",
+            entry.component,
+            entry.version
+        );
+    }
     let noted: Vec<Option<Noted>> = rebuilt.iter().map(|e| e.notes.clone()).collect();
     assert_eq!(
         noted,
@@ -140,13 +266,21 @@ fn a_published_versions_entry_deleted_and_rebuilt_is_the_file_publish_wrote() {
             }),
         ]
     );
+    assert!(
+        world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .all(|c| c.op != LedgerOp::Append),
+        "the rebuild appended a promotion"
+    );
 
     let json = answer_json(&Ok::<_, SeamError>(answer));
     assert_eq!(json["answer"], "ok");
-    assert_eq!(json["value"]["record"], kept.dir().display().to_string());
     let entries = &json["value"]["entries"];
     assert_eq!(entries[0]["answer"], "ok");
-    assert_eq!(entries[0]["value"], "wrote");
+    assert_eq!(entries[0]["value"], "recorded");
     assert_eq!(entries[0]["entry"]["tag"], "lib-v0.2.0");
     assert_eq!(entries[1]["entry"]["tag"], "web-v0.1.0");
 }
@@ -155,21 +289,20 @@ fn a_published_versions_entry_deleted_and_rebuilt_is_the_file_publish_wrote() {
 fn a_version_published_before_notes_is_rebuilt_naming_no_notes() {
     let world = World::new();
     world::published_before_notes(&world);
-    let kept = world.kept();
-    let before = bytes(kept.dir());
-    fs::remove_dir_all(kept.dir()).unwrap();
+    let before = held(&world);
+    world.fakes.ledger.deleted();
 
     let answer = rebuilt(&world);
     assert_eq!(versions(&answer), [("lib", "0.2.0")]);
     assert_eq!(answer.entries[0].0.notes, None);
-    assert_eq!(bytes(kept.dir()), before, "the rebuilt record differs");
+    assert_eq!(held(&world), before, "the rebuilt record differs");
 }
 
 #[test]
 fn each_version_is_found_by_its_components_name_or_its_bare_tag() {
     let world = World::new();
     published(&world);
-    fs::remove_dir_all(world.kept().dir()).unwrap();
+    world.fakes.ledger.deleted();
     let before = world.fakes.store.calls().len();
     assert_eq!(
         versions(&rebuilt(&world)),
@@ -184,7 +317,7 @@ fn each_version_is_found_by_its_components_name_or_its_bare_tag() {
 
     let undeclared = World::with_policy(world::UNDECLARED);
     undeclared.publish_one(&undeclared.ask()).unwrap();
-    fs::remove_dir_all(undeclared.kept().dir()).unwrap();
+    undeclared.fakes.ledger.deleted();
     let before = undeclared.fakes.store.calls().len();
     assert_eq!(versions(&rebuilt(&undeclared)), [("repository", "0.1.0")]);
     assert_eq!(
@@ -194,11 +327,10 @@ fn each_version_is_found_by_its_components_name_or_its_bare_tag() {
 }
 
 #[test]
-fn a_tag_claimed_with_no_name_in_the_store_gives_no_entry() {
+fn a_tag_claimed_with_no_name_in_the_store_gives_no_publish() {
     let world = World::new();
     published(&world);
-    let kept = world.kept();
-    fs::remove_dir_all(kept.dir()).unwrap();
+    world.fakes.ledger.deleted();
     world.fakes.store.forget(&Name::new("web:web-v0.1.0"));
 
     let answer = rebuilt(&world);
@@ -207,17 +339,19 @@ fn a_tag_claimed_with_no_name_in_the_store_gives_no_entry() {
         [("lib", "0.2.0")],
         "a version whose name the store does not hold was rebuilt"
     );
-    assert!(!kept.dir().join("lib").join("lib-v0.1.0.json").exists());
-    assert!(!kept.dir().join("web").exists());
+    let kept: Vec<(String, String)> = held(&world)
+        .iter()
+        .map(|p| (p.component.to_string(), p.version.to_string()))
+        .collect();
+    assert_eq!(kept, [("lib".to_string(), "0.2.0".to_string())]);
 }
 
 #[test]
-fn a_tag_on_a_revision_the_branch_did_not_land_gives_no_entry() {
+fn a_tag_on_a_revision_the_branch_did_not_land_gives_no_publish() {
     let world = World::new();
     let release = Branch::new("release");
     published_on(&world, &release);
-    let kept = world.kept();
-    fs::remove_dir_all(kept.dir()).unwrap();
+    world.fakes.ledger.deleted();
     assert!(
         world
             .fakes
@@ -234,18 +368,18 @@ fn a_tag_on_a_revision_the_branch_did_not_land_gives_no_entry() {
         [("lib", "0.2.0")],
         "a version another branch landed was rebuilt for main"
     );
-    assert!(!kept.dir().join("web").exists());
+    assert!(held(&world).iter().all(|p| p.component.as_str() != "web"));
 }
 
 // Requirement: A rebuild writes only the record
 
 #[test]
-fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_asked_nothing() {
+fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_and_keeper_asked_nothing() {
     let world = World::new();
+    let keeper = world.fakes.ledger.calls().len();
     let answer = rebuild(
         &world.fakes.seams(),
         &world.history(),
-        &world.kept(),
         &ask(&world, &world.start),
     );
     match answer {
@@ -262,14 +396,18 @@ fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_asked_nothing() {
         other => panic!("answered {other:?}"),
     }
     assert_eq!(world.fakes.store.calls(), [], "the store was asked");
-    assert!(!world.kept().dir().exists(), "the record was made");
+    assert_eq!(
+        world.fakes.ledger.calls().len(),
+        keeper,
+        "the keeper was asked"
+    );
 }
 
 #[test]
 fn the_store_is_asked_only_to_resolve_and_read_and_the_signer_nothing() {
     let world = World::new();
     published(&world);
-    fs::remove_dir_all(world.kept().dir()).unwrap();
+    world.fakes.ledger.deleted();
     let (store, signer, build, policy) = (
         world.fakes.store.calls().len(),
         world.fakes.signer.calls().len(),
@@ -288,7 +426,7 @@ fn the_store_is_asked_only_to_resolve_and_read_and_the_signer_nothing() {
     assert!(!ops.is_empty());
     assert!(
         ops.iter()
-            .all(|op| matches!(op, StoreOp::Resolve | StoreOp::Read)),
+            .all(|op| matches!(op, StoreOp::Resolve | StoreOp::Read | StoreOp::ClaimsOf)),
         "the store was asked {ops:?}"
     );
     assert_eq!(
@@ -306,7 +444,9 @@ fn the_store_is_asked_only_to_resolve_and_read_and_the_signer_nothing() {
         .map(|c| c.op)
         .collect();
     assert!(
-        asked.iter().all(|op| *op == PolicyOp::Declarations),
+        asked
+            .iter()
+            .all(|op| matches!(op, PolicyOp::Declarations | PolicyOp::Environments)),
         "the policy was asked {asked:?}"
     );
     let after: Vec<usize> = world
@@ -321,68 +461,76 @@ fn the_store_is_asked_only_to_resolve_and_read_and_the_signer_nothing() {
 // Requirement: A rebuild never rewrites what the record holds
 
 #[test]
-fn a_whole_record_rebuilt_answers_every_entry_held_and_writes_no_file() {
+fn a_whole_record_rebuilt_answers_every_publish_held_and_records_nothing() {
     let world = World::new();
     published(&world);
-    let kept = world.kept();
-    crate::common::aged(kept.dir());
-    let before = files(kept.dir());
+    let records = world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .filter(|c| c.op == LedgerOp::Record)
+        .count();
 
     let answer = rebuilt(&world);
     assert_eq!(answer.entries.len(), 2);
     for (entry, written) in &answer.entries {
-        assert_eq!(*written, Ok(Written::Held), "{entry:?}");
+        assert_eq!(*written, Ok(RecordedAs::Held), "{entry:?}");
     }
     assert_eq!(
-        files(kept.dir()),
-        before,
-        "a file of the record was written"
+        world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .filter(|c| c.op == LedgerOp::Record)
+            .count(),
+        records,
+        "the keeper was asked to record"
     );
 }
 
 #[test]
-fn an_entry_naming_another_index_is_refused_left_unchanged_and_the_others_written() {
+fn a_publish_naming_another_index_is_refused_left_unchanged_and_the_others_recorded() {
     let world = World::new();
     let entries = published(&world);
-    let kept = world.kept();
-    let lib = kept.dir().join("lib").join("lib-v0.2.0.json");
-    let other = Entry {
+    world.fakes.ledger.deleted();
+    let other = Publish {
         index: Digest::of(b"another index"),
         ..entries[0].clone()
     };
-    fs::remove_file(&lib).unwrap();
-    kept.write(&other).unwrap();
-    let held = fs::read(&lib).unwrap();
-    fs::remove_dir_all(kept.dir().join("web")).unwrap();
+    world
+        .fakes
+        .ledger
+        .record(&Record::Publish(other.clone()))
+        .unwrap();
 
     let answer = rebuilt(&world);
     match &answer.entries[0] {
         (entry, Err(SeamError::Refused(r))) => {
             assert_eq!(entry.tag, "lib-v0.2.0");
-            assert_eq!(
-                r.why,
-                Why::KeptOther {
-                    path: lib.display().to_string()
-                }
-            );
+            let said = r.said.clone().unwrap_or_default();
+            assert!(said.contains("lib 0.2.0"), "{said}");
         }
-        other => panic!("the entry that disagrees answered {other:?}"),
+        other => panic!("the publish that disagrees answered {other:?}"),
     }
-    assert_eq!(fs::read(&lib).unwrap(), held, "the entry was rewritten");
-    assert_eq!(answer.entries[1].1, Ok(Written::Wrote));
-    let web = kept.dir().join("web").join("web-v0.1.0.json");
-    let read: Entry = serde_json::from_slice(&fs::read(web).unwrap()).unwrap();
-    assert_eq!(read, entries[1]);
+    assert_eq!(answer.entries[1].1, Ok(RecordedAs::Recorded));
+    let mut kept = held(&world);
+    kept.sort_by(|a, b| a.component.cmp(&b.component));
+    assert_eq!(
+        kept,
+        [other, entries[1].clone()],
+        "the publish was rewritten"
+    );
 }
 
 // Requirement: A rebuild that cannot read is unreadable, and writes nothing
 
 #[test]
-fn a_store_that_cannot_be_reached_is_unreadable_with_its_words_and_writes_no_file() {
+fn a_store_that_cannot_be_reached_is_unreadable_with_its_words_and_records_nothing() {
     let world = World::new();
     published(&world);
-    let kept = world.kept();
-    fs::remove_dir_all(kept.dir()).unwrap();
+    world.fakes.ledger.deleted();
     world.fakes.store.fault(
         StoreOp::Resolve,
         Fault::Unreadable("connection refused".into()),
@@ -392,21 +540,19 @@ fn a_store_that_cannot_be_reached_is_unreadable_with_its_words_and_writes_no_fil
     match rebuild(
         &world.fakes.seams(),
         &world.history(),
-        &kept,
         &ask(&world, &world.head),
     ) {
         Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
         other => panic!("answered {other:?}"),
     }
-    assert!(!kept.dir().exists(), "a file of the record was written");
+    assert_eq!(held(&world), [], "a publish was recorded");
 }
 
 #[test]
-fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_writes_no_file() {
+fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_records_nothing() {
     let world = World::new();
     let entries = published(&world);
-    let kept = world.kept();
-    fs::remove_dir_all(kept.dir()).unwrap();
+    world.fakes.ledger.deleted();
     let store_handle = &world.fakes.store;
     let bytes = store_handle.put_bytes(b"not an index").unwrap().digest;
     let name = Name::new("web:web-v0.1.0");
@@ -417,7 +563,6 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_writes_no_fil
     match rebuild(
         &world.fakes.seams(),
         &world.history(),
-        &kept,
         &ask(&world, &world.head),
     ) {
         Err(SeamError::Unreadable(u)) => {
@@ -427,8 +572,140 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_writes_no_fil
         }
         other => panic!("answered {other:?}"),
     }
-    assert!(
-        !kept.dir().exists(),
-        "the entry read before the bad one was written"
+    assert_eq!(
+        held(&world),
+        [],
+        "the publish read before the bad one was recorded"
     );
+}
+
+// Requirement: A rebuild records the reports the store holds and appends no promotion
+
+/// `srv` of `lib` declared at the head following `lib`'s `stable`, and a
+/// report of it on `index`, signed by a deployer and attached in the store
+/// alone: its envelope.
+fn attached_report(world: &World, index: &Digest) -> timber_seams::Envelope {
+    let stable = timber_seams::ChannelId::new(
+        Some(timber_seams::ComponentName::new("lib")),
+        timber_seams::ChannelName::new("stable"),
+    );
+    world.fakes.policy.declares_at(
+        &world.history().head(&world.main).unwrap(),
+        timber_seams::DeclaredEnvironment {
+            name: timber_seams::EnvironmentName::new("srv"),
+            channel: stable,
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+        },
+    );
+    let report = timber_core::Reported {
+        environment: timber_seams::EnvironmentName::new("srv"),
+        component: timber_seams::ComponentName::new("lib"),
+        channel: timber_seams::ChannelName::new("stable"),
+        version: timber_seams::Version::new("0.2.0"),
+        index: index.clone(),
+        runs: index.clone(),
+        converged_at: "2026-10-31T09:00:00Z".into(),
+        at: 1_767_225_600,
+    };
+    let deployer = timber_fakes::FakeSigner::new();
+    let id = timber_seams::SignerId::new("deployer");
+    deployer.hold(&id);
+    let envelope =
+        timber_seams::Signer::sign(&deployer, &report.claim(world.head.clone()), &id).unwrap();
+    world.fakes.store.attach(index, &envelope).unwrap();
+    envelope
+}
+
+#[test]
+fn a_report_attached_in_the_store_is_rebuilt_as_signed_and_no_chain_is_appended() {
+    let world = World::new();
+    let entries = published(&world);
+    let lib = entries[0].index.clone();
+    let envelope = attached_report(&world, &lib);
+    world.fakes.ledger.deleted();
+
+    let answer = rebuilt(&world);
+    assert_eq!(answer.reports.len(), 1, "{:?}", answer.reports);
+    assert_eq!(answer.reports[0].1, Ok(RecordedAs::Recorded));
+    let kept = world.fakes.ledger.reports_recorded();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        kept[0].envelope, envelope,
+        "the report is not the one attached"
+    );
+    assert_eq!(kept[0].index, lib);
+    assert!(
+        world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .all(|c| c.op != LedgerOp::Append),
+        "the rebuild appended a promotion"
+    );
+
+    let again = rebuilt(&world);
+    assert_eq!(again.reports[0].1, Ok(RecordedAs::Held));
+    assert_eq!(
+        world.fakes.ledger.reports_recorded().len(),
+        1,
+        "recorded twice"
+    );
+}
+
+#[test]
+fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothing() {
+    let world = World::new();
+    let entries = published(&world);
+    attached_report(&world, &entries[0].index);
+    world.fakes.ledger.deleted();
+    let _ = world.fakes.ledger.reports(
+        &timber_seams::EnvironmentName::new("srv"),
+        &timber_seams::ComponentName::new("lib"),
+    );
+    world.fakes.ledger.unreachable("connection refused");
+
+    match rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(&world, &world.head),
+    ) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("connection refused"));
+        }
+        other => panic!("answered {other:?}"),
+    }
+    assert_eq!(held(&world), [], "a publish was recorded");
+    assert!(world.fakes.ledger.reports_recorded().is_empty());
+}
+
+#[test]
+fn a_keeper_answered_as_last_read_with_no_environment_declared_records_nothing() {
+    let world = World::new();
+    published(&world);
+    world.fakes.ledger.deleted();
+    world.fakes.ledger.read().unwrap();
+    world.fakes.ledger.unreachable("connection refused");
+    assert_eq!(
+        timber_seams::Policy::environments(&world.fakes.policy, &world.head).unwrap_or_default(),
+        [],
+        "the policy declares an environment"
+    );
+
+    match rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(&world, &world.head),
+    ) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("connection refused"));
+            assert!(u.what.contains("as last read"), "{}", u.what);
+        }
+        other => panic!("answered {other:?}"),
+    }
+    assert_eq!(world.fakes.ledger.publishes_recorded(), []);
+    assert!(world.fakes.ledger.refusals_recorded().is_empty());
 }

@@ -26,23 +26,22 @@
 //! every-surface-renders-the-one-cores-answer,
 //! status-reads-what-an-environment-runs-from-its-reports).
 
-use std::fs;
-
 use serde_json::{json, Value};
+use timber_core::after::{follow, After, FollowAsk};
 use timber_core::{
-    apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction, Entry,
+    apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction,
     EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, MovesOn, Noted, Overview,
-    OverviewAsk, Published, RebuildAsk, ReportsCopy, Runs, State, StatusAsk,
+    OverviewAsk, Promoted, Published, RebuildAsk, Runs, State, StatusAsk,
 };
 use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, AskedOf, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
-    NamedSigner, Read, Required, RequiredClaim, Revision, Seam, SeamError, Signer, SignerId,
-    Source, Store, TargetProfile, TargetTable, Version, Why,
+    channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
+    NamedSigner, Read, Required, Revision, Seam, SeamError, Signer, SignerId, Store, TargetProfile,
+    TargetTable, Version, Why,
 };
 
-use crate::core::publish::{one, passing, TAG, VERSION};
+use crate::core::publish::{link_on, one, passing, TAG, VERSION};
 use crate::core::surfaces::notes_held;
 use crate::world::{FakeWorld, GATE, HOST, PROMOTED, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
@@ -61,7 +60,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             name: "the record read with a file reader",
             plays: None,
             cites: &[62],
-            run: the_record_read_with_a_file_reader,
+            run: the_record_read_by_a_program_from_the_keeper,
         },
         Scenario {
             name: "nothing kept, and an entry that cannot be read",
@@ -89,7 +88,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: one_channels_answer_beside_anothers,
         },
         Scenario {
-            name: "S12 everything kept deleted, the channels the same",
+            name: "S12 everything kept deleted, beta's chain brought back by the gate",
             plays: Some("S12"),
             cites: &[63],
             run: s12_everything_kept_deleted_the_channels_the_same,
@@ -149,22 +148,22 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: an_environment_whose_chain_cannot_be_read_beside_another,
         },
         Scenario {
-            name: "an environment's reports read across a chain as last read",
+            name: "an environment's reports and its chain as the keeper last read them",
             plays: None,
-            cites: &[60, 98],
+            cites: &[59, 60, 98],
             run: an_environments_reports_read_across_a_chain_as_last_read,
         },
         Scenario {
-            name: "S10 the environments as last fetched, the store unreachable",
+            name: "S10 the environments as the keeper holds them, the store unreachable",
             plays: Some("S10"),
             cites: &[60, 61],
             run: s10_the_environments_as_last_fetched_the_store_unreachable,
         },
         Scenario {
-            name: "S12 the reports' copy deleted, the environments the same",
+            name: "S12 the environments answered again once rebuilt and stable brought back",
             plays: Some("S12"),
             cites: &[61, 63],
-            run: s12_the_reports_copy_deleted_the_environments_the_same,
+            run: s12_the_environments_answered_again_from_the_keepers_reports,
         },
         Scenario {
             name: "one environment of each state, counted on the part and the row",
@@ -204,21 +203,23 @@ fn status_after_a_publish(world: &FakeWorld) {
     let Ok(Held::Bytes(carried)) = world.fakes.store.read(&notes.bytes) else {
         panic!("{} holds no bytes", notes.bytes)
     };
+    let link = link_on(world, index);
     let asked = world.asked();
     let record = world.record();
+    let given = world.records_given();
     assert!(!record.is_empty(), "the publish recorded nothing");
 
     let answer = ok(
-        status(&world.history(), &world.kept(), &StatusAsk::default()),
+        status(&world.fakes.ledger, &world.history(), &StatusAsk::default()),
         "status",
     );
     assert_eq!(answer.components.len(), 1, "{answer:?}");
     let versions = &answer.components[0];
     assert_eq!(versions.component, ComponentName::new(COMPONENT));
-    let entries: Vec<&Entry> = versions.versions.iter().map(|s| &s.entry).collect();
+    let entries: Vec<&timber_seams::Publish> = versions.versions.iter().map(|s| &s.entry).collect();
     assert_eq!(
         entries,
-        [&Entry {
+        [&timber_seams::Publish {
             component: ComponentName::new(COMPONENT),
             version: timber_seams::Version::new(VERSION),
             tag: TAG.into(),
@@ -230,6 +231,7 @@ fn status_after_a_publish(world: &FakeWorld) {
                 last: Some("v0.1.0".into()),
                 commits: vec![world.head.clone()],
             }),
+            link: Some(link),
         }],
         "status answered another version, revision or index than the publish's, \
          or another entry than the commits the notes were rendered from"
@@ -239,11 +241,27 @@ fn status_after_a_publish(world: &FakeWorld) {
         Some(Ok(String::from_utf8(carried).expect("the notes are text"))),
         "status's notes are not the bytes the version carries"
     );
-    assert_eq!(world.asked(), asked, "status asked a seam");
+    assert_eq!(world.asked(), asked, "status asked a seam but the keeper");
     assert_eq!(world.record(), record, "status wrote to the record");
+    assert_eq!(
+        world.records_given(),
+        given,
+        "status recorded through the keeper"
+    );
+    assert!(
+        !world
+            .ledger_calls()
+            .contains(&timber_fakes::LedgerOp::Append),
+        "status appended to a chain"
+    );
+    assert_eq!(
+        world.files_beside_git(),
+        Vec::<std::path::PathBuf>::new(),
+        "a record or copy file was written beside git"
+    );
 }
 
-fn the_record_read_with_a_file_reader(world: &FakeWorld) {
+fn the_record_read_by_a_program_from_the_keeper(world: &FakeWorld) {
     let published = published(world);
     let Published::Version {
         index, artifacts, ..
@@ -251,15 +269,23 @@ fn the_record_read_with_a_file_reader(world: &FakeWorld) {
     else {
         unreachable!()
     };
-    let path = world
-        .kept()
-        .dir()
-        .join(COMPONENT)
-        .join(format!("{TAG}.json"));
-    let text = fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{} cannot be read as a file: {e}", path.display()));
-    let entry: Value = serde_json::from_str(&text)
-        .unwrap_or_else(|e| panic!("{} is not plain JSON: {e}", path.display()));
+    let held = ok(
+        timber_seams::Ledger::published(&world.fakes.ledger, None),
+        "the keeper's publishes",
+    );
+    // The entry keeps no envelope but its link, byte for byte the one
+    // beside the index.
+    assert_eq!(
+        held[0].link,
+        Some(link_on(world, index)),
+        "the entry keeps another link than the index carries"
+    );
+    let unlinked = timber_seams::Publish {
+        link: None,
+        ..held[0].clone()
+    };
+    let text = serde_json::to_string(&unlinked).expect("a publish is plain data");
+    let entry: Value = serde_json::from_str(&text).expect("a publish reads back as JSON");
     for (key, value) in [
         ("component", COMPONENT),
         ("version", VERSION),
@@ -297,30 +323,29 @@ fn the_record_read_with_a_file_reader(world: &FakeWorld) {
 }
 
 fn nothing_kept_and_an_entry_that_cannot_be_read(world: &FakeWorld) {
-    let kept = world.kept();
-    match status(&world.history(), &kept, &StatusAsk::default()) {
+    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Absent(a)) => assert_eq!(
-            a.source,
-            Source::host(kept.dir()),
-            "the absence names another directory"
+            a.source.seam,
+            Seam::Ledger,
+            "the absence names another source than the keeper"
         ),
-        other => panic!("status of an empty record answered {other:?}"),
+        other => panic!("status of a keeper holding nothing answered {other:?}"),
     }
-    assert!(!kept.dir().exists(), "status made the record");
-
-    let bad = kept.dir().join(COMPONENT).join("v9.0.0.json");
-    fs::create_dir_all(bad.parent().expect("under the record")).expect("the record is writable");
-    fs::write(&bad, "{\"component\": \"repository\", \"version\": 9").expect("writable");
-    match status(&world.history(), &kept, &StatusAsk::default()) {
+    world.fakes.ledger.fault(
+        LedgerOp::Published,
+        Fault::Unreadable("database disk image is malformed".into()),
+        Times::UntilHealed,
+    );
+    match status(&world.fakes.ledger, &world.history(), &StatusAsk::default()) {
         Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.what, bad.display().to_string(), "{u:?}");
-            assert_eq!(u.source, Source::host(kept.dir()));
-            assert!(
-                u.said.is_some(),
-                "the parser's words were not carried: {u:?}"
+            assert_eq!(u.source.seam, Seam::Ledger, "{u:?}");
+            assert_eq!(
+                u.said.as_deref(),
+                Some("database disk image is malformed"),
+                "the keeper's words were not carried: {u:?}"
             );
         }
-        other => panic!("status of an entry that cannot be read answered {other:?}"),
+        other => panic!("status of publishes that cannot be read answered {other:?}"),
     }
 }
 
@@ -352,7 +377,6 @@ fn asked(world: &FakeWorld) -> Overview {
     overview(
         &world.seams(),
         &history,
-        &world.kept(),
         &OverviewAsk {
             branch: world.main.clone(),
             component: None,
@@ -635,19 +659,34 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
 }
 
 fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
-    two_versions(world);
-    world.declare_channels(&[(BETA, None), (STABLE, Some(BETA))]);
-    world.promote_fake(BETA, VERSION);
-    world.promote_fake(STABLE, VERSION);
+    // 0.1.0 at the world's start and 0.2.0 at its head, each published
+    // and accepted by the gate; beta promoted to the first.
+    for revision in [world.start.clone(), world.head.clone()] {
+        passing(world, &revision);
+        let answer = ok(one(world.publish(&world.ask(&revision))), "the publish");
+        let Published::Version { index, .. } = answer else {
+            panic!("{revision} was not published: {answer:?}")
+        };
+        world.attach_as(
+            GATE,
+            &index,
+            timber_seams::ClaimKind::Acceptance,
+            &revision,
+            serde_json::json!({}),
+        );
+    }
+    world.channel_policy(BETA, false, None);
+    ok(
+        world.promote(&world.promote_ask(BETA, timber_core::To::Version(Version::new("0.1.0")))),
+        "beta's first promotion",
+    );
     let before = asked(world);
     assert!(before.published.is_ok(), "{:?}", before.published);
+    let held = beta_chain(&before);
+    assert_eq!(held.len(), 1, "beta's chain before the deletion: {held:?}");
 
     world.delete_record();
     let deleted = asked(world);
-    assert_eq!(
-        deleted.channels, before.channels,
-        "the channels answered otherwise with what timber keeps deleted"
-    );
     assert!(
         matches!(deleted.published, Err(SeamError::Absent(_))),
         "the record's part answered {:?} once deleted",
@@ -659,7 +698,6 @@ fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
         rebuild(
             &world.seams(),
             &history,
-            &world.kept(),
             &RebuildAsk {
                 branch: world.main.clone(),
                 revision: world.head.clone(),
@@ -669,11 +707,42 @@ fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
         "the rebuild",
     );
     let rebuilt = asked(world);
-    assert_eq!(rebuilt.channels, before.channels);
     assert_eq!(
         rebuilt.published, before.published,
         "the record's part answered otherwise once rebuilt"
     );
+    assert_eq!(beta_chain(&rebuilt), [], "the rebuild appended a promotion");
+
+    // The gate's next act on beta brings its chain back from the claims
+    // attached in the store, then appends after them.
+    ok(
+        world.promote(&world.promote_ask(BETA, timber_core::To::Version(Version::new(VERSION)))),
+        "beta's promotion after the rebuild",
+    );
+    let after = beta_chain(&asked(world));
+    assert_eq!(
+        after.len(),
+        2,
+        "beta's chain once promoted again: {after:?}"
+    );
+    assert_eq!(
+        after[0], held[0],
+        "beta's chain does not hold the claim it held before the deletion"
+    );
+}
+
+/// The digest of each claim in `beta`'s chain as `overview` answers it,
+/// none where it answers the chain empty.
+fn beta_chain(overview: &Overview) -> Vec<Digest> {
+    let beta = channels_of(overview)
+        .iter()
+        .find(|c| c.declared.channel.name == ChannelName::new(BETA))
+        .expect("beta is declared");
+    match &beta.at {
+        Ok(Channel::Empty { .. }) => Vec::new(),
+        Ok(Channel::At { chain, .. }) => chain.iter().map(|(d, _)| d.clone()).collect(),
+        other => panic!("beta answered {other:?}"),
+    }
 }
 
 /// The branch's head answered landed from the landing's copy shows every
@@ -965,7 +1034,6 @@ fn asked_at(world: &FakeWorld, moment: u64) -> Overview {
     overview(
         &world.seams(),
         &history,
-        &world.kept(),
         &OverviewAsk {
             branch: world.main.clone(),
             component: None,
@@ -986,9 +1054,9 @@ fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::SeamResult<T>) -> Stri
 fn an_environment_running_what_it_should(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     reported(world, SRV, WHEN);
-    world.promote_fake(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, VERSION);
     let newest = reported(world, SRV, WHEN + 60);
     let before = untouched(world);
 
@@ -1038,10 +1106,10 @@ fn an_environment_running_what_it_should(world: &FakeWorld) {
 fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
     let [first, second, third] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(STABLE, GROWN);
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, GROWN);
     let notes = [
         notes_held(world, &second.index),
         notes_held(world, &third.index),
@@ -1086,12 +1154,12 @@ fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
 fn an_environment_its_channel_moved_back(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
     let report = reported(world, SRV, WHEN);
     // A wrong move undone by a promotion back
     // (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let notes = notes_held(world, &second.index);
 
     let answer = asked(world);
@@ -1123,9 +1191,9 @@ fn an_environment_waiting_on_a_person(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     accepting(world, &[DESK], Some(STABLE));
     declares(world, DESK, DESK, true, &[OPS]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(DESK, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(DESK, "0.1.0");
     let report = reported(world, DESK, WHEN);
 
     let answer = asked(world);
@@ -1170,25 +1238,41 @@ fn an_environment_after_another(world: &FakeWorld) {
         &[environment(FIRST)],
         &[reporter()],
         Required::Channel {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![named(GATE, &[ClaimKind::Acceptance])],
-                asked_of: AskedOf::Every,
-            }],
+            claims: vec![],
             bound_to: Some(ChannelName::new(FIRST)),
-            promoted_by: vec![],
-            approvers: vec![],
+            promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
+            approvers: Approvers::NoneNamed(vec![named(GATE, &[ClaimKind::Promotion])]),
         },
     );
     declares(world, FIRST, FIRST, true, &[OPS]);
     declares(world, SECOND, SECOND, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(FIRST, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(FIRST, "0.1.0");
     reported(world, FIRST, WHEN);
-    world.promote_fake(SECOND, "0.1.0");
+    // second moves by the policy's move on first's report, which the
+    // host, its promoter, makes in a run on main
+    // (an-after-channel-moves-only-to-what-every-environment-last-reported).
+    let follows = ok(
+        follow(
+            &world.seams(),
+            &world.history(),
+            &FollowAsk {
+                branch: world.main.clone(),
+                component: None,
+                signer: SignerId::new(HOST),
+                at: WHEN + 30,
+            },
+        ),
+        "the policy's move on first's report",
+    );
+    assert!(
+        matches!(
+            follows.channels.as_slice(),
+            [(moved, Ok(After::Promoted(Promoted::Moved { .. })))] if *moved == channel(SECOND)
+        ),
+        "second did not move on first's report: {follows:?}"
+    );
     let report = reported(world, SECOND, WHEN + 60);
 
     let answer = asked(world);
@@ -1250,7 +1334,7 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
     let [first, ..] = three_versions(world);
     lets_report(world, vec![named(DEPLOYER, &[ClaimKind::Report])]);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
 
     let answer = asked(world);
@@ -1261,29 +1345,25 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
         "a report by a signer the policy lets claim none was counted: {what}"
     );
     assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
-    // Kept, and never counted
+    // Kept by the keeper, and never counted
     // (a-claim-counts-only-through-a-signer-the-policy-names).
-    let path = ReportsCopy::at(&world.history()).path(&environment(SRV), &channel(STABLE));
-    let copy: Value = serde_json::from_str(
-        &fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display())),
+    let kept: Vec<Digest> = timber_seams::Ledger::reports(
+        &world.fakes.ledger,
+        &environment(SRV),
+        &timber_seams::ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
     )
-    .unwrap_or_else(|e| panic!("{} is not JSON: {e}", path.display()));
-    let kept: Vec<Digest> = copy["reports"]
-        .as_array()
-        .expect("the copy's reports")
-        .iter()
-        .map(|held| {
-            assert_eq!(held["index"], first.index.as_str(), "{copy}");
-            serde_json::from_value::<Envelope>(held["envelope"].clone())
-                .expect("an envelope")
-                .digest()
-        })
-        .collect();
+    .expect("the keeper's reports of srv")
+    .reports
+    .iter()
+    .map(|held| {
+        assert_eq!(held.index, first.index);
+        held.envelope.digest()
+    })
+    .collect();
     assert_eq!(
         kept,
         [report],
-        "the copy does not keep the report uncounted"
+        "the keeper does not keep the report uncounted"
     );
 }
 
@@ -1293,8 +1373,8 @@ fn an_environment_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) {
     accepting(world, &[edge], None);
     declares(world, "web", edge, false, &[]);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(edge, "0.1.0");
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(edge, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     let report = reported(world, SRV, WHEN);
     world.fakes.ledger.fault(
         LedgerOp::Chain,
@@ -1328,21 +1408,19 @@ fn an_environment_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) {
 }
 
 fn an_environments_reports_read_across_a_chain_as_last_read(world: &FakeWorld) {
+    const WORDS: &str = "connection refused";
     let [_, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
-    world.promote_fake(STABLE, VERSION);
-    let unreported = asked(world);
-    assert!(
-        matches!(of(&unreported, SRV).runs, Err(SeamError::Absent(_))),
-        "srv answered {:?} before any apply",
-        of(&unreported, SRV).runs
-    );
+    world.promote_fake_by_person(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, VERSION);
     let report = reported(world, SRV, WHEN);
-    world
-        .fakes
-        .ledger
-        .unreachable("fatal: unable to access the ledger");
+    let first = asked(world);
+    assert_eq!(
+        of(&first, SRV).runs,
+        Ok(runs(&second, WHEN, &report, Read::Source)),
+        "srv was not first read from the keeper's source"
+    );
+    world.fakes.ledger.unreachable(WORDS);
 
     let answer = asked(world);
     assert!(
@@ -1360,8 +1438,16 @@ fn an_environments_reports_read_across_a_chain_as_last_read(world: &FakeWorld) {
     assert_eq!(srv.should, Ok(at(&second)));
     assert_eq!(
         srv.runs,
-        Ok(runs(&second, WHEN, &report, Read::Source)),
-        "srv's reports were not read from the store across the chain as last read"
+        Ok(runs(
+            &second,
+            WHEN,
+            &report,
+            Read::Kept {
+                at: timber_fakes::NOW,
+                said: WORDS.into(),
+            },
+        )),
+        "srv's reports were not answered as the keeper last read them, with its words"
     );
     assert_eq!(srv.state, Ok(State::Converged));
 }
@@ -1372,22 +1458,12 @@ pub(crate) fn one_behind_and_one_not(world: &FakeWorld) -> [Released; 3] {
     let released = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
     declares(world, EU, STABLE, false, &[]);
-    world.promote_fake(STABLE, "0.1.0");
+    world.promote_fake_by_person(STABLE, "0.1.0");
     reported(world, SRV, WHEN);
-    world.promote_fake(STABLE, VERSION);
-    world.promote_fake(STABLE, GROWN);
+    world.promote_fake_by_person(STABLE, VERSION);
+    world.promote_fake_by_person(STABLE, GROWN);
     reported(world, EU, WHEN + 60);
     released
-}
-
-/// `environment` as status showed it from the source, where it shows it
-/// read from the copy.
-fn read_from_source(environment: &EnvironmentStatus) -> EnvironmentStatus {
-    let mut shown = environment.clone();
-    if let Ok(runs) = &mut shown.runs {
-        runs.read = Read::Source;
-    }
-    shown
 }
 
 fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld) {
@@ -1411,87 +1487,108 @@ fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld)
             .fault(op, Fault::Unreadable(WORDS.into()), Times::UntilHealed);
     }
     let writes = world.writes().len();
+    let signed = world.fakes.signer.calls().len();
 
-    let again = asked_at(world, ASKED + 60);
-    let (before, after) = (
-        &environments_of(&first).environments,
-        &environments_of(&again).environments,
-    );
-    assert_eq!(after.len(), before.len());
-    for (was, is) in before.iter().zip(after) {
-        assert!(
-            matches!(
-                &was.runs,
-                Ok(Runs {
-                    read: Read::Source,
-                    ..
-                })
-            ),
-            "{} was first read as {:?}",
-            was.environment,
-            was.runs
-        );
-        let Ok(Runs {
-            read: Read::Kept { at, said },
-            ..
-        }) = &is.runs
-        else {
-            panic!(
-                "{} answered {:?} with the store unreachable, not as last fetched",
-                is.environment, is.runs
-            )
-        };
-        assert_eq!(
-            *at, ASKED,
-            "{} was last fetched at another moment",
-            is.environment
-        );
-        assert_eq!(said, WORDS, "the store's words were not carried");
-        assert_eq!(
-            &read_from_source(is),
-            was,
-            "{} was shown otherwise from the copy",
-            is.environment
-        );
-    }
+    // The environments, the channels and the record are the keeper's:
+    // the store unreachable, status answers them as before.
+    let again = asked_at(world, ASKED);
     assert_eq!(
-        environments_of(&again).counts,
-        environments_of(&first).counts
+        environments_of(&again),
+        environments_of(&first),
+        "the environments answered otherwise with the store unreachable"
     );
-    for (part, refused) in [
-        (
-            "channels",
-            matches!(again.channels, Err(SeamError::Refused(_))),
-        ),
-        (
-            "published",
-            matches!(again.published, Err(SeamError::Refused(_))),
-        ),
-    ] {
-        assert!(
-            !refused,
-            "the {part} part was refused with the store unreachable"
-        );
-    }
+    assert_eq!(
+        again.channels, first.channels,
+        "the channels answered otherwise with the store unreachable"
+    );
+    assert_eq!(
+        again.published, first.published,
+        "the record answered otherwise with the store unreachable"
+    );
     assert_eq!(world.writes().len(), writes, "status wrote to the store");
+    // A report counts by its signature, verified offline; nothing is
+    // signed.
+    assert!(
+        world.fakes.signer.calls()[signed..]
+            .iter()
+            .all(|c| c.op != timber_fakes::SignerOp::Sign),
+        "status asked a signer to sign"
+    );
 }
 
-fn s12_the_reports_copy_deleted_the_environments_the_same(world: &FakeWorld) {
-    one_behind_and_one_not(world);
+fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorld) {
+    // stable promoted twice by the gate, srv reporting the first version
+    // and eu the second.
+    three_versions(world);
+    declares(world, SRV, STABLE, false, &[]);
+    declares(world, EU, STABLE, false, &[]);
+    let promote = |version: &str| {
+        ok(
+            world.promote(
+                &world.promote_ask(STABLE, timber_core::To::Version(Version::new(version))),
+            ),
+            &format!("stable's promotion to {version}"),
+        )
+    };
+    promote("0.1.0");
+    reported(world, SRV, WHEN);
+    promote(VERSION);
+    reported(world, EU, WHEN + 60);
     let before = asked(world);
     assert_eq!(environments_of(&before).counts, counts(1, 1, 0, 0));
-    let copy = ReportsCopy::at(&world.history());
-    assert!(copy.dir().exists(), "status kept no copy of the reports");
-    fs::remove_dir_all(copy.dir()).expect("the copy is deleted");
 
-    let deleted = asked(world);
-    assert_eq!(
-        deleted.environments, before.environments,
-        "the environments answered otherwise with the reports' copy deleted"
+    // timber_local deleted and the record rebuilt: the keeper holds the
+    // publishes and reports again, and the rebuild appends no promotion,
+    // so stable is empty and each environment following it says so.
+    world.delete_record();
+    let head = ok(world.history().head(&world.main), "the branch's head");
+    ok(
+        rebuild(
+            &world.seams(),
+            &world.history(),
+            &RebuildAsk {
+                branch: world.main.clone(),
+                revision: head,
+                store: world.store(),
+            },
+        ),
+        "the rebuild",
     );
+    assert_eq!(
+        world.fakes.ledger.reports_recorded().len(),
+        2,
+        "the rebuild did not record each report the store holds"
+    );
+    let rebuilt = asked(world);
+    assert_eq!(
+        rebuilt.published, before.published,
+        "the record's part answered otherwise once rebuilt"
+    );
+    for name in [SRV, EU] {
+        match &of(&rebuilt, name).runs {
+            Err(SeamError::Absent(a)) => {
+                assert!(a.what.contains("is empty"), "{name}: {}", a.what)
+            }
+            other => panic!("{name} answered {other:?} while stable is empty"),
+        }
+    }
+
+    // The gate's next act on stable, a promotion to the version it was
+    // at, brings its chain back from the claims attached in the store:
+    // the channels and the environments answer as before.
+    let there = promote(VERSION);
     assert!(
-        copy.path(&environment(SRV), &channel(STABLE)).exists(),
-        "the reports were not fetched into the copy again"
+        matches!(there, timber_core::Promoted::There { .. }),
+        "{there:?}"
+    );
+    let again = asked(world);
+    assert_eq!(
+        again.channels, before.channels,
+        "the channels answered otherwise once the gate brought stable's chain"
+    );
+    assert_eq!(
+        again.environments, before.environments,
+        "the environments answered otherwise once the gate brought stable's chain"
     );
 }
 
@@ -1501,7 +1598,7 @@ fn one_environment_of_each_state_counted_on_the_part_and_the_row(world: &FakeWor
     accepting(world, &[DESK], Some(STABLE));
     declares(world, DESK, DESK, true, &[OPS]);
     declares(world, "lab", BETA, false, &[]);
-    world.promote_fake(DESK, "0.1.0");
+    world.promote_fake_by_person(DESK, "0.1.0");
     reported(world, DESK, WHEN + 120);
 
     let answer = asked(world);

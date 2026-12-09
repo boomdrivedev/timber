@@ -10,9 +10,11 @@ use crate::{
     SeamResult, SignerId,
 };
 
-/// Whom a policy is for: the gate's acceptance, a channel with its
-/// component (a-channel-is-its-component-and-its-name), or a consumer
-/// layout.
+/// Whom a policy is for: the claims each version requires, which every
+/// check of a move asks first and which keep the name acceptance, though
+/// no act signs one (a-channel-move-is-signed-by-whoever-makes-it); a
+/// channel with its component (a-channel-is-its-component-and-its-name);
+/// or a consumer layout.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
@@ -66,12 +68,12 @@ impl AskedOf {
 }
 
 /// The claims an audience requires, by audience, so the policy for
-/// acceptance has nowhere to name a channel, and the policy for a
-/// channel names the channel it is bound to where it is bound
-/// (a-channel-is-its-component-and-its-name), the signers whose
-/// promotion of it counts (offering-is-never-trusting), and the signers
-/// that may ask for it to move, none meaning any asker the gate verifies
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified). The policy
+/// acceptance, the claims each version requires, has nowhere to name a
+/// channel, and the policy for a channel names the channel it is bound to
+/// where it is bound (a-channel-is-its-component-and-its-name), its
+/// promoters, who may sign the policy's move of it, and who may sign a
+/// person's move of it (a-channel-move-is-signed-by-whoever-makes-it,
+/// offering-is-never-trusting). The policy
 /// for a layout says whether it is the given laid beneath a file that
 /// writes none, so a consumer stacks the publisher's policy above the
 /// given and never above its own line
@@ -91,7 +93,7 @@ pub enum Required {
         claims: Vec<RequiredClaim>,
         bound_to: Option<ChannelName>,
         promoted_by: Vec<NamedSigner>,
-        approvers: Vec<NamedSigner>,
+        approvers: Approvers,
     },
     Layout {
         claims: Vec<RequiredClaim>,
@@ -104,6 +106,39 @@ pub enum Required {
 
 fn is_false(given: &bool) -> bool {
     !given
+}
+
+/// Who may sign a person's move of a channel
+/// (a-channel-move-is-signed-by-whoever-makes-it): the approvers the
+/// channel's policy names, or, where it names none, each signer the policy
+/// lets claim a promotion, which are no approvers it names. A line narrows
+/// them and never widens them
+/// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Approvers {
+    /// The approvers the channel's policy names.
+    Named(Vec<NamedSigner>),
+    /// The channel names no approvers: each signer the policy lets claim a
+    /// promotion may sign a person's move of it.
+    NoneNamed(Vec<NamedSigner>),
+}
+
+impl Approvers {
+    /// Each signer that may sign a person's move of the channel.
+    pub fn signers(&self) -> &[NamedSigner] {
+        match self {
+            Approvers::Named(signers) | Approvers::NoneNamed(signers) => signers,
+        }
+    }
+
+    /// The approvers the channel's policy names; none where it names none.
+    pub fn named(&self) -> Option<&[NamedSigner]> {
+        match self {
+            Approvers::Named(signers) => Some(signers),
+            Approvers::NoneNamed(_) => None,
+        }
+    }
 }
 
 impl Required {
@@ -124,9 +159,9 @@ impl Required {
         }
     }
 
-    /// The signers whose promotion of this policy's channel counts,
-    /// each with what it may claim; none for acceptance or a layout,
-    /// which nothing promotes (offering-is-never-trusting).
+    /// The channel's promoters, the signers that may sign the policy's
+    /// move of it, each with what it may claim; none for acceptance or a
+    /// layout, which nothing moves (offering-is-never-trusting).
     pub fn promoted_by(&self) -> &[NamedSigner] {
         match self {
             Required::Channel { promoted_by, .. } => promoted_by,
@@ -134,23 +169,23 @@ impl Required {
         }
     }
 
-    /// The signers that may ask for this policy's channel to move; none
-    /// where any asker the gate verifies may
-    /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified), and
-    /// none for acceptance or a layout, which nothing asks to move
-    /// (offering-is-never-trusting). They narrow who asks and never
-    /// widen who signs.
-    pub fn approvers(&self) -> &[NamedSigner] {
+    /// Who may sign a person's move of this policy's channel, the
+    /// approvers it names or, where it names none, each signer the policy
+    /// lets claim a promotion; none for acceptance or a layout, which
+    /// nothing moves (a-channel-move-is-signed-by-whoever-makes-it).
+    pub fn approvers(&self) -> Option<&Approvers> {
         match self {
-            Required::Channel { approvers, .. } => approvers,
-            Required::Acceptance { .. } | Required::Layout { .. } => &[],
+            Required::Channel { approvers, .. } => Some(approvers),
+            Required::Acceptance { .. } | Required::Layout { .. } => None,
         }
     }
 }
 
-/// How a channel moves: on each accepted publish, as the gate's own act,
-/// taking the releases the version rule makes and prereleases too only
-/// where `prereleases` says so; by a promotion alone; or bound to a
+/// How a channel moves: on each publish that carries the claims each
+/// version requires, by the policy's move
+/// (a-channel-move-is-signed-by-whoever-makes-it), taking the releases
+/// the version rule makes and prereleases too only where `prereleases`
+/// says so; by a promotion alone; or bound to a
 /// channel of its own component, taking only what that channel held
 /// (a-channel-is-its-component-and-its-name), and where an environment's
 /// `after` makes it, coming after the environments `after` names, each
@@ -287,8 +322,9 @@ pub trait Policy {
     /// The claims `audience` requires, read from the repository at
     /// `revision`, a landed revision of the branch the policy governs
     /// (the-policy-is-read-from-a-landed-revision); absent where no
-    /// policy is declared for it. For a channel, the signers whose
-    /// promotion of it counts (offering-is-never-trusting).
+    /// policy is declared for it. For a channel, its promoters and who
+    /// may sign a person's move of it
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required>;
 
     /// Every channel the policy at `revision` declares or gives, once
@@ -333,11 +369,11 @@ mod tests {
     use crate::{round_trip, ComponentName};
     use serde_json::{json, Value};
 
-    fn gate() -> NamedSigner {
+    fn main() -> NamedSigner {
         NamedSigner {
-            id: SignerId::new("gate"),
+            id: SignerId::new("main"),
             verified_by: "a public key".into(),
-            kinds: vec![ClaimKind::Acceptance],
+            kinds: vec![ClaimKind::Promotion],
             checks: vec![],
         }
     }
@@ -375,7 +411,7 @@ mod tests {
         let acceptance = Required::Acceptance { claims: claims() };
         assert_eq!(acceptance.bound_to(), None);
         assert_eq!(acceptance.promoted_by(), &[]);
-        assert_eq!(acceptance.approvers(), &[]);
+        assert_eq!(acceptance.approvers(), None);
         assert_eq!(acceptance.claims(), claims().as_slice());
         let json = serde_json::to_value(&acceptance).unwrap();
         assert!(json["acceptance"].get("bound_to").is_none(), "{json}");
@@ -388,12 +424,43 @@ mod tests {
         let stable = Required::Channel {
             claims: claims(),
             bound_to: Some(ChannelName::new("beta")),
-            promoted_by: vec![gate()],
-            approvers: vec![],
+            promoted_by: vec![main()],
+            approvers: Approvers::Named(vec![release()]),
         };
         assert_eq!(stable.bound_to(), Some(&ChannelName::new("beta")));
-        assert_eq!(stable.promoted_by(), &[gate()]);
-        assert_eq!(stable.approvers(), &[]);
+        assert_eq!(stable.promoted_by(), &[main()]);
+        assert_eq!(
+            stable.approvers().map(Approvers::signers),
+            Some(&[release()][..])
+        );
+    }
+
+    #[test]
+    fn a_channel_that_names_no_approvers_answers_the_signers_that_may_claim_a_promotion() {
+        let desk = NamedSigner {
+            id: SignerId::new("desk"),
+            ..main()
+        };
+        let stable = Required::Channel {
+            claims: claims(),
+            bound_to: Some(ChannelName::new("beta")),
+            promoted_by: vec![main(), desk.clone()],
+            approvers: Approvers::NoneNamed(vec![main(), desk.clone()]),
+        };
+        let approvers = stable.approvers().unwrap();
+        assert_eq!(approvers.named(), None);
+        assert_eq!(approvers.signers(), &[main(), desk.clone()]);
+        round_trip(stable.clone());
+        let json = serde_json::to_value(&stable).unwrap();
+        assert_eq!(
+            json["channel"]["approvers"]["none_named"][1]["id"], "desk",
+            "{json}"
+        );
+
+        let named = Approvers::Named(vec![desk.clone()]);
+        assert_eq!(named.named(), Some(&[desk.clone()][..]));
+        assert_eq!(named.signers(), &[desk]);
+        round_trip(named);
     }
 
     #[test]
@@ -401,14 +468,20 @@ mod tests {
         let stable = Required::Channel {
             claims: claims(),
             bound_to: None,
-            promoted_by: vec![gate()],
-            approvers: vec![release(), gate()],
+            promoted_by: vec![main()],
+            approvers: Approvers::Named(vec![release(), main()]),
         };
-        assert_eq!(stable.approvers(), &[release(), gate()]);
-        assert_eq!(stable.promoted_by(), &[gate()]);
+        assert_eq!(
+            stable.approvers().and_then(Approvers::named),
+            Some(&[release(), main()][..])
+        );
+        assert_eq!(stable.promoted_by(), &[main()]);
         round_trip(stable.clone());
         let json = serde_json::to_value(&stable).unwrap();
-        assert_eq!(json["channel"]["approvers"][0]["id"], "release", "{json}");
+        assert_eq!(
+            json["channel"]["approvers"]["named"][0]["id"], "release",
+            "{json}"
+        );
     }
 
     #[test]
@@ -437,8 +510,8 @@ mod tests {
         round_trip(Required::Channel {
             claims: claims(),
             bound_to: None,
-            promoted_by: vec![gate()],
-            approvers: vec![],
+            promoted_by: vec![main()],
+            approvers: Approvers::NoneNamed(vec![main()]),
         });
         round_trip(Required::Layout {
             claims: vec![],
@@ -625,6 +698,31 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(read.environment, None);
+    }
+
+    #[test]
+    fn a_link_requirement_reads_back_asked_of_every_artifact() {
+        let main = NamedSigner {
+            kinds: vec![ClaimKind::Link],
+            ..main()
+        };
+        let link = RequiredClaim {
+            kind: ClaimKind::Link,
+            check: None,
+            environment: None,
+            signers: vec![main],
+            asked_of: AskedOf::Every,
+        };
+        let json = serde_json::to_value(&link).unwrap();
+        assert_eq!(json["kind"], "link", "{json}");
+        assert_eq!(json["signers"][0]["kinds"], json!(["link"]), "{json}");
+        assert!(json.get("asked_of").is_none(), "{json}");
+        round_trip(link.clone());
+        let read: RequiredClaim = serde_json::from_value(json).unwrap();
+        assert_eq!(read, link);
+        assert_eq!(read.kind, ClaimKind::Link);
+        assert_eq!(read.asked_of, AskedOf::Every);
+        assert!(read.asked_of.asks(true) && read.asked_of.asks(false));
     }
 
     #[test]

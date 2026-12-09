@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::json;
-use timber_core::{cache_name, publish, Ask, Entry, History, Kept, Publish, Published, NOTES};
+use timber_core::{cache_name, publish, Ask, History, Publish, Published, NOTES};
 use timber_fakes::{FakeBuild, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
@@ -201,14 +201,16 @@ impl World {
     }
 
     /// Fakes as the world first bound them: the head landed on `main`,
-    /// every output built and passing, the host's identity at hand, both
-    /// ecosystems bound, and the world's declarations the policy's;
-    /// nothing asked of them yet.
+    /// every output built and passing, the host's identity at hand,
+    /// signing as main's CI job does in a run on `main`, both ecosystems
+    /// bound, and the world's declarations the policy's; nothing asked of
+    /// them yet.
     pub fn fakes_alike(&self) -> Fakes {
         let mut fakes = Fakes::new();
         fakes.policy.declares(self.declared.clone());
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));
+        fakes.signer.in_run(&SignerId::new(HOST), Some(&self.main));
         fakes.projection(&eco("eco-a"));
         fakes.projection(&eco("eco-b"));
         for o in ["lib-pack", "lib-docs", "site"] {
@@ -267,6 +269,7 @@ impl World {
             signer: SignerId::new(HOST),
             store: store(),
             tree: self.repo.path.display().to_string(),
+            at: timber_fakes::NOW,
         }
     }
 
@@ -281,13 +284,9 @@ impl World {
         self.repo.history()
     }
 
-    pub fn kept(&self) -> Kept {
-        Kept::at(&self.history())
-    }
-
     pub fn publish(&self, ask: &Ask) -> SeamResult<Publish> {
         let history = self.history();
-        publish(&self.fakes.seams(), &history, &Kept::at(&history), ask)
+        publish(&self.fakes.seams(), &history, ask)
     }
 
     /// The one component's answer of a publish that answered.
@@ -478,24 +477,135 @@ impl Store for BeforeNotes {
     }
 }
 
+/// A store that holds as its fake does but drops each link attached to
+/// it, as a store a publish before links left holds none.
+pub struct BeforeLinks(pub FakeStore);
+
+impl Store for BeforeLinks {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
+        self.0.put_bytes(bytes)
+    }
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
+        self.0.put_artifact(manifest)
+    }
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
+        let link = Claim::from_envelope(attestation).is_some_and(|c| c.kind == ClaimKind::Link);
+        if link {
+            return Ok(Put {
+                digest: attestation.digest(),
+                held_already: false,
+            });
+        }
+        self.0.attach(subject, attestation)
+    }
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
+        self.0.claims_of(digest)
+    }
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
+        self.0.name(name, to, expected)
+    }
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
+        self.0.resolve(name)
+    }
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
+        self.0.read(digest)
+    }
+    fn versions(
+        &self,
+        ecosystem: &timber_seams::Ecosystem,
+        name: &timber_seams::EcosystemName,
+    ) -> SeamResult<Vec<timber_seams::Version>> {
+        self.0.versions(ecosystem, name)
+    }
+    fn cache_entries(
+        &self,
+    ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
+        self.0.cache_entries()
+    }
+    fn remove_cache_entry(
+        &self,
+        build: &timber_seams::BuildId,
+        at: &timber_seams::Digest,
+    ) -> SeamResult<()> {
+        self.0.remove_cache_entry(build, at)
+    }
+}
+
+/// `world`'s `lib` published by a publisher before links: its index
+/// carries no link, whatever its publish recorded.
+pub fn published_before_links(world: &World) -> Published {
+    let history = world.history();
+    let mut seams = world.fakes.seams();
+    seams.store = Box::new(BeforeLinks(world.fakes.store.clone()));
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
+    publish.components.into_iter().next().unwrap().1.unwrap()
+}
+
 /// `world`'s `lib` published by a publisher before notes: its index names
-/// the two outputs' artifacts and no notes, and its entry in the host's
-/// record names no notes' commits, as that publisher wrote it.
+/// the two outputs' artifacts and no notes, and its publish recorded
+/// through the keeper names no notes' commits, as that publisher recorded
+/// it.
 pub fn published_before_notes(world: &World) -> Published {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(BeforeNotes(world.fakes.store.clone()));
-    let kept = Kept::at(&history);
-    let publish = publish(&seams, &history, &kept, &world.ask_for("lib")).unwrap();
-    let first = publish.components.into_iter().next().unwrap().1.unwrap();
-    let Published::Version { tag, .. } = &first else {
-        panic!("{first:?}")
-    };
-    let path = kept.dir().join("lib").join(format!("{tag}.json"));
-    let mut entry: Entry = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    entry.notes = None;
-    let mut text = serde_json::to_string_pretty(&entry).unwrap();
-    text.push('\n');
-    std::fs::write(&path, text).unwrap();
-    first
+    seams.ledger = Box::new(NoNotes(world.fakes.ledger.clone()));
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
+    publish.components.into_iter().next().unwrap().1.unwrap()
+}
+
+/// The keeper of a publisher before notes: each publish recorded naming
+/// no notes' commits.
+struct NoNotes(timber_fakes::FakeLedger);
+
+impl timber_seams::Ledger for NoNotes {
+    fn append(
+        &self,
+        c: &timber_seams::ChannelId,
+        p: &timber_seams::Envelope,
+        d: Option<&Digest>,
+    ) -> SeamResult<Digest> {
+        self.0.append(c, p, d)
+    }
+    fn chain(&self, c: &timber_seams::ChannelId) -> SeamResult<timber_seams::Chain> {
+        self.0.chain(c)
+    }
+    fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
+        match r {
+            timber_seams::Record::Publish(p) => {
+                self.0
+                    .record(&timber_seams::Record::Publish(timber_seams::Publish {
+                        notes: None,
+                        ..p.clone()
+                    }))
+            }
+            other => self.0.record(other),
+        }
+    }
+    fn published(
+        &self,
+        c: Option<&timber_seams::ComponentName>,
+    ) -> SeamResult<Vec<timber_seams::Publish>> {
+        self.0.published(c)
+    }
+    fn reports(
+        &self,
+        e: &timber_seams::EnvironmentName,
+        c: &timber_seams::ComponentName,
+    ) -> SeamResult<timber_seams::HeldReports> {
+        self.0.reports(e, c)
+    }
+    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
+        self.0.refusals()
+    }
+    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
+        self.0.policies()
+    }
+    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
+        self.0.sync()
+    }
+
+    fn read(&self) -> SeamResult<timber_seams::Read> {
+        self.0.read()
+    }
 }

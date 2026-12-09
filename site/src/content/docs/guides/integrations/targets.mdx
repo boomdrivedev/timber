@@ -74,8 +74,8 @@ and answers the digest its channel names, or that the channel is empty.
 be read, with the reason. **apply** takes an environment and a version
 the reconciler has verified and leaves the environment converged, or
 says what stopped it. **report** records what the environment runs and
-when it last converged, where every asker reads it. A reconciler verifies
-the claims it is told to require before any apply, and an environment is
+when it last converged, where every asker reads it. A reconciler checks
+the move at its channel's head before any apply, and an environment is
 never handed a version except through its channel.
 
 A target that can keep a marker of the digest it applied reports what
@@ -92,7 +92,7 @@ credential has nowhere in the repository's file to sit (45).
 | a static site: a bucket behind a distribution | push: sync the version's bundle; current is a marker the sync writes | designed |
 | a CloudFormation stack or StackSet | push: one stack operation on the version's template with the environment's parameters, which a StackSet carries to every stack instance it holds, a list kept outside timber; current is the stack's or the StackSet's recorded version | designed |
 | a function | push: point the function at the version's image by digest | designed |
-| Kubernetes, via Flux or Argo | pull: the channel's tag, verified by Flux or Argo against the gate's signature; current reported by a watcher | designed |
+| Kubernetes, via Flux or Argo | pull: the channel's tag, its move's signer checked by Flux or Argo against the policy; current reported by a watcher | designed |
 | a Nix fleet, via Clan, pushed | push: one machine switched with `clan machines update` to the one root its version's closure names, checked against the revision's flake and realised from substituters alone, from the host that holds the machine's key; a marker on the machine, and a report claim beside the version; see below | built, `clan` |
 | a Nix fleet, via Clan, pulled | pull: each machine verifies and applies the release assigned to it, realising store paths from the cache | designed |
 | a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
@@ -455,10 +455,20 @@ system.
 head, with `--component <name>` where the repository declares
 components, `--branch` for a governed branch other than `main`, and
 `--json` for the answer as one document. It reads the policy at the
-branch's landed head, the channel's head from its chain, and judges the
-claims the channel's policy requires of the head's index before the
-target is handed the version; a claim found wanting refuses the apply,
-naming it, and the target is asked nothing (42). It moves no name.
+branch's landed head and the channel's head from its chain, and checks
+the head's move before the target is asked anything: its signer is one
+the channel's policy names for its kind of move, the promoters for the
+policy's move and the approvers for a person's; the policy's move was
+made by main's workflow in a run on the governed branch, and a person's
+in no CI job's run; it moves from where the move before it left the
+channel; for the policy's move, main's workflow built each artifact of
+its version on that branch at the version's revision; and its version
+carries every claim each version requires and every claim the channel
+requires (42). The
+first check that fails refuses the apply naming why, recorded as a
+refusal of the apply, and the target is asked nothing. A claim a move
+counted keeps counting though its signer has since expired. It moves no
+name and no channel.
 
 Run it from the host that built the closure. The target reads the
 version's index and each closure's file through the store by digest,
@@ -494,7 +504,7 @@ saying so and naming the cache, `fleet:example` or `boomdrive on
 Cachix`, never the digest last pushed and never converged (119, 89).
 Apply therefore runs whenever it is asked, and an apply of a version
 already pushed uploads nothing. With no report, no report claim is
-signed and no gate is told, and the apply exits as unreadable, 3, after
+signed, and the apply exits as unreadable, 3, after
 every push it makes: apply's exit is the worst of its parts, and the
 report is one. Nothing in timber runs it when the channel moves: the
 host names what does (C.16).
@@ -621,12 +631,11 @@ A report counts only where its signer may claim one: `report` among the
 ```toml
 [signers.deployer]
 ssh = "ssh-ed25519 DDDD… deployer@box"
-kinds = ["provenance", "acceptance", "promotion", "report"]
+kinds = ["provenance", "promotion", "report"]
 ```
 
 A report by a signer whose kinds lack `report` stays attached and is
-never counted, and the one host a file with no acceptance signer makes
-its gate gains no report by being the gate.
+never counted.
 
 ### An environment after another
 
@@ -659,50 +668,46 @@ after = ["first"]
 target.clan = { machine = "box-2", closure = "box-2" }
 ```
 
-The policy for `second` requires, after the gate's acceptance and any
-claim its line adds, a report of `first` by every signer that may claim
-one, and by no signer where none may, so `second` never moves on a
+The policy for `second` requires, after the claims each version
+requires and any claim its line adds, a report of `first` by every
+signer that may claim one, and by no signer where none may, so `second` never moves on a
 report nobody may make. A `require` entry of kind `report` is unreadable
 naming its table, since an entry has no key to name the environment a
 report is of.
 
 A yes moves `first`'s channel, and `second`'s stays where it is. Then
-`timber apply first --component boxes` switches `box-1`, signs its
-report, and tells the gate as a publish does, under the host's `[gate]`
-binding: with no `[gate]`, or `[gate] publish = {}`, this host's gate
-moves every channel that comes after `first`, as its own act, to the
-version `first` last reported, and the apply's answer carries each one:
+`timber apply first --component boxes` switches `box-1` and signs its
+report, and moves no channel. `second`'s channel moves at the policy's
+move: main's CI job runs `timber follow --component boxes`, which moves
+every channel an `after` makes to the version its environments last
+reported, signed by main's workflow in a run on the governed branch, one
+the channel's policy names among its promoters, for a version main's
+workflow built there:
 
 ```text
-first of boxes follows first: 0.2.0 (sha256:…) applied
-  before: sha256:…
-  runs: sha256:…, converged 2026-11-06T18:04:11Z
-  report: sha256:…
-  after:
-    second moved from 0.1.0 (sha256:…) to 0.2.0 (sha256:…): claim sha256:… after sha256:…; the store followed
+the reports:
+  second moved from 0.1.0 (sha256:…) to 0.2.0 (sha256:…): claim sha256:… after sha256:…; the store followed
+drive local
 ```
 
 `timber apply second --component boxes` then converges `box-2`. Moved
-back and applied, `first` reports the older version and `second`
-follows it back, one more promotion each (34). The gate reads each
-named environment's newest report across its channel's chain, the one
-whose apply came last, so `second` is never moved to a version `first`
-did not last report it runs, nor to one `first`'s channel never held.
-Where the environments a channel comes after last reported different
-versions, or one has no report that counts, the channel is held, and
-the answer names each environment and what it last reported. The
-host's signer must be among the channel's promoters, or the channel is
-refused naming it and them, with no report read. The promotion names
-the host's signer as who asked and the reports among its counted
-claims. No one asks for such a channel to move: `timber promote 0.2.0
---to second` is refused naming `second` and `first`, whoever asks,
-with nothing signed or appended.
-
-Where `[gate] job = "<words>"` names a job that tells the gate, the
-answer carries the words, timber runs nothing for it, and no channel
-moves. An unread report signs nothing and tells no gate. The exit is
-the worst of the apply's answer, the report's and each channel's, a
-held channel counting as refused.
+back and applied, `first` reports the older version, and the next
+`timber follow` moves `second` back, one more promotion each (34); run
+again with nothing new, it appends nothing. It reads each named
+environment's newest report across its channel's chain, the one whose
+apply came last, so `second` is never moved to a version `first` did not
+last report it runs, nor to one `first`'s channel never held. Where the
+environments a channel comes after last reported different versions, or
+one has no report that counts, the channel is held, and the answer names
+each environment and what it last reported. The host's signer must be
+among the channel's promoters, or the channel is refused naming it and
+them, with no report read. The promotion names `ci` as its asker's kind,
+the reports' digests as its cause, and the reports among its counted
+claims. No person moves such a channel: `timber promote 0.2.0 --to
+second` is refused naming `second` and `first`, whoever signs, with
+nothing signed or appended. An unread report signs nothing. The exit of
+an apply is the worst of its answer and the report's; `timber follow`
+exits 0 where every channel moved, was there or was held.
 
 ## Dash0's dashboards
 

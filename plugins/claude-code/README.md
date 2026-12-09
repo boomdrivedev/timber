@@ -31,7 +31,7 @@ publish"`) does not. Everything else, and every command in a repository
 whose HEAD holds no `.config/timber.toml`, goes through with no output.
 The guard keeps an agent from the obvious command; a script that
 publishes is beyond what it sees, and the store's credentials and the
-gate stop the rest.
+check of each move's signer stop the rest.
 
 The plugin answers nothing of the core's (56, core.31). It reads only
 whether HEAD holds `.config/timber.toml`, never the file's contents, and

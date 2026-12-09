@@ -1,12 +1,12 @@
 //! The Cargo projection's proof as one loop: a publisher's family crates,
 //! `fam-a` depending by path on `fam-b`, packed by the Cargo projection
 //! at four versions and put in a layout store as a publish writes them,
-//! one version's index lacking the acceptance the consumer's policy
-//! requires; the host's one serving process run in the test at an address
-//! of the test's own over the test's host state; and a consumer checkout
-//! with no lockfile, synced against that process and built by Cargo,
-//! which resolves, downloads and writes its lockfile from the process
-//! alone; then synced and built again from the lockfile Cargo wrote
+//! each index but one carrying the promotion a move of `beta` attached,
+//! which the consumer's policy requires; the host's one serving process
+//! run in the test at an address of the test's own over the test's host
+//! state; and a consumer checkout with no lockfile, synced against that
+//! process and built by Cargo, which resolves, downloads and writes its
+//! lockfile from the process alone; then synced and built again from the lockfile Cargo wrote
 //! (the-core-closes-a-layout-through-the-projection-and-the-store,
 //! sync-renders-each-ecosystems-own-layout-under-the-policy,
 //! a-layout-holds-only-versions-its-policy-satisfies,
@@ -39,9 +39,9 @@ use timber::profiles::signer::host_key::HostKey;
 use timber::profiles::store::layout::Layout;
 use timber_core::{paths_hold, RepositoryName};
 use timber_seams::{
-    artifact_name, Artifact, BuildId, Claim, ClaimKind, Component, ComponentName, Digest,
-    Ecosystem, IndexMeta, Manifest, Output, OutputName, PackAt, Projection, Refusal, Revision,
-    SeamError, Signer, SignerId, Store, Version,
+    artifact_name, Artifact, Asker, BuildId, Cause, ChannelName, Component, ComponentName, Digest,
+    Ecosystem, IndexMeta, Manifest, Moved, Output, OutputName, PackAt, Projection, Promotion,
+    Refusal, Revision, Satisfied, SeamError, Signer, SignerId, Store, Version,
 };
 
 /// The publisher's served Cargo address, which its workspace's cargo
@@ -49,14 +49,18 @@ use timber_seams::{
 /// family dependencies at a served Cargo address.
 const PUBLISHER: &str = "sparse+http://127.0.0.1:7420/agentplot/family/cargo/";
 
-/// The versions the publisher packs, and the one whose index the gate
-/// never accepted.
+/// The versions the publisher packs, and the one whose index no move of
+/// a channel reached.
 const VERSIONS: [&str; 4] = ["1.0.0", "1.1.0", "1.2.0", "2.0.0"];
-const UNACCEPTED: &str = "1.2.0";
+const UNPROMOTED: &str = "1.2.0";
 
-/// The newest version of `1` and of `fam-a` 1.1.0's `fam-b` the gate
-/// accepted.
+/// The newest version of `1` and of `fam-a` 1.1.0's `fam-b` a move of a
+/// channel reached.
 const HELD: &str = "1.1.0";
+
+/// The signer whose move of a channel the consumer's policy for layouts
+/// counts: the publisher's main CI job's key.
+const PROMOTER: &str = "ci";
 
 /// The family crates, in the order the publisher's component declares
 /// their outputs.
@@ -193,14 +197,15 @@ impl Publisher {
     /// Each crate of `fam` packed at `version` and put in `layout` as a
     /// publish puts it: its bytes, its artifact, the version's index
     /// naming both, and each crate's `artifact/cargo/<name>@<version>` at
-    /// the index; accepted by `gate` on the index where `accepted`. The
-    /// bytes packed, by crate.
+    /// the index; and where `promoted`, the promotion of `beta` to it,
+    /// signed by `promoter` as main's CI job's move, attached to the index
+    /// as the move attaches it. The bytes packed, by crate.
     fn publish(
         &self,
         layout: &Layout,
-        gate: &HostKey,
+        promoter: &HostKey,
         version: &str,
-        accepted: bool,
+        promoted: bool,
     ) -> Vec<Vec<u8>> {
         let projection = CargoProjection::new(&self.repo().path, Box::new(layout.clone()))
             .cargo_program(&self.cargo);
@@ -241,36 +246,53 @@ impl Publisher {
             let name = artifact_name(&Ecosystem::new(ECOSYSTEM), artifact.meta.name(), &version);
             layout.name(&name, &index, None).unwrap();
         }
-        if accepted {
-            let claim = Claim {
-                subject: index.clone(),
-                kind: ClaimKind::Acceptance,
-                revision: Revision::new(self.repo().head()),
-                build: None,
-                body: Value::Null,
+        if promoted {
+            let revision = Revision::new(self.repo().head());
+            let promotion = Promotion {
+                channel: ChannelName::new("beta"),
+                component: component.name.clone(),
+                to: Moved {
+                    version: version.clone(),
+                    index: index.clone(),
+                },
+                from: None,
+                predecessor: None,
+                asked_by: SignerId::new(PROMOTER),
+                asker: Some(Asker::Ci),
+                cause: Some(Cause::Publish {
+                    revision: revision.clone(),
+                    index: index.clone(),
+                }),
+                policy: Satisfied {
+                    revision: revision.clone(),
+                    claims: vec![],
+                },
+                at: 1_793_000_000,
             };
-            let envelope = gate.sign(&claim, &SignerId::new("gate")).unwrap();
+            let envelope = promoter
+                .sign(&promotion.claim(revision), &SignerId::new(PROMOTER))
+                .unwrap();
             layout.attach(&index, &envelope).unwrap();
         }
         packed
     }
 }
 
-/// The gate's key, made in `dir`, as the host key profile signs with it,
-/// and its public half as a policy lists it.
-fn gate_key(dir: &Path) -> (HostKey, String) {
+/// The promoter's key, made in `dir`, as the host key profile signs with
+/// it, and its public half as a policy lists it.
+fn promoter_key(dir: &Path) -> (HostKey, String) {
     fs::create_dir_all(dir).unwrap();
-    let path = dir.join("gate");
+    let path = dir.join(PROMOTER);
     let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
     key.write_openssh_file(&path, LineEnding::LF).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     let public = key.public_key().to_openssh().unwrap();
-    (HostKey::new(SignerId::new("gate"), &path), public)
+    (HostKey::new(SignerId::new(PROMOTER), &path), public)
 }
 
-/// The test's host: a state directory, a bindings file binding the
-/// layout store, the plain branch landing and the git ref ledger on
-/// `origin`, a home and a data directory, all under `dir`.
+/// The test's host: a state directory, which holds the drive's store, a
+/// bindings file binding the layout store and the plain branch landing
+/// on `origin`, a home and a data directory, all under `dir`.
 fn host_in(dir: &Path, layout: &Path) -> Host {
     let host = Host {
         state: dir.join("state/timber"),
@@ -282,8 +304,7 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     fs::write(
         &host.config,
         format!(
-            "[store]\nlayout = {:?}\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-             [ledger]\ngit_ref = {{ remote = \"origin\" }}\n",
+            "[store]\nlayout = {:?}\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n",
             layout.display().to_string()
         ),
     )
@@ -324,16 +345,16 @@ fn get(address: SocketAddr, path: &str) -> (u16, Vec<u8>) {
 }
 
 /// The consumer: a checkout of `agentplot/consumer` with no lockfile,
-/// whose landed policy requires the gate's acceptance of every version
-/// laid out and whose cargo configuration names `timber` at the test's
-/// process.
+/// whose landed policy requires of every version laid out a promotion by
+/// the promoter, a move of a channel that reached it, and whose cargo
+/// configuration names `timber` at the test's process.
 struct Consumer {
     scratch: Scratch,
     cargo: PathBuf,
 }
 
 impl Consumer {
-    fn new(address: SocketAddr, gate: &str) -> Consumer {
+    fn new(address: SocketAddr, promoter: &str) -> Consumer {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
         repo.write("Cargo.toml", CONSUMER);
@@ -350,8 +371,8 @@ impl Consumer {
         repo.write(
             POLICY_FILE,
             &format!(
-                "[signers.gate]\nssh = \"{gate}\"\nkinds = [\"acceptance\"]\n\n\
-                 [layout]\nrequire = [{{ kind = \"acceptance\", signers = [\"gate\"] }}]\n"
+                "[signers.{PROMOTER}]\nssh = \"{promoter}\"\nkinds = [\"promotion\"]\n\n\
+                 [layout]\nrequire = [{{ kind = \"promotion\", signers = [\"{PROMOTER}\"] }}]\n"
             ),
         );
         repo.commit("feat: a consumer of the family");
@@ -468,15 +489,16 @@ fn checksum(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_accepted_crates() {
+fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_crates_a_move_reached(
+) {
     let publisher = Publisher::new();
     let dir = publisher.scratch.path();
     let layout_at = dir.join("layout");
     let layout = Layout::create(&layout_at).unwrap();
-    let (gate, gate_public) = gate_key(&dir.join("keys"));
+    let (promoter, promoter_public) = promoter_key(&dir.join("keys"));
     let mut packed = Vec::new();
     for version in VERSIONS {
-        packed.push(publisher.publish(&layout, &gate, version, version != UNACCEPTED));
+        packed.push(publisher.publish(&layout, &promoter, version, version != UNPROMOTED));
     }
     let held = &packed[VERSIONS.iter().position(|v| *v == HELD).unwrap()];
 
@@ -486,12 +508,18 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     thread::spawn(move || serve_on(address, &process, Duration::from_secs(60)));
     find_or_start(address, || Ok(())).expect("the test's process answers");
 
-    let consumer = Consumer::new(address, &gate_public);
+    let consumer = Consumer::new(address, &promoter_public);
     let repository = RepositoryName {
         owner: "agentplot".into(),
         name: "consumer".into(),
     };
-    name(&host, &repository, consumer.at()).unwrap();
+    name(
+        &host,
+        &repository,
+        consumer.at(),
+        &timber::profiles::ledger::drive::open::local(),
+    )
+    .unwrap();
     assert!(!consumer.at().join("Cargo.lock").exists());
 
     // The ranges: fam-a's from the manifest, and fam-b's from fam-a
@@ -539,7 +567,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
         .collect();
     assert_eq!(
         refused,
-        [("fam-a", UNACCEPTED), ("fam-b", UNACCEPTED)],
+        [("fam-a", UNPROMOTED), ("fam-b", UNPROMOTED)],
         "{layout_answer:#}"
     );
     let wanting: Vec<SeamError> = asked
@@ -550,7 +578,8 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     for not in &wanting {
         let said = not.to_string();
         assert!(
-            said.contains("acceptance") && said.contains("gate"),
+            said.contains("wants a claim of promotion")
+                && said.contains(&format!("signers checked: {PROMOTER}")),
             "the refusal names no claim found wanting: {said}"
         );
     }
@@ -569,7 +598,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     assert_eq!(listed(address, "fa/m-/fam-b"), [HELD]);
     let (status, body) = get(
         address,
-        &format!("/agentplot/consumer/cargo/crates/fam-a/{UNACCEPTED}/download"),
+        &format!("/agentplot/consumer/cargo/crates/fam-a/{UNPROMOTED}/download"),
     );
     let body = String::from_utf8(body).unwrap();
     assert_eq!(status, 403, "{body}");

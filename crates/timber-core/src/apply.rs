@@ -1,8 +1,11 @@
 //! `timber apply`: one environment converged on the version its
-//! channel's chain names, the claims the channel's policy requires of it
-//! judged before the target is handed anything
+//! channel's chain names, the head's move checked as every check of a move
+//! checks it, a bound channel's version one its bound channel's chain
+//! held among them, and the claims the channel's policy requires of it
+//! judged, before the target is handed anything
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-reconciler-verifies-before-every-apply,
+//! a-channel-is-its-component-and-its-name,
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-channels-head-is-read-from-its-chain).
 //!
@@ -40,15 +43,17 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component, ComponentName, Digest,
-    Environment, EnvironmentName, Held, Manifest, Read, Revision, Running, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Target, Verified, Version, Why,
+    Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
+    ComponentName, Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held,
+    Manifest, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Target, Verified, Version, Why,
 };
 
-use crate::ledger::judge;
+use crate::check::{self, Subject};
+use crate::ledger::{held, listed, promotion_of};
 use crate::{
-    answer_json, channel, chosen, declared, newest, policy_at, reporters, Channel, History, Landed,
-    BOUND, LOCAL,
+    acted_reports, answer_json, chosen, declared, newest_of, policy_at, recorded, reporters,
+    History, Landed, Promotion, Refusing, BOUND, LOCAL,
 };
 
 /// What an apply is asked: the environment of that name in the one
@@ -153,26 +158,37 @@ fn ledger() -> Source {
     Source::new(Seam::Ledger, BOUND)
 }
 
-/// The version and index the head promotion of `channel` moved it to,
-/// as the ledger holds the chain now: absent naming the channel where
-/// it holds none, and unreadable naming the chain, with the ledger's
-/// words, where the ledger answered it as last read
+/// The head of `channel`'s chain as the ledger holds it now: its
+/// envelope, the promotion it holds, and the promotion before it, none
+/// where the head is the chain's first; absent naming the channel where
+/// the ledger holds none, and unreadable naming the chain, with the
+/// ledger's words, where the ledger answered it as last read
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
-fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<(Version, Digest)> {
-    let (read, head) = match channel(seams.ledger.as_ref(), channel_id)? {
-        Channel::Empty { read } => (read, None),
-        Channel::At { head, read, .. } => (read, Some(head)),
-    };
-    if let Read::Kept { said, .. } = read {
-        return Err(SeamError::unreadable(
+fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<Head> {
+    let chain = held(seams.ledger.as_ref(), channel_id)?;
+    let Some((envelope, before)) = chain.split_last() else {
+        return Err(SeamError::absent(
             &ledger(),
-            format!("the chain of {channel_id}"),
-            Some(said),
+            format!("head of the chain of {channel_id}"),
         ));
-    }
-    head.map(|promotion| (promotion.to.version, promotion.to.index))
-        .ok_or_else(|| SeamError::absent(&ledger(), format!("head of the chain of {channel_id}")))
+    };
+    Ok(Head {
+        promotion: promotion_of(channel_id, envelope)?,
+        before: match before.last() {
+            Some(envelope) => Some(promotion_of(channel_id, envelope)?),
+            None => None,
+        },
+        envelope: envelope.clone(),
+    })
+}
+
+/// The head of a channel's chain, the move an apply runs: its envelope,
+/// its promotion, and the promotion before it in the chain.
+struct Head {
+    envelope: Envelope,
+    promotion: Promotion,
+    before: Option<Promotion>,
 }
 
 /// The environment `ask` names converged on its channel's head, in this
@@ -183,18 +199,48 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<(Version, Digest
 /// answer (timber-meets-each-system-through-an-adapter), and otherwise
 /// the one bound by the adapter's name
 /// (the-host-binds-its-seams-in-one-file); the chain's head
-/// (a-channels-head-is-read-from-its-chain); the target's desired, which
+/// (a-channels-head-is-read-from-its-chain); the head's move checked as
+/// every move is, before the target is asked anything: its signer one the
+/// channel's policy names for its kind, its move from where the claim
+/// before it left the channel, for a bound channel its version one the
+/// bound channel's chain held, and its version judged against the claims
+/// each version requires and the channel's own
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// a-reconciler-verifies-before-every-apply,
+/// a-channel-is-its-component-and-its-name); the target's desired, which
 /// must be that head (a-channel-moves-only-from-the-version-it-is-at),
 /// and its current, where nothing is applied if it answers the head
-/// already; the claims the channel's policy requires judged of the
-/// head's index (a-reconciler-verifies-before-every-apply); and only
-/// then the verified version handed to the target, its report read
+/// already; and only then the verified version handed to the target, its report read
 /// after, and the report claim made of it. A refusal at any step before
 /// the report is the answer, nothing after it is asked, and the target
 /// is asked nothing before the chain's head is read; what stops the
 /// report claim is its part of the answer, the convergence answered as
 /// made (absent-refused-and-unreadable-are-three-answers).
+///
+/// A refusal is recorded through the keeper as a refusal of the act
+/// `apply`, naming the branch, the environment, its component, the channel
+/// it follows and the version and index it was to apply where the apply
+/// learned them, after the answer is made
+/// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
 pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<Applied> {
+    let mut refusing = Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: history.head(&ask.branch).ok(),
+        component: ask.component.clone(),
+        environment: Some(ask.environment.clone()),
+        ..Refusing::of(Act::Apply, ask.at)
+    };
+    let answer = applying(seams, history, ask, &mut refusing);
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The apply `ask` names, unrecorded, `refusing` naming what it learned.
+fn applying(
+    seams: &Seams,
+    history: &History,
+    ask: &ApplyAsk,
+    refusing: &mut Refusing,
+) -> SeamResult<Applied> {
     // 1: the branch's head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares (a-version-belongs-to-a-declared-component).
@@ -202,6 +248,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
+    refusing.component = Some(component.name.clone());
 
     // 2: the environment of that name in that component, its target
     // table, and its target: made from the repository's definition of the
@@ -254,9 +301,73 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
 
     // 3: the chain's head, the target asked nothing where there is
     // none.
-    let (version, index) = head_of(seams, &environment.channel)?;
+    refusing.channel = Some(environment.channel.name.clone());
+    crate::carry::hand_roots(seams, history, &at_head)?;
+    let head_move = head_of(seams, &environment.channel)?;
+    let (version, index) = (
+        head_move.promotion.to.version.clone(),
+        head_move.promotion.to.index.clone(),
+    );
+    refusing.version = Some(version.clone());
+    refusing.index = Some(index.clone());
 
-    // 4: what the target says the environment should run, handed the
+    // 4: the head's move checked as every move is, before the target is
+    // asked anything: its signer one the channel's policy at the landed
+    // head names for its kind of move, made in the run its kind asks, the
+    // policy's in a run on the governed branch and a person's in none, the
+    // move from where the claim before it moved the channel to, for a
+    // bound channel the version one its bound channel's chain held, for
+    // the policy's move its version's build record, and the version judged
+    // against the claims each version requires and the channel's own, a
+    // claim the move counted counting though its signer has since expired
+    // (a-channel-move-is-signed-by-whoever-makes-it,
+    // a-reconciler-verifies-before-every-apply,
+    // a-channel-moves-only-from-the-version-it-is-at,
+    // a-channel-is-its-component-and-its-name,
+    // a-lapsed-signers-signature-is-made-and-expired).
+    let listed = listed(seams, &at_head, &environment.channel.name, &component.name)?;
+    let audience = Audience::Channel(environment.channel.clone());
+    let required =
+        policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
+            SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
+            other => other,
+        })?;
+    let (asker, made) = check::signed(
+        seams,
+        &listed,
+        &required,
+        &head_move.envelope,
+        &head_move.promotion,
+        None,
+    )?;
+    check::ran(&ask.branch, asker, &made)?;
+    check::moves_from(
+        &environment.channel,
+        head_move.before.as_ref(),
+        &head_move.promotion,
+    )?;
+    check::held_by(seams.ledger.as_ref(), &listed, &index)?;
+    let moved = Moved {
+        version: version.clone(),
+        index: index.clone(),
+    };
+    let judging = check::Judging::read(
+        seams,
+        history,
+        &check::Asked {
+            branch: &ask.branch,
+            at_head: &at_head,
+            component,
+            subject: &Subject::At(moved),
+            counted: &head_move.promotion.policy.claims,
+        },
+    )?;
+    if asker == Asker::Ci {
+        judging.built(seams, &ask.branch, required.promoted_by())?;
+    }
+    judging.judge(seams, &required)?.counted()?;
+
+    // 5: what the target says the environment should run, handed the
     // head, which it must answer
     // (a-channel-moves-only-from-the-version-it-is-at); and what it
     // runs, where nothing is applied if it runs the head already.
@@ -275,27 +386,14 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
     let current = target.current(&environment);
     let already = current.as_ref() == Ok(&index);
 
-    // 5: the claims the channel's policy requires at the landed head,
-    // judged of the head's index before the target is handed anything
-    // (a-reconciler-verifies-before-every-apply,
-    // absent-refused-and-unreadable-are-three-answers), absent where no
-    // policy is declared for the channel; then the verified version
-    // handed to the target.
+    // 6: the version the move checked handed to the target, where it
+    // runs it not already.
     if !already {
-        let audience = Audience::Channel(environment.channel.clone());
-        let required =
-            policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
-                SeamError::Absent(a) => {
-                    SeamError::absent(&a.source, format!("{} at {head}", a.what))
-                }
-                other => other,
-            })?;
-        judge(seams, &required, &index)?;
         let verified = Verified::new(index.clone(), version.clone(), tag(component, &version));
         target.apply(&environment, &verified)?;
     }
 
-    // 6: what the target reports the environment runs after, and the
+    // 7: what the target reports the environment runs after, and the
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
     let running = target.report(&environment);
@@ -374,11 +472,25 @@ fn reported(
     // Where nothing was applied: the newest report, among those that
     // count through the signers the policy lets report, answered where it
     // names the head already.
+    // The keeper's report the store lacks beside its index, its attach
+    // refused at the apply that made it, attached again, byte for byte, so
+    // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
-        let channel = &c.environment.channel;
-        match newest(seams, environment, &c.component.name, channel, &reporters) {
-            Ok(held) if held.report.index == *c.index => return Ok(held.claim),
+        let reports = acted_reports(seams.ledger.as_ref(), environment, &c.component.name)?;
+        match newest_of(seams, &reporters, &reports) {
+            Ok(counted) if counted.newest.report.index == *c.index => {
+                let kept = reports
+                    .attached
+                    .iter()
+                    .find(|r| r.envelope.digest() == counted.newest.claim);
+                if let Some(kept) = kept {
+                    if !seams.store.claims_of(c.index)?.contains(&kept.envelope) {
+                        seams.store.attach(c.index, &kept.envelope)?;
+                    }
+                }
+                return Ok(counted.newest.claim);
+            }
             Ok(_) | Err(SeamError::Absent(_)) => {}
             Err(not) => return Err(not),
         }
@@ -418,6 +530,16 @@ fn reported(
         .first()
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
     let envelope = signer.sign(&claim, &ask.signer)?;
+    // Recorded before it is attached: a keeper that cannot record it
+    // leaves it unattached, its words the report's answer
+    // (timber-records-a-report-before-it-attaches-it).
+    seams.ledger.record(&Record::Report(EnvironmentReport {
+        environment: environment.clone(),
+        component: c.component.name.clone(),
+        channel: c.environment.channel.name.clone(),
+        index: c.index.clone(),
+        envelope: envelope.clone(),
+    }))?;
     seams.store.attach(c.index, &envelope)?;
     Ok(envelope.digest())
 }

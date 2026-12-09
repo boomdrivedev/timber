@@ -82,28 +82,27 @@ x86_64-linux and for no other system, each evaluating to a derivation
 `services.timber.settings` SHALL render the text of the host's bindings
 file, each key named as the file names it. The module SHALL declare
 every table and key timber's reader takes, `store`, `landing`,
-`ledger`, `signing`, `gate`, `trust.<signer>`, `credentials.<name>` and
-`adapters.<name>`, each with its TOML type and no default (92, 118, C.1,
-C.2, C.5 to C.8, C.13, C.14, C.16; records 0013, 0033, 0035).
+`signing`, `sigstore`, `trust.<signer>`, `credentials.<name>` and
+`adapters.<name>`, each with its TOML type and no default, and no
+`ledger` and no `gate`: either one set SHALL fail evaluation naming its
+option (92, 118, C.1, C.2, C.5 to C.9; records 0013, 0033, 0035).
 
 #### Scenario: A laptop's file
 
 - **WHEN** the module is enabled with `store.layout =
-  "~/.local/share/timber/layout"`, `landing.branch = { }`,
-  `ledger.git_ref.remote = "origin"`, `signing` with `signer = "host-a"`
-  and `key = "~/.config/timber/signing"`, `gate.publish = { }` and
+  "~/.local/share/timber/layout"`, `landing.branch = { }`, `signing`
+  with `signer = "host-a"` and `key = "~/.config/timber/signing"`, and
   `trust.host-b.ssh` a public key's line
 - **THEN** the file is byte for byte `nix/tests/files/laptop.toml`, its
-  tables `[gate.publish]`, `[landing.branch]`, `[ledger.git_ref]`,
-  `[signing]`, `[store]` and `[trust.host-b]` in that order ("A laptop's
-  file" in `nix/tests/file.nix`)
+  tables `[landing.branch]`, `[signing]`, `[store]` and
+  `[trust.host-b]` in that order ("A laptop's file" in
+  `nix/tests/file.nix`)
 
 #### Scenario: A fleet's file
 
 - **WHEN** the module is enabled with `store.registry =
-  "registry.example.com/timber"`, `landing.sluice.remote = "origin"`,
-  `ledger.store = { }`, `signing.kms` a key's ARN and `gate.job = "the
-  release job a push to main wakes"`
+  "registry.example.com/timber"`, `landing.sluice.remote = "origin"` and
+  `signing.kms` a key's ARN
 - **THEN** the file is byte for byte `nix/tests/files/fleet.toml` ("A
   fleet's file" in `nix/tests/file.nix`)
 
@@ -115,6 +114,29 @@ C.2, C.5 to C.8, C.13, C.14, C.16; records 0013, 0033, 0035).
 - **THEN** the file is byte for byte `nix/tests/files/credentials.toml`,
   its `[credentials]` holding `dash0` and then `npm`, each its path ("A
   host's credentials" in `nix/tests/file.nix`)
+
+#### Scenario: A ledger set
+
+- **WHEN** the module is enabled with `settings.ledger.git_ref.remote = "origin"`
+- **THEN** evaluating the file fails, naming `services.timber.settings.ledger`
+
+#### Scenario: A gate set
+
+- **WHEN** the module is enabled with `settings.gate.publish = { }`
+- **THEN** evaluating the file fails, naming
+  `services.timber.settings.gate` and saying that main's CI job runs
+  `timber follow`
+
+#### Scenario: A workflow identity and another instance
+
+- **WHEN** the module is enabled with `signing` with `signer = "main"`
+  and `workflow = "github-actions"`, and `sigstore` with `root =
+  "~/.config/timber/sigstore/trusted_root.json"` and `signing =
+  "~/.config/timber/sigstore/signing_config.json"`
+- **THEN** the file is byte for byte `nix/tests/files/workflow.toml`,
+  its tables `[signing]` and `[sigstore]` in that order ("A workflow
+  identity's file" in `nix/tests/file.nix`), and timber's reader binds
+  it
 
 #### Scenario: A host's adapter
 
@@ -183,15 +205,13 @@ does not bind, as the settings name each table (118; records 0013,
 - **THEN** it gives, as written (`the_modules_files_are_read_as_written`
   in `crates/timber/src/bindings/tests.rs`):
   - for the laptop, `[store] layout` at the home's
-    `.local/share/timber/layout`, `[landing] branch` with no remote,
-    `[ledger] git_ref` with the remote `origin`, the host key signer
-    `host-a` with its key at the home's `.config/timber/signing`, the
-    host's own publish telling its gate, and the one trusted signer
-    `host-b` verified by its line;
+    `.local/share/timber/layout`, `[landing] branch` with no remote, the
+    host key signer `host-a` with its key at the home's
+    `.config/timber/signing`, and the one trusted signer `host-b`
+    verified by its line;
   - for the fleet, `[store] registry` naming
     `registry.example.com/timber`, `[landing] sluice` with the remote
-    `origin`, `[ledger] store`, the key service signer of the ARN, the
-    job's words telling the gate, and no trusted signer.
+    `origin`, the key service signer of the ARN, and no trusted signer.
 
 ### Requirement: A credential and a key are named by their paths, outside the store
 

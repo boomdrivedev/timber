@@ -27,7 +27,8 @@
 //! | verify | [`core::verify`] | the `FakeWorld` |
 //! | status | [`core::status`] | the `FakeWorld` |
 //! | the surfaces | [`core::surfaces`] | a [`Surface`](core::surfaces::Surface) |
-//! | the gate | [`core::gate`] | the `FakeWorld` |
+//! | the check of a move | [`core::check`] | the `FakeWorld` |
+//! | the policy's move | [`core::follow`] | the `FakeWorld` |
 //! | promotion | [`core::promotion`] | the `FakeWorld` |
 //! | the cache | [`core::cache`] | the `FakeWorld` |
 //! | the record | [`core::record`] | the `FakeWorld` |
@@ -135,8 +136,8 @@ fn group<R: ?Sized>(name: &'static str, scenarios: Vec<Scenario<R>>) -> Group {
 /// Every group of the suite, in order.
 pub fn groups() -> Vec<Group> {
     use crate::core::{
-        after, apply, cache, copy, gate, layouts, naming, promotion, publish, record, status,
-        surfaces, verify, version,
+        after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record,
+        status, surfaces, verify, version,
     };
     use crate::seams::{
         adapters, binding, build, host, landing, ledger, policy, projection, signer, store, target,
@@ -157,7 +158,8 @@ pub fn groups() -> Vec<Group> {
         group(verify::GROUP, verify::scenarios()),
         group(status::GROUP, status::scenarios()),
         group(surfaces::GROUP, surfaces::scenarios()),
-        group(gate::GROUP, gate::scenarios()),
+        group(follow::GROUP, follow::scenarios()),
+        group(check::GROUP, check::scenarios()),
         group(promotion::GROUP, promotion::scenarios()),
         group(cache::GROUP, cache::scenarios()),
         group(record::GROUP, record::scenarios()),
@@ -181,7 +183,7 @@ mod tests {
 
     /// One per seam, the binding, the host's bindings file, one per part
     /// of the core, and the maker of targets from definitions.
-    const DESIGNED: [&str; 25] = [
+    const DESIGNED: [&str; 26] = [
         "store",
         "build",
         "landing",
@@ -197,7 +199,8 @@ mod tests {
         "verify",
         "status",
         "surfaces",
-        "gate",
+        "follow",
+        "check",
         "promotion",
         "cache",
         "record",

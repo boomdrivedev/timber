@@ -5,6 +5,7 @@
 //! none.
 
 pub mod apply;
+pub mod follow;
 pub mod policy;
 pub mod promote;
 pub mod prune;

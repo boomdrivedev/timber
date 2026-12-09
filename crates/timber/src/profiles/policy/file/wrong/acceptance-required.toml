@@ -1,0 +1,13 @@
+# An acceptance required by each audience's require, which no signer claims.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[acceptance]
+require = [{ kind = "acceptance", signers = ["ci"] }]
+
+[layout]
+require = [{ kind = "acceptance", signers = ["ci"] }]
+
+[channels.stable]
+require = [{ kind = "acceptance", signers = ["ci"] }]

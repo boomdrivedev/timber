@@ -3,4 +3,4 @@ source: crates/timber/src/bindings/tests.rs
 expression: bound_for_each_command(&text)
 input_file: crates/timber/src/bindings/wrong/a-key-that-is-no-table.toml
 ---
-publish, verify, sync, push, push --left, rebuild, promote, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, credentials; it said: credentials is not a table; the file binds [store], [landing], [ledger], [signing], [gate], [trust] and [credentials], and defines [adapters]
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, credentials; it said: credentials is not a table; the file binds [store], [landing], [signing], [sigstore], [trust] and [credentials], and defines [adapters]

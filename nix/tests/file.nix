@@ -3,7 +3,8 @@
 # evaluated alone: each of the settings in settings.nix renders the text
 # of its file under nix/tests/files, byte for byte; a table set empty is
 # written as its header; a key the module does not declare is written as
-# given; a value the file cannot hold fails, naming its option; and a
+# given; a value the file cannot hold fails, naming its option; a ledger
+# or a gate fails, naming its option, since the file binds neither; and a
 # signing key or a credential in the store, holding a secret's text or
 # given as a Nix path fails evaluation, naming its option and saying the
 # store is read by every user. boomdrivedev/sluice's nix/tests/file.nix at
@@ -108,6 +109,8 @@ in
 
   "A fleet's file" = rendersAs "fleet";
 
+  "A workflow identity's file" = rendersAs "workflow";
+
   "A host's credentials" = rendersAs "credentials";
 
   "A host's adapter" = rendersAs "adapters";
@@ -163,6 +166,27 @@ in
     "is a Nix path value"
     "Nix store, which every user reads"
   ];
+
+  "A ledger set" =
+    refused
+      {
+        ledger.git_ref.remote = "origin";
+      }
+      "services.timber.settings.ledger"
+      [
+        "each chain is kept in timber's store for the drive"
+      ];
+
+  "A gate set" =
+    refused
+      {
+        gate.publish = { };
+      }
+      "services.timber.settings.gate"
+      [
+        "no gate accepts a version"
+        "timber follow"
+      ];
 
   "A credential given as a Nix path" =
     refused credentialPath "services.timber.settings.credentials.dash0"

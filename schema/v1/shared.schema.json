@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "What version 1's events share: the repository each names, a component, a version, a commit, a digest, a channel, an environment, a signed envelope, and the source that answered.",
+  "$defs": {
+    "repository": {
+      "description": "The repository, as timber names it: the owner and the name of its landing's remote, lowercased, `<owner>/<name>`.",
+      "type": "string",
+      "pattern": "^[^/A-Z]+/[^/A-Z]+$"
+    },
+    "component": {
+      "description": "The component a version belongs to: the one its repository declares, or `repository` for a repository's one undeclared component.",
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "description": "A version of a component, as timber derived it from the history.",
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "description": "A commit, as git names it.",
+      "type": "string",
+      "minLength": 1
+    },
+    "digest": {
+      "description": "A digest, `sha256:` and 64 lowercase hexadecimal digits.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "channel": {
+      "description": "A channel, by its name under its component.",
+      "type": "string",
+      "minLength": 1
+    },
+    "environment": {
+      "description": "An environment, by the name its policy declares.",
+      "type": "string",
+      "minLength": 1
+    },
+    "envelope": {
+      "description": "A signed claim's envelope whole, as signed: the base64 of its canonical JSON, the bytes whose SHA-256 is its digest.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+    },
+    "source": {
+      "description": "The seam and the profile bound to it that answered, or the history or the host where no seam did.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seam", "profile"],
+      "properties": {
+        "seam": {
+          "description": "The seam, or the history or the host.",
+          "type": "string",
+          "enum": [
+            "store",
+            "build",
+            "landing",
+            "signer",
+            "policy",
+            "projection",
+            "target",
+            "ledger",
+            "history",
+            "host"
+          ]
+        },
+        "profile": {
+          "description": "The profile bound to the seam, in the words its source names it by.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

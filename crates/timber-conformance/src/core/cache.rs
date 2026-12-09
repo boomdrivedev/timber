@@ -15,15 +15,16 @@
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 
 use timber_core::{
-    cache_name, prune, push, push_left, sync, write, Entry, Fate, Filled, LeftAsk, PruneAsk,
-    Pruned, Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, ToldBy, Verified,
+    cache_name, prune, push, push_left, sync, write, Fate, Filled, LeftAsk, PruneAsk, Pruned,
+    Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, Verified,
 };
 use timber_fakes::{LedgerOp, PolicyOp, ProjectionOp, SignerOp, StoreOp};
 use timber_seams::{
-    Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName, Contents,
-    Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output, OutputName,
-    PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required, RequiredClaim,
-    Requirement, Response, Revision, SeamError, SeamResult, SignerId, Store, Verdict, Version, Why,
+    Approvers, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
+    Contents, Digest, Ecosystem, Held, Layout, Left, Miss, Name, NamedSigner, Outcome, Output,
+    OutputName, PackAt, Packed, Pin, Projection, Range, Refusal, Rendered, Request, Required,
+    RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignerId, Store,
+    Verdict, Version, Why,
 };
 
 use crate::core::publish::{landed, one, passing, version_of};
@@ -681,18 +682,21 @@ fn an_archive_not_on_the_pushing_host(world: &FakeWorld) {
 
 fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
     landed(world, &world.start);
-    let kept = world.kept();
     ok(
-        kept.write(&Entry {
-            component: ComponentName::new("repository"),
-            version: Version::new("0.1.0"),
-            tag: "v0.1.0".into(),
-            revision: world.start.clone(),
-            branch: Branch::new(crate::fixture::MAIN),
-            index: Digest::of(b"an index published before"),
-            store: world.store(),
-            notes: None,
-        }),
+        timber_seams::Ledger::record(
+            &world.fakes.ledger,
+            &timber_seams::Record::Publish(timber_seams::Publish {
+                component: ComponentName::new("repository"),
+                version: Version::new("0.1.0"),
+                tag: "v0.1.0".into(),
+                revision: world.start.clone(),
+                branch: Branch::new(crate::fixture::MAIN),
+                index: Digest::of(b"an index published before"),
+                store: world.store(),
+                notes: None,
+                link: None,
+            }),
+        ),
         "the record's entry",
     );
     let record = world.record();
@@ -1016,8 +1020,8 @@ fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
     );
 }
 
-/// A version published from the entries its landing pushed, accepted by
-/// the gate and promoted to `beta`, reads back whole once prune has
+/// A version published from the entries its landing pushed and moved to
+/// `beta` by the policy's move reads back whole once prune has
 /// removed those entries: every name outside `cache/` at the digest it
 /// was, every claim as it was, the chain as it was and the history's
 /// tags too; and prune asked the store only to list and remove cache
@@ -1027,10 +1031,10 @@ fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
 /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
 fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     let beta = timber_seams::ChannelId::new(None, timber_seams::ChannelName::new("beta"));
-    let gate = NamedSigner {
-        id: SignerId::new(crate::world::GATE),
-        verified_by: format!("{}'s key", crate::world::GATE),
-        kinds: vec![ClaimKind::Acceptance],
+    let host = NamedSigner {
+        id: world.host.clone(),
+        verified_by: format!("{}'s key", world.host),
+        kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
     };
     let (site, server) = pushed_at(world, Some(NOW - 40 * DAY), None);
@@ -1039,31 +1043,21 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     policy.require(
         Audience::Channel(beta.clone()),
         Required::Channel {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Acceptance,
-                check: None,
-                environment: None,
-                signers: vec![gate.clone()],
-                asked_of: AskedOf::Every,
-            }],
+            claims: vec![],
             bound_to: None,
-            promoted_by: vec![gate],
-            approvers: vec![],
+            promoted_by: vec![host.clone()],
+            approvers: Approvers::NoneNamed(vec![host]),
         },
     );
     policy.follows(&beta, false);
     let published = ok(one(world.publish(&world.ask(&world.head))), "the publish");
     let (version, index) = version_of(&published);
-    let told = ToldBy::Publish {
-        index: index.clone(),
-    };
-    let judged = world.judge(
-        &world.gate_ask(version.as_str(), told, crate::world::GATE),
-        &[crate::world::GATE],
-    );
+    let followed = world.follow(&world.follow_ask(version.as_str(), None));
     assert!(
-        matches!(judged, Ok(timber_core::Judged::Accepted { .. })),
-        "the version was not accepted: {judged:?}"
+        followed
+            .as_ref()
+            .is_ok_and(|f| f.channels.iter().all(|(_, a)| a.is_ok())),
+        "beta was not moved: {followed:?}"
     );
 
     let names: Vec<(Name, Digest)> = world

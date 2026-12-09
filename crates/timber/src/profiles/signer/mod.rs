@@ -7,6 +7,7 @@ pub mod host_key;
 pub mod kms;
 #[cfg(test)]
 mod tests;
+pub mod workflow;
 
 use std::fs;
 use std::io;
@@ -18,6 +19,7 @@ use timber_seams::{NamedSigner, SeamError, SeamResult, Signer, SignerId};
 use crate::bindings::{path_of, unreadable};
 use host_key::{public_half, HostKey};
 use kms::{KeyArn, Kms, Reach};
+use workflow::{Instance, Workflow};
 
 /// What the host signs with: the identity `[signing]` names and its key,
 /// or the given host key where the file names no `[signing]`.
@@ -29,6 +31,9 @@ pub enum Signing {
     /// A key in AWS KMS by its key ARN, which is the signer's name
     /// (the-key-service-signer-takes-a-p-256-key-by-its-arn).
     Kms(KeyArn),
+    /// A GitHub Actions job's workflow identity, signing as the name
+    /// `signer` with the job's ID token at each signature (C.9).
+    Workflow { signer: SignerId },
     /// No `[signing]`: the host's given key, made on its first sign, and
     /// the name it signs as (the-host-binds-its-seams-in-one-file).
     Given { signer: SignerId, key: PathBuf },
@@ -42,7 +47,9 @@ impl Signing {
     /// The identity the host signs as.
     pub fn signer(&self) -> SignerId {
         match self {
-            Signing::HostKey { signer, .. } | Signing::Given { signer, .. } => signer.clone(),
+            Signing::HostKey { signer, .. }
+            | Signing::Given { signer, .. }
+            | Signing::Workflow { signer } => signer.clone(),
             Signing::Kms(key) => SignerId::new(key.as_str()),
         }
     }
@@ -143,20 +150,28 @@ fn host_name() -> SeamResult<String> {
     })
 }
 
-/// One signer profile to bind, and the key it signs with, `None` or a
-/// verify-only host key where it only verifies.
+/// One signer profile to bind, and the key or the name it signs with,
+/// `None` or a verify-only host key where it only verifies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bound {
     HostKey(HostKey),
     Kms(Option<KeyArn>),
+    Workflow(Option<SignerId>),
 }
 
+/// The one value `[signing] workflow` takes, GitHub Actions' (C.9).
+pub const GITHUB_ACTIONS: &str = "github-actions";
+
 /// The bindings file's `[signing]` table at `file`, its `~/` paths
-/// expanded against `home`: `signer` and `key`, a host key, or `kms`
-/// alone, a KMS key by its key ARN; unreadable naming the file and the
-/// table or the key otherwise
+/// expanded against `home`: `signer` and `key`, a host key, `kms` alone,
+/// a KMS key by its key ARN, or `signer` and `workflow =
+/// "github-actions"`, a GitHub Actions job's workflow identity; unreadable
+/// naming the file and the table or the key otherwise
 /// (absent-refused-and-unreadable-are-three-answers).
 pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> SeamResult<Signing> {
+    if table.contains_key("workflow") {
+        return workflow_read(file, table);
+    }
     if table.contains_key("kms") {
         let others: Vec<&str> = table
             .keys()
@@ -213,33 +228,99 @@ pub fn read(file: &Path, home: Option<&Path>, table: &toml::Table) -> SeamResult
     })
 }
 
+/// `[signing]` naming a workflow identity: `signer`, the name it signs
+/// as, and `workflow`, which reads `github-actions` alone; unreadable
+/// naming the file and the table or its key where `workflow` takes
+/// another value, names no `signer`, or stands beside a key or a key
+/// service's key, since a workflow identity signs with no key
+/// (58, 59, core.19).
+fn workflow_read(file: &Path, table: &toml::Table) -> SeamResult<Signing> {
+    if let Some(other) = table
+        .keys()
+        .find(|k| !matches!(k.as_str(), "signer" | "workflow"))
+    {
+        let said = if matches!(other.as_str(), "key" | "kms") {
+            format!(
+                "[signing] names workflow with {other}, and a workflow identity signs with no \
+                 key: the table names signer and workflow alone"
+            )
+        } else {
+            format!("[signing] names {other}, and reads signer and workflow alone")
+        };
+        return Err(unreadable(file, Some("[signing]"), said));
+    }
+    let at = "[signing] workflow";
+    if table["workflow"].as_str() != Some(GITHUB_ACTIONS) {
+        return Err(unreadable(
+            file,
+            Some(at),
+            format!(
+                "{at} is {}, and it reads {GITHUB_ACTIONS} alone, a GitHub Actions job's \
+                 workflow identity",
+                table["workflow"]
+            ),
+        ));
+    }
+    let at = "[signing] signer";
+    let signer = match table.get("signer") {
+        Some(value) => value
+            .as_str()
+            .ok_or_else(|| unreadable(file, Some(at), format!("{at} is not a string")))?,
+        None => {
+            return Err(unreadable(
+                file,
+                Some(at),
+                "[signing] names workflow with no signer, the name the workflow identity \
+                 signs as"
+                    .to_string(),
+            ))
+        }
+    };
+    Ok(Signing::Workflow {
+        signer: SignerId::new(signer),
+    })
+}
+
 /// What to bind, in order (the-host-binds-its-seams-in-one-file): the
 /// profile `[signing]` names, or the given host key where a publish or
-/// a promote has none, signing as its signer, then the other
-/// verify-only, so a claim either kind of signer made is told on any
-/// host; with no signing, both verify-only, the host key first. Nothing
-/// is read or reached.
+/// a promote has none, signing as its signer, then every other profile
+/// verify-only, the host key, the key service and the workflow identity
+/// in that order, so a claim any kind of signer made is told on any host
+/// (80, 92); with no signing, every profile verify-only, the host key
+/// first. Nothing is read or reached.
 pub fn plan(signing: Option<&Signing>) -> Vec<Bound> {
     match signing {
         Some(Signing::HostKey { signer, key }) => vec![
             Bound::HostKey(HostKey::new(signer.clone(), key)),
             Bound::Kms(None),
+            Bound::Workflow(None),
         ],
         Some(Signing::Kms(key)) => vec![
             Bound::Kms(Some(key.clone())),
             Bound::HostKey(HostKey::verifying()),
+            Bound::Workflow(None),
+        ],
+        Some(Signing::Workflow { signer }) => vec![
+            Bound::Workflow(Some(signer.clone())),
+            Bound::HostKey(HostKey::verifying()),
+            Bound::Kms(None),
         ],
         Some(Signing::Given { signer, key }) => vec![
             Bound::HostKey(HostKey::given(signer.clone(), key)),
             Bound::Kms(None),
+            Bound::Workflow(None),
         ],
-        None => vec![Bound::HostKey(HostKey::verifying()), Bound::Kms(None)],
+        None => vec![
+            Bound::HostKey(HostKey::verifying()),
+            Bound::Kms(None),
+            Bound::Workflow(None),
+        ],
     }
 }
 
-/// The signers bound for the host, as [`plan`] orders them; publish signs
-/// with the first.
-pub fn bind(signing: Option<&Signing>) -> Vec<Box<dyn Signer>> {
+/// The signers bound for the host, as [`plan`] orders them, the workflow
+/// identity's through `instance`; publish signs with the first.
+pub fn bind(signing: Option<&Signing>, instance: &Instance) -> Vec<Box<dyn Signer>> {
     plan(signing)
         .into_iter()
         .map(|bound| -> Box<dyn Signer> {
@@ -247,24 +328,105 @@ pub fn bind(signing: Option<&Signing>) -> Vec<Box<dyn Signer>> {
                 Bound::HostKey(host_key) => Box::new(host_key),
                 Bound::Kms(Some(key)) => Box::new(Kms::new(key)),
                 Bound::Kms(None) => Box::new(Kms::verifying()),
+                Bound::Workflow(Some(signer)) => Box::new(Workflow::new(signer, instance.clone())),
+                Bound::Workflow(None) => Box::new(Workflow::verifying(instance.clone())),
             }
         })
         .collect()
 }
 
 /// The signers status binds, whatever `[signing]` names
-/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target): both
-/// profiles verify-only, as [`plan`] orders them for a host that signs
-/// nothing, the host key verifying by the key text the policy lists and
-/// the key service profile reaching no service, so a claim only a key
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target): every
+/// profile verify-only, as [`plan`] orders them for a host that signs
+/// nothing, the host key verifying by the key text the policy lists, the
+/// key service profile reaching no service, so a claim only a key
 /// service could tell is unreadable naming the key
-/// (the-key-service-signer-takes-a-p-256-key-by-its-arn). Nothing is
-/// read or reached.
-pub fn unreaching() -> Vec<Box<dyn Signer>> {
+/// (the-key-service-signer-takes-a-p-256-key-by-its-arn), and the workflow
+/// identity under `instance`'s root, which reaches no service to verify
+/// and asks no ID token (60). Nothing is read or reached.
+pub fn unreaching(instance: &Instance) -> Vec<Box<dyn Signer>> {
     vec![
         Box::new(HostKey::verifying()),
         Box::new(Kms::verifying().reaching(Reach::None)),
+        Box::new(Workflow::verifying(instance.clone())),
     ]
+}
+
+/// The Sigstore instance `[sigstore]` names: the paths of its trusted
+/// root and its signing configuration (118, 142, C.9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sigstore {
+    pub root: PathBuf,
+    pub signing: PathBuf,
+}
+
+/// The bindings file's `[sigstore]` table at `file`, its `~/` paths
+/// expanded against `home`: `root` and `signing`, both, each the path of a
+/// file in Sigstore's own JSON; unreadable naming the file and the table or
+/// its key where it names one without the other, a key besides them, or a
+/// value that is no path, absolute or beginning `~/` (58, 59, core.19).
+/// No file is read here.
+pub fn read_sigstore(
+    file: &Path,
+    home: Option<&Path>,
+    table: &toml::Table,
+) -> SeamResult<Sigstore> {
+    if let Some(other) = table
+        .keys()
+        .find(|k| !matches!(k.as_str(), "root" | "signing"))
+    {
+        return Err(unreadable(
+            file,
+            Some(&format!("[sigstore] {other}")),
+            format!("[sigstore] names {other}, and reads root and signing alone"),
+        ));
+    }
+    if let [one] = table.keys().collect::<Vec<_>>()[..] {
+        return Err(unreadable(
+            file,
+            Some("[sigstore]"),
+            format!(
+                "[sigstore] names {one} alone, and the table names both root, the instance's \
+                 trusted root, and signing, its signing configuration"
+            ),
+        ));
+    }
+    let path = |key: &str| -> SeamResult<PathBuf> {
+        let at = format!("[sigstore] {key}");
+        let text = table
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| unreadable(file, Some(&at), format!("{at} is not a string")))?;
+        path_of(file, home, &at, text)
+    };
+    Ok(Sigstore {
+        root: path("root")?,
+        signing: path("signing")?,
+    })
+}
+
+/// The instance the workflow identity signs through and verifies under:
+/// the one `[sigstore]` names, its files read now, or with none
+/// Sigstore's public-good instance as the pinned crates carry it, no file
+/// read. Unreadable naming the bindings file and the file `[sigstore]`
+/// names that cannot be read or does not parse as its form, with the
+/// operating system's or the parser's words.
+pub fn instance(file: &Path, sigstore: Option<&Sigstore>) -> SeamResult<Instance> {
+    let Some(sigstore) = sigstore else {
+        return Ok(Instance::public_good());
+    };
+    Instance::read(&sigstore.root, &sigstore.signing).map_err(|(named, words)| {
+        let key = if named == sigstore.root {
+            "root"
+        } else {
+            "signing"
+        };
+        unreadable(
+            file,
+            Some(&format!("[sigstore] {key}")),
+            format!("{}: {words}", named.display()),
+        )
+    })
 }
 
 /// The host's own signer, which the host trusts for reading, so it
@@ -289,7 +451,9 @@ pub fn own(signing: Option<&Signing>) -> SeamResult<Option<NamedSigner>> {
                 checks: Vec::new(),
             }))
         }
-        Some(Signing::Given { .. }) | None => return Ok(None),
+        // A workflow identity is learned only at a signature, so the host
+        // trusts it only as `[trust]` names it (118, C.10).
+        Some(Signing::Given { .. } | Signing::Workflow { .. }) | None => return Ok(None),
     };
     let public = public_half(key);
     let cannot = |said: String| {

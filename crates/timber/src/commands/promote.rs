@@ -42,6 +42,10 @@ pub struct PromoteArgs {
     /// The branch whose landed head holds the policy.
     #[arg(long, default_value = "main")]
     pub branch: String,
+    /// The drive whose store this command reads and records in; by
+    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    #[arg(long)]
+    pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -54,10 +58,11 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let answer = ask(args, binding, at);
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
     let _ = if args.json {
-        render::json(out, &answer)
+        render::json_in(out, &answer, drive)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     render::exit(&answer)
 }
@@ -115,8 +120,8 @@ fn store(out: &mut dyn Write, store: &SeamResult<Mirrored>) -> io::Result<()> {
     writeln!(out)
 }
 
-/// A promotion's answer as a person reads it, the gate's move on reports
-/// among them.
+/// A promotion's answer as a person reads it, the policy's move that
+/// `timber follow` makes among them.
 pub(crate) fn text(out: &mut dyn Write, answer: &SeamResult<Promoted>) -> io::Result<()> {
     match answer {
         Err(not) => render::not(out, "", not),

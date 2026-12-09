@@ -2,7 +2,8 @@
 //! temporary directories and `serve_on` or `serve_with` on a port of the
 //! test's own, never the core's: the process naming itself, the page
 //! named and the process started where none answers, over a scratch
-//! remote bound to a plain branch landing and the git ref ledger; an
+//! remote bound to a plain branch landing, its records in the drive's
+//! store the process leads; an
 //! asker finding a socket bound and not yet listening; the lock that
 //! keeps it one, the built binary's `timber serve` ending where it finds
 //! the lock held, two askers, and its idle endings, which wait while a
@@ -24,7 +25,6 @@ use crate::scratch::{Scratch, POLICY_FILE};
 use git2::{IndexAddOption, Repository, RepositoryInitOptions, Signature};
 use serde_json::Value;
 use tempfile::TempDir;
-use timber::bindings::Teller;
 use timber::commands::serve::host::{checkout_of, find_or_start, name, Host, SERVING};
 use timber::commands::serve::{serve_on, serve_with, Binder, Served};
 use timber::commands::status::page;
@@ -34,10 +34,11 @@ use timber_core::{
 };
 use timber_fakes::{FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
-    Contents, Ecosystem, EcosystemName, IndexMeta, Layout, Manifest, Miss, NamedSigner, Output,
-    PackAt, Packed, Pin, Pinned, Projection, Range, Rendered, Request, Required, RequiredClaim,
-    Requirement, Revision, Seam, SeamResult, Signer, SignerId, Source, Store, Version,
+    Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, ChannelName, ClaimKind,
+    ComponentName, Contents, Ecosystem, EcosystemName, IndexMeta, Layout, Manifest, Miss, Moved,
+    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Promotion, Range, Rendered,
+    Request, Required, RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamResult, Signer,
+    SignerId, Source, Store, Version,
 };
 
 const MAIN: &str = "main";
@@ -184,7 +185,7 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     fs::create_dir_all(host.config.parent().unwrap()).unwrap();
     fs::write(
         &host.config,
-        "[landing]\nbranch = { remote = \"origin\" }\n\n[ledger]\ngit_ref = { remote = \"origin\" }\n",
+        "[landing]\nbranch = { remote = \"origin\" }\n",
     )
     .unwrap();
     // The remote's address names the repository; git reads it from the
@@ -198,10 +199,16 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     ]);
     let address = free();
     let started = host.clone();
-    let answered = page(&repo.path, &host, address, move || {
-        thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
-        Ok(())
-    });
+    let answered = page(
+        &repo.path,
+        &host,
+        &timber::profiles::ledger::drive::open::local(),
+        address,
+        move || {
+            thread::spawn(move || serve_on(address, &started, Duration::from_secs(60)));
+            Ok(())
+        },
+    );
     assert_eq!(answered, Ok(format!("http://{address}/o/r/status")));
     let named = RepositoryName {
         owner: "o".into(),
@@ -216,7 +223,13 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
     );
 
     // Asked again, the process answers and nothing is started.
-    let again = page(&repo.path, &host, address, || panic!("started a second"));
+    let again = page(
+        &repo.path,
+        &host,
+        &timber::profiles::ledger::drive::open::local(),
+        address,
+        || panic!("started a second"),
+    );
     assert_eq!(again, Ok(format!("http://{address}/o/r/status")));
 }
 
@@ -335,17 +348,10 @@ fn an_idle_process_ends_and_lets_the_lock_go() {
     assert_eq!(get(address, "/serving.json").0, 200);
     assert_eq!(server.join().unwrap(), Ok(Served::Idle));
     assert!(asked.elapsed() >= Duration::from_secs(1));
+    // Let go even where a git another test spawned at that moment holds
+    // a copy of the lock's descriptor until it runs.
     let lock = fs::File::open(bare.host.state.join(SERVING)).unwrap();
-    // A git another test spawns at that moment may hold a copy of the
-    // lock's descriptor until it runs, a few milliseconds.
-    let ended = Instant::now();
-    while lock.try_lock().is_err() {
-        assert!(
-            ended.elapsed() < Duration::from_secs(2),
-            "the lock was not let go"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    lock.try_lock().expect("the lock was let go");
     drop(lock);
 
     // The next asker starts one again.
@@ -367,8 +373,13 @@ fn eco() -> Ecosystem {
     Ecosystem::new(ECO)
 }
 
+/// The signer whose move of a channel the consumer's policy for layouts
+/// counts.
+const PROMOTER: &str = "ci";
+
 /// `pkg 1.2.0` published to `store` with its index named where a pin
-/// resolves, accepted by the gate.
+/// resolves, and the promotion of `beta` to it by [`PROMOTER`] attached
+/// to the index, as a move of the channel attaches it.
 fn publish(store: &FakeStore) {
     let version = Version::new("1.2.0");
     let meta = ArtifactMeta::new(eco(), EcosystemName::new("pkg"), version.clone()).unwrap();
@@ -387,25 +398,37 @@ fn publish(store: &FakeStore) {
     let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
     let name = artifact_name(&eco(), &EcosystemName::new("pkg"), &version);
     store.name(&name, &index, None).unwrap();
-    let gate = SignerId::new("gate");
+    let promoter = SignerId::new(PROMOTER);
     let signer = FakeSigner::new();
-    signer.hold(&gate);
-    let claim = Claim {
-        subject: index.clone(),
-        kind: ClaimKind::Acceptance,
-        revision: Revision::new("p1b11s4"),
-        build: None,
-        body: Value::Null,
+    signer.hold(&promoter);
+    let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        component: ComponentName::new("pkg"),
+        to: Moved {
+            version,
+            index: index.clone(),
+        },
+        from: None,
+        predecessor: None,
+        asked_by: promoter.clone(),
+        asker: Some(Asker::Ci),
+        cause: None,
+        policy: Satisfied {
+            revision: Revision::new("p1b11s4"),
+            claims: vec![],
+        },
+        at: 1_793_000_000,
     };
+    let claim = promotion.claim(Revision::new("p1b11s4"));
     store
-        .attach(&index, &signer.sign(&claim, &gate).unwrap())
+        .attach(&index, &signer.sign(&claim, &promoter).unwrap())
         .unwrap();
 }
 
 /// A checkout of `agentplot/consumer` made in the test's own process and
 /// named to a host of its own, its layout of the ecosystem synced over
-/// fakes from a lockfile pinning `pkg 1.2.0`, accepted as its policy for
-/// layouts requires.
+/// fakes from a lockfile pinning `pkg 1.2.0`, which a move of `beta`
+/// reached, as its policy for layouts requires.
 struct Consumer {
     _dir: TempDir,
     host: Host,
@@ -442,7 +465,13 @@ impl Consumer {
             owner: "agentplot".into(),
             name: "consumer".into(),
         };
-        name(&host, &repository, &repo).unwrap();
+        name(
+            &host,
+            &repository,
+            &repo,
+            &timber::profiles::ledger::drive::open::local(),
+        )
+        .unwrap();
 
         let mut fakes = Fakes::new();
         let projection = fakes.projection(&eco());
@@ -453,13 +482,13 @@ impl Consumer {
             Audience::Layout,
             Required::Layout {
                 claims: vec![RequiredClaim {
-                    kind: ClaimKind::Acceptance,
+                    kind: ClaimKind::Promotion,
                     check: None,
                     environment: None,
                     signers: vec![NamedSigner {
-                        id: SignerId::new("gate"),
-                        verified_by: "gate's key".into(),
-                        kinds: vec![ClaimKind::Acceptance],
+                        id: SignerId::new(PROMOTER),
+                        verified_by: "ci's key".into(),
+                        kinds: vec![ClaimKind::Promotion],
                         checks: vec![],
                     }],
                     asked_of: AskedOf::Every,
@@ -515,10 +544,10 @@ impl Consumer {
 /// `seams` as the one binding a checkout is bound to.
 fn binding(seams: timber_seams::Seams) -> Binding {
     Binding {
+        drive: timber::profiles::ledger::drive::open::local(),
         seams,
         store: Source::new(Seam::Store, "fake"),
         signer: None,
-        gate: Teller::Job("the gate's job".into()),
         trust: vec![],
         shared: Arc::new(FakeSharedHistory),
     }

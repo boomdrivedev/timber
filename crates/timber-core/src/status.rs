@@ -4,7 +4,7 @@
 //! changelog, rendered again from the repository's own history as a
 //! rebuild recovers them; beside which versions of which components this
 //! host published, from which revisions, at which index, answered from
-//! the host's record alone, each with its notes rendered again from the
+//! the keeper alone, each with its notes rendered again from the
 //! repository's own history
 //! (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! every-surface-renders-the-one-cores-answer,
@@ -14,18 +14,18 @@
 //! a-channel-is-its-component-and-its-name,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
-//! Status asks the landing, the policy and the ledger, the host's
-//! record, and the history its notes are rendered from; it reaches the
-//! store only to fetch a chain a store ledger holds, or the reports
-//! attached to the indexes an environment's chain moved to, into the
-//! host's copy, and it writes nothing but that copy
-//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). It asks
+//! Status asks the landing, the policy and the keeper, which holds the
+//! chains, the record and the environments' reports in timber's store
+//! for the drive, and the history its notes are rendered from; it asks
+//! the bound store nothing, and records nothing through the keeper
+//! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+//! status-reads-what-an-environment-runs-from-its-reports). It asks
 //! no target and no projection, and tells each report through the signer
 //! profiles bound, which status binds to verify reaching no service
 //! (the-key-service-signer-takes-a-p-256-key-by-its-arn). Every reader of
 //! one ledger, one store and one history is answered one version per
 //! channel, and the same notes for each version its chain moved it to, as
-//! of when it asked, and a chain or reports read as last fetched say
+//! of when it asked, and a chain or reports read as last read say
 //! when. Each part, each channel, each environment and each version's
 //! notes carries its own answer, so absent, refused and unreadable are
 //! kept apart at every depth
@@ -56,13 +56,13 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, EnvironmentName, Moves, NamedSigner, Promotion, Read, Revision,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Version,
+    DeclaredEnvironment, Digest, EnvironmentName, Ledger, Moves, NamedSigner, Publish, Read,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
 };
 
 use crate::{
-    answer_json, channel, channels_at, declared, newest_of, notes, reporters, Channel, Entry,
-    Fetch, Filter, History, Kept, Landed, Noted, ReportsCopy, RepositoryName, Tag, BOUND, LOCAL,
+    answer_json, channel, channels_at, declared, kept_reports, newest_of, notes, reporters,
+    Channel, History, Landed, Noted, RepositoryName, Tag, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -73,11 +73,11 @@ pub struct StatusAsk {
     pub revision: Option<Revision>,
 }
 
-/// Per component, the versions this host published, ordered by the
-/// version rules, and the record they were read from.
+/// Per component, the versions the keeper holds the publishes of,
+/// ordered by the version rules
+/// (timbers-records-are-events-of-its-store-for-each-drive).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Status {
-    pub record: String,
     pub components: Vec<Versions>,
 }
 
@@ -94,7 +94,7 @@ pub struct Versions {
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
-    pub entry: Entry,
+    pub entry: Publish,
     pub notes: Option<SeamResult<String>>,
 }
 
@@ -111,17 +111,35 @@ impl Serialize for Shown {
     }
 }
 
-/// The versions `ask` names, read from `kept` and nothing else, each
+/// The versions `ask` names, read from the keeper's publishes and
+/// nothing else, ordered by component and then by the version rules, each
 /// with its notes rendered from `history`'s commits; absent when the
-/// record holds none, unreadable naming an entry that cannot be read
+/// keeper holds none of them, its own answer where it cannot read them
 /// (absent-refused-and-unreadable-are-three-answers,
-/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target). One
-/// version's notes that cannot be read leave every version answered.
-pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> SeamResult<Status> {
-    let entries = kept.read(&Filter {
-        component: ask.component.clone(),
-        revision: ask.revision.clone(),
-    })?;
+/// a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
+/// timbers-records-are-events-of-its-store-for-each-drive). One version's
+/// notes that cannot be read leave every version answered.
+pub fn status(ledger: &dyn Ledger, history: &History, ask: &StatusAsk) -> SeamResult<Status> {
+    let mut entries: Vec<Publish> = ledger
+        .published(ask.component.as_ref())?
+        .into_iter()
+        .filter(|p| ask.revision.as_ref().is_none_or(|r| *r == p.revision))
+        .collect();
+    if entries.is_empty() {
+        let mut what = String::from("version it published");
+        if let Some(component) = &ask.component {
+            what.push_str(&format!(" of {component}"));
+        }
+        if let Some(revision) = &ask.revision {
+            what.push_str(&format!(" at {revision}"));
+        }
+        return Err(SeamError::absent(&Source::new(Seam::Ledger, BOUND), what));
+    }
+    entries.sort_by(|a, b| {
+        a.component
+            .cmp(&b.component)
+            .then_with(|| by_version(&a.version, &b.version))
+    });
     let mut components: Vec<Versions> = Vec::new();
     for entry in entries {
         let shown = Shown {
@@ -139,10 +157,21 @@ pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> SeamResult<Sta
             }),
         }
     }
-    Ok(Status {
-        record: kept.dir().display().to_string(),
-        components,
-    })
+    Ok(Status { components })
+}
+
+/// Semantic version precedence, a version the rules do not read after
+/// every one they do, by its text.
+fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
+    match (
+        semver::Version::parse(a.as_str()),
+        semver::Version::parse(b.as_str()),
+    ) {
+        (Ok(a), Ok(b)) => a.cmp_precedence(&b).then_with(|| a.cmp(&b)),
+        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+        (Err(_), Err(_)) => a.cmp(b),
+    }
 }
 
 /// `entry`'s notes, the commits `noted` names read from the local history
@@ -150,7 +179,7 @@ pub fn status(history: &History, kept: &Kept, ask: &StatusAsk) -> SeamResult<Sta
 /// holds (a-versions-notes-are-rendered-by-the-version-rules-tool);
 /// unreadable naming a commit the history no longer holds
 /// (absent-refused-and-unreadable-are-three-answers).
-fn notes_of(history: &History, entry: &Entry, noted: &Noted) -> SeamResult<String> {
+fn notes_of(history: &History, entry: &Publish, noted: &Noted) -> SeamResult<String> {
     let rendered = notes::render(
         history,
         &entry.component,
@@ -175,15 +204,19 @@ pub struct OverviewAsk {
 }
 
 /// The whole of status, as of `asked_at`: the channels, read from the
-/// ledger, the environments, read from their channels' chains and their
-/// reports, and what this host published, from its record, each part
-/// its own answer.
+/// keeper, and beside them the keeper's store's sync; the environments,
+/// read from their channels' chains and the keeper's reports; and the
+/// versions published, from the keeper's publishes; each part its own
+/// answer (timbers-records-are-events-of-its-store-for-each-drive,
+/// a-refused-push-waits-on-its-copy-and-is-shown).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Overview {
     pub branch: Branch,
     pub asked_at: u64,
     #[serde(serialize_with = "one_answer")]
     pub channels: SeamResult<Channels>,
+    #[serde(serialize_with = "one_answer")]
+    pub sync: SeamResult<StoreSync>,
     #[serde(serialize_with = "one_answer")]
     pub environments: SeamResult<Environments>,
     #[serde(serialize_with = "one_answer")]
@@ -284,6 +317,10 @@ impl Heads {
 fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Heads> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    // The keeper reads each chain across the roots the record of claimed
+    // versions names; a record that cannot be read leaves it reading the
+    // bound root alone, and status answers what it reads.
+    let _ = crate::carry::hand_roots(seams, history, &landed);
     let listed = channels_at(seams.policy.as_ref(), &landed)?
         .into_iter()
         .filter(|c| {
@@ -506,20 +543,19 @@ fn never_absent(what: &str, not: SeamError) -> SeamError {
 
 /// The whole of status, each part its own answer: the channels and the
 /// environments over `seams`, made from one read of the landed head, the
-/// policy and each chain, the environments' reports fetched into the host's
-/// copy under `history`'s common directory ([`ReportsCopy`]), and what this
-/// host published from `kept`
+/// policy and each chain, the environments' reports read from the keeper,
+/// as last read included, the versions published from the keeper's
+/// publishes, and the keeper's store's sync
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where the
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
-pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk) -> Overview {
-    let copy = ReportsCopy::at(history);
+pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview {
     let (channels, environments) = match heads(seams, history, ask) {
         Err(not) => (Err(not.clone()), Err(not)),
         Ok(heads) => {
             let mut changelog = Changelog::new(seams, history, &heads.landed);
             let channels = channels_part(&heads, &mut changelog);
-            let environments = environments(seams, ask, &heads, &copy, &mut changelog);
+            let environments = environments(seams, ask, &heads, &mut changelog);
             (Ok(channels), environments)
         }
     };
@@ -527,26 +563,44 @@ pub fn overview(seams: &Seams, history: &History, kept: &Kept, ask: &OverviewAsk
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels,
+        sync: seams.ledger.sync(),
         environments,
-        published: status(history, kept, &record_ask(ask)),
+        published: status(seams.ledger.as_ref(), history, &record_ask(ask)),
     }
 }
 
-/// The whole of status where no binding could be made, for `not`: the
-/// channels' and the environments' parts that answer, and the record's
-/// part answered as ever.
-pub fn overview_unbound(
+/// The whole of status where no binding could be made, for `not`, over
+/// the keeper `ledger`, bound alone: the channels and the environments
+/// that answer, since with no binding there is no landing or policy to
+/// read; the versions published and the store's sync the keeper's, which
+/// no bindings file binds
+/// (every-record-is-readable-with-no-timber-process-running).
+pub fn overview_kept(
     not: SeamError,
+    ledger: &dyn Ledger,
     history: &History,
-    kept: &Kept,
     ask: &OverviewAsk,
 ) -> Overview {
     Overview {
         branch: ask.branch.clone(),
         asked_at: ask.at,
         channels: Err(not.clone()),
+        sync: ledger.sync(),
         environments: Err(not),
-        published: status(history, kept, &record_ask(ask)),
+        published: status(ledger, history, &record_ask(ask)),
+    }
+}
+
+/// The whole of status where no binding and no keeper could be made, for
+/// `not`: each part that answer.
+pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
+    Overview {
+        branch: ask.branch.clone(),
+        asked_at: ask.at,
+        channels: Err(not.clone()),
+        sync: Err(not.clone()),
+        environments: Err(not.clone()),
+        published: Err(not),
     }
 }
 
@@ -723,8 +777,8 @@ fn store() -> Source {
 
 /// The environments' part: every environment the policy declares at the
 /// landed head `heads` read, of `ask.component` where it names one, each
-/// answered from the chains `heads` holds and its reports, fetched once
-/// per index into `copy` ([`Fetch`]) and counted through the signers the
+/// answered from the chains `heads` holds and its reports as the keeper
+/// holds them, as last read included, counted through the signers the
 /// policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); the policy's
 /// own answer where it cannot list its environments, and an empty list
@@ -735,7 +789,6 @@ fn environments(
     seams: &Seams,
     ask: &OverviewAsk,
     heads: &Heads,
-    copy: &ReportsCopy,
     changelog: &mut Changelog<'_>,
 ) -> SeamResult<Environments> {
     let declared: Vec<DeclaredEnvironment> = seams
@@ -753,10 +806,9 @@ fn environments(
     } else {
         reporters(seams, &heads.landed)
     };
-    let mut fetch = Fetch::new(seams.store.as_ref(), copy, ask.at);
     let environments: Vec<EnvironmentStatus> = declared
         .iter()
-        .map(|declared| environment(seams, heads, &reporters, &mut fetch, changelog, declared))
+        .map(|declared| environment(seams, heads, &reporters, changelog, declared))
         .collect();
     let mut counts = EnvironmentCounts::default();
     for environment in &environments {
@@ -786,7 +838,6 @@ fn environment(
     seams: &Seams,
     heads: &Heads,
     reporters: &SeamResult<Vec<NamedSigner>>,
-    fetch: &mut Fetch<'_>,
     changelog: &mut Changelog<'_>,
     declared: &DeclaredEnvironment,
 ) -> EnvironmentStatus {
@@ -800,7 +851,7 @@ fn environment(
         None => Err(unlisted(heads, channel)),
         Some((_, Err(not))) => Err(not.clone()),
         Some((_, Ok(Channel::Empty { .. }))) => Err(empty(declared)),
-        Some((_, Ok(Channel::At { chain, .. }))) => runs(seams, reporters, fetch, declared, chain),
+        Some((_, Ok(Channel::At { .. }))) => runs(seams, reporters, declared),
     };
     let moves_on = moves_on(heads, declared, listed.map(|(d, _)| d));
     let state = state(declared, &should, &runs, moves_on.as_ref());
@@ -926,21 +977,22 @@ fn empty(declared: &DeclaredEnvironment) -> SeamError {
     )
 }
 
-/// What `declared` runs, its newest report across the indexes `chain`
-/// moved to, fetched through `fetch` and counted through `reporters`
+/// What `declared` runs, its newest report of the reports the keeper
+/// holds of it, as last read included, counted through `reporters`
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// status-reads-what-an-environment-runs-from-its-reports).
 fn runs(
     seams: &Seams,
     reporters: &SeamResult<Vec<NamedSigner>>,
-    fetch: &mut Fetch<'_>,
     declared: &DeclaredEnvironment,
-    chain: &[(Digest, Promotion)],
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
-    let indexes: Vec<Digest> = chain.iter().map(|(_, p)| p.to.index.clone()).collect();
-    let fetched = fetch.reports(&declared.name, &declared.channel, &indexes)?;
-    let counted = newest_of(seams, reporters, &fetched.reports)?;
+    let (reports, read) = kept_reports(
+        seams.ledger.as_ref(),
+        &declared.name,
+        &declared.channel.component_name(),
+    )?;
+    let counted = newest_of(seams, reporters, &reports)?;
     let report = counted.newest.report;
     Ok(Runs {
         version: report.version,
@@ -949,7 +1001,7 @@ fn runs(
         at: report.at,
         claim: counted.newest.claim,
         signer: counted.signer,
-        read: fetched.read,
+        read,
     })
 }
 

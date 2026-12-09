@@ -45,6 +45,7 @@ pub(super) fn read(bytes: &[u8], signer: &SignerId) -> Result<Envelope, String> 
                 sig: STANDARD
                     .decode(&s.sig)
                     .map_err(|e| format!("signature {} is not base64: {e}", n + 1))?,
+                material: None,
             })
         })
         .collect::<Result<_, String>>()?;

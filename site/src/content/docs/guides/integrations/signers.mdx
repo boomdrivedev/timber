@@ -1,6 +1,6 @@
 ---
 title: Signers
-description: The signer seam, the key in a key service and the host key that fill it, and keyless signing designed to.
+description: The signer seam, and the key in a key service, the host key and a CI job's workflow identity through Sigstore that fill it.
 sidebar:
   order: 4
 ---
@@ -19,7 +19,8 @@ that no identity is at hand. **verify** takes an attestation and the
 signers a policy names and answers which signer made it, or that none
 of them did. **reads** takes a signer as a policy lists it and answers
 whether its listing is of the profile's own form: a host key's names an
-SSH key type, a KMS key's is a key ARN. It reads the listing's text
+SSH key type, a KMS key's is a key ARN, a workflow identity's is a
+GitHub workflow's URL on a ref. It reads the listing's text
 alone, and a listing of the profile's form that does not parse is still
 the profile's, so verify answers it unreadable, naming the signer. A
 claim counts for a verdict only through a signer the policy names and a
@@ -39,11 +40,132 @@ passes over it.
 |---|---|---|---|
 | a key in AWS KMS | C.7, a key in a key service | a key the host's cloud identity may use and never export, through the host's role; the signer's name is the key's, and verification uses its public half | built |
 | a host key | C.8 | a key file on the host, as sluice's signers hold theirs, read at each signature and kept nowhere; verification uses the public key the policy lists | built |
-| keyless with Sigstore | C.9 | a short-lived certificate bound to an identity from the owner's identity provider, logged in a transparency log, as Sigstore issues and cosign uses, public or private | designed |
+| keyless with Sigstore | C.9, a CI job's workflow identity | a short-lived certificate Sigstore's certificate authority issues for a GitHub Actions job's ID token at each signature, logged in Sigstore's transparency log, the public-good instance or another; verification uses a trusted root timber is given and reaches no service | built |
 
 The operator binds the signers for a host (92). A machine an agent runs
-on holds an offering signer; the gate holds the accepting one; and no
-host configuration holds both.
+on holds an offering signer; main's CI job signs the policy's move by
+its own workflow identity, which no person keeps; a person holds the key
+that signs their own move. There is no gate and no accepting signer:
+timber signs no acceptance.
+
+## What a signer may claim
+
+The policy file names each signer under `[signers.<name>]`, with the one
+key its profile verifies it by and `kinds`, what it may claim:
+`provenance`, `verdict` (with `checks`), `test`, `review`, `rebuild`,
+`promotion`, `report` and `link`. A `link` is the publisher's claim about
+a version's index that names its landing: the landed revision and the
+digest of each verdict the landing recorded for it, which each publish
+signs before the version is named. A `require` of kind `link` is asked
+of every artifact, and a link on the index satisfies it.
+`acceptance` is no kind a signer claims, and
+no `require` names it: each check of a move works out from a version's
+claims whether it carries every claim `[acceptance]` requires, and
+`acceptance` written in a `kinds` or a `require` is unreadable naming
+its table. An acceptance a store still holds from before stays readable
+as made and counts for no check.
+
+A channel's **promoters** sign the policy's move of it, `timber follow`,
+which main's CI job runs after its publish: for a given channel, or one
+an environment's words make, every signer `[signers]` lets claim a
+`promotion`; for a channel declared by hand, the signers its `require`
+names that may claim one. A channel's **approvers** sign a person's
+move of it, `timber promote`: the signers its `approvers` names, each
+one that may claim a `promotion`, or, where it names none, every signer
+that may claim one. A line under a channel narrows who signs a move of
+it and never widens it. A move's claim names its kind, `ci` or `person`,
+and every apply checks its signer against the list that kind names:
+
+```toml
+[signers.main]                   # main's CI job, by its workflow identity
+workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+
+[signers.desk]                   # a person's key
+ssh = "ssh-ed25519 DDDD… person@desk"
+kinds = ["promotion"]
+
+[channels.stable]                # only desk moves stable by hand
+approvers = ["desk"]
+```
+
+A move the policy makes counts only where main's workflow signed it in a
+run on the governed branch, and where each artifact of the version
+carries a provenance one of the channel's promoters made in a run on
+that branch at the version's revision: a key's move, or a version built
+on a laptop or another branch, moves no channel. A person's move is
+never made in a CI job's run, whatever list its signer is on. Each move
+is told so before it is appended: `timber follow` and `timber promote`
+verify their own signed move as an apply would, and a move no apply
+would count appends nothing. Until a person signs by their passkey, a
+key the policy names stands for the person.
+
+### A CI job's workflow identity
+
+In a GitHub Actions job, timber signs each claim and each move with the
+job's own workflow identity (C.9): at each signature it asks the job's
+ID token, for the audience `sigstore`, from the URL the job gives in
+`ACTIONS_ID_TOKEN_REQUEST_URL`, makes a key for that signature alone,
+gets a certificate for the token's identity from the Sigstore instance's
+certificate authority, signs the envelope's DSSE pre-authentication
+encoding and logs the signature in the instance's transparency log. It
+keeps the token, the key and the certificate nowhere once the signature
+is made (64); the signature carries the certificate and the log's entry
+beside its bytes. A job without the `id-token: write` permission gives
+no ID token, and a sign there is absent, saying so; a certificate
+authority or a log that cannot be reached is unreadable, naming it.
+
+The policy lists the signer by the identity of one workflow on one ref,
+the identity GitHub Actions' token issuer gives a run of it:
+
+```toml
+[signers.main]
+workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+```
+
+The ref is part of the identity, so the same workflow on another branch
+is another signer. A listing of this form that names no ref, or does not
+parse, is unreadable, naming the signer.
+
+main's CI job binds it in its `[signing]`, naming the signer it signs
+as:
+
+```toml
+[signing]
+signer = "main"
+workflow = "github-actions"
+```
+
+`workflow` reads `github-actions` alone, and stands beside no key. Such
+a host promotes nothing, since a person's move is never signed by a CI
+job. `[sigstore]` names another Sigstore instance, by the paths of its
+trusted root and its signing configuration:
+
+```toml
+[sigstore]
+root = "~/.config/timber/sigstore/trusted_root.json"
+signing = "~/.config/timber/sigstore/signing_config.json"
+```
+
+With none, the instance is Sigstore's public-good one, as the pinned
+Sigstore crates carry its trusted root and signing configuration. Its
+log is public: each signature logs the repository's owner and name, the
+workflow, the ref and the revision there, for good, so a private
+repository names an instance of its own.
+
+Every host binds the workflow identity verify-only. verify reaches no
+service, the instance's included: it rebuilds Sigstore's bundle from the
+envelope and the signature's certificate and log entry, and tells it
+under the bound trusted root, the certificate chaining to a certificate
+authority the root names and naming the listed identity with GitHub
+Actions' token issuer, its certificate timestamp from a log the root
+names, its entry included under a log key the root names, and the
+signature over the envelope (142). A certificate lives minutes and is
+told at the time the log gives, so a workflow identity is never told
+expired (81). verify names the run the signature was made in, from the
+certificate: the branch it ran on, where its ref is a branch, and the
+revision it ran at, which every check of the policy's move asks.
 
 ### The host key
 
@@ -76,8 +198,8 @@ key file's path, absolute or beginning `~/` (see
 [self-hosting](/guides/self-hosting/)). A key file the table
 names that is not there is absent, naming the identity and the path.
 
-A host with no file, or a file with no `[signing]`, publishes and
-promotes with the given host key, `~/.local/share/timber/host/signing.key`,
+A host with no file, or a file with no `[signing]`, publishes, follows
+and promotes with the given host key, `~/.local/share/timber/host/signing.key`,
 under `$XDG_DATA_HOME` where it is set (118, C.8). The first claim it
 signs makes it: an Ed25519 key in OpenSSH's form with no passphrase,
 readable by its owner alone, the form sluice signs with, its directory
@@ -134,7 +256,7 @@ Grant, in the key's policy:
 
 - the signing host's role `kms:Sign` and `kms:DescribeKey`;
 - every account and role that verifies `kms:GetPublicKey` and
-  `kms:DescribeKey`, the gate's and each consumer's among them.
+  `kms:DescribeKey`, each host that applies and each consumer among them.
 
 The host signs through its own AWS credentials, found as the AWS tools
 find them at each signature: the environment, the AWS profile and its
@@ -167,8 +289,8 @@ without reaching KMS. A host with no AWS credentials that may read the
 key answers unreadable, naming the key, never a pass.
 
 To retire a key, disable it: its signatures are reported as made by
-their signer and expired (81), and still count where they counted when
-they were accepted. Enable it again and they are reported not expired.
+their signer and expired (81), and still count where a move counted them
+when it moved the channel. Enable it again and they are reported not expired.
 Never schedule a key's deletion while anything it signed is in use:
 once deletion is scheduled, KMS gives out its public half no more, and
 every claim it signed is answered unreadable.

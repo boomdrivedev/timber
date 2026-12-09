@@ -25,8 +25,10 @@ versions, packages, signs and pushes what the build left as OCI artifacts
 into a registry you own: ECR, GHCR, Harbor, zot, or a file-based OCI layout
 on disk. To each artifact's digest it attaches attestations as OCI
 referrers: the build's provenance, sluice's signed check verdicts for the
-landed commit, and the test results. The bytes that passed the gate are the
-bytes that run. Your artifacts, in your account.
+landed commit, and the test results. Main's CI job moves `beta` by
+`timber follow`, a person's key moves `stable`, and every apply checks the
+move it runs: the bytes each move was checked against are the bytes that
+run. Your artifacts, in your account.
 
 [The roadmap](/roadmap/) orders the work of building it.
 
@@ -48,8 +50,9 @@ rebuilt on its way to production.
   </Card>
   <Card title="A release system" icon="rocket">
     Channels such as `beta` and `stable` point at versions and move only by
-    a signed promotion. Environments subscribe to a channel and a reconciler
-    converges them, push or pull.
+    a signed promotion, recorded first in timber's store for your drive.
+    Environments subscribe to a channel and a reconciler converges them,
+    push or pull.
   </Card>
   <Card title="Attestations that travel" icon="approve-check">
     Provenance, sluice's verdicts, test results and reviews hang off the
@@ -101,4 +104,5 @@ every environment runs.
 The family's own repositories, which sluice already lands, run timber
 first: a file-based OCI layout on disk, ECR as the registry, moon's remote
 cache backed by the store, and `beta` and `stable` channels moved from the
-command line with signed promotion records.
+command line with signed promotion records, kept in timber's store for
+the drive each command names.

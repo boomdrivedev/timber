@@ -61,12 +61,12 @@ once for both parts (40, 88, rule core.50).
 ### Requirement: What an environment runs is its newest counted report
 
 What an environment runs SHALL be its newest counted report among the
-report claims of that environment and component attached to the
-indexes its channel's chain moved to, with its version, its index, the
-time the target says it converged, the apply's moment, the claim's
-digest and its signer (43, 91, 98). It SHALL never be asked of a target
-(60). Where no report counts, it SHALL be absent naming the
-environment, saying so where the policy lets no signer claim one (58).
+reports the keeper holds of that environment and component, with its
+version, its index, the time the target says it converged, the apply's
+moment, the claim's digest and its signer (43, 91, 98). It SHALL never
+be asked of a target or of the store (60). Where no report counts, it
+SHALL be absent naming the environment, saying so where the policy lets
+no signer claim one (58).
 
 #### Scenario: Two reports, the later counted
 
@@ -102,51 +102,6 @@ naming what could not be told, never passed over (rule core.42).
 
 - **WHEN** `srv`'s newest report counts through a host key and an older one carries a signature only a key service could tell
 - **THEN** `srv` runs the newest report's version, and the older one is never told
-
-### Requirement: The reports are fetched into the host's copy
-
-Status SHALL fetch each environment's reports from the store, the
-claims of each index its channel's chain moved to, asked once per
-status whichever environments' chains moved to it. Once every index's
-claims are read, it SHALL keep that environment's report claims, each
-with its index and uncounted, in the host's copy under the repository's
-common git directory, with the moment it fetched them, and write
-nothing else (60, 61).
-
-#### Scenario: One index asked once
-
-- **WHEN** `srv` and `desk` follow channels whose chains both moved to one index
-- **THEN** the store records one call of `claims_of` for that index in the one status
-
-#### Scenario: The copy read with a file reader
-
-- **WHEN** `srv`'s copy is read as plain JSON from its file
-- **THEN** it names the moment of the fetch and each report claim with the index it is attached to, and nothing else
-
-### Requirement: The copy answers where the store does not
-
-Where the store answers any index's claims unreadable, status SHALL
-write nothing and answer from the copy, saying when it was fetched and
-carrying the store's words verbatim (59, 60, S10). With no copy, what
-the environment runs SHALL be unreadable naming its reports with the
-store's words. An index the store answers absent, and a copy that
-cannot be read or written, SHALL be unreadable naming the index or the
-file, the copy left as it was (58).
-
-#### Scenario: The store unreachable after a fetch
-
-- **WHEN** status is asked once, every operation of the store is then faulted unreadable, and status is asked again
-- **THEN** the second answer shows each environment running what the first showed, saying the reports were read as last fetched at the first's moment with the store's words, nothing refused
-
-#### Scenario: Never fetched, the store unreachable
-
-- **WHEN** status is asked on a host that never fetched `srv`'s reports, with the store unreadable
-- **THEN** what `srv` runs is unreadable naming its reports with the store's words, its state is unread, and status exits 0
-
-#### Scenario: An index the store does not hold
-
-- **WHEN** the store answers absent for an index `srv`'s channel's chain moved to
-- **THEN** what `srv` runs is unreadable naming that index, and the copy holds what it held before
 
 ### Requirement: Each environment's state
 
@@ -286,6 +241,24 @@ it; `--json` SHALL carry the part in the one answer form (57).
 
 - **WHEN** `timber status` is asked as text and with `--json` while `srv` is behind by two versions
 - **THEN** the text prints `srv` behind with both versions and their notes indented beneath, and the JSON carries the same part, counts and versions, value for value
+
+### Requirement: The keeper answers the reports as it last read them
+
+Where the keeper answers an environment's reports as last read, status
+SHALL answer what the environment runs from them, saying when they were
+read and carrying the keeper's words verbatim. Reports the keeper
+cannot read SHALL make what the environment runs unreadable with its
+words, and status SHALL exit 0 (58, 59, 60).
+
+#### Scenario: The store's sync cut off
+
+- **WHEN** the keeper answers `srv`'s reports as last read at a moment with the words `connection refused`
+- **THEN** status shows `srv` running what its newest counted report names, saying it was read at that moment with `connection refused`, nothing refused
+
+#### Scenario: Reports that cannot be read
+
+- **WHEN** the keeper's reports of `srv` are faulted unreadable with the words `database disk image is malformed`
+- **THEN** what `srv` runs is unreadable with those words, its state is unread, and status exits 0
 
 ### Requirement: Status shows what runs each environment's apply
 

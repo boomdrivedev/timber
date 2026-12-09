@@ -31,8 +31,11 @@ where it stays while your agents run.
   prints in its checkout: the branch and the landed revision its policy
   was read at, each channel with its version or that it is empty and the
   chain of promotions that put it there, newest first, with the version
-  each moved from, who asked, when, and the claim; then the environments'
-  counts and every environment with its state, what it runs and since
+  each moved from, who asked, when, and the claim; then the drive the
+  answer was read from, its store, and the store's sync: no backend, or
+  whether it is connected, how many events wait to go, and the cloud's
+  refusal of a push or of the token, in the cloud's words; then the
+  environments' counts and every environment with its state, what it runs and since
   when or why that cannot be read, what it should run, what it waits on,
   and beside one that is behind the notes of every version between; then
   what this host published.
@@ -41,7 +44,7 @@ An answer that is not a value leads with its own word wherever it stands,
 `absent`, `refused` or `unreadable`, and the source's own words follow it
 unchanged. Digests and revisions are shown short; the JSON holds them
 whole. The pane renders what the process answers and works out nothing
-of its own: it counts nothing and reads no store, ledger, policy or git.
+of its own: it counts nothing and reads no store, keeper, policy or git.
 
 It asks again every five seconds while it is open. The keys:
 

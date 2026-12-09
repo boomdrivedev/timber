@@ -18,6 +18,8 @@
 
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
+#[path = "../keyless/mod.rs"]
+mod keyless;
 #[path = "../kms/mod.rs"]
 mod kms;
 #[path = "../npm/mod.rs"]
@@ -34,13 +36,13 @@ mod cargo_projection;
 mod cargo_served;
 mod clan_push;
 mod cli;
+mod follow;
 mod herdr_documents;
 mod host;
 mod landing_branch;
 mod landing_sluice;
 mod landings_end_to_end;
 mod laptop;
-mod ledger_git_ref;
 mod moon_cache;
 mod nix_cache;
 mod npm_projection;
@@ -50,7 +52,6 @@ mod policy_file;
 mod pool_run_publish;
 mod promote;
 mod prune;
-mod publish_tells_the_gate;
 mod push_after_landing;
 mod registry_store;
 mod serve;
@@ -66,6 +67,7 @@ mod live {
     mod cachix;
     mod dash0;
     mod github_release;
+    mod keyless_instance;
     mod kms_account;
     mod nix_fleet_push;
     mod registry_ecr;

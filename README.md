@@ -2,9 +2,9 @@
 
 **Phase 1 is built: v0.6.0 holds its six bolts.** It publishes a
 landing as a signed version in a store you own, replays what the
-landing's checks built from the same store, accepts and promotes
-through a gate and a signed ledger, serves npm and Cargo from it under a
-policy, and pushes a version to a Nix fleet. The design is settled in
+landing's checks built from the same store, moves each channel by a
+move whoever makes it signs, held in a signed ledger, serves npm and
+Cargo from it under a policy, and pushes a version to a Nix fleet. The design is settled in
 [boomdrivedev/blueprints](https://github.com/boomdrivedev/blueprints); the
 [roadmap](https://timber.dev/roadmap/) says what each
 bolt delivered and what phases 2 and 3 add.
@@ -19,8 +19,8 @@ layout on disk. To each artifact's digest it attaches attestations as OCI
 referrers: the build's provenance, sluice's signed check verdicts for the
 landed commit, and the test results. The same content-addressed store is
 a build cache, an artifact repository and a release system, and the bytes
-that passed the gate are the bytes that run. Your artifacts, in your
-account.
+each move was checked against are the bytes that run. Your artifacts, in
+your account.
 
 - **The site:** https://timber.dev
 - **The design book:** https://boomdrivedev.github.io/blueprints/timber/
@@ -35,9 +35,9 @@ account.
 - **publish.** Offers a landed revision's outputs as a version of each
   component it publishes: the version derived from history and claimed
   before anything is packed, each artifact with its provenance beside
-  it, the index last, and the host's gate told where its bindings name
-  one. Where the landing has verdicts it builds nothing: a host that
-  holds none of the outputs offers the cache entries they name.
+  it, the index last. It moves no channel. Where the landing has
+  verdicts it builds nothing: a host that holds none of the outputs
+  offers the cache entries they name.
 - **verify.** Says which signer the policy names made each claim on a
   version, and whether each counts.
 - **push.** Writes the cache entries a landing's build left on this
@@ -50,13 +50,25 @@ account.
 - **serve.** The host's one serving process, at one fixed address: npm
   and Cargo read the checkout's layouts from it, and every repository
   the host knows is a page with its JSON beside it.
-- **promote.** Moves a channel such as `stable` to a version by a
-  signed claim appended to a chain held in a git ref or in the store; a
-  rollback is a promotion back.
-- **apply.** Converges one environment on its channel's head, the
-  claims the channel's policy requires judged first: a Nix binary cache
-  through attic, or one machine of a clan fleet, whose report is a
-  claim beside the version.
+- **follow.** The policy's move, which main's CI job runs as a step of
+  its own after its publish: each channel that follows each publish,
+  such as `beta`, moved to the version, or, with no version, each
+  channel an `after` makes moved to what its environments last
+  reported, each signed by a key the channel's policy names among its
+  promoters.
+- **promote.** A person's move: a channel such as `stable` moved to a
+  version by a claim the person's key signs, one the channel's
+  approvers name, appended to its chain in timber's store for the
+  drive; a rollback is a promotion back.
+- **apply.** Converges one environment on its channel's head, checking
+  the move first, its signer, the run it was made in, where it moves
+  from and the claims the version carries: a policy's move counts only
+  where main's workflow signed it in a run on the governed branch and
+  built each artifact of the version there, a person's move never comes
+  from a CI job, and each move was told so before it was appended. It
+  converges a Nix binary cache through attic, or one machine of a clan
+  fleet, whose report is a claim beside the version. It moves no
+  channel.
 - **status.** Where each channel is and the chain that put it there,
   and what each environment runs and should run, read on any machine.
 - **policy.** The policy in force at the branch's landed head.
@@ -71,8 +83,8 @@ host's bindings file from options named as the file names them, and
 installs timber.
 
 One store at three levels of trust: a cache hit says someone built it, an
-artifact says the merge queue built and signed it, and a release says it
-was promoted with proof. Environments subscribe to a channel and a
+artifact says the merge queue built and signed it, and a release says a
+move signed by whoever made it reached it, checked at every apply. Environments subscribe to a channel and a
 reconciler converges them, push or pull. Trust is centralized only as a
 thin layer of identity, policy and a signed ledger; execution stays on
 the machines the agents run on.

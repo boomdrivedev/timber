@@ -250,6 +250,15 @@ impl Scratch {
         Scratch { dir, remote, repo }
     }
 
+    /// The repository's `origin` named by an address that names
+    /// `owner_name`, `<owner>/<name>`, git reading it from the bare remote
+    /// (`url.<remote>.insteadOf`): the keeper keeps a repository's records
+    /// by the owner and name its landing's remote names
+    /// (timbers-records-are-events-of-its-store-for-each-drive).
+    pub fn named(&self, owner_name: &str) {
+        named_origin(&self.repo, &self.remote, owner_name);
+    }
+
     /// The scratch directory itself.
     pub fn path(&self) -> PathBuf {
         self.repo.path.parent().unwrap().to_path_buf()
@@ -275,6 +284,19 @@ impl Scratch {
         std::os::unix::fs::symlink(on_path(program), &link).unwrap();
         link
     }
+}
+
+/// `repo`'s `origin` named by an address that names `owner_name`, git
+/// reading it from the bare remote at `remote`, as [`Scratch::named`]
+/// names a scratch repository's.
+pub fn named_origin(repo: &Repo, remote: &Path, owner_name: &str) {
+    let address = format!("https://example.com/{owner_name}.git");
+    repo.git(&["remote", "set-url", "origin", &address]);
+    repo.git(&[
+        "config",
+        &format!("url.{}.insteadOf", remote.display()),
+        &address,
+    ]);
 }
 
 /// A shell task of the scratch moon workspace, `<project>:<task>`,

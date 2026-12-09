@@ -39,7 +39,8 @@
                     "index": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
                   },
                   "predecessor": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
-                  "asked_by": "gate",
+                  "asked_by": "ci",
+                  "asker": "ci",
                   "policy": {
                     "revision": "1111111111111111111111111111111111111111",
                     "claims": [
@@ -60,7 +61,8 @@
                       },
                       "from": null,
                       "predecessor": null,
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "1111111111111111111111111111111111111111",
                         "claims": [
@@ -84,7 +86,8 @@
                         "index": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
                       },
                       "predecessor": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
-                      "asked_by": "gate",
+                      "asked_by": "ci",
+                      "asker": "ci",
                       "policy": {
                         "revision": "1111111111111111111111111111111111111111",
                         "claims": [
@@ -142,7 +145,7 @@
               "refused": {
                 "source": {
                   "seam": "ledger",
-                  "profile": "git ref, origin"
+                  "profile": "drive, timber_local"
                 },
                 "why": {
                   "fork": {
@@ -195,7 +198,7 @@
               "absent": {
                 "source": {
                   "seam": "ledger",
-                  "profile": "git ref, origin"
+                  "profile": "drive, timber_local"
                 },
                 "what": "chain of app/nightly"
               }
@@ -215,7 +218,7 @@
               "unreadable": {
                 "source": {
                   "seam": "ledger",
-                  "profile": "git ref, origin"
+                  "profile": "drive, timber_local"
                 },
                 "what": "chain of app/canary",
                 "said": "fatal: unable to access 'origin': Could not resolve host"
@@ -224,6 +227,21 @@
             "notes": []
           }
         ]
+      }
+    },
+    "sync": {
+      "answer": "ok",
+      "value": {
+        "sync": "cloud",
+        "connected": true,
+        "waiting": 2,
+        "last_error": null,
+        "token_refusal": null,
+        "push_refusal": {
+          "event": "v1.Refused",
+          "reason": "the event is past the size the cloud takes\nfor one event",
+          "since": 1793000000
+        }
       }
     },
     "environments": {
@@ -245,7 +263,7 @@
               "refused": {
                 "source": {
                   "seam": "ledger",
-                  "profile": "git ref, origin"
+                  "profile": "drive, timber_local"
                 },
                 "why": {
                   "fork": {
@@ -264,7 +282,7 @@
               "refused": {
                 "source": {
                   "seam": "ledger",
-                  "profile": "git ref, origin"
+                  "profile": "drive, timber_local"
                 },
                 "why": {
                   "fork": {
@@ -283,7 +301,7 @@
               "refused": {
                 "source": {
                   "seam": "ledger",
-                  "profile": "git ref, origin"
+                  "profile": "drive, timber_local"
                 },
                 "why": {
                   "fork": {
@@ -405,5 +423,7 @@
         ]
       }
     }
-  }
+  },
+  "drive": "local",
+  "store": "timber_local"
 }

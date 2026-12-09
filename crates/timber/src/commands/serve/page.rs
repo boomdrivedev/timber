@@ -15,7 +15,10 @@ use timber_core::{
     Environments, HeadAt, Logged, MovesOn, Overview, Repositories, RepositoryName, Row, State,
     Status,
 };
-use timber_seams::{ComponentName, Digest, Moves, Promotion, Read, SeamError, SeamResult};
+use timber_seams::{
+    ComponentName, Digest, Moves, Promotion, Read, SeamError, SeamResult, StoreSync,
+};
+use weir_resident::store::DriveId;
 
 use crate::commands::status::satisfied;
 use crate::render::utc;
@@ -163,19 +166,23 @@ fn row_html(body: &mut String, row: &Row) {
 /// notes beneath it
 /// (status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-pub fn repository(repository: &RepositoryName, answer: &SeamResult<Overview>) -> String {
+pub fn repository(
+    repository: &RepositoryName,
+    answer: &SeamResult<Overview>,
+    drive: Option<&DriveId>,
+) -> String {
     let mut body = String::from("<p><a href=\"/\">Every repository on this host</a></p>\n");
     let _ = writeln!(body, "<h1>{}</h1>", escape(&repository.to_string()));
     match answer {
         Err(not) => {
             let _ = writeln!(body, "<p>{}</p>", self::not(not));
         }
-        Ok(overview) => overview_html(&mut body, overview),
+        Ok(overview) => overview_html(&mut body, overview, drive),
     }
     document(&format!("{repository} status"), &body)
 }
 
-fn overview_html(body: &mut String, overview: &Overview) {
+fn overview_html(body: &mut String, overview: &Overview, drive: Option<&DriveId>) {
     let asked = utc(overview.asked_at);
     match &overview.channels {
         Ok(channels) => {
@@ -197,9 +204,60 @@ fn overview_html(body: &mut String, overview: &Overview) {
             );
         }
     }
+    store_html(body, drive, &overview.sync);
     environments_html(body, &overview.environments);
     body.push_str("<h2>Published from this host</h2>\n");
     published(body, &overview.published);
+}
+
+/// The drive status read, its store, and the store's sync as the keeper
+/// gives it, as the command line says them: no backend; or whether it is
+/// connected and how many events wait to go, with its last failure, the
+/// cloud's refusal of its token and of a push, each with when and its own
+/// words in a `<pre>` of their own; or the sync's own answer
+/// (a-refused-push-waits-on-its-copy-and-is-shown).
+fn store_html(body: &mut String, drive: Option<&DriveId>, sync: &SeamResult<StoreSync>) {
+    let named = escape(&crate::commands::status::kept_in(drive));
+    body.push_str("<h2>Store</h2>\n");
+    match sync {
+        Ok(StoreSync::NoBackend) => {
+            let _ = writeln!(body, "<p>{named}: no backend</p>");
+        }
+        Ok(StoreSync::Cloud(cloud)) => {
+            let _ = writeln!(
+                body,
+                "<p>{named}: {}</p>",
+                escape(&crate::commands::status::synced(cloud))
+            );
+            if let Some(failure) = &cloud.last_error {
+                let _ = writeln!(
+                    body,
+                    "<p>last failed {}</p>\n<pre>{}</pre>",
+                    utc(failure.at),
+                    escape(&failure.words)
+                );
+            }
+            if let Some(refusal) = &cloud.token_refusal {
+                let _ = writeln!(
+                    body,
+                    "<p>the cloud refuses the token</p>\n<pre>{}</pre>",
+                    escape(refusal)
+                );
+            }
+            if let Some(refusal) = &cloud.push_refusal {
+                let _ = writeln!(
+                    body,
+                    "<p>the cloud refuses a push of <code>{}</code>, since {}</p>\n<pre>{}</pre>",
+                    escape(&refusal.event),
+                    utc(refusal.since),
+                    escape(&refusal.reason)
+                );
+            }
+        }
+        Err(not) => {
+            let _ = writeln!(body, "<p>{named}</p>\n<p>{}</p>", self::not(not));
+        }
+    }
 }
 
 /// How the landing read the branch's head, as the command line says it:
@@ -399,7 +457,7 @@ fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
             if let Read::Kept { at, said } = &runs.read {
                 let _ = write!(
                     cell,
-                    ", reports as last fetched {}<pre>{}</pre>",
+                    ", reports as last read {}<pre>{}</pre>",
                     utc(*at),
                     escape(said)
                 );
@@ -421,7 +479,7 @@ fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
     let moves_on = match &environment.moves_on {
         Some(MovesOn::Asking { bound_to, at }) => {
             let whom = if environment.approvers.is_empty() {
-                "any asker the gate verifies".to_string()
+                "any signer that may claim a promotion".to_string()
             } else {
                 environment
                     .approvers

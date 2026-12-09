@@ -11,16 +11,21 @@ use crate::world::{
 };
 use timber_core::carry::{Rooted, VersionCarried};
 use timber_core::{
-    answer_json, layout_policy_body, publish, Ask, Kept, Provenance, Published, BOUND, NOTES,
+    answer_json, layout_policy_body, publish, Ask, Attached, Provenance, Published, BOUND, NOTES,
 };
 use timber_fakes::{
-    BuildOp, FakeProjection, FakeStore, Fault, LandingOp, PolicyOp, ProjectionOp, SignerOp,
-    StoreOp, Times, NOW,
+    BuildOp, FakeProjection, FakeStore, Fault, LandingOp, LedgerOp, PolicyOp, ProjectionOp,
+    Recording, SignerOp, StoreOp, Times, NOW,
+};
+use timber_seams::Ledger as _;
+use timber_seams::{
+    moved_name, ChannelId, ChannelName, DeclaredEnvironment, DeclaredPolicy, EnvironmentName,
+    MovedTo, PolicyEnvironment,
 };
 use timber_seams::{
-    AppliedBy, Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
-    Contents, Digest, EcosystemName, Envelope, Held, IndexMeta, Landing, Layout, Manifest, Miss,
-    Name, NamedSigner, Outcome, Output, PackAt, Packed, Pin, Pinned, Projection, Put, Range,
+    Act, AppliedBy, Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
+    Contents, Digest, EcosystemName, Envelope, Held, IndexMeta, Landing, Layout, Link, Manifest,
+    Miss, Name, NamedSigner, Outcome, Output, PackAt, Packed, Pin, Pinned, Projection, Put, Range,
     Rendered, Request, Required, RequiredClaim, Requirement, Response, Seam, SeamError, SeamResult,
     SignerId, Source, Store, TargetProfile, Version, Why,
 };
@@ -104,6 +109,18 @@ fn a_revision_the_branch_has_not_landed_is_refused_and_nothing_is_read() {
     assert_eq!(world.fakes.signer.calls(), []);
     assert_eq!(world.fakes.store.calls(), []);
     no_pack(&world);
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    let refusal = &refusals[0];
+    assert_eq!(refusal.act, timber_seams::Act::Publish);
+    assert_eq!(refusal.branch, Some(Branch::new("release")));
+    assert_eq!(refusal.revision, Some(world.head.clone()));
+    assert_eq!(refusal.source.seam, Seam::Landing);
+    assert_eq!(
+        refusal.words,
+        SeamError::Refused(r).to_string(),
+        "the refusal's words are not the answer's"
+    );
 }
 
 #[test]
@@ -163,7 +180,21 @@ fn a_revision_not_landed_as_last_fetched_is_refused_saying_when_and_nothing_else
     assert_eq!(world.fakes.signer.calls(), []);
     assert_eq!(world.fakes.store.calls(), []);
     assert_eq!(world.fakes.policy.calls(), []);
-    assert_eq!(world.fakes.ledger.calls(), []);
+    let recorded = world.fakes.ledger.refusals_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Publish);
+    assert_eq!(recorded[0].revision.as_ref(), Some(&later));
+    assert_eq!(recorded[0].source, Source::new(Seam::Landing, BOUND));
+    assert!(recorded[0].words.contains(WORDS), "{:?}", recorded[0].words);
+    assert!(
+        !world
+            .fakes
+            .ledger
+            .calls()
+            .iter()
+            .any(|c| c.op != LedgerOp::Record),
+        "a refused publish asked the keeper more than its record"
+    );
     no_pack(&world);
 }
 
@@ -462,11 +493,10 @@ fn a_policy_that_refuses_its_declarations_derives_claims_and_offers_nothing() {
     assert_eq!(world.fakes.build.calls(), []);
     assert_eq!(world.repo.tag_at("lib-v0.2.0"), None);
     assert_eq!(world.shared.tag_at("lib-v0.2.0"), None);
-    assert!(world
-        .kept()
-        .dir()
-        .read_dir()
-        .map_or(true, |mut d| d.next().is_none()));
+    assert!(matches!(
+        world.fakes.ledger.published(None),
+        Err(SeamError::Absent(_))
+    ));
     no_pack(&world);
     nothing_offered(&world);
 }
@@ -503,9 +533,7 @@ fn every_output_is_ensured_in_one_asking_then_reported_before_any_pack() {
             seen: seen.clone(),
         }),
     );
-    publish(&seams, &history, &Kept::at(&history), &world.ask())
-        .unwrap()
-        .components[0]
+    publish(&seams, &history, &world.ask()).unwrap().components[0]
         .1
         .as_ref()
         .unwrap();
@@ -589,7 +617,7 @@ fn the_landings_cache_entries_are_rendered_before_the_one_ensure() {
             }),
         );
     }
-    publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib"))
+    publish(&seams, &history, &world.ask_for("lib"))
         .unwrap()
         .components[0]
         .1
@@ -669,6 +697,53 @@ fn an_output_the_build_could_not_make_refuses_the_version() {
     );
     no_pack(&world);
     nothing_offered(&world);
+}
+
+// Requirement: A refused publish is recorded
+
+#[test]
+fn a_components_refused_publish_is_recorded_naming_its_version_and_no_publish_is_kept() {
+    let world = declaring(|d| {
+        d.components[0].outputs.push(output("lib-cli"));
+        lib_projections(d).insert(output("lib-cli"), eco("eco-b"));
+    });
+    let answer = world.publish_one(&world.ask_for("lib"));
+    let words = answer.as_ref().unwrap_err().to_string();
+    refused(answer);
+    let recorded = world.fakes.ledger.refusals_recorded();
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0].act, Act::Publish);
+    assert_eq!(recorded[0].component, Some(ComponentName::new("lib")));
+    assert_eq!(recorded[0].version, Some(Version::new("0.2.0")));
+    assert_eq!(recorded[0].revision.as_ref(), Some(&world.head));
+    assert_eq!(recorded[0].words, words);
+    assert_eq!(recorded[0].at, NOW);
+    assert!(matches!(
+        world.fakes.ledger.published(None),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
+fn a_refused_publish_the_keeper_cannot_record_keeps_its_answer_with_the_keepers_words() {
+    let world = declaring(|d| {
+        d.components[0].outputs.push(output("lib-cli"));
+        lib_projections(d).insert(output("lib-cli"), eco("eco-b"));
+    });
+    world.fakes.ledger.fault(
+        LedgerOp::Record,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(
+        r.why,
+        Why::Unmade {
+            outputs: vec![output("lib-cli")]
+        }
+    );
+    let beside = r.unrecorded.expect("the keeper's words beside the refusal");
+    assert!(beside.contains("disk full"), "{beside}");
 }
 
 // Requirement: An output is a pass only by the build and the landing together
@@ -951,9 +1026,7 @@ fn the_name_is_claimed_before_the_first_pack_and_the_build_never_sees_it() {
             seen: seen.clone(),
         }),
     );
-    publish(&seams, &history, &Kept::at(&history), &world.ask())
-        .unwrap()
-        .components[0]
+    publish(&seams, &history, &world.ask()).unwrap().components[0]
         .1
         .as_ref()
         .unwrap();
@@ -1049,7 +1122,7 @@ fn a_store_that_names_bytes_wrongly_is_refused_naming_both() {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(Misnaming(world.fakes.store.clone()));
-    let publish = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let r = refused(publish.components.into_iter().next().unwrap().1);
     let packed = world
         .fakes
@@ -1116,7 +1189,7 @@ fn a_pack_given_a_version_that_names_no_metadata_is_refused_naming_the_output() 
     seams
         .projections
         .insert(eco("eco-a"), Box::new(Metaless(inner)));
-    let answer = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let answer = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let r = refused(answer.components.into_iter().next().unwrap().1);
     assert_eq!(r.source, Source::new(Seam::Projection, "eco-a"));
     assert_eq!(r.why, Why::Said);
@@ -1167,7 +1240,7 @@ fn no_identity_at_hand_is_absent_and_offers_no_index() {
         signer: SignerId::new("nobody"),
         ..world.ask_for("lib")
     };
-    let publish = publish(&world.fakes.seams(), &history, &Kept::at(&history), &ask).unwrap();
+    let publish = publish(&world.fakes.seams(), &history, &ask).unwrap();
     let Err(SeamError::Absent(a)) = &publish.components[0].1 else {
         panic!("signed with no identity: {publish:?}")
     };
@@ -1225,9 +1298,9 @@ fn the_verdicts_naming_a_build_are_carried_byte_for_byte() {
     }
     for call in world.fakes.signer.calls() {
         let kind = &call.given["claim"]["kind"];
-        assert_eq!(
-            kind, "provenance",
-            "the host signed a claim of another kind"
+        assert!(
+            kind == "provenance" || kind == "link",
+            "the host signed a claim of another kind: {kind}"
         );
     }
 }
@@ -1250,8 +1323,8 @@ fn every_envelope_signed_is_held_beside_its_subject_and_nowhere_else() {
         .collect();
     assert_eq!(
         signed.len(),
-        3,
-        "two outputs' provenance and the notes' claim"
+        4,
+        "two outputs' provenance, the notes' claim and the link"
     );
     for envelope in &signed {
         let subject = Claim::from_envelope(envelope).unwrap().subject;
@@ -1262,28 +1335,27 @@ fn every_envelope_signed_is_held_beside_its_subject_and_nowhere_else() {
             .unwrap()
             .contains(envelope));
     }
-    let record = world.kept();
-    for entry in walk(record.dir()) {
-        let text = std::fs::read_to_string(&entry).unwrap();
-        assert!(!text.contains("payload"), "{text}");
-        assert!(!text.contains("signature"), "{text}");
-        for envelope in &signed {
-            assert!(!text.contains(envelope.digest().as_str()), "{text}");
-        }
+    // The record holds no envelope but the link, byte for byte the one
+    // beside the index.
+    let [held] = <[_; 1]>::try_from(world.fakes.ledger.published(None).unwrap()).unwrap();
+    let link = held.link.clone().expect("the publish holds its link");
+    assert!(world
+        .fakes
+        .store
+        .claims_of(&held.index)
+        .unwrap()
+        .contains(&link));
+    assert_eq!(
+        Claim::from_envelope(&link).unwrap().kind,
+        ClaimKind::Link,
+        "the record's envelope is no link"
+    );
+    let text = serde_json::to_string(&timber_seams::Publish { link: None, ..held }).unwrap();
+    assert!(!text.contains("payload"), "{text}");
+    assert!(!text.contains("signature"), "{text}");
+    for envelope in &signed {
+        assert!(!text.contains(envelope.digest().as_str()), "{text}");
     }
-}
-
-fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files.extend(walk(&path));
-        } else {
-            files.push(path);
-        }
-    }
-    files
 }
 
 // Requirement: Each artifact is named by its ecosystem, its name and its version
@@ -1328,7 +1400,7 @@ fn every_publisher_names_the_artifact_alike() {
         store: Source::new(Seam::Store, "registry registry.example/acme/timber"),
         ..world.ask_for("lib")
     };
-    publish(&elsewhere.seams(), &history, &Kept::at(&history), &ask).unwrap();
+    publish(&elsewhere.seams(), &history, &ask).unwrap();
     let artifact_names = |store: &FakeStore| -> Vec<Name> {
         store
             .contents()
@@ -1490,6 +1562,8 @@ fn the_artifacts_and_their_attachments_come_before_the_index_and_the_names_after
             (StoreOp::Attach, None),
             (StoreOp::Attach, None),
             put("index"),
+            (StoreOp::ClaimsOf, None),
+            (StoreOp::Attach, None),
             (StoreOp::Name, None),
             (StoreOp::Name, None),
             (StoreOp::Name, None),
@@ -1557,7 +1631,7 @@ fn a_publish_stopped_after_one_artifact_has_published_nothing() {
         }
     }
     seams.store = Box::new(SecondFails(world.fakes.store.clone(), RefCell::new(0)));
-    let publish = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let Err(SeamError::Unreadable(u)) = &publish.components[0].1 else {
         panic!("{publish:?}")
     };
@@ -1578,7 +1652,7 @@ fn a_publish_stopped_after_one_artifact_has_published_nothing() {
         );
     }
     assert!(matches!(
-        world.kept().read(&Default::default()),
+        world.fakes.ledger.published(None),
         Err(SeamError::Absent(_))
     ));
 }
@@ -1729,13 +1803,7 @@ fn the_same_revision_published_again_ends_at_the_same_index_and_writes_nothing()
     let first = world.publish(&world.ask()).unwrap();
     let store = world.fakes.store.contents();
     let tags = (world.repo.tags(None), world.shared.tags(None));
-    let record: Vec<(std::path::PathBuf, Vec<u8>)> = walk(world.kept().dir())
-        .into_iter()
-        .map(|p| {
-            let bytes = std::fs::read(&p).unwrap();
-            (p, bytes)
-        })
-        .collect();
+    let record = world.fakes.ledger.published(None).unwrap();
     let calls_before = world.fakes.store.calls().len();
 
     let second = world.publish(&world.ask()).unwrap();
@@ -1746,14 +1814,7 @@ fn the_same_revision_published_again_ends_at_the_same_index_and_writes_nothing()
         .iter()
         .all(|c| matches!(c.op, StoreOp::Resolve | StoreOp::Read | StoreOp::ClaimsOf)));
     assert_eq!((world.repo.tags(None), world.shared.tags(None)), tags);
-    let now: Vec<(std::path::PathBuf, Vec<u8>)> = walk(world.kept().dir())
-        .into_iter()
-        .map(|p| {
-            let bytes = std::fs::read(&p).unwrap();
-            (p, bytes)
-        })
-        .collect();
-    assert_eq!(now, record);
+    assert_eq!(world.fakes.ledger.published(None).unwrap(), record);
 }
 
 #[test]
@@ -1918,7 +1979,7 @@ fn the_entry_and_the_answer_name_the_store_as_the_ask_names_it() {
         panic!("lib was not published")
     };
     assert_eq!(answered, store);
-    let entries = world.kept().read(&timber_core::Filter::default()).unwrap();
+    let entries = world.fakes.ledger.published(None).unwrap();
     let kept: Vec<&Source> = entries.iter().map(|e| &e.store).collect();
     assert_eq!(kept, [&store]);
 }
@@ -1930,8 +1991,27 @@ fn a_publish_moves_no_channel_and_reaches_no_target() {
     let mut world = World::new();
     let target = world.fakes.target(&TargetProfile::new("fake"));
     world.publish_one(&world.ask_for("lib")).unwrap();
-    assert_eq!(world.fakes.ledger.calls(), []);
+    let asked: Vec<LedgerOp> = world.fakes.ledger.calls().iter().map(|c| c.op).collect();
+    assert_eq!(
+        asked,
+        [LedgerOp::Record, LedgerOp::Record],
+        "a publish asked the keeper more than its policy's record and its publish's"
+    );
+    assert_eq!(records(&world), ["policy", "publish"]);
     assert_eq!(target.calls(), []);
+    let signed: Vec<_> = world
+        .fakes
+        .signer
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == SignerOp::Sign)
+        .map(|c| c.given["claim"]["kind"].clone())
+        .collect();
+    assert_eq!(
+        signed,
+        ["provenance", "provenance", "provenance", "link"],
+        "a publish signed more than its provenance and its link"
+    );
     let named: Vec<_> = world
         .fakes
         .store
@@ -2058,15 +2138,16 @@ fn a_publish_under_a_layout_line_attaches_its_policy_to_the_index_before_any_nam
         .map(|c| (c.op, c.given["manifest"].get("index").is_some()))
         .collect();
     assert_eq!(
-        order[order.len() - 5..],
+        order[order.len() - 6..],
         [
             (StoreOp::PutArtifact, true),
+            (StoreOp::Attach, false),
             (StoreOp::Attach, false),
             (StoreOp::Name, false),
             (StoreOp::Name, false),
             (StoreOp::Name, false),
         ],
-        "the layout policy was not attached between the index and the first name"
+        "the layout policy and the link were not attached between the index and the first name"
     );
 }
 
@@ -2077,7 +2158,7 @@ fn a_publish_with_no_layout_line_attaches_nothing_of_the_given() {
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     assert_eq!(layout_policies(&world, &published), []);
     let (_, index) = version_of(&published);
-    assert_eq!(world.fakes.store.claims_of(index).unwrap(), []);
+    assert_eq!(kinds_on(&world, index), [ClaimKind::Link], "the link alone");
     let signed: Vec<_> = world
         .fakes
         .signer
@@ -2094,7 +2175,20 @@ fn a_publish_with_no_policy_file_attaches_no_layout_policy() {
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     assert_eq!(layout_policies(&world, &published), []);
     let (_, index) = version_of(&published);
-    assert_eq!(world.fakes.store.claims_of(index).unwrap(), []);
+    assert_eq!(kinds_on(&world, index), [ClaimKind::Link], "the link alone");
+}
+
+/// The kind of each claim the fake store holds beside `digest`, in the
+/// order attached.
+fn kinds_on(world: &World, digest: &Digest) -> Vec<ClaimKind> {
+    world
+        .fakes
+        .store
+        .claims_of(digest)
+        .unwrap()
+        .iter()
+        .map(|e| Claim::from_envelope(e).unwrap().kind)
+        .collect()
 }
 
 #[test]
@@ -2144,6 +2238,293 @@ fn a_policy_for_layouts_that_cannot_be_read_stops_the_publish_before_the_name() 
         .store
         .resolve(&Name::new("lib:lib-v0.2.0"))
         .is_err());
+}
+
+// Requirement: Each publish signs a link to its landing
+
+/// The links the fake store holds beside the index `published` names, in
+/// the order attached.
+fn links(world: &World, published: &Published) -> Vec<(Envelope, Link)> {
+    let (_, index) = version_of(published);
+    world
+        .fakes
+        .store
+        .claims_of(index)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| {
+            let link = Link::of(&Claim::from_envelope(&e)?)?;
+            Some((e, link))
+        })
+        .collect()
+}
+
+/// The link `published` answers.
+fn answered_link(published: &Published) -> &Attached {
+    match published {
+        Published::Version { link, .. } => link,
+        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+    }
+}
+
+/// The signer's signs of a claim of the kind `link`.
+fn links_signed(world: &World) -> usize {
+    world
+        .fakes
+        .signer
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == SignerOp::Sign && c.given["claim"]["kind"] == "link")
+        .count()
+}
+
+#[test]
+fn a_publish_signs_one_link_naming_the_revision_and_every_verdict() {
+    let world = World::new();
+    let test = world.verdict(
+        "test",
+        &build_of("lib-pack", &world.head),
+        Outcome::Pass,
+        LANDING,
+    );
+    let docs = world.verdict(
+        "test",
+        &build_of("lib-docs", &world.head),
+        Outcome::Pass,
+        LANDING,
+    );
+    let lint = world.verdict(
+        "lint",
+        &build_of("site", &world.head),
+        Outcome::Fail,
+        LANDING,
+    );
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let (_, index) = version_of(&published);
+    let [(envelope, link)] = <[_; 1]>::try_from(links(&world, &published)).unwrap();
+    assert_eq!(envelope.sole().unwrap().signer, SignerId::new(HOST));
+    assert_eq!(link.index, *index);
+    assert_eq!(link.revision, world.head);
+    assert_eq!(
+        link.verdicts,
+        [
+            test.envelope.digest(),
+            docs.envelope.digest(),
+            lint.envelope.digest()
+        ],
+        "the link names another verdict than each the landing recorded, in its order"
+    );
+    let claim = Claim::from_envelope(&envelope).unwrap();
+    assert_eq!(claim.kind, ClaimKind::Link);
+    assert_eq!(claim.build, None);
+    assert_eq!(
+        *answered_link(&published),
+        Attached {
+            kind: ClaimKind::Link,
+            signer: SignerId::new(HOST),
+            envelope: envelope.digest(),
+            on: index.clone(),
+        }
+    );
+    let json = answer_json(&Ok::<_, SeamError>(published.clone()));
+    assert_eq!(json["value"]["link"]["kind"], "link", "{json}");
+    assert_eq!(
+        json["value"]["link"]["envelope"],
+        envelope.digest().as_str(),
+        "{json}"
+    );
+    assert_eq!(json["value"]["link"]["on"], index.as_str(), "{json}");
+}
+
+#[test]
+fn a_landing_with_no_verdict_gives_a_link_naming_none() {
+    let world = World::new();
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let [(_, link)] = <[_; 1]>::try_from(links(&world, &published)).unwrap();
+    assert_eq!(link.revision, world.head);
+    assert_eq!(link.verdicts, Vec::<Digest>::new());
+}
+
+#[test]
+fn the_link_is_attached_after_the_layout_policy_and_before_any_name() {
+    let world = World::new();
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let order: Vec<(StoreOp, Option<ClaimKind>)> = world
+        .fakes
+        .store
+        .calls()
+        .iter()
+        .filter(|c| !matches!(c.op, StoreOp::Resolve | StoreOp::ClaimsOf))
+        .map(|c| {
+            let kind = (c.op == StoreOp::Attach).then(|| {
+                let envelope: Envelope =
+                    serde_json::from_value(c.given["attestation"].clone()).unwrap();
+                Claim::from_envelope(&envelope).unwrap().kind
+            });
+            (c.op, kind)
+        })
+        .collect();
+    let index = order
+        .iter()
+        .rposition(|(op, _)| *op == StoreOp::PutArtifact)
+        .unwrap();
+    assert_eq!(
+        order[index..],
+        [
+            (StoreOp::PutArtifact, None),
+            (StoreOp::Attach, Some(ClaimKind::LayoutPolicy)),
+            (StoreOp::Attach, Some(ClaimKind::Link)),
+            (StoreOp::Name, None),
+            (StoreOp::Name, None),
+            (StoreOp::Name, None),
+        ],
+        "the index put, the layout policy, the link, and only then the names"
+    );
+}
+
+/// A signer that signs as its fake does but answers a claim of the kind
+/// `link` unreadable with the words `agent locked`.
+struct LockedForLinks(timber_fakes::FakeSigner);
+
+impl timber_seams::Signer for LockedForLinks {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        if claim.kind == ClaimKind::Link {
+            return Err(SeamError::unreadable(
+                &Source::new(Seam::Signer, "fake"),
+                "the link's signature",
+                Some("agent locked".into()),
+            ));
+        }
+        self.0.sign(claim, identity)
+    }
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+    ) -> SeamResult<timber_seams::Made> {
+        self.0.verify(attestation, signers)
+    }
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        self.0.reads(listing)
+    }
+}
+
+#[test]
+fn a_link_the_signer_cannot_sign_stops_the_version_before_its_name() {
+    let world = World::new();
+    let history = world.history();
+    let mut seams = world.fakes.seams();
+    seams.signers = vec![Box::new(LockedForLinks(world.fakes.signer.clone()))];
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
+    match &publish.components[0].1 {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("agent locked"), "{u:?}")
+        }
+        other => panic!("a link not signed answered {other:?}"),
+    }
+    for name in LIB_NAMES {
+        assert!(
+            world.fakes.store.resolve(&Name::new(name)).is_err(),
+            "{name} names something"
+        );
+    }
+    assert!(
+        matches!(
+            world.fakes.ledger.published(None),
+            Err(SeamError::Absent(_))
+        ),
+        "the keeper holds a publish of a version with no link"
+    );
+}
+
+#[test]
+fn a_repeat_by_the_same_signer_signs_no_second_link() {
+    let world = World::new();
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(
+        links(&world, &second).len(),
+        1,
+        "the index carries two links"
+    );
+    assert_eq!(links_signed(&world), 1, "the link was signed again");
+    assert_eq!(answered_link(&first), answered_link(&second));
+    assert_eq!(
+        answered_link(&second).envelope,
+        links(&world, &second)[0].0.digest()
+    );
+}
+
+#[test]
+fn a_repeat_by_another_signer_attaches_its_own_link() {
+    let world = World::new();
+    world.fakes.signer.hold(&SignerId::new("laptop"));
+    let laptops = Ask {
+        signer: SignerId::new("laptop"),
+        ..world.ask_for("lib")
+    };
+    let first = world.publish_one(&laptops).unwrap();
+    world.fakes.signer.hold(&SignerId::new(HOST));
+    let second = world.publish_one(&world.ask_for("lib")).unwrap();
+    let held = links(&world, &second);
+    let signers: Vec<&str> = held
+        .iter()
+        .map(|(e, _)| e.sole().unwrap().signer.as_str())
+        .collect();
+    assert_eq!(signers, ["laptop", HOST], "each host's link, in order");
+    assert_eq!(answered_link(&first).signer, SignerId::new("laptop"));
+    assert_eq!(answered_link(&second).signer, SignerId::new(HOST));
+    assert_eq!(answered_link(&second).envelope, held[1].0.digest());
+    assert_eq!(links_signed(&world), 2);
+}
+
+#[test]
+fn a_version_named_before_its_link_takes_one_on_a_repeat() {
+    let world = World::new();
+    let first = world::published_before_links(&world);
+    assert_eq!(
+        links(&world, &first),
+        [],
+        "the store before links holds one"
+    );
+    let calls = world.fakes.store.calls().len();
+
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&again), version_of(&first));
+    let writes: Vec<StoreOp> = world.fakes.store.calls()[calls..]
+        .iter()
+        .map(|c| c.op)
+        .filter(|op| !matches!(op, StoreOp::Resolve | StoreOp::Read | StoreOp::ClaimsOf))
+        .collect();
+    assert_eq!(writes, [StoreOp::Attach], "the link alone, and nothing put");
+    let [(envelope, link)] = <[_; 1]>::try_from(links(&world, &again)).unwrap();
+    assert_eq!(link.index, *version_of(&again).1);
+    assert_eq!(answered_link(&again).envelope, envelope.digest());
+}
+
+#[test]
+fn the_keepers_publish_holds_the_link_byte_for_byte() {
+    let world = World::new();
+    world.verdicts_for_every_output("test");
+    world.pushed(&["lib-pack", "lib-docs"]);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let [(envelope, _)] = <[_; 1]>::try_from(links(&world, &published)).unwrap();
+    let [held] = <[_; 1]>::try_from(world.fakes.ledger.published(None).unwrap()).unwrap();
+    let kept = held.link.expect("the keeper's publish holds no link");
+    assert_eq!(kept, envelope);
+    assert_eq!(kept.payload, envelope.payload);
+    assert_eq!(kept.signatures, envelope.signatures);
+    assert_eq!(kept.digest(), answered_link(&published).envelope);
+    let host = NamedSigner {
+        id: SignerId::new(HOST),
+        verified_by: format!("{HOST}'s key"),
+        kinds: vec![ClaimKind::Link],
+        checks: vec![],
+    };
+    let made = timber_seams::Signer::verify(&world.fakes.signer, &kept, &[host]).unwrap();
+    assert_eq!(made.signer, SignerId::new(HOST));
 }
 
 // Requirement: The notes are an artifact of the version named in its index
@@ -2280,7 +2661,7 @@ fn a_publish_stopped_after_the_notes_keeps_no_notes_as_a_version() {
     let history = world.history();
     let mut seams = world.fakes.seams();
     seams.store = Box::new(NoIndex(world.fakes.store.clone()));
-    let publish = publish(&seams, &history, &Kept::at(&history), &world.ask_for("lib")).unwrap();
+    let publish = publish(&seams, &history, &world.ask_for("lib")).unwrap();
     let Err(SeamError::Unreadable(u)) = &publish.components[0].1 else {
         panic!("{publish:?}")
     };
@@ -2334,7 +2715,7 @@ fn no_identity_at_hand_puts_no_index_naming_the_notes() {
         signer: SignerId::new("nobody"),
         ..world.ask_for("lib")
     };
-    let publish = publish(&world.fakes.seams(), &history, &Kept::at(&history), &ask).unwrap();
+    let publish = publish(&world.fakes.seams(), &history, &ask).unwrap();
     let Err(SeamError::Absent(a)) = &publish.components[0].1 else {
         panic!("signed with no identity: {publish:?}")
     };
@@ -2447,10 +2828,13 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
         .collect();
     assert_eq!(ecosystems, ["eco-a", "eco-b"]);
     let store = world.fakes.store.contents();
-    let record = std::fs::read_dir(world.kept().dir().join("lib"))
-        .unwrap()
-        .map(|e| std::fs::read(e.unwrap().path()).unwrap())
-        .collect::<Vec<_>>();
+    let record = world
+        .fakes
+        .ledger
+        .published(Some(&ComponentName::new("lib")))
+        .unwrap();
+    assert_eq!(record.len(), 1);
+    assert_eq!(record[0].notes, None);
     let calls_before = world.fakes.store.calls().len();
 
     let second = world.publish_one(&world.ask_for("lib")).unwrap();
@@ -2469,10 +2853,11 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
         "{again:?}"
     );
     assert_eq!(world.fakes.store.contents(), store);
-    let now = std::fs::read_dir(world.kept().dir().join("lib"))
-        .unwrap()
-        .map(|e| std::fs::read(e.unwrap().path()).unwrap())
-        .collect::<Vec<_>>();
+    let now = world
+        .fakes
+        .ledger
+        .published(Some(&ComponentName::new("lib")))
+        .unwrap();
     assert_eq!(now, record);
 }
 
@@ -2698,4 +3083,225 @@ fn a_publish_to_a_store_with_no_roots_answers_nothing_of_a_root() {
         "the store was asked for a mark"
     );
     assert_eq!(record(&world), []);
+}
+
+// Requirement: A publish records the policy its landing declares
+
+/// The kind of each record the keeper was asked, in order.
+fn records(world: &World) -> Vec<String> {
+    world
+        .fakes
+        .ledger
+        .calls()
+        .iter()
+        .filter(|c| c.op == LedgerOp::Record)
+        .map(|c| {
+            c.given["record"]["record"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect()
+}
+
+/// The environment `name` of `component`, following its channel
+/// `channel` and applied by `applied_by`.
+fn environment(
+    component: &str,
+    name: &str,
+    channel: &str,
+    applied_by: Option<AppliedBy>,
+) -> DeclaredEnvironment {
+    DeclaredEnvironment {
+        name: EnvironmentName::new(name),
+        channel: ChannelId::new(
+            Some(ComponentName::new(component)),
+            ChannelName::new(channel),
+        ),
+        waits: false,
+        approvers: vec![],
+        target: None,
+        applied_by,
+    }
+}
+
+/// `environment` as a declared policy names it.
+fn named(environment: &DeclaredEnvironment) -> PolicyEnvironment {
+    PolicyEnvironment {
+        component: environment.channel.component_name(),
+        environment: environment.name.clone(),
+        channel: environment.channel.name.clone(),
+        applied_by: environment.applied_by.clone(),
+    }
+}
+
+#[test]
+fn a_publish_records_its_landings_policy_before_its_versions() {
+    let mut world = World::new();
+    let target = world.fakes.target(&TargetProfile::new("fake"));
+    let srv = environment(
+        "lib",
+        "srv",
+        "beta",
+        Some(AppliedBy::Ci("github-actions".into())),
+    );
+    world.fakes.policy.declares_at(&world.head, srv.clone());
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let policy = DeclaredPolicy {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        environments: vec![named(&srv)],
+        channels: vec![],
+    };
+    assert_eq!(publish.policy, Ok(policy.clone()));
+    assert_eq!(records(&world), ["policy", "publish"]);
+    assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
+    let (version, _) = version_of(publish.components[0].1.as_ref().unwrap());
+    assert_eq!(version, &Version::new("0.2.0"));
+    assert_eq!(target.calls(), [], "the publish reached the target");
+    let json = serde_json::to_value(&publish).unwrap();
+    assert_eq!(json["policy"]["answer"], "ok", "{json}");
+    assert_eq!(
+        json["policy"]["value"]["environments"][0]["applied_by"],
+        serde_json::json!({ "ci": "github-actions" }),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_landing_that_touched_no_component_records_its_policy() {
+    let world = World::new();
+    world.repo.tag("lib-v0.2.0", &world.head);
+    let docs = world.repo.touch("docs: a readme", &["docs"]);
+    world.fakes.landing.land(&world.main, &docs);
+    let srv = environment("lib", "srv", "beta", None);
+    world.fakes.policy.declares_at(&docs, srv.clone());
+    let publish = world
+        .publish(&Ask {
+            revision: docs.clone(),
+            ..world.ask()
+        })
+        .unwrap();
+    assert!(
+        publish
+            .components
+            .iter()
+            .all(|(_, a)| matches!(a, Ok(Published::Unchanged { .. }))),
+        "{publish:?}"
+    );
+    let held = world.fakes.ledger.policies_recorded();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].revision, docs);
+    assert_eq!(held[0].environments, [named(&srv)]);
+    assert_eq!(publish.policy, Ok(held[0].clone()));
+}
+
+#[test]
+fn a_publish_of_one_component_records_the_whole_policy() {
+    let world = World::new();
+    let (srv, www) = (
+        environment("lib", "srv", "beta", None),
+        environment("web", "www", "stable", None),
+    );
+    world.fakes.policy.declares_at(&world.head, srv.clone());
+    world.fakes.policy.declares_at(&world.head, www.clone());
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let policy = publish.policy.expect("the policy was recorded");
+    assert_eq!(policy.environments, [named(&srv), named(&www)]);
+    assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
+}
+
+#[test]
+fn environments_that_cannot_be_read_stop_no_component() {
+    let world = World::new();
+    world.fakes.policy.fault(
+        PolicyOp::Environments,
+        Fault::Unreadable("bad table".into()),
+        Times::UntilHealed,
+    );
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let (version, _) = version_of(publish.components[0].1.as_ref().unwrap());
+    assert_eq!(version, &Version::new("0.2.0"));
+    match &publish.policy {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("bad table"), "{u:?}");
+            assert_eq!(u.source.seam, Seam::Policy);
+        }
+        other => panic!("a policy that cannot be read answered {other:?}"),
+    }
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+    assert_eq!(world.fakes.ledger.publishes_recorded().len(), 1);
+    assert_eq!(records(&world), ["publish"]);
+}
+
+#[test]
+fn a_policy_the_keeper_cannot_hold_stops_no_component() {
+    let world = World::new();
+    world.fakes.ledger.fault_recording(
+        Recording::Policy,
+        Fault::Unreadable("disk full".into()),
+        Times::UntilHealed,
+    );
+    let publish = world.publish(&world.ask_for("lib")).unwrap();
+    let (version, _) = version_of(publish.components[0].1.as_ref().unwrap());
+    assert_eq!(version, &Version::new("0.2.0"));
+    match &publish.policy {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
+            assert_eq!(u.source.seam, Seam::Ledger);
+        }
+        other => panic!("a policy the keeper cannot hold answered {other:?}"),
+    }
+    let published = world.fakes.ledger.publishes_recorded();
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(published[0].version, Version::new("0.2.0"));
+    assert_eq!(world.fakes.ledger.refusals_recorded(), []);
+}
+
+#[test]
+fn a_revision_not_landed_records_no_policy() {
+    let world = World::new();
+    let ask = Ask {
+        branch: Branch::new("release"),
+        ..world.ask()
+    };
+    assert!(matches!(world.publish(&ask), Err(SeamError::Refused(_))));
+    assert_eq!(world.fakes.policy.calls(), [], "the policy was asked");
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(records(&world), ["refusal"]);
+}
+
+#[test]
+fn a_publish_under_a_root_left_records_no_policy() {
+    let world = World::new();
+    world.fakes.roots.bind(&repository("acme", "site"));
+    let store = &world.fakes.store;
+    let mark = store
+        .put_bytes(
+            &MovedTo {
+                to: repository("acme", "web"),
+            }
+            .to_bytes(),
+        )
+        .unwrap()
+        .digest;
+    store.name(&moved_name(), &mark, None).unwrap();
+    match world.publish(&world.ask()) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::RootMoved {
+                from: repository("acme", "site"),
+                to: repository("acme", "web"),
+            }
+        ),
+        other => panic!("a publish under a root left answered {other:?}"),
+    }
+    let asked: Vec<PolicyOp> = world.fakes.policy.calls().iter().map(|c| c.op).collect();
+    assert!(
+        !asked.contains(&PolicyOp::Channels) && !asked.contains(&PolicyOp::Environments),
+        "the policy's channels or environments were asked: {asked:?}"
+    );
+    assert_eq!(world.fakes.ledger.policies_recorded(), []);
+    assert_eq!(records(&world), ["refusal"]);
 }

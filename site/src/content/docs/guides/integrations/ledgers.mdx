@@ -1,78 +1,174 @@
 ---
-title: Ledgers
-description: The ledger seam, where a channel's chain is held, and the git ref and the store built to fill it.
+title: timber's store
+description: Where timber keeps its records, a store for each drive, made with weir as every tool's store is, and the keeper that reads and records through it.
 sidebar:
   order: 5
 ---
 
-The ledger is a chain per channel: every promotion is a claim the gate
-signs that names the digest of the promotion it follows, so the chain is
-ordered and tamper-evident wherever it is held (105). Where it is held
-is a seam of its own, the ledger (B.8). The gate alone appends, so a person who promotes from
-a terminal or a phone asks the gate, and the gate writes wherever the
-ledger profile the operator bound says; nobody's device commits anything. The
-same claims are attached in the store to the versions they move to, and
-where the store disagrees with the ledger, the gate rewrites the store
-from the ledger (106).
+Every record timber keeps for a drive is an event of timber's store for
+that drive: each publish, each promotion, each apply's report and each
+refusal. The store is made with weir, as every tool of the family makes
+its own (B.8). The ledger is in it: a chain per channel, every move a
+promotion claim that names the digest of the move it follows, so the
+chain is ordered and tamper-evident (105). The same claims are attached
+in the store a host binds, beside the versions they move to, and where
+that store disagrees with the chain, the next move writes it again from
+the chain (106).
 
-## The contract
+## Who signs each move
 
-The seam is two operations (120, 121). **append** takes a promotion
-claim and the digest of the promotion it names as its predecessor, and
-holds the claim at the head of its channel's chain, or refuses it naming
-the claim at the head. **chain** takes a channel and answers every
-promotion claim of it in order from the first, or that none is held. A
-channel is its component and its name, so two components' `beta` are
-two chains (125). The
-ledger never removes or reorders a claim, and answers the same chain to
-every reader for as long as it holds it (122). Two claims that name one
-predecessor are a fork, which the gate reports and never resolves by
-choosing.
+A move is signed by whoever makes it, and there is no gate:
 
-## Members
+- **The policy's move**, `timber follow`, which main's CI job runs as a
+  step of its own after its publish, is signed by main's workflow, which
+  the channel's policy names among its promoters by its workflow
+  identity. It counts only where main's workflow signed it in a run on
+  the governed branch, and built each artifact of the version there: each
+  artifact carries a provenance of the version's revision that one of the
+  channel's promoters made in a run on that branch at that revision. Its
+  claim names its asker's kind, `ci`, and its cause: the publish it
+  follows, by the version's revision and the index its name resolved to,
+  or the environments' reports it moved on, by their digests.
+- **A person's move**, `timber promote`, is signed by the person's key,
+  one the channel's approvers name, or, where the channel names none, one
+  the policy lets claim a promotion, and never in a CI job's run. Its
+  claim names its asker's kind, `person`, and no cause. A channel an
+  `after` makes takes no person's move.
+- **A move whose claim names no asker's kind**, such as one made before
+  the kinds were named, names no one who made it, so it counts for no
+  move, whoever signed it. Its claim still reads, and the channel is read
+  at the version it moved to, but each apply of its head and each walk of
+  an attached chain that meets it refuses it, naming the claim, its
+  signer and that it names no asker's kind, before its signature is
+  told.
 
-| member | profile | how | status |
-|---|---|---|---|
-| a git ref | C.13 | one ref per channel in the repository, `refs/timber/ledger/<channel>`, or `refs/timber/ledger/<component>/<channel>` where the repository declares components, each commit holding one promotion claim; append is a push that fast-forwards, and a push the remote refuses is a predecessor that is not the head; the gate's own identity pushes | built, the default |
-| the store | C.14 | the chain as the promotion claims attached to the versions they move to, walked by predecessor from the channel's name in the store, `channel/<channel>`, or `channel/<component>/<channel>` where the repository declares components, taking only the claims of that channel and component; for a store the operator can trust to retain untagged claims, which a registry whose retention rules expire them by age is not | built |
+Each claim names the channel and its component, the version and index
+it moves to and from, the move it follows, who signed it and its kind,
+the policy it was judged under with the claims that satisfied it, and
+when. Every apply checks the move at the head of its channel again: its
+signer for its kind, the run it was made in, that it moves from where
+the move before it left the channel, for a bound channel that the chain
+of the channel it is bound to held the version, for the policy's move
+the version's build record, and the claims its version carries.
 
-The host binds one in its bindings file, `[ledger] git_ref = { remote =
-"origin" }` or `[ledger] store = {}`; see
-[self-hosting](/guides/self-hosting/). A host with no file, or
-a file with no `[ledger]`, binds the git ref on the remote its landing
-reads, written in `[landing]` or the checkout's own `origin` or one
-remote (118, C.13): each read fetches the channel's chain from it, and
-each append pushes to it as the branch is pushed, fast-forward only,
-with the host's own git credentials. So a second machine of the same
-repository reads the chain the first appended with nothing written.
-Where the landing has no remote, the repository's own refs hold the
-chain, where it keeps its branch, and nothing is pushed.
+Each move is told before it is appended. `timber follow` and
+`timber promote` sign their move, then verify their own signature through the
+list its kind names, with the run it was made in, and only then ask the
+keeper to append it. A move no apply would count, such as one a host
+signs as a name whose key or identity it does not hold, or one made in a
+run on another branch, is refused and recorded as a refusal of
+`promote`, and nothing is appended, attached or moved.
 
-## Read as last read
+## The chain a move brings
 
-Where the source holding a chain does not answer, the chain is answered
-as this host last read it, saying when and carrying the source's own
-words, and nothing is appended to it or moved from it (60, 61).
+Where the keeper holds none of a channel's chain while the channel's
+name in the store names an index, the first move, the policy's or a
+person's, walks the chain back from that name through the promotion
+claims attached to each index. Each claim walked counts through the
+signers its own kind of move names; one that names no asker's kind, one
+that does not count, or a fork, refuses the move naming it. The walked chain is appended, as signed and
+in order, only with the move's own promotion, so a move refused appends
+none of it.
 
-- **The git ref.** Every read fetches the remote's ref into the
-  repository's own copy, which only moves forward; a remote that no
-  longer extends the copy is a fork, or a loss of the claims it no
-  longer holds, and is reported, never chosen. Where the remote does not
-  answer, the chain is the copy's, as of the last time this repository
-  fetched or wrote it, from its reflog, with git's words.
-- **The store.** Every chain the host reads is kept, with the time it
-  was read, in `timber/ledger/<channel>.json`, or
-  `timber/ledger/<component>/<channel>.json`, under the repository's
-  common git directory, beside the record of published versions. Where
-  the store does not answer, the chain is that file's, with the store's
-  words. The file holds the chain and nothing else.
+## The drive
 
-A hosted backend binds its own append-only log as its ledger; the chain
-is the same bytes, so it moves between profiles by copying claims.
+A command takes its drive from `--drive`, else `TIMBER_DRIVE`, else
+`local`. A drive is letters, digits, `-` and `_`; any other drive is
+refused, naming it, before anything is read. `publish`, `promote`,
+`follow`, `apply`, `rebuild` and `status` each name the drive they read or
+recorded in, last in their text and as the member `drive` of their JSON.
+No tool maps a repository to a drive: the caller names it, as flume
+names its place's drive to sluice and to timber.
 
-## Adding one
+## The folder
 
-A ledger profile implements the one ledger interface and nothing of the
-core, and is bound for a host by the operator (92). It passes the one
-conformance suite, which holds it to Parts A and B; a profile that fails
-the suite is not one (93).
+The store of a drive is named `timber_` and the drive, and kept in
+`stores/timber_<drive>/` of timber's state folder,
+`$XDG_STATE_HOME/timber`, or `~/.local/state/timber` where that is unset.
+It keeps its events across every opening. Delete the folder and timber
+gets its records back: `timber rebuild` records each publish and each
+report again from the bound store and git, and each channel's chain
+comes back from the promotion claims attached in the store at its next
+move (63). A refusal is kept in timber's store
+alone, so a deleted store's refusals are gone.
+
+The bindings file binds no store of timber's own. A `[ledger]` table is
+unreadable, naming it and saying that each chain is kept in timber's
+store for the drive; the git ref and store ledgers timber once bound,
+under `refs/timber/ledger/` or as walked claims, are gone, and nothing
+reads them.
+
+## The sync
+
+The store of a drive syncs with its object in the cloud while the
+`host.toml` of an account in flume's configuration folder names the
+drive. The drive `local` never syncs. Status answers the sync beside the
+channels, on the command line, in its JSON and on the host's page: no
+backend; or whether the store is connected, how many events wait to go,
+its last failure, and the cloud's refusal of the token or of a push,
+naming the event refused and the reason.
+
+A store read from its source answers as read from it: always for a store
+with no backend, and for a synced store while its sync is connected and
+no event waits to go. Otherwise it answers a chain or a report as last
+read, with the moment it was last read from the source and the sync's
+own words, and unreadable where it was never read so (60, 61).
+
+## The leader
+
+The host's one serving process leads timber's store of each drive a
+command asks of it, on `keeper.sock` in the state folder, and syncs it.
+A command asks the serving process where one answers. Where none does,
+it opens the store alone, with no backend, for its own length, and waits
+up to 30 seconds while another command holds it. A command that writes
+to a drive an account names starts the serving process, as the first
+asker does; a read starts none.
+
+The leader appends a promotion in one commit: it reads the channel's
+chain, refuses a fork naming both claims, refuses a predecessor that is
+not the head naming the head, and then commits one `Promoted` event.
+Two hosts that sync one drive can each append after one head between a
+pull and a push; every reader then refuses the chain as a fork, naming
+both, and never chooses between them.
+
+## The events
+
+| event | what it holds |
+|---|---|
+| `Published` | one publish: the component, version, tag, revision, branch and index, the store it went to, the commits its notes were rendered from, and the publish's signed link to its landing whole, its envelope as signed with its digest; an event written before links holds none and reads as written |
+| `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
+| `Reported` | one apply's report of an environment, as its host signed it, with the index it is about |
+| `Refused` | one refusal of a publish, a move, the policy's or a person's, or an apply, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
+| `Declared` | the policy a landing declares: each environment with its component, the channel it follows and what runs its apply, and each channel in force with the channel it is bound to and the environments it comes after; the publish records it, held once where the repository's newest declares the same |
+
+The cloud reads a repository's environments, the channel each follows
+and what runs its apply, from the repository's newest `Declared` event
+alone, and reads no repository's content. An apply still reads the
+policy from the landed revision, so a `Declared` event moves nothing.
+
+timber never removes or rewrites an event. Its tables keep a row for
+each event, never a head alone, so a copy that starts from the cloud's
+snapshot still reads every entry of each chain. A wrong move is undone
+by a promotion back, which is a new event.
+
+A moved repository's chains are read across its roots, oldest first, as
+the record of claimed versions names them, and appended under the bound
+root alone; a carry appends nothing.
+
+## The keeper
+
+The core reaches the store through one seam, the keeper: it appends and
+reads chains, records a publish, a report, a refusal or a policy, and
+answers the publishes, the reports, the refusals, the policies and the
+sync (120, 121). It answers each publish with its link byte for byte,
+held to its digest, or with none where it was recorded with none, and
+holds a publish once by its component and version whatever link a later
+record of it carries. It writes a policy only where the repository's newest
+policy event, read from the source, declares other environments or
+channels; read as last read, it writes the policy whatever its copy
+holds. A channel is its
+component and its name, so two components' `beta` are two chains (125).
+The keeper never removes or reorders a claim, and answers the same
+chain to every reader of one drive for as long as it holds it (122).
+The one conformance suite holds the store for the drive and the fake
+keeper alike (93).

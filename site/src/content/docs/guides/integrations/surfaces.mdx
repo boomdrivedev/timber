@@ -20,23 +20,26 @@ absence, an absence as a refusal, or either as unknown; a refusal names
 the first claim found wanting and why, and carries the underlying
 store's, signer's or ecosystem's own words verbatim beside timber's
 (58, 59). Asking what timber holds reaches no signer and no target; it
-reaches a store only to fetch a chain the store holds or an
-environment's reports into the host's copy, and writes nothing but that
-copy (60).
+reads timber's store for the drive, asks the store a host binds
+nothing, and writes nothing (60).
 
 ## What status shows
 
 `timber status` answers in any checkout of a repository, on any
 machine, one that never published included: a fresh clone on a host
 with no bindings file is bound to the branch, or sluice where the
-repository is set up for it, the git ref ledger and the given layout as
-its store, opened and never made, and nothing is written to bind it
-(118). It names the branch and the landed revision
+repository is set up for it, timber's store for the drive as its keeper
+and the given layout as its store, opened and never made, and nothing is
+written to bind it (118). It names the drive it read, the drive's
+store, and the store's sync: no backend, or whether it is connected,
+how many events wait to go, and the cloud's refusal of a push or of the
+token, in the cloud's words. It names the branch and the landed revision
 its policy was read at, and then, for each channel the policy declares
 (131), its component, the channel it is bound to where it is one, and
 the version it is at or that it is empty (31). Below each version is
 the chain of promotions that put it there, newest first: the version it
-moved from, who asked, when, and the claim (33). Beneath each promotion
+moved from, who signed the move and its kind, the policy's or a
+person's, when, and the claim (33). Beneath each promotion
 are the notes of the version it moved to, so the chain reads as the
 channel's changelog (134). They are rendered again from the
 repository's own history, on any machine: the version's tag, the
@@ -46,10 +49,10 @@ version's notes that cannot be read, because the local history no
 longer holds its tag or a commit they are rendered from, are answered
 unreadable with the history's own words, and the channel's version, its
 chain and every other version's notes are shown as they are (58). The
-channels are read from the ledger alone, so every machine asking one
-ledger is answered one version per channel; a chain the ledger could
-only answer as this host last fetched it says when, with the remote's
-own words (36, 61).
+channels are read from timber's store for the drive alone, so every
+checkout asking one drive's store is answered one version per channel; a
+chain the store could only answer as last read says when, with its
+sync's own words (36, 61).
 
 Beside the channels are two parts of their own. The first is every
 environment the policy declares at the landed revision, of the
@@ -88,7 +91,11 @@ unreadable, with the reason. An environment no counted report names,
 one whose channel was never promoted among them, is unreadable saying
 so, never shown as converged (98). One that comes after others names
 them, and is never waiting on a person, since its channel moves on
-their reports (37).
+their reports, at `timber follow`, the policy's move; an apply moves no
+channel (37). Every apply checks the move at the head of its channel
+before its target is asked anything: its signer for its kind, where it
+moves from, for a bound channel that the channel it is bound to held the
+version, and the claims its version carries.
 
 Beside an environment that is behind are the notes of every version
 between what it runs and what it should, `ahead` where what it should
@@ -102,24 +109,24 @@ unreadable in its place and the others shown; where the local history
 no longer holds a commit between, the versions between are unreadable
 with git's words, and the environment's state is shown as it is (58).
 
-Status fetches each environment's reports, the claims attached to every
-index its channel's chain moved to, into the host's copy under the
-repository's common git directory, `timber/reports/`, as it fetches a
-chain a store holds (61). Where the store cannot be reached, it answers
-from the copy, saying `reports as last fetched` and when, with the
-store's own words beneath; on a host that never fetched them, what the
-environment runs is unreadable naming its reports, with the store's
-words, and status still exits 0 (59, 60). Deleting the copy loses
-nothing: the next status fetches it again (63). A report counts only
+Status reads each environment's reports from timber's store for the
+drive, where each apply records its report before it attaches it beside
+the index (61). Where the drive's sync is cut off, it answers from the
+reports as last read, saying `reports as last read` and when, with the
+sync's own words beneath; reports the store cannot read leave what the
+environment runs unreadable, with the store's words, and status still
+exits 0 (59, 60). A deleted store gets its reports back from `timber
+rebuild`, which records each report attached in the bound store (63). A report counts only
 through a signer the policy lets claim `report` (116), and status
 reaches no signer: a report signed by a key-service signer is
 unreadable naming the key, and its environment unread, until the policy
 carries the key's public half (C.7).
 
-The second part is what this host published, from its own record,
-absent on a machine that never published (61). A chain that cannot be
-read, a fork the ledger refuses and a channel never promoted are three
-answers, each carrying the ledger's own words, and one channel's or one
+The second part is what was published, from the publishes timber's
+store for the drive holds, absent on a drive no publish recorded in
+(61). A chain that cannot be read, a fork the keeper refuses and a
+channel never promoted are three answers, each carrying the store's own
+words, and one channel's or one
 environment's answer leaves every other shown (58, 59).
 `timber status --json` prints the same answer as one document, each
 environment carrying what runs its apply as `applied_by`, one key, `ci`,
@@ -145,9 +152,9 @@ each version's notes beneath its row (132). And
 `/<owner>/<name>/status.json` is exactly what `timber status --json`
 prints in its checkout. The owner and name are the last two parts of
 the address of the repository's landing's remote (49). Each page is
-rendered from the one core on each request, never by a timer, and
-writes nothing but the reports' copy, since each request fetches the
-reports as status does (57, 60, 132). Every string, the notes among
+rendered from the one core on each request, never by a timer, reads
+timber's store for the drive the serving process leads, and writes
+nothing (57, 60, 132). Every string, the notes among
 them, is escaped, and no page runs a script.
 
 `timber status --page`, run in a checkout, names its repository to
@@ -172,7 +179,7 @@ process at its one address; where nothing answers there, the pane starts `timber
 process's lock keeps the host to one (114, 132). The pane asks again
 every few seconds while it is open, keeps absent, refused and unreadable
 apart wherever one stands, each with the source's own words, and works
-out nothing of its own: it counts nothing and reads no store, ledger,
+out nothing of its own: it counts nothing and reads no store, keeper,
 policy or git (56, 58, 59). It never names a repository; a timber
 command run in a checkout of it does.
 
@@ -180,7 +187,7 @@ command run in a checkout of it does.
 
 | surface | what it is | status |
 |---|---|---|
-| the command line | `push`, `push --left`, `sync`, `rebuild`, `publish`, `verify`, `status`, `promote` and `serve`, each with a machine-readable answer | built |
+| the command line | `push`, `push --left`, `sync`, `rebuild`, `publish`, `verify`, `status`, `follow`, `promote`, `apply` and `serve`, each with a machine-readable answer | built |
 | the pages | every repository the host knows at `http://127.0.0.1:7420/`, and each at `http://127.0.0.1:7420/<owner>/<name>/status`, each with its JSON beside it, served by the host's one `timber serve` | built |
 | the command line, to come | `attest`, with a machine-readable answer | designed |
 | Claude Code | a plugin whose skill and command read status and verdicts in a session, and refuse the ecosystem's own publish command where timber is bound | designed |
