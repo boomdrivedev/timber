@@ -933,7 +933,9 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
             target: Some(timber_seams::TargetTable {
                 profile: timber_seams::TargetProfile::new(crate::world::TARGET),
                 settings: serde_json::json!({}),
+                definition: None,
             }),
+            applied_by: None,
         },
     );
     let target =
@@ -1101,7 +1103,9 @@ fn applied_on(world: &FakeWorld, channel: &ChannelId) -> (SeamResult<timber_core
             target: Some(timber_seams::TargetTable {
                 profile: timber_seams::TargetProfile::new(crate::world::TARGET),
                 settings: serde_json::json!({}),
+                definition: None,
             }),
+            applied_by: None,
         },
     );
     let target =

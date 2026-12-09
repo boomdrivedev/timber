@@ -1,0 +1,2 @@
+# A run holding a number.
+apply = [["flyctl", "deploy", "--wait", 30]]

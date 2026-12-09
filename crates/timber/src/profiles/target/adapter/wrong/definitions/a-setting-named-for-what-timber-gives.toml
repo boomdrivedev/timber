@@ -1,0 +1,5 @@
+# A setting named as a placeholder timber gives.
+apply = [["flyctl", "deploy", "--image-label", "{{version}}"]]
+
+[settings]
+version = {}

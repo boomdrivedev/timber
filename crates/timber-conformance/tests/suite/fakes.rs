@@ -7,13 +7,13 @@ use timber_conformance::core::{
     verify, version,
 };
 use timber_conformance::fakes::{
-    named, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig, FakePolicyRig,
-    FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeLandingRig, FakeLedgerRig,
+    FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
 };
 use timber_conformance::seams::ledger::LedgerRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    binding, build, landing, ledger, policy, projection, signer, target,
+    adapters, binding, build, landing, ledger, policy, projection, signer, target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
@@ -468,4 +468,12 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_run() {
     fake.in_no_run(&main);
     let in_no_run = fake.sign(&provenance, &main).unwrap();
     assert_eq!(fake.verify(&in_no_run, &[named(&main)]).unwrap().ran, None);
+}
+
+#[test]
+fn the_fake_maker_keeps_the_adapters_contract() {
+    run(adapters::GROUP, &adapters::scenarios(), &|| {
+        Box::new(FakeAdaptersRig::new())
+    })
+    .assert();
 }

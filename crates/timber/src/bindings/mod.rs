@@ -32,6 +32,11 @@
 //!
 //! [credentials]
 //! dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
+//!
+//! [adapters.fly]
+//! credentials = "value"
+//! apply = [["flyctl", "deploy", "--app", "{{app}}"]]
+//! settings = { app = {} }
 //! ```
 //!
 //! `[store]` and `[landing]` each name their profile by their one key, so
@@ -73,6 +78,17 @@
 //! family, `[signing]` is read whole by the signer profiles' family, and
 //! `[credentials]` is handed whole to the target profiles' family, under
 //! `profiles/`.
+//!
+//! `[adapters.<name>]` defines each adapter of the host's, a definition in
+//! the form timber's own take, read by the one reader of definitions with
+//! the file's path as where it is written; the targets' family binds each
+//! by its name, over timber's own of that name
+//! (timber-meets-each-system-through-an-adapter). The file defines
+//! adapters and names no target: which adapter an environment reaches is
+//! the repository's to name, in its policy file, so `[targets]` is
+//! unreadable here. An `[adapters]` that is no table of tables, or a
+//! definition the reader refuses, makes every command bound by the file
+//! unreadable naming the file, the definition's table and the key.
 //!
 //! A host with no file is bound as one whose file is empty, and a table
 //! the file leaves out is bound to the binding its seam's profile family
@@ -166,13 +182,15 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
-    Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held, IsLanded,
-    Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots, Seam,
-    SeamError, SeamResult, Seams, SignerId, Source, Store, Verdicts, Version,
+    Adapters, Branch, BuildId, Chain, ChannelId, Digest, Ecosystem, EcosystemName, Envelope, Held,
+    IsLanded, Landing, Ledger, Manifest, Name, NamedSigner, Pushed, Put, Revision, RootLeft, Roots,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Target, TargetProfile, Verdicts,
+    Version,
 };
 
 use crate::profiles::ledger::drive::client::{self, Client, Starter};
 use crate::profiles::signer::{Signing, Sigstore};
+use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::{profiles, Binding};
 
 #[cfg(test)]
@@ -205,7 +223,8 @@ pub fn data(xdg_data_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBu
 /// What the bindings file names: the store's table and the landing's,
 /// where it holds them, the host's signer, the
 /// other signers it trusts, each with no claim of its own to make, and
-/// the credentials a target's tool reads.
+/// the credentials a target's tool reads, and the host's definitions of
+/// adapters.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bindings {
     pub file: PathBuf,
@@ -215,6 +234,7 @@ pub struct Bindings {
     pub sigstore: Option<Sigstore>,
     pub trust: Vec<NamedSigner>,
     pub credentials: Credentials,
+    pub adapters: Vec<Definition>,
 }
 
 /// The credentials the bindings file's `[credentials]` names
@@ -412,6 +432,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
             file: file.to_path_buf(),
             paths: BTreeMap::new(),
         },
+        adapters: Vec::new(),
     };
     for (name, value) in tables {
         let at = format!("[{name}]");
@@ -421,7 +442,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 Some(&name),
                 format!(
                     "{name} is not a table; the file binds [store], [landing], [signing], \
-                     [sigstore], [trust] and [credentials]"
+                     [sigstore], [trust] and [credentials], and defines [adapters]"
                 ),
             ));
         };
@@ -464,6 +485,25 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     bindings.credentials.paths.insert(name.clone(), path);
                 }
             }
+            "adapters" => {
+                for (name, value) in table {
+                    let at = format!("[adapters.{name}]");
+                    let definition = value.as_table().ok_or_else(|| {
+                        unreadable(
+                            file,
+                            Some(&at),
+                            format!(
+                                "{at} is no table, and [adapters] is a table of tables, each the \
+                                 definition of the adapter it is named for"
+                            ),
+                        )
+                    })?;
+                    let origin = file.display().to_string();
+                    let read = definition::read(definition, name, &origin)
+                        .map_err(|said| unreadable(file, Some(&at), said))?;
+                    bindings.adapters.push(read);
+                }
+            }
             "build" | "projections" | "targets" | "environments" => {
                 return Err(unreadable(
                     file,
@@ -480,7 +520,8 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     Some(&at),
                     format!(
                         "{at} is no table of the bindings file, which binds [store], \
-                         [landing], [signing], [sigstore], [trust] and [credentials]"
+                         [landing], [signing], [sigstore], [trust] and [credentials], and \
+                         defines [adapters]"
                     ),
                 ))
             }
@@ -728,6 +769,42 @@ impl Landing for NoLanding {
 
     fn verdicts_of(&self, _: &Revision) -> SeamResult<Verdicts> {
         Err(NoLanding::absent())
+    }
+}
+
+/// The maker of targets from definitions of every command but apply, which
+/// binds no adapter: every definition answered unreadable, saying so; apply
+/// binds [`profiles::target::adapter::Made`]
+/// (timber-meets-each-system-through-an-adapter).
+struct NoAdapters(For);
+
+impl Adapters for NoAdapters {
+    fn defined(&self, name: &TargetProfile, _: &serde_json::Value) -> SeamResult<Box<dyn Target>> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::Target, "unbound"),
+            format!("[adapters.{name}]"),
+            Some(format!("timber {} binds no adapter", self.0.word())),
+        ))
+    }
+}
+
+impl For {
+    /// The command's word, as the command line names it.
+    fn word(self) -> &'static str {
+        match self {
+            For::Publish => "publish",
+            For::Verify => "verify",
+            For::Sync => "sync",
+            For::Push => "push",
+            For::Left => "push --left",
+            For::Rebuild => "rebuild",
+            For::Promote => "promote",
+            For::Follow => "follow",
+            For::Status => "status",
+            For::Policy => "policy",
+            For::Apply => "apply",
+            For::Prune => "prune",
+        }
     }
 }
 
@@ -1020,6 +1097,7 @@ pub fn bind_in(
             repository,
             named_repository.clone(),
             &bindings.credentials,
+            &bindings.adapters,
         )?;
         (bound, ledger()?, BTreeMap::new(), targets)
     } else {
@@ -1041,6 +1119,20 @@ pub fn bind_in(
             BTreeMap::new(),
         )
     };
+    // Apply makes a target from the repository's definition of an
+    // environment's adapter, through a store of its own, never made
+    // (timber-meets-each-system-through-an-adapter); every other command
+    // binds no adapter.
+    let adapters: Box<dyn Adapters> = if command == For::Apply {
+        let (table, named) = (store.clone(), named_repository.clone());
+        Box::new(profiles::target::adapter::Made::new(
+            Box::new(move || profiles::store::bind(&table, false, named.clone())),
+            repository,
+            &bindings.credentials,
+        ))
+    } else {
+        Box::new(NoAdapters(command))
+    };
     Ok(Binding {
         drive: drive.clone(),
         seams: Seams {
@@ -1055,6 +1147,7 @@ pub fn bind_in(
             },
             projections,
             targets,
+            adapters,
             roots: Box::new(HostRoots {
                 store: store.clone(),
                 repository: named_repository.clone(),

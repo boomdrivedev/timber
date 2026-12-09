@@ -6,16 +6,18 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Build, Ecosystem, Landing, Ledger, Policy, Projection, RepositoryName, Seam, SeamError,
-    SeamResult, Signer, Source, Store, Target, TargetProfile,
+    Adapters, Build, Ecosystem, Landing, Ledger, Policy, Projection, RepositoryName, Seam,
+    SeamError, SeamResult, Signer, Source, Store, Target, TargetProfile,
 };
 
 /// Exactly one store written, one build asked, one landing read, one
-/// policy and one ledger appended to; the signers bound for the host; and
-/// any number of projections, by ecosystem, and targets, by the profile
-/// each implements, which an environment's target names
-/// (the-host-binds-its-seams-in-one-file). How the host's bindings file
-/// fills it is a profile's.
+/// policy and one ledger appended to; the signers bound for the host; any
+/// number of projections, by ecosystem, and targets, by the adapter each
+/// is bound as, which an environment's target names
+/// (the-host-binds-its-seams-in-one-file); and one maker of targets from
+/// the repository's definitions
+/// (timber-meets-each-system-through-an-adapter). How the host's bindings
+/// file fills it is a profile's.
 pub struct Seams {
     pub store: Box<dyn Store>,
     pub build: Box<dyn Build>,
@@ -25,6 +27,10 @@ pub struct Seams {
     pub signers: Vec<Box<dyn Signer>>,
     pub projections: BTreeMap<Ecosystem, Box<dyn Projection>>,
     pub targets: BTreeMap<TargetProfile, Box<dyn Target>>,
+    /// The binding's one maker of targets from the repository's
+    /// definitions, which the core asks where an environment's target
+    /// carries one (timber-meets-each-system-through-an-adapter).
+    pub adapters: Box<dyn Adapters>,
     /// The root the one store written is bound for, and the store and
     /// ledger of a root the repository left, which are that store's and
     /// that ledger's over another repository of it

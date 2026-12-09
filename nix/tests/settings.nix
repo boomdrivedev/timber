@@ -2,8 +2,8 @@
 # each rendered to its file under nix/tests/files
 # (timbers-flake-gives-a-module-for-the-bindings-file). Between them,
 # laptop, fleet and workflow hold every key the module declares but
-# `credentials`, each seam's profiles split across them, since a seam's
-# table names one; timber's reader reads each
+# `credentials` and `adapters`, each seam's profiles split across them,
+# since a seam's table names one; timber's reader reads each
 # (the_modules_files_are_read_as_written).
 {
   # "No settings": nothing set.
@@ -46,5 +46,20 @@
   credentials.credentials = {
     dash0 = "/run/secrets/dash0-token";
     npm = "/run/secrets/npm-token";
+  };
+
+  # "A host's adapter": one adapter for a system timber does not know, and
+  # nothing else.
+  adapters.adapters.fly = {
+    settings.app = { };
+    credentials = "value";
+    apply = [
+      [
+        "flyctl"
+        "deploy"
+        "--app"
+        "{{app}}"
+      ]
+    ];
   };
 }

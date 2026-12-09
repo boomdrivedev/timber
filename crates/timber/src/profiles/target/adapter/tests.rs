@@ -1,0 +1,756 @@
+//! The target over a definition, its programs and git each answered by a
+//! stand-in (timbers-unit-tests-answer-each-program-with-a-stand-in): its
+//! reads and its applies.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use serde_json::{json, Value};
+use timber_fakes::FakeStore;
+use timber_seams::{
+    Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
+    EnvironmentName, IndexMeta, Manifest, Revision, Version,
+};
+
+use super::*;
+use crate::profiles::run::stand_in::StandIn;
+use crate::profiles::run::Ran;
+
+const CHECKOUT: &str = "/work/checkout";
+const COMPONENT: &str = "web";
+const NAME: &str = "scripted";
+
+/// A definition of `scripted` as the repository writes it.
+fn definition(text: &str) -> Definition {
+    definition::read(
+        &toml::from_str(text).unwrap(),
+        NAME,
+        "the repository's .config/timber.toml",
+    )
+    .unwrap()
+}
+
+/// A definition that applies with `tool deploy {{state}}` and reads with
+/// `tool read {{state}}`.
+const READS: &str = "apply = [[\"tool\", \"deploy\", \"{{state}}\"]]\n\
+                     [settings]\nstate = {}\n\
+                     [read]\nrun = [[\"tool\", \"read\", \"{{state}}\"]]\n\
+                     index = \"/timber/index\"\nat = \"/timber/at\"\n";
+
+fn environment(settings: Value) -> Environment {
+    Environment {
+        name: EnvironmentName::new("production"),
+        channel: ChannelId::new(
+            Some(ComponentName::new(COMPONENT)),
+            ChannelName::new("stable"),
+        ),
+        waits: false,
+        settings,
+    }
+}
+
+fn production() -> Environment {
+    environment(json!({ "state": "the-state" }))
+}
+
+fn index(n: u8) -> Digest {
+    Digest::of(&[b'i', n])
+}
+
+/// A store and the target over `text`'s definition through it.
+struct World {
+    store: FakeStore,
+    target: Adapter,
+}
+
+impl World {
+    fn new(text: &str) -> World {
+        let store = FakeStore::new();
+        let target = Adapter::new(
+            definition(text),
+            Path::new(CHECKOUT),
+            Box::new(store.clone()),
+            &Credentials::default(),
+        );
+        World { store, target }
+    }
+
+    /// Version 1.2.0 of `web` published through the world's store, as
+    /// [`publish`] publishes it.
+    fn publish(&self, revision: Option<&str>, files: &[(&str, &str)], unheld: &[&str]) -> Verified {
+        publish(&self.store, revision, files, unheld)
+    }
+}
+
+/// Version 1.2.0 of `web` published at `revision`, each of `files` a
+/// file artifact and its bytes, and some held by the store not at
+/// all; the version verified.
+pub(super) fn publish(
+    store: &FakeStore,
+    revision: Option<&str>,
+    files: &[(&str, &str)],
+    unheld: &[&str],
+) -> Verified {
+    let version = Version::new("1.2.0");
+    let mut artifacts = Vec::new();
+    for (name, text) in files {
+        let layer = store.put_bytes(text.as_bytes()).unwrap().digest;
+        let meta = ArtifactMeta::new(
+            Ecosystem::new(FILE),
+            EcosystemName::new(*name),
+            version.clone(),
+        )
+        .unwrap();
+        let manifest = Manifest::Artifact {
+            meta: meta.clone(),
+            layers: vec![layer],
+        };
+        let digest = store.put_artifact(&manifest).unwrap().digest;
+        artifacts.push(Artifact { digest, meta });
+    }
+    for name in unheld {
+        let meta = ArtifactMeta::new(
+            Ecosystem::new(FILE),
+            EcosystemName::new(*name),
+            version.clone(),
+        )
+        .unwrap();
+        artifacts.push(Artifact {
+            digest: Digest::of(name.as_bytes()),
+            meta,
+        });
+    }
+    let index = IndexMeta::new(ComponentName::new(COMPONENT), version.clone(), artifacts)
+        .unwrap()
+        .with(revision.map(Revision::new), None);
+    let digest = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+    Verified::new(digest, version, "web-v1.2.0")
+}
+
+/// The reason an unreadable answer gives, and what it names.
+fn unread<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
+    match answer {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, Source::new(Seam::Target, NAME), "{u:?}");
+            (u.what, u.said.unwrap_or_default())
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The words of a refusal.
+pub(super) fn refused<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+    match answer {
+        Err(SeamError::Refused(r)) => r.said.unwrap_or_default(),
+        other => panic!("answered {other:?}, not refused"),
+    }
+}
+
+/// A stand-in for `tool` whose read prints `printed`.
+fn reading(printed: impl Into<String>) -> StandIn {
+    let printed = printed.into();
+    StandIn::new("tool", move |_| Ok(Ran::exited(0, printed.clone(), "")))
+}
+
+/// A stand-in for git, its checkout at `head`, its tracked files
+/// changed as `status` says.
+pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
+    StandIn::new("git", move |call| {
+        let args = call.args_text();
+        let printed = match args.get(2).map(String::as_str) {
+            Some("rev-parse") => format!("{head}\n"),
+            Some("status") => status.to_string(),
+            other => panic!("git was asked {other:?}"),
+        };
+        Ok(Ran::exited(0, printed, ""))
+    })
+}
+
+/// The maker over a fake store, in the checkout, the host naming no
+/// credential.
+fn maker() -> Made {
+    Made::new(
+        Box::new(|| Ok(Box::new(FakeStore::new()) as Box<dyn Store>)),
+        Path::new(CHECKOUT),
+        &Credentials::default(),
+    )
+}
+
+#[test]
+fn the_maker_reads_the_repositorys_definition() {
+    let tool = StandIn::quiet("tool");
+    let written: toml::Table = toml::from_str(READS).unwrap();
+    let target = maker()
+        .defined(
+            &TargetProfile::new(NAME),
+            &serde_json::to_value(written).unwrap(),
+        )
+        .unwrap_or_else(|not| panic!("the maker answered {not:?}"));
+    assert_eq!(
+        target.desired(&production(), &|| Ok(index(2))),
+        Ok(index(2))
+    );
+    let (_, said) = unread(target.current(&environment(json!({ "region": "eu" }))));
+    assert!(
+        said.ends_with("; the scripted adapter reads state"),
+        "the target made is not the definition's: {said}"
+    );
+    assert!(tool.calls().is_empty(), "a program was run");
+}
+
+#[test]
+fn the_maker_refuses_a_definition_in_its_words() {
+    let definition = json!({ "command": "flyctl deploy", "apply": [["flyctl", "deploy"]] });
+    match maker().defined(&TargetProfile::new("fly"), &definition) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, Source::new(Seam::Target, "fly"));
+            assert_eq!(u.what, "[adapters.fly]");
+            assert_eq!(
+                u.said.as_deref(),
+                Some(
+                    "[adapters.fly] in the repository's .config/timber.toml names command, which \
+                     a definition does not hold: a definition holds settings, credentials, drop, \
+                     env, at_revision, folder, apply and read, and an environment names no \
+                     command line"
+                )
+            );
+        }
+        Err(not) => panic!("the maker answered {not:?}"),
+        Ok(_) => panic!("the maker made a target of a definition holding command"),
+    }
+}
+
+mod reads {
+    use super::*;
+
+    #[test]
+    fn desired_is_the_head_handed_and_no_program_is_run() {
+        let tool = StandIn::quiet("tool");
+        let world = World::new(READS);
+        assert_eq!(
+            world.target.desired(&production(), &|| Ok(index(2))),
+            Ok(index(2))
+        );
+        assert!(tool.calls().is_empty(), "a program was run");
+    }
+
+    #[test]
+    fn current_and_report_read_the_digest_and_the_time_at_the_pointers() {
+        let printed = format!(
+            "{{\"url\": \"https://example.com\", \"timber\": {{\"index\": \"{}\", \"at\": \
+             \"2026-12-08T10:00:00Z\"}}}}",
+            index(2)
+        );
+        let tool = reading(printed);
+        let world = World::new(READS);
+        assert_eq!(world.target.current(&production()), Ok(index(2)));
+        assert_eq!(
+            world.target.report(&production()),
+            Ok(Running {
+                digest: index(2),
+                converged_at: "2026-12-08T10:00:00Z".into(),
+            })
+        );
+        let call = tool.calls().remove(0);
+        assert_eq!(call.args_text(), ["read", "the-state"]);
+        assert_eq!(call.dir.as_deref(), Some(Path::new(CHECKOUT)));
+    }
+
+    #[test]
+    fn an_answer_that_is_no_json_is_unread() {
+        let _tool = reading("Error: no stage\n");
+        let (what, said) = unread(World::new(READS).target.current(&production()));
+        assert_eq!(what, "what environment production of web runs");
+        assert!(
+            said.starts_with("the read's last run printed no JSON document (")
+                && said.ends_with("): Error: no stage"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_pointer_that_finds_nothing_is_unread_naming_it() {
+        let _tool = reading("{\"url\": \"https://example.com\"}");
+        let world = World::new(READS);
+        for answer in [
+            world.target.current(&production()).map(|_| ()),
+            world.target.report(&production()).map(|_| ()),
+        ] {
+            let (_, said) = unread(answer);
+            assert_eq!(said, "the read's answer holds nothing at /timber/index");
+        }
+    }
+
+    #[test]
+    fn a_value_that_is_no_digest_is_unread() {
+        let _tool = reading("{\"timber\": {\"index\": \"i2\", \"at\": 3}}");
+        let (_, said) = unread(World::new(READS).target.current(&production()));
+        assert_eq!(
+            said,
+            "the read's answer holds \"i2\" at /timber/index, which is no digest"
+        );
+    }
+
+    #[test]
+    fn a_read_that_fails_carries_its_words() {
+        let _tool = StandIn::new("tool", |_| {
+            Ok(Ran::exited(
+                1,
+                "",
+                "no state at control-plane/production/output\n",
+            ))
+        });
+        let (what, said) = unread(World::new(READS).target.current(&production()));
+        assert_eq!(what, "tool read the-state");
+        assert_eq!(said, "no state at control-plane/production/output");
+    }
+
+    #[test]
+    fn a_definition_with_no_read_holds_no_marker() {
+        let tool = StandIn::quiet("tool");
+        let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
+        let environment = environment(json!({}));
+        for answer in [
+            world.target.current(&environment).map(|_| ()),
+            world.target.report(&environment).map(|_| ()),
+        ] {
+            let (_, said) = unread(answer);
+            assert_eq!(
+                said,
+                "the scripted adapter reads nothing of what runs, so it holds no marker of what \
+                 it applied"
+            );
+        }
+        assert!(tool.calls().is_empty(), "a program was run");
+    }
+}
+
+mod applies {
+    use super::*;
+
+    const AT_REVISION: &str = "at_revision = true\napply = [[\"tool\", \"deploy\"]]\n";
+
+    #[test]
+    fn the_versions_files_are_handed_to_the_runs_and_removed_after() {
+        let seen: Rc<RefCell<Option<(PathBuf, BTreeMap<String, String>)>>> = Rc::default();
+        let kept = seen.clone();
+        let _tool = StandIn::new("tool", move |call| {
+            let files = PathBuf::from(call.var("TIMBER_FILES").unwrap());
+            let held = std::fs::read_dir(&files)
+                .unwrap()
+                .map(|entry| {
+                    let path = entry.unwrap().path();
+                    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                    (name, std::fs::read_to_string(&path).unwrap())
+                })
+                .collect();
+            *kept.borrow_mut() = Some((files, held));
+            Ok(Ran::exited(0, "", ""))
+        });
+        let world = World::new("apply = [[\"tool\", \"deploy\", \"{{files}}\"]]\n");
+        let version = world.publish(None, &[("worker", "the worker"), ("page", "the page")], &[]);
+        world
+            .target
+            .apply(&environment(json!({})), &version)
+            .unwrap();
+        let (files, held) = seen.borrow().clone().expect("the run ran");
+        assert_eq!(
+            held,
+            BTreeMap::from([
+                ("page".to_string(), "the page".to_string()),
+                ("worker".to_string(), "the worker".to_string()),
+            ])
+        );
+        assert!(!files.exists(), "the version's files outlived the apply");
+    }
+
+    #[test]
+    fn a_store_lacking_an_artifact_runs_no_program() {
+        let tool = StandIn::quiet("tool");
+        let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
+        let version = world.publish(None, &[("worker", "the worker")], &["page"]);
+        let (what, said) = unread(world.target.apply(&environment(json!({})), &version));
+        assert!(what.starts_with("the file page@1.2.0"), "{what}");
+        assert!(said.starts_with("the store holds no sha256:"), "{said}");
+        assert!(tool.calls().is_empty(), "a program was run");
+    }
+
+    #[test]
+    fn a_checkout_at_another_revision_is_refused_naming_both() {
+        let tool = StandIn::quiet("tool");
+        let _git = git_at("r3", "");
+        let world = World::new(AT_REVISION);
+        let version = world.publish(Some("r2"), &[], &[]);
+        let said = refused(world.target.apply(&environment(json!({})), &version));
+        assert!(
+            said.starts_with("the checkout /work/checkout is at r3, and version 1.2.0 is of r2"),
+            "{said}"
+        );
+        assert!(tool.calls().is_empty(), "a program was run");
+    }
+
+    #[test]
+    fn a_checkout_holding_a_change_is_refused_naming_it() {
+        let tool = StandIn::quiet("tool");
+        let git = git_at("r2", " M workers/control-plane/alchemy.run.ts\n");
+        let world = World::new(AT_REVISION);
+        let version = world.publish(Some("r2"), &[], &[]);
+        let said = refused(world.target.apply(&environment(json!({})), &version));
+        assert!(
+            said.starts_with("the checkout /work/checkout holds a change to a tracked file"),
+            "{said}"
+        );
+        assert!(tool.calls().is_empty(), "a program was run");
+        let asked: Vec<Vec<String>> = git.calls().iter().map(|c| c.args_text()).collect();
+        assert_eq!(
+            asked,
+            [
+                vec!["-C", CHECKOUT, "rev-parse", "HEAD"],
+                vec![
+                    "-C",
+                    CHECKOUT,
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=no"
+                ],
+            ]
+        );
+    }
+
+    #[test]
+    fn an_index_naming_no_revision_is_refused_naming_it() {
+        let tool = StandIn::quiet("tool");
+        let git = git_at("r2", "");
+        let world = World::new(AT_REVISION);
+        let version = world.publish(None, &[], &[]);
+        let said = refused(world.target.apply(&environment(json!({})), &version));
+        assert_eq!(
+            said,
+            format!(
+                "the index {} of version 1.2.0 names no revision, and the scripted adapter \
+                 applies a version only in a checkout at its revision",
+                version.index()
+            )
+        );
+        assert!(tool.calls().is_empty() && git.calls().is_empty());
+    }
+
+    #[test]
+    fn the_runs_run_in_order_and_the_first_that_fails_stops_the_apply() {
+        let tool = StandIn::new("tool", |call| {
+            Ok(match call.args_text()[0].as_str() {
+                "first" => Ran::exited(1, "", "no such stage\n"),
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _git = git_at("r2", "");
+        let world = World::new(
+            "at_revision = true\napply = [[\"tool\", \"first\"], [\"tool\", \"second\"]]\n",
+        );
+        let version = world.publish(Some("r2"), &[], &[]);
+        let (what, said) = unread(world.target.apply(&environment(json!({})), &version));
+        assert_eq!(
+            (what.as_str(), said.as_str()),
+            ("tool first", "no such stage")
+        );
+        let ran: Vec<Vec<String>> = tool.calls().iter().map(|c| c.args_text()).collect();
+        assert_eq!(ran, [vec!["first"]]);
+
+        let tool = StandIn::quiet("tool");
+        world
+            .target
+            .apply(&environment(json!({})), &version)
+            .unwrap();
+        let ran: Vec<Vec<String>> = tool.calls().iter().map(|c| c.args_text()).collect();
+        assert_eq!(ran, [vec!["first"], vec!["second"]]);
+    }
+}
+
+mod group {
+    use std::cell::Cell;
+
+    use timber_conformance::seams::adapters::{self, AdaptersRig};
+    use timber_conformance::seams::target::{self, TargetRig};
+    use timber_conformance::{run, Rig};
+    use timber_seams::{BuildId, Envelope, Held, Name, Pushed, Put};
+
+    use super::*;
+
+    /// A store that answers a read of a digest it was told stands for
+    /// another with what that other holds, so the target group can hand
+    /// the target a version at a digest of its own choosing, as the core
+    /// hands one after its verify.
+    #[derive(Clone, Default)]
+    struct Aliased {
+        store: FakeStore,
+        aliases: Rc<RefCell<BTreeMap<Digest, Digest>>>,
+    }
+
+    impl Store for Aliased {
+        fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
+            self.store.put_bytes(bytes)
+        }
+        fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
+            self.store.put_artifact(manifest)
+        }
+        fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
+            self.store.attach(subject, attestation)
+        }
+        fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
+            self.store.claims_of(digest)
+        }
+        fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
+            self.store.name(name, to, expected)
+        }
+        fn resolve(&self, name: &Name) -> SeamResult<Digest> {
+            self.store.resolve(name)
+        }
+        fn read(&self, digest: &Digest) -> SeamResult<Held> {
+            let to = self.aliases.borrow().get(digest).cloned();
+            self.store.read(to.as_ref().unwrap_or(digest))
+        }
+        fn versions(
+            &self,
+            ecosystem: &Ecosystem,
+            name: &EcosystemName,
+        ) -> SeamResult<Vec<Version>> {
+            self.store.versions(ecosystem, name)
+        }
+        fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
+            self.store.cache_entries()
+        }
+        fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
+            self.store.remove_cache_entry(build, at)
+        }
+    }
+
+    impl Aliased {
+        /// A version of one file published, and read at `digest` as a
+        /// store holds an index at its own.
+        fn verified(&self, digest: &Digest) -> Verified {
+            let published = publish(&self.store, None, &[("worker", "the worker")], &[]);
+            self.aliases
+                .borrow_mut()
+                .insert(digest.clone(), published.index().clone());
+            Verified::new(digest.clone(), published.version().clone(), published.tag())
+        }
+    }
+
+    /// What the stand-in `tool` keeps of each state it deployed: the
+    /// index and the moment its apply handed it, as a program records
+    /// them in its own system.
+    type Marker = Rc<RefCell<BTreeMap<String, (String, String)>>>;
+
+    /// A stand-in `tool` whose deploy keeps `TIMBER_INDEX` and `TIMBER_AT`
+    /// under the state it is handed, and whose read prints them, where it
+    /// keeps them, as `timber.index` and `timber.at`; a read of
+    /// [`UNREACHABLE`] fails with [`WORDS`].
+    fn marking() -> StandIn {
+        let held: Marker = Rc::default();
+        StandIn::new("tool", move |call| {
+            let args = call.args_text();
+            let state = args[1].clone();
+            let var = |name| call.var(name).unwrap().to_string_lossy().into_owned();
+            Ok(match args[0].as_str() {
+                "deploy" => {
+                    held.borrow_mut()
+                        .insert(state, (var("TIMBER_INDEX"), var("TIMBER_AT")));
+                    Ran::exited(0, "", "")
+                }
+                _ if state == UNREACHABLE => Ran::exited(1, "", WORDS),
+                _ => match held.borrow().get(&state) {
+                    Some((index, at)) => Ran::exited(
+                        0,
+                        json!({ "timber": { "index": index, "at": at } }).to_string(),
+                        "",
+                    ),
+                    None => Ran::exited(1, "", format!("no state at {state}")),
+                },
+            })
+        })
+    }
+
+    /// The state whose read fails, and the words it fails with.
+    const UNREACHABLE: &str = "gone";
+    const WORDS: &str = "dial tcp: lookup state.example.com: no such host";
+
+    /// The target group's rig over an adapter whose runs are a stand-in
+    /// `tool`: its apply keeps `TIMBER_INDEX` and `TIMBER_AT` under the
+    /// environment's `state` in memory, and its read prints them as the
+    /// definition's pointers find them, where the definition reads at
+    /// all; the unreadable environment's state is one whose read fails
+    /// with the rig's words, and the foreign settings add a `token`
+    /// (timber-keeps-no-credential).
+    struct AdapterRig {
+        store: Aliased,
+        target: Adapter,
+        marker: bool,
+        environments: Cell<u32>,
+        _tool: StandIn,
+    }
+
+    impl AdapterRig {
+        fn new(text: &str) -> AdapterRig {
+            let tool = marking();
+            let store = Aliased::default();
+            let target = Adapter::new(
+                definition(text),
+                Path::new(CHECKOUT),
+                Box::new(store.clone()),
+                &Credentials::default(),
+            );
+            AdapterRig {
+                store,
+                marker: target.definition().read.is_some(),
+                target,
+                environments: Cell::new(0),
+                _tool: tool,
+            }
+        }
+
+        fn next(&self, state: Option<&str>) -> Environment {
+            self.environments.set(self.environments.get() + 1);
+            let own = format!("state-{}", self.environments.get());
+            environment(json!({ "state": state.unwrap_or(&own) }))
+        }
+    }
+
+    impl Rig for AdapterRig {
+        fn profile(&self) -> String {
+            NAME.into()
+        }
+    }
+
+    impl TargetRig for AdapterRig {
+        fn target(&self) -> &dyn Target {
+            &self.target
+        }
+
+        /// A version of one file published, and read at `digest` as a
+        /// store holds an index at its own: the suite stands in the
+        /// core's place, which makes a `Verified` after its verify
+        /// (a-reconciler-verifies-before-every-apply).
+        fn verified(&self, digest: &Digest) -> Verified {
+            self.store.verified(digest)
+        }
+
+        /// The adapter is pushed to, handed the head at desired, so
+        /// `head` is left unread.
+        fn environment(&self, _head: Option<&Digest>) -> Environment {
+            self.next(None)
+        }
+
+        fn unreadable_environment(&self) -> (Environment, String) {
+            if !self.marker {
+                return (
+                    self.next(None),
+                    "the scripted adapter reads nothing of what runs, so it holds no marker of \
+                     what it applied"
+                        .into(),
+                );
+            }
+            (self.next(Some(UNREACHABLE)), WORDS.into())
+        }
+
+        fn holds_marker(&self) -> bool {
+            self.marker
+        }
+
+        fn foreign_settings(&self) -> (Environment, String) {
+            let mut environment = self.next(None);
+            environment.settings["token"] = json!("a credential");
+            (environment, "token".into())
+        }
+    }
+
+    #[test]
+    fn an_adapter_that_reads_what_runs_keeps_the_targets_contract() {
+        run(target::GROUP, &target::scenarios(), &|| {
+            Box::new(AdapterRig::new(READS))
+        })
+        .assert();
+    }
+
+    #[test]
+    fn an_adapter_with_no_read_keeps_the_targets_contract() {
+        let report = run(target::GROUP, &target::scenarios(), &|| {
+            Box::new(AdapterRig::new(
+                "apply = [[\"tool\", \"deploy\", \"{{state}}\"]]\n[settings]\nstate = {}\n",
+            ))
+        });
+        report.assert();
+        let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
+        assert_eq!(not, ["converged and reported"], "{report}");
+    }
+
+    /// The adapters group's rig over the maker: its store an aliased one,
+    /// its definitions run a stand-in `tool` keeping a marker in memory.
+    struct MadeRig {
+        store: Aliased,
+        made: Made,
+        states: Cell<u32>,
+        _tool: StandIn,
+    }
+
+    impl MadeRig {
+        fn new() -> MadeRig {
+            let store = Aliased::default();
+            let opened = store.clone();
+            MadeRig {
+                made: Made::new(
+                    Box::new(move || Ok(Box::new(opened.clone()) as Box<dyn Store>)),
+                    Path::new(CHECKOUT),
+                    &Credentials::default(),
+                ),
+                store,
+                states: Cell::new(0),
+                _tool: marking(),
+            }
+        }
+    }
+
+    impl Rig for MadeRig {
+        fn profile(&self) -> String {
+            "adapter".into()
+        }
+    }
+
+    impl AdaptersRig for MadeRig {
+        fn adapters(&self) -> &dyn Adapters {
+            &self.made
+        }
+
+        fn definition(&self) -> (TargetProfile, Value) {
+            let written: toml::Table = toml::from_str(READS).unwrap();
+            (
+                TargetProfile::new(NAME),
+                serde_json::to_value(written).unwrap(),
+            )
+        }
+
+        fn foreign_definition(&self) -> (TargetProfile, Value, String) {
+            let (name, mut definition) = self.definition();
+            definition["command"] = json!("flyctl deploy");
+            (name, definition, "command".into())
+        }
+
+        fn environment(&self) -> Environment {
+            self.states.set(self.states.get() + 1);
+            environment(json!({ "state": format!("state-{}", self.states.get()) }))
+        }
+
+        fn verified(&self, digest: &Digest) -> Verified {
+            self.store.verified(digest)
+        }
+    }
+
+    #[test]
+    fn the_maker_keeps_the_adapters_contract() {
+        run(adapters::GROUP, &adapters::scenarios(), &|| {
+            Box::new(MadeRig::new())
+        })
+        .assert();
+    }
+}

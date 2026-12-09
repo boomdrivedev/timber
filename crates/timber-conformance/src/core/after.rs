@@ -165,7 +165,9 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, appr
             target: Some(TargetTable {
                 profile: TargetProfile::new(TARGET),
                 settings: json!({}),
+                definition: None,
             }),
+            applied_by: None,
         },
     );
 }

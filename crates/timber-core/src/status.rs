@@ -55,9 +55,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
-    Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel, DeclaredEnvironment,
-    Digest, EnvironmentName, Ledger, Moves, NamedSigner, Publish, Read, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, StoreSync, Version,
+    AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
+    DeclaredEnvironment, Digest, EnvironmentName, Ledger, Moves, NamedSigner, Publish, Read,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
 };
 
 use crate::{
@@ -629,11 +629,14 @@ pub struct Environments {
 
 /// One environment as status shows it: its name, its component, the
 /// channel it follows, whether it waits and on whom, what its channel
-/// moves on, what it should run, what it runs, its state and, where it is
-/// behind, the versions between, each its own answer
-/// (an-environment-that-waits-converges-only-by-a-promotion,
+/// moves on, what runs its apply, what it should run, what it runs, its
+/// state and, where it is behind, the versions between, each its own
+/// answer (an-environment-that-waits-converges-only-by-a-promotion,
 /// status-reads-what-an-environment-runs-from-its-reports,
-/// a-versions-notes-are-rendered-by-the-version-rules-tool).
+/// a-versions-notes-are-rendered-by-the-version-rules-tool). What runs
+/// its apply is copied from the policy's declared environment and read
+/// from nothing else, none where it names none; status reaches nothing it
+/// names (an-apply-runs-wherever-the-operator-binds-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvironmentStatus {
     pub environment: EnvironmentName,
@@ -643,6 +646,8 @@ pub struct EnvironmentStatus {
     pub approvers: Vec<SignerId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moves_on: Option<MovesOn>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied_by: Option<AppliedBy>,
     #[serde(serialize_with = "one_answer")]
     pub should: SeamResult<HeadAt>,
     #[serde(serialize_with = "one_answer")]
@@ -866,6 +871,7 @@ fn environment(
         waits: declared.waits,
         approvers: declared.approvers.clone(),
         moves_on,
+        applied_by: declared.applied_by.clone(),
         should,
         runs,
         state,

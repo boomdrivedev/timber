@@ -1,0 +1,2 @@
+# A stack and no stage, which the adapter requires.
+stack = "control-plane"

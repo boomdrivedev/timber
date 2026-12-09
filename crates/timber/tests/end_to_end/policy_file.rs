@@ -12,8 +12,8 @@ use timber::profiles::policy::file::PolicyFile;
 use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel, HeldChannel,
-    Moves, NamedSigner, Policy, Required, Revision, Seam, SeamError, Source,
+    AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel,
+    HeldChannel, Moves, NamedSigner, Policy, Required, Revision, Seam, SeamError, Source,
 };
 
 /// The given channels as timber ships them, beside the profile.
@@ -173,8 +173,10 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 /// `policy = "manual"` and its signers as approvers, each under
 /// `[signers]` as one that may claim a promotion, since an approver signs
 /// a person's move; its target under its profile's one key, the target's
-/// settings as an inline table; and each channel one of them names that
-/// is not among `given`, declared moving by a promotion alone.
+/// settings as an inline table; what runs its apply as `runs`, one key
+/// naming it, and no `runs` where it names none; and each channel one of
+/// them names that is not among `given`, declared moving by a promotion
+/// alone.
 fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> String {
     let mut text = String::new();
     let mut approvers: Vec<&str> = environments
@@ -219,6 +221,14 @@ fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> St
             let settings = toml::Value::try_from(&target.settings)
                 .expect("the settings the suite declares are TOML's");
             text.push_str(&format!("target.{} = {settings}\n", target.profile));
+        }
+        if let Some(applied_by) = &environment.applied_by {
+            let (key, name) = match applied_by {
+                AppliedBy::Ci(name) => ("ci", name),
+                AppliedBy::Kind(name) => ("kind", name),
+                AppliedBy::Schedule(name) => ("schedule", name),
+            };
+            text.push_str(&format!("runs = {{ {key} = {} }}\n", quoted(name)));
         }
         text.push('\n');
     }

@@ -1,10 +1,13 @@
 ---
 // The start page's hero: the name, the tagline, the actions and the
 // animated diagram. Every other page with a hero gets Starlight's own.
+// After the page's own actions, Pricing and Sign up lead to the cloud, for
+// a reader on a phone, whose start page has no menu to hold them.
 import Default from '@astrojs/starlight/components/Hero.astro';
 import { LinkButton } from '@astrojs/starlight/components';
 import Figure from './Figure.astro';
 import { heroSvg } from '../diagrams/hero';
+import { pricing, signUp } from '../app';
 
 const route = Astro.locals.starlightRoute;
 const home = route.id === '';
@@ -24,6 +27,8 @@ const { title = data.title, tagline, actions = [] } = data.hero || {};
               {text}
             </LinkButton>
           ))}
+          <LinkButton href={pricing} variant="minimal" icon="external">Pricing</LinkButton>
+          <LinkButton href={signUp} variant="minimal" icon="external">Sign up</LinkButton>
         </div>
       </div>
       <Figure wide={heroSvg('wide')} tall={heroSvg('tall')} />
