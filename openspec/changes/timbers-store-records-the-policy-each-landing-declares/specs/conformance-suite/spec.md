@@ -86,7 +86,7 @@ wrongly, and a repeat that packs differently.
 ### Requirement: The publish group holds the policy a landing declares
 
 The publish group SHALL hold publish, over the fakes and below its
-marker, citing 57, 58, 61, 65, 135 and 136, to recording the policy the
+marker, citing 57, 58, 61, 65, 131 and 136, to recording the policy the
 landed revision declares before any component is published, held once
 where the newest declares the same, and to answering it apart: a
 policy that cannot be read or recorded stops no component, and a

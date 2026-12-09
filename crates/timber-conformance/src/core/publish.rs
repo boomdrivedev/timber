@@ -186,7 +186,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
 }
 
 /// The clauses each scenario of the policy a landing declares cites.
-const POLICY_CITES: &[u16] = &[57, 58, 61, 65, 135, 136];
+const POLICY_CITES: &[u16] = &[57, 58, 61, 65, 131, 136];
 
 /// The world's two outputs, as the policy file declares them.
 const OUTPUTS: [&str; 2] = ["site", "server"];

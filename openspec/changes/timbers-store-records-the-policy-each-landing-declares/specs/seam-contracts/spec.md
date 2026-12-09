@@ -7,7 +7,7 @@ branch and the landed revision that declare it, each environment with
 its component, the channel it follows and what runs its apply or none,
 and each channel in force with its component, the channel it is bound
 to or none and the environments it comes after, in the order the policy
-answers them (65, 135, 136). Where the store cannot take it, the record
+answers them (65, 131, 136). Where the store cannot take it, the record
 SHALL be unreadable with the store's words.
 
 #### Scenario: A policy recorded and read back

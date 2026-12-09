@@ -260,7 +260,7 @@ The keeper's group gains the scenarios of the conformance-suite delta,
 each citing 61 and 63, the read-back ones 60 too; "a policy recorded as
 last read" is among the group's scenarios of a keeper that cannot be
 reached. The publish group gains its policy scenarios below its marker,
-each citing 57, 58, 61, 65, 135 and 136.
+each citing 57, 58, 61, 65, 131 and 136.
 
 Existing tests that assert the keeper's calls during a publish take the
 policy's record: the publish's keeper calls are now the policy's record

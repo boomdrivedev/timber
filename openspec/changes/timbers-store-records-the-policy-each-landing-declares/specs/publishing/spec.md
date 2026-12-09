@@ -5,7 +5,7 @@
 Once the root is read, and before any component is derived, a publish
 SHALL read the channels and the environments the policy declares at the
 landed revision and hand them to the keeper as that revision's and
-branch's policy, whatever it then publishes (65, 135, 136,
+branch's policy, whatever it then publishes (65, 131, 136,
 `timbers-records-are-events-of-its-store-for-each-drive`). It SHALL
 start nothing the policy names
 (`the-core-starts-nothing-after-an-offer-or-a-landing`).
