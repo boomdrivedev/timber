@@ -1,15 +1,17 @@
 //! `timber prune` as the built binary, over a scratch repository whose
 //! landing is its own `main`, a host's file naming a layout, and a policy
 //! file writing `keep_days`
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
-//! revision not landed and an entry that cannot be read are the core's
-//! tests', and the answer as JSON the command line's unit tests'.
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed): its
+//! main path as text, and its answer as the one JSON document a program
+//! reads. A revision not landed and an entry that cannot be read are the
+//! core's tests'.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde_json::Value;
 use tempfile::TempDir;
 use timber::profiles::store::layout::Layout;
 use timber_seams::{utc, Digest, Name, Store};
@@ -130,6 +132,16 @@ impl Host {
     }
 }
 
+fn json(out: &Output) -> Value {
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "prune printed no JSON document ({e}): {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    })
+}
+
 #[test]
 fn prune_removes_an_entry_past_its_time_and_keeps_one_within() {
     let host = Host::new();
@@ -161,4 +173,28 @@ fn prune_removes_an_entry_past_its_time_and_keeps_one_within() {
         !host.root.path().join("data").exists(),
         "prune made the data directory"
     );
+}
+
+#[test]
+fn prune_prints_its_answer_as_json() {
+    let host = Host::new();
+    let old = now() - 8 * DAY;
+    host.entry("b7e1", old);
+    let out = host.timber(&["prune", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let json = json(&out);
+    assert_eq!(json["answer"], "ok", "{json}");
+    let value = &json["value"];
+    assert_eq!(value["branch"], "main");
+    assert_eq!(value["revision"], git(&host.repo, &["rev-parse", "HEAD"]));
+    assert_eq!(
+        value["keeping"],
+        serde_json::json!({ "days": 7, "given": false })
+    );
+    let entry = &value["entries"][0];
+    assert_eq!(entry["build"], "b7e1");
+    assert_eq!(entry["answer"], "ok");
+    assert_eq!(entry["value"]["fate"], "removed");
+    assert_eq!(entry["value"]["pushed"], old);
+    assert!(host.listed().is_empty());
 }
