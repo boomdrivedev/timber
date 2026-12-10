@@ -178,6 +178,29 @@ check that does not hold, and `--json` prints the whole answer. It exits
 head is unproved, 3 where a document or the trusted root cannot be read,
 and 4 where the folder is absent or holds no document.
 
+The same check is built as a WebAssembly module, the flake's package
+`timber-verify-wasm`, which a page loads to check each link of a history
+as it opens. It is the one source that `verify` runs, so no copy of the
+check can drift from it. The module exports one function,
+`verify(export, trust, at)`, which takes three texts: the export, as a
+JSON object of each document's file name and its text; the trusted
+root, as its file holds it; and the moment of the check, in RFC 3339. It
+answers the JSON that `timber verify --export --json` prints for the
+same documents and root, and tells a signer whose listing has expired by
+that moment. The module reads no file and calls no service. It verifies
+a workflow identity under Sigstore's public-good instance alone, so a
+trusted root whose `[sigstore]` names files cannot be read there.
+
+```js
+import { initSync, verify } from "./timber_verify.js";
+initSync({ module: bytes });
+const answer = JSON.parse(verify(
+  JSON.stringify({ "timber_d1.json": timberText, "boom_d1.json": boomText }),
+  trustToml,
+  "2026-12-10T14:00:00Z",
+));
+```
+
 ## Channels moved only by proof
 
 A channel such as `beta` or `stable` is a mutable pointer, a name in the

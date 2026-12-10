@@ -38,7 +38,7 @@ change has landed; where it has not landed, stop short with
 
 ## 4. The site
 
-- [ ] 4.1 In `site/src/content/docs/how-it-works.mdx`, beside its words on verifying a drive's export, say that the same check is built as a WebAssembly module, the flake's `timber-verify-wasm`, which a page loads to check each link of a history as it opens, with what it takes, what it answers, and that it reads no file and calls no service (verify-module). Write no price, plan or limit. Check: `devenv shell -- moon run site:build` passes.
+- [x] 4.1 In `site/src/content/docs/how-it-works.mdx`, beside its words on verifying a drive's export, say that the same check is built as a WebAssembly module, the flake's `timber-verify-wasm`, which a page loads to check each link of a history as it opens, with what it takes, what it answers, and that it reads no file and calls no service (verify-module). Write no price, plan or limit. Check: `devenv shell -- moon run site:build` passes.
 
 ## 5. The decisions in Boom, and the specs
 
