@@ -4,5 +4,5 @@ expression: "asked(&text, &givens)"
 input_file: crates/timber/src/profiles/policy/file/wrong/two-components-whose-names-differ-by-case.toml
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
-layout, channels, the channel Lib/beta, the channel lib/beta, the channel Lib/stable, the channel lib/stable, environments, cache: answered
+layout, channels, the channel Lib/beta, the channel lib/beta, the channel Lib/stable, the channel lib/stable, installations, cache: answered
 declarations: the policy (policy file) refused: the components lib and Lib declare one name once lowercased, "lib" and "Lib"

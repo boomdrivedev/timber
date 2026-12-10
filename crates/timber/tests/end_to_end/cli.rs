@@ -392,7 +392,7 @@ fn pinning_one_of_each_served(host: &Host) {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Promotion,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![NamedSigner {
                     id: SignerId::new(PROMOTER),
                     verified_by: "ci's key".into(),
@@ -474,11 +474,14 @@ fn the_built_binary_answers_status_from_the_hosts_record() {
         json["value"]["channels"]["answer"].is_string(),
         "no channels' part: {json}"
     );
-    // The head is not landed: the environments carry the landing's
+    // The head is not landed: the installations carry the landing's
     // refusal, as the channels do.
-    assert_eq!(json["value"]["environments"]["answer"], "refused", "{json}");
     assert_eq!(
-        json["value"]["environments"], json["value"]["channels"],
+        json["value"]["installations"]["answer"], "refused",
+        "{json}"
+    );
+    assert_eq!(
+        json["value"]["installations"], json["value"]["channels"],
         "{json}"
     );
 }
@@ -496,7 +499,7 @@ fn provenance(version: &str) -> Digest {
     Digest::of(format!("{version}'s provenance").as_bytes())
 }
 
-// Requirement: The environments on the command line
+// Requirement: The installations on the command line
 
 // Requirement: The copy answers where the store does not
 

@@ -348,7 +348,7 @@ fn a_publish_records_the_policy_its_landing_declares() {
         format!(
             "[signers.{LAPTOP}]\nssh = \"{laptop}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
              [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n\n\
-             [environments.site]\nchannel = \"beta\"\nruns = {{ kind = \"timber/apply\" }}\n"
+             [installations.site]\nchannel = \"beta\"\nruns = {{ kind = \"timber/apply\" }}\n"
         )
     });
     let landed = host.land("feat: the site");
@@ -361,10 +361,10 @@ fn a_publish_records_the_policy_its_landing_declares() {
     assert_eq!(policy["value"]["revision"], landed.as_str(), "{json}");
     assert_eq!(policy["value"]["branch"], "main", "{json}");
     assert_eq!(
-        policy["value"]["environments"],
+        policy["value"]["installations"],
         serde_json::json!([{
             "component": "repository",
-            "environment": "site",
+            "installation": "site",
             "channel": "beta",
             "applied_by": { "kind": "timber/apply" },
         }]),

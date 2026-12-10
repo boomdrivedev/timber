@@ -19,10 +19,10 @@ use timber_core::{
 use timber_fakes::{FakeLedger, FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, ChannelId, ChannelName,
-    ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
-    EnvironmentName, IndexMeta, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion,
-    Request, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId,
-    Source, Store as _, Version,
+    ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName, IndexMeta,
+    InstallationName, Ledger as _, Manifest, Moved, NamedSigner, Pinned, Promotion, Request,
+    Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, Signer as _, SignerId, Source,
+    Store as _, Version,
 };
 
 use super::host::{name, Host, REPOSITORIES};
@@ -41,7 +41,7 @@ const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n
                       [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\n\
                       require = []\n";
 
-/// The environments' four counts of none, as a page renders them.
+/// The installations' four counts of none, as a page renders them.
 const NONE: &str = "0 running what they should, 0 behind, 0 waiting on a person, 0 unreadable";
 
 /// The fixed author, committing at the moment the commands ask.
@@ -389,7 +389,7 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     all
 }
 
-// Requirement: A repository's page and its JSON are its status answer
+// Requirement: A repository's page and its JSON are its whole status answer
 
 #[test]
 fn a_named_repositorys_json_is_its_status_answer_in_its_checkout() {
@@ -450,10 +450,10 @@ fn the_page_names_every_channel_version_and_promotion_and_escapes_the_words() {
         )),
         "{page}"
     );
-    // The policy declares no environment: four counts of none.
+    // The policy declares no installation: four counts of none.
     assert!(page.contains(NONE), "{page}");
     assert!(
-        page.contains("The policy declares no environment."),
+        page.contains("The policy declares no installation."),
         "{page}"
     );
     assert!(page.contains("v0.1.0"), "the record's part: {page}");
@@ -736,8 +736,8 @@ fn no_request_writes_a_file_of_the_repository_or_records_through_the_keeper() {
     );
 }
 
-// Requirement: A repository's page and its JSON are its status answer,
-// the notes between beside an environment that is behind
+// Requirement: A repository's page and its JSON are its whole status answer,
+// the notes between beside an installation that is behind
 
 /// On `world`: a commit whose subject holds markup, tagged 0.2.0 over
 /// 0.1.0 at the world's head and landed; at it, `srv` declared following
@@ -756,8 +756,8 @@ fn srv_behind(world: &World) -> Revision {
     let beta = ChannelId::new(None, ChannelName::new("beta"));
     world.fakes.policy.declares_at(
         &second,
-        DeclaredEnvironment {
-            name: EnvironmentName::new("srv"),
+        DeclaredInstallation {
+            name: InstallationName::new("srv"),
             channel: beta,
             waits: false,
             approvers: vec![],
@@ -802,7 +802,7 @@ fn srv_behind(world: &World) -> Revision {
     world.promote_to("beta", &moves);
     let runs = &moves[0].index;
     let report = Reported {
-        environment: EnvironmentName::new("srv"),
+        installation: InstallationName::new("srv"),
         component: ComponentName::new("repository"),
         channel: ChannelName::new("beta"),
         version: Version::new("0.1.0"),
@@ -818,8 +818,8 @@ fn srv_behind(world: &World) -> Revision {
         .unwrap();
     timber_seams::Ledger::record(
         &world.fakes.ledger,
-        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
-            environment: report.environment.clone(),
+        &timber_seams::Record::Report(timber_seams::InstallationReport {
+            installation: report.installation.clone(),
             component: report.component.clone(),
             channel: report.channel.clone(),
             index: runs.clone(),
@@ -832,7 +832,7 @@ fn srv_behind(world: &World) -> Revision {
 }
 
 #[test]
-fn an_environment_behind_shows_the_notes_between_escaped_and_its_json_is_status() {
+fn an_installation_behind_shows_the_notes_between_escaped_and_its_json_is_status() {
     let world = World::new();
     let repository = world.named();
     let second = srv_behind(&world);
@@ -840,7 +840,7 @@ fn an_environment_behind_shows_the_notes_between_escaped_and_its_json_is_status(
     let (status, served) = world.json(&format!("{}/status.json", repository.path()));
     assert_eq!(status, 200, "{served}");
     assert_eq!(unasked(served.clone()), unasked(world.status()));
-    let srv = &served["value"]["environments"]["value"]["environments"][0];
+    let srv = &served["value"]["installations"]["value"]["installations"][0];
     assert_eq!(srv["state"]["value"], "behind", "{served}");
     let between = &srv["between"]["value"]["versions"];
     assert_eq!(between[0]["version"], "0.2.0", "{served}");
@@ -884,7 +884,7 @@ fn an_environment_behind_shows_the_notes_between_escaped_and_its_json_is_status(
     let (status, root) = world.json("/status.json");
     assert_eq!(status, 200, "{root}");
     assert_eq!(
-        root["value"]["repositories"][0]["value"]["environments"],
+        root["value"]["repositories"][0]["value"]["installations"],
         serde_json::json!({
             "answer": "ok",
             "value": { "converged": 0, "behind": 1, "waiting": 0, "unreadable": 0 }
@@ -1012,7 +1012,7 @@ fn promoted_by_ci() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![NamedSigner {
             id: SignerId::new("ci"),
             verified_by: "ci's key".into(),

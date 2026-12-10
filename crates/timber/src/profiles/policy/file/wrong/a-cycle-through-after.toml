@@ -1,8 +1,8 @@
-# Two environments each after the other.
-[environments.eu]
+# Two installations each after the other.
+[installations.eu]
 channel = "stable"
 after = ["us"]
 
-[environments.us]
+[installations.us]
 channel = "stable"
 after = ["eu"]

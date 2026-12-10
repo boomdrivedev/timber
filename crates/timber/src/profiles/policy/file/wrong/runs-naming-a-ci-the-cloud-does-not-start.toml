@@ -1,4 +1,4 @@
 # A runs naming a CI service whose job the cloud does not start.
-[environments.site]
+[installations.site]
 channel = "stable"
 runs = { ci = "gitlab" }

@@ -34,14 +34,14 @@ fn the_profile_holds_its_key_and_its_reach_and_nothing_else() {
     assert!(matches!(reach, Reach::None));
 }
 
-/// A report of what an environment runs, the claim status reads.
+/// A report of what an installation runs, the claim status reads.
 fn report() -> Claim {
     Claim {
         subject: Digest::of(b"an index"),
         kind: ClaimKind::Report,
         revision: Revision::new("4f2a9c1"),
         build: Some(BuildId::new("b7e1")),
-        body: json!({ "environment": "production" }),
+        body: json!({ "installation": "production" }),
     }
 }
 

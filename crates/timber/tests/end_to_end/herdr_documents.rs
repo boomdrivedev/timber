@@ -32,7 +32,7 @@ use timber::{run, Cli};
 use timber_core::{Reported, RepositoryName};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Asker, ChannelId, ChannelName, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest,
+    Asker, ChannelId, ChannelName, ComponentName, Digest, IndexMeta, InstallationName, Manifest,
     Moved, Promotion, Revision, Satisfied, Signer, SignerId, Store, Version,
 };
 
@@ -445,7 +445,7 @@ fn reported(
     (to, revision): (&Moved, &Revision),
 ) {
     let report = Reported {
-        environment: EnvironmentName::new(environment),
+        installation: InstallationName::new(environment),
         component: ComponentName::new("repository"),
         channel: ChannelName::new(channel),
         version: to.version.clone(),
@@ -463,8 +463,8 @@ fn reported(
         .seams
         .ledger
         .record(&timber_seams::Record::Report(
-            timber_seams::EnvironmentReport {
-                environment: report.environment.clone(),
+            timber_seams::InstallationReport {
+                installation: report.installation.clone(),
                 component: report.component.clone(),
                 channel: report.channel.clone(),
                 index: to.index.clone(),

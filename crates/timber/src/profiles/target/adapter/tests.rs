@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    EnvironmentName, IndexMeta, Manifest, Revision, Version,
+    IndexMeta, InstallationName, Manifest, Revision, Version,
 };
 
 use super::*;
@@ -39,9 +39,9 @@ const READS: &str = "apply = [[\"tool\", \"deploy\", \"{{state}}\"]]\n\
                      [read]\nrun = [[\"tool\", \"read\", \"{{state}}\"]]\n\
                      index = \"/timber/index\"\nat = \"/timber/at\"\n";
 
-fn environment(settings: Value) -> Environment {
-    Environment {
-        name: EnvironmentName::new("production"),
+fn installation(settings: Value) -> Installation {
+    Installation {
+        name: InstallationName::new("production"),
         channel: ChannelId::new(
             Some(ComponentName::new(COMPONENT)),
             ChannelName::new("stable"),
@@ -51,8 +51,8 @@ fn environment(settings: Value) -> Environment {
     }
 }
 
-fn production() -> Environment {
-    environment(json!({ "state": "the-state" }))
+fn production() -> Installation {
+    installation(json!({ "state": "the-state" }))
 }
 
 fn index(n: u8) -> Digest {
@@ -192,7 +192,7 @@ fn the_maker_reads_the_repositorys_definition() {
         target.desired(&production(), &|| Ok(index(2))),
         Ok(index(2))
     );
-    let (_, said) = unread(target.current(&environment(json!({ "region": "eu" }))));
+    let (_, said) = unread(target.current(&installation(json!({ "region": "eu" }))));
     assert!(
         said.ends_with("; the scripted adapter reads state"),
         "the target made is not the definition's: {said}"
@@ -212,7 +212,7 @@ fn the_maker_refuses_a_definition_in_its_words() {
                 Some(
                     "[adapters.fly] in the repository's .config/timber.toml names command, which \
                      a definition does not hold: a definition holds settings, credentials, drop, \
-                     env, at_revision, folder, apply and read, and an environment names no \
+                     env, at_revision, folder, apply and read, and an installation names no \
                      command line"
                 )
             );
@@ -262,7 +262,7 @@ mod reads {
     fn an_answer_that_is_no_json_is_unread() {
         let _tool = reading("Error: no stage\n");
         let (what, said) = unread(World::new(READS).target.current(&production()));
-        assert_eq!(what, "what environment production of web runs");
+        assert_eq!(what, "what installation production of web runs");
         assert!(
             said.starts_with("the read's last run printed no JSON document (")
                 && said.ends_with("): Error: no stage"),
@@ -311,10 +311,10 @@ mod reads {
     fn a_definition_with_no_read_holds_no_marker() {
         let tool = StandIn::quiet("tool");
         let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
-        let environment = environment(json!({}));
+        let installation = installation(json!({}));
         for answer in [
-            world.target.current(&environment).map(|_| ()),
-            world.target.report(&environment).map(|_| ()),
+            world.target.current(&installation).map(|_| ()),
+            world.target.report(&installation).map(|_| ()),
         ] {
             let (_, said) = unread(answer);
             assert_eq!(
@@ -353,7 +353,7 @@ mod applies {
         let version = world.publish(None, &[("worker", "the worker"), ("page", "the page")], &[]);
         world
             .target
-            .apply(&environment(json!({})), &version)
+            .apply(&installation(json!({})), &version)
             .unwrap();
         let (files, held) = seen.borrow().clone().expect("the run ran");
         assert_eq!(
@@ -371,7 +371,7 @@ mod applies {
         let tool = StandIn::quiet("tool");
         let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
         let version = world.publish(None, &[("worker", "the worker")], &["page"]);
-        let (what, said) = unread(world.target.apply(&environment(json!({})), &version));
+        let (what, said) = unread(world.target.apply(&installation(json!({})), &version));
         assert!(what.starts_with("the file page@1.2.0"), "{what}");
         assert!(said.starts_with("the store holds no sha256:"), "{said}");
         assert!(tool.calls().is_empty(), "a program was run");
@@ -383,7 +383,7 @@ mod applies {
         let _git = git_at("r3", "");
         let world = World::new(AT_REVISION);
         let version = world.publish(Some("r2"), &[], &[]);
-        let said = refused(world.target.apply(&environment(json!({})), &version));
+        let said = refused(world.target.apply(&installation(json!({})), &version));
         assert!(
             said.starts_with("the checkout /work/checkout is at r3, and version 1.2.0 is of r2"),
             "{said}"
@@ -397,7 +397,7 @@ mod applies {
         let git = git_at("r2", " M workers/control-plane/alchemy.run.ts\n");
         let world = World::new(AT_REVISION);
         let version = world.publish(Some("r2"), &[], &[]);
-        let said = refused(world.target.apply(&environment(json!({})), &version));
+        let said = refused(world.target.apply(&installation(json!({})), &version));
         assert!(
             said.starts_with("the checkout /work/checkout holds a change to a tracked file"),
             "{said}"
@@ -425,7 +425,7 @@ mod applies {
         let git = git_at("r2", "");
         let world = World::new(AT_REVISION);
         let version = world.publish(None, &[], &[]);
-        let said = refused(world.target.apply(&environment(json!({})), &version));
+        let said = refused(world.target.apply(&installation(json!({})), &version));
         assert_eq!(
             said,
             format!(
@@ -450,7 +450,7 @@ mod applies {
             "at_revision = true\napply = [[\"tool\", \"first\"], [\"tool\", \"second\"]]\n",
         );
         let version = world.publish(Some("r2"), &[], &[]);
-        let (what, said) = unread(world.target.apply(&environment(json!({})), &version));
+        let (what, said) = unread(world.target.apply(&installation(json!({})), &version));
         assert_eq!(
             (what.as_str(), said.as_str()),
             ("tool first", "no such stage")
@@ -461,7 +461,7 @@ mod applies {
         let tool = StandIn::quiet("tool");
         world
             .target
-            .apply(&environment(json!({})), &version)
+            .apply(&installation(json!({})), &version)
             .unwrap();
         let ran: Vec<Vec<String>> = tool.calls().iter().map(|c| c.args_text()).collect();
         assert_eq!(ran, [vec!["first"], vec!["second"]]);
@@ -578,16 +578,16 @@ mod group {
 
     /// The target group's rig over an adapter whose runs are a stand-in
     /// `tool`: its apply keeps `TIMBER_INDEX` and `TIMBER_AT` under the
-    /// environment's `state` in memory, and its read prints them as the
+    /// installation's `state` in memory, and its read prints them as the
     /// definition's pointers find them, where the definition reads at
-    /// all; the unreadable environment's state is one whose read fails
+    /// all; the unreadable installation's state is one whose read fails
     /// with the rig's words, and the foreign settings add a `token`
     /// (timber-keeps-no-credential).
     struct AdapterRig {
         store: Aliased,
         target: Adapter,
         marker: bool,
-        environments: Cell<u32>,
+        installations: Cell<u32>,
         _tool: StandIn,
     }
 
@@ -605,15 +605,15 @@ mod group {
                 store,
                 marker: target.definition().read.is_some(),
                 target,
-                environments: Cell::new(0),
+                installations: Cell::new(0),
                 _tool: tool,
             }
         }
 
-        fn next(&self, state: Option<&str>) -> Environment {
-            self.environments.set(self.environments.get() + 1);
-            let own = format!("state-{}", self.environments.get());
-            environment(json!({ "state": state.unwrap_or(&own) }))
+        fn next(&self, state: Option<&str>) -> Installation {
+            self.installations.set(self.installations.get() + 1);
+            let own = format!("state-{}", self.installations.get());
+            installation(json!({ "state": state.unwrap_or(&own) }))
         }
     }
 
@@ -638,11 +638,11 @@ mod group {
 
         /// The adapter is pushed to, handed the head at desired, so
         /// `head` is left unread.
-        fn environment(&self, _head: Option<&Digest>) -> Environment {
+        fn installation(&self, _head: Option<&Digest>) -> Installation {
             self.next(None)
         }
 
-        fn unreadable_environment(&self) -> (Environment, String) {
+        fn unreadable_installation(&self) -> (Installation, String) {
             if !self.marker {
                 return (
                     self.next(None),
@@ -658,10 +658,10 @@ mod group {
             self.marker
         }
 
-        fn foreign_settings(&self) -> (Environment, String) {
-            let mut environment = self.next(None);
-            environment.settings["token"] = json!("a credential");
-            (environment, "token".into())
+        fn foreign_settings(&self) -> (Installation, String) {
+            let mut installation = self.next(None);
+            installation.settings["token"] = json!("a credential");
+            (installation, "token".into())
         }
     }
 
@@ -736,9 +736,9 @@ mod group {
             (name, definition, "command".into())
         }
 
-        fn environment(&self) -> Environment {
+        fn installation(&self) -> Installation {
             self.states.set(self.states.get() + 1);
-            environment(json!({ "state": format!("state-{}", self.states.get()) }))
+            installation(json!({ "state": format!("state-{}", self.states.get()) }))
         }
 
         fn verified(&self, digest: &Digest) -> Verified {

@@ -1,4 +1,4 @@
-//! The environment's `clan` table, read at every operation of the
+//! The installation's `clan` table, read at every operation of the
 //! target: `machine`, the machine's name in the fleet's inventory, and
 //! `closure`, the component's output whose file names the machine's
 //! closure, both required strings, and no other key. The machine is
@@ -8,7 +8,7 @@
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Environment, OutputName, SeamError, SeamResult, Source};
+use timber_seams::{Installation, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -18,7 +18,7 @@ pub(super) const MACHINE: &str = "machine";
 /// The key naming the closure's output.
 pub(super) const CLOSURE: &str = "closure";
 
-/// What an environment's table names: the machine and the closure's
+/// What an installation's table names: the machine and the closure's
 /// output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Table {
@@ -26,41 +26,41 @@ pub(super) struct Table {
     pub closure: OutputName,
 }
 
-/// An environment as an answer names it: by its name and its component.
-pub(super) struct Named<'a>(pub &'a Environment);
+/// An installation as an answer names it: by its name and its component.
+pub(super) struct Named<'a>(pub &'a Installation);
 
 impl fmt::Display for Named<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let environment = self.0;
+        let installation = self.0;
         write!(
             f,
-            "environment {} of {}",
-            environment.name,
-            environment.channel.component_name()
+            "installation {} of {}",
+            installation.name,
+            installation.channel.component_name()
         )
     }
 }
 
 impl Table {
-    /// `environment`'s settings read as the table, or unreadable naming
-    /// the environment and the first key found wanting: one the target
+    /// `installation`'s settings read as the table, or unreadable naming
+    /// the installation and the first key found wanting: one the target
     /// does not read, with the two it reads, or a required one missing,
     /// no string, or naming nothing. A machine's name is letters, digits,
     /// `-` and `_`, beginning with a letter or a digit, as it is a part
     /// of a Nix attribute path and an argument of clan's.
-    pub fn read(environment: &Environment, source: &Source) -> SeamResult<Table> {
-        let named = Named(environment);
+    pub fn read(installation: &Installation, source: &Source) -> SeamResult<Table> {
+        let named = Named(installation);
         let wanting = |key: &str, said: String| {
             SeamError::unreadable(source, format!("setting {key} of {named}"), Some(said))
         };
-        let Some(settings) = environment.settings.as_object() else {
+        let Some(settings) = installation.settings.as_object() else {
             return Err(SeamError::unreadable(
                 source,
                 format!("the {PROFILE} table of {named}"),
                 Some(format!(
                     "it is {}, and the {PROFILE} target reads a table naming {MACHINE} and \
                      {CLOSURE}",
-                    environment.settings
+                    installation.settings
                 )),
             ));
         };
@@ -115,7 +115,7 @@ fn machine_problem(machine: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName, Seam};
 
     use super::*;
 
@@ -123,9 +123,9 @@ mod tests {
         Source::new(Seam::Target, PROFILE)
     }
 
-    fn srv(settings: Value) -> Environment {
-        Environment {
-            name: EnvironmentName::new("srv"),
+    fn srv(settings: Value) -> Installation {
+        Installation {
+            name: InstallationName::new("srv"),
             channel: ChannelId::new(
                 Some(ComponentName::new("swancloud-srv")),
                 ChannelName::new("stable"),
@@ -158,7 +158,7 @@ mod tests {
     // key
 
     /// Each case of `wrong/`, a clan table with one kind of refusal,
-    /// read for its environment and the answer compared with its
+    /// read for its installation and the answer compared with its
     /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
     fn each_wrong_table_answers_as_its_snapshot() {

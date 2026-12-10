@@ -7,13 +7,13 @@
 //! description:
 //!
 //! - Its identifier is `timber-` and the first 32 hexadecimal characters
-//!   of the SHA-256 of `<owner>/<name>/<component>/<environment>`, the
-//!   owner and name the checkout's repository, so each environment of each
+//!   of the SHA-256 of `<owner>/<name>/<component>/<installation>`, the
+//!   owner and name the checkout's repository, so each installation of each
 //!   repository keeps one marker in a dataset.
 //! - It is a `Dashboard` in Dash0's folder `/timber`, its display name
-//!   `timber: <owner>/<name> <component> <environment>`.
+//!   `timber: <owner>/<name> <component> <installation>`.
 //! - Its description is one JSON object of the form `timber/dash0/v1`:
-//!   the repository, the component and the environment; `index` and
+//!   the repository, the component and the installation; `index` and
 //!   `version`, the version last applied in full, where there is one;
 //!   `dashboards`, every identifier timber may have applied there and not
 //!   removed; and `applying`, the version of an apply not finished, where
@@ -26,7 +26,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
-use timber_seams::{Digest, Environment, RepositoryName, Version};
+use timber_seams::{Digest, Installation, RepositoryName, Version};
 
 /// The form of the record the marker's description holds.
 pub(super) const FORM: &str = "timber/dash0/v1";
@@ -44,12 +44,12 @@ const DELETED_AT: &str = "dash0.com/deleted-at";
 const HASH_LEN: usize = 32;
 
 /// Whose marker it is: the checkout's repository, the component and the
-/// environment.
+/// installation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Marker {
     repository: String,
     component: String,
-    environment: String,
+    installation: String,
 }
 
 /// A version as the record names it: its index and its version.
@@ -67,7 +67,7 @@ pub(super) struct Record {
     pub marker: String,
     pub repository: String,
     pub component: String,
-    pub environment: String,
+    pub installation: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<Digest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,21 +88,21 @@ pub(super) struct Held {
 }
 
 impl Marker {
-    /// The marker of `environment` in the checkout of `repository`.
-    pub fn of(repository: &RepositoryName, environment: &Environment) -> Marker {
+    /// The marker of `installation` in the checkout of `repository`.
+    pub fn of(repository: &RepositoryName, installation: &Installation) -> Marker {
         Marker {
             repository: format!("{}/{}", repository.owner, repository.name),
-            component: environment.channel.component_name().as_str().to_string(),
-            environment: environment.name.as_str().to_string(),
+            component: installation.channel.component_name().as_str().to_string(),
+            installation: installation.name.as_str().to_string(),
         }
     }
 
     /// Its identifier: `timber-` and the first 32 hexadecimal characters
-    /// of the SHA-256 of `<owner>/<name>/<component>/<environment>`.
+    /// of the SHA-256 of `<owner>/<name>/<component>/<installation>`.
     pub fn id(&self) -> String {
         let named = format!(
             "{}/{}/{}",
-            self.repository, self.component, self.environment
+            self.repository, self.component, self.installation
         );
         let hash: String = Sha256::digest(named.as_bytes())
             .iter()
@@ -115,7 +115,7 @@ impl Marker {
     pub fn display_name(&self) -> String {
         format!(
             "timber: {} {} {}",
-            self.repository, self.component, self.environment
+            self.repository, self.component, self.installation
         )
     }
 
@@ -135,7 +135,7 @@ impl Marker {
             marker: FORM.into(),
             repository: self.repository.clone(),
             component: self.component.clone(),
-            environment: self.environment.clone(),
+            installation: self.installation.clone(),
             index: applied.map(|a| a.index.clone()),
             version: applied.map(|a| a.version.clone()),
             dashboards,
@@ -175,7 +175,7 @@ impl Marker {
 
     /// The record `held` holds, where its description is a record of the
     /// form `timber/dash0/v1` naming this marker's repository, component
-    /// and environment; otherwise what it holds, never guessed.
+    /// and installation; otherwise what it holds, never guessed.
     pub fn read(&self, held: &Held) -> Result<Record, String> {
         let Some(description) = held.description.as_deref() else {
             return Err(format!(
@@ -191,15 +191,15 @@ impl Marker {
                 record.marker
             ));
         }
-        let ours = (&self.repository, &self.component, &self.environment);
-        if (&record.repository, &record.component, &record.environment) != ours {
+        let ours = (&self.repository, &self.component, &self.installation);
+        if (&record.repository, &record.component, &record.installation) != ours {
             return Err(format!(
-                "its record names the environment {} of {} in {}, and this marker is of the \
-                 environment {} of {} in {}",
-                record.environment,
+                "its record names the installation {} of {} in {}, and this marker is of the \
+                 installation {} of {} in {}",
+                record.installation,
                 record.component,
                 record.repository,
-                self.environment,
+                self.installation,
                 self.component,
                 self.repository
             ));
@@ -249,7 +249,7 @@ impl Held {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName};
 
     use super::*;
 
@@ -260,9 +260,9 @@ mod tests {
         }
     }
 
-    fn environment(name: &str) -> Environment {
-        Environment {
-            name: EnvironmentName::new(name),
+    fn installation(name: &str) -> Installation {
+        Installation {
+            name: InstallationName::new(name),
             channel: ChannelId::new(
                 Some(ComponentName::new("dashboards")),
                 ChannelName::new("stable"),
@@ -273,7 +273,7 @@ mod tests {
     }
 
     fn deneb() -> Marker {
-        Marker::of(&repository(), &environment("deneb"))
+        Marker::of(&repository(), &installation("deneb"))
     }
 
     fn version(text: &str) -> Applying {
@@ -306,7 +306,7 @@ mod tests {
     // Requirement: The marker is a dashboard of timber's own in the dataset
 
     #[test]
-    fn the_identifier_is_the_hash_of_the_repository_the_component_and_the_environment() {
+    fn the_identifier_is_the_hash_of_the_repository_the_component_and_the_installation() {
         let hash: String = Sha256::digest(b"madswan-dev/dashboards/dashboards/deneb")
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -314,7 +314,7 @@ mod tests {
         let id = deneb().id();
         assert_eq!(id, format!("timber-{}", &hash[..32]));
         assert_eq!(id.len(), "timber-".len() + 32);
-        assert_ne!(Marker::of(&repository(), &environment("vega")).id(), id);
+        assert_ne!(Marker::of(&repository(), &installation("vega")).id(), id);
     }
 
     #[test]
@@ -339,7 +339,7 @@ mod tests {
                 "marker": "timber/dash0/v1",
                 "repository": "madswan-dev/dashboards",
                 "component": "dashboards",
-                "environment": "deneb",
+                "installation": "deneb",
                 "dashboards": ["overview"],
             })
         );
@@ -401,8 +401,8 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_of_another_form_or_naming_another_environment_is_never_read_as_a_record() {
-        let vega = Marker::of(&repository(), &environment("vega"));
+    fn an_answer_of_another_form_or_naming_another_installation_is_never_read_as_a_record() {
+        let vega = Marker::of(&repository(), &installation("vega"));
         let theirs = vega.record(Some(&version("1.3.0")), ["overview".to_string()], None);
         let held = Held {
             description: Some(serde_json::to_string(&theirs).unwrap()),
@@ -412,8 +412,8 @@ mod tests {
         assert_eq!(
             deneb().read(&held),
             Err(
-                "its record names the environment vega of dashboards in madswan-dev/dashboards, \
-                 and this marker is of the environment deneb of dashboards in \
+                "its record names the installation vega of dashboards in madswan-dev/dashboards, \
+                 and this marker is of the installation deneb of dashboards in \
                  madswan-dev/dashboards"
                     .into()
             )

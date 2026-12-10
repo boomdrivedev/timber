@@ -1,16 +1,16 @@
-//! An environment applied through a definition the repository writes, by
+//! An installation applied through a definition the repository writes, by
 //! the built binary (timber-meets-each-system-through-an-adapter): a
 //! scratch repository on a plain branch whose build moon runs, its policy
 //! file defining `[adapters.scripted]`, whose apply runs `sh deploy.sh`
 //! and whose read runs `sh read.sh`, two scripts the repository holds, and
-//! an environment `production` following `beta` through `scripted`, with
+//! an installation `production` following `beta` through `scripted`, with
 //! a state file of the test's own and a credential the host's bindings
 //! file names, handed by its path. One `timber publish` offers the
 //! version and moves nothing, a person's `timber promote` moves `beta` to
 //! it, and `timber apply production` runs `deploy.sh`, which writes the version's
 //! `TIMBER_INDEX`, `TIMBER_AT` and the credential's path to the state
 //! file, and reads it back through `read.sh`; a second apply finds the
-//! environment running that version and runs no `deploy.sh`. The scripts
+//! installation running that version and runs no `deploy.sh`. The scripts
 //! are shell programs that only a shell proves, so this runs in the binary
 //! tier (logic-is-tested-as-units-and-few-tests-run-the-binary). The
 //! binary runs with its home, its configuration and its state in the
@@ -49,7 +49,7 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
 /// The host: a scratch repository on a plain branch with moon's task and
 /// the scripts, its remote naming `agentplot/adapter`, a policy naming
 /// the host's key among the given `beta`'s promoters, the adapter and the
-/// environment; a home and a configuration binding a layout, the branch,
+/// installation; a home and a configuration binding a layout, the branch,
 /// the key and the credential, and a state directory of its own, which
 /// holds the drive's store; and the state file and the credential's file,
 /// in the test's own folder.
@@ -101,8 +101,8 @@ impl Host {
                  [adapters.scripted.settings]\nstate = {{}}\n\n\
                  [adapters.scripted.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{state}}}}\"]]\n\
                  index = \"/timber/index\"\nat = \"/timber/at\"\n\n\
-                 [environments.production]\nchannel = \"beta\"\n\n\
-                 [environments.production.target.scripted]\nstate = \"{}\"\n\
+                 [installations.production]\nchannel = \"beta\"\n\n\
+                 [installations.production.target.scripted]\nstate = \"{}\"\n\
                  credentials = {{ DEPLOY_CREDENTIAL = \"deploy\" }}\n",
                 state.display()
             ),
@@ -179,7 +179,7 @@ impl Host {
 }
 
 #[test]
-fn an_environment_is_applied_through_the_repositorys_definition() {
+fn an_installation_is_applied_through_the_repositorys_definition() {
     let host = Host::new();
     let revision = host.repo().commit("feat: the site and its adapter");
     host.repo().push();

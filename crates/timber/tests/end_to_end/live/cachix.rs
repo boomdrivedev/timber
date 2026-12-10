@@ -45,9 +45,9 @@ use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
-    Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Environment,
-    EnvironmentName, IndexMeta, Manifest, Output, OutputName, PackAt, Projection, Store, Target,
-    Verified, Version,
+    Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, IndexMeta,
+    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection, Store,
+    Target, Verified, Version,
 };
 
 /// The setting a host names its throwaway cache by.
@@ -56,7 +56,7 @@ const SETTING: &str = "TIMBER_TOOLS_CACHIX";
 /// The setting naming the `cachix` the tree pins.
 const CLI: &str = "TIMBER_TOOLS_CACHIX_CLI";
 
-/// The credential's name, as the environments' tables give it.
+/// The credential's name, as the installations' tables give it.
 const CREDENTIAL: &str = "cachix-proof";
 
 /// The closure's component, its one output, a closure file, and the
@@ -334,11 +334,11 @@ impl Proof {
         )
     }
 
-    /// The cache environment `name` of the closure's component, following
+    /// The cache installation `name` of the closure's component, following
     /// `beta`, its table naming the cache, the credential and the closure.
-    fn environment(&self, name: &str) -> Environment {
-        Environment {
-            name: EnvironmentName::new(name),
+    fn installation(&self, name: &str) -> Installation {
+        Installation {
+            name: InstallationName::new(name),
             channel: ChannelId::new(
                 Some(ComponentName::new(COMPONENT)),
                 ChannelName::new("beta"),
@@ -366,13 +366,13 @@ impl Proof {
 /// timber-keeps-no-credential).
 fn realised_from_the_cache_alone(proof: &Proof) {
     let target = proof.target();
-    let environment = proof.environment("cachix");
+    let installation = proof.installation("cachix");
     // A token Cachix refuses and a key that is none: a run that read
     // either would fail.
     std::env::set_var("CACHIX_AUTH_TOKEN", "not-the-caches-token");
     std::env::set_var("CACHIX_SIGNING_KEY", "not-a-signing-key");
     target
-        .apply(&environment, &proof.verified)
+        .apply(&installation, &proof.verified)
         .unwrap_or_else(|not| panic!("the apply: {not}"));
 
     let at = proof.at();
@@ -396,12 +396,12 @@ fn realised_from_the_cache_alone(proof: &Proof) {
     }
 
     target
-        .apply(&environment, &proof.verified)
+        .apply(&installation, &proof.verified)
         .unwrap_or_else(|not| panic!("the second apply: {not}"));
 }
 
 /// The target group's rig over the Nix cache target and the proof's
-/// cache: the target holds no marker, every environment names the
+/// cache: the target holds no marker, every installation names the
 /// closure the version published, and its foreign settings add a `token`
 /// (timber-keeps-no-credential).
 struct CachixRig {
@@ -409,7 +409,7 @@ struct CachixRig {
     verified: Verified,
     cache: String,
     settings: Value,
-    environments: Cell<u32>,
+    installations: Cell<u32>,
 }
 
 impl CachixRig {
@@ -418,15 +418,15 @@ impl CachixRig {
             target: proof.target(),
             verified: proof.verified.clone(),
             cache: proof.cache.clone(),
-            settings: proof.environment("cachix").settings,
-            environments: Cell::new(0),
+            settings: proof.installation("cachix").settings,
+            installations: Cell::new(0),
         }
     }
 
-    fn next(&self) -> Environment {
-        self.environments.set(self.environments.get() + 1);
-        Environment {
-            name: EnvironmentName::new(format!("cachix-{}", self.environments.get())),
+    fn next(&self) -> Installation {
+        self.installations.set(self.installations.get() + 1);
+        Installation {
+            name: InstallationName::new(format!("cachix-{}", self.installations.get())),
             channel: ChannelId::new(
                 Some(ComponentName::new(COMPONENT)),
                 ChannelName::new("beta"),
@@ -456,13 +456,13 @@ impl TargetRig for CachixRig {
 
     /// The cache is pushed to, handed the head at desired, so `head` is
     /// left unread.
-    fn environment(&self, _head: Option<&Digest>) -> Environment {
+    fn installation(&self, _head: Option<&Digest>) -> Installation {
         self.next()
     }
 
-    /// No environment of a cache can be read, for the cache keeps no
+    /// No installation of a cache can be read, for the cache keeps no
     /// marker of what was pushed to it.
-    fn unreadable_environment(&self) -> (Environment, String) {
+    fn unreadable_installation(&self) -> (Installation, String) {
         (
             self.next(),
             format!(
@@ -477,10 +477,10 @@ impl TargetRig for CachixRig {
         false
     }
 
-    fn foreign_settings(&self) -> (Environment, String) {
-        let mut environment = self.next();
-        environment.settings["token"] = json!("a credential");
-        (environment, "token".into())
+    fn foreign_settings(&self) -> (Installation, String) {
+        let mut installation = self.next();
+        installation.settings["token"] = json!("a credential");
+        (installation, "token".into())
     }
 }
 

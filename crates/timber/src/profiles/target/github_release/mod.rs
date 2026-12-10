@@ -4,12 +4,12 @@
 //! table names as its assets, from the host that holds a token that may
 //! write the repository's releases.
 //!
-//! An environment names it in its `target` table, which names the host's
+//! An installation names it in its `target` table, which names the host's
 //! credential and the component's outputs the release carries, and nothing
 //! else (timber-keeps-no-credential):
 //!
 //! ```toml
-//! [environments.flume.github]
+//! [installations.flume.github]
 //! channel = "stable"
 //! target.github_release = { credential = "flume-releases", assets = ["flume-x86_64-linux.tar.gz"] }
 //! ```
@@ -55,7 +55,7 @@
 //! (a-github-release-is-made-only-for-its-versions-tag).
 //!
 //! current and report read the release GitHub marks latest, and answer the
-//! index the store resolves the environment's component's version of its
+//! index the store resolves the installation's component's version of its
 //! tag to, and report when GitHub says it was last updated; they answer
 //! unread where GitHub marks none latest, or where its tag names no
 //! version of the component, and never guess. desired answers the head the
@@ -71,7 +71,7 @@ mod tests;
 use std::path::PathBuf;
 
 use timber_seams::{
-    version_name, Digest, Environment, Head, Held, IndexMeta, Manifest, RepositoryName, Revision,
+    version_name, Digest, Head, Held, IndexMeta, Installation, Manifest, RepositoryName, Revision,
     Running, Seam, SeamError, SeamResult, Source, Store, Target, Verified, Why,
 };
 
@@ -81,7 +81,7 @@ use crate::bindings::Credentials;
 use gh::{At, Backend, Gh, Latest, Upload, HOST};
 use table::{Named, Table};
 
-/// The profile name an environment's `target` table names this target by.
+/// The profile name an installation's `target` table names this target by.
 pub const PROFILE: &str = "github_release";
 
 /// An asset's file, as the family module names one in an answer.
@@ -118,7 +118,7 @@ struct Read {
 
 impl GithubRelease {
     /// The target reading through `store`, its releases made in
-    /// `repository`, the checkout's, with the token of each environment
+    /// `repository`, the checkout's, with the token of each installation
     /// the file of `credentials` names, and running `gh` as found on
     /// `PATH`.
     pub fn new(
@@ -178,11 +178,11 @@ impl GithubRelease {
     /// with the operating system's words where the file cannot be read,
     /// and the credential where it holds nothing but whitespace, so
     /// nothing runs.
-    fn token(&self, environment: &Environment, table: &Table) -> SeamResult<Token> {
+    fn token(&self, installation: &Installation, table: &Table) -> SeamResult<Token> {
         let hands = format!("the {PROFILE} target hands gh");
         let credential = Credential {
             name: &table.credential,
-            of: &Named(environment),
+            of: &Named(installation),
             hands: &hands,
         };
         let path = token::path(&self.credentials, &credential, &self.source)?;
@@ -190,16 +190,16 @@ impl GithubRelease {
     }
 
     /// The release GitHub marks latest in the checkout's repository, and
-    /// the index the store resolves the environment's component's version
+    /// the index the store resolves the installation's component's version
     /// of its tag to; unread naming why where GitHub marks none latest,
     /// where its tag names no version of the component, and where GitHub
     /// holds the tag at no commit or at another than the index names,
     /// since the index is answered only once GitHub's tag is read and
     /// peeled (a-github-release-is-made-only-for-its-versions-tag).
-    fn running(&self, environment: &Environment) -> SeamResult<(Digest, Latest)> {
-        let table = Table::read(environment, &self.source)?;
+    fn running(&self, installation: &Installation) -> SeamResult<(Digest, Latest)> {
+        let table = Table::read(installation, &self.source)?;
         let repository = self.repository.clone()?;
-        let token = self.token(environment, &table)?;
+        let token = self.token(installation, &table)?;
         let at = At {
             repository: &repository,
             token: &token,
@@ -207,7 +207,7 @@ impl GithubRelease {
         let unread = |said: String| {
             SeamError::unreadable(
                 &self.source,
-                format!("what {} runs", Named(environment)),
+                format!("what {} runs", Named(installation)),
                 Some(said),
             )
         };
@@ -216,7 +216,7 @@ impl GithubRelease {
                 "{HOST}/{repository} marks no release latest, so no version is released there"
             )));
         };
-        let component = environment.channel.component_name();
+        let component = installation.channel.component_name();
         let name = version_name(&component, &latest.tag);
         let digest = match self.store.resolve(&name) {
             Ok(digest) => digest,
@@ -351,25 +351,25 @@ impl GithubRelease {
 impl Target for GithubRelease {
     /// The head the core handed, as a target that is pushed to answers it,
     /// once the table is read; no credential is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        Table::read(environment, &self.source)?;
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        Table::read(installation, &self.source)?;
         head()
     }
 
     /// The index of the version the release GitHub marks latest is of.
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        self.running(environment).map(|(index, _)| index)
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.running(installation).map(|(index, _)| index)
     }
 
     /// The version's release made or updated on its tag, a draft until its
     /// assets are attached, and published last, marked latest.
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        let table = Table::read(environment, &self.source)?;
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        let table = Table::read(installation, &self.source)?;
         let repository = self.repository.clone()?;
         let (index, revision) = self.index(&repository, version)?;
         let notes = self.notes(&index, version)?;
         let assets = self.assets(&index, &table)?;
-        let token = self.token(environment, &table)?;
+        let token = self.token(installation, &table)?;
         let at = At {
             repository: &repository,
             token: &token,
@@ -405,12 +405,12 @@ impl Target for GithubRelease {
 
     /// The index of the version the release GitHub marks latest is of, and
     /// when GitHub says that release was last updated.
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        let (digest, latest) = self.running(environment)?;
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        let (digest, latest) = self.running(installation)?;
         let converged_at = latest.updated_at.ok_or_else(|| {
             SeamError::unreadable(
                 &self.source,
-                format!("when {} converged", Named(environment)),
+                format!("when {} converged", Named(installation)),
                 Some(format!(
                     "GitHub answered the latest release, of the tag {}, with no updated_at, so \
                      when it was last written is not known",

@@ -1,4 +1,4 @@
-# Approvers on an environment whose policy is auto.
+# Approvers on an installation whose policy is auto.
 [signers.ci]
 ssh = "ssh-ed25519 CCCC"
 kinds = ["promotion"]
@@ -7,6 +7,6 @@ kinds = ["promotion"]
 ssh = "ssh-ed25519 DDDD"
 kinds = ["promotion"]
 
-[environments.site]
+[installations.site]
 channel = "stable"
 approvers = ["ci"]

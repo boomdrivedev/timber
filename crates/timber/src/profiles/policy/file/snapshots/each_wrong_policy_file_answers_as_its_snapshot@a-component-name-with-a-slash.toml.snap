@@ -4,5 +4,5 @@ expression: "asked(&text, &givens)"
 input_file: crates/timber/src/profiles/policy/file/wrong/a-component-name-with-a-slash.toml
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
-layout, channels, the channel lib/beta, the channel web/app/beta, the channel lib/stable, the channel web/app/stable, environments, cache: answered
+layout, channels, the channel lib/beta, the channel web/app/beta, the channel lib/stable, the channel web/app/stable, installations, cache: answered
 declarations: the policy (policy file) refused: the component web/app declares the name "web/app", which enters a repository path of more than one part, and no component's names may

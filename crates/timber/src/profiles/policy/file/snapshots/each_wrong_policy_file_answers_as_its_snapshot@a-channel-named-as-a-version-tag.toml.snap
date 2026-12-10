@@ -5,4 +5,4 @@ input_file: crates/timber/src/profiles/policy/file/wrong/a-channel-named-as-a-ve
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
 layout, cache, declarations: answered
-channels, the channel beta, environments: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.lib.lib-v1.2.0] names a channel lib-v1.2.0 of lib, which reads as the tag lib-v1.2.0 of version 1.2.0 of lib, whose tags carry the prefix lib-v: a registry holds a component's channel and its versions as tags of one repository, so a channel never shares a version's tag (C.1)
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.lib.lib-v1.2.0] names a channel lib-v1.2.0 of lib, which reads as the tag lib-v1.2.0 of version 1.2.0 of lib, whose tags carry the prefix lib-v: a registry holds a component's channel and its versions as tags of one repository, so a channel never shares a version's tag (C.1)

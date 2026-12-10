@@ -1,7 +1,7 @@
 //! `timber status`: where each channel the policy declares is and the
 //! chain of promotions that put it there, read from the ledger, each
 //! promotion with the notes of the version it moved to; every
-//! environment the policy declares with its state, what it runs, read
+//! installation the policy declares with its state, what it runs, read
 //! from its reports in the store, what it should run, what it waits on
 //! and, beside one that is behind, the notes of every version between;
 //! and the versions this host published, from its own record, each with
@@ -33,7 +33,7 @@ use clap::Args;
 use serde_json::Value;
 use timber_core::{
     overview, overview_kept, overview_unbound, Between, Channel, ChannelStatus, Channels,
-    Direction, EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, History, Logged,
+    Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations, Logged,
     MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
@@ -322,8 +322,8 @@ fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io
     writeln!(out)?;
     store(out, drive, &overview.sync)?;
     writeln!(out)?;
-    writeln!(out, "environments")?;
-    environments(out, &overview.environments)?;
+    writeln!(out, "installations")?;
+    installations(out, &overview.installations)?;
     writeln!(out)?;
     writeln!(out, "published from this host")?;
     published(out, &overview.published)?;
@@ -500,30 +500,30 @@ fn words(out: &mut dyn Write, said: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// How many environments run what they should, are behind, wait or
-/// cannot be read, then each environment on a line of its own, or the
+/// How many installations run what they should, are behind, wait or
+/// cannot be read, then each installation on a line of its own, or the
 /// part's own answer
 /// (status-reads-what-an-environment-runs-from-its-reports).
-fn environments(out: &mut dyn Write, answer: &SeamResult<Environments>) -> io::Result<()> {
+fn installations(out: &mut dyn Write, answer: &SeamResult<Installations>) -> io::Result<()> {
     let part = match answer {
         Ok(part) => part,
         Err(not) => return render::not(out, "  ", not),
     };
     counts(out, &part.counts)?;
     let width = part
-        .environments
+        .installations
         .iter()
-        .map(|e| e.environment.as_str().len())
+        .map(|e| e.installation.as_str().len())
         .max()
         .unwrap_or(0);
-    for environment in &part.environments {
-        self::environment(out, environment, width)?;
+    for installation in &part.installations {
+        self::installation(out, installation, width)?;
     }
     Ok(())
 }
 
 /// The four counts on one line.
-fn counts(out: &mut dyn Write, counts: &EnvironmentCounts) -> io::Result<()> {
+fn counts(out: &mut dyn Write, counts: &InstallationCounts) -> io::Result<()> {
     writeln!(
         out,
         "  {} running what they should, {} behind, {} waiting, {} unreadable",
@@ -531,7 +531,7 @@ fn counts(out: &mut dyn Write, counts: &EnvironmentCounts) -> io::Result<()> {
     )
 }
 
-/// One environment's line: its state and the channel it follows, what it
+/// One installation's line: its state and the channel it follows, what it
 /// runs with when it converged, what it should run, what its channel
 /// moves on, what runs its apply where it names one, `applied by` then
 /// `ci`, `kind` or `schedule` and the name
@@ -544,12 +544,12 @@ fn counts(out: &mut dyn Write, counts: &EnvironmentCounts) -> io::Result<()> {
 /// an-environment-that-waits-converges-only-by-a-promotion,
 /// status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn environment(
+fn installation(
     out: &mut dyn Write,
-    environment: &EnvironmentStatus,
+    installation: &InstallationStatus,
     width: usize,
 ) -> io::Result<()> {
-    let state = match &environment.state {
+    let state = match &installation.state {
         Ok(State::Converged) => "running what it should",
         Ok(State::Behind) => "behind",
         Ok(State::Waiting) => "waiting",
@@ -557,20 +557,20 @@ fn environment(
     };
     let mut parts = Vec::new();
     let mut reasons: Vec<&SeamError> = Vec::new();
-    match &environment.runs {
+    match &installation.runs {
         Ok(runs) => parts.push(format!(
             "runs {} ({}) since {}",
             runs.version, runs.index, runs.converged_at
         )),
         Err(not) => reasons.push(not),
     }
-    match &environment.should {
-        Ok(at) => parts.push(format!("should run {}", head(at, &environment.channel))),
+    match &installation.should {
+        Ok(at) => parts.push(format!("should run {}", head(at, &installation.channel))),
         Err(not) => reasons.push(not),
     }
-    match &environment.moves_on {
+    match &installation.moves_on {
         Some(MovesOn::Asking { bound_to, at }) => {
-            let approvers: Vec<&str> = environment.approvers.iter().map(|a| a.as_str()).collect();
+            let approvers: Vec<&str> = installation.approvers.iter().map(|a| a.as_str()).collect();
             let whom = if approvers.is_empty() {
                 "any signer that may claim a promotion".to_string()
             } else {
@@ -593,14 +593,14 @@ fn environment(
         }
         None => {}
     }
-    if let Some(applied_by) = &environment.applied_by {
+    if let Some(applied_by) = &installation.applied_by {
         parts.push(match applied_by {
             AppliedBy::Ci(name) => format!("applied by ci {name}"),
             AppliedBy::Kind(name) => format!("applied by kind {name}"),
             AppliedBy::Schedule(name) => format!("applied by schedule {name}"),
         });
     }
-    let kept = match &environment.runs {
+    let kept = match &installation.runs {
         Ok(runs) => match &runs.read {
             Read::Kept { at, said } => {
                 parts.push(format!("reports as last read {}", render::utc(*at)));
@@ -610,11 +610,11 @@ fn environment(
         },
         Err(_) => None,
     };
-    if let Err(not) = &environment.state {
+    if let Err(not) = &installation.state {
         reasons.push(not);
     }
     // One reason said once: a chain that cannot be read is what the
-    // environment should run, what it runs and its state alike.
+    // installation should run, what it runs and its state alike.
     let mut once: Vec<&SeamError> = Vec::new();
     for not in reasons {
         if !once.contains(&not) {
@@ -624,9 +624,9 @@ fn environment(
     write!(
         out,
         "  {:<width$}  {state} on {}/{}",
-        environment.environment.as_str(),
-        environment.component,
-        environment.channel
+        installation.installation.as_str(),
+        installation.component,
+        installation.channel
     )?;
     if parts.is_empty() {
         writeln!(out)?;
@@ -640,13 +640,13 @@ fn environment(
     for not in once {
         render::not(out, &indent, not)?;
     }
-    match &environment.between {
+    match &installation.between {
         Some(between) => self::between(out, &indent, between),
         None => Ok(()),
     }
 }
 
-/// Where a channel's head puts an environment: a version and its index,
+/// Where a channel's head puts an installation: a version and its index,
 /// or nothing where `channel` is empty.
 fn head(at: &HeadAt, channel: &ChannelName) -> String {
     match at {
@@ -655,7 +655,7 @@ fn head(at: &HeadAt, channel: &ChannelName) -> String {
     }
 }
 
-/// The versions between what an environment that is behind runs and what
+/// The versions between what an installation that is behind runs and what
 /// it should, each by its version and its tag's revision with its notes
 /// beneath it, as the changelog's are printed, or why they cannot be
 /// read (absent-refused-and-unreadable-are-three-answers,

@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, EnvironmentName, Held as Holds, IndexMeta, Manifest, Name, Put, Version,
+    Envelope, Held as Holds, IndexMeta, InstallationName, Manifest, Name, Put, Version,
 };
 
 use super::scripted::{Asked, Scripted, CLOCK};
@@ -29,9 +29,9 @@ fn repository() -> RepositoryName {
     }
 }
 
-fn environment(name: &str, settings: Value) -> Environment {
-    Environment {
-        name: EnvironmentName::new(name),
+fn installation(name: &str, settings: Value) -> Installation {
+    Installation {
+        name: InstallationName::new(name),
         channel: ChannelId::new(
             Some(ComponentName::new(COMPONENT)),
             ChannelName::new("stable"),
@@ -51,13 +51,13 @@ fn table(dashboards: &[&str]) -> Value {
     })
 }
 
-fn deneb() -> Environment {
-    environment("deneb", table(&[COMPONENT]))
+fn deneb() -> Installation {
+    installation("deneb", table(&[COMPONENT]))
 }
 
-/// The marker of `environment`.
-fn marker_of(environment: &Environment) -> Marker {
-    Marker::of(&repository(), environment)
+/// The marker of `installation`.
+fn marker_of(installation: &Installation) -> Marker {
+    Marker::of(&repository(), installation)
 }
 
 /// A dashboard of identifier `id`, as a test's stand-in file holds one.
@@ -214,9 +214,9 @@ impl World {
         )
     }
 
-    /// The record the marker of `environment` holds.
-    fn record(&self, environment: &Environment) -> Record {
-        let marker = marker_of(environment);
+    /// The record the marker of `installation` holds.
+    fn record(&self, installation: &Installation) -> Record {
+        let marker = marker_of(installation);
         let held = self.dash0.held(&marker.id()).expect("no marker is held");
         marker.read(&held).unwrap()
     }
@@ -252,11 +252,11 @@ fn applying(version: &Verified) -> Applying {
     }
 }
 
-/// The marker `world` holds for `environment`, set to `record` as an
+/// The marker `world` holds for `installation`, set to `record` as an
 /// earlier apply left it.
-fn left(world: &World, environment: &Environment, record: &Record) {
+fn left(world: &World, installation: &Installation, record: &Record) {
     world.dash0.holds_marker(
-        &marker_of(environment).id(),
+        &marker_of(installation).id(),
         Held {
             description: Some(serde_json::to_string(record).unwrap()),
             updated_at: Some(CLOCK.into()),
@@ -304,7 +304,7 @@ mod reads {
         for (what, said) in [current, report, apply] {
             assert_eq!(
                 what,
-                "credential dash0-dashboards of environment deneb of dashboards"
+                "credential dash0-dashboards of installation deneb of dashboards"
             );
             assert!(
                 said.starts_with(&format!(
@@ -331,12 +331,12 @@ mod reads {
             unreadable(world.target.current(&deneb())),
             unreadable(world.target.report(&deneb())),
         ] {
-            assert_eq!(what, "what environment deneb of dashboards runs");
+            assert_eq!(what, "what installation deneb of dashboards runs");
             assert_eq!(
                 said,
                 format!(
                     "the dataset deneb at {API} holds no marker {id} of timber's: it holds \
-                     nothing timber applied for the environment, or what it holds was applied \
+                     nothing timber applied for the installation, or what it holds was applied \
                      otherwise"
                 )
             );
@@ -381,7 +381,7 @@ mod reads {
         );
         left(&world, &deneb(), &record);
         let (what, said) = unreadable(world.target.current(&deneb()));
-        assert_eq!(what, "what environment deneb of dashboards runs");
+        assert_eq!(what, "what installation deneb of dashboards runs");
         assert_eq!(
             said,
             format!(
@@ -399,16 +399,16 @@ mod reads {
     }
 
     #[test]
-    fn a_marker_of_another_environment_is_unread_saying_what_it_holds() {
+    fn a_marker_of_another_installation_is_unread_saying_what_it_holds() {
         let world = World::new();
         let a = world.version("1.3.0", &["overview"]);
-        let vega = environment("vega", table(&[COMPONENT]));
+        let vega = installation("vega", table(&[COMPONENT]));
         let theirs = marker_of(&vega).record(Some(&applying(&a)), ["overview".to_string()], None);
         left(&world, &deneb(), &theirs);
         let (what, said) = unreadable(world.target.current(&deneb()));
-        assert_eq!(what, "what environment deneb of dashboards runs");
+        assert_eq!(what, "what installation deneb of dashboards runs");
         assert!(
-            said.contains("its record names the environment vega of dashboards"),
+            said.contains("its record names the installation vega of dashboards"),
             "{said}"
         );
         assert!(!said.contains(a.index().as_str()), "{said}");
@@ -445,7 +445,7 @@ mod reads {
         );
         assert_eq!(world.target.current(&deneb()), Ok(version.index().clone()));
         let (what, said) = unreadable(world.target.report(&deneb()));
-        assert_eq!(what, "when environment deneb of dashboards converged");
+        assert_eq!(what, "when installation deneb of dashboards converged");
         assert!(said.contains("no updatedAt"), "{said}");
     }
 }
@@ -555,7 +555,7 @@ mod refusals {
             ],
             Some(repository()),
         );
-        let two = environment("deneb", table(&["hosts", "services"]));
+        let two = installation("deneb", table(&["hosts", "services"]));
         assert_eq!(
             refused_said(world.target.apply(&two, &version)),
             "the outputs hosts and services each give the identifier overview"
@@ -585,7 +585,7 @@ mod refusals {
         let said = refused_said(world.target.apply(&deneb(), &version));
         assert!(
             said.contains(&format!(
-                "whose identifier {id} is the marker timber keeps for environment deneb of \
+                "whose identifier {id} is the marker timber keeps for installation deneb of \
                  dashboards"
             )),
             "{said}"
@@ -604,7 +604,7 @@ mod refusals {
             ],
             Some(repository()),
         );
-        let two = environment("deneb", table(&["hosts", "services"]));
+        let two = installation("deneb", table(&["hosts", "services"]));
         assert_eq!(
             refused_said(world.target.apply(&two, &version)),
             "the dashboard file of the output services in version 1.4.0 holds no dashboard"
@@ -857,13 +857,13 @@ mod group {
     use super::*;
 
     /// The target group's rig over the profile and the scripted Dash0: the
-    /// target holds a marker, each environment is one of its own in the
+    /// target holds a marker, each installation is one of its own in the
     /// one dataset, the unreadable one in a dataset whose marker read
     /// fails, and the foreign settings add a `token`
     /// (timber-keeps-no-credential).
     struct Dash0Rig {
         world: World,
-        environments: Cell<u32>,
+        installations: Cell<u32>,
     }
 
     impl Dash0Rig {
@@ -876,16 +876,16 @@ mod group {
             world.dash0.unreachable(Self::UNREACHABLE, Self::WORDS);
             Dash0Rig {
                 world,
-                environments: Cell::new(0),
+                installations: Cell::new(0),
             }
         }
 
-        fn next(&self, dataset: &str) -> Environment {
-            self.environments.set(self.environments.get() + 1);
+        fn next(&self, dataset: &str) -> Installation {
+            self.installations.set(self.installations.get() + 1);
             let mut settings = table(&[COMPONENT]);
             settings["dataset"] = json!(dataset);
-            environment(
-                &format!("environment-{}", self.environments.get()),
+            installation(
+                &format!("installation-{}", self.installations.get()),
                 settings,
             )
         }
@@ -915,18 +915,18 @@ mod group {
 
         /// The target is pushed to, handed the head at desired, so `head`
         /// is left unread.
-        fn environment(&self, _head: Option<&Digest>) -> Environment {
+        fn installation(&self, _head: Option<&Digest>) -> Installation {
             self.next(DATASET)
         }
 
-        fn unreadable_environment(&self) -> (Environment, String) {
+        fn unreadable_installation(&self) -> (Installation, String) {
             (self.next(Self::UNREACHABLE), Self::WORDS.into())
         }
 
-        fn foreign_settings(&self) -> (Environment, String) {
-            let mut environment = self.next(DATASET);
-            environment.settings["token"] = json!("auth_abc");
-            (environment, "token".into())
+        fn foreign_settings(&self) -> (Installation, String) {
+            let mut installation = self.next(DATASET);
+            installation.settings["token"] = json!("auth_abc");
+            (installation, "token".into())
         }
     }
 

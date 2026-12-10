@@ -1,4 +1,4 @@
 # A target that is no table.
-[environments.site]
+[installations.site]
 channel = "stable"
 target = "site"

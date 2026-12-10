@@ -1,8 +1,8 @@
-//! Adapters: an environment's target reached through a definition in
+//! Adapters: an installation's target reached through a definition in
 //! TOML of the programs its apply runs, its settings, its credentials and
 //! how it reads what runs, timber's own, the host's or the repository's
 //! (timber-meets-each-system-through-an-adapter). [`definition`] is the
-//! one reader of a definition, [`table`] reads an environment's table
+//! one reader of a definition, [`table`] reads an installation's table
 //! against it, and [`runs`] runs its runs. [`Adapter`] is the target over
 //! a definition.
 //!
@@ -34,7 +34,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 use timber_seams::{
-    Adapters, Digest, Environment, Head, IndexMeta, Running, Seam, SeamError, SeamResult, Source,
+    Adapters, Digest, Head, IndexMeta, Installation, Running, Seam, SeamError, SeamResult, Source,
     Store, Target, TargetProfile, Verified, Why,
 };
 
@@ -87,25 +87,25 @@ impl Adapter {
         &self.definition
     }
 
-    /// The operation of `environment`, its table read.
-    fn runs<'a>(&'a self, table: &'a Table, environment: &'a Environment) -> Runs<'a> {
+    /// The operation of `installation`, its table read.
+    fn runs<'a>(&'a self, table: &'a Table, installation: &'a Installation) -> Runs<'a> {
         Runs {
             definition: &self.definition,
             table,
-            environment,
+            installation,
             checkout: &self.checkout,
             credentials: &self.credentials,
             source: &self.source,
         }
     }
 
-    /// What `environment` runs, by the definition's read: the digest at
+    /// What `installation` runs, by the definition's read: the digest at
     /// its `index` pointer and the text at its `at`, read from the last
     /// run's answer; unreadable with the reason, and the program's words
     /// where it gave some, never a guess.
-    fn running(&self, environment: &Environment) -> SeamResult<Running> {
-        let table = Table::read(&self.definition, environment, &self.source)?;
-        let what = format!("what {} runs", Named(environment));
+    fn running(&self, installation: &Installation) -> SeamResult<Running> {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        let what = format!("what {} runs", Named(installation));
         let unread = |said: String| SeamError::unreadable(&self.source, what.clone(), Some(said));
         let Some(read) = &self.definition.read else {
             return Err(unread(format!(
@@ -114,7 +114,7 @@ impl Adapter {
                 self.definition.name
             )));
         };
-        let runs = self.runs(&table, environment);
+        let runs = self.runs(&table, installation);
         let printed = runs.begin()?.run(&read.run, None)?;
         let answer: Value = serde_json::from_slice(&printed).map_err(|e| {
             unread(format!(
@@ -232,24 +232,24 @@ impl Adapter {
 }
 
 impl Target for Adapter {
-    /// The head the core handed, once the environment's table is read;
+    /// The head the core handed, once the installation's table is read;
     /// no program is run.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        Table::read(&self.definition, environment, &self.source)?;
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        Table::read(&self.definition, installation, &self.source)?;
         head()
     }
 
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        self.running(environment).map(|running| running.digest)
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.running(installation).map(|running| running.digest)
     }
 
     /// The definition's runs, in order: the table read, the credentials
     /// read, the checkout checked at the version's revision where the
     /// definition says so, and the version's files written, each before
     /// any program runs.
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        let table = Table::read(&self.definition, environment, &self.source)?;
-        let runs = self.runs(&table, environment);
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        let runs = self.runs(&table, installation);
         let operation = runs.begin()?;
         let index = file_artifact::index(self.store.as_ref(), version, &self.source)?;
         if self.definition.at_revision {
@@ -274,8 +274,8 @@ impl Target for Adapter {
         Ok(())
     }
 
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        self.running(environment)
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        self.running(installation)
     }
 }
 
