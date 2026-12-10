@@ -102,7 +102,7 @@
                 "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
                 "notes": {
                   "answer": "ok",
-                  "value": "## [0.1.0] - 2026-01-01\n\n### 🚀 Features\n\n- The environments\n\n### ⚙️ Miscellaneous Tasks\n\n- The repository\n"
+                  "value": "## [0.1.0] - 2026-01-01\n\n### 🚀 Features\n\n- The installations\n\n### ⚙️ Miscellaneous Tasks\n\n- The repository\n"
                 }
               },
               {
@@ -180,7 +180,7 @@
                 "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
                 "notes": {
                   "answer": "ok",
-                  "value": "## [0.1.0] - 2026-01-01\n\n### 🚀 Features\n\n- The environments\n\n### ⚙️ Miscellaneous Tasks\n\n- The repository\n"
+                  "value": "## [0.1.0] - 2026-01-01\n\n### 🚀 Features\n\n- The installations\n\n### ⚙️ Miscellaneous Tasks\n\n- The repository\n"
                 }
               }
             ]
@@ -212,16 +212,16 @@
         "sync": "no_backend"
       }
     },
-    "environments": {
+    "installations": {
       "answer": "ok",
       "value": {
         "converged": 0,
         "behind": 1,
         "waiting": 1,
         "unreadable": 1,
-        "environments": [
+        "installations": [
           {
-            "environment": "db",
+            "installation": "db",
             "component": "repository",
             "channel": "beta",
             "waits": false,
@@ -241,7 +241,7 @@
                   "seam": "store",
                   "profile": "bound"
                 },
-                "what": "a counted report of environment db of repository"
+                "what": "a counted report of installation db of repository"
               }
             },
             "state": {
@@ -251,12 +251,12 @@
                   "seam": "store",
                   "profile": "bound"
                 },
-                "what": "a counted report of environment db of repository"
+                "what": "a counted report of installation db of repository"
               }
             }
           },
           {
-            "environment": "desk",
+            "installation": "desk",
             "component": "repository",
             "channel": "desk",
             "waits": true,
@@ -301,7 +301,7 @@
             }
           },
           {
-            "environment": "srv",
+            "installation": "srv",
             "component": "repository",
             "channel": "beta",
             "waits": false,

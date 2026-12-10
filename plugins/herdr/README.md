@@ -1,7 +1,7 @@
 # timber for herdr
 
 timber beside your agents in [herdr](https://herdr.dev): a pane of every
-repository this host knows, each channel's version and the environments,
+repository this host knows, each channel's version and the installations,
 and one repository whole.
 
 ```sh
@@ -21,8 +21,8 @@ where it stays while your agents run.
 - **Every repository the host knows**, one row each, in the order the
   process gives them, from `/status.json`: every channel's component, name
   and the version it is at or that it is empty, and how many of the
-  repository's environments run what they should, are behind, wait on a
-  person or cannot be read. Where the environments cannot be read, they
+  repository's installations run what they should, are behind, wait on a
+  person or cannot be read. Where the installations cannot be read, they
   say so in timber's words, never as zeros. A repository appears once a
   timber command run in a checkout of it names it, as
   `timber status --page` does.
@@ -35,7 +35,7 @@ where it stays while your agents run.
   answer was read from, its store, and the store's sync: no backend, or
   whether it is connected, how many events wait to go, and the cloud's
   refusal of a push or of the token, in the cloud's words; then the
-  environments' counts and every environment with its state, what it runs and since
+  installations' counts and every installation with its state, what it runs and since
   when or why that cannot be read, what it should run, what it waits on,
   and beside one that is behind the notes of every version between; then
   what this host published.

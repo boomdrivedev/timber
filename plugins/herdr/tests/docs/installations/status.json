@@ -49,7 +49,7 @@
               }
             ]
           },
-          "environments": {
+          "installations": {
             "answer": "ok",
             "value": {
               "converged": 0,
