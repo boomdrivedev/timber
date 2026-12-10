@@ -2134,6 +2134,66 @@ fn an_attached_claim_no_signer_of_its_kind_made_refuses_the_promotion_naming_it_
 }
 
 #[test]
+fn an_attached_persons_move_a_key_signed_refuses_the_walk_as_no_members_and_appends_nothing() {
+    let Two { world, first, .. } = two();
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![gate(), builder()],
+            approvers: Approvers::Named(vec![
+                world::chuck(),
+                NamedSigner {
+                    verified_by: "ssh-ed25519 AAAA desk@laptop".into(),
+                    ..named("desk", &[ClaimKind::Promotion])
+                },
+            ]),
+        },
+    );
+    let desk = FakeSigner::new();
+    desk.hold(&SignerId::new("desk"));
+    let attached = attached_promotion(
+        &world,
+        &desk,
+        ("desk", Some(Asker::Person)),
+        ("0.1.0", &first),
+        None,
+        None,
+    );
+    world.fakes.store.attach(&first, &attached).unwrap();
+    world
+        .fakes
+        .store
+        .name(&channel_name(&stable()), &first, None)
+        .unwrap();
+    match asked(&world, &ask(to("0.2.0"))) {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(
+                r.why,
+                Why::NotAMember {
+                    channel: stable(),
+                    signer: SignerId::new("desk"),
+                }
+            );
+            assert!(
+                r.said
+                    .as_deref()
+                    .is_some_and(|s| s.contains(attached.digest().as_str())),
+                "{:?}",
+                r.said
+            );
+        }
+        other => panic!("the ask answered {other:?}"),
+    }
+    assert_eq!(appended(&world), 0, "the keeper was appended to");
+    assert!(matches!(
+        world.fakes.ledger.chain(&stable()),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
 fn a_fork_among_the_attached_claims_refuses_the_promotion_naming_both() {
     let Two {
         world,
