@@ -72,8 +72,10 @@ form, and timber's workflow comment cites it, as boom's does. This
 fulfils `the-scaffold-is-sluices-and-the-binary-names-its-revision`,
 whose release workflow is sluice's.
 
-With no Nix on the runner, bindgen finds the runner image's libclang,
-which loads with the runner's own libstdc++. The loader failure that
+With no Nix on the runner, bindgen finds the runner image's clang and
+libclang, which load with the runner's own libstdc++. bindgen asks the
+`clang` program where clang's own headers are, such as `stdarg.h`, so a
+host with libclang and no `clang` fails to build libsqlite3-sys. The loader failure that
 620fd30b fixed was in the devenv shell, not on a bare runner. Each C
 dependency builds its bundled source with the `cc` crate, which takes
 `musl-gcc` for a musl target. pkg-config refuses a cross target by
