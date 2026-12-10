@@ -2,7 +2,9 @@
 //! given (a-drives-export-is-verified-by-timbers-verify,
 //! verify-a-drives-export-with-timbers-open-verifier,
 //! a-bundle-is-verified-under-a-given-root-with-no-service): the form of
-//! a store's document, and each event's leaf in its store's tree.
+//! a store's document, each event's leaf in its store's tree, and each
+//! store's chain of events with its tree's root at each size, read from
+//! the tree's right edge (each-stores-log-is-proved-by-a-hash-tree).
 //!
 //! The check takes the export and the trusted root as data and opens
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
@@ -10,6 +12,7 @@
 //! reach no service. The binary reads the export's folder and the trusted
 //! root, and renders the answer.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -180,6 +183,161 @@ fn rfc_8785(value: &Value) -> Vec<u8> {
     serde_json_canonicalizer::to_vec(value).expect("a JSON value has an RFC 8785 form")
 }
 
+/// How one check of a store came out: it holds, it is unproved, as a head
+/// that no proof ties to a head that holds, or it fails, with why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "answer", content = "why", rename_all = "snake_case")]
+pub enum Answer {
+    Holds,
+    Unproved(String),
+    Fails(String),
+}
+
+impl Answer {
+    pub fn holds(&self) -> bool {
+        *self == Answer::Holds
+    }
+}
+
+/// A store's chain of events: the size that the subtrees before its first
+/// event cover, the last event held in order, and whether it holds; where
+/// it fails at an event, that event.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChainVerified {
+    pub before: u64,
+    pub last: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+    #[serde(flatten)]
+    pub answer: Answer,
+}
+
+/// A store's run of events read in order: its chain, and the root of its
+/// tree at each size from the size that `before` covers to the last
+/// event held in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chained {
+    pub chain: ChainVerified,
+    pub roots: BTreeMap<u64, TreeHash>,
+}
+
+/// `document`'s chain: it holds where its first event is numbered one
+/// more than the size that `before` covers, `before` holds a hash for
+/// each perfect subtree RFC 9162 splits that size into, each later event
+/// is numbered one more than the one before it, and each event names the
+/// number before its own as its parent. Otherwise it fails at the first
+/// event that breaks it, with why, and the roots stop at the event before.
+pub fn chain_of(document: &Document) -> Chained {
+    let mut roots = BTreeMap::new();
+    let Some(first) = document.events.first() else {
+        let answer = if document.before.is_empty() {
+            roots.insert(0, Edge::default().root());
+            Answer::Holds
+        } else {
+            Answer::Fails("it holds subtrees before its events, and no event".into())
+        };
+        let chain = ChainVerified {
+            before: 0,
+            last: 0,
+            at: None,
+            answer,
+        };
+        return Chained { chain, roots };
+    };
+    let fails = |before, last, at, why| ChainVerified {
+        before,
+        last,
+        at: Some(at),
+        answer: Answer::Fails(why),
+    };
+    let Some(before) = first.number.checked_sub(1) else {
+        let chain = fails(0, 0, 0, "event 0 is numbered before event 1".into());
+        return Chained { chain, roots };
+    };
+    let Some(mut edge) = Edge::of(before, &document.before) else {
+        let why = format!(
+            "it holds {} subtrees before event {}, and the {before} events before it split into {}",
+            document.before.len(),
+            first.number,
+            before.count_ones()
+        );
+        let chain = fails(before, before, first.number, why);
+        return Chained { chain, roots };
+    };
+    roots.insert(before, edge.root());
+    let mut last = before;
+    for event in &document.events {
+        if event.number != last + 1 {
+            let why = format!("event {} follows event {last}", event.number);
+            let chain = fails(before, last, event.number, why);
+            return Chained { chain, roots };
+        }
+        if event.parent != last {
+            let why = format!(
+                "event {} names {} as its parent, not {last}",
+                event.number, event.parent
+            );
+            let chain = fails(before, last, event.number, why);
+            return Chained { chain, roots };
+        }
+        edge.push(leaf(event));
+        last = event.number;
+        roots.insert(last, edge.root());
+    }
+    let chain = ChainVerified {
+        before,
+        last,
+        at: None,
+        answer: Answer::Holds,
+    };
+    Chained { chain, roots }
+}
+
+/// The right edge of a store's tree: the root of each perfect subtree of
+/// its leaves, the largest first, as RFC 9162 splits its size. A leaf
+/// pushed joins each subtree of its size, and the tree's root is the
+/// edge folded from the right.
+#[derive(Clone, Debug, Default)]
+struct Edge {
+    size: u64,
+    subtrees: Vec<TreeHash>,
+}
+
+impl Edge {
+    /// The edge of a tree of `size` leaves whose perfect subtrees are
+    /// `subtrees`, or none where their number does not fit that size.
+    fn of(size: u64, subtrees: &[TreeHash]) -> Option<Edge> {
+        (subtrees.len() == size.count_ones() as usize).then(|| Edge {
+            size,
+            subtrees: subtrees.to_vec(),
+        })
+    }
+
+    fn push(&mut self, leaf: TreeHash) {
+        let mut hash = leaf;
+        let mut size = self.size;
+        while size & 1 == 1 {
+            let left = self
+                .subtrees
+                .pop()
+                .expect("a subtree for each bit of the size");
+            hash = tlog_tiles::node_hash(left.into(), hash.into()).into();
+            size >>= 1;
+        }
+        self.subtrees.push(hash);
+        self.size += 1;
+    }
+
+    fn root(&self) -> TreeHash {
+        match self.subtrees.split_last() {
+            None => tlog_tiles::EMPTY_HASH.into(),
+            Some((last, rest)) => rest.iter().rev().fold(*last, |right, left| {
+                tlog_tiles::node_hash((*left).into(), right.into()).into()
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +457,192 @@ mod tests {
             "before":["AB"]}"#;
         let why = Document::read(short.as_bytes()).unwrap_err();
         assert!(why.contains("`AB`"), "{why}");
+    }
+
+    /// The events numbered `from` to `to`, each naming the one before it.
+    fn run(from: u64, to: u64) -> Vec<Event> {
+        (from..=to).map(|n| event(n, json!({"n": n}))).collect()
+    }
+
+    fn document(events: Vec<Event>, before: Vec<TreeHash>) -> Document {
+        Document {
+            store: "flume_d1".into(),
+            class: "FlumeStore".into(),
+            events,
+            heads: Vec::new(),
+            before,
+            consistency: Vec::new(),
+            included: Vec::new(),
+        }
+    }
+
+    /// The root of the tree over `leaves`, as RFC 9162's MTH defines it,
+    /// written apart from the edge.
+    fn mth(leaves: &[TreeHash]) -> TreeHash {
+        match leaves {
+            [] => tlog_tiles::EMPTY_HASH.into(),
+            [one] => *one,
+            _ => {
+                let k = 1 << (leaves.len() - 1).ilog2();
+                tlog_tiles::node_hash(mth(&leaves[..k]).into(), mth(&leaves[k..]).into()).into()
+            }
+        }
+    }
+
+    #[test]
+    fn chain_of_five_events_holds() {
+        let events = run(1, 5);
+        let leaves: Vec<_> = events.iter().map(leaf).collect();
+        let chained = chain_of(&document(events, Vec::new()));
+        assert_eq!(
+            chained.chain,
+            ChainVerified {
+                before: 0,
+                last: 5,
+                at: None,
+                answer: Answer::Holds
+            }
+        );
+        for size in 0..=5 {
+            assert_eq!(
+                chained.roots[&size],
+                mth(&leaves[..size as usize]),
+                "{size}"
+            );
+        }
+        let json = serde_json::to_value(&chained.chain).unwrap();
+        assert_eq!(json, json!({"before": 0, "last": 5, "answer": "holds"}));
+    }
+
+    #[test]
+    fn chain_with_a_missing_event_fails_at_it() {
+        let mut events = run(1, 5);
+        events.remove(2);
+        events[2].parent = 2;
+        let chained = chain_of(&document(events, Vec::new()));
+        assert_eq!(chained.chain.at, Some(4));
+        assert_eq!(chained.chain.last, 2);
+        assert_eq!(
+            chained.chain.answer,
+            Answer::Fails("event 4 follows event 2".into())
+        );
+        assert_eq!(chained.roots.keys().copied().collect::<Vec<_>>(), [0, 1, 2]);
+        let json = serde_json::to_value(&chained.chain).unwrap();
+        assert_eq!(json["answer"], "fails", "{json}");
+        assert_eq!(json["why"], "event 4 follows event 2", "{json}");
+    }
+
+    #[test]
+    fn chain_with_a_wrong_parent_fails_at_it() {
+        let mut events = run(1, 5);
+        events[2].parent = 1;
+        let chained = chain_of(&document(events, Vec::new()));
+        assert_eq!(chained.chain.at, Some(3));
+        assert_eq!(
+            chained.chain.answer,
+            Answer::Fails("event 3 names 1 as its parent, not 2".into())
+        );
+        let first = chain_of(&document(run(5, 6), Vec::new()));
+        assert_eq!(first.chain.at, Some(5));
+        assert_eq!(
+            first.chain.answer,
+            Answer::Fails(
+                "it holds 0 subtrees before event 5, and the 4 events before it split into 1"
+                    .into()
+            )
+        );
+    }
+
+    #[test]
+    fn chain_from_a_snapshot_holds_from_its_subtrees() {
+        let all = run(1, 8);
+        let leaves: Vec<_> = all.iter().map(leaf).collect();
+        // Events 6 to 8 from the subtrees of the first five, of four
+        // leaves and of one.
+        let before = vec![mth(&leaves[..4]), leaves[4]];
+        let chained = chain_of(&document(all[5..].to_vec(), before.clone()));
+        assert_eq!(chained.chain.answer, Answer::Holds);
+        assert_eq!(chained.chain.before, 5);
+        assert_eq!(chained.chain.last, 8);
+        for size in 5..=8 {
+            assert_eq!(
+                chained.roots[&size],
+                mth(&leaves[..size as usize]),
+                "{size}"
+            );
+        }
+        assert!(!chained.roots.contains_key(&4));
+        // Subtrees that do not fit the size fail the chain at its first
+        // event.
+        let short = chain_of(&document(all[5..].to_vec(), before[..1].to_vec()));
+        assert_eq!(short.chain.at, Some(6));
+        assert!(!short.chain.answer.holds());
+        let from_one = chain_of(&document(all.clone(), vec![leaves[0]]));
+        assert_eq!(from_one.chain.at, Some(1));
+        assert!(!from_one.chain.answer.holds());
+    }
+
+    #[test]
+    fn chain_root_at_each_size_is_rfc_9162s() {
+        // transparency-dev/merkle at 29b90f24a06d3f3fc564771b568414cb76227931,
+        // testonly/constants.go (Apache-2.0): `LeafInputs`, and
+        // `RootHashes` by size from 0, as boomdrive-cloud's
+        // workers/control-plane/test/store/tree.test.ts copies them.
+        let leaf_inputs = [
+            "",
+            "00",
+            "10",
+            "2021",
+            "3031",
+            "40414243",
+            "5051525354555657",
+            "606162636465666768696a6b6c6d6e6f",
+        ];
+        let root_hashes = [
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+            "fac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125",
+            "aeb6bcfe274b70a14fb067a5e5578264db0fa9b51af5e0ba159158f329e06e77",
+            "d37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7",
+            "4e3bbb1f7b478dcfe71fb631631519a3bca12c9aefca1612bfce4c13a86264d4",
+            "76e67dadbcdf1e10e1b74ddc608abd2f98dfb16fbce75277b5232a127f2087ef",
+            "ddb89be403809e325750d3d263cd78929c2942b7942a34b77e122c9594a74c8c",
+            "5dc9da79a70659a9ad559cb701ded9a2ab9d823aad2f4960cfe370eff4604328",
+        ];
+        let bytes = |hex: &str| -> Vec<u8> {
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        let leaves: Vec<TreeHash> = leaf_inputs
+            .iter()
+            .map(|input| tlog_tiles::record_hash(&bytes(input)).into())
+            .collect();
+        let mut edge = Edge::default();
+        assert_eq!(edge.root().to_string(), root_hashes[0]);
+        for (size, leaf) in leaves.iter().enumerate() {
+            edge.push(*leaf);
+            assert_eq!(edge.root().to_string(), root_hashes[size + 1], "{size}");
+        }
+        // The edge of each size, given by its subtrees, gives the same
+        // root and the same roots after it.
+        for size in 0..=leaves.len() {
+            let mut subtrees = Vec::new();
+            let mut at = 0;
+            for bit in (0..u64::BITS).rev() {
+                let width = 1usize << bit;
+                if size & width != 0 {
+                    subtrees.push(mth(&leaves[at..at + width]));
+                    at += width;
+                }
+            }
+            let mut edge = Edge::of(size as u64, &subtrees).unwrap();
+            assert_eq!(edge.root().to_string(), root_hashes[size], "{size}");
+            for (later, leaf) in leaves.iter().enumerate().skip(size) {
+                edge.push(*leaf);
+                assert_eq!(edge.root().to_string(), root_hashes[later + 1], "{size}");
+            }
+        }
     }
 }
