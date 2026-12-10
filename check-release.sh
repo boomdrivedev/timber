@@ -259,7 +259,11 @@ done
 names binaries 'musl-tools' "installs no musl-tools for Linux's static binary"
 names binaries 'rustup toolchain install' "installs no rust-toolchain.toml's Rust"
 names binaries 'rustup target add "$TARGET"' "adds no target"
-names binaries 'cargo build --release --locked -p timber --target "$TARGET"' "builds no binary with cargo"
+# The package is $package: check-targets.sh reads a line of a script a
+# task runs that holds cargo's build of timber as that build, and this
+# one runs no cargo (a-timber-release-runs-on-a-runner-with-no-nix).
+package=timber
+names binaries "cargo build --release --locked -p $package"' --target "$TARGET"' "builds no binary with cargo"
 names binaries 'readelf -lW' "reads no Linux binary's program headers"
 names binaries 'program interpreter' "fails on no Linux binary that asks for a program interpreter"
 names binaries '"timber revision $COMMIT, built by "*)' \
