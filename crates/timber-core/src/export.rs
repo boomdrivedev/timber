@@ -9,7 +9,9 @@
 //! head key that the trusted root gives, its root held to the tree's
 //! where the events give its size and otherwise tied by a consistency
 //! proof to a head that holds, and each event held alone tied by an
-//! inclusion proof to a head that holds.
+//! inclusion proof to a head that holds. Of timber's own store, each
+//! signed step's digests are held to the envelope and the index it names,
+//! and a promotion's predecessor to a promotion before it.
 //!
 //! The check takes the export and the trusted root as data and opens
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
@@ -25,7 +27,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
 use signed_note::{Note, NoteError, StandardVerifier, Verifier, VerifierList};
-use timber_seams::Digest;
+use timber_seams::{Claim, ClaimKind, Digest, Envelope};
 use tlog_tiles::Checkpoint;
 
 /// A store's document in a drive's export: the store's id, its object's
@@ -657,6 +659,228 @@ fn included(alone: &Included, at: &[TreeHash]) -> Answer {
         "its inclusion proof at size {} does not check: {why}",
         alone.size
     ))
+}
+
+/// The class of timber's own store, whose steps the check reads.
+pub const TIMBER_STORE: &str = "TimberStore";
+
+/// A step of timber's store answered: its event's number and name, its
+/// claim's kind and its envelope's digest where they read, its
+/// promotion's link to its predecessor, the signer that made it and
+/// whether that signer's identity has expired, and whether it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StepVerified {
+    pub event: u64,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ClaimKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub predecessor: Option<Linked>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<timber_seams::SignerId>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub expired: bool,
+    #[serde(flatten)]
+    pub answer: Answer,
+}
+
+/// A promotion's link to the promotion it follows: held by the event
+/// numbered here, or before the events the document holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Linked {
+    Held(u64),
+    BeforeTheHeldEvents,
+}
+
+/// A step read and its digests checked: its answer so far, and, where
+/// its digests hold, its envelope and its claim's kind for its signer to
+/// be told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadStep {
+    pub verified: StepVerified,
+    pub signed: Option<(Envelope, ClaimKind)>,
+}
+
+/// The arguments of a promotion as timber's store holds them.
+#[derive(Deserialize)]
+struct Promoted {
+    repository: String,
+    component: String,
+    channel: String,
+    index: Digest,
+    digest: Digest,
+    predecessor: Option<Digest>,
+    envelope: String,
+}
+
+/// The arguments of a report as timber's store holds them.
+#[derive(Deserialize)]
+struct Reported {
+    index: Digest,
+    digest: Digest,
+    envelope: String,
+}
+
+/// The arguments of a publish as timber's store holds them, with its
+/// signed link where it has one.
+#[derive(Deserialize)]
+struct Published {
+    index: Digest,
+    link: Option<PublishedLink>,
+}
+
+#[derive(Deserialize)]
+struct PublishedLink {
+    digest: Digest,
+    envelope: String,
+}
+
+/// Each step of `document`, timber's store's, its digests checked: each
+/// `v1.Promoted` and `v1.Reported` event, and each `v1.Published` event
+/// that holds a link, of its run and held alone, in that order. A step
+/// holds so far where its envelope's digest is the digest it names, its
+/// envelope holds a claim of timber's form of its event's kind, about the
+/// index it names, and, for a promotion that names a predecessor, a
+/// promotion before it of the same repository, component and channel has
+/// that digest; where the run begins after event 1 and none before it
+/// has, the link is told as before the held events.
+pub fn read_steps(document: &Document) -> Vec<ReadStep> {
+    let events: Vec<&Event> = document
+        .events
+        .iter()
+        .chain(document.included.iter().map(|alone| &alone.event))
+        .collect();
+    let promotions: Vec<(u64, Promoted)> = events
+        .iter()
+        .filter(|e| e.name == "v1.Promoted")
+        .filter_map(|e| Some((e.number, serde_json::from_value(e.args.clone()).ok()?)))
+        .collect();
+    let from_a_snapshot = document.events.first().is_some_and(|e| e.number > 1);
+    events
+        .into_iter()
+        .filter_map(|event| {
+            let step = |kind, digest, index, envelope| (kind, digest, index, envelope);
+            let read: Result<_, String> = match event.name.as_str() {
+                "v1.Promoted" => args::<Promoted>(event)
+                    .map(|p| step(ClaimKind::Promotion, p.digest, p.index, p.envelope)),
+                "v1.Reported" => args::<Reported>(event)
+                    .map(|r| step(ClaimKind::Report, r.digest, r.index, r.envelope)),
+                "v1.Published" => match args::<Published>(event) {
+                    Ok(Published { link: None, .. }) => return None,
+                    Ok(Published {
+                        index,
+                        link: Some(link),
+                    }) => Ok(step(ClaimKind::Link, link.digest, index, link.envelope)),
+                    Err(why) => Err(why),
+                },
+                _ => return None,
+            };
+            let mut verified = StepVerified {
+                event: event.number,
+                name: event.name.clone(),
+                kind: None,
+                digest: None,
+                predecessor: None,
+                made_by: None,
+                expired: false,
+                answer: Answer::Holds,
+            };
+            let (kind, digest, index, envelope) = match read {
+                Ok(read) => read,
+                Err(why) => {
+                    verified.answer = Answer::Fails(why);
+                    return Some(ReadStep {
+                        verified,
+                        signed: None,
+                    });
+                }
+            };
+            verified.kind = Some(kind);
+            verified.digest = Some(digest.clone());
+            let checked = digests(kind, &digest, &index, &envelope).and_then(|envelope| {
+                if kind != ClaimKind::Promotion {
+                    return Ok(envelope);
+                }
+                let promoted: Promoted =
+                    args(event).expect("a promotion's arguments read once already");
+                let Some(predecessor) = &promoted.predecessor else {
+                    return Ok(envelope);
+                };
+                let before = promotions.iter().find(|(number, p)| {
+                    *number < event.number
+                        && p.digest == *predecessor
+                        && p.repository == promoted.repository
+                        && p.component == promoted.component
+                        && p.channel == promoted.channel
+                });
+                verified.predecessor = match before {
+                    Some((number, _)) => Some(Linked::Held(*number)),
+                    None if from_a_snapshot => Some(Linked::BeforeTheHeldEvents),
+                    None => {
+                        return Err(format!(
+                        "it follows {predecessor}, which no promotion before it of {} {} on {} has",
+                        promoted.repository, promoted.component, promoted.channel
+                    ))
+                    }
+                };
+                Ok(envelope)
+            });
+            let signed = match checked {
+                Ok(envelope) => Some((envelope, kind)),
+                Err(why) => {
+                    verified.answer = Answer::Fails(why);
+                    None
+                }
+            };
+            Some(ReadStep { verified, signed })
+        })
+        .collect()
+}
+
+/// `event`'s arguments in the form of its name, or the words why not.
+fn args<T: serde::de::DeserializeOwned>(event: &Event) -> Result<T, String> {
+    serde_json::from_value(event.args.clone())
+        .map_err(|e| format!("its arguments are no {}'s: {e}", event.name))
+}
+
+/// The envelope that `encoded`, its canonical JSON in base64, writes,
+/// where its SHA-256 is `digest` and it holds a claim of timber's form of
+/// `kind` about `index`; the words why not.
+fn digests(
+    kind: ClaimKind,
+    digest: &Digest,
+    index: &Digest,
+    encoded: &str,
+) -> Result<Envelope, String> {
+    let bytes = STANDARD
+        .decode(encoded)
+        .map_err(|e| format!("its envelope is no base64: {e}"))?;
+    let held = Digest::of(&bytes);
+    if held != *digest {
+        return Err(format!(
+            "its envelope's digest is {held}, and it names {digest}"
+        ));
+    }
+    let envelope: Envelope =
+        serde_json::from_slice(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
+    let claim =
+        Claim::from_envelope(&envelope).ok_or("its envelope holds no claim of timber's form")?;
+    if claim.kind != kind {
+        return Err(format!(
+            "its claim is of the kind {}, not {kind}",
+            claim.kind
+        ));
+    }
+    if claim.subject != *index {
+        return Err(format!(
+            "its claim is about {}, not the index {index} it names",
+            claim.subject
+        ));
+    }
+    Ok(envelope)
 }
 
 #[cfg(test)]
@@ -1410,5 +1634,264 @@ mod tests {
         // With no head at their size at all.
         let document = timber(events[4..].to_vec(), vec![mth(&leaves[..4])], Vec::new());
         assert_eq!(proved(&document, &[stage()]).chain.at, Some(5));
+    }
+
+    use timber_fakes::FakeSigner;
+    use timber_seams::{canonical, Revision, Signer as _, SignerId};
+
+    /// A claim of `kind` about `index`, signed by the fake signer as
+    /// `signer`.
+    fn sealed(kind: ClaimKind, index: &Digest, signer: &str) -> Envelope {
+        let fake = FakeSigner::new();
+        let id = SignerId::new(signer);
+        fake.hold(&id);
+        let claim = Claim {
+            subject: index.clone(),
+            kind,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: json!({"of": index}),
+        };
+        fake.sign(&claim, &id).unwrap()
+    }
+
+    fn encoded(envelope: &Envelope) -> String {
+        STANDARD.encode(canonical(envelope))
+    }
+
+    fn index(n: u8) -> Digest {
+        Digest::of(&[n])
+    }
+
+    /// A promotion of `channel` to `index`, signed by `signer`, as event
+    /// `number`, following `predecessor`.
+    fn promoted(
+        number: u64,
+        channel: &str,
+        to: &Digest,
+        predecessor: Option<&Digest>,
+        signer: &str,
+    ) -> Event {
+        let envelope = sealed(ClaimKind::Promotion, to, signer);
+        Event {
+            name: "v1.Promoted".into(),
+            args: json!({
+                "repository": "acme/app",
+                "component": "lib",
+                "channel": channel,
+                "index": to,
+                "digest": envelope.digest(),
+                "predecessor": predecessor,
+                "envelope": encoded(&envelope),
+            }),
+            ..event(number, Value::Null)
+        }
+    }
+
+    fn reported(number: u64, about: &Digest, signer: &str) -> Event {
+        let envelope = sealed(ClaimKind::Report, about, signer);
+        Event {
+            name: "v1.Reported".into(),
+            args: json!({
+                "repository": "acme/app",
+                "component": "lib",
+                "environment": "production",
+                "channel": "stable",
+                "index": about,
+                "digest": envelope.digest(),
+                "envelope": encoded(&envelope),
+            }),
+            ..event(number, Value::Null)
+        }
+    }
+
+    fn published(number: u64, of: &Digest, signer: Option<&str>) -> Event {
+        let mut args = json!({
+            "repository": "acme/app",
+            "component": "lib",
+            "version": "0.2.0",
+            "tag": "lib-v0.2.0",
+            "revision": "4f2a9c1",
+            "branch": "main",
+            "index": of,
+            "store": "registry, ghcr.io/acme/app",
+            "notes": null,
+            "at": "2026-12-07T09:25:07Z",
+        });
+        if let Some(signer) = signer {
+            let envelope = sealed(ClaimKind::Link, of, signer);
+            args["link"] = json!({"digest": envelope.digest(), "envelope": encoded(&envelope)});
+        }
+        Event {
+            name: "v1.Published".into(),
+            args,
+            ..event(number, Value::Null)
+        }
+    }
+
+    /// The events numbered `from` to `to` of timber's store, each an
+    /// event of no step but those of `steps`, put at their numbers.
+    fn timber_log(from: u64, to: u64, steps: Vec<Event>) -> Vec<Event> {
+        let mut events = run(from, to);
+        for step in steps {
+            let at = (step.number - from) as usize;
+            events[at] = step;
+        }
+        events
+    }
+
+    fn step_of(steps: &[ReadStep], number: u64) -> &StepVerified {
+        &steps
+            .iter()
+            .find(|s| s.verified.event == number)
+            .unwrap_or_else(|| panic!("no step {number}: {steps:?}"))
+            .verified
+    }
+
+    #[test]
+    fn step_promotion_as_signed_holds() {
+        let promotion = promoted(2, "stable", &index(1), None, "ci");
+        let digest = Digest::parse(promotion.args["digest"].as_str().unwrap()).unwrap();
+        let events = timber_log(
+            1,
+            4,
+            vec![
+                promotion,
+                reported(3, &index(1), "ops"),
+                published(4, &index(1), Some("ci")),
+            ],
+        );
+        let mut document = timber(events, Vec::new(), Vec::new());
+        document.events.push(published(5, &index(2), None));
+        let steps = read_steps(&document);
+        assert_eq!(steps.len(), 3, "{steps:?}");
+        let step = step_of(&steps, 2);
+        assert_eq!(step.answer, Answer::Holds);
+        assert_eq!(step.kind, Some(ClaimKind::Promotion));
+        assert_eq!(step.digest, Some(digest));
+        assert_eq!(step.predecessor, None);
+        assert!(steps.iter().all(|s| s.signed.is_some()), "{steps:?}");
+        assert_eq!(step_of(&steps, 3).kind, Some(ClaimKind::Report));
+        assert_eq!(step_of(&steps, 4).kind, Some(ClaimKind::Link));
+    }
+
+    #[test]
+    fn step_changed_envelope_fails() {
+        let mut report = reported(3, &index(1), "ops");
+        let other = sealed(ClaimKind::Report, &index(2), "ops");
+        let named = report.args["digest"].as_str().unwrap().to_string();
+        report.args["envelope"] = json!(encoded(&other));
+        let document = timber(timber_log(1, 3, vec![report]), Vec::new(), Vec::new());
+        let steps = read_steps(&document);
+        let step = step_of(&steps, 3);
+        assert_eq!(
+            step.answer,
+            Answer::Fails(format!(
+                "its envelope's digest is {}, and it names {named}",
+                other.digest()
+            ))
+        );
+        assert!(steps[0].signed.is_none());
+    }
+
+    #[test]
+    fn step_subject_beside_another_index_fails() {
+        let mut promotion = promoted(2, "stable", &index(1), None, "ci");
+        promotion.args["index"] = json!(index(2));
+        let document = timber(timber_log(1, 2, vec![promotion]), Vec::new(), Vec::new());
+        let steps = read_steps(&document);
+        assert_eq!(
+            step_of(&steps, 2).answer,
+            Answer::Fails(format!(
+                "its claim is about {}, not the index {} it names",
+                index(1),
+                index(2)
+            ))
+        );
+        // A claim of another kind than its event's fails too.
+        let mut report = reported(2, &index(1), "ops");
+        let promotion = sealed(ClaimKind::Promotion, &index(1), "ci");
+        report.args["envelope"] = json!(encoded(&promotion));
+        report.args["digest"] = json!(promotion.digest());
+        let document = timber(timber_log(1, 2, vec![report]), Vec::new(), Vec::new());
+        assert_eq!(
+            step_of(&read_steps(&document), 2).answer,
+            Answer::Fails("its claim is of the kind promotion, not report".into())
+        );
+    }
+
+    #[test]
+    fn step_move_after_a_move_holds() {
+        let first = promoted(4, "stable", &index(1), None, "ci");
+        let digest = Digest::parse(first.args["digest"].as_str().unwrap()).unwrap();
+        let beta = promoted(5, "beta", &index(1), None, "ci");
+        let second = promoted(7, "stable", &index(2), Some(&digest), "ci");
+        let document = timber(
+            timber_log(1, 8, vec![first, beta, second]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let steps = read_steps(&document);
+        let step = step_of(&steps, 7);
+        assert_eq!(step.answer, Answer::Holds);
+        assert_eq!(step.predecessor, Some(Linked::Held(4)));
+        let json = serde_json::to_value(step).unwrap();
+        assert_eq!(json["predecessor"], json!({"held": 4}), "{json}");
+    }
+
+    #[test]
+    fn step_predecessor_the_log_does_not_hold_fails() {
+        let other = index(9);
+        let first = promoted(4, "beta", &index(1), None, "ci");
+        let digest = Digest::parse(first.args["digest"].as_str().unwrap()).unwrap();
+        let unheld = promoted(7, "stable", &index(2), Some(&other), "ci");
+        let on_another_channel = promoted(8, "stable", &index(2), Some(&digest), "ci");
+        let document = timber(
+            timber_log(1, 8, vec![first, unheld, on_another_channel]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let steps = read_steps(&document);
+        assert_eq!(
+            step_of(&steps, 7).answer,
+            Answer::Fails(format!(
+                "it follows {other}, which no promotion before it of acme/app lib on stable has"
+            ))
+        );
+        assert!(!step_of(&steps, 8).answer.holds());
+    }
+
+    #[test]
+    fn step_predecessor_before_a_snapshot_is_told() {
+        let other = index(9);
+        let step = promoted(7, "stable", &index(2), Some(&other), "ci");
+        let events = timber_log(5, 8, vec![step]);
+        let document = timber(events, vec![TreeHash([2; 32])], Vec::new());
+        let steps = read_steps(&document);
+        let step = step_of(&steps, 7);
+        assert_eq!(step.answer, Answer::Holds);
+        assert_eq!(step.predecessor, Some(Linked::BeforeTheHeldEvents));
+        let json = serde_json::to_value(step).unwrap();
+        assert_eq!(json["predecessor"], "before_the_held_events", "{json}");
+        // A promotion held alone before the run holds the link.
+        let first = promoted(2, "stable", &index(1), None, "ci");
+        let digest = Digest::parse(first.args["digest"].as_str().unwrap()).unwrap();
+        let mut document = timber(
+            timber_log(
+                5,
+                8,
+                vec![promoted(7, "stable", &index(2), Some(&digest), "ci")],
+            ),
+            vec![TreeHash([2; 32])],
+            Vec::new(),
+        );
+        document.included = vec![Included {
+            event: first,
+            size: 4,
+            path: Vec::new(),
+        }];
+        let steps = read_steps(&document);
+        assert_eq!(step_of(&steps, 7).predecessor, Some(Linked::Held(2)));
+        assert_eq!(step_of(&steps, 2).answer, Answer::Holds);
     }
 }
