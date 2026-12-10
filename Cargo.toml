@@ -38,7 +38,9 @@ clap = { version = "4", features = ["derive", "env"] }
 docker_credential = "1.4"
 # The Ed25519 public key of each stage that signs a drive's tree heads,
 # as the trusted root gives it, of which signed_note makes each origin's
-# verifier key: at the major version signed_note takes.
+# verifier key: at the major version signed_note takes. It also verifies
+# an Ed25519 signature for sigstore-rust in the WebAssembly module, where
+# aws-lc does not build.
 ed25519-dalek = "2"
 flate2 = "1"
 git-cliff-core = { version = "2.14", default-features = false, features = [
@@ -54,6 +56,9 @@ insta = { version = "1.49", features = ["glob"] }
 libc = "0.2"
 nodejs-semver = "4.2"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+# Verifies an ECDSA P-384 signature for sigstore-rust in the WebAssembly
+# module, where aws-lc does not build, at p256's release.
+p384 = { version = "0.13", features = ["ecdsa"] }
 regex = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }

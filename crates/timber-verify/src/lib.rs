@@ -10,6 +10,7 @@
 //! none of which builds for WebAssembly, and a second checker in the
 //! page's own language would be a copy that drifts.
 
+pub mod crypto;
 pub mod export;
 pub mod profiles;
 pub mod trust;

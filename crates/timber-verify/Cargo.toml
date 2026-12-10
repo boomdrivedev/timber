@@ -15,12 +15,20 @@ doctest = false
 timber-seams = { path = "../timber-seams" }
 base64.workspace = true
 ed25519-dalek.workspace = true
-# Reads a key service signer's ECDSA P-256 signature.
+# Reads a key service signer's ECDSA P-256 signature, and verifies one for
+# sigstore-rust in the module.
 p256.workspace = true
+# Verifies an ECDSA P-384 signature for sigstore-rust in the module.
+p384.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_json_canonicalizer.workspace = true
 signed_note.workspace = true
+# SHA-256, SHA-384 and SHA-512 for sigstore-rust in the module.
+sha2.workspace = true
+# The provider interface the module gives sigstore-rust RustCrypto's
+# primitives through.
+sigstore-crypto.workspace = true
 # Verifies a workflow identity's bundle under a trusted root, with no
 # default feature: no TUF, no network client and no backend of its own.
 sigstore-trust-root.workspace = true
