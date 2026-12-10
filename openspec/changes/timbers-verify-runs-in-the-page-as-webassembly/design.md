@@ -361,6 +361,15 @@ release `devenv.nix` asserts.
 Its Rust and its JavaScript are laid out by `root:format`, and its
 JavaScript linted by `root:lint-biome`, as every crate's and file's are.
 
+The `the-gate` delta names every task that the tree tags
+`check-static`: `verify`'s two among the format, lint and typecheck
+tasks, and `cli:schema-generated`. That task builds and runs the
+example that holds the drive profile's events to weir's generator, and
+runs no test. It is flume's `events:schema-generated` in timber, as
+`flumes-gate-checks-flume-events-generated-rust-with-events-schema-generated`
+gives it, so the requirement says that the gate runs no test and no nix
+or site build, and that this program is the one build in it.
+
 ## Risks / Trade-offs
 
 - [The sibling's code may differ from its design] → Each move names
