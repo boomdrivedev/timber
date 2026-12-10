@@ -27,7 +27,7 @@ the folder, and nothing else of it.
 
 #### Scenario: A document that does not read
 
-- **WHEN** a document of the export is not JSON, or lacks the store's id, its class or its events
+- **WHEN** a document of the export is not JSON, or lacks the store's id, its class, its events or its heads
 - **THEN** `verify` answers that document unreadable, naming its file, and answers each other store
 
 ### Requirement: A document's members are named
@@ -228,9 +228,11 @@ root, and otherwise SHALL fail it, naming its number.
 
 For each `v1.Promoted` and `v1.Reported` event of timber's store, and
 each `v1.Published` event that holds a link, `verify` SHALL check that
-the digest that the event names is its envelope's digest, and that the
-claim's subject is the index that the event names. A step where either
-differs SHALL fail, naming its event.
+the digest that the event names is its envelope's digest, that the
+envelope holds a claim of timber's form of the event's kind, a
+promotion, a report or a link, and that the claim's subject is the
+index that the event names. A step where any differs SHALL fail, naming
+its event.
 
 #### Scenario: A promotion as signed
 
@@ -241,6 +243,11 @@ differs SHALL fail, naming its event.
 
 - **WHEN** a `v1.Reported` event's digest is not the digest of the envelope that it holds
 - **THEN** the step fails, naming its event and both digests
+
+#### Scenario: A claim of another kind
+
+- **WHEN** a `v1.Reported` event holds the envelope of a promotion, under that envelope's digest
+- **THEN** the step fails, naming the claim's kind and its event's
 
 ### Requirement: A promotion's predecessor is held before it
 
@@ -305,7 +312,9 @@ The trusted root SHALL be a TOML file: `[heads]` with `keys`, each the
 Ed25519 public key of a stage that signs tree heads, in base64;
 `[signers.<id>]` tables in the form of the policy file's; and
 `[sigstore]` in the form of the bindings file's. A file that does not
-read, or a key that is not 32 bytes, SHALL be unreadable, naming it.
+read, a table besides these, a key that is not 32 bytes, or a signer
+that no signer profile reads SHALL be unreadable, naming it, and
+nothing SHALL be checked.
 
 #### Scenario: A short key
 
@@ -316,6 +325,16 @@ read, or a key that is not 32 bytes, SHALL be unreadable, naming it.
 
 - **WHEN** the trusted root gives no `[heads]` key
 - **THEN** every head of the export fails as signed by no given key
+
+#### Scenario: A table of no form
+
+- **WHEN** the trusted root holds a table `[policy]`
+- **THEN** `verify` answers unreadable, naming the file and `[policy]`, and checks nothing
+
+#### Scenario: A signer that no profile reads
+
+- **WHEN** the trusted root gives a signer whose listing no signer profile reads
+- **THEN** `verify` answers unreadable, naming the listing and its signer, and checks nothing
 
 ### Requirement: The check of an export calls no service
 

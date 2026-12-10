@@ -35,7 +35,7 @@ the task writes, in the module that the task names.
 
 ## 6. The specs
 
-- [ ] 6.1 Read this change's `export-verification` and `command-line` deltas against what was built. Amend each requirement or scenario that the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timbers-verify-checks-a-drives-store-chains-and-signed-heads --strict` and `devenv shell -- moon run root:changes` pass.
+- [x] 6.1 Read this change's `export-verification` and `command-line` deltas against what was built. Amend each requirement or scenario that the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timbers-verify-checks-a-drives-store-chains-and-signed-heads --strict` and `devenv shell -- moon run root:changes` pass.
 
 ## Workflow follow-up
 
