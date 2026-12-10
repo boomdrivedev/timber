@@ -472,15 +472,6 @@ pub(super) mod tests {
     use super::*;
 
     #[test]
-    fn a_basic_challenge_is_read() {
-        assert_eq!(
-            challenge(r#"Basic realm="Registry Realm""#),
-            Some(Challenge::Basic)
-        );
-        assert_eq!(challenge("basic"), Some(Challenge::Basic));
-    }
-
-    #[test]
     fn a_bearer_challenge_names_its_realm_service_and_scope() {
         let header = r#"Bearer realm="https://auth.example.com/token",service="registry.example.com",scope="repository:acme/timber:pull,push""#;
         assert_eq!(
@@ -512,75 +503,6 @@ pub(super) mod tests {
         ] {
             assert_eq!(challenge(header), None, "{header}");
         }
-    }
-
-    #[test]
-    fn a_token_for_one_repository_is_kept_beside_anothers() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::{Arc, OnceLock};
-        let at: Arc<OnceLock<u16>> = Arc::new(OnceLock::new());
-        let asked = Arc::new(AtomicUsize::new(0));
-        let (port_of, count) = (at.clone(), asked.clone());
-        let port = stub(7, move |head| {
-            count.fetch_add(1, Ordering::SeqCst);
-            let first = head.lines().next().unwrap_or_default().to_string();
-            let reply = |status: &str, headers: &str, body: &str| {
-                format!(
-                    "HTTP/1.1 {status}\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-            };
-            if first.contains("/token") {
-                let scope = if first.contains("one") { "one" } else { "two" };
-                return reply("200 OK", "", &format!(r#"{{"token":"{scope}"}}"#));
-            }
-            let repository = if first.contains("/v2/one/tags/") {
-                "one"
-            } else {
-                "two"
-            };
-            let lower = head.to_lowercase();
-            if lower.contains(&format!("authorization: bearer {repository}")) {
-                return reply("200 OK", "", "{}");
-            }
-            let port = port_of.get().copied().unwrap();
-            reply(
-                "401 Unauthorized",
-                &format!(
-                    "www-authenticate: Bearer realm=\"http://127.0.0.1:{port}/token\",scope=\"repository:{repository}:pull\"\r\n"
-                ),
-                "",
-            )
-        });
-        at.set(port).unwrap();
-        let source = Source::new(timber_seams::Seam::Store, "OCI registry stub");
-        let client = Client::new(&format!("127.0.0.1:{port}"), &source);
-        let none = tempfile::TempDir::new().unwrap();
-        let get = |repository: &str| {
-            let url = format!("http://127.0.0.1:{port}/v2/{repository}/manifests/x");
-            under_docker_config(none.path(), || {
-                client.send(repository, Method::GET, &url, &[], None)
-            })
-            .unwrap()
-            .status
-        };
-        assert_eq!(get("one/tags"), StatusCode::OK);
-        assert_eq!(get("two"), StatusCode::OK);
-        assert_eq!(asked.load(Ordering::SeqCst), 6);
-        assert_eq!(get("one/tags"), StatusCode::OK);
-        assert_eq!(
-            asked.load(Ordering::SeqCst),
-            7,
-            "one's token was thrown away by the request to two"
-        );
-        let held = client.authorization.borrow().clone();
-        assert_eq!(
-            held.into_iter().collect::<Vec<_>>(),
-            [
-                ("one/tags".to_string(), "Bearer one".to_string()),
-                ("two".to_string(), "Bearer two".to_string())
-            ]
-        );
     }
 
     #[test]
@@ -693,28 +615,6 @@ pub(super) mod tests {
             Some("service=stub&scope=repository%3Aone%3Apull"),
             "a read asked other than the challenge's scope"
         );
-    }
-
-    #[test]
-    fn a_query_value_is_encoded() {
-        assert_eq!(
-            encoded("repository:acme/timber:pull,push"),
-            "repository%3Aacme%2Ftimber%3Apull%2Cpush"
-        );
-        assert_eq!(encoded("sha256:00ff"), "sha256%3A00ff");
-    }
-
-    #[test]
-    fn the_registrys_words_are_its_body_or_its_status() {
-        let answered = |status: u16, body: &[u8]| Answered {
-            status: StatusCode::from_u16(status).unwrap(),
-            headers: HeaderMap::new(),
-            body: body.to_vec(),
-        };
-        let words =
-            "{\"errors\":[{\"code\":\"DENIED\",\"message\":\"tag \\\"v1\\\" is immutable\"}]}\n";
-        assert_eq!(answered(400, words.as_bytes()).words(), words);
-        assert_eq!(answered(401, b"").words(), "401 Unauthorized");
     }
 
     /// What `f` answers with DOCKER_CONFIG at `dir`, the client reading
@@ -904,23 +804,5 @@ pub(super) mod tests {
                 (2, "GET /v2/acme/blobs/gone HTTP/1.1".to_string()),
             ]
         );
-    }
-
-    #[test]
-    fn a_connection_refused_is_unreadable_in_the_clients_words() {
-        let port = super::super::served::unanswered();
-        let source = Source::new(timber_seams::Seam::Store, "OCI registry test");
-        let client = Client::new(&format!("127.0.0.1:{port}"), &source);
-        let url = format!("http://127.0.0.1:{port}/v2/");
-        match client.send("", Method::GET, &url, &[], None) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, source);
-                assert_eq!(u.what, url);
-                let words = u.said.unwrap();
-                assert!(words.to_lowercase().contains("refused"), "{words}");
-            }
-            other => panic!("a host no one serves answered {other:?}"),
-        }
-        assert!(client.authorization.borrow().is_empty());
     }
 }

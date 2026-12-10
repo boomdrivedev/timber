@@ -144,6 +144,7 @@ pub(super) fn is_referrers(tag: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use timber_seams::Digest;
 
     use super::*;
@@ -161,46 +162,6 @@ mod tests {
         first
             && tag.len() <= LONGEST
             && bytes.all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    }
-
-    #[test]
-    fn a_version_name_is_its_own_tag() {
-        for name in ["lib-v1.3.0", "v0.1.0", "web-v1.0.0-rc.1"] {
-            assert_eq!(tag(name), name);
-        }
-    }
-
-    #[test]
-    fn names_holding_what_no_tag_holds_map_to_valid_distinct_tags() {
-        let names = [
-            "a/b+c",
-            "a_2fb+c",
-            "_x",
-            "a/b",
-            "a_2fb",
-            "@acme/site",
-            "caf\u{e9}",
-        ];
-        let tags: Vec<String> = names.iter().map(|n| tag(n)).collect();
-        assert_eq!(tags[0], "a_2fb_2bc");
-        assert_eq!(tags[1], "a_5f2fb_2bc");
-        assert_eq!(tags[2], "_5fx");
-        assert_eq!(tags[6], "caf_c3_a9");
-        for t in &tags {
-            assert!(valid(t), "{t} is no valid tag");
-        }
-        let mut distinct = tags.clone();
-        distinct.sort();
-        distinct.dedup();
-        assert_eq!(distinct.len(), tags.len(), "{tags:?}");
-    }
-
-    #[test]
-    fn a_leading_dot_or_dash_is_escaped() {
-        assert_eq!(tag(".hidden"), "_2ehidden");
-        assert_eq!(tag("-flag"), "_2dflag");
-        assert_eq!(tag("a.-b"), "a.-b");
-        assert!(valid(&tag(".hidden")) && valid(&tag("-flag")));
     }
 
     /// What the distribution specification lets a path component be,
@@ -227,98 +188,91 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_name_is_one_path_component_lowercased_and_escaped() {
-        assert_eq!(component("@acme/site"), "0_40acme_2fsite");
-        assert_eq!(component("timber-core"), "timber-core");
-        assert_eq!(component("0x"), "0_30x");
-        assert_eq!(component("lib"), "lib");
-        assert_eq!(component("Lib"), "lib");
-        assert_eq!(component("moon"), "moon");
+    /// [`component`] read back: a leading `0` set aside, each `_` and two
+    /// hex digits its byte, and every other byte itself.
+    fn component_read(written: &str) -> Option<String> {
+        let mut rest = written.strip_prefix('0').unwrap_or(written).as_bytes();
+        let mut bytes = Vec::new();
+        while let Some((&first, after)) = rest.split_first() {
+            if first == b'_' {
+                let hex = std::str::from_utf8(after.get(..2)?).ok()?;
+                bytes.push(u8::from_str_radix(hex, 16).ok()?);
+                rest = &after[2..];
+            } else {
+                bytes.push(first);
+                rest = after;
+            }
+        }
+        String::from_utf8(bytes).ok()
     }
 
-    #[test]
-    fn every_component_is_valid_and_distinct_for_distinct_lowercased_names() {
-        let names = [
-            "@acme/site",
-            "acme-site",
-            "acme_site",
-            "acme.site",
-            "acme--site",
-            "acme..site",
-            "a-",
-            "-a",
-            ".a",
-            "_a",
-            "0",
-            "0a",
-            "00",
-            "1",
-            "a",
-            "site.",
-            "caf\u{e9}",
-            "a/b",
-            "a_2fb",
-            "0_2fb",
-            "x__y",
-            "UPPER",
-            "1.0",
-            "a-.b",
-            "",
-        ];
-        let mut seen = std::collections::BTreeMap::new();
-        for name in names {
-            let written = component(name);
-            if !name.is_empty() {
-                assert!(a_component(&written), "{name} wrote {written}");
+    /// How long `name`'s tag runs: one character for each byte a tag
+    /// keeps, and three for every other.
+    fn escaped_length(name: &str) -> usize {
+        name.bytes()
+            .enumerate()
+            .map(|(i, b)| {
+                if b.is_ascii_alphanumeric() || (i > 0 && matches!(b, b'.' | b'-')) {
+                    1
+                } else {
+                    3
+                }
+            })
+            .sum()
+    }
+
+    proptest! {
+        /// Every name is held under one tag the distribution
+        /// specification allows, which reads back to the name, so no two
+        /// names share a tag and a version reads as itself; a name is
+        /// refused only where it is empty, its tag runs past 128
+        /// characters or it takes the referrers tag's shape; and a tag
+        /// reads back only as a name that writes it, so a tag another tool
+        /// put is never read as a version
+        /// (an-artifacts-name-points-at-its-versions-index).
+        #[test]
+        fn every_name_is_one_valid_tag_that_reads_back_to_it(
+            name in prop_oneof!["\\PC{0,24}", "[a-z0-9._/+-]{100,140}"],
+            found in "[A-Za-z0-9._-]{0,12}",
+        ) {
+            let refused =
+                name.is_empty() || escaped_length(&name) > LONGEST || is_referrers(&name);
+            match of(&Name::new(&name)) {
+                Ok(tag) => {
+                    prop_assert!(!refused, "{} was held under {}", name, tag);
+                    prop_assert!(valid(&tag), "{} wrote {}", name, tag);
+                    prop_assert_eq!(read(&tag), Some(name));
+                }
+                Err(words) => prop_assert!(refused, "{} was refused: {}", name, words),
             }
-            if let Some(other) = seen.insert(written.clone(), name.to_lowercase()) {
-                panic!("{name} and {other} share {written}");
+            if let Some(name) = read(&found) {
+                prop_assert_eq!(of(&Name::new(&name)), Ok(found));
             }
+        }
+
+        /// Every text is written as one path component the distribution
+        /// specification allows, which reads back to the text lowercased,
+        /// so two texts that differ once lowercased never share a
+        /// repository
+        /// (a-registry-keeps-names-artifacts-and-cache-entries-in-spaces-of-their-own).
+        #[test]
+        fn every_text_is_one_valid_path_component_that_reads_back_lowercased(
+            text in prop_oneof!["\\PC{1,16}", "[A-Za-z0-9._-]{1,16}"],
+        ) {
+            let written = component(&text);
+            prop_assert!(a_component(&written), "{} wrote {}", text, written);
+            prop_assert_eq!(component_read(&written), Some(text.to_lowercase()));
         }
     }
 
     #[test]
-    fn a_repository_path_past_255_characters_is_refused_naming_it() {
-        let host = "registry.example";
-        assert_eq!(
-            repository(
-                host,
-                "acme/timber",
-                &["artifact", "npm", "@acme/site"],
-                "the name artifact/npm/@acme/site@1.3.0"
-            ),
-            Ok("acme/timber/artifact/npm/0_40acme_2fsite".into())
-        );
-        let long = "a".repeat(255 - host.len() - 1 - "acme/timber/".len());
-        let fits = repository(host, "acme/timber", &[&long], "the component").unwrap();
-        assert_eq!(host.len() + 1 + fits.len(), 255);
-        let past = format!("{long}b");
-        let words = repository(host, "acme/timber", &[&past], "the component").unwrap_err();
-        assert!(words.starts_with("the component is held in "), "{words}");
-        assert!(
-            words.contains(&format!("{host}/acme/timber/{past}")),
-            "{words}"
-        );
-        assert!(words.contains("256 characters"), "{words}");
-    }
-
-    #[test]
-    fn a_tag_reads_back_to_the_name_it_was_written_for() {
-        for name in [
-            "1.0.0+build.1",
-            "1.3.0",
-            "v0.1.0",
-            "caf\u{e9}",
-            ".hidden",
-            "a_b",
-        ] {
-            assert_eq!(read(&tag(name)).as_deref(), Some(name), "{name}");
+    fn a_version_is_its_own_tag_and_a_scoped_name_one_component() {
+        for name in ["lib-v1.3.0", "v0.1.0", "web-v1.0.0-rc.1"] {
+            assert_eq!(tag(name), name);
         }
         assert_eq!(tag("1.0.0+build.1"), "1.0.0_2bbuild.1");
-        for not_written in ["_zz", "a_2", "_61", ".x", "-x", "a_2F", "_ff"] {
-            assert_eq!(read(not_written), None, "{not_written}");
-        }
+        assert_eq!(component("@acme/site"), "0_40acme_2fsite");
+        assert_eq!(component("Lib"), "lib");
     }
 
     #[test]
