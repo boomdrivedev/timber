@@ -17,7 +17,7 @@ fn acceptance() -> Required {
         claims: vec![RequiredClaim {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
-            environment: None,
+            installation: None,
             signers: vec![],
             asked_of: AskedOf::Every,
         }],

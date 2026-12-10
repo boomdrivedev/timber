@@ -8,7 +8,7 @@ use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForc
 use timber_fakes::{FakePolicy, LandingOp, PolicyOp, PROFILE};
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredEnvironment, HeldChannel, Keeping, Moves, Policy, PolicyChannels,
+    DeclaredChannel, DeclaredInstallation, HeldChannel, Keeping, Moves, Policy, PolicyChannels,
     Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source, TargetProfile,
     Why,
 };
@@ -24,7 +24,7 @@ fn acceptance() -> Required {
         claims: vec![RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![],
             asked_of: AskedOf::Every,
         }],
@@ -226,8 +226,8 @@ impl Policy for OneUnreadable {
         self.inner.channels(revision)
     }
 
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
-        self.inner.environments(revision)
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        self.inner.installations(revision)
     }
 
     fn cache_kept(&self, revision: &Revision) -> SeamResult<timber_seams::Keeping> {

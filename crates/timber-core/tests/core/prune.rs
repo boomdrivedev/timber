@@ -490,7 +490,7 @@ fn released() -> (World, Digest) {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Provenance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
                 asked_of: AskedOf::Every,
             }],

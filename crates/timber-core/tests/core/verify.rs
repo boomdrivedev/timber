@@ -11,7 +11,7 @@ use timber_core::{verify, Published, Told, Verified, VerifiedNotes, VerifyAsk, N
 use timber_fakes::{Fault, LandingOp, PolicyOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, Envelope, Held, IndexMeta, Manifest, Name, NamedSigner, Outcome,
+    DeclaredInstallation, Digest, Envelope, Held, IndexMeta, Manifest, Name, NamedSigner, Outcome,
     Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
     SignerId, Store, Version, Why,
 };
@@ -33,14 +33,14 @@ fn acceptance() -> Required {
             RequiredClaim {
                 kind: ClaimKind::Provenance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
                 asked_of: AskedOf::Every,
             },
             RequiredClaim {
                 kind: ClaimKind::Verdict,
                 check: Some(Check::new("test")),
-                environment: None,
+                installation: None,
                 signers: vec![named(LANDING, &[ClaimKind::Verdict], &["test"])],
                 asked_of: AskedOf::Every,
             },
@@ -225,8 +225,8 @@ impl Policy for Watched {
         self.inner.channels(revision)
     }
 
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
-        self.inner.environments(revision)
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        self.inner.installations(revision)
     }
 
     fn cache_kept(&self, revision: &Revision) -> SeamResult<timber_seams::Keeping> {
@@ -507,7 +507,7 @@ fn acceptance_with_hello() -> Required {
         claims: vec![RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![named(HOST, &[ClaimKind::Provenance], &[]), x],
             asked_of: AskedOf::Every,
         }],
@@ -779,7 +779,7 @@ fn an_old_acceptance_by_a_signer_the_policy_names_is_named_and_counts_for_nothin
         claims.push(RequiredClaim {
             kind: ClaimKind::Promotion,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![named(
                 "ci",
                 &[ClaimKind::Provenance, ClaimKind::Promotion],

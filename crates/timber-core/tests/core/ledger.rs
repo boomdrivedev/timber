@@ -15,9 +15,9 @@ use timber_core::{
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Chain, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner,
-    Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam,
-    SeamError, SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
+    Claim, ClaimKind, ComponentName, Digest, Envelope, InstallationName, Ledger, Moved,
+    NamedSigner, Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied,
+    Seam, SeamError, SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -43,7 +43,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -383,7 +383,7 @@ fn the_ledgers_append_comes_before_every_store_write() {
         }
         fn reports(
             &self,
-            e: &timber_seams::EnvironmentName,
+            e: &timber_seams::InstallationName,
             c: &timber_seams::ComponentName,
         ) -> SeamResult<timber_seams::HeldReports> {
             self.0.reports(e, c)
@@ -508,7 +508,7 @@ fn an_acceptance_attached_counts_for_no_claim_and_stays_attached() {
         Why::Wanting {
             kind: ClaimKind::Acceptance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new(GATE)],
         }
     );
@@ -542,7 +542,7 @@ fn a_claim_the_channel_requires_wanting_is_refused_naming_it_and_its_signers() {
         Why::Wanting {
             kind: ClaimKind::Rebuild,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new(REBUILD)],
         }
     );
@@ -857,7 +857,7 @@ impl Ledger for Raced {
     }
     fn reports(
         &self,
-        e: &timber_seams::EnvironmentName,
+        e: &timber_seams::InstallationName,
         c: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         self.inner.reports(e, c)
@@ -1219,7 +1219,7 @@ impl Ledger for BetaKept {
     }
     fn reports(
         &self,
-        e: &timber_seams::EnvironmentName,
+        e: &timber_seams::InstallationName,
         c: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         self.0.reports(e, c)
@@ -1486,15 +1486,15 @@ fn the_answers_render_in_the_one_form() {
 /// The deployer, which the policy lets claim a report.
 const DEPLOYER: &str = "deployer";
 
-/// A report of `environment` on `index`, as the host that applied it
+/// A report of `installation` on `index`, as the host that applied it
 /// observed it, signed by `signer` and attached to the index; its
 /// envelope's digest.
-fn report_on(world: &World, index: &Digest, signer: &str, environment: &str) -> Digest {
+fn report_on(world: &World, index: &Digest, signer: &str, installation: &str) -> Digest {
     let theirs = FakeSigner::new();
     let id = SignerId::new(signer);
     theirs.hold(&id);
     let claim = Reported {
-        environment: EnvironmentName::new(environment),
+        installation: InstallationName::new(installation),
         component: ComponentName::new("lib"),
         channel: ChannelName::new("stable"),
         version: Version::new("0.2.0"),
@@ -1518,7 +1518,7 @@ fn after_first(reporters: Vec<NamedSigner>) -> Required {
             RequiredClaim {
                 kind: ClaimKind::Report,
                 check: None,
-                environment: Some(EnvironmentName::new("first")),
+                installation: Some(InstallationName::new("first")),
                 signers: reporters,
                 asked_of: AskedOf::Every,
             },
@@ -1538,7 +1538,7 @@ fn no_report_of_first(signers: &[&str]) -> Why {
     Why::Wanting {
         kind: ClaimKind::Report,
         check: None,
-        environment: Some(EnvironmentName::new("first")),
+        installation: Some(InstallationName::new("first")),
         signers: signers.iter().map(|s| SignerId::new(*s)).collect(),
     }
 }
@@ -1590,7 +1590,7 @@ fn reviewed() -> Two {
 }
 
 #[test]
-fn a_report_of_the_environment_required_by_a_signer_that_may_report_counts() {
+fn a_report_of_the_installation_required_by_a_signer_that_may_report_counts() {
     let Two { world, second, .. } = reviewed();
     let report = report_on(&world, &second, DEPLOYER, "first");
     let satisfied = judged_at(&world, &after_first(vec![deployer()]), &second).unwrap();
@@ -1600,7 +1600,7 @@ fn a_report_of_the_environment_required_by_a_signer_that_may_report_counts() {
 }
 
 #[test]
-fn a_report_of_another_environment_is_refused_naming_the_environment_required() {
+fn a_report_of_another_installation_is_refused_naming_the_installation_required() {
     let Two { world, second, .. } = reviewed();
     report_on(&world, &second, DEPLOYER, "second");
     assert_eq!(

@@ -298,7 +298,7 @@ pub(crate) enum Asked<'a> {
         asker: &'a SignerId,
     },
     /// The policy's move, which main's CI job makes, `to` the version and
-    /// index a publish resolved or the environments' reports named, read
+    /// index a publish resolved or the installations' reports named, read
     /// with no name resolved; `signer`, the host's, one of the channel's
     /// promoters, recorded as who asked whatever approvers the channel
     /// names, and the claim naming `ci` and `cause`
@@ -364,7 +364,7 @@ pub(crate) fn moved(
     // promoters, its cause fitting how the channel moves; a person's one of
     // its approvers, or with none named a signer the policy lets claim a
     // promotion, and never of a channel an `after` makes, which the
-    // policy's move alone moves, on its environments' reports
+    // policy's move alone moves, on its installations' reports
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // an-after-channel-moves-only-to-what-every-environment-last-reported).
     match &m.asked {

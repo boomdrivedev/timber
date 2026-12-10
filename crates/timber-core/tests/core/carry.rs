@@ -10,8 +10,8 @@ use timber_core::{Landed, ROOT_REF};
 use timber_fakes::{FakeLedger, FakeStore, LedgerOp, RootsOp, StoreOp};
 use timber_seams::{
     channel_name, moved_name, Approvers, Artifact, ArtifactMeta, Audience, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem, EcosystemName,
-    Envelope, EnvironmentName, Held, IndexMeta, Ledger, Manifest, Moved, MovedTo, Name, Promotion,
+    Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName,
+    Envelope, Held, IndexMeta, InstallationName, Ledger, Manifest, Moved, MovedTo, Name, Promotion,
     RepositoryName, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
     SignerId, Source, Store, Version, Why, IN_TOTO,
 };
@@ -289,7 +289,7 @@ impl Ledger for BoundAlone<'_> {
     }
     fn reports(
         &self,
-        e: &EnvironmentName,
+        e: &InstallationName,
         c: &ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         self.bound.reports(e, c)
@@ -876,8 +876,8 @@ fn a_carry_lists_every_declared_components_versions_and_every_channel_once() {
     for (name, channel) in [("first", lib("beta")), ("edge", web("edge"))] {
         world.fakes.policy.declares_at(
             &world.head,
-            DeclaredEnvironment {
-                name: EnvironmentName::new(name),
+            DeclaredInstallation {
+                name: InstallationName::new(name),
                 channel,
                 waits: false,
                 approvers: vec![],

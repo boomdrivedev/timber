@@ -1,4 +1,4 @@
-//! An environment's newest report read from the reports the keeper holds
+//! An installation's newest report read from the reports the keeper holds
 //! over the fakes, two versions of `lib` published in the test, each carrying
 //! the gate's acceptance and a second signer's rebuild, and `stable`
 //! promoted between them
@@ -14,7 +14,7 @@ use timber_core::{newest, promote, Newest, PromoteAsk, Published, Reported, To};
 use timber_fakes::{FakeSigner, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, Envelope, EnvironmentName, EnvironmentReport, Ledger, Made, NamedSigner, Outcome,
+    Digest, Envelope, InstallationName, InstallationReport, Ledger, Made, NamedSigner, Outcome,
     OutputName, Record, Report, Required, RequiredClaim, Seam, SeamError, SeamResult, Seams,
     Signer, SignerId, Source, Store, Version, Why,
 };
@@ -58,7 +58,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -76,8 +76,8 @@ fn lib() -> ComponentName {
     ComponentName::new("lib")
 }
 
-fn srv() -> EnvironmentName {
-    EnvironmentName::new("srv")
+fn srv() -> InstallationName {
+    InstallationName::new("srv")
 }
 
 /// The signers the policy lets claim a report: the deployer.
@@ -197,13 +197,13 @@ fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
-/// A report of `environment` of `component` running `version` at
+/// A report of `installation` of `component` running `version` at
 /// `index`, from an apply at `at`, signed by `signer` and attached to the
 /// index; the report and its envelope's digest.
 fn report(
     world: &World,
     signer: &str,
-    (environment, component): (&str, &str),
+    (installation, component): (&str, &str),
     (version, index): (&str, &Digest),
     at: u64,
 ) -> Newest {
@@ -211,7 +211,7 @@ fn report(
     let id = SignerId::new(signer);
     theirs.hold(&id);
     let report = Reported {
-        environment: EnvironmentName::new(environment),
+        installation: InstallationName::new(installation),
         component: ComponentName::new(component),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -235,8 +235,8 @@ fn kept(world: &World, report: &Reported, envelope: &Envelope) {
     world
         .fakes
         .ledger
-        .record(&Record::Report(EnvironmentReport {
-            environment: report.environment.clone(),
+        .record(&Record::Report(InstallationReport {
+            installation: report.installation.clone(),
             component: report.component.clone(),
             channel: report.channel.clone(),
             index: report.index.clone(),
@@ -250,10 +250,10 @@ fn newest_of_srv(world: &World) -> SeamResult<Newest> {
     newest(&world.fakes.seams(), &srv(), &lib(), &reporters()).map(|counted| counted.newest)
 }
 
-// Requirement: An environment's newest report is its last counted apply's
+// Requirement: An installation's newest report is its last counted apply's
 
 #[test]
-fn a_rolled_back_environments_newest_report_names_the_version_it_went_back_to() {
+fn a_rolled_back_installations_newest_report_names_the_version_it_went_back_to() {
     let Two {
         world,
         first,
@@ -318,30 +318,30 @@ fn the_newest_report_is_read_from_the_keeper_and_the_store_is_asked_no_claim() {
 // Requirement: No newest report is absent or unreadable, never a guess
 
 #[test]
-fn no_report_is_absent_naming_the_environment() {
+fn no_report_is_absent_naming_the_installation() {
     let Two { world, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     match newest_of_srv(&world) {
         Err(SeamError::Absent(a)) => {
-            assert!(a.what.contains("environment srv of lib"), "{}", a.what)
+            assert!(a.what.contains("installation srv of lib"), "{}", a.what)
         }
         other => panic!("answered {other:?}, not absent"),
     }
 }
 
 #[test]
-fn an_empty_channel_holds_no_report_and_is_absent_naming_the_environment() {
+fn an_empty_channel_holds_no_report_and_is_absent_naming_the_installation() {
     let Two { world, .. } = two();
     match newest_of_srv(&world) {
         Err(SeamError::Absent(a)) => {
-            assert!(a.what.contains("environment srv of lib"), "{}", a.what)
+            assert!(a.what.contains("installation srv of lib"), "{}", a.what)
         }
         other => panic!("answered {other:?}, not absent"),
     }
 }
 
 #[test]
-fn reports_of_another_environment_or_component_are_not_its_own() {
+fn reports_of_another_installation_or_component_are_not_its_own() {
     let Two { world, first, .. } = two();
     move_to(&world, to("0.1.0"), AT);
     report(&world, DEPLOYER, ("eu", "lib"), ("0.1.0", &first), AT);
@@ -419,7 +419,7 @@ fn a_policy_letting_no_signer_report_is_absent_saying_so() {
     report(&world, DEPLOYER, ("srv", "lib"), ("0.1.0", &first), AT);
     match newest(&world.fakes.seams(), &srv(), &lib(), &[]) {
         Err(SeamError::Absent(a)) => {
-            assert!(a.what.contains("environment srv of lib"), "{}", a.what);
+            assert!(a.what.contains("installation srv of lib"), "{}", a.what);
             assert!(
                 a.what.contains("the policy lets no signer claim a report"),
                 "{}",
@@ -430,7 +430,7 @@ fn a_policy_letting_no_signer_report_is_absent_saying_so() {
     }
 }
 
-// Requirement: An environment's newest report is its last counted apply's: told newest first
+// Requirement: An installation's newest report is its last counted apply's: told newest first
 
 #[test]
 fn two_reports_at_one_moment_answer_the_later_recorded() {
@@ -526,7 +526,7 @@ fn report_under_key(world: &World, (version, index): (&str, &Digest), at: u64) -
     let id = SignerId::new(KMS);
     theirs.hold(&id);
     let report = Reported {
-        environment: srv(),
+        installation: srv(),
         component: lib(),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -599,7 +599,7 @@ fn a_newer_report_whose_signer_cannot_be_told_is_unreadable_naming_it_and_the_ke
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Signer, "kms"));
             assert!(u.what.contains(newer.claim.as_str()), "{}", u.what);
-            assert!(u.what.contains("environment srv of lib"), "{}", u.what);
+            assert!(u.what.contains("installation srv of lib"), "{}", u.what);
             assert!(u.what.contains(KEY), "{}", u.what);
             assert_eq!(u.said.as_deref(), Some("status reaches no key service"));
         }
