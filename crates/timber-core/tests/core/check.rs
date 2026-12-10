@@ -11,7 +11,7 @@ use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger,
     MemberId, Moved, Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim,
-    Revision, Root, Seam, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
+    Revision, Root, Seam, SeamError, SeamResult, Signer, SignerId, Store, Unbuilt, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -1045,6 +1045,86 @@ fn a_persons_move_where_the_channel_names_no_approvers_counts_through_the_promot
             asker: SignerId::new("laptop"),
             approvers: ids(&["main", "desk"]),
         }
+    );
+}
+
+// Requirement: A person's move of a channel bound to no other asks the
+// build record
+
+#[test]
+fn a_persons_move_of_a_channel_bound_to_no_other_asks_the_build_record() {
+    let (world, published) = published(vec![provenance()]);
+    let (judging, _) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    let edge = declared("edge", Moves::Promotion);
+    let before = counts(&world);
+    let Err(SeamError::Refused(r)) = judging.built_for(
+        &world.fakes.seams(),
+        &world.main,
+        &edge,
+        &channel(vec![]),
+        Asker::Person,
+    ) else {
+        panic!("a person's move of a channel bound to no other asked no build record")
+    };
+    let Why::BuildRecord {
+        artifact,
+        branch,
+        revision,
+        why,
+    } = r.why
+    else {
+        panic!("refused for another reason: {:?}", r.why)
+    };
+    assert!(artifacts(&published).contains(&artifact), "{artifact}");
+    assert_eq!(branch, Branch::new("main"));
+    assert_eq!(revision, world.head);
+    assert_eq!(
+        why,
+        Unbuilt::NoProvenance,
+        "the host's provenance is no promoter's"
+    );
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    assert!(
+        judging
+            .built_for(
+                &world.fakes.seams(),
+                &world.main,
+                &edge,
+                &channel(vec![]),
+                Asker::Ci
+            )
+            .is_err(),
+        "the policy's move asked no build record"
+    );
+}
+
+#[test]
+fn a_bound_channels_person_move_asks_no_build_record() {
+    let (world, _) = published(vec![provenance()]);
+    let (judging, _) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
+    let stable = declared(
+        "stable",
+        Moves::Bound {
+            to: ChannelName::new("beta"),
+            after: vec![],
+        },
+    );
+    let before = world.fakes.signer.calls().len();
+    assert_eq!(
+        judging.built_for(
+            &world.fakes.seams(),
+            &world.main,
+            &stable,
+            &channel(vec![]),
+            Asker::Person
+        ),
+        Ok(())
+    );
+    assert!(
+        !world.fakes.signer.calls()[before..]
+            .iter()
+            .any(|c| c.op == SignerOp::Verify),
+        "a bound channel's person's move asked the version's provenance"
     );
 }
 

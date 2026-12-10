@@ -615,6 +615,29 @@ impl Judging {
         Ok(())
     }
 
+    /// The version's build record ([`Judging::built`]) where a move of
+    /// `asker`'s kind of `channel` asks it, through the promoters of
+    /// `required`, the channel's policy: the policy's move always, and a
+    /// person's move of a channel bound to no other, since a version built
+    /// anywhere but the governed branch's runs moves no channel; a bound
+    /// channel's person's move asks none, its version asked it at its bound
+    /// channel's move (a-channel-move-is-signed-by-whoever-makes-it,
+    /// only-the-gate-accepts-or-promotes).
+    pub fn built_for(
+        &self,
+        seams: &Seams,
+        branch: &Branch,
+        channel: &DeclaredChannel,
+        required: &Required,
+        asker: Asker,
+    ) -> SeamResult<()> {
+        let bound = matches!(channel.moves, Moves::Bound { .. });
+        match asker {
+            Asker::Person if bound => Ok(()),
+            Asker::Ci | Asker::Person => self.built(seams, branch, required.promoted_by()),
+        }
+    }
+
     /// Why `artifact`, carrying `own`, has no build record on `branch`
     /// ([`Judging::built`]), none where it has one.
     fn unbuilt(

@@ -43,10 +43,10 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
-    ComponentName, Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held,
-    Manifest, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Target, Verified, Version, Why,
+    Act, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component, ComponentName,
+    Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held, Manifest, Moved,
+    Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId, Source, Target,
+    Verified, Version, Why,
 };
 
 use crate::check::{self, Subject};
@@ -317,7 +317,8 @@ fn applying(
     // policy's in a run on the governed branch and a person's in none, the
     // move from where the claim before it moved the channel to, for a
     // bound channel the version one its bound channel's chain held, for
-    // the policy's move its version's build record, and the version judged
+    // the policy's move and a person's of a channel bound to no other its
+    // version's build record, and the version judged
     // against the claims each version requires and the channel's own, a
     // claim the move counted counting though its signer has since expired
     // (a-channel-move-is-signed-by-whoever-makes-it,
@@ -362,9 +363,7 @@ fn applying(
             counted: &head_move.promotion.policy.claims,
         },
     )?;
-    if asker == Asker::Ci {
-        judging.built(seams, &ask.branch, required.promoted_by())?;
-    }
+    judging.built_for(seams, &ask.branch, &listed, &required, asker)?;
     judging.judge(seams, &required)?.counted()?;
 
     // 5: what the target says the environment should run, handed the

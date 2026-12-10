@@ -464,14 +464,17 @@ pub(crate) fn moved(
     // ([`check::held_by`]; a-channel-is-its-component-and-its-name).
     check::held_by(seams.ledger.as_ref(), m.listed, &to.index)?;
 
-    // For the policy's move, the version's build record: each artifact
-    // built by one of the channel's promoters in a run on the governed
-    // branch at the version's revision ([`Judging::built`])
+    // For the policy's move, and a person's of a channel bound to no
+    // other, the version's build record: each artifact built by one of the
+    // channel's promoters in a run on the governed branch at the version's
+    // revision ([`Judging::built_for`])
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // offering-is-never-trusting).
-    if let Asked::Policy { .. } = &m.asked {
-        judging.built(seams, m.branch, m.required.promoted_by())?;
-    }
+    let kind = match &m.asked {
+        Asked::By { .. } => Asker::Person,
+        Asked::Policy { .. } => Asker::Ci,
+    };
+    judging.built_for(seams, m.branch, m.listed, m.required, kind)?;
 
     // The version judged artifact by artifact against the claims each
     // version requires and then the channel's own, as every check judges
