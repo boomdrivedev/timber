@@ -102,6 +102,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[88, 136],
             run: an_environment_applied_by_ci,
         },
+        Scenario {
+            name: "a key's person's move at an apply",
+            plays: None,
+            cites: &[9, 32],
+            run: a_keys_persons_move_at_an_apply,
+        },
     ]
 }
 
@@ -153,7 +159,7 @@ fn target(world: &FakeWorld) -> FakeTarget {
 /// The world's one component published at `start` as 0.1.0 and at
 /// `head` as 0.2.0, each index carrying the rebuild signer's matching
 /// rebuild; `stable`'s policy requiring it, and `stable` moved to 0.2.0 by
-/// a person's key the policy lets claim a promotion; `cache` declared at the
+/// `chuck`, the member the policy lets claim a promotion; `cache` declared at the
 /// head following `stable` on the fake target, which runs 0.1.0. The two
 /// indexes.
 fn applying(world: &FakeWorld) -> (Digest, Digest) {
@@ -756,5 +762,24 @@ fn an_environment_applied_by_ci(world: &FakeWorld) {
         target.calls()[2].given["version"],
         json!(Verified::new(second, Version::new("0.2.0"), "v0.2.0")),
         "the target was handed another version than the head's"
+    );
+}
+
+fn a_keys_persons_move_at_an_apply(world: &FakeWorld) {
+    let (first, second) = applying(world);
+    crate::core::promotion::desk_approves_stable(world);
+    head_moved(
+        world,
+        "desk",
+        (Some(timber_seams::Asker::Person), None),
+        Some(&second),
+        &first,
+    );
+    stopped(
+        world,
+        Why::NotAMember {
+            channel: channel(STABLE),
+            signer: SignerId::new("desk"),
+        },
     );
 }

@@ -100,6 +100,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[35, 105],
             run: a_version_published_before_a_move_is_promoted_after_it,
         },
+        Scenario {
+            name: "a key's person's move recorded",
+            plays: None,
+            cites: &[9, 32],
+            run: a_keys_persons_move_recorded,
+        },
     ]
 }
 
@@ -1048,5 +1054,78 @@ fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {
         ok(moved.left_ledger.chain(&stable()), "the chain at acme/app").claims,
         left_chain,
         "the chain at the root left was appended to"
+    );
+}
+
+/// `desk`, listed by a host key as `stable`'s one approver, which the fake
+/// signer tells as no member: a policy declared by hand that names a key
+/// where a member belongs.
+pub(crate) fn desk_approves_stable(world: &FakeWorld) {
+    let named = |id: &str| timber_seams::NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("ssh-ed25519 AAAA {id}@laptop"),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: None,
+    };
+    let rebuild = timber_seams::RequiredClaim {
+        kind: ClaimKind::Rebuild,
+        check: None,
+        environment: None,
+        signers: vec![timber_seams::NamedSigner {
+            kinds: vec![ClaimKind::Rebuild],
+            ..named(REBUILDER)
+        }],
+        asked_of: timber_seams::AskedOf::Every,
+    };
+    world.fakes.policy.require(
+        timber_seams::Audience::Channel(stable()),
+        timber_seams::Required::Channel {
+            claims: vec![rebuild],
+            bound_to: None,
+            promoted_by: vec![named(GATE), crate::world::builder()],
+            approvers: Approvers::Named(vec![named("desk")]),
+        },
+    );
+}
+
+fn a_keys_persons_move_recorded(world: &FakeWorld) {
+    two_versions(world);
+    desk_approves_stable(world);
+    let asked = ok(
+        world.ask_move(&world.promote_ask(STABLE, to("0.2.0"))),
+        "the ask of stable to 0.2.0",
+    );
+    let signed = world.signed_as(&asked, "desk");
+    let before = written(world);
+    let answer = world.record_move(&signed);
+    let words = answer
+        .as_ref()
+        .err()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    assert_eq!(
+        refused(answer, "the record of stable's move desk signed"),
+        Why::NotAMember {
+            channel: stable(),
+            signer: SignerId::new("desk"),
+        },
+        "a key's person's move was not refused as no member's"
+    );
+    assert!(
+        words.contains("a person's move is signed by a member"),
+        "the refusal does not say a person's move is signed by a member: {words}"
+    );
+    assert_eq!(
+        written(world),
+        before,
+        "a refused record wrote, appended or signed"
+    );
+    assert!(
+        matches!(
+            world.fakes.ledger.chain(&stable()),
+            Err(SeamError::Absent(_))
+        ),
+        "stable's chain was appended to"
     );
 }
