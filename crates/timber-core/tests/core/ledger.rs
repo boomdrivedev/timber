@@ -441,6 +441,302 @@ fn the_ledgers_append_comes_before_every_store_write() {
     assert_eq!(writes(&calls[at..]), [StoreOp::Attach, StoreOp::Name]);
 }
 
+// Requirement: A person's move is asked before it is signed; A channel no
+// member may move is refused when asked
+
+/// The move `asked` answered, a panic where it answered none.
+fn the_move(asked: &SeamResult<Asked>) -> &Promotion {
+    match asked {
+        Ok(Asked::Move { promotion, .. }) => promotion,
+        other => panic!("the ask answered {other:?}, not a move"),
+    }
+}
+
+#[test]
+fn stable_asked_answers_the_move_to_sign_and_writes_nothing() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two();
+    let one = claim_of(promoted(&world, &ask(to("0.1.0"))));
+    let before = counts(&world);
+    let answer = asked(&world, &ask(to("0.2.0")));
+    let Ok(Asked::Move {
+        channel,
+        to,
+        from,
+        predecessor,
+        policy,
+        promotion,
+        statement,
+        ..
+    }) = &answer
+    else {
+        panic!("stable asked answered {answer:?}")
+    };
+    assert_eq!(channel, &ChannelName::new("stable"));
+    assert_eq!(to.index, second);
+    assert_eq!(from.as_ref().map(|m| &m.index), Some(&first));
+    assert_eq!(predecessor.as_ref(), Some(&one));
+    assert_eq!(policy.revision, world.head);
+    assert_eq!(
+        policy.claims,
+        claims_of(&world, &second, ClaimKind::Rebuild)
+    );
+    assert_eq!(
+        (promotion.asker, &promotion.cause, &promotion.asked_by),
+        (Some(Asker::Person), &None, &None)
+    );
+    assert_eq!(statement.payload_type, timber_seams::IN_TOTO);
+    assert_eq!(
+        statement.payload.as_bytes(),
+        promotion.claim(world.head.clone()).payload(),
+        "the statement is not the promotion claim's"
+    );
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    assert_eq!(
+        world.fakes.store.resolve(&channel_name(&stable())),
+        Ok(first),
+        "stable's name moved"
+    );
+}
+
+#[test]
+fn stable_asked_twice_names_one_move_but_for_its_moment() {
+    let Two { world, .. } = two();
+    let once = asked(&world, &ask(to("0.2.0")));
+    let twice = asked(
+        &world,
+        &PromoteAsk {
+            at: AT + 60,
+            ..ask(to("0.2.0"))
+        },
+    );
+    assert_eq!(
+        Promotion {
+            at: AT,
+            ..the_move(&twice).clone()
+        },
+        the_move(&once).clone()
+    );
+    assert!(matches!(
+        world.fakes.ledger.chain(&stable()),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+#[test]
+fn a_channel_no_member_may_move_is_refused_before_the_version_is_read() {
+    let Two { world, .. } = two();
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![named("main", &[ClaimKind::Promotion])],
+            approvers: Approvers::NoneNamed(vec![]),
+        },
+    );
+    let before = world.fakes.store.calls().len();
+    let answer = asked(&world, &ask(to("0.2.0")));
+    let words = answer.as_ref().unwrap_err().to_string();
+    assert_eq!(refused(answer), Why::NoMember { channel: stable() });
+    assert!(
+        words.contains("no member may sign a person's move of lib/stable"),
+        "{words}"
+    );
+    assert_eq!(
+        world::resolved_since(&world.fakes.store, before),
+        Vec::<String>::new(),
+        "the version was read"
+    );
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.last().map(|r| r.act), Some(Act::Promote));
+}
+
+// Requirement: A signed move is recorded as its member made it; A signed
+// move whose predecessor is no longer the head is refused; A signed move
+// is judged at the landed head when it is recorded
+
+/// `envelope`, a member's signed move, recorded on `main`.
+fn record(world: &World, envelope: &Envelope) -> SeamResult<Promoted> {
+    record_signed(
+        &world.fakes.seams(),
+        &world.history(),
+        &RecordAsk {
+            branch: Branch::new("main"),
+            envelope: envelope.clone(),
+            at: AT,
+        },
+    )
+}
+
+/// The move `asked` answered, its promotion changed by `change` before
+/// `chuck` signs it on their own device.
+fn signed_changed(asked: &Asked, change: impl Fn(&mut Promotion)) -> Envelope {
+    let mut promotion = match asked {
+        Asked::Move { promotion, .. } => promotion.clone(),
+        other => panic!("the ask answered {other:?}, not a move"),
+    };
+    change(&mut promotion);
+    let device = chucks_device();
+    let revision = Claim::from_envelope(&world::signed_move(asked, world::CHUCK))
+        .unwrap()
+        .revision;
+    device
+        .sign(&promotion.claim(revision), &SignerId::new(world::CHUCK))
+        .unwrap()
+}
+
+#[test]
+fn chucks_yes_is_recorded_as_made_and_nothing_countersigns_it() {
+    let Two { world, second, .. } = two();
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let before = counts(&world);
+    let (claim, _) = moved(record(&world, &signed));
+    let chain = world.fakes.ledger.chain(&stable()).unwrap().claims;
+    assert_eq!(
+        chain.last(),
+        Some(&signed),
+        "the head is not the envelope as made"
+    );
+    assert_eq!(claim, signed.digest());
+    assert_eq!(
+        world.fakes.store.resolve(&channel_name(&stable())),
+        Ok(second)
+    );
+    assert!(
+        !writes_since(&world, before)
+            .iter()
+            .any(|w| w.starts_with("signer")),
+        "the host's signer signed"
+    );
+}
+
+#[test]
+fn a_signed_move_changed_after_signing_is_refused_through_the_approvers() {
+    let Two { world, .. } = two();
+    let mut signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let mut claim = Claim::from_envelope(&signed).unwrap();
+    claim.body["at"] = json!(AT + 1);
+    signed.payload = claim.payload();
+    let before = counts(&world);
+    assert_eq!(
+        refused(record(&world, &signed)),
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new(world::CHUCK),
+            approvers: vec![SignerId::new(world::CHUCK)],
+        }
+    );
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+}
+
+#[test]
+fn a_signed_move_after_another_move_is_refused_naming_the_head() {
+    let Two { world, second, .. } = two();
+    claim_of(promoted(&world, &ask(to("0.1.0"))));
+    stable_asked_by(&world, &[]);
+    let move_ = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let chucks = world::signed_move(&move_, world::CHUCK);
+    let danas = world::signed_move(&move_, "dana");
+    let (first_recorded, _) = moved(record(&world, &danas));
+    let appends = appended(&world);
+    let answer = record(&world, &chucks);
+    assert_eq!(
+        refused(answer),
+        Why::NotHead {
+            head: Some(first_recorded)
+        }
+    );
+    assert_eq!(appended(&world), appends, "the ledger was asked to append");
+    assert_eq!(
+        world.fakes.store.resolve(&channel_name(&stable())),
+        Ok(second)
+    );
+    let refusals = world.fakes.ledger.refusals_recorded();
+    assert_eq!(refusals.last().map(|r| r.act), Some(Act::Promote));
+}
+
+#[test]
+fn a_signed_move_is_judged_at_the_landed_head_when_it_is_recorded() {
+    let Two { world, .. } = two();
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![wanted(
+                ClaimKind::Review,
+                vec![named("reviewer", &[ClaimKind::Review])],
+            )],
+            bound_to: None,
+            promoted_by: vec![gate(), builder()],
+            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        },
+    );
+    let before = counts(&world);
+    assert_eq!(
+        refused(record(&world, &signed)),
+        Why::Wanting {
+            kind: ClaimKind::Review,
+            check: None,
+            environment: None,
+            signers: vec![SignerId::new("reviewer")],
+        }
+    );
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+}
+
+#[test]
+fn a_signed_move_judges_the_index_it_names_and_resolves_no_name() {
+    let Two { world, .. } = two();
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let before = world.fakes.store.calls().len();
+    claim_of(record(&world, &signed));
+    assert_eq!(
+        world::resolved_since(&world.fakes.store, before)
+            .iter()
+            .filter(|name| name.starts_with('v') || name.contains("-v"))
+            .count(),
+        0,
+        "the record resolved a version's name"
+    );
+}
+
+#[test]
+fn a_signed_move_that_is_no_persons_is_refused_naming_its_kind() {
+    let Two { world, .. } = two();
+    let move_ = asked(&world, &ask(to("0.2.0"))).unwrap();
+    for asker in [Some(Asker::Ci), None] {
+        let signed = signed_changed(&move_, |p| p.asker = asker);
+        let before = counts(&world);
+        let answer = record(&world, &signed);
+        let words = answer.as_ref().unwrap_err().to_string();
+        assert_eq!(refused(answer), Why::NotAPersonsMove { asker });
+        assert!(
+            words.contains("a signed move recorded is a person's"),
+            "{words}"
+        );
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_signed_move_of_a_channel_the_policy_no_longer_lists_is_absent() {
+    let Two { world, .. } = two();
+    let move_ = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let signed = signed_changed(&move_, |p| p.channel = ChannelName::new("edge"));
+    let before = counts(&world);
+    match record(&world, &signed) {
+        Err(SeamError::Absent(a)) => {
+            assert!(a.what.contains("edge") && a.what.contains("lib"), "{a:?}")
+        }
+        other => panic!("a move of a channel no longer listed answered {other:?}"),
+    }
+    assert_eq!(writes_since(&world, before), Vec::<String>::new());
+}
+
 // Requirement: The promotion claim records the move
 
 #[test]
