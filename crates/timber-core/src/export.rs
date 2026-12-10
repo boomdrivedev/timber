@@ -11,7 +11,9 @@
 //! proof to a head that holds, and each event held alone tied by an
 //! inclusion proof to a head that holds. Of timber's own store, each
 //! signed step's digests are held to the envelope and the index it names,
-//! and a promotion's predecessor to a promotion before it.
+//! a promotion's predecessor to a promotion before it, and its signature
+//! told by the signer that the trusted root gives that made it; another
+//! tool's steps are told as not checked here.
 //!
 //! The check takes the export and the trusted root as data and opens
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
@@ -27,7 +29,9 @@ use base64::Engine as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
 use signed_note::{Note, NoteError, StandardVerifier, Verifier, VerifierList};
-use timber_seams::{Claim, ClaimKind, Digest, Envelope};
+use timber_seams::{
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, SeamError, Signer, SignerId,
+};
 use tlog_tiles::Checkpoint;
 
 /// A store's document in a drive's export: the store's id, its object's
@@ -679,7 +683,7 @@ pub struct StepVerified {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub predecessor: Option<Linked>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub made_by: Option<timber_seams::SignerId>,
+    pub made_by: Option<SignerId>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub expired: bool,
     #[serde(flatten)]
@@ -881,6 +885,95 @@ fn digests(
         ));
     }
     Ok(envelope)
+}
+
+/// A store's steps: each answered, for timber's store, or not checked
+/// here, for another tool's, whose own checker owns its signatures.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Steps {
+    Checked(Vec<StepVerified>),
+    NotCheckedHere,
+}
+
+impl Steps {
+    /// Whether each step checked holds; another tool's steps hold
+    /// nothing and fail nothing.
+    pub fn hold(&self) -> bool {
+        match self {
+            Steps::Checked(steps) => steps.iter().all(|s| s.answer.holds()),
+            Steps::NotCheckedHere => true,
+        }
+    }
+}
+
+/// `document`'s steps: for timber's store, each step whose digests hold
+/// told by the signer of `given` that made it, asked of each of `signers`
+/// in turn, and marked expired where that signer's identity has expired
+/// (a-lapsed-signers-signature-is-made-and-expired). A step fails where
+/// no profile finds a given signer that made it, naming the signers it was
+/// checked against, or where its signer may not make its claim's kind
+/// (a-claim-counts-only-through-a-signer-the-policy-names). Another
+/// tool's store's steps are not checked here, and never told as holding.
+pub fn steps_of(document: &Document, signers: &[Box<dyn Signer>], given: &[NamedSigner]) -> Steps {
+    if document.class != TIMBER_STORE {
+        return Steps::NotCheckedHere;
+    }
+    let steps = read_steps(document)
+        .into_iter()
+        .map(|read| {
+            let mut verified = read.verified;
+            let Some((envelope, kind)) = read.signed else {
+                return verified;
+            };
+            let made = match made(signers, &envelope, given) {
+                Ok(Some(made)) => made,
+                Ok(None) => {
+                    let checked: Vec<&str> = given.iter().map(|s| s.id.as_str()).collect();
+                    verified.answer = Answer::Fails(format!(
+                        "no signer that the trusted root gives made it; checked: {}",
+                        checked.join(", ")
+                    ));
+                    return verified;
+                }
+                Err(not) => {
+                    verified.answer = Answer::Fails(format!("its signature does not read: {not}"));
+                    return verified;
+                }
+            };
+            let may = given
+                .iter()
+                .any(|s| s.id == made.signer && s.kinds.contains(&kind));
+            if !may {
+                verified.answer = Answer::Fails(format!(
+                    "its signer {} may not make a claim of the kind {kind}",
+                    made.signer
+                ));
+            }
+            verified.made_by = Some(made.signer);
+            verified.expired = made.expired;
+            verified
+        })
+        .collect();
+    Steps::Checked(steps)
+}
+
+/// Which of `given` made `envelope`, asked of each of `signers` in turn
+/// until one says; none where each refuses, and the words of one that
+/// cannot read it.
+fn made(
+    signers: &[Box<dyn Signer>],
+    envelope: &Envelope,
+    given: &[NamedSigner],
+) -> Result<Option<Made>, SeamError> {
+    for signer in signers {
+        match signer.verify(envelope, given) {
+            Ok(made) => return Ok(Some(made)),
+            Err(SeamError::Refused(_)) => continue,
+            Err(not) => return Err(not),
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -1637,7 +1730,7 @@ mod tests {
     }
 
     use timber_fakes::FakeSigner;
-    use timber_seams::{canonical, Revision, Signer as _, SignerId};
+    use timber_seams::{canonical, Revision};
 
     /// A claim of `kind` about `index`, signed by the fake signer as
     /// `signer`.
@@ -1893,5 +1986,135 @@ mod tests {
         let steps = read_steps(&document);
         assert_eq!(step_of(&steps, 7).predecessor, Some(Linked::Held(2)));
         assert_eq!(step_of(&steps, 2).answer, Answer::Holds);
+    }
+
+    fn listed(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("the key of {id}"),
+            kinds: kinds.to_vec(),
+            checks: Vec::new(),
+        }
+    }
+
+    fn checked(steps: Steps) -> Vec<StepVerified> {
+        match steps {
+            Steps::Checked(steps) => steps,
+            Steps::NotCheckedHere => panic!("timber's steps are checked"),
+        }
+    }
+
+    fn given() -> Vec<NamedSigner> {
+        vec![
+            listed("ci", &[ClaimKind::Promotion, ClaimKind::Link]),
+            listed("ops", &[ClaimKind::Report]),
+        ]
+    }
+
+    #[test]
+    fn signer_promotion_by_a_given_signer_is_made() {
+        let document = timber(
+            timber_log(
+                1,
+                4,
+                vec![
+                    promoted(2, "stable", &index(1), None, "ci"),
+                    reported(3, &index(1), "ops"),
+                    published(4, &index(1), Some("ci")),
+                ],
+            ),
+            Vec::new(),
+            Vec::new(),
+        );
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
+        let steps = checked(steps_of(&document, &signers, &given()));
+        let made: Vec<_> = steps
+            .iter()
+            .map(|s| (s.event, s.made_by.clone(), s.expired, s.answer.clone()))
+            .collect();
+        assert_eq!(
+            made,
+            [
+                (2, Some(SignerId::new("ci")), false, Answer::Holds),
+                (3, Some(SignerId::new("ops")), false, Answer::Holds),
+                (4, Some(SignerId::new("ci")), false, Answer::Holds),
+            ]
+        );
+        let json = serde_json::to_value(&steps[0]).unwrap();
+        assert_eq!(json["made_by"], "ci", "{json}");
+        assert!(json.get("expired").is_none(), "{json}");
+    }
+
+    #[test]
+    fn signer_expired_is_made_and_expired() {
+        let document = timber(
+            timber_log(1, 2, vec![promoted(2, "stable", &index(1), None, "ci")]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let fake = FakeSigner::new();
+        fake.expire(&SignerId::new("ci"));
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(fake)];
+        let steps = checked(steps_of(&document, &signers, &given()));
+        assert_eq!(steps[0].made_by, Some(SignerId::new("ci")));
+        assert!(steps[0].expired);
+        assert_eq!(steps[0].answer, Answer::Holds);
+        let json = serde_json::to_value(&steps[0]).unwrap();
+        assert_eq!(json["expired"], true, "{json}");
+    }
+
+    #[test]
+    fn signer_not_given_fails() {
+        let document = timber(
+            timber_log(1, 3, vec![reported(3, &index(1), "stranger")]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
+        let steps = checked(steps_of(&document, &signers, &given()));
+        assert_eq!(steps[0].made_by, None);
+        assert_eq!(
+            steps[0].answer,
+            Answer::Fails("no signer that the trusted root gives made it; checked: ci, ops".into())
+        );
+        // With no signer profile, no signer is found either.
+        let steps = checked(steps_of(&document, &[], &given()));
+        assert!(!steps[0].answer.holds());
+    }
+
+    #[test]
+    fn signer_beyond_its_kinds_fails() {
+        let document = timber(
+            timber_log(1, 2, vec![promoted(2, "stable", &index(1), None, "ops")]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
+        let steps = checked(steps_of(&document, &signers, &given()));
+        assert_eq!(steps[0].made_by, Some(SignerId::new("ops")));
+        assert_eq!(
+            steps[0].answer,
+            Answer::Fails("its signer ops may not make a claim of the kind promotion".into())
+        );
+    }
+
+    #[test]
+    fn signer_boom_store_steps_are_not_checked() {
+        let mut document = timber(
+            timber_log(
+                1,
+                2,
+                vec![promoted(2, "stable", &index(1), None, "stranger")],
+            ),
+            Vec::new(),
+            Vec::new(),
+        );
+        document.store = "boom_d1".into();
+        document.class = "BoomStore".into();
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
+        let steps = steps_of(&document, &signers, &given());
+        assert_eq!(steps, Steps::NotCheckedHere);
+        assert!(steps.hold());
+        assert_eq!(serde_json::to_value(&steps).unwrap(), "not_checked_here");
     }
 }
