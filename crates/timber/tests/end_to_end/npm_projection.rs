@@ -10,12 +10,18 @@ use tempfile::TempDir;
 use timber::profiles::projection::npm::ECOSYSTEM;
 use timber_conformance::seams::projection::{self, ProjectionRig};
 use timber_conformance::{run, Scenario};
+use timber_fakes::Alone;
+use timber_seams::BuildId;
 
 use crate::npm::{left, unpacked, NpmRig, PACK};
 use crate::scratch;
 
+/// The group's pack scenarios over npm, and a package packed at its
+/// version by npm: the tarball's manifest names that version and the
+/// build's own `package.json` is left as it was, and no script of the
+/// package runs in any pack.
 #[test]
-fn the_projection_groups_pack_over_npm() {
+fn the_projection_groups_pack_over_npm_running_no_script_and_editing_nothing() {
     scratch::home();
     let marks = TempDir::new().unwrap();
     let scenarios: Vec<Scenario<dyn ProjectionRig>> = projection::scenarios()
@@ -31,19 +37,7 @@ fn the_projection_groups_pack_over_npm() {
     );
     report.assert();
     assert!(report.not_applicable.is_empty(), "{report}");
-    assert_eq!(
-        left(marks.path()),
-        Vec::<String>::new(),
-        "a script of the package ran"
-    );
-}
 
-#[test]
-fn a_package_is_packed_at_its_version_by_npm_running_no_script_and_editing_nothing() {
-    use timber_fakes::Alone;
-    use timber_seams::BuildId;
-    scratch::home();
-    let marks = TempDir::new().unwrap();
     let rig = NpmRig::new(marks.path(), true);
     let output = rig.output();
     let before = fs::read(&output.files[0]).unwrap();

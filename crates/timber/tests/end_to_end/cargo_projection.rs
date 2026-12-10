@@ -1,15 +1,16 @@
 //! The Cargo projection over a scratch git repository holding a workspace
 //! whose family crates inherit their version and depend on each other by
 //! path, each packaging task's crate file made by cargo itself, cargo run
-//! under a `CARGO_HOME` and `HOME` of each test's own, the projection
+//! under a `CARGO_HOME` and `HOME` of each test's own: the projection
 //! group run whole over it, its serve scenarios asking for a version's
-//! crate as Cargo downloads one. Needs cargo, so it is in the tools
-//! layer.
+//! crate as Cargo downloads one, and a pack leaving the checkout as it was
+//! whatever cargo answers. What a pack writes into the manifests, and what
+//! it refuses of a sibling or another component's crate, are the
+//! projection's unit tests'. Needs cargo, so it is in the tools layer.
 
 use crate::scratch;
 
 use std::fs;
-use std::io::Read;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -21,9 +22,9 @@ use timber_conformance::{run, Rig};
 use timber_core::paths_hold;
 use timber_fakes::FakeStore;
 use timber_seams::{
-    artifact_name, Artifact, ArtifactMeta, BuildId, Component, ComponentName, Ecosystem,
-    EcosystemName, Manifest, Output, OutputName, PackAt, Packed, Pinned, Projection, Range,
-    Requirement, SeamError, SeamResult, Store, Version,
+    Artifact, ArtifactMeta, BuildId, Component, ComponentName, Ecosystem, EcosystemName, Manifest,
+    Output, OutputName, PackAt, Packed, Pinned, Projection, Range, Requirement, SeamError,
+    SeamResult, Store, Version,
 };
 
 /// The family crate packed, which depends by path on its sibling.
@@ -48,10 +49,8 @@ fn config() -> String {
     format!("[registries.timber]\nindex = \"{SERVED}\"\n")
 }
 
-/// `fam-a`, inheriting its version and depending by path on `fam-b`, and
-/// on `base-c` of the component `base` too where `base` is given.
-fn fam_a(base: bool) -> String {
-    let mut manifest = "[package]\n\
+/// `fam-a`, inheriting its version and depending by path on `fam-b`.
+const FAM_A: &str = "[package]\n\
 name = \"fam-a\"\n\
 version.workspace = true\n\
 edition.workspace = true\n\
@@ -59,13 +58,7 @@ license.workspace = true\n\
 description = \"a family crate\"\n\
 \n\
 [dependencies]\n\
-fam-b = { path = \"../fam-b\", version = \"0.0.0\", registry = \"timber\" }\n"
-        .to_string();
-    if base {
-        manifest.push_str("base-c = { path = \"../../base/base-c\", version = \"0.3\" }\n");
-    }
-    manifest
-}
+fam-b = { path = \"../fam-b\", version = \"0.0.0\", registry = \"timber\" }\n";
 
 const FAM_B: &str = "[package]\n\
 name = \"fam-b\"\n\
@@ -89,18 +82,17 @@ const LIB: &str = "pub fn hello() -> &'static str {\n    \"hello\"\n}\n";
 struct Workspace {
     scratch: Scratch,
     cargo: PathBuf,
-    base: bool,
 }
 
 impl Workspace {
-    /// The workspace of `fam-a` and `fam-b`, and of `base-c`, on which
-    /// `fam-a` depends where `base`.
-    fn new(base: bool) -> Workspace {
+    /// The workspace of the component `fam`'s `fam-a` and `fam-b`, and of
+    /// `base-c`, a crate of another component beside them.
+    fn new() -> Workspace {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
         repo.write("Cargo.toml", WORKSPACE);
         repo.write(".cargo/config.toml", &config());
-        repo.write("crates/fam-a/Cargo.toml", &fam_a(base));
+        repo.write("crates/fam-a/Cargo.toml", FAM_A);
         repo.write("crates/fam-a/src/lib.rs", LIB);
         repo.write("crates/fam-b/Cargo.toml", FAM_B);
         repo.write("crates/fam-b/src/lib.rs", LIB);
@@ -108,11 +100,7 @@ impl Workspace {
         repo.write("base/base-c/src/lib.rs", LIB);
         repo.commit("feat: the family crates");
         let cargo = sealed_cargo(&scratch.path());
-        let workspace = Workspace {
-            scratch,
-            cargo,
-            base,
-        };
+        let workspace = Workspace { scratch, cargo };
         workspace.packaging_task();
         workspace
     }
@@ -171,13 +159,9 @@ impl Workspace {
     }
 
     /// The component `fam`, whose paths hold `crates/`, and the outputs
-    /// it declares, `fam-a`'s and `fam-b`'s, or `fam-a`'s alone where
-    /// `fam_b` is not.
-    fn fam(&self, fam_b: bool) -> (Component, Vec<Output>) {
-        let mut outputs = vec![self.output()];
-        if fam_b {
-            outputs.push(self.output_of("fam-b"));
-        }
+    /// it declares, `fam-a`'s and `fam-b`'s.
+    fn fam(&self) -> (Component, Vec<Output>) {
+        let outputs = vec![self.output(), self.output_of("fam-b")];
         let component = Component {
             name: ComponentName::new("fam"),
             outputs: outputs.iter().map(|o| o.name.clone()).collect(),
@@ -189,8 +173,8 @@ impl Workspace {
 
     /// `fam-a` packed at `version` by `projection`, as a publish of the
     /// component `fam` hands it.
-    fn pack(&self, projection: &dyn Projection, version: &str, fam_b: bool) -> SeamResult<Packed> {
-        let (component, outputs) = self.fam(fam_b);
+    fn pack(&self, projection: &dyn Projection, version: &str) -> SeamResult<Packed> {
+        let (component, outputs) = self.fam();
         let holds = paths_hold(&component.paths).unwrap();
         projection.pack(
             &self.output(),
@@ -210,36 +194,11 @@ impl Workspace {
         let repo = self.repo();
         let read = |file: &str| fs::read_to_string(repo.path.join(file)).unwrap();
         assert_eq!(read("Cargo.toml"), WORKSPACE);
-        assert_eq!(read("crates/fam-a/Cargo.toml"), fam_a(self.base));
+        assert_eq!(read("crates/fam-a/Cargo.toml"), FAM_A);
         assert_eq!(read("crates/fam-b/Cargo.toml"), FAM_B);
         assert_eq!(read("base/base-c/Cargo.toml"), BASE_C);
         assert_eq!(repo.git(&["status", "--porcelain", "--ignored"]), "");
     }
-}
-
-/// The text of the crate's own `Cargo.toml`, as cargo normalized it.
-fn crate_manifest(bytes: &[u8]) -> String {
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
-    for entry in archive.entries().unwrap() {
-        let mut entry = entry.unwrap();
-        let path = entry.path().unwrap().into_owned();
-        if path.components().count() == 2 && path.ends_with("Cargo.toml") {
-            let mut text = String::new();
-            entry.read_to_string(&mut text).unwrap();
-            return text;
-        }
-    }
-    panic!("the crate holds no Cargo.toml")
-}
-
-/// The paths a crate holds.
-fn crate_files(bytes: &[u8]) -> Vec<String> {
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
-    archive
-        .entries()
-        .unwrap()
-        .map(|entry| entry.unwrap().path().unwrap().display().to_string())
-        .collect()
 }
 
 /// A crate of `name` at `version` whose normalized manifest is
@@ -275,7 +234,7 @@ struct CargoRig {
 
 impl CargoRig {
     fn new() -> CargoRig {
-        let workspace = Workspace::new(false);
+        let workspace = Workspace::new();
         let layout = Layout::create(workspace.scratch.path().join("layout")).unwrap();
         let projection = workspace.projection(Box::new(layout.clone()));
         CargoRig {
@@ -303,7 +262,7 @@ impl ProjectionRig for CargoRig {
 
     /// The component `fam`, declaring both crates' packaging outputs.
     fn component(&self) -> (Component, Vec<Output>) {
-        self.workspace.fam(true)
+        self.workspace.fam()
     }
 
     /// The crate packed at `1.0.0`, `1.1.0` and on, each put in the layout
@@ -315,7 +274,7 @@ impl ProjectionRig for CargoRig {
                 let version = Version::new(format!("1.{i}.0"));
                 let packed = self
                     .workspace
-                    .pack(&self.projection, version.as_str(), true)
+                    .pack(&self.projection, version.as_str())
                     .unwrap();
                 let meta = packed.meta.unwrap();
                 let layer = self.layout.put_bytes(&packed.bytes).unwrap().digest;
@@ -474,28 +433,18 @@ fn every_scenario_of_the_projection_group_over_the_cargo_projection() {
 // Requirement: A crate packed by Cargo's own packager, and a pack leaves
 // the checkout as it was
 
-/// The normalized manifest of `bytes` as a table.
-fn normalized(bytes: &[u8]) -> toml::Table {
-    toml::from_str(&crate_manifest(bytes)).unwrap()
-}
-
-/// The dependency `name` the normalized manifest `table` writes.
-fn dependency<'a>(table: &'a toml::Table, name: &str) -> &'a toml::Table {
-    table["dependencies"][name]
-        .as_table()
-        .unwrap_or_else(|| panic!("{name} is no dependency of {table}"))
-}
-
+/// A pack writes the version into the workspace's manifests for cargo
+/// alone, and writes each one back whatever cargo answers: a crate packed
+/// at a version cargo takes, and one at a version cargo refuses, which is
+/// unreadable in cargo's words, each leave the checkout as it was. What
+/// the pack writes into the manifests is the projection's unit tests',
+/// and a consumer's cargo building from the crates it packed
+/// `cargo_served.rs`'s.
 #[test]
-fn a_crate_and_its_sibling_pack_at_the_version_in_the_registry_and_the_checkout_is_as_it_was() {
-    let workspace = Workspace::new(false);
-    let packed = workspace
-        .pack(
-            &workspace.projection(Box::new(FakeStore::new())),
-            "1.4.0",
-            true,
-        )
-        .unwrap();
+fn a_pack_leaves_the_checkout_as_it_was_whatever_cargo_answers() {
+    let workspace = Workspace::new();
+    let projection = workspace.projection(Box::new(FakeStore::new()));
+    let packed = workspace.pack(&projection, "1.4.0").unwrap();
     assert_eq!(
         packed.meta,
         Some(
@@ -508,46 +457,9 @@ fn a_crate_and_its_sibling_pack_at_the_version_in_the_registry_and_the_checkout_
         )
     );
     assert!(packed.same_again);
-    let manifest = normalized(&packed.bytes);
-    assert_eq!(manifest["package"]["version"].as_str(), Some("1.4.0"));
-    let fam_b = dependency(&manifest, "fam-b");
-    assert_eq!(fam_b["version"].as_str(), Some("1.4.0"), "{fam_b}");
-    assert_eq!(fam_b["registry-index"].as_str(), Some(SERVED), "{fam_b}");
-    assert!(!fam_b.contains_key("path"), "{fam_b}");
-    let files = crate_files(&packed.bytes);
-    assert!(
-        !files.iter().any(|f| f.ends_with("Cargo.lock")),
-        "the crate holds a lockfile: {files:?}"
-    );
     workspace.as_it_was();
-}
 
-#[test]
-fn a_sibling_none_of_the_components_outputs_packs_is_refused_naming_it_and_the_component() {
-    let workspace = Workspace::new(false);
-    match workspace.pack(
-        &workspace.projection(Box::new(FakeStore::new())),
-        "1.4.0",
-        false,
-    ) {
-        Err(SeamError::Refused(r)) => {
-            let said = r.said.unwrap();
-            assert!(said.starts_with("the crate fam-b, at "), "{said}");
-            assert!(said.contains("of the component fam by its paths"), "{said}");
-        }
-        other => panic!("answered {other:?}"),
-    }
-    workspace.as_it_was();
-}
-
-#[test]
-fn a_version_cargo_refuses_is_unreadable_in_cargos_words_and_the_manifests_are_written_back() {
-    let workspace = Workspace::new(false);
-    match workspace.pack(
-        &workspace.projection(Box::new(FakeStore::new())),
-        "not.a.version",
-        true,
-    ) {
+    match workspace.pack(&projection, "not.a.version") {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, CargoProjection::source());
             assert!(
@@ -559,82 +471,5 @@ fn a_version_cargo_refuses_is_unreadable_in_cargos_words_and_the_manifests_are_w
         }
         other => panic!("answered {other:?}"),
     }
-    workspace.as_it_was();
-}
-
-// Requirement: A crate of another component is depended on as the
-// manifest writes
-
-/// A layout store beside the workspace naming `base-c` at each of
-/// `versions`.
-fn holding(workspace: &Workspace, versions: &[&str]) -> Layout {
-    let layout = Layout::create(workspace.scratch.path().join("layout")).unwrap();
-    let digest = layout.put_bytes(b"base-c's index").unwrap().digest;
-    for version in versions {
-        let name = artifact_name(
-            &Ecosystem::new(ECOSYSTEM),
-            &EcosystemName::new("base-c"),
-            &Version::new(*version),
-        );
-        layout.name(&name, &digest, None).unwrap();
-    }
-    layout
-}
-
-fn refused(answer: SeamResult<Packed>) -> String {
-    match answer {
-        Err(SeamError::Refused(r)) => {
-            assert_eq!(r.source, CargoProjection::source());
-            r.said.unwrap()
-        }
-        other => panic!("answered {other:?}"),
-    }
-}
-
-#[test]
-fn another_components_crate_is_packed_at_its_requirement_the_same_whatever_the_store_holds() {
-    let workspace = Workspace::new(true);
-    let layout = holding(&workspace, &["0.3.1"]);
-    let projection = workspace.projection(Box::new(layout.clone()));
-    let packed = workspace.pack(&projection, "1.4.0", true).unwrap();
-    assert!(packed.same_again);
-    let manifest = normalized(&packed.bytes);
-    let base_c = dependency(&manifest, "base-c");
-    assert_eq!(base_c["version"].as_str(), Some("0.3"), "{base_c}");
-    assert_eq!(base_c["registry-index"].as_str(), Some(SERVED), "{base_c}");
-    assert!(!base_c.contains_key("path"), "{base_c}");
-    workspace.as_it_was();
-
-    let digest = layout.put_bytes(b"base-c's next index").unwrap().digest;
-    let next = artifact_name(
-        &Ecosystem::new(ECOSYSTEM),
-        &EcosystemName::new("base-c"),
-        &Version::new("0.3.2"),
-    );
-    layout.name(&next, &digest, None).unwrap();
-    let again = workspace.pack(&projection, "1.4.0", true).unwrap();
-    assert_eq!(again.bytes, packed.bytes, "the bytes moved with the store");
-    workspace.as_it_was();
-}
-
-#[test]
-fn another_components_crate_the_store_holds_only_outside_its_requirement_is_refused() {
-    let workspace = Workspace::new(true);
-    let projection = workspace.projection(Box::new(holding(&workspace, &["0.4.0"])));
-    assert_eq!(
-        refused(workspace.pack(&projection, "1.4.0", true)),
-        "base-c of another component is required at 0.3, and the store holds it only at 0.4.0"
-    );
-    workspace.as_it_was();
-}
-
-#[test]
-fn another_components_crate_the_store_names_at_no_version_is_refused_saying_so() {
-    let workspace = Workspace::new(true);
-    let projection = workspace.projection(Box::new(holding(&workspace, &[])));
-    assert_eq!(
-        refused(workspace.pack(&projection, "1.4.0", true)),
-        "base-c of another component is required at 0.3, and the store holds no version of it"
-    );
     workspace.as_it_was();
 }
