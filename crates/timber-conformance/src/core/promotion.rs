@@ -20,12 +20,8 @@ use timber_seams::{
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, GATE, REBUILDER, STABLE, WHEN};
+use crate::world::{FakeWorld, Write, CHUCK, GATE, REBUILDER, STABLE, WHEN};
 use crate::{ok, Scenario};
-
-/// The one approver `stable` names in S6, whose key signs a person's
-/// move of it.
-const DESK: &str = "desk";
 
 pub const GROUP: &str = "promotion";
 
@@ -356,24 +352,31 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
                 asked_of: timber_seams::AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![named(GATE)],
-            approvers: Approvers::Named(vec![named(DESK)]),
+            promoted_by: vec![named(GATE), crate::world::builder()],
+            approvers: Approvers::Named(vec![crate::world::chuck()]),
         },
     );
+    let asked = ok(
+        world.ask_move(&world.promote_ask(STABLE, to("0.2.0"))),
+        "the ask of stable to 0.2.0",
+    );
+    let signed = world.signed_as(&asked, CHUCK);
     let before = world.writes().len();
+    let signs = world.signs();
     let at = Rc::new(Cell::new(None));
-    let mut seams = world.seams_signing_as(DESK);
+    let mut seams = world.seams();
     seams.ledger = Box::new(Watching {
         inner: world.fakes.ledger.clone(),
         store: world.fakes.store.clone(),
         at: at.clone(),
     });
-    let answer = timber_core::promote(
+    let answer = timber_core::record_signed(
         &seams,
         &world.history(),
-        &PromoteAsk {
-            signer: SignerId::new(DESK),
-            ..world.promote_ask(STABLE, to("0.2.0"))
+        &timber_core::RecordAsk {
+            branch: world.main.clone(),
+            envelope: signed.clone(),
+            at: WHEN,
         },
     );
     let Ok(Promoted::Moved {
@@ -431,11 +434,22 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         (
             "0.2.0",
             &index,
-            &Some(SignerId::new(DESK)),
+            &None,
             Some(timber_seams::Asker::Person),
             &None,
             WHEN
         )
+    );
+    let held = ok(world.fakes.ledger.chain(&stable()), "stable's chain").claims;
+    assert_eq!(
+        held.last(),
+        Some(&signed),
+        "the chain's head is not the envelope chuck signed, as made"
+    );
+    assert_eq!(
+        world.signs(),
+        signs,
+        "a signer the world bound signed the move"
     );
 }
 
@@ -565,7 +579,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         signers,
         asked_of: timber_seams::AskedOf::Every,
     };
-    let gate = vec![named(GATE, &[ClaimKind::Promotion])];
+    let chuck = vec![crate::world::chuck()];
     let review = required(
         ClaimKind::Review,
         vec![named("reviewer", &[ClaimKind::Review])],
@@ -582,7 +596,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
         (
             vec![review],
             vec![],
-            gate.clone(),
+            chuck.clone(),
             wanting(ClaimKind::Review, "reviewer"),
         ),
         (
@@ -591,7 +605,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
                 ClaimKind::Rebuild,
                 vec![named("verifier", &[ClaimKind::Rebuild])],
             )],
-            gate.clone(),
+            chuck.clone(),
             wanting(ClaimKind::Rebuild, "verifier"),
         ),
         (
@@ -600,13 +614,13 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             vec![named("approver", &[ClaimKind::Promotion])],
             Why::NotApprover {
                 channel: stable(),
-                asker: SignerId::new(GATE),
+                asker: SignerId::new(CHUCK),
                 approvers: vec![SignerId::new("approver")],
             },
         ),
     ];
     let asked = cases.len();
-    for (each_version, claims, promoted_by, why) in cases {
+    for (each_version, claims, approvers, why) in cases {
         world.fakes.policy.require(
             timber_seams::Audience::Acceptance,
             timber_seams::Required::Acceptance {
@@ -618,8 +632,11 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             timber_seams::Required::Channel {
                 claims,
                 bound_to: None,
-                approvers: timber_seams::Approvers::NoneNamed(promoted_by.clone()),
-                promoted_by,
+                approvers: timber_seams::Approvers::NoneNamed(approvers),
+                promoted_by: vec![
+                    named(GATE, &[ClaimKind::Promotion]),
+                    crate::world::builder(),
+                ],
             },
         );
         let before = written(world);
@@ -720,9 +737,9 @@ fn the_store_rewritten_from_the_ledger(world: &FakeWorld) {
         "the second",
     );
     assert_eq!(
-        written(world).2 - signed,
-        1,
-        "the promotion was signed other than once"
+        written(world).2,
+        signed,
+        "a signer the world bound signed the member's move"
     );
     assert_eq!(
         store,
@@ -850,8 +867,8 @@ fn given_stable(world: &FakeWorld) {
         timber_seams::Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new(BETA)),
-            promoted_by: vec![gate.clone()],
-            approvers: Approvers::NoneNamed(vec![gate]),
+            promoted_by: vec![gate],
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     claim_of(
@@ -864,25 +881,25 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     given_stable(world);
     claim_of(
         world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
-        "stable to 0.2.0 by the gate",
+        "stable to 0.2.0 by chuck",
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, Some(SignerId::new(GATE)));
+    assert_eq!(chain[0].asked_by, None);
+    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Person));
 
     let other = FakeWorld::new();
     given_stable(&other);
     let before = written(&other);
-    let by_laptop = PromoteAsk {
-        signer: SignerId::new("laptop"),
-        ..other.promote_ask(STABLE, to("0.2.0"))
-    };
     assert_eq!(
-        refused(other.promote(&by_laptop), "stable to 0.2.0 by laptop"),
+        refused(
+            other.moved_by(&other.promote_ask(STABLE, to("0.2.0")), "laptop"),
+            "stable to 0.2.0 by laptop"
+        ),
         Why::NotApprover {
             channel: stable(),
             asker: SignerId::new("laptop"),
-            approvers: vec![SignerId::new(GATE)],
+            approvers: vec![SignerId::new(CHUCK)],
         },
         "a signer the policy does not let claim a promotion moved stable"
     );
@@ -912,35 +929,53 @@ fn stable_asked_by(world: &FakeWorld, approvers: &[&str]) {
         checks: vec![],
         root: None,
     };
+    let member = |id: &str| match id {
+        CHUCK => crate::world::chuck(),
+        id => dana_a_member(world, id),
+    };
     let gate = named(GATE, vec![ClaimKind::Promotion]);
     world.fakes.policy.require(
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new(BETA)),
-            promoted_by: vec![gate.clone()],
+            promoted_by: vec![gate],
             approvers: if approvers.is_empty() {
-                timber_seams::Approvers::NoneNamed(vec![gate])
+                timber_seams::Approvers::NoneNamed(vec![crate::world::chuck()])
             } else {
-                timber_seams::Approvers::Named(approvers.iter().map(|a| named(a, vec![])).collect())
+                timber_seams::Approvers::Named(approvers.iter().map(|a| member(a)).collect())
             },
         },
     );
 }
 
+/// `id` scripted as the member `mbr_9K4` under the world's root, and its
+/// listing.
+fn dana_a_member(world: &FakeWorld, id: &str) -> timber_seams::NamedSigner {
+    let (member, root) = (
+        timber_seams::MemberId::new("mbr_9K4"),
+        crate::fakes::root(crate::world::ACME),
+    );
+    world
+        .fakes
+        .signer
+        .member(&SignerId::new(id), &member, &root);
+    crate::fakes::member(&SignerId::new(id), &member, &root)
+}
+
 fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
     given_stable(world);
-    stable_asked_by(world, &["ci"]);
+    stable_asked_by(world, &["dana"]);
     let before = written(world);
     assert_eq!(
         refused(
             world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
-            "stable to 0.2.0 asked by the gate"
+            "stable to 0.2.0 signed by chuck"
         ),
         Why::NotApprover {
             channel: stable(),
-            asker: SignerId::new(GATE),
-            approvers: vec![SignerId::new("ci")],
+            asker: SignerId::new(CHUCK),
+            approvers: vec![SignerId::new("dana")],
         },
         "an asker the approvers do not name moved stable"
     );
@@ -953,14 +988,14 @@ fn an_asker_the_approvers_do_not_name(world: &FakeWorld) {
         "stable's chain was appended to"
     );
 
-    stable_asked_by(world, &["ci", GATE]);
+    stable_asked_by(world, &["dana", CHUCK]);
     claim_of(
         world.promote(&world.promote_ask(STABLE, to("0.2.0"))),
         "stable to 0.2.0 asked by an approver",
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, Some(SignerId::new(GATE)));
+    assert_eq!(chain[0].asked_by, None);
 }
 
 fn a_version_published_before_a_move_is_promoted_after_it(world: &FakeWorld) {

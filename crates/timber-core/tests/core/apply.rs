@@ -7,11 +7,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::world::{build_of, version_of, World};
+use crate::world::{acme, build_of, chuck, version_of, World, CHUCK};
 use serde_json::{json, Value};
-use timber_core::{
-    answer_json, apply, promote, Applied, ApplyAsk, PromoteAsk, Published, Reported, To,
-};
+use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, Reported, To};
 use timber_fakes::{
     FakeStore, FakeTarget, Fault, LedgerOp, SignerOp, StoreOp, TargetOp, Times, NO_MARKER,
 };
@@ -29,10 +27,6 @@ const GATE: &str = "gate";
 
 /// The second signer, whose rebuild the policy for `stable` requires.
 const REBUILD: &str = "rebuild";
-
-/// The person who asks for `stable`'s moves, a member under `acme`, whom
-/// the fake signer tells as `mbr_7Q2`.
-const CHUCK: &str = "chuck";
 
 /// The moment the promotion is asked at.
 const AT: u64 = 1_767_225_600;
@@ -71,24 +65,6 @@ fn gate() -> NamedSigner {
     named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])
 }
 
-/// The root `acme`, as the policy at the landed head holds it.
-fn acme() -> Root {
-    Root {
-        name: "acme".into(),
-        bytes: b"acme's trusted root".to_vec(),
-    }
-}
-
-/// `chuck`, listed as the member `mbr_7Q2` under `acme`, who may claim a
-/// promotion.
-fn chuck() -> NamedSigner {
-    NamedSigner {
-        verified_by: "mbr_7Q2@acme".into(),
-        root: Some(acme()),
-        ..named(CHUCK, &[ClaimKind::Promotion])
-    }
-}
-
 /// The host, main's CI job, which builds each version in a run on
 /// `main`, so a person's move of a channel bound to no other finds the
 /// version's build record.
@@ -115,23 +91,16 @@ fn stable_policy(rebuilt_by: &str) -> Required {
 }
 
 /// `component`'s `channel` moved by `chuck` to `to` at `at`, as a person's
-/// move is, the fake signer holding the gate again after.
+/// move is: asked, signed on chuck's device and recorded.
 fn promoted_by_chuck(world: &World, component: &str, channel: ChannelName, to: To, at: u64) {
-    world.fakes.signer.hold(&SignerId::new(CHUCK));
-    let promoted = promote(
-        &world.fakes.seams(),
-        &world.history(),
-        &PromoteAsk {
-            branch: world.main.clone(),
-            component: Some(ComponentName::new(component)),
-            channel,
-            to,
-            from: None,
-            signer: SignerId::new(CHUCK),
-            at,
-        },
-    );
-    world.fakes.signer.hold(&SignerId::new(GATE));
+    let promoted = world.chuck_moves(&PromoteAsk {
+        branch: world.main.clone(),
+        component: Some(ComponentName::new(component)),
+        channel,
+        to,
+        from: None,
+        at,
+    });
     assert!(promoted.is_ok(), "{promoted:?}");
 }
 

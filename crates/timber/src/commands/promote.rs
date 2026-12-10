@@ -1,7 +1,9 @@
-//! `timber promote <version> --to <channel>`: a channel moved to a
-//! version of its component by a promotion the host's signer makes, held
-//! by the ledger before the store follows; `--back` moves it to the
-//! version its head moved from (offering-is-never-trusting,
+//! `timber promote <version> --to <channel>`: a person's move of a channel
+//! to a version of its component asked, checked as every check checks it
+//! but for its signature, and answered for a member to sign on their own
+//! device, nothing signed or appended
+//! (a-yes-that-moves-a-channel-is-the-members-signed-ask); `--back` asks
+//! the move to the version its head moved from (offering-is-never-trusting,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-channel-moves-only-from-the-version-it-is-at,
 //! a-channel-is-its-component-and-its-name,
@@ -13,11 +15,11 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use clap::{ArgGroup, Args};
-use timber_core::{promote, Followed, Mirrored, PromoteAsk, Promoted, To};
+use timber_core::{promote, Asked, Followed, Mirrored, PromoteAsk, Promoted, To};
 use timber_seams::{Branch, ChannelName, ComponentName, Moved, SeamError, SeamResult, Version};
 
 use crate::commands::now;
-use crate::{render, unsigned, Binding};
+use crate::{render, Binding};
 
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("where").required(true).args(["version", "back"])))]
@@ -62,14 +64,13 @@ pub fn run(
     let _ = if args.json {
         render::json_in(out, &answer, drive)
     } else {
-        text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        asked_text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };
     render::exit(&answer)
 }
 
-fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Promoted> {
+fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Asked> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
-    let signer = binding.signer.clone().ok_or_else(unsigned)?;
     let history = binding.history(at)?;
     let ask = PromoteAsk {
         branch: Branch::new(&args.branch),
@@ -80,10 +81,51 @@ fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
             .as_ref()
             .map_or(To::Back, |v| To::Version(Version::new(v))),
         from: args.from.as_ref().map(Version::new),
-        signer,
         at: now(),
     };
     promote(&binding.seams, &history, &ask)
+}
+
+/// A person's move asked, as a person reads it: the move a member signs,
+/// or the channel at the version already.
+fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()> {
+    match answer {
+        Err(not) => render::not(out, "", not),
+        Ok(Asked::Move {
+            channel,
+            to,
+            from,
+            predecessor,
+            ..
+        }) => {
+            match (from, predecessor) {
+                (Some(from), Some(predecessor)) => writeln!(
+                    out,
+                    "{channel} asked from {} to {}, after {predecessor}",
+                    self::moved(from),
+                    self::moved(to)
+                )?,
+                _ => writeln!(
+                    out,
+                    "{channel} asked to {}, its first promotion",
+                    self::moved(to)
+                )?,
+            }
+            writeln!(
+                out,
+                "a member signs the move with their passkey, and timber promote --signed records it"
+            )
+        }
+        Ok(Asked::There {
+            channel,
+            at,
+            store: mirrored,
+            ..
+        }) => {
+            write!(out, "{channel} is at {} already; ", self::moved(at))?;
+            store(out, mirrored)
+        }
+    }
 }
 
 fn moved(moved: &Moved) -> String {

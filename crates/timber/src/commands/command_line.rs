@@ -197,6 +197,11 @@ fn fakes_at(head: &Revision) -> Fakes {
     let mut fakes = Fakes::new();
     fakes.landing.land(&Branch::new("main"), head);
     fakes.signer.hold(&SignerId::new("host"));
+    fakes.signer.member(
+        &SignerId::new(CHUCK),
+        &timber_seams::MemberId::new("mbr_7Q2"),
+        &acme(),
+    );
     fakes.projection(&Ecosystem::new("eco"));
     fakes.build.made(
         head,
@@ -1058,8 +1063,75 @@ fn host_signer() -> NamedSigner {
     }
 }
 
+/// The person who signs each person's move here on their own device: a
+/// member under `acme`, whom every binding's fake signer tells as
+/// `mbr_7Q2`.
+const CHUCK: &str = "chuck";
+
+/// The root `acme`, as a policy over the fakes holds it.
+fn acme() -> timber_seams::Root {
+    timber_seams::Root {
+        name: "acme".into(),
+        bytes: b"acme's trusted root".to_vec(),
+    }
+}
+
+/// [`CHUCK`] as a policy lists it, `mbr_7Q2` under `acme`, who may claim
+/// a promotion.
+fn chuck() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(CHUCK),
+        verified_by: "mbr_7Q2@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(acme()),
+    }
+}
+
+/// The statement of the move `asked` answered, signed by `signer` on a
+/// device of its own, as a member signs on theirs.
+fn signed_move(asked: &timber_core::Asked, signer: &str) -> timber_seams::Envelope {
+    let timber_core::Asked::Move { statement, .. } = asked else {
+        panic!("the ask answered no move to sign: {asked:?}")
+    };
+    let unsigned = timber_seams::Envelope::signed(
+        &statement.payload_type,
+        statement.payload.as_bytes().to_vec(),
+        timber_seams::Signature {
+            signer: SignerId::new(signer),
+            keyid: String::new(),
+            sig: vec![],
+            material: None,
+        },
+    );
+    let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
+    let device = timber_fakes::FakeSigner::new();
+    device.hold(&SignerId::new(signer));
+    device.sign(&claim, &SignerId::new(signer)).unwrap()
+}
+
+/// The person's move `ask` asks over `fakes`, signed by [`CHUCK`] on a
+/// device of their own and recorded.
+fn chuck_moves(
+    host: &Host,
+    fakes: &Fakes,
+    ask: &PromoteAsk,
+) -> timber_seams::SeamResult<timber_core::Promoted> {
+    let asked = promote(&fakes.seams(), &host.history(), ask)?;
+    timber_core::record_signed(
+        &fakes.seams(),
+        &host.history(),
+        &timber_core::RecordAsk {
+            branch: ask.branch.clone(),
+            envelope: signed_move(&asked, CHUCK),
+            at: ask.at,
+        },
+    )
+}
+
 /// A channel's policy requiring the host's provenance, which its publish
-/// signs, and promoted by the host, bound to `bound_to` where given.
+/// signs, promoted by the host, and moved by a person through [`CHUCK`],
+/// bound to `bound_to` where given.
 fn by_the_host(bound_to: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![RequiredClaim {
@@ -1071,7 +1143,7 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
         }],
         bound_to: bound_to.map(ChannelName::new),
         promoted_by: vec![host_signer()],
-        approvers: Approvers::NoneNamed(vec![host_signer()]),
+        approvers: Approvers::NoneNamed(vec![chuck()]),
     }
 }
 
@@ -1127,16 +1199,15 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
         .policy
         .require(Audience::Channel(stable()), by_the_host(None));
     in_no_job(host);
-    let promoted = promote(
-        &host.fakes.seams(),
-        &host.history(),
+    let promoted = chuck_moves(
+        host,
+        &host.fakes,
         &PromoteAsk {
             branch: Branch::new("main"),
             component: None,
             channel: ChannelName::new("stable"),
             to: To::Version(Version::new("0.1.0")),
             from: None,
-            signer: SignerId::new("host"),
             at: 1_793_000_000,
         },
     );
@@ -2520,7 +2591,6 @@ fn promote_through_the_command_line_prints_the_cores_answer_value_for_value() {
             channel: stable().name,
             to: To::Version(Version::new("0.2.0")),
             from: None,
-            signer: SignerId::new("host"),
             at: asked.at,
         },
     );

@@ -209,6 +209,43 @@ pub fn signers_for<'a>(
     }
 }
 
+/// The members who may sign a person's move of `channel` under its policy,
+/// `required`: its approvers, or where it names none each member the
+/// policy lets claim a promotion, as the policy seam answers them; refused
+/// [`Why::NoMember`] naming the channel where there is none, since no
+/// signature of the move would count, and [`Why::MovesOnReports`] for a
+/// channel an `after` makes, which the policy's move alone moves
+/// (a-yes-that-moves-a-channel-is-the-members-signed-ask,
+/// an-after-channel-moves-only-to-what-every-environment-last-reported).
+pub fn members_for<'a>(
+    channel: &DeclaredChannel,
+    required: &'a Required,
+) -> SeamResult<&'a [NamedSigner]> {
+    if let Moves::Bound { after, .. } = &channel.moves {
+        if !after.is_empty() {
+            return Err(SeamError::refused(
+                &Source::new(Seam::Policy, BOUND),
+                Why::MovesOnReports {
+                    channel: channel.channel.clone(),
+                    after: after.clone(),
+                },
+                Some("a person's move of it was asked".into()),
+            ));
+        }
+    }
+    let members = required.approvers().map_or(&[][..], Approvers::signers);
+    if members.is_empty() {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::NoMember {
+                channel: channel.channel.clone(),
+            },
+            None,
+        ));
+    }
+    Ok(members)
+}
+
 /// `signer` is one the policy for `channel`, `required`, names for a move
 /// of `asker`'s kind naming `cause` ([`signers_for`]); refused naming the
 /// signer and who may sign otherwise: [`Why::NotApprover`] for a person's

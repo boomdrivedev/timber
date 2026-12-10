@@ -528,20 +528,19 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
         Required::Channel {
             claims: vec![],
             bound_to: None,
-            promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
-            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+            promoted_by: vec![
+                named(CI, &[ClaimKind::Promotion], &[]),
+                crate::world::builder(),
+            ],
+            approvers: Approvers::Named(vec![crate::world::chuck()]),
         },
     );
     let (version, _) = version_of(&published);
     let before = held(world, &published);
     let signs = world.signs();
-    let answer = timber_core::promote(
-        &world.seams_signing_as(BOX),
-        &world.history(),
-        &timber_core::PromoteAsk {
-            signer: SignerId::new(BOX),
-            ..world.promote_ask("stable", timber_core::To::Version(version.clone()))
-        },
+    let answer = world.moved_by(
+        &world.promote_ask("stable", timber_core::To::Version(version.clone())),
+        BOX,
     );
     let Err(SeamError::Refused(r)) = &answer else {
         panic!("a build host's person's move answered {answer:?}")
@@ -551,7 +550,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
         Why::NotApprover {
             channel: ChannelId::new(None, ChannelName::new("stable")),
             asker: SignerId::new(BOX),
-            approvers: vec![SignerId::new("desk")],
+            approvers: vec![SignerId::new(crate::world::CHUCK)],
         }
     );
     assert_eq!(world.signs(), signs, "a refusal signed");

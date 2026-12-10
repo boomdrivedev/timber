@@ -372,8 +372,8 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
                 named("box", &[ClaimKind::Rebuild]),
             )],
             bound_to: None,
-            promoted_by: vec![gate.clone()],
-            approvers: Approvers::NoneNamed(vec![gate]),
+            promoted_by: vec![gate, crate::world::builder()],
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     refused_for(
@@ -509,7 +509,7 @@ fn a_stolen_build_keys_move_stops_the_apply(world: &FakeWorld) {
         Why::NotPromoter {
             channel: channel(STABLE),
             signer: SignerId::new("box"),
-            promoters: vec![SignerId::new(GATE)],
+            promoters: vec![SignerId::new(GATE), SignerId::new(crate::world::HOST)],
         },
     );
 }
@@ -518,7 +518,7 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
     let (first, second) = applying(world);
     head_moved(
         world,
-        GATE,
+        crate::world::CHUCK,
         (Some(timber_seams::Asker::Person), None),
         Some(&first),
         &first,
@@ -534,8 +534,8 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
 }
 
 /// `stable` bound to `beta`, which a person's move took to 0.2.0 alone,
-/// and the head of `stable`'s chain, a person's move signed by the gate
-/// from where its predecessor moved it, moving it to 0.1.0, which `beta`
+/// and the head of `stable`'s chain, a person's move chuck signed from
+/// where its predecessor moved it, moving it to 0.1.0, which `beta`
 /// never held (a-channel-is-its-component-and-its-name).
 fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
     let (first, second) = applying(world);
@@ -548,7 +548,7 @@ fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
     world.channel_policy(STABLE, true, Some("beta"));
     head_moved(
         world,
-        GATE,
+        crate::world::CHUCK,
         (Some(timber_seams::Asker::Person), None),
         Some(&second),
         &first,
