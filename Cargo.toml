@@ -151,3 +151,18 @@ large_enum_variant = "allow"
 # own words verbatim (absent-refused-and-unreadable-are-three-answers), so
 # it is as large as they are.
 result_large_err = "allow"
+
+# The WebAssembly module's build, which crates/timber-verify/build-wasm.sh
+# builds with (booms-webassembly-judge-is-built-for-size): the release
+# profile, optimised for size, with link-time optimisation in one codegen
+# unit and no debug data. It strips the debug data alone and keeps the
+# symbols, as a module stripped of its symbols loses the section that names
+# the features of WebAssembly that rustc used, which wasm-opt reads and
+# then strips. timber's own build, the release profile, is built for speed.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+debug = false
+strip = "debuginfo"
