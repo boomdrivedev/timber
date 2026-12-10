@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 7,
+  "branch": "bolt/timber-builds-from-its-lock",
+  "head": "b38b243c8139869b35418dd316fe541ab3a2ab2e",
+  "from": {
+    "agent": "chore/timber-takes-its-git-dependencies-from-its-lock",
+    "worktree": "chore/timber-takes-its-git-dependencies-from-its-lock",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timber-takes-its-git-dependencies-from-its-lock",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-10T18:35:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ae709712948a80fc88c6b1d100c9a1dd7a005c18",
+    "on": "90cfed7e91d8cf3f2b14fecfa7376463343ef696",
+    "submissions": [
+      7
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ea260df5eef0848428122de0695483cbd9124d83",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 135000
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-builds-from-its-lock",
+  "log": "sluice/log@1",
+  "base": "ea260df5eef0848428122de0695483cbd9124d83",
+  "verified": true,
+  "covered_by": {
+    "at": "ea260df5eef0848428122de0695483cbd9124d83",
+    "result": "passed",
+    "ran": 17,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ea260df5eef0848428122de0695483cbd9124d83",
+  "kept": "2026-12-10T18:38:18Z"
+}
