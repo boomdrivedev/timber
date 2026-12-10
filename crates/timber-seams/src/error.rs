@@ -19,6 +19,11 @@ use crate::{
 /// What every seam operation answers: what was asked, or [`SeamError`].
 pub type SeamResult<T> = Result<T, SeamError>;
 
+/// The profile a refusal the core makes from a seam's own answer names:
+/// a trait does not name the profile that implements it, so the core
+/// names the one bound.
+pub const BOUND: &str = "bound";
+
 /// An answer as a program reads it: `answer` names which of the four it
 /// is, with the value or the reason beside it. Every surface renders
 /// this one form.

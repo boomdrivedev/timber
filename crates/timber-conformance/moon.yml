@@ -1,7 +1,7 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: 'rust'
-dependsOn: [seams, core, fakes]
+dependsOn: [seams, verify, core, fakes]
 
 tasks:
   # The crate's type check and its lint, each a task of its own beside its
@@ -9,12 +9,12 @@ tasks:
   # they keep cargo's `target` (root:targets).
   typecheck:
     command: 'cargo check -p timber-conformance --all-targets --all-features'
-    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p timber-conformance --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Every one of the statement's clauses on timber and on its seams cited
@@ -28,7 +28,7 @@ tasks:
   # writes `target/debug/coverage` again at each build (root:targets).
   coverage:
     command: 'cargo run -q -p timber-conformance --bin coverage'
-    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']
+    inputs: ['/crates/timber-conformance/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/coverage'}
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true, outputStyle: 'buffer'}

@@ -7,13 +7,8 @@
 
 use timber_seams::{
     Audience, Branch, DeclaredChannel, IsLanded, Landing, Policy, PolicyChannels, Read, Required,
-    Revision, Seam, SeamError, SeamResult, Source, Why,
+    Revision, Seam, SeamError, SeamResult, Source, Why, BOUND,
 };
-
-/// The profile a refusal the core makes from a seam's own answer names:
-/// a trait does not name the profile that implements it, so the core
-/// names the one bound.
-pub const BOUND: &str = "bound";
 
 /// A revision `branch` has landed. Only the landing seam's yes makes one.
 #[derive(Clone, Debug, PartialEq, Eq)]

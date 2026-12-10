@@ -3042,6 +3042,36 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     assert!(printed.contains("trust.toml, [heads] keys"), "{printed}");
 }
 
+// Requirement: The answer names a document by its file name
+
+#[test]
+fn verify_export_names_a_document_by_its_file_name() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(export.folder().join("timber_d1.json"), "no JSON").unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &["--json"]);
+    assert_eq!(code, 3, "{printed}");
+    let json: Value = serde_json::from_str(&printed).unwrap();
+    let unread = &json["value"]["stores"][1];
+    assert_eq!(unread["answer"], "unreadable", "{json}");
+    assert_eq!(
+        unread["unreadable"]["source"],
+        json!({ "seam": "host", "profile": "timber_d1.json" }),
+        "{json}"
+    );
+    assert_eq!(
+        unread["unreadable"]["what"], "the export's document timber_d1.json",
+        "{json}"
+    );
+    assert_eq!(
+        json["value"]["stores"][0]["value"]["file"], "flume_d1.json",
+        "{json}"
+    );
+    // No part of the answer names the folder that the binary read.
+    let folder = export.dir.path().display().to_string();
+    assert!(!printed.contains(&folder), "{printed}");
+}
+
 #[test]
 fn verify_export_empty_folder_exits_4() {
     let export = Export::new();

@@ -5155,8 +5155,6 @@ name = "timber-core"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
- "ed25519-dalek",
  "git-cliff-core",
  "git2",
  "glob",
@@ -5164,12 +5162,10 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "serde_json_canonicalizer",
- "signed_note",
  "tempfile",
  "timber-fakes",
  "timber-seams",
- "tlog_tiles",
+ "timber-verify",
  "toml 0.9.12+spec-1.1.0",
 ]
 
@@ -5199,7 +5195,15 @@ dependencies = [
 name = "timber-verify"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "signed_note",
+ "timber-fakes",
  "timber-seams",
+ "tlog_tiles",
 ]
 
 [[package]]
