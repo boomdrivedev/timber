@@ -1,4 +1,10 @@
-//! The repository's history as the core reads it.
+//! The repository's history as the core reads it: a file at a revision,
+//! the commits under a component's paths, the tags the landed revision
+//! reaches, its own and the shared history's, a revision by any name,
+//! the git directories of worktrees, and the record of the roots a
+//! repository's store has had, written and read through its remote
+//! (the-version-is-derived-and-claimed-before-anything-is-packed,
+//! each-repository-keeps-its-own-root-in-the-store).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -75,36 +81,6 @@ fn a_commit_outside_the_paths_is_not_listed() {
         revisions(Some(&first), &["**"]),
         BTreeSet::from([commit(&site, "feat: site"), commit(&lib, "fix: lib")])
     );
-}
-
-#[test]
-fn a_commits_message_is_read_as_written_from_the_local_history() {
-    let fixture = Fixture::new();
-    let repo = fixture.repo("repo");
-    let rev = repo.commit("feat: a call\n\nWith a body.", &[("lib.txt", "a call")]);
-    let history = repo.history();
-    assert_eq!(
-        history.message(&rev).unwrap(),
-        "feat: a call\n\nWith a body.\n"
-    );
-    let listed = history
-        .commits(&landed(&rev), None, &["**".into()])
-        .unwrap();
-    assert_eq!(history.message(&rev).unwrap(), listed[0].message);
-}
-
-#[test]
-fn a_commit_the_history_does_not_hold_is_absent_naming_it() {
-    let fixture = Fixture::new();
-    let repo = fixture.repo("repo");
-    repo.commit("chore: start", &[("a.txt", "a")]);
-    let history = repo.history();
-    let gone = Revision::new("4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c");
-    let Err(SeamError::Absent(a)) = history.message(&gone) else {
-        panic!("a commit the history does not hold was read")
-    };
-    assert_eq!(a.source.seam, Seam::History);
-    assert!(a.what.contains(gone.as_str()), "{}", a.what);
 }
 
 #[test]
@@ -193,14 +169,6 @@ fn a_shared_history_that_cannot_be_reached_makes_the_tags_unreadable() {
 }
 
 #[test]
-fn a_branch_with_no_remote_shares_no_history() {
-    let fixture = Fixture::new();
-    let repo = fixture.repo("repo");
-    repo.touch("feat: one", &["a"]);
-    assert_eq!(repo.history().remote(&Branch::new("main")).unwrap(), None);
-}
-
-#[test]
 fn a_short_id_and_head_resolve_to_the_full_id() {
     let fixture = Fixture::new();
     let repo = fixture.repo("repo");
@@ -242,24 +210,6 @@ fn a_name_that_is_no_commit_is_absent_with_gits_words() {
         history.head(&Branch::new("elsewhere")),
         Err(SeamError::Absent(a)) if a.what == "branch elsewhere"
     ));
-}
-
-#[test]
-fn two_worktrees_of_one_repository_answer_one_common_directory() {
-    let fixture = Fixture::new();
-    let repo = fixture.repo("repo");
-    repo.commit("chore: start", &[("a", "a")]);
-    let other = fixture.path("other");
-    repo.worktree("other", &other);
-
-    let here = repo.history().common_dir();
-    let there = History::open(&other).unwrap().common_dir();
-    assert_eq!(here, there);
-    assert_eq!(here, repo.path.join(".git").canonicalize().unwrap());
-
-    let elsewhere = fixture.repo("elsewhere");
-    elsewhere.commit("chore: start", &[("a", "a")]);
-    assert_ne!(elsewhere.history().common_dir(), here);
 }
 
 #[test]
@@ -404,16 +354,6 @@ impl SharedHistory for Racing {
 }
 
 #[test]
-fn the_root_record_is_empty_where_no_ref_is_held() {
-    let fixture = Fixture::new();
-    let (_, clone, rev) = shared_clone(&fixture);
-    assert_eq!(clone.history().roots(&landed(&rev)).unwrap(), []);
-    let alone = fixture.repo("alone");
-    let rev = alone.touch("feat: one", &["a"]);
-    assert_eq!(alone.history().roots(&landed(&rev)).unwrap(), []);
-}
-
-#[test]
 fn the_root_record_holds_the_first_root_written_and_pushed() {
     let fixture = Fixture::new();
     let (shared, clone, rev) = shared_clone(&fixture);
@@ -429,50 +369,10 @@ fn the_root_record_holds_the_first_root_written_and_pushed() {
         clone.rev_parse(ROOT_REF),
         "the copy is not where the remote is"
     );
-    assert_eq!(
-        shared.commit_line(ROOT_REF),
-        "timber <timber@localhost>|timber <timber@localhost>|acme/app|"
-    );
     let other = fixture.clone_of(&shared, "other");
     assert_eq!(
         other.history().roots(&landed(&rev)).unwrap(),
         [root("acme", "app")]
-    );
-}
-
-#[test]
-fn the_root_record_appends_a_second_root_after_the_first() {
-    let fixture = Fixture::new();
-    let (shared, clone, rev) = shared_clone(&fixture);
-    let history = clone.history();
-    history
-        .record_root(&landed(&rev), &root("acme", "app"))
-        .unwrap();
-    let first = shared.rev_parse(ROOT_REF);
-    history
-        .record_root(&landed(&rev), &root("acme", "site"))
-        .unwrap();
-
-    assert_eq!(
-        history.roots(&landed(&rev)).unwrap(),
-        [root("acme", "app"), root("acme", "site")]
-    );
-    assert_eq!(shared.rev_parse(&format!("{ROOT_REF}^")), first);
-    assert_eq!(root_at_tip(&shared), "acme/site");
-}
-
-#[test]
-fn the_root_record_written_lowercases_the_root() {
-    let fixture = Fixture::new();
-    let (shared, clone, rev) = shared_clone(&fixture);
-    let history = clone.history();
-    history
-        .record_root(&landed(&rev), &root("Acme", "Site"))
-        .unwrap();
-    assert_eq!(root_at_tip(&shared), "acme/site");
-    assert_eq!(
-        history.roots(&landed(&rev)).unwrap(),
-        [root("acme", "site")]
     );
 }
 

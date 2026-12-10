@@ -152,7 +152,6 @@ mod tests {
     };
 
     use super::*;
-    use crate::bindings::{self, For};
     use crate::commands::MOMENT;
     use crate::{profiles, Cli};
 
@@ -638,46 +637,6 @@ mod tests {
             "{printed}"
         );
         assert!(!s.ops().contains(&TargetOp::Apply), "applied");
-    }
-
-    #[test]
-    fn an_environment_the_policy_does_not_declare_is_absent_and_exits_4() {
-        let s = Scratch::new();
-        let (code, printed) = s.run(&["apply", "nowhere"]);
-        assert_eq!(code, render::ABSENT, "{printed}");
-        assert_eq!(
-            printed,
-            format!(
-                "the policy (bound) holds no environment nowhere of swancloud-srv at {}\n\
-                 drive local\n",
-                s.head
-            )
-        );
-        assert!(s.target.calls().is_empty(), "the target was asked");
-    }
-
-    #[test]
-    fn apply_makes_no_store() {
-        let s = Scratch::new();
-        let _git = crate::profiles::landing::checkout::git();
-        let file = s.dir.path().join("config/timber/config.toml");
-        let data = s.dir.path().join("data");
-        let home = s.dir.path().join("home");
-        let binding = bindings::bind(
-            &file,
-            Some(&home),
-            Some(data.as_os_str()),
-            &s.repo,
-            For::Apply,
-        );
-        let (code, printed) = s.run_over(&binding, &["apply", "cache", "--json"]);
-        assert_eq!(code, render::UNREADABLE, "{printed}");
-        let printed: Value = serde_json::from_str(&printed).unwrap();
-        assert_eq!(source_of(&printed)["seam"], "store", "{printed}");
-        let layout = data.join("timber/layout");
-        assert!(!layout.exists(), "apply made {}", layout.display());
-        assert!(!data.exists(), "apply made {}", data.display());
-        assert!(!file.exists(), "apply wrote a bindings file");
     }
 
     // Requirement: Apply binds the repository's targets

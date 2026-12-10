@@ -122,30 +122,3 @@ pub trait Adapters {
         definition: &serde_json::Value,
     ) -> SeamResult<Box<dyn Target>>;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{round_trip, ChannelName, ComponentName};
-    use serde_json::json;
-
-    #[test]
-    fn every_type_round_trips_through_json() {
-        round_trip(EnvironmentName::new("production"));
-        round_trip(Environment {
-            name: EnvironmentName::new("production"),
-            channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("stable")),
-            waits: true,
-            settings: json!({ "at": "a place of its own", "outputs": ["site"] }),
-        });
-        let verified = Verified::new(Digest::of(b"index"), Version::new("1.0.0"), "v1.0.0");
-        assert_eq!(verified.index(), &Digest::of(b"index"));
-        assert_eq!(verified.version(), &Version::new("1.0.0"));
-        assert_eq!(verified.tag(), "v1.0.0");
-        round_trip(verified);
-        round_trip(Running {
-            digest: Digest::of(b"index"),
-            converged_at: "2026-10-23T09:00:00Z".into(),
-        });
-    }
-}

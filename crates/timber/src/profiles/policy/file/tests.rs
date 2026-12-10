@@ -1,9 +1,16 @@
 //! The policy judged from the policy file's text at a revision, with the
 //! fragment beneath it. git's answer for the text is held in memory, so
-//! no test starts git; the profile's reading of the text with git is the
-//! contract test's, `tests/end_to_end/policy_file.rs`.
+//! no test starts git; the profile's reading of the text with git, and the
+//! policy seam's contract over the file, are the contract test's,
+//! `tests/end_to_end/policy_file.rs`. What these tests hold is what the
+//! seam's suite does not ask: who may sign a move of a channel over every
+//! file, the given layout, a revision with no file, the givens and a line
+//! under one, the environments' words and the keeping time, and each wrong
+//! file's answer.
 
 use std::cell::RefCell;
+
+use proptest::prelude::*;
 
 use super::*;
 use timber_seams::{Approvers, BuildTask, Component, Ecosystem, VersionRule};
@@ -37,11 +44,6 @@ impl Repo {
     /// The policy file written, nothing committed.
     fn write(&self, text: &str) {
         *self.written.borrow_mut() = Some(text.to_string());
-    }
-
-    /// The policy file removed, nothing committed.
-    fn remove(&self) {
-        *self.written.borrow_mut() = None;
     }
 
     /// Everything written, committed; answers the commit.
@@ -144,6 +146,16 @@ fn signers() -> String {
     )
 }
 
+/// The box's signer as `signers()` names it.
+fn the_box() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("box"),
+        verified_by: "ssh-ed25519 BBBB".into(),
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("cli:test"), Check::new("core:test")],
+    }
+}
+
 /// That `answer` is absent from this profile, naming `audience`.
 fn absent(answer: SeamResult<Required>, audience: &str) {
     match answer {
@@ -155,276 +167,6 @@ fn absent(answer: SeamResult<Required>, audience: &str) {
     }
 }
 
-#[test]
-fn a_host_key_listed_is_a_signer_with_its_verifier_and_reach() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signers()
-    ));
-    let required = repo
-        .policy()
-        .policy_for(&at, &Audience::Acceptance)
-        .unwrap();
-    assert_eq!(
-        required,
-        Required::Acceptance {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Provenance,
-                check: None,
-                environment: None,
-                signers: vec![laptop()],
-                asked_of: AskedOf::Every,
-            }],
-        }
-    );
-}
-
-#[test]
-fn acceptance_requires_its_claims_in_the_order_written() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"laptop\"] }},\n  \
-         {{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }},\n]\n",
-        signers()
-    ));
-    let required = repo
-        .policy()
-        .policy_for(&at, &Audience::Acceptance)
-        .unwrap();
-    let claims = required.claims();
-    assert_eq!(claims.len(), 2, "{claims:?}");
-    assert_eq!(
-        (claims[0].kind, &claims[0].check),
-        (ClaimKind::Provenance, &None)
-    );
-    assert_eq!(claims[0].signers, [laptop()]);
-    assert_eq!(
-        (claims[1].kind, &claims[1].check),
-        (ClaimKind::Verdict, &Some(Check::new("cli:test")))
-    );
-    assert_eq!(
-        claims[1].signers,
-        [NamedSigner {
-            id: SignerId::new("box"),
-            verified_by: "ssh-ed25519 BBBB".into(),
-            kinds: vec![ClaimKind::Verdict],
-            checks: vec![Check::new("cli:test"), Check::new("core:test")],
-        }]
-    );
-}
-
-#[test]
-fn a_signer_may_claim_a_link_and_a_require_names_one() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "[signers.main]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"link\"]\n\n\
-         [acceptance]\nrequire = [{{ kind = \"link\", signers = [\"main\"] }}]\n"
-    ));
-    let required = repo
-        .policy()
-        .policy_for(&at, &Audience::Acceptance)
-        .unwrap();
-    let main = NamedSigner {
-        id: SignerId::new("main"),
-        verified_by: LAPTOP_KEY.into(),
-        kinds: vec![ClaimKind::Link],
-        checks: vec![],
-    };
-    assert_eq!(
-        required,
-        Required::Acceptance {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Link,
-                check: None,
-                environment: None,
-                signers: vec![main],
-                asked_of: AskedOf::Every,
-            }],
-        }
-    );
-}
-
-#[test]
-fn no_file_and_no_table_are_absent_naming_the_audience() {
-    let repo = Repo::new();
-    let none = repo.commit();
-    absent(
-        repo.policy().policy_for(&none, &Audience::Acceptance),
-        "acceptance",
-    );
-    absent(repo.policy().policy_for(&none, &Audience::Layout), "layout");
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signers()
-    ));
-    absent(
-        repo.policy()
-            .policy_for(&at, &Audience::Channel(id(None, "nightly"))),
-        "the channel nightly",
-    );
-}
-
-// Requirement: The given policy for a layout admits what a counted move
-// reached
-
-/// The policy for a layout at `text`'s revision, which must be the given
-/// one, marked as given, requiring a promotion of every artifact alone;
-/// answers the signers its promotion names, and every signer the answer
-/// carries.
-fn given_and_carried(text: &str) -> (Vec<NamedSigner>, Vec<NamedSigner>) {
-    let repo = Repo::new();
-    let at = repo.at(text);
-    match repo.policy().policy_for(&at, &Audience::Layout) {
-        Ok(Required::Layout {
-            claims,
-            given: true,
-            signers,
-        }) => match <[RequiredClaim; 1]>::try_from(claims) {
-            Ok([claim]) => {
-                assert_eq!(
-                    (claim.kind, claim.check, claim.asked_of),
-                    (ClaimKind::Promotion, None, AskedOf::Every)
-                );
-                (claim.signers, signers)
-            }
-            Err(claims) => panic!("the given requires {claims:?}"),
-        },
-        other => panic!("the policy for a layout answered {other:?}"),
-    }
-}
-
-/// The signers the given's promotion names at `text`'s revision.
-fn given(text: &str) -> Vec<NamedSigner> {
-    given_and_carried(text).0
-}
-
-/// `[signers.<name>]` of `kinds`, verified by `<name>`'s key.
-fn signer_table(name: &str, kinds: &str) -> String {
-    format!("[signers.{name}]\nssh = \"ssh-ed25519 {name}\"\nkinds = {kinds}\n\n")
-}
-
-/// The signer [`signer_table`] writes for `name`, as the policy answers
-/// it, with `kinds`.
-fn named_signer(name: &str, kinds: Vec<ClaimKind>) -> NamedSigner {
-    NamedSigner {
-        id: SignerId::new(name),
-        verified_by: format!("ssh-ed25519 {name}"),
-        kinds,
-        checks: vec![],
-    }
-}
-
-#[test]
-fn with_no_layout_line_the_given_layout_requires_a_promotion_by_the_signers_that_may_promote() {
-    let signers = given(&format!(
-        "{}{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signer_table("ci", "[\"promotion\"]"),
-        signer_table("laptop", "[\"provenance\"]"),
-    ));
-    assert_eq!(signers, [named_signer("ci", vec![ClaimKind::Promotion])]);
-
-    let signers = given(&format!(
-        "{}{}{}",
-        signer_table("zeta", "[\"promotion\"]"),
-        signer_table("laptop", "[\"provenance\"]"),
-        signer_table("alpha", "[\"promotion\", \"verdict\"]"),
-    ));
-    let named: Vec<&str> = signers.iter().map(|s| s.id.as_str()).collect();
-    assert_eq!(
-        named,
-        ["zeta", "alpha"],
-        "the promoters are not in the file's order"
-    );
-}
-
-#[test]
-fn with_one_publisher_and_no_promoter_the_given_layout_names_no_signer() {
-    // The reader reads the promotion through its host's trusted signers
-    // (the-host-binds-its-seams-in-one-file), and never through the
-    // publisher the file lets claim provenance alone.
-    let (promoters, carried) = given_and_carried(&signer_table("laptop", "[\"provenance\"]"));
-    assert_eq!(promoters, []);
-    assert_eq!(
-        carried,
-        [named_signer("laptop", vec![ClaimKind::Provenance])]
-    );
-}
-
-#[test]
-fn a_publisher_that_may_promote_is_the_given_layouts_promoter() {
-    let (promoters, carried) =
-        given_and_carried(&signer_table("laptop", "[\"provenance\", \"promotion\"]"));
-    let laptop = named_signer("laptop", vec![ClaimKind::Provenance, ClaimKind::Promotion]);
-    assert_eq!(
-        promoters, carried,
-        "laptop, which may promote, is not the given's one promoter"
-    );
-    assert_eq!(carried, [laptop]);
-}
-
-#[test]
-fn with_several_publishers_and_no_promoter_the_given_layout_names_no_signer() {
-    let signers = given(&format!(
-        "{}{}",
-        signer_table("laptop", "[\"provenance\"]"),
-        signer_table("box", "[\"provenance\"]"),
-    ));
-    assert_eq!(signers, []);
-}
-
-// Requirement: The policy for a layout carries the file's signers
-
-#[test]
-fn the_given_layout_carries_every_signer_the_file_names_in_its_order() {
-    let (_, carried) = given_and_carried(&format!(
-        "{}{}{}",
-        signer_table("zeta", "[\"promotion\"]"),
-        signer_table("laptop", "[\"provenance\"]"),
-        signer_table("alpha", "[\"layout_policy\"]"),
-    ));
-    let named: Vec<&str> = carried.iter().map(|s| s.id.as_str()).collect();
-    assert_eq!(named, ["zeta", "laptop", "alpha"]);
-    assert_eq!(carried[2].kinds, [ClaimKind::LayoutPolicy]);
-}
-
-// Requirement: The given names no signer, and a written line stands alone
-
-#[test]
-fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[layout]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signers(),
-        signer_table("ci", "[\"promotion\"]"),
-    ));
-    assert_eq!(
-        repo.policy().policy_for(&at, &Audience::Layout),
-        Ok(Required::Layout {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Provenance,
-                check: None,
-                environment: None,
-                signers: vec![laptop()],
-                asked_of: AskedOf::Every,
-            }],
-            given: false,
-            signers: vec![
-                laptop(),
-                NamedSigner {
-                    id: SignerId::new("box"),
-                    verified_by: "ssh-ed25519 BBBB".into(),
-                    kinds: vec![ClaimKind::Verdict],
-                    checks: vec![Check::new("cli:test"), Check::new("core:test")],
-                },
-                named_signer("ci", vec![ClaimKind::Promotion]),
-            ],
-        })
-    );
-}
-
-// The channels: helpers
-
 /// A `[[component]]` table with every key the core requires.
 fn component(name: &str) -> String {
     format!(
@@ -432,29 +174,18 @@ fn component(name: &str) -> String {
     )
 }
 
-/// `[signers.<name>]`, verified by the key `key`, which may claim a
-/// promotion alone.
-fn promoter_table(name: &str, key: &str) -> String {
-    format!("[signers.{name}]\nssh = \"ssh-ed25519 {key}\"\nkinds = [\"promotion\"]\n\n")
-}
-
-/// The signer [`promoter_table`] writes, as the policy answers it.
-fn promoter(name: &str, key: &str) -> NamedSigner {
-    NamedSigner {
-        id: SignerId::new(name),
-        verified_by: format!("ssh-ed25519 {key}"),
-        kinds: vec![ClaimKind::Promotion],
-        checks: vec![],
-    }
-}
-
 /// `ci`, the signer of main's CI job, which may claim a promotion.
 fn ci_table() -> String {
-    promoter_table("ci", "CCCC")
+    "[signers.ci]\nssh = \"ssh-ed25519 CCCC\"\nkinds = [\"promotion\"]\n\n".into()
 }
 
 fn ci() -> NamedSigner {
-    promoter("ci", "CCCC")
+    NamedSigner {
+        id: SignerId::new("ci"),
+        verified_by: "ssh-ed25519 CCCC".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+    }
 }
 
 /// The channel `name` of `component`, or of none.
@@ -473,7 +204,8 @@ fn bound(to: &str) -> Moves {
     }
 }
 
-/// `beta` and `stable` of `component`, as every component is given them.
+/// `beta` and `stable` of `component`, as the shipped fragment gives
+/// every component them.
 fn givens(component: Option<&str>) -> Vec<DeclaredChannel> {
     vec![
         declared(
@@ -501,561 +233,575 @@ fn sorted(mut channels: Vec<DeclaredChannel>) -> Vec<DeclaredChannel> {
     channels
 }
 
-fn channel_policy(repo: &Repo, at: &Revision, channel: &ChannelId) -> SeamResult<Required> {
-    channel_policy_in(&repo.policy(), at, channel)
-}
-
 /// The policy `policy` answers for `channel` at `at`.
-fn channel_policy_in(policy: &Judged, at: &Revision, channel: &ChannelId) -> SeamResult<Required> {
+fn channel_policy(policy: &Judged, at: &Revision, channel: &ChannelId) -> SeamResult<Required> {
     policy.policy_for(at, &Audience::Channel(channel.clone()))
 }
 
-// Requirement: An audience with no table is absent
+// Who may sign a move of a channel, over every policy file
 
+/// The kinds a generated signer may be let claim.
+const KINDS: [ClaimKind; 5] = [
+    ClaimKind::Provenance,
+    ClaimKind::Promotion,
+    ClaimKind::Report,
+    ClaimKind::Rebuild,
+    ClaimKind::Verdict,
+];
+
+/// The kinds a generated line may require; a report is required by an
+/// `after` alone.
+const REQUIRED: [ClaimKind; 4] = [
+    ClaimKind::Provenance,
+    ClaimKind::Promotion,
+    ClaimKind::Rebuild,
+    ClaimKind::Verdict,
+];
+
+/// A generated `[signers.<name>]`: its name, the one key that verifies
+/// it, and the kinds it may claim.
+#[derive(Clone, Debug)]
+struct GeneratedSigner {
+    name: String,
+    key: &'static str,
+    kinds: Vec<ClaimKind>,
+}
+
+impl GeneratedSigner {
+    /// The text its key holds, which the policy hands on whole.
+    fn verifier(&self) -> String {
+        format!("{} of {}", self.key, self.name)
+    }
+
+    /// The signer as the policy answers it.
+    fn named(&self) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(&self.name),
+            verified_by: self.verifier(),
+            kinds: self.kinds.clone(),
+            checks: vec![],
+        }
+    }
+
+    fn table(&self) -> String {
+        format!(
+            "[signers.{}]\n{} = \"{}\"\nkinds = {}\n\n",
+            self.name,
+            self.key,
+            self.verifier(),
+            quoted(self.kinds.iter().map(|k| k.name()))
+        )
+    }
+}
+
+/// `items` as a TOML list of strings.
+fn quoted<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
+    let items: Vec<String> = items.into_iter().map(|i| format!("\"{i}\"")).collect();
+    format!("[{}]", items.join(", "))
+}
+
+/// One to four signers, `s0` and on, each verified by a key of its own
+/// name and let claim any of [`KINDS`], written in any order.
+fn generated_signers() -> impl Strategy<Value = Vec<GeneratedSigner>> {
+    prop::collection::vec(
+        (
+            prop::sample::select(vec!["ssh", "workflow", "kms"]),
+            prop::sample::subsequence(KINDS.to_vec(), 0..=KINDS.len()),
+        ),
+        1..=4,
+    )
+    .prop_map(|tables| {
+        tables
+            .into_iter()
+            .enumerate()
+            .map(|(at, (key, kinds))| GeneratedSigner {
+                name: format!("s{at}"),
+                key,
+                kinds,
+            })
+            .collect::<Vec<_>>()
+    })
+    .prop_shuffle()
+}
+
+/// The channel a generated line is written under.
+#[derive(Clone, Copy, Debug)]
+enum Under {
+    /// A given channel, `beta` or `stable`.
+    Given(&'static str),
+    /// `prod`, the channel a manual environment makes, following
+    /// `stable`; its approvers are written on the environment.
+    Manual,
+    /// `eu`, the channel the environment after `us` makes, `us` a manual
+    /// environment following `stable`; it names no approvers, since only
+    /// a manual environment waits on a yes.
+    After,
+    /// `edge`, a channel declared by hand.
+    Declared,
+}
+
+/// A policy file of generated signers with one line under one channel:
+/// the claims it requires, each a kind and the signers it names, and the
+/// approvers it names, any signer the file holds; in `lib` of the two
+/// components `lib` and `web` where `components`, of none otherwise.
+#[derive(Clone, Debug)]
+struct Generated {
+    signers: Vec<GeneratedSigner>,
+    components: bool,
+    under: Under,
+    require: Vec<(ClaimKind, Vec<String>)>,
+    approvers: Option<Vec<String>>,
+}
+
+fn generated() -> impl Strategy<Value = Generated> {
+    generated_signers()
+        .prop_flat_map(|signers| {
+            let names: Vec<String> = signers.iter().map(|s| s.name.clone()).collect();
+            let entry = (
+                prop::sample::select(REQUIRED.to_vec()),
+                prop::sample::subsequence(names.clone(), 0..=names.len()),
+            );
+            (
+                Just(signers),
+                any::<bool>(),
+                prop_oneof![
+                    Just(Under::Given("beta")),
+                    Just(Under::Given("stable")),
+                    Just(Under::Manual),
+                    Just(Under::After),
+                    Just(Under::Declared),
+                ],
+                prop::collection::vec(entry, 0..=2),
+                prop::option::of(prop::sample::subsequence(names.clone(), 1..=names.len())),
+            )
+        })
+        .prop_map(
+            |(signers, components, under, require, approvers)| Generated {
+                approvers: approvers.filter(|_| !matches!(under, Under::After)),
+                signers,
+                components,
+                under,
+                require,
+            },
+        )
+}
+
+impl Generated {
+    /// The component the line is under, `lib` where components are
+    /// declared.
+    fn component(&self) -> Option<&'static str> {
+        self.components.then_some("lib")
+    }
+
+    /// The channel the line is under.
+    fn channel(&self) -> ChannelId {
+        let name = match self.under {
+            Under::Given(name) => name,
+            Under::Manual => "prod",
+            Under::After => "eu",
+            Under::Declared => "edge",
+        };
+        id(self.component(), name)
+    }
+
+    fn signer(&self, name: &str) -> &GeneratedSigner {
+        self.signers.iter().find(|s| s.name == name).unwrap()
+    }
+
+    /// Every signer the file lets claim `kind`, by name.
+    fn may_claim(&self, kind: ClaimKind) -> Vec<NamedSigner> {
+        let mut named: Vec<NamedSigner> = self
+            .signers
+            .iter()
+            .filter(|s| s.kinds.contains(&kind))
+            .map(GeneratedSigner::named)
+            .collect();
+        named.sort_by(|a, b| a.id.cmp(&b.id));
+        named
+    }
+
+    /// The claims the line requires as the policy answers them, each
+    /// asked of the artifacts its kind is asked of: a build's claims of a
+    /// built artifact alone, since a rendered artifact has no build.
+    fn claims(&self) -> Vec<RequiredClaim> {
+        self.require
+            .iter()
+            .map(|(kind, signers)| RequiredClaim {
+                kind: *kind,
+                check: None,
+                environment: None,
+                signers: signers.iter().map(|s| self.signer(s).named()).collect(),
+                asked_of: match kind {
+                    ClaimKind::Rebuild | ClaimKind::Verdict => AskedOf::Built,
+                    _ => AskedOf::Every,
+                },
+            })
+            .collect()
+    }
+
+    /// The policy file, with the line where `line` and without it
+    /// otherwise.
+    fn file(&self, line: bool) -> String {
+        let mut text = String::new();
+        if self.components {
+            text.push_str(&component("lib"));
+            text.push_str(&component("web"));
+        }
+        for signer in &self.signers {
+            text.push_str(&signer.table());
+        }
+        let scope = if self.components { "lib." } else { "" };
+        let approvers = match (&self.approvers, line) {
+            (Some(names), true) => {
+                format!("approvers = {}\n", quoted(names.iter().map(String::as_str)))
+            }
+            _ => String::new(),
+        };
+        match self.under {
+            Under::Manual => text.push_str(&format!(
+                "[environments.{scope}prod]\nchannel = \"stable\"\npolicy = \"manual\"\n{approvers}\n"
+            )),
+            Under::After => text.push_str(&format!(
+                "[environments.{scope}us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+                 [environments.{scope}eu]\nchannel = \"stable\"\nafter = [\"us\"]\n\n"
+            )),
+            Under::Given(_) | Under::Declared => {}
+        }
+        if line {
+            let entries: Vec<String> = self
+                .require
+                .iter()
+                .map(|(kind, signers)| {
+                    format!(
+                        "{{ kind = \"{}\", signers = {} }}",
+                        kind.name(),
+                        quoted(signers.iter().map(String::as_str))
+                    )
+                })
+                .collect();
+            let approvers = match self.under {
+                Under::Manual => "",
+                _ => &approvers,
+            };
+            text.push_str(&format!(
+                "[channels.{scope}{}]\nrequire = [{}]\n{approvers}\n",
+                self.channel().name,
+                entries.join(", ")
+            ));
+        }
+        text
+    }
+}
+
+proptest! {
+    /// A line under a channel narrows who may sign a move of it, or adds
+    /// a claim that its versions must carry, and never widens who signs
+    /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs,
+    /// a-channel-move-is-signed-by-whoever-makes-it), whatever signers
+    /// the file holds and whatever the line names: a given or made
+    /// channel is promoted by every signer the file lets claim a
+    /// promotion, as with no line; one declared by hand by those of them
+    /// its line names; its approvers are signers that may claim a
+    /// promotion, and a line naming one that may not is unreadable; the
+    /// line's claims are the channel's, beside a report of each
+    /// environment an `after` names, by every signer that may claim one
+    /// (a-claim-counts-only-through-a-signer-the-policy-names); and no
+    /// channel moves otherwise, nor is any other channel's policy
+    /// changed, the line being its channel's alone.
+    #[test]
+    fn a_line_under_a_channel_narrows_who_signs_its_move_and_never_widens_it(file in generated()) {
+        let repo = Repo::new();
+        let with = repo.at(&file.file(true));
+        let without = repo.at(&file.file(false));
+        let policy = repo.policy();
+        let channel = file.channel();
+        let answer = channel_policy(&policy, &with, &channel);
+        let promoters = file.may_claim(ClaimKind::Promotion);
+        let refused = file
+            .approvers
+            .iter()
+            .flatten()
+            .any(|name| !file.signer(name).kinds.contains(&ClaimKind::Promotion));
+        if refused {
+            prop_assert!(
+                matches!(answer, Err(SeamError::Unreadable(_))),
+                "an approver that may not claim a promotion was answered: {answer:?}"
+            );
+            prop_assert!(policy.channels(&with).is_err());
+            return Ok(());
+        }
+        let answer = answer.unwrap();
+        let approvers = answer.approvers().expect("a channel's policy answers its approvers");
+        for signer in answer.promoted_by().iter().chain(approvers.signers()) {
+            prop_assert!(
+                signer.kinds.contains(&ClaimKind::Promotion),
+                "{} signs a move of {channel} and may claim no promotion",
+                signer.id
+            );
+        }
+        match &file.approvers {
+            Some(names) => prop_assert_eq!(
+                approvers,
+                &Approvers::Named(names.iter().map(|n| file.signer(n).named()).collect())
+            ),
+            None => prop_assert_eq!(approvers, &Approvers::NoneNamed(promoters.clone())),
+        }
+        let mut claims = file.claims();
+        if let Under::Declared = file.under {
+            let named: Vec<&NamedSigner> = answer.claims().iter().flat_map(|c| &c.signers).collect();
+            let mut by: Vec<NamedSigner> = Vec::new();
+            for signer in named {
+                if signer.kinds.contains(&ClaimKind::Promotion) && !by.contains(signer) {
+                    by.push(signer.clone());
+                }
+            }
+            prop_assert_eq!(answer.promoted_by(), by.as_slice());
+            prop_assert_eq!(answer.claims(), claims.as_slice());
+            prop_assert_eq!(answer.bound_to(), None);
+        } else {
+            let before = channel_policy(&policy, &without, &channel).unwrap();
+            prop_assert_eq!(answer.promoted_by(), promoters.as_slice());
+            prop_assert_eq!(answer.promoted_by(), before.promoted_by());
+            prop_assert_eq!(answer.bound_to(), before.bound_to());
+            if let Under::After = file.under {
+                claims.push(RequiredClaim {
+                    kind: ClaimKind::Report,
+                    check: None,
+                    environment: Some(EnvironmentName::new("us")),
+                    signers: file.may_claim(ClaimKind::Report),
+                    asked_of: AskedOf::Every,
+                });
+            }
+            prop_assert_eq!(answer.claims(), claims.as_slice());
+        }
+        let listed = policy.listed(&with).unwrap();
+        let mut before = policy.listed(&without).unwrap();
+        if let Under::Declared = file.under {
+            before = sorted([before, vec![declared(channel.clone(), Moves::Promotion)]].concat());
+        }
+        prop_assert_eq!(&listed, &before);
+        for other in listed.iter().filter(|c| c.channel != channel) {
+            prop_assert_eq!(
+                channel_policy(&policy, &with, &other.channel),
+                channel_policy(&policy, &without, &other.channel),
+                "the line under {} changed {}'s policy", channel, other.channel
+            );
+        }
+    }
+
+    /// A file with no `[layout]` answers for a layout the given policy,
+    /// marked so: a promotion by every signer the file lets claim one, in
+    /// the file's order, and by no other, so a consumer counts a
+    /// promotion through no signer the file does not let make one, and
+    /// every signer the file names, in its order
+    /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim,
+    /// the-host-binds-its-seams-in-one-file).
+    #[test]
+    fn the_given_layout_counts_a_promotion_by_each_signer_that_may_claim_one(signers in generated_signers()) {
+        let repo = Repo::new();
+        let text: String = signers.iter().map(GeneratedSigner::table).collect();
+        let at = repo.at(&text);
+        let written: Vec<NamedSigner> = signers.iter().map(GeneratedSigner::named).collect();
+        prop_assert_eq!(
+            repo.policy().policy_for(&at, &Audience::Layout),
+            Ok(Required::Layout {
+                claims: vec![RequiredClaim {
+                    kind: ClaimKind::Promotion,
+                    check: None,
+                    environment: None,
+                    signers: written
+                        .iter()
+                        .filter(|s| s.kinds.contains(&ClaimKind::Promotion))
+                        .cloned()
+                        .collect(),
+                    asked_of: AskedOf::Every,
+                }],
+                given: true,
+                signers: written,
+            })
+        );
+    }
+}
+
+// What a revision answers
+
+/// A revision with no policy file is absent for acceptance and for a
+/// layout, and answers the shipped fragment for the rest: `beta`
+/// following each publish of a release and `stable` bound to it, none
+/// held off, moved by no signer; no environment; thirty days' keeping,
+/// given; and the one component under the given rule.
 #[test]
-fn a_given_channel_with_no_line_requires_no_claim_and_is_promoted_by_the_signers_that_may_promote()
-{
+fn a_revision_with_no_file_answers_the_givens_alone() {
     let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        ci_table(),
-        signers()
-    ));
+    let none = repo.commit();
+    let policy = repo.policy();
+    absent(
+        policy.policy_for(&none, &Audience::Acceptance),
+        "acceptance",
+    );
+    absent(policy.policy_for(&none, &Audience::Layout), "layout");
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "stable")),
+        policy.channels(&none),
+        Ok(PolicyChannels {
+            in_force: givens(None),
+            held: vec![],
+        })
+    );
+    assert_eq!(
+        channel_policy(&policy, &none, &id(None, "stable")),
         Ok(Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new("beta")),
-            promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
-        })
-    );
-}
-
-#[test]
-fn a_channel_neither_given_nor_declared_is_absent_naming_it() {
-    let repo = Repo::new();
-    let at = repo.at(&signers());
-    absent(
-        channel_policy(&repo, &at, &id(None, "edge")),
-        "the channel edge",
-    );
-}
-
-#[test]
-fn with_no_file_a_given_channel_is_answered_as_given() {
-    let repo = Repo::new();
-    let none = repo.commit();
-    assert_eq!(
-        channel_policy(&repo, &none, &id(None, "beta")),
-        Ok(Required::Channel {
-            claims: vec![],
-            bound_to: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         })
     );
-    absent(
-        repo.policy().policy_for(&none, &Audience::Acceptance),
-        "acceptance",
-    );
-}
-
-// Requirement: A channel's table names its component
-
-#[test]
-fn with_no_component_declared_every_channel_is_spelled_by_its_name() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.edge]\nrequire = []\n\n[channels.next]\nbound_to = \"edge\"\n");
-    let mut all = givens(None);
-    all.push(declared(id(None, "edge"), Moves::Promotion));
-    all.push(declared(id(None, "next"), bound("edge")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-    assert_eq!(id(None, "edge").spelled(), "edge");
-}
-
-#[test]
-fn the_one_declared_component_holds_its_channels_in_the_per_component_form() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.lib.edge]\nrequire = []\n",
-        component("lib")
-    ));
-    let mut all = givens(Some("lib"));
-    all.push(declared(id(Some("lib"), "edge"), Moves::Promotion));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-    assert_eq!(id(Some("lib"), "edge").spelled(), "lib/edge");
-}
-
-#[test]
-fn a_channel_named_like_a_tag_with_no_version_in_it_is_read() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.lib.lib-v1]\nrequire = []\n",
-        component("lib")
-    ));
-    assert!(repo.policy().channels(&at).is_ok());
-}
-
-// Requirement: A channel is bound within its component
-
-#[test]
-fn a_bound_channel_names_the_channel_it_is_bound_to() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.edge]\nrequire = []\n\n[channels.next]\nbound_to = \"edge\"\nfollows = \"left to its reader\"\n\
-         require = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signers()
-    ));
+    assert_eq!(policy.environments(&none), Ok(vec![]));
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "next")),
-        Ok(Required::Channel {
-            claims: vec![RequiredClaim {
-                kind: ClaimKind::Provenance,
-                check: None,
-                environment: None,
-                signers: vec![laptop()],
-                asked_of: AskedOf::Every,
-            }],
-            bound_to: Some(ChannelName::new("edge")),
-            promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![]),
+        policy.cache_kept(&none),
+        Ok(Keeping {
+            days: 30,
+            given: true
         })
     );
+    assert_eq!(
+        policy.declarations(&none),
+        Ok(Declarations::one_component())
+    );
 }
 
+/// A `[layout]` written is answered as written, not marked given, with
+/// nothing of the given beneath it, each claim asked of every artifact,
+/// since a layout holds one ecosystem's artifact and judges none by how it
+/// was made, and every signer the file names, in its order.
 #[test]
-fn a_binding_to_a_given_channel_is_read() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.next]\nbound_to = \"beta\"\n");
-    let mut all = givens(None);
-    all.push(declared(id(None, "next"), bound("beta")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-}
-
-// Requirement: The profile lists the channels the file declares
-
-#[test]
-fn two_components_channels_are_listed_by_name_then_component() {
+fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[channels.lib.next]\nbound_to = \"beta\"\n\n[channels.web.edge]\non_each_publish = true\n",
-        component("lib"),
-        component("web")
-    ));
-    assert_eq!(
-        repo.policy().listed(&at),
-        Ok(vec![
-            declared(
-                id(Some("lib"), "beta"),
-                Moves::EachPublish { prereleases: false }
-            ),
-            declared(
-                id(Some("web"), "beta"),
-                Moves::EachPublish { prereleases: false }
-            ),
-            declared(
-                id(Some("web"), "edge"),
-                Moves::EachPublish { prereleases: false }
-            ),
-            declared(id(Some("lib"), "next"), bound("beta")),
-            declared(id(Some("lib"), "stable"), bound("beta")),
-            declared(id(Some("web"), "stable"), bound("beta")),
-        ])
-    );
-    assert_eq!(
-        channel_policy(&repo, &at, &id(Some("lib"), "next")).map(|r| r.bound_to().cloned()),
-        Ok(Some(ChannelName::new("beta")))
-    );
-}
-
-#[test]
-fn no_channel_declared_and_no_file_answer_the_given_channels() {
-    let repo = Repo::new();
-    let none = repo.commit();
-    assert_eq!(repo.policy().listed(&none), Ok(givens(None)));
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signers()
-    ));
-    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
-}
-
-#[test]
-fn every_component_is_given_beta_and_stable() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}{}", component("lib"), component("web")));
-    assert_eq!(
-        repo.policy().listed(&at),
-        Ok(sorted([givens(Some("lib")), givens(Some("web"))].concat()))
-    );
-}
-
-// Requirement: How a declared channel moves is read from its table
-
-#[test]
-fn a_hand_declared_channel_moves_as_its_table_says() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[channels.edge]\non_each_publish = true\n\n[channels.rc]\nrequire = []\n\n\
-         [channels.next]\nbound_to = \"edge\"\non_each_publish = false\n",
-    );
-    let mut all = givens(None);
-    all.push(declared(
-        id(None, "edge"),
-        Moves::EachPublish { prereleases: false },
-    ));
-    all.push(declared(id(None, "rc"), Moves::Promotion));
-    all.push(declared(id(None, "next"), bound("edge")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-}
-
-#[test]
-fn a_hand_declared_channel_takes_prereleases_where_its_table_says_so() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.edge]\non_each_publish = true\nprereleases = true\n");
-    let mut all = givens(None);
-    all.push(declared(
-        id(None, "edge"),
-        Moves::EachPublish { prereleases: true },
-    ));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-}
-
-// Requirement: The same line overrides a given
-
-/// The verifier, which may claim a rebuild.
-fn verifier_table() -> &'static str {
-    "[signers.verifier]\nssh = \"ssh-ed25519 VVVV\"\nkinds = [\"rebuild\"]\n\n"
-}
-
-/// A rebuild by the verifier, as a line requires it.
-fn a_rebuild() -> RequiredClaim {
-    RequiredClaim {
-        kind: ClaimKind::Rebuild,
-        check: None,
-        environment: None,
-        signers: vec![NamedSigner {
-            id: SignerId::new("verifier"),
-            verified_by: "ssh-ed25519 VVVV".into(),
-            kinds: vec![ClaimKind::Rebuild],
-            checks: vec![],
-        }],
-        asked_of: AskedOf::Built,
-    }
-}
-
-/// The policy for a given channel, bound to `to` where it is bound:
-/// `line` alone, promoted by `ci`, the one signer that may claim a
-/// promotion, and naming no approvers.
-fn given_policy(line: Vec<RequiredClaim>, to: Option<&str>) -> Required {
-    Required::Channel {
-        claims: line,
-        bound_to: to.map(ChannelName::new),
-        promoted_by: vec![ci()],
-        approvers: Approvers::NoneNamed(vec![ci()]),
-    }
-}
-
-#[test]
-fn a_line_under_stable_adds_a_claim_and_stable_stays_bound_to_beta() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.stable]\nrequire = [{{ kind = \"rebuild\", signers = [\"verifier\"] }}]\n",
-        ci_table(),
-        verifier_table()
-    ));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "stable")),
-        Ok(given_policy(vec![a_rebuild()], Some("beta")))
-    );
-    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
-}
-
-#[test]
-fn a_line_that_restates_how_a_given_moves_adds_its_claims() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.stable]\nbound_to = \"beta\"\nrequire = [{{ kind = \"rebuild\", signers = [\"verifier\"] }}]\n",
-        ci_table(),
-        verifier_table()
-    ));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "stable")),
-        Ok(given_policy(vec![a_rebuild()], Some("beta")))
-    );
-    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
-}
-
-#[test]
-fn a_line_under_one_components_given_is_that_components_alone() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}{}{}[channels.lib.stable]\nrequire = [{{ kind = \"rebuild\", signers = [\"verifier\"] }}]\n",
-        component("lib"),
-        component("web"),
-        ci_table(),
-        verifier_table()
-    ));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(Some("lib"), "stable")),
-        Ok(given_policy(vec![a_rebuild()], Some("beta")))
-    );
-    assert_eq!(
-        channel_policy(&repo, &at, &id(Some("web"), "stable")),
-        Ok(given_policy(vec![], Some("beta")))
-    );
-}
-
-#[test]
-fn stable_is_rebound_to_a_held_given_switched_on_by_the_same_line() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.canary]\n\n[channels.stable]\nbound_to = \"canary\"\n");
-    let policy = repo.holding();
-    assert_eq!(
-        policy.listed(&at),
-        Ok(vec![
-            declared(id(None, "beta"), Moves::EachPublish { prereleases: false }),
-            declared(id(None, "canary"), Moves::EachPublish { prereleases: true }),
-            declared(id(None, "stable"), bound("canary")),
-        ])
-    );
-    assert_eq!(
-        channel_policy_in(&policy, &at, &id(None, "stable")).map(|r| r.bound_to().cloned()),
-        Ok(Some(ChannelName::new("canary")))
-    );
-}
-
-#[test]
-fn beta_is_made_a_promotion_alone_by_the_same_line() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.beta]\non_each_publish = false\n");
-    let listed = repo.policy().listed(&at).unwrap();
-    assert_eq!(
-        listed,
-        [
-            declared(id(None, "beta"), Moves::Promotion),
-            declared(id(None, "stable"), bound("beta")),
-        ]
-    );
-    assert!(
-        !listed
-            .iter()
-            .any(|c| matches!(c.moves, Moves::EachPublish { .. })),
-        "a channel still follows each publish: {listed:?}"
-    );
-}
-
-#[test]
-fn beta_takes_prereleases_by_the_same_line_and_stable_stays_bound_to_it() {
-    let repo = Repo::new();
-    let at = repo.at("[channels.beta]\nprereleases = true\n");
-    assert_eq!(
-        repo.policy().listed(&at),
-        Ok(vec![
-            declared(id(None, "beta"), Moves::EachPublish { prereleases: true }),
-            declared(id(None, "stable"), bound("beta")),
-        ])
-    );
-}
-
-// Requirement: A given or made channel's policy is its line, promoted by
-// the file's promoters
-
-#[test]
-fn the_files_promoters_promote_every_given_whatever_a_line_names() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}{}[channels.stable]\nrequire = [\n  {{ kind = \"rebuild\", signers = [\"verifier\"] }},\n  \
-         {{ kind = \"promotion\", signers = [\"release\"] }},\n]\n",
-        ci_table(),
-        promoter_table("release", "RRRR"),
-        verifier_table()
-    ));
-    let promoters = [ci(), promoter("release", "RRRR")];
-    let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
-    assert!(beta.claims().is_empty(), "{beta:?}");
-    assert_eq!(beta.promoted_by(), promoters);
-    let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
-    assert_eq!(
-        stable.claims(),
-        [
-            a_rebuild(),
-            RequiredClaim {
-                kind: ClaimKind::Promotion,
-                check: None,
-                environment: None,
-                signers: vec![promoter("release", "RRRR")],
-                asked_of: AskedOf::Every,
-            },
-        ]
-    );
-    assert_eq!(stable.promoted_by(), promoters, "a line changed who signs");
-}
-
-#[test]
-fn beta_with_no_line_requires_no_claim_and_names_its_one_promoter() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}{}", ci_table(), signers()));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "beta")),
-        Ok(Required::Channel {
-            claims: vec![],
-            bound_to: None,
-            promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
-        })
-    );
-}
-
-#[test]
-fn a_made_channel_requires_no_claim_and_is_promoted_by_every_signer_that_may_promote() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
-        promoters_table(),
-        signers()
-    ));
-    let promoters = vec![ci(), promoter("desk", "DDDD")];
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "prod")),
-        Ok(Required::Channel {
-            claims: vec![],
-            bound_to: Some(ChannelName::new("stable")),
-            promoted_by: promoters.clone(),
-            approvers: Approvers::NoneNamed(promoters),
-        })
-    );
-}
-
-#[test]
-fn a_hand_declared_channels_promoters_are_the_signers_it_names_that_may_promote() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}{}[channels.edge]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"laptop\"] }},\n  \
-         {{ kind = \"promotion\", signers = [\"release\"] }},\n]\n",
+        "{}{}[layout]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"laptop\"] }},\n  \
+         {{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }},\n]\n",
         signers(),
         ci_table(),
-        promoter_table("release", "RRRR"),
-    ));
-    let edge = channel_policy(&repo, &at, &id(None, "edge")).unwrap();
-    assert_eq!(
-        edge.promoted_by(),
-        [promoter("release", "RRRR")],
-        "a promoter edge's line does not name promotes it"
-    );
-}
-
-// Requirement: approvers names who may ask
-
-/// Two signers that may claim a promotion, `ci` and `desk`.
-fn promoters_table() -> String {
-    format!("{}{}", ci_table(), promoter_table("desk", "DDDD"))
-}
-
-#[test]
-fn approvers_under_a_given_name_who_may_sign_a_persons_move_and_never_who_promotes() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.stable]\napprovers = [\"desk\"]\n",
-        promoters_table()
-    ));
-    let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
-    assert_eq!(
-        stable.approvers(),
-        Some(&Approvers::Named(vec![promoter("desk", "DDDD")]))
-    );
-    assert_eq!(
-        stable.promoted_by(),
-        [ci(), promoter("desk", "DDDD")],
-        "the promoters are every signer that may claim a promotion"
-    );
-    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
-}
-
-#[test]
-fn a_channel_naming_no_approvers_lets_every_promoter_sign_a_persons_move_and_names_none() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.stable]\nrequire = []\n",
-        promoters_table(),
-        signers()
-    ));
-    let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
-    let approvers = stable
-        .approvers()
-        .expect("a channel's policy answers who may sign a person's move");
-    assert_eq!(
-        approvers,
-        &Approvers::NoneNamed(vec![ci(), promoter("desk", "DDDD")])
-    );
-    assert_eq!(
-        approvers.named(),
-        None,
-        "a channel naming none names no approvers"
-    );
-}
-
-#[test]
-fn approvers_under_a_hand_declared_channel_are_read() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.rc]\nrequire = []\napprovers = [\"desk\", \"ci\"]\n",
-        promoters_table()
     ));
     assert_eq!(
-        channel_policy(&repo, &at, &id(None, "rc")).map(|r| r.approvers().cloned()),
-        Ok(Some(Approvers::Named(vec![
-            promoter("desk", "DDDD"),
-            promoter("ci", "CCCC")
-        ])))
+        repo.policy().policy_for(&at, &Audience::Layout),
+        Ok(Required::Layout {
+            claims: vec![
+                RequiredClaim {
+                    kind: ClaimKind::Provenance,
+                    check: None,
+                    environment: None,
+                    signers: vec![laptop()],
+                    asked_of: AskedOf::Every,
+                },
+                RequiredClaim {
+                    kind: ClaimKind::Verdict,
+                    check: Some(Check::new("cli:test")),
+                    environment: None,
+                    signers: vec![the_box()],
+                    asked_of: AskedOf::Every,
+                },
+            ],
+            given: false,
+            signers: vec![laptop(), the_box(), ci()],
+        })
     );
 }
 
+/// A line under a given that writes how it moves replaces the fragment's
+/// `on_each_publish` and `bound_to` together, keeping the fragment's
+/// other keys: `beta` made a promotion alone, `beta` taking prereleases,
+/// and `stable` rebound to a channel declared by hand
+/// (a-channel-is-its-component-and-its-name).
 #[test]
-fn a_manual_environments_approvers_are_who_may_sign_a_persons_move_of_the_channel_it_makes() {
+fn a_line_under_a_given_changes_how_it_moves() {
     let repo = Repo::new();
+    for (line, moved) in [
+        (
+            "[channels.beta]\non_each_publish = false\n",
+            vec![
+                declared(id(None, "beta"), Moves::Promotion),
+                declared(id(None, "stable"), bound("beta")),
+            ],
+        ),
+        (
+            "[channels.beta]\nprereleases = true\n",
+            vec![
+                declared(id(None, "beta"), Moves::EachPublish { prereleases: true }),
+                declared(id(None, "stable"), bound("beta")),
+            ],
+        ),
+        (
+            "[channels.edge]\nrequire = []\n\n[channels.stable]\nbound_to = \"edge\"\n",
+            vec![
+                declared(id(None, "beta"), Moves::EachPublish { prereleases: false }),
+                declared(id(None, "edge"), Moves::Promotion),
+                declared(id(None, "stable"), bound("edge")),
+            ],
+        ),
+    ] {
+        let at = repo.at(line);
+        assert_eq!(repo.policy().listed(&at), Ok(moved), "{line}");
+    }
+}
+
+/// A given the fragment holds off is in force only in the component whose
+/// table the file writes, an empty table switching it on, moving as the
+/// fragment says and promoted as a given; elsewhere it is no channel, and
+/// the channels answer it held off with the line that switches it on
+/// (a-channel-is-its-component-and-its-name).
+#[test]
+fn a_held_given_is_in_force_only_where_its_table_is_written() {
+    let repo = Repo::new();
+    let policy = repo.holding();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
-        promoters_table()
-    ));
-    let mut all = givens(None);
-    all.push(declared(id(None, "prod"), bound("stable")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-    let prod = channel_policy(&repo, &at, &id(None, "prod")).unwrap();
-    assert_eq!(prod.approvers(), Some(&Approvers::Named(vec![ci()])));
-    assert_eq!(
-        prod.promoted_by(),
-        [ci(), promoter("desk", "DDDD")],
-        "the promoters are every signer that may claim a promotion"
-    );
-}
-
-// Requirement: The environments' words are read
-
-#[test]
-fn an_environment_naming_its_target_is_read_and_makes_no_channel() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[environments.site]\nchannel = \"stable\"\ntarget.nix_cache = { attic = \"fleet:site\" }\n",
-    );
-    assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
-}
-
-#[test]
-fn environments_among_components_are_declared_per_component() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[environments.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
+        "{}{}{}[channels.lib.canary]\n",
         component("lib"),
-        component("web")
+        component("web"),
+        ci_table()
     ));
-    let mut all = [givens(Some("lib")), givens(Some("web"))].concat();
-    all.push(declared(id(Some("web"), "prod"), bound("stable")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
+    let held = |channel: ChannelId, moves: Moves, switch: &str| HeldChannel {
+        channel: declared(channel, moves),
+        switch: switch.into(),
+    };
+    let canary = Moves::EachPublish { prereleases: true };
+    let mut in_force = [givens(Some("lib")), givens(Some("web"))].concat();
+    in_force.push(declared(id(Some("lib"), "canary"), canary.clone()));
+    assert_eq!(
+        policy.channels(&at),
+        Ok(PolicyChannels {
+            in_force: sorted(in_force),
+            held: vec![
+                held(id(Some("web"), "canary"), canary, "[channels.web.canary]"),
+                held(
+                    id(Some("lib"), "extended"),
+                    bound("stable"),
+                    "[channels.lib.extended]"
+                ),
+                held(
+                    id(Some("web"), "extended"),
+                    bound("stable"),
+                    "[channels.web.extended]"
+                ),
+            ],
+        })
+    );
+    assert_eq!(
+        channel_policy(&policy, &at, &id(Some("lib"), "canary")),
+        Ok(Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![ci()],
+            approvers: Approvers::NoneNamed(vec![ci()]),
+        })
+    );
+    absent(
+        channel_policy(&policy, &at, &id(Some("web"), "canary")),
+        "the channel web/canary",
+    );
 }
 
-// Requirement: The profile answers the environments the file declares
+// The environments' words
 
 /// The environment `name` of `component`, following `channel`, waiting
 /// on `approvers` where `waits`, with `target`.
@@ -1081,96 +827,165 @@ fn environment(
     }
 }
 
+/// Where components are declared, each environment is of one, written
+/// `[environments.<component>.<name>]`, follows a channel of its own
+/// component, a manual one the channel made for it there, and the
+/// environments are answered by component and then name.
 #[test]
-fn a_cache_environment_in_a_component_is_answered_with_its_target_as_written() {
+fn environments_of_components_are_answered_by_component_then_name() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.swancloud-srv.cache]\nchannel = \"beta\"\n\
-         target.nix_cache = {{ attic = \"fleet:swancloud\", closures = [\"swancloud-srv\"] }}\n",
-        component("swancloud-srv")
+        "{}{}{}[environments.web.staging]\nchannel = \"beta\"\n\n\
+         [environments.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n\n\
+         [environments.lib.docs]\nchannel = \"stable\"\n",
+        component("web"),
+        component("lib"),
+        ci_table()
     ));
-    assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![environment(
-            Some("swancloud-srv"),
-            "cache",
-            "beta",
-            false,
-            &[],
-            Some((
-                "nix_cache",
-                serde_json::json!({ "attic": "fleet:swancloud", "closures": ["swancloud-srv"] })
-            )),
-        )])
-    );
-}
-
-#[test]
-fn a_manual_environment_follows_its_made_channel_and_waits_on_its_approvers() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
-        promoters_table()
-    ));
-    assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![environment(None, "prod", "prod", true, &["ci"], None)])
-    );
-}
-
-#[test]
-fn an_environment_after_another_follows_its_made_channel() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.us]\nchannel = \"stable\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n");
     assert_eq!(
         repo.policy().environments(&at),
         Ok(vec![
-            environment(None, "eu", "eu", false, &[], None),
-            environment(None, "us", "stable", false, &[], None),
+            environment(Some("lib"), "docs", "stable", false, &[], None),
+            environment(Some("web"), "prod", "prod", true, &["ci"], None),
+            environment(Some("web"), "staging", "beta", false, &[], None),
+        ])
+    );
+    let mut in_force = [givens(Some("lib")), givens(Some("web"))].concat();
+    in_force.push(declared(id(Some("web"), "prod"), bound("stable")));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+}
+
+/// An environment after others follows a channel made for it, bound to
+/// the one they follow and coming after them in `after`'s order, which
+/// requires a report of each, in that order
+/// (an-environment-that-waits-converges-only-by-a-promotion).
+#[test]
+fn a_channel_an_after_makes_requires_a_report_of_each_environment_in_order() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
+         [environments.us]\nchannel = \"stable\"\n\n[environments.ca]\nchannel = \"stable\"\n\n\
+         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
+        ci_table()
+    ));
+    let after = |environments: &[&str]| Moves::Bound {
+        to: ChannelName::new("stable"),
+        after: environments
+            .iter()
+            .map(|e| EnvironmentName::new(*e))
+            .collect(),
+    };
+    let mut in_force = givens(None);
+    in_force.push(declared(id(None, "eu"), after(&["us", "ca"])));
+    assert_eq!(repo.policy().listed(&at), Ok(sorted(in_force)));
+    assert_eq!(
+        repo.policy().environments(&at).map(|e| e
+            .into_iter()
+            .map(|e| (e.name.to_string(), e.channel.to_string()))
+            .collect::<Vec<_>>()),
+        Ok(vec![
+            ("ca".into(), "stable".into()),
+            ("eu".into(), "eu".into()),
+            ("us".into(), "stable".into()),
+        ])
+    );
+    let deployer = NamedSigner {
+        id: SignerId::new("deployer"),
+        verified_by: "ssh-ed25519 DDDD".into(),
+        kinds: vec![ClaimKind::Report],
+        checks: vec![],
+    };
+    let report = |environment: &str| RequiredClaim {
+        kind: ClaimKind::Report,
+        check: None,
+        environment: Some(EnvironmentName::new(environment)),
+        signers: vec![deployer.clone()],
+        asked_of: AskedOf::Every,
+    };
+    assert_eq!(
+        channel_policy(&repo.policy(), &at, &id(None, "eu")).map(|r| r.claims().to_vec()),
+        Ok(vec![report("us"), report("ca")])
+    );
+}
+
+/// What runs an environment's apply is its `runs`' one key, its name as
+/// written: the repository's CI, a kind, or a scheduler; and nothing where
+/// it writes none (an-apply-runs-wherever-the-operator-binds-it).
+#[test]
+fn each_binding_of_what_runs_an_apply_is_answered_as_written() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[environments.a]\nchannel = \"stable\"\nruns = { ci = \"github-actions\" }\n\n\
+         [environments.b]\nchannel = \"stable\"\nruns = { kind = \"acme/apply@2\" }\n\n\
+         [environments.c]\nchannel = \"stable\"\nruns = { schedule = \"dagu\" }\n\n\
+         [environments.d]\nchannel = \"stable\"\n",
+    );
+    assert_eq!(
+        repo.policy()
+            .environments(&at)
+            .map(|e| e.into_iter().map(|e| e.applied_by).collect::<Vec<_>>()),
+        Ok(vec![
+            Some(AppliedBy::Ci("github-actions".into())),
+            Some(AppliedBy::Kind("acme/apply@2".into())),
+            Some(AppliedBy::Schedule("dagu".into())),
+            None,
         ])
     );
 }
 
-#[test]
-fn an_environment_with_no_target_is_answered_with_none() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.prod]\nchannel = \"stable\"\n");
-    assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![environment(None, "prod", "stable", false, &[], None)])
-    );
+/// `[environments.web.production]` of `web` following `stable`, its
+/// target `fly` with `app`, beside `adapters`, the file's `[adapters]`
+/// tables as written.
+fn fly_production(adapters: &str) -> String {
+    format!(
+        "{}{adapters}\n[environments.web.production]\nchannel = \"stable\"\n\
+         target.fly = {{ app = \"acme-web\" }}\n",
+        component("web")
+    )
 }
 
+/// The target of the one environment the file at `at` declares.
+fn the_target(repo: &Repo, at: &Revision) -> TargetTable {
+    let environments = repo.policy().environments(at).unwrap();
+    let [one] = environments.as_slice() else {
+        panic!("the file declares {environments:?}")
+    };
+    one.target.clone().expect("production names a target")
+}
+
+/// An environment's target carries the repository's definition of its
+/// adapter, `[adapters.<name>]`, as written and judged in no part, and no
+/// definition where the file writes none for it
+/// (timber-meets-each-system-through-an-adapter).
 #[test]
-fn the_environments_are_ordered_by_component_and_then_name() {
+fn an_environment_carries_the_repositorys_definition_of_its_adapter() {
     let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[environments.web.staging]\nchannel = \"beta\"\n\n\
-         [environments.web.cache]\nchannel = \"beta\"\n\n\
-         [environments.lib.docs]\nchannel = \"stable\"\n",
-        component("web"),
-        component("lib")
+    let at = repo.at(&fly_production(
+        "[adapters.fly]\ncredentials = \"value\"\n\
+         apply = [[\"flyctl\", \"deploy\", \"--app\", \"{{app}}\"]]\n\n\
+         [adapters.fly.settings]\napp = {}\n\n\
+         [adapters.other]\napply = [[\"other\"]]\n",
     ));
-    let names: Vec<(Option<String>, String)> = repo
-        .policy()
-        .environments(&at)
-        .unwrap()
-        .into_iter()
-        .map(|e| {
-            (
-                e.channel.component.map(|c| c.to_string()),
-                e.name.to_string(),
-            )
-        })
-        .collect();
-    let of = |c: &str, n: &str| (Some(c.to_string()), n.to_string());
+    let target = the_target(&repo, &at);
+    assert_eq!(target.profile, TargetProfile::new("fly"));
+    assert_eq!(target.settings, serde_json::json!({ "app": "acme-web" }));
     assert_eq!(
-        names,
-        [of("lib", "docs"), of("web", "cache"), of("web", "staging")]
+        target.definition,
+        Some(serde_json::json!({
+            "credentials": "value",
+            "apply": [["flyctl", "deploy", "--app", "{{app}}"]],
+            "settings": { "app": {} },
+        }))
     );
+    let at = repo.at(&fly_production(
+        "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
+    ));
+    assert_eq!(the_target(&repo, &at).definition, None);
 }
 
+/// A target's settings are carried as written, each value as its JSON
+/// one and a date or a time as its text, for the target alone to read
+/// (timber-keeps-no-credential).
 #[test]
 fn a_targets_settings_are_carried_as_written() {
     let repo = Repo::new();
@@ -1201,1043 +1016,32 @@ fn a_targets_settings_are_carried_as_written() {
     );
 }
 
-// Requirement: The repository defines adapters under `[adapters.<name>]`
+// The keeping time and the declarations
 
-/// `[environments.web.production]` of `web` following `stable`, its
-/// target `fly` with `app`, beside `adapters`, the file's `[adapters]`
-/// tables as written.
-fn fly_production(adapters: &str) -> String {
-    format!(
-        "{}{adapters}\n[environments.web.production]\nchannel = \"stable\"\n\
-         target.fly = {{ app = \"acme-web\" }}\n",
-        component("web")
-    )
-}
-
-/// The one environment the file at `at` declares.
-fn the_one(repo: &Repo, at: &Revision) -> DeclaredEnvironment {
-    let environments = repo.policy().environments(at).unwrap();
-    let [one] = environments.as_slice() else {
-        panic!("the file declares {environments:?}")
-    };
-    one.clone()
-}
-
+/// How long the repository keeps its cache entries is `[cache]`'s
+/// `keep_days` as written, from 0, and the fragment's thirty days, given,
+/// where it writes none
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[test]
-fn an_environment_carries_the_repositorys_definition_of_its_adapter() {
+fn the_keeping_time_is_the_files_or_else_the_givens() {
     let repo = Repo::new();
-    let at = repo.at(&fly_production(
-        "[adapters.fly]\ncredentials = \"value\"\n\
-         apply = [[\"flyctl\", \"deploy\", \"--app\", \"{{app}}\"]]\n\n\
-         [adapters.fly.settings]\napp = {}\n\n\
-         [adapters.other]\napply = [[\"other\"]]\n",
-    ));
-    let target = the_one(&repo, &at)
-        .target
-        .expect("production names a target");
-    assert_eq!(target.profile, TargetProfile::new("fly"));
-    assert_eq!(target.settings, serde_json::json!({ "app": "acme-web" }));
-    assert_eq!(
-        target.definition,
-        Some(serde_json::json!({
-            "credentials": "value",
-            "apply": [["flyctl", "deploy", "--app", "{{app}}"]],
-            "settings": { "app": {} },
-        }))
-    );
-}
-
-#[test]
-fn an_environment_carries_no_definition_the_file_does_not_write() {
-    let repo = Repo::new();
-    let at = repo.at(&fly_production(
-        "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
-    ));
-    let target = the_one(&repo, &at)
-        .target
-        .expect("production names a target");
-    assert_eq!(target.profile, TargetProfile::new("fly"));
-    assert_eq!(target.definition, None);
-    let at = repo.at(&fly_production(""));
-    assert_eq!(the_one(&repo, &at).target.unwrap().definition, None);
-}
-
-#[test]
-fn a_definition_is_carried_unjudged() {
-    let repo = Repo::new();
-    let at = repo.at(&fly_production(
-        "[adapters.fly]\ncommand = \"flyctl deploy\"\n",
-    ));
-    let target = the_one(&repo, &at)
-        .target
-        .expect("production names a target");
-    assert_eq!(
-        target.definition,
-        Some(serde_json::json!({ "command": "flyctl deploy" }))
-    );
-}
-
-// Requirement: An environment's `runs` names one of three bindings
-
-/// `environment`, its apply run by `by`.
-fn applied(environment: DeclaredEnvironment, by: AppliedBy) -> DeclaredEnvironment {
-    DeclaredEnvironment {
-        applied_by: Some(by),
-        ..environment
-    }
-}
-
-#[test]
-fn an_environment_applied_by_ci_names_its_service() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[environments.control-plane.production]\nchannel = \"stable\"\n\
-         runs = {{ ci = \"github-actions\" }}\n",
-        component("control-plane")
-    ));
-    assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![applied(
-            environment(
-                Some("control-plane"),
-                "production",
-                "stable",
-                false,
-                &[],
-                None
-            ),
-            AppliedBy::Ci("github-actions".into()),
-        )])
-    );
-}
-
-#[test]
-fn an_environment_applied_by_a_kind_names_it_as_written() {
-    for kind in ["timber/apply", "acme/apply@2"] {
-        let repo = Repo::new();
-        let at = repo.at(&format!(
-            "[environments.cache]\nchannel = \"beta\"\n\
-             target.nix_cache = {{ attic = \"fleet:site\" }}\nruns = {{ kind = \"{kind}\" }}\n"
-        ));
-        assert_eq!(
-            repo.policy().listed(&at),
-            Ok(sorted(givens(None))),
-            "{kind}"
-        );
-        assert_eq!(
-            repo.policy().environments(&at),
-            Ok(vec![applied(
-                environment(
-                    None,
-                    "cache",
-                    "beta",
-                    false,
-                    &[],
-                    Some(("nix_cache", serde_json::json!({ "attic": "fleet:site" }))),
-                ),
-                AppliedBy::Kind(kind.into()),
-            )]),
-            "{kind}"
-        );
-    }
-}
-
-#[test]
-fn an_environment_applied_by_a_scheduler_names_it_as_written() {
-    for scheduler in ["dagu", "systemd"] {
-        let repo = Repo::new();
-        let at = repo.at(&format!(
-            "[environments.close]\nchannel = \"stable\"\nruns = {{ schedule = \"{scheduler}\" }}\n"
-        ));
-        assert_eq!(
-            repo.policy().environments(&at),
-            Ok(vec![applied(
-                environment(None, "close", "stable", false, &[], None),
-                AppliedBy::Schedule(scheduler.into()),
-            )]),
-            "{scheduler}"
-        );
-    }
-}
-
-#[test]
-fn an_environment_applied_by_nothing_writes_no_runs() {
-    let repo = Repo::new();
-    let at = repo.at("[environments.site]\nchannel = \"stable\"\n\
-         target.nix_cache = { attic = \"fleet:site\" }\n");
-    let answered = repo.policy().environments(&at).unwrap();
-    assert_eq!(
-        answered,
-        vec![environment(
-            None,
-            "site",
-            "stable",
-            false,
-            &[],
-            Some(("nix_cache", serde_json::json!({ "attic": "fleet:site" }))),
-        )]
-    );
-    assert_eq!(answered[0].applied_by, None);
-}
-
-// Requirement: The environments are unreadable as the channels are
-
-#[test]
-fn no_environment_declared_and_no_file_answer_an_empty_list() {
-    let repo = Repo::new();
-    let none = repo.commit();
-    assert_eq!(repo.policy().environments(&none), Ok(vec![]));
-    let at = repo.at(&format!("{}[channels.edge]\n", ci_table()));
-    assert_eq!(repo.policy().environments(&at), Ok(vec![]));
-}
-
-// Requirement: A manual environment has a channel of its own
-
-#[test]
-fn prod_waits_on_stable_with_a_channel_of_its_own() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
-        ci_table()
-    ));
-    let mut all = givens(None);
-    all.push(declared(id(None, "prod"), bound("stable")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "prod")),
-        Ok(Required::Channel {
-            claims: vec![],
-            bound_to: Some(ChannelName::new("stable")),
-            promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
-        })
-    );
-}
-
-// Requirement: An after environment has a channel bound to theirs
-
-/// Bound to `to` and coming after `environments`, in their order.
-fn bound_after(to: &str, environments: &[&str]) -> Moves {
-    Moves::Bound {
-        to: ChannelName::new(to),
-        after: environments
-            .iter()
-            .map(|e| EnvironmentName::new(*e))
-            .collect(),
-    }
-}
-
-#[test]
-fn eu_after_us_is_bound_to_us_and_comes_after_it() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[environments.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n",
-    );
-    let mut all = givens(None);
-    all.push(declared(id(None, "us"), bound("stable")));
-    all.push(declared(id(None, "eu"), bound_after("us", &["us"])));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-}
-
-#[test]
-fn a_channel_an_after_makes_comes_after_its_environments_in_the_order_written() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[environments.us]\nchannel = \"stable\"\n\n[environments.ca]\nchannel = \"stable\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
-    );
-    let mut all = givens(None);
-    all.push(declared(
-        id(None, "eu"),
-        bound_after("stable", &["us", "ca"]),
-    ));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-}
-
-// Requirement: The policy for an after channel requires a report of each
-// environment
-
-/// A report of `environment` by `signers`, asked of every artifact.
-fn report_of(environment: &str, signers: Vec<NamedSigner>) -> RequiredClaim {
-    RequiredClaim {
-        kind: ClaimKind::Report,
-        check: None,
-        environment: Some(EnvironmentName::new(environment)),
-        signers,
-        asked_of: AskedOf::Every,
-    }
-}
-
-/// `us` waiting on `stable`, and `eu` after it.
-const EU_AFTER_US: &str = "[environments.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-     [environments.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n";
-
-#[test]
-fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promoter() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"promotion\", \"report\"]\n\n\
-         {EU_AFTER_US}\n[channels.eu]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        signers()
-    ));
-    let deployer = NamedSigner {
-        id: SignerId::new("deployer"),
-        verified_by: "ssh-ed25519 DDDD".into(),
-        kinds: vec![ClaimKind::Promotion, ClaimKind::Report],
-        checks: vec![],
-    };
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "eu")),
-        Ok(Required::Channel {
-            claims: vec![
-                RequiredClaim {
-                    kind: ClaimKind::Provenance,
-                    check: None,
-                    environment: None,
-                    signers: vec![laptop()],
-                    asked_of: AskedOf::Every,
-                },
-                report_of("us", vec![deployer.clone()]),
-            ],
-            bound_to: Some(ChannelName::new("us")),
-            promoted_by: vec![deployer.clone()],
-            approvers: Approvers::NoneNamed(vec![deployer.clone()]),
-        })
-    );
-    // us, which a manual environment makes, comes after none and
-    // requires no report.
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "us")),
-        Ok(Required::Channel {
-            claims: vec![],
-            bound_to: Some(ChannelName::new("stable")),
-            promoted_by: vec![deployer.clone()],
-            approvers: Approvers::NoneNamed(vec![deployer]),
-        })
-    );
-}
-
-#[test]
-fn a_channel_after_two_environments_requires_a_report_of_each_in_the_order_written() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
-         [environments.us]\nchannel = \"stable\"\n\n[environments.ca]\nchannel = \"stable\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
-        ci_table()
-    ));
-    let deployer = NamedSigner {
-        id: SignerId::new("deployer"),
-        verified_by: "ssh-ed25519 DDDD".into(),
-        kinds: vec![ClaimKind::Report],
-        checks: vec![],
-    };
-    let required = channel_policy(&repo, &at, &id(None, "eu")).unwrap();
-    assert_eq!(
-        required.claims(),
-        [
-            report_of("us", vec![deployer.clone()]),
-            report_of("ca", vec![deployer]),
-        ]
-    );
-    assert_eq!(required.promoted_by(), [ci()]);
-}
-
-#[test]
-fn nobody_may_report_so_eus_report_of_us_names_no_signer() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}{}{EU_AFTER_US}", ci_table(), signers()));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "eu")),
-        Ok(Required::Channel {
-            claims: vec![report_of("us", vec![])],
-            bound_to: Some(ChannelName::new("us")),
-            promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
-        })
-    );
-}
-
-// Requirement: report is a kind a signer may claim
-
-#[test]
-fn the_deployer_may_report() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"provenance\", \"report\"]\n\n{EU_AFTER_US}",
-        ci_table()
-    ));
-    let deployer = NamedSigner {
-        id: SignerId::new("deployer"),
-        verified_by: "ssh-ed25519 DDDD".into(),
-        kinds: vec![ClaimKind::Provenance, ClaimKind::Report],
-        checks: vec![],
-    };
-    let required = channel_policy(&repo, &at, &id(None, "eu")).unwrap();
-    assert_eq!(required.claims(), [report_of("us", vec![deployer])]);
-    assert_eq!(required.promoted_by(), [ci()]);
-}
-
-#[test]
-fn the_one_host_may_claim_provenance_alone_and_neither_promotes_nor_reports() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}\n{EU_AFTER_US}", laptop_alone()));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "eu")),
-        Ok(Required::Channel {
-            claims: vec![report_of("us", vec![])],
-            bound_to: Some(ChannelName::new("us")),
-            promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![]),
-        })
-    );
-    let acceptance = repo
-        .policy()
-        .policy_for(&at, &Audience::Acceptance)
-        .unwrap();
-    assert_eq!(
-        acceptance.claims()[0].signers,
-        [laptop()],
-        "laptop may claim more than provenance"
-    );
-}
-
-// Requirement: An environment's channel is named for it
-
-#[test]
-fn a_line_that_restates_prods_binding_adds_its_claims() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-         [channels.prod]\nbound_to = \"stable\"\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        ci_table(),
-        signers()
-    ));
-    let mut all = givens(None);
-    all.push(declared(id(None, "prod"), bound("stable")));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "prod")).map(|r| r.claims().to_vec()),
-        Ok(vec![RequiredClaim {
-            kind: ClaimKind::Provenance,
-            check: None,
-            environment: None,
-            signers: vec![laptop()],
-            asked_of: AskedOf::Every,
-        },])
-    );
-}
-
-// Requirement: The table in force lays the fragment beneath the file
-
-#[test]
-fn the_shipped_fragment_declares_beta_and_stable_and_holds_nothing_off() {
-    let givens = Givens::read(GIVENS).expect("the shipped fragment parses");
-    let read: Vec<(&str, bool, Moves)> = givens
-        .channels
-        .iter()
-        .map(|(name, table)| {
-            let full = format!("[channels.{name}]");
-            let keys: ChannelTable = toml::Value::Table(laid(table.as_table().unwrap(), None))
-                .try_into()
-                .unwrap();
-            let moves = moves_of(&full, &keys).unwrap();
-            (name.as_str(), givens.holds_off(name), moves)
-        })
-        .collect();
-    assert_eq!(
-        read,
-        [
-            ("beta", false, Moves::EachPublish { prereleases: false }),
-            ("stable", false, bound("beta")),
-        ]
-    );
-}
-
-#[test]
-fn another_fragment_gives_its_channels_alone() {
-    let repo = Repo::new();
-    let none = repo.commit();
-    let policy = repo.with_givens("[channels.edge]\non_each_publish = true\n");
-    assert_eq!(
-        policy.listed(&none),
-        Ok(vec![declared(
-            id(None, "edge"),
-            Moves::EachPublish { prereleases: false }
-        )])
-    );
-}
-
-#[test]
-fn a_fragment_of_other_names_is_read_with_a_line_under_one() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.release]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        ci_table(),
-        signers()
-    ));
-    let policy = repo.with_givens("[channels.nightly]\non_each_publish = true\n\n[channels.release]\nbound_to = \"nightly\"\n",
-    );
-    assert_eq!(
-        policy.listed(&at),
-        Ok(vec![
-            declared(
-                id(None, "nightly"),
-                Moves::EachPublish { prereleases: false }
-            ),
-            declared(id(None, "release"), bound("nightly")),
-        ])
-    );
-    let release = policy
-        .policy_for(&at, &Audience::Channel(id(None, "release")))
-        .unwrap();
-    assert_eq!(release.promoted_by(), &[ci()]);
-    assert_eq!(
-        release.claims(),
-        &[RequiredClaim {
-            kind: ClaimKind::Provenance,
-            check: None,
-            environment: None,
-            signers: vec![laptop()],
-            asked_of: AskedOf::Every,
-        },]
-    );
-}
-
-// Requirement: One line switches a held given on
-
-#[test]
-fn a_held_given_following_each_publish_is_switched_on_by_an_empty_table() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}[channels.canary]\n", ci_table()));
-    let policy = repo.holding();
-    let mut all = givens(None);
-    all.push(declared(
-        id(None, "canary"),
-        Moves::EachPublish { prereleases: true },
-    ));
-    assert_eq!(policy.listed(&at), Ok(sorted(all)));
-    assert_eq!(
-        channel_policy_in(&policy, &at, &id(None, "canary")),
-        Ok(given_policy(vec![], None))
-    );
-}
-
-#[test]
-fn a_held_bound_given_is_switched_on_by_an_empty_table_its_keys_the_fragments() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}[channels.extended]\n", ci_table()));
-    let policy = repo.holding();
-    let mut all = givens(None);
-    all.push(declared(id(None, "extended"), bound("stable")));
-    assert_eq!(policy.listed(&at), Ok(sorted(all)));
-    assert_eq!(
-        channel_policy_in(&policy, &at, &id(None, "extended")),
-        Ok(given_policy(vec![], Some("stable")))
-    );
-}
-
-#[test]
-fn a_held_given_is_switched_on_for_one_component_alone() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.lib.extended]\n",
-        component("lib"),
-        component("web")
-    ));
-    let policy = repo.holding();
-    let mut all = [givens(Some("lib")), givens(Some("web"))].concat();
-    all.push(declared(id(Some("lib"), "extended"), bound("stable")));
-    assert_eq!(policy.listed(&at), Ok(sorted(all)));
-    absent(
-        channel_policy_in(&policy, &at, &id(Some("web"), "extended")),
-        "the channel web/extended",
-    );
-}
-
-#[test]
-fn a_channel_held_off_is_no_channel() {
-    let repo = Repo::new();
-    let policy = repo.holding();
-    let at = repo.at(&signers());
-    assert_eq!(policy.listed(&at), Ok(givens(None)));
-    absent(
-        channel_policy_in(&policy, &at, &id(None, "canary")),
-        "the channel canary",
-    );
-}
-
-// Requirement: A signer claims only the kinds its table names
-
-/// `[signers.laptop]` for provenance alone, and `[acceptance]` requiring
-/// its provenance.
-fn laptop_alone() -> String {
-    format!(
-        "[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n\n\
-         [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n"
-    )
-}
-
-/// A provenance by `signers`, asked of every artifact.
-fn provenance_by(signers: Vec<NamedSigner>) -> RequiredClaim {
-    RequiredClaim {
-        kind: ClaimKind::Provenance,
-        check: None,
-        environment: None,
-        signers,
-        asked_of: AskedOf::Every,
-    }
-}
-
-#[test]
-fn a_laptops_policy_names_it_for_provenance_alone_and_no_promoter_of_the_givens() {
-    let repo = Repo::new();
-    let at = repo.at(&laptop_alone());
-    assert_eq!(
-        repo.policy().policy_for(&at, &Audience::Acceptance),
-        Ok(Required::Acceptance {
-            claims: vec![provenance_by(vec![laptop()])],
-        })
-    );
-    for (channel, bound_to) in [("beta", None), ("stable", Some(ChannelName::new("beta")))] {
-        assert_eq!(
-            channel_policy(&repo, &at, &id(None, channel)),
-            Ok(Required::Channel {
-                claims: vec![],
-                bound_to,
-                promoted_by: vec![],
-                approvers: Approvers::NoneNamed(vec![]),
-            }),
-            "{channel}"
-        );
-    }
-}
-
-#[test]
-fn a_file_naming_a_promoter_answers_its_provenance_signer_as_written() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}{}", ci_table(), laptop_alone()));
-    assert_eq!(
-        repo.policy().policy_for(&at, &Audience::Acceptance),
-        Ok(Required::Acceptance {
-            claims: vec![provenance_by(vec![laptop()])],
-        })
-    );
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "beta")),
-        Ok(given_policy(vec![], None))
-    );
-}
-
-#[test]
-fn a_file_naming_no_provenance_signer_is_answered_as_written() {
-    let repo = Repo::new();
-    let at = repo.at(
-        "[signers.box]\nssh = \"ssh-ed25519 BBBB\"\nkinds = [\"verdict\"]\nchecks = [\"cli:test\"]\n\n\
-         [acceptance]\nrequire = [{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }]\n",
-    );
-    let required = repo
-        .policy()
-        .policy_for(&at, &Audience::Acceptance)
-        .unwrap();
-    assert_eq!(required.claims()[0].signers[0].kinds, [ClaimKind::Verdict]);
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "beta")),
-        Ok(Required::Channel {
-            claims: vec![],
-            bound_to: None,
-            promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![]),
-        })
-    );
-}
-
-/// `[signers.laptop]` and `[signers.desk]`, each for provenance alone,
-/// and no signer that may claim a promotion.
-fn two_publishers() -> String {
-    format!(
-        "[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\"]\n\n\
-         [signers.desk]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"provenance\"]\n\n"
-    )
-}
-
-#[test]
-fn two_publishers_and_no_promoter_are_answered_as_written_and_no_channel_names_a_promoter() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\", \"desk\"] }}]\n\n\
-         [layout]\nrequire = [{{ kind = \"provenance\", signers = [\"desk\"] }}]\n\n\
-         [channels.edge]\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
-        two_publishers()
-    ));
-    let desk = NamedSigner {
-        id: SignerId::new("desk"),
-        verified_by: "ssh-ed25519 DDDD".into(),
-        kinds: vec![ClaimKind::Provenance],
-        checks: vec![],
-    };
-    assert_eq!(
-        repo.policy().policy_for(&at, &Audience::Acceptance),
-        Ok(Required::Acceptance {
-            claims: vec![provenance_by(vec![laptop(), desk.clone()])],
-        })
-    );
-    assert_eq!(
-        repo.policy().policy_for(&at, &Audience::Layout),
-        Ok(Required::Layout {
-            claims: vec![provenance_by(vec![desk.clone()])],
-            given: false,
-            signers: vec![laptop(), desk],
-        })
-    );
-    for (channel, claims, bound_to) in [
-        ("beta", vec![], None),
-        ("edge", vec![provenance_by(vec![laptop()])], None),
-        ("stable", vec![], Some(ChannelName::new("beta"))),
+    for (text, kept) in [
+        ("[cache]\nkeep_days = 14\n", (14, false)),
+        ("[cache]\nkeep_days = 0\n", (0, false)),
+        ("[cache]\n", (30, true)),
+        ("outputs = []\n", (30, true)),
     ] {
+        let at = repo.at(text);
         assert_eq!(
-            channel_policy(&repo, &at, &id(None, channel)),
-            Ok(Required::Channel {
-                claims,
-                bound_to,
-                promoted_by: vec![],
-                approvers: Approvers::NoneNamed(vec![]),
+            repo.policy().cache_kept(&at),
+            Ok(Keeping {
+                days: kept.0,
+                given: kept.1
             }),
-            "{channel}"
-        );
-    }
-    let mut all = givens(None);
-    all.push(declared(id(None, "edge"), Moves::Promotion));
-    assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
-}
-
-// Requirement: Acceptance is no kind a signer claims or a require names
-
-#[test]
-fn the_signer_that_moved_channels_keeps_its_moves_with_promotion_alone() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}",
-        signer_table("gate", "[\"promotion\"]"),
-        laptop_alone()
-    ));
-    assert_eq!(
-        repo.policy().policy_for(&at, &Audience::Acceptance),
-        Ok(Required::Acceptance {
-            claims: vec![provenance_by(vec![laptop()])],
-        })
-    );
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "beta")).map(|r| r.promoted_by().to_vec()),
-        Ok(vec![named_signer("gate", vec![ClaimKind::Promotion])])
-    );
-}
-
-// Requirement: A held given is answered with the line that switches it on
-
-fn held(channel: ChannelId, moves: Moves, switch: &str) -> HeldChannel {
-    HeldChannel {
-        channel: declared(channel, moves),
-        switch: switch.into(),
-    }
-}
-
-/// That no channel the channels answer at `at` holds off is among its
-/// channels in force.
-fn none_in_both(policy: &Judged, at: &Revision) {
-    let answer = policy.channels(at).unwrap();
-    for given in &answer.held {
-        assert!(
-            !answer
-                .in_force
-                .iter()
-                .any(|c| c.channel == given.channel.channel),
-            "{} is both held off and in force",
-            given.channel.channel
+            "{text}"
         );
     }
 }
-
-#[test]
-fn with_nothing_switched_on_the_held_givens_are_held_off_with_their_lines() {
-    let repo = Repo::new();
-    let at = repo.at(&signers());
-    let policy = repo.holding();
-    let answer = policy.channels(&at).unwrap();
-    assert_eq!(
-        answer.held,
-        [
-            held(
-                id(None, "canary"),
-                Moves::EachPublish { prereleases: true },
-                "[channels.canary]"
-            ),
-            held(id(None, "extended"), bound("stable"), "[channels.extended]"),
-        ]
-    );
-    assert_eq!(answer.in_force, givens(None));
-    none_in_both(&policy, &at);
-    repo.remove();
-    let none = repo.commit();
-    assert_eq!(policy.channels(&none), Ok(answer));
-}
-
-#[test]
-fn the_shipped_fragment_holds_no_channel_off() {
-    let repo = Repo::new();
-    let at = repo.at(&signers());
-    let answer = repo.policy().channels(&at).unwrap();
-    assert!(answer.held.is_empty(), "{answer:?}");
-    assert_eq!(answer.in_force, givens(None));
-}
-
-#[test]
-fn one_components_held_given_switched_on_leaves_the_held_givens_and_joins_the_channels() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.lib.canary]\n",
-        component("lib"),
-        component("web")
-    ));
-    let policy = repo.holding();
-    let answer = policy.channels(&at).unwrap();
-    assert_eq!(
-        answer.held,
-        [
-            held(
-                id(Some("web"), "canary"),
-                Moves::EachPublish { prereleases: true },
-                "[channels.web.canary]"
-            ),
-            held(
-                id(Some("lib"), "extended"),
-                bound("stable"),
-                "[channels.lib.extended]"
-            ),
-            held(
-                id(Some("web"), "extended"),
-                bound("stable"),
-                "[channels.web.extended]"
-            ),
-        ]
-    );
-    assert!(
-        answer
-            .in_force
-            .iter()
-            .any(|c| c.channel == id(Some("lib"), "canary")),
-        "{answer:?}"
-    );
-    none_in_both(&policy, &at);
-}
-
-#[test]
-fn another_fragments_held_given_is_answered_with_its_line() {
-    let repo = Repo::new();
-    let none = repo.commit();
-    let policy = repo.with_givens("[channels.edge]\non_each_publish = true\n\n[channels.canary]\nheld = true\nbound_to = \"edge\"\n",
-    );
-    assert_eq!(
-        policy.channels(&none),
-        Ok(PolicyChannels {
-            in_force: vec![declared(
-                id(None, "edge"),
-                Moves::EachPublish { prereleases: false }
-            )],
-            held: vec![held(id(None, "canary"), bound("edge"), "[channels.canary]")],
-        })
-    );
-    none_in_both(&policy, &none);
-}
-
-// Requirement: Each required claim is answered with the artifacts it is asked of
-
-/// The box's signer as `signers()` names it.
-fn the_box() -> NamedSigner {
-    NamedSigner {
-        id: SignerId::new("box"),
-        verified_by: "ssh-ed25519 BBBB".into(),
-        kinds: vec![ClaimKind::Verdict],
-        checks: vec![Check::new("cli:test"), Check::new("core:test")],
-    }
-}
-
-#[test]
-fn acceptance_asks_its_provenance_of_every_artifact_and_its_verdict_of_built_ones() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[acceptance]\nrequire = [\n  {{ kind = \"provenance\", signers = [\"laptop\"] }},\n  \
-         {{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }},\n]\n",
-        signers()
-    ));
-    assert_eq!(
-        repo.policy().policy_for(&at, &Audience::Acceptance),
-        Ok(Required::Acceptance {
-            claims: vec![
-                RequiredClaim {
-                    kind: ClaimKind::Provenance,
-                    check: None,
-                    environment: None,
-                    signers: vec![laptop()],
-                    asked_of: AskedOf::Every,
-                },
-                RequiredClaim {
-                    kind: ClaimKind::Verdict,
-                    check: Some(Check::new("cli:test")),
-                    environment: None,
-                    signers: vec![the_box()],
-                    asked_of: AskedOf::Built,
-                },
-            ],
-        })
-    );
-}
-
-#[test]
-fn a_given_channels_line_asks_its_rebuild_of_built_artifacts_and_no_other_claim() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}{}[channels.stable]\nrequire = [{{ kind = \"rebuild\", signers = [\"verifier\"] }}]\n",
-        ci_table(),
-        verifier_table()
-    ));
-    let required = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
-    let asked: Vec<(ClaimKind, AskedOf)> = required
-        .claims()
-        .iter()
-        .map(|c| (c.kind, c.asked_of))
-        .collect();
-    assert_eq!(asked, [(ClaimKind::Rebuild, AskedOf::Built)]);
-}
-
-#[test]
-fn the_one_hosts_beta_requires_no_claim_and_no_acceptance_of_it() {
-    let repo = Repo::new();
-    let at = repo.at(&laptop_alone());
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "beta")).map(|r| r.claims().to_vec()),
-        Ok(vec![])
-    );
-}
-
-#[test]
-fn a_promotion_a_line_requires_is_asked_of_every_artifact() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[channels.stable]\nrequire = [{{ kind = \"promotion\", signers = [\"ci\"] }}]\n",
-        ci_table()
-    ));
-    assert_eq!(
-        channel_policy(&repo, &at, &id(None, "stable")).map(|r| r.claims().to_vec()),
-        Ok(vec![RequiredClaim {
-            kind: ClaimKind::Promotion,
-            check: None,
-            environment: None,
-            signers: vec![ci()],
-            asked_of: AskedOf::Every,
-        }])
-    );
-}
-
-#[test]
-fn a_layouts_verdict_is_asked_of_every_artifact() {
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "{}[layout]\nrequire = [{{ kind = \"verdict\", check = \"cli:test\", signers = [\"box\"] }}]\n",
-        signers()
-    ));
-    let required = repo.policy().policy_for(&at, &Audience::Layout).unwrap();
-    assert_eq!(
-        required.claims(),
-        [RequiredClaim {
-            kind: ClaimKind::Verdict,
-            check: Some(Check::new("cli:test")),
-            environment: None,
-            signers: vec![the_box()],
-            asked_of: AskedOf::Every,
-        }]
-    );
-}
-
-#[test]
-fn the_keeping_time_written_is_answered_written() {
-    let repo = Repo::new();
-    let at = repo.at(&format!("{}[cache]\nkeep_days = 14\n", signers()));
-    assert_eq!(
-        repo.policy().cache_kept(&at),
-        Ok(Keeping {
-            days: 14,
-            given: false
-        })
-    );
-}
-
-#[test]
-fn no_cache_table_answers_the_givens_thirty_days() {
-    let repo = Repo::new();
-    let at = repo.at(&signers());
-    assert_eq!(
-        repo.policy().cache_kept(&at),
-        Ok(Keeping {
-            days: 30,
-            given: true
-        })
-    );
-    let empty = repo.at(&format!("{}[cache]\n", signers()));
-    assert_eq!(
-        repo.policy().cache_kept(&empty),
-        Ok(Keeping {
-            days: 30,
-            given: true
-        }),
-        "an empty [cache] writes no time"
-    );
-}
-
-#[test]
-fn a_revision_with_no_file_answers_the_givens_thirty_days() {
-    let repo = Repo::new();
-    let none = repo.commit();
-    assert_eq!(
-        repo.policy().cache_kept(&none),
-        Ok(Keeping {
-            days: 30,
-            given: true
-        })
-    );
-}
-
-#[test]
-fn keep_days_of_zero_is_answered() {
-    let repo = Repo::new();
-    let at = repo.at("[cache]\nkeep_days = 0\n");
-    assert_eq!(
-        repo.policy().cache_kept(&at),
-        Ok(Keeping {
-            days: 0,
-            given: false
-        })
-    );
-}
-
-// Requirement: The profile answers the repository's declarations
-
-/// Two components, as the core's reader read them before this profile
-/// did.
-const TWO: &str = r#"
-[[component]]
-name = "lib"
-outputs = ["lib-pack"]
-paths = ["crates/lib/**"]
-prefix = "lib-v"
-
-[[component]]
-name = "web"
-outputs = ["site", "cli"]
-paths = ["site/**", "crates/web/**"]
-prefix = "web-v"
-"#;
 
 fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str) -> Component {
     Component {
@@ -2248,124 +1052,16 @@ fn declared_component(name: &str, outputs: &[&str], paths: &[&str], prefix: &str
     }
 }
 
-/// The declarations the file `text` declares at a commit of its own.
-fn declarations_of(text: &str) -> SeamResult<Declarations> {
+/// A file declaring no `[[component]]` declares the one component over
+/// every path, its outputs and projections at the top level, each
+/// projection a name or a table naming its ecosystem beside a later
+/// reader's keys, its prefix the rule's, and each output's task
+/// (a-version-belongs-to-a-declared-component).
+#[test]
+fn the_one_component_is_read_from_the_top_level_under_its_rule() {
     let repo = Repo::new();
-    let at = repo.at(text);
-    repo.policy().declarations(&at)
-}
-
-#[test]
-fn two_components_and_a_task_are_answered_as_written() {
-    let text = "[[component]]\nname = \"lib\"\noutputs = [\"library\"]\npaths = [\"lib/**\"]\n\
-                prefix = \"lib-v\"\nprojections = { library = \"file\" }\n\n\
-                [[component]]\nname = \"app\"\noutputs = [\"server\"]\npaths = [\"app/**\"]\n\
-                prefix = \"app-v\"\nprojections = { server = \"image\" }\n\n\
-                [build.outputs.server]\ntask = \"app:build\"\n";
-    let declared = declarations_of(text).unwrap();
-    assert_eq!(
-        declared.components,
-        [
-            declared_component("lib", &["library"], &["lib/**"], "lib-v"),
-            declared_component("app", &["server"], &["app/**"], "app-v"),
-        ]
-    );
-    assert_eq!(
-        declared.tasks,
-        BTreeMap::from([(OutputName::new("server"), BuildTask::new("app:build"))])
-    );
-    assert_eq!(declared.task_of(&OutputName::new("library")).task, None);
-    assert_eq!(declared.rule, VersionRule::default());
-    assert_eq!(
-        declared
-            .projection_of(&ComponentName::new("app"), &OutputName::new("server"))
-            .map(Ecosystem::as_str),
-        Some("image")
-    );
-}
-
-#[test]
-fn the_one_component_is_answered_with_its_prefix_projection_and_task() {
-    let declared = declarations_of(
-        "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n[version]\nprefix = \"r\"\n\n\
-         [build.outputs.site]\ntask = \"web:build\"\n",
-    )
-    .unwrap();
-    assert_eq!(
-        declared.components,
-        [declared_component("repository", &["site"], &["**"], "r")]
-    );
-    assert_eq!(declared.rule.prefix, "r");
-    assert_eq!(
-        declared
-            .projection_of(&ComponentName::new("repository"), &OutputName::new("site"))
-            .map(Ecosystem::as_str),
-        Some("file")
-    );
-    assert_eq!(
-        declared.task_of(&OutputName::new("site")).task,
-        Some(BuildTask::new("web:build"))
-    );
-}
-
-#[test]
-fn no_file_at_the_revision_is_the_one_component_under_the_given_rule() {
-    let repo = Repo::new();
-    repo.remove();
-    let at = repo.commit();
-    assert_eq!(
-        repo.policy().declarations(&at),
-        Ok(Declarations::one_component())
-    );
-}
-
-#[test]
-fn a_file_committed_after_the_revision_is_not_read() {
-    let repo = Repo::new();
-    let earlier = repo.at(TWO);
-    repo.at("[version]\nprefix = \"x\"\n");
-    let declared = repo.policy().declarations(&earlier).unwrap();
-    assert_eq!(
-        declared
-            .components
-            .iter()
-            .map(|c| c.name.as_str())
-            .collect::<Vec<_>>(),
-        ["lib", "web"]
-    );
-}
-
-#[test]
-fn a_checkouts_edit_of_the_declarations_is_not_read() {
-    let repo = Repo::new();
-    let at = repo.at(TWO);
-    repo.write("[version]\nprefix = \"x\"\n");
-    let declared = repo.policy().declarations(&at).unwrap();
-    assert_eq!(declared.components.len(), 2);
-    assert_eq!(declared.rule, VersionRule::default());
-}
-
-#[test]
-fn two_components_are_read_each_with_its_own_outputs_paths_and_prefix() {
-    assert_eq!(
-        declarations_of(TWO).unwrap().components,
-        [
-            declared_component("lib", &["lib-pack"], &["crates/lib/**"], "lib-v"),
-            declared_component(
-                "web",
-                &["site", "cli"],
-                &["site/**", "crates/web/**"],
-                "web-v"
-            ),
-        ]
-    );
-}
-
-#[test]
-fn a_file_with_no_component_is_one_component_under_its_rule() {
-    let declared = declarations_of(
-        r#"
-outputs = ["site"]
+    let at = repo.at(r#"
+outputs = ["site", "cli"]
 
 [version]
 prefix = "release-"
@@ -2374,11 +1070,14 @@ prerelease = "dev"
 features_always_bump_minor = false
 breaking_always_bump_major = false
 
-[projections.site]
-ecosystem = "a later reader's"
-"#,
-    )
-    .unwrap();
+[projections]
+site = "file"
+cli = { ecosystem = "eco-b", later = "a later reader's" }
+
+[build.outputs.site]
+task = "web:build"
+"#);
+    let declared = repo.policy().declarations(&at).unwrap();
     assert_eq!(
         declared.rule,
         VersionRule {
@@ -2393,58 +1092,28 @@ ecosystem = "a later reader's"
         declared.components,
         [declared_component(
             "repository",
-            &["site"],
+            &["site", "cli"],
             &["**"],
             "release-"
         )]
     );
-}
-
-#[test]
-fn a_components_outputs_are_read_with_their_ecosystems() {
-    let policy = TWO
-        .replace(
-            "prefix = \"lib-v\"\n",
-            "prefix = \"lib-v\"\nprojections = { lib-pack = \"eco-a\" }\n",
-        )
-        .replace(
-            "prefix = \"web-v\"\n",
-            "prefix = \"web-v\"\n[component.projections]\nsite = \"file\"\ncli = { ecosystem = \"eco-b\", later = \"a later reader's\" }\n",
-        );
-    let declared = declarations_of(&policy).unwrap();
-    let of = |c: &str, o: &str| {
-        declared
-            .projection_of(&ComponentName::new(c), &OutputName::new(o))
-            .map(|e| e.as_str().to_string())
-    };
-    assert_eq!(of("lib", "lib-pack").as_deref(), Some("eco-a"));
-    assert_eq!(of("web", "site").as_deref(), Some("file"));
-    assert_eq!(of("web", "cli").as_deref(), Some("eco-b"));
-    assert_eq!(of("lib", "site"), None);
-    assert_eq!(of("other", "lib-pack"), None);
-    assert_eq!(declared.projections[&ComponentName::new("web")].len(), 2);
-}
-
-#[test]
-fn the_one_components_projections_are_read_from_the_top_level() {
-    let declared =
-        declarations_of("outputs = [\"site\", \"cli\"]\n[projections]\nsite = \"file\"\n").unwrap();
     let one = ComponentName::new("repository");
-    assert_eq!(
+    let packed = |output: &str| {
         declared
-            .projection_of(&one, &OutputName::new("site"))
-            .map(|e| e.as_str()),
-        Some("file")
+            .projection_of(&one, &OutputName::new(output))
+            .map(Ecosystem::as_str)
+    };
+    assert_eq!(
+        (packed("site"), packed("cli")),
+        (Some("file"), Some("eco-b"))
     );
-    assert_eq!(declared.projection_of(&one, &OutputName::new("cli")), None);
-}
-
-// Requirement: No component's tag enters a reserved space
-
-#[test]
-fn a_prefix_that_only_begins_like_a_space_is_read() {
-    let declared = declarations_of(&TWO.replace("web-v", "artifact-v")).unwrap();
-    assert_eq!(declared.components[1].prefix, "artifact-v");
+    assert_eq!(
+        (
+            declared.task_of(&OutputName::new("site")).task,
+            declared.task_of(&OutputName::new("cli")).task
+        ),
+        (Some(BuildTask::new("web:build")), None)
+    );
 }
 
 // Requirement: A file that breaks the policy's form is unreadable,
@@ -2519,23 +1188,4 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             insta::assert_snapshot!(asked(&text, &givens));
         });
     });
-}
-
-// Requirement: Signers are named with their verifier and their reach
-
-#[test]
-fn a_workflow_identity_listed_promotes_beta_verified_by_that_identity() {
-    let identity = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main";
-    let repo = Repo::new();
-    let at = repo.at(&format!(
-        "[signers.main]\nworkflow = \"{identity}\"\nkinds = [\"provenance\", \"promotion\"]\n"
-    ));
-    let main = NamedSigner {
-        id: SignerId::new("main"),
-        verified_by: identity.into(),
-        kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
-        checks: vec![],
-    };
-    let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
-    assert_eq!(beta.promoted_by(), [main]);
 }

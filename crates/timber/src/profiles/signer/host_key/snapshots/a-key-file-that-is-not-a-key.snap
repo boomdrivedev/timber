@@ -1,0 +1,5 @@
+---
+source: crates/timber/src/profiles/signer/host_key/tests.rs
+expression: "answer.replace(&dir.path().display().to_string(), \"<dir>\")"
+---
+sign: the signer (host key) could not read the key file <dir>/host; it said: PEM preamble contains invalid data (NUL byte)

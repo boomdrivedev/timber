@@ -1,0 +1,5 @@
+---
+source: crates/timber/src/profiles/signer/host_key/tests.rs
+expression: "answer.replace(&dir.path().display().to_string(), \"<dir>\")"
+---
+sign: the signer (host key) refused: it refused; it said: the key file <dir>/host has a passphrase; timber signs with none to type

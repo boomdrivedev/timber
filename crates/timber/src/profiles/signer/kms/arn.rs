@@ -117,9 +117,9 @@ fn is_id(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use proptest::prelude::*;
 
-    const ARN: &str = "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+    use super::*;
 
     fn broken(text: &str) -> String {
         match KeyArn::parse(text) {
@@ -135,14 +135,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_key_arn_parses_with_its_region() {
-        let arn = KeyArn::parse(ARN).unwrap();
-        assert_eq!(arn.region(), "us-west-2");
-        assert_eq!(arn.as_str(), ARN);
-        assert_eq!(arn.to_string(), ARN);
-        let mrk = "arn:aws-us-gov:kms:us-gov-west-1:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab";
-        assert_eq!(KeyArn::parse(mrk).unwrap().region(), "us-gov-west-1");
+    proptest! {
+        /// Every key ARN, a multi-Region key's among them, is the signer's
+        /// name as written and names the region KMS is reached in for it;
+        /// and every text that does not begin `arn:` and name `:kms:` is
+        /// no KMS key's name, in words naming it, so another profile's
+        /// listing is never read as a key
+        /// (the-key-service-signer-takes-a-p-256-key-by-its-arn).
+        #[test]
+        fn every_key_arn_reads_as_itself_in_its_region_and_no_other_text_as_a_key(
+            partition in "[a-z0-9-]{1,12}",
+            region in "[a-z0-9-]{1,16}",
+            account in "[0-9]{12}",
+            id in "(mrk-)?[A-Za-z0-9-]{1,36}",
+            text in "\\PC{0,40}",
+        ) {
+            let written = format!("arn:{partition}:kms:{region}:{account}:key/{id}");
+            let arn = KeyArn::parse(&written).unwrap();
+            prop_assert_eq!(arn.as_str(), written.as_str());
+            prop_assert_eq!(arn.region(), region.as_str());
+            if !means_kms(&text) {
+                prop_assert_eq!(other(&text), format!("{text} is no KMS key ARN; {FORM}"));
+            }
+        }
     }
 
     #[test]
@@ -183,18 +198,6 @@ mod tests {
             ),
         ] {
             assert!(broken(text).contains(says), "{text}: {}", broken(text));
-        }
-    }
-
-    #[test]
-    fn a_bare_id_an_alias_name_or_another_key_names_no_kms_key() {
-        for text in [
-            "1234abcd-12ab-34cd-56ef-1234567890ab",
-            "alias/fleet",
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
-            "",
-        ] {
-            assert_eq!(other(text), format!("{text} is no KMS key ARN; {FORM}"));
         }
     }
 }

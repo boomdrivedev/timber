@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{cache_name, publish, Ask, History, Publish, Published, NOTES};
-use timber_fakes::{FakeBuild, FakeProjection, FakeSigner, FakeStore, Fakes};
+use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
     Declarations, Digest, Ecosystem, Envelope, Held, IndexMeta, Layout, Manifest, Miss, Name,
@@ -322,13 +322,6 @@ impl World {
         verdict
     }
 
-    /// A passing verdict of `check` naming each output's build.
-    pub fn verdicts_for_every_output(&self, check: &str) {
-        for o in ["lib-pack", "lib-docs", "site"] {
-            self.verdict(check, &build_of(o, &self.head), Outcome::Pass, LANDING);
-        }
-    }
-
     /// The cache entry of each of `outputs`' build identities at the head
     /// held in the store under `cache/<build identity>`, as a check job's
     /// push before the landing leaves it
@@ -404,19 +397,6 @@ pub fn resolved_since(store: &FakeStore, since: usize) -> Vec<String> {
         .iter()
         .filter(|c| c.op == timber_fakes::StoreOp::Resolve)
         .map(|c| c.given["name"].as_str().unwrap().to_string())
-        .collect()
-}
-
-/// The calls a fake build recorded, by operation.
-pub fn build_ops(build: &FakeBuild) -> Vec<timber_fakes::BuildOp> {
-    build.calls().into_iter().map(|c| c.op).collect()
-}
-
-/// Every envelope `envelopes` holds that the host signed.
-pub fn by_host(envelopes: &[Envelope]) -> Vec<&Envelope> {
-    envelopes
-        .iter()
-        .filter(|e| e.signatures.iter().any(|s| s.signer.as_str() == HOST))
         .collect()
 }
 
