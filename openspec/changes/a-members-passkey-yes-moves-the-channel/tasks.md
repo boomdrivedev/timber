@@ -51,7 +51,7 @@ built in `target/tools` as `cli:tools` builds it.
 
 ## 7. Rules proposed to Boom
 
-- [ ] 7.1 Propose to Boom, with this change's design as provenance and each claim's sources named: the form of a member's listing and signature (design 1, 2), its extension's OID the first arc under Boomdrive's private enterprise number, as a decision binding timber and boomdrive-cloud; a person's move counted only through a member's signature, an unbound channel's asking the build record (design 4), as an invariant resting on `only-the-gate-accepts-or-promotes@86cfe5e04b04`; how a person's move is asked and recorded (design 5, 6) as a decision; and a new version of `a-signers-name-names-one-key-and-never-moves`, or of the version the unit ahead proposed, naming one member under one root (design 10). Check: `devenv shell -- boom show <name>` for each, naming it proposed.
+- [x] 7.1 Propose to Boom, with this change's design as provenance and each claim's sources named: the form of a member's listing and signature (design 1, 2), its extension's OID the first arc under Boomdrive's private enterprise number, as a decision binding timber and boomdrive-cloud; a person's move counted only through a member's signature, an unbound channel's asking the build record (design 4), as an invariant resting on `only-the-gate-accepts-or-promotes@86cfe5e04b04`; how a person's move is asked and recorded (design 5, 6) as a decision; and a new version of `a-signers-name-names-one-key-and-never-moves`, or of the version the unit ahead proposed, naming one member under one root (design 10). Check: `devenv shell -- boom show <name>` for each, naming it proposed.
 
 ## 8. The passkey extension's OID
 
