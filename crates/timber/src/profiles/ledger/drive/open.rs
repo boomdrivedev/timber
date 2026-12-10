@@ -236,7 +236,7 @@ pub static REPORTS: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::integer("seq").primary_key())
         .column(Column::text("repository"))
         .column(Column::text("component"))
-        .column(Column::text("environment"))
+        .column(Column::text("installation"))
         .column(Column::text("channel"))
         .column(Column::text("index"))
         .column(Column::text("digest"))
@@ -254,7 +254,7 @@ pub static REFUSALS: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("component").nullable())
         .column(Column::text("version").nullable())
         .column(Column::text("channel").nullable())
-        .column(Column::text("environment").nullable())
+        .column(Column::text("installation").nullable())
         .column(Column::text("index").nullable())
         .column(Column::json("source"))
         .column(Column::text("words"))
@@ -270,7 +270,7 @@ pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("repository"))
         .column(Column::text("branch"))
         .column(Column::text("revision"))
-        .column(Column::json("environments"))
+        .column(Column::json("installations"))
         .column(Column::json("channels"))
         .column(Column::text("at"))
 });
@@ -301,7 +301,7 @@ pub fn schema() -> Arc<Schema> {
                     ("repository", json!(e.repository.0)),
                     ("branch", json!(e.branch)),
                     ("revision", json!(e.revision.0)),
-                    ("environments", json!(e.environments)),
+                    ("installations", json!(e.installations)),
                     ("channels", json!(e.channels)),
                     ("at", json!(e.at)),
                 ],
@@ -366,7 +366,7 @@ fn four_tables() -> SchemaBuilder {
                     ("seq", seq(context)),
                     ("repository", json!(e.repository.0)),
                     ("component", json!(e.component.0)),
-                    ("environment", json!(e.environment.0)),
+                    ("installation", json!(e.installation.0)),
                     ("channel", json!(e.channel.0)),
                     ("index", json!(e.index.0)),
                     ("digest", json!(e.digest.0)),
@@ -386,7 +386,7 @@ fn four_tables() -> SchemaBuilder {
                     ("component", json!(e.component)),
                     ("version", json!(e.version)),
                     ("channel", json!(e.channel)),
-                    ("environment", json!(e.environment)),
+                    ("installation", json!(e.installation)),
                     ("index", json!(e.index)),
                     ("source", json!(e.source)),
                     ("words", json!(e.words)),
@@ -653,8 +653,8 @@ mod tests {
             assert_eq!(policies[0]["branch"], "main");
             let declared = example("Declared", 0);
             assert_eq!(
-                json_of(&policies[0]["environments"]),
-                declared["environments"]
+                json_of(&policies[0]["installations"]),
+                declared["installations"]
             );
             assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
         });
@@ -844,5 +844,25 @@ mod tests {
             assert!(words.contains("v1.Refused"), "{words}");
             assert_eq!(rows(&store, "publishes").len(), 0);
         });
+    }
+
+    // Requirement: Version 1 names what follows a channel an installation
+
+    #[test]
+    fn an_event_under_the_key_of_before_is_refused_by_version_1() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Reported.schema.json");
+        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let reported = file["examples"][0].clone();
+        assert!(Event::read("v1.Reported", reported.clone()).is_ok());
+        let mut before = reported;
+        let named = before
+            .as_object_mut()
+            .unwrap()
+            .remove("installation")
+            .unwrap();
+        before["environment"] = named; // boom: allow environment
+        let refused = Event::read("v1.Reported", before).expect_err("version 1 read it");
+        assert!(refused.to_string().contains("v1.Reported"), "{refused}");
     }
 }

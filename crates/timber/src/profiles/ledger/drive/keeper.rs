@@ -513,7 +513,7 @@ impl<'a> Keeper<'a> {
                 Event::Reported(v1::Reported {
                     repository: bound,
                     component: v1::Component(report.component.to_string()),
-                    environment: v1::Environment(report.installation.to_string()),
+                    installation: v1::Installation(report.installation.to_string()),
                     channel: v1::Channel(report.channel.to_string()),
                     index: v1::Digest(report.index.to_string()),
                     digest: v1::Digest(digest.to_string()),
@@ -555,7 +555,7 @@ impl<'a> Keeper<'a> {
                 component: refused.component.as_ref().map(ToString::to_string),
                 version: refused.version.as_ref().map(ToString::to_string),
                 channel: refused.channel.as_ref().map(ToString::to_string),
-                environment: refused.installation.as_ref().map(ToString::to_string),
+                installation: refused.installation.as_ref().map(ToString::to_string),
                 index: refused.index.as_ref().map(ToString::to_string),
                 source: v1::Source {
                     seam: serde_json::from_value(
@@ -631,7 +631,7 @@ impl<'a> Keeper<'a> {
         let what = format!("the reports of {installation} of {component}");
         let read = self.read().map_err(|said| self.unreadable(&what, said))?;
         let filter = format!(
-            "environment = {} and component = {}",
+            "installation = {} and component = {}",
             literal(installation.as_str()),
             literal(component.as_str())
         );
@@ -769,12 +769,12 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
         repository: bound,
         branch: policy.branch.to_string(),
         revision: v1::Revision(policy.revision.to_string()),
-        environments: policy
+        installations: policy
             .installations
             .iter()
-            .map(|e| v1::DeclaredEnvironmentsItem {
+            .map(|e| v1::DeclaredInstallationsItem {
                 component: v1::Component(e.component.to_string()),
-                environment: v1::Environment(e.installation.to_string()),
+                installation: v1::Installation(e.installation.to_string()),
                 channel: v1::Channel(e.channel.to_string()),
                 applied_by: e.applied_by.as_ref().map(applied_by_written),
             })
@@ -789,7 +789,7 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
                 after: c
                     .after
                     .iter()
-                    .map(|e| v1::Environment(e.to_string()))
+                    .map(|e| v1::Installation(e.to_string()))
                     .collect(),
             })
             .collect(),
@@ -799,22 +799,22 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
 
 /// What runs an apply as the event writes it: the binding by `by` and its
 /// one name by `name`, since weir takes no union of strings.
-fn applied_by_written(applied_by: &AppliedBy) -> v1::DeclaredEnvironmentsItemAppliedBy {
-    use v1::DeclaredEnvironmentsItemAppliedByBy as By;
+fn applied_by_written(applied_by: &AppliedBy) -> v1::DeclaredInstallationsItemAppliedBy {
+    use v1::DeclaredInstallationsItemAppliedByBy as By;
     let (by, name) = match applied_by {
         AppliedBy::Ci(name) => (By::Ci, name),
         AppliedBy::Kind(name) => (By::Kind, name),
         AppliedBy::Schedule(name) => (By::Schedule, name),
     };
-    v1::DeclaredEnvironmentsItemAppliedBy {
+    v1::DeclaredInstallationsItemAppliedBy {
         by,
         name: name.clone(),
     }
 }
 
 /// What runs an apply, read back from the event's `by` and `name`.
-fn applied_by_read(written: &v1::DeclaredEnvironmentsItemAppliedBy) -> AppliedBy {
-    use v1::DeclaredEnvironmentsItemAppliedByBy as By;
+fn applied_by_read(written: &v1::DeclaredInstallationsItemAppliedBy) -> AppliedBy {
+    use v1::DeclaredInstallationsItemAppliedByBy as By;
     let name = written.name.clone();
     match written.by {
         By::Ci => AppliedBy::Ci(name),
@@ -839,7 +839,7 @@ fn json_column<T: serde::de::DeserializeOwned>(
 
 /// The policy a row of `policies` holds.
 fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
-    let installations: Vec<v1::DeclaredEnvironmentsItem> = json_column(row, "environments")?;
+    let installations: Vec<v1::DeclaredInstallationsItem> = json_column(row, "installations")?;
     let channels: Vec<v1::DeclaredChannelsItem> = json_column(row, "channels")?;
     Ok(DeclaredPolicy {
         branch: Branch::new(text_of(row, "branch")?),
@@ -848,7 +848,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
             .iter()
             .map(|e| PolicyInstallation {
                 component: ComponentName::new(e.component.0.as_str()),
-                installation: InstallationName::new(e.environment.0.as_str()),
+                installation: InstallationName::new(e.installation.0.as_str()),
                 channel: ChannelName::new(e.channel.0.as_str()),
                 applied_by: e.applied_by.as_ref().map(applied_by_read),
             })
@@ -951,7 +951,7 @@ fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
         component: named_of(row, "component")?.map(ComponentName::new),
         version: named_of(row, "version")?.map(Version::new),
         channel: named_of(row, "channel")?.map(timber_seams::ChannelName::new),
-        installation: named_of(row, "environment")?.map(InstallationName::new),
+        installation: named_of(row, "installation")?.map(InstallationName::new),
         index: named_of(row, "index")?
             .map(Digest::parse)
             .transpose()
@@ -1309,7 +1309,7 @@ mod tests {
             }
             let written = rows(&store);
             for (row, (_, applied_by)) in written.iter().zip(&made) {
-                let installations: Value = json_column(row, "environments").unwrap();
+                let installations: Value = json_column(row, "installations").unwrap();
                 assert_eq!(installations[0]["applied_by"], *applied_by, "{row:?}");
             }
             assert_eq!(
