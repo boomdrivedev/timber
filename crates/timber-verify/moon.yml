@@ -33,3 +33,29 @@ tasks:
     inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The WebAssembly module built for size by its one recipe and held to
+  # the example exports in bun (test-wasm.sh). It stands apart from the
+  # inherited `test`, whose key changes only with Cargo's files and the
+  # crates' sources and tests
+  # (a-test-tasks-key-changes-only-with-what-its-tests-read): this test also
+  # runs wasm-bindgen, wasm-opt and bun, each named by its store path, and
+  # reads the bun test under module/, which lies outside tests/ so a change
+  # to it leaves `test` as it was. A script, so it takes no argument after
+  # `--` and always runs every example.
+  module:
+    script: 'sh crates/timber-verify/test-wasm.sh'
+    inputs:
+      - '@group(sources)'
+      - 'module/**/*'
+      - 'build-wasm.sh'
+      - 'test-wasm.sh'
+      - 'check-dependencies.sh'
+      - 'project://^?group=sources'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/rust-toolchain.toml'
+      - '$TIMBER_VERIFY_WASM_BINDGEN'
+      - '$TIMBER_VERIFY_WASM_OPT'
+      - '$TIMBER_VERIFY_BUN'
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
