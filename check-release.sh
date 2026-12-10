@@ -13,12 +13,18 @@
 # the release commit: its runs of pushes go one at a time in one group,
 # queued and never cancelled for a later push's, and no job names a group
 # of its own, which would wait on its own run; the version job reckons
-# with next-version.sh, which root:next-version tests, makes the commit
-# and hands on its id; the binaries job makes it again, holds it to that
-# id and builds it with nothing given; the release job does too, tags it,
-# pushes the tag alone and publishes on it; the build job holds main's
-# package to 0.0.0 and its binary to the commit built; neither job's
-# binary names a version
+# with next-version.sh, which root:next-version tests, makes the commit,
+# holds the flake's package to the release's version on it and hands on
+# its id; the binaries job, as sluice's binaries job, installs no Nix,
+# makes the commit again, holds it to that id and builds it with cargo,
+# given nothing, for x86_64 and arm64 Linux, static against musl, and
+# arm64 macOS, and on Linux fails where the binary asks for a program
+# interpreter, so each Linux binary runs on a runner with no Nix
+# (a-timber-release-runs-on-a-runner-with-no-nix); the release job makes
+# the commit again too, tags it, pushes the tag alone and publishes each
+# binary's timber-<system>.tar.gz on it once every binary is built; the
+# build job holds main's package to 0.0.0 and its binary to the commit
+# built; neither job's binary names a version
 # (timbers-binary-names-its-revision-and-its-build); and the conventional
 # job starts at the newest tag by version. It needs git and jq, the
 # shell's, and no credential (tools-at-their-pinned-versions,
@@ -224,6 +230,10 @@ names version 'sh release-commit.sh "${tag#v}"' "makes no release commit"
 names version 'tag: ${{ steps.next.outputs.tag }}' "hands on no tag"
 names version 'commit: ${{ steps.next.outputs.commit }}' "hands on no commit"
 names version 'echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"' "hands on no release commit's id"
+# The flake's package names the release's version on the release commit:
+# the version job has Nix, and the binaries job none.
+names version 'version="$(nix eval --raw .#default.version)"' "reads no package version on the release commit"
+names version '[ "$version" = "${tag#v}" ]' "holds the package to no release's version"
 
 # binaries and release: the release commit made again, held to the
 # version job's.
@@ -234,14 +244,37 @@ for each in binaries release; do
   names "$each" '[ "$made" = "$COMMIT" ]' "holds its commit to no version job's"
 done
 
-# binaries: the package's version is the release's, built with nothing
-# given, and the binary names the commit and no version.
-names binaries 'version="$(nix eval --raw .#default.version)"' "reads no package version"
-names binaries '[ "$version" = "${TAG#v}" ]' "holds the package to no release's version"
-names binaries 'nix build .#default' "builds no package"
+# binaries: sluice's binaries job. cargo builds the release commit with
+# nothing given, by rust-toolchain.toml's Rust, for each target: Linux's
+# static against musl, macOS's with the system's libraries. The job
+# installs no Nix, so its run of each binary is where no Nix is; a Linux
+# binary that asks for a program interpreter fails it; and the binary
+# names the commit and no version. Each is packed as
+# timber-<system>.tar.gz, holding timber.
+for line in 'target: x86_64-unknown-linux-musl' 'target: aarch64-unknown-linux-musl' \
+  'target: aarch64-apple-darwin' 'os: ubuntu-24.04-arm' \
+  'system: x86_64-linux' 'system: aarch64-linux' 'system: aarch64-darwin'; do
+  names binaries "$line" "builds no target of sluice's binaries job's"
+done
+names binaries 'musl-tools' "installs no musl-tools for Linux's static binary"
+names binaries 'rustup toolchain install' "installs no rust-toolchain.toml's Rust"
+names binaries 'rustup target add "$TARGET"' "adds no target"
+names binaries 'cargo build --release --locked -p timber --target "$TARGET"' "builds no binary with cargo"
+names binaries 'readelf -lW' "reads no Linux binary's program headers"
+names binaries 'program interpreter' "fails on no Linux binary that asks for a program interpreter"
 names binaries '"timber revision $COMMIT, built by "*)' \
   "matches timber --version to no revision at the release commit"
+names binaries '-C "target/$TARGET/release" timber' "packs no binary cargo built"
+names binaries 'timber-${{ matrix.system }}.tar.gz' "packs no timber-<system>.tar.gz"
 lacks binaries 'timber ${TAG#v}, revision' "matches timber --version to a version"
+for line in install-nix-action 'nix build' 'nix eval' 'nix shell' result/bin; do
+  lacks binaries "$line" "needs Nix, so runs no binary where no Nix is"
+done
+lacks binaries TIMBER_REVISION "gives the build a revision"
+
+# release: it waits on every binary and publishes each one's asset.
+names release 'needs: [version, binaries]' "waits on no binaries job"
+names release 'timber-*.tar.gz' "publishes no binary's timber-<system>.tar.gz"
 
 # release: the notes, from main's range, then the commit, the tag, the tag
 # pushed alone and the release on it.
@@ -275,5 +308,5 @@ if grep -nE '^    concurrency:' "$ci" >"$scratch/said"; then
   cat "$scratch/said" >&2
 fi
 
-[ "$status" -ne 0 ] || echo "release: release-commit.sh makes one release commit wherever it runs, a build takes timber's version from its tree alone, and CI releases from the release commit, one push at a time"
+[ "$status" -ne 0 ] || echo "release: release-commit.sh makes one release commit wherever it runs, a build takes timber's version from its tree alone, and CI releases from the release commit, one push at a time, with Linux binaries cargo built static and with no Nix"
 exit $status
