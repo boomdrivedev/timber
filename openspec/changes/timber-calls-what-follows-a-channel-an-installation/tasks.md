@@ -26,7 +26,7 @@ session's term hook refuses it.
 
 ## 4. The conformance suite
 
-- [ ] 4.1 In `crates/timber-conformance`, take the new names, and call what follows a channel an installation in each scenario's name and words, each group's comment, the worlds and the fakes' rigs (`installations_of`, `unreadable_installation`, `Declares`' fields), and the register's words for 132's part (conformance-suite and clause-coverage deltas); each scenario keeps the clauses it cites. Check: `devenv shell -- moon run conformance:test` and `devenv shell -- moon run conformance:coverage` pass, and the word check over `crates/timber-conformance`.
+- [x] 4.1 In `crates/timber-conformance`, take the new names, and call what follows a channel an installation in each scenario's name and words, each group's comment, the worlds and the fakes' rigs (`installations_of`, `unreadable_installation`, `Declares`' fields), and the register's words for 132's part (conformance-suite and clause-coverage deltas); each scenario keeps the clauses it cites. Check: `devenv shell -- moon run conformance:test` and `devenv shell -- moon run conformance:coverage` pass, and the word check over `crates/timber-conformance`.
 
 ## 5. The binary
 
