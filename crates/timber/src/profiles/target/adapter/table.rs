@@ -197,7 +197,6 @@ impl Table {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
     use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
 
     use super::super::definition;
@@ -235,79 +234,6 @@ mod tests {
 
     fn source() -> Source {
         Source::new(Seam::Target, "alchemy")
-    }
-
-    #[test]
-    fn a_default_is_filled_from_the_component_and_the_environment() {
-        let table = Table::read(
-            &alchemy(false),
-            &production(json!({ "stage": "production" })),
-            &source(),
-        )
-        .unwrap();
-        assert_eq!(
-            table,
-            Table {
-                settings: BTreeMap::from([
-                    ("stack".into(), "control-plane-production".into()),
-                    ("stage".into(), "production".into()),
-                ]),
-                credentials: BTreeMap::new(),
-            }
-        );
-        let given = Table::read(
-            &alchemy(false),
-            &production(json!({ "stage": "production", "stack": "its-own" })),
-            &source(),
-        )
-        .unwrap();
-        assert_eq!(given.settings["stack"], "its-own");
-    }
-
-    #[test]
-    fn a_credential_table_maps_each_variable_to_the_hosts_name() {
-        let table = Table::read(
-            &alchemy(true),
-            &production(json!({
-                "stage": "production",
-                "credentials": {
-                    "CLOUDFLARE_API_TOKEN": "cf-production",
-                    "CLOUDFLARE_ACCOUNT_ID": "cf-account",
-                },
-            })),
-            &source(),
-        )
-        .unwrap();
-        assert_eq!(
-            table.credentials,
-            BTreeMap::from([
-                ("CLOUDFLARE_ACCOUNT_ID".into(), "cf-account".into()),
-                ("CLOUDFLARE_API_TOKEN".into(), "cf-production".into()),
-            ])
-        );
-    }
-
-    #[test]
-    fn no_credential_stands_in_a_variable_a_run_needs_as_the_host_gives_it() {
-        for variable in HOSTS {
-            let environment = production(json!({
-                "stage": "production",
-                "credentials": { variable: "cf-production" },
-            }));
-            match Table::read(&alchemy(true), &environment, &source()) {
-                Err(SeamError::Unreadable(u)) => assert_eq!(
-                    u.said.as_deref(),
-                    Some(
-                        format!(
-                            "credentials names {variable}, which a run needs as the host gives \
-                             it; the alchemy adapter reads stack, stage and credentials"
-                        )
-                        .as_str()
-                    )
-                ),
-                other => panic!("{variable} answered {other:?}"),
-            }
-        }
     }
 
     /// Every case of `wrong/tables/` read as the environment

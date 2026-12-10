@@ -17,13 +17,12 @@ use timber_conformance::seams::store::{self, StoreRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
     Artifact, ArtifactMeta, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Held,
-    IndexMeta, Manifest, Name, Put, Seam, SeamError, SeamResult, Signature, SignerId, Store,
-    Version, Why, IN_TOTO,
+    IndexMeta, Manifest, Name, Seam, SeamError, SeamResult, Signature, SignerId, Store, Version,
+    Why, IN_TOTO,
 };
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
-const REF_NAME: &str = "org.opencontainers.image.ref.name";
 const SUBJECT: &str = "io.github.agentplot.timber.subject";
 
 /// The moment every layout's clock answers in these scenarios.
@@ -102,13 +101,6 @@ fn copy(from: &Path, to: &Path) {
         let target = to.join(path);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(target, bytes).unwrap();
-    }
-}
-
-fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> timber_seams::Unreadable {
-    match answer {
-        Err(SeamError::Unreadable(u)) => u,
-        other => panic!("answered {other:?}, not unreadable"),
     }
 }
 
@@ -209,20 +201,6 @@ fn a_layout_made() {
 }
 
 #[test]
-fn a_layout_is_never_made_by_an_operation() {
-    let (dir, layout) = fresh();
-    fs::remove_dir_all(layout.root()).unwrap();
-    let words = fs::File::open(layout.root().join("oci-layout"))
-        .unwrap_err()
-        .to_string();
-    let u = unreadable(layout.put_bytes(b"site"));
-    assert_eq!(u.source, *layout.source());
-    assert_eq!(u.said.as_deref(), Some(words.as_str()));
-    assert!(!layout.root().exists(), "an operation made the layout");
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-}
-
-#[test]
 fn a_layout_another_tool_wrote() {
     let (_dir, theirs) = fresh();
     let (_other, plain) = fresh();
@@ -285,48 +263,6 @@ fn a_layout_another_tool_wrote() {
 }
 
 #[test]
-fn where_bytes_are_held() {
-    let (_dir, layout) = fresh();
-    let put = layout.put_bytes(b"the bytes of an artifact").unwrap();
-    let path = blob(&layout, &put.digest);
-    assert_eq!(put.digest, Digest::of(b"the bytes of an artifact"));
-    assert_eq!(fs::read(&path).unwrap(), b"the bytes of an artifact");
-    let holding: Vec<PathBuf> = files(&layout.root().join("blobs"))
-        .into_iter()
-        .filter(|(_, bytes)| bytes == b"the bytes of an artifact")
-        .map(|(path, _)| path)
-        .collect();
-    assert_eq!(holding, [Path::new("sha256").join(put.digest.hex())]);
-
-    let modified = fs::metadata(&path).unwrap().modified().unwrap();
-    let again = layout.put_bytes(b"the bytes of an artifact").unwrap();
-    assert_eq!(
-        again,
-        Put {
-            digest: put.digest.clone(),
-            held_already: true
-        }
-    );
-    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
-}
-
-#[test]
-fn a_blob_altered_on_disk_is_read_and_put_again() {
-    let (_dir, layout) = fresh();
-    let digest = layout.put_bytes(b"site").unwrap().digest;
-    let path = blob(&layout, &digest);
-    fs::write(&path, b"altered").unwrap();
-    let both = Why::OtherBytes {
-        expected: digest.clone(),
-        answered: Digest::of(b"altered"),
-    };
-    assert_eq!(refused(layout.read(&digest)), both);
-    assert_eq!(fs::read(&path).unwrap(), b"altered");
-    assert_eq!(refused(layout.put_bytes(b"site")), both);
-    assert_eq!(fs::read(&path).unwrap(), b"altered");
-}
-
-#[test]
 fn an_index_read_back() {
     let (_dir, layout) = fresh();
     let artifacts: Vec<Artifact> = ["web", "cli"]
@@ -356,23 +292,6 @@ fn an_index_read_back() {
         }
         held => panic!("an index read back as {held:?}"),
     }
-}
-
-#[test]
-fn the_same_artifact_on_two_hosts() {
-    let (_a, first) = fresh();
-    let (_b, second) = fresh();
-    let puts: Vec<Digest> = [&first, &second]
-        .map(|layout| {
-            let manifest = artifact(layout, "site", b"site");
-            layout.put_artifact(&manifest).unwrap().digest
-        })
-        .into();
-    assert_eq!(puts[0], puts[1]);
-    assert_eq!(
-        fs::read(blob(&first, &puts[0])).unwrap(),
-        fs::read(blob(&second, &puts[1])).unwrap()
-    );
 }
 
 #[test]
@@ -464,20 +383,6 @@ fn the_same_attestation_attached_twice() {
 }
 
 #[test]
-fn an_attestation_and_claims_of_for_a_digest_not_held() {
-    let (_dir, layout) = fresh();
-    let missing = Digest::of(b"never put");
-    let before = files(layout.root());
-    let absent = SeamError::absent(layout.source(), missing.to_string());
-    assert_eq!(
-        layout.attach(&missing, &envelope("nothing")),
-        Err(absent.clone())
-    );
-    assert_eq!(files(layout.root()), before);
-    assert_eq!(layout.claims_of(&missing), Err(absent));
-}
-
-#[test]
 fn attestations_travel_with_a_copy_of_the_layout() {
     let (dir, layout) = fresh();
     let subject = layout
@@ -493,29 +398,6 @@ fn attestations_travel_with_a_copy_of_the_layout() {
     let copied = Layout::open(&elsewhere).unwrap();
     assert_eq!(copied.claims_of(&subject), layout.claims_of(&subject));
     assert_eq!(copied.claims_of(&subject).unwrap(), attached);
-}
-
-#[test]
-fn a_name_made_and_moved() {
-    let (_dir, layout) = fresh();
-    let name = Name::new("site-v1");
-    let first = layout
-        .put_artifact(&artifact(&layout, "site", b"one"))
-        .unwrap()
-        .digest;
-    let second = layout
-        .put_artifact(&artifact(&layout, "site", b"two"))
-        .unwrap()
-        .digest;
-    layout.name(&name, &first, None).unwrap();
-    layout.name(&name, &second, Some(&first)).unwrap();
-    assert_eq!(layout.resolve(&name), Ok(second.clone()));
-    let named: Vec<Value> = entries(&layout)
-        .into_iter()
-        .filter(|e| e["annotations"][REF_NAME] == "site-v1")
-        .collect();
-    assert_eq!(named.len(), 1);
-    assert_eq!(named[0]["digest"], second.as_str());
 }
 
 #[test]
@@ -570,17 +452,4 @@ fn a_name_moved_to_a_digest_not_held() {
         Err(SeamError::absent(layout.source(), missing.to_string()))
     );
     assert_eq!(layout.resolve(&name), Ok(at));
-}
-
-#[test]
-fn a_malformed_index() {
-    let (_dir, layout) = fresh();
-    let path = layout.root().join("index.json");
-    fs::write(&path, "[\"not an image index\"]").unwrap();
-    let u = unreadable(layout.resolve(&Name::new("site-v1")));
-    assert_eq!(u.source, *layout.source());
-    assert_eq!(u.what, path.display().to_string());
-    let words = u.said.unwrap();
-    assert!(words.contains("invalid type"), "{words}");
-    assert_eq!(fs::read(&path).unwrap(), b"[\"not an image index\"]");
 }

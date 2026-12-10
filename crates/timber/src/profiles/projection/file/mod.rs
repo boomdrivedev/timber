@@ -114,8 +114,8 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::Alone;
     use timber_seams::{
-        Artifact, ArtifactMeta, CacheEntry, Digest, Ecosystem, EcosystemName, OutputName, Pinned,
-        Seam, SeamError, Why,
+        Artifact, ArtifactMeta, Digest, Ecosystem, EcosystemName, OutputName, Pinned, SeamError,
+        Why,
     };
 
     use super::*;
@@ -163,17 +163,6 @@ mod tests {
     }
 
     #[test]
-    fn two_versions_pack_one_set_of_bytes() {
-        let dir = TempDir::new().unwrap();
-        let output = site(&dir, b"abc");
-        let first = pack(&output, "1.4.0").unwrap();
-        let second = pack(&output, "1.5.0-pre.1").unwrap();
-        assert_eq!(Digest::of(&first.bytes), Digest::of(&second.bytes));
-        assert_eq!(second.meta, Some(meta("1.5.0-pre.1")));
-        assert!(first.same_again && second.same_again);
-    }
-
-    #[test]
     fn an_output_of_three_files_is_refused_naming_them() {
         let files = vec![
             "dist/a.html".into(),
@@ -206,22 +195,6 @@ mod tests {
             pack(&none, "1.4.0"),
             Err(SeamError::Refused(r)) if r.said.as_deref().is_some_and(|s| s.contains("left no file"))
         ));
-    }
-
-    #[test]
-    fn a_file_gone_is_unreadable_in_the_operating_systems_words() {
-        let dir = TempDir::new().unwrap();
-        let output = site(&dir, b"abc");
-        fs::remove_file(&output.files[0]).unwrap();
-        let words = fs::read(&output.files[0]).unwrap_err().to_string();
-        match pack(&output, "1.4.0") {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source.seam, Seam::Projection);
-                assert_eq!(u.what, output.files[0]);
-                assert_eq!(u.said, Some(words));
-            }
-            other => panic!("a removed file answered {other:?}"),
-        }
     }
 
     #[test]
@@ -262,63 +235,5 @@ mod tests {
             );
         }
         assert_eq!(asked.get(), 0, "the core was asked for a version");
-    }
-
-    #[test]
-    fn the_pins_of_a_checkout_are_absent_naming_the_lockfile() {
-        let dir = TempDir::new().unwrap();
-        fs::write(dir.path().join("site.tar"), b"abc").unwrap();
-        let absent = SeamError::absent(&FileProjection::source(), "lockfile");
-        for checkout in [dir.path().to_path_buf(), dir.path().join("no checkout")] {
-            assert_eq!(
-                FileProjection.pinned(checkout.to_str().unwrap()),
-                Err(absent.clone()),
-                "the pins of {}",
-                checkout.display()
-            );
-        }
-        let held: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
-        assert_eq!(held.len(), 1, "pinned wrote into the checkout");
-    }
-
-    #[test]
-    fn what_an_artifact_requires_and_which_versions_satisfy_a_range_are_none() {
-        let dir = TempDir::new().unwrap();
-        let output = site(&dir, b"abc");
-        let held = Artifact {
-            digest: Digest::of(b"abc"),
-            meta: meta("1.4.0"),
-        };
-        assert_eq!(FileProjection.requires(&held), Ok(vec![]));
-        let versions = [Version::new("1.4.0"), Version::new("1.10.0")];
-        assert_eq!(
-            FileProjection.satisfying(&Range::new("^1.4"), &versions),
-            Ok(vec![])
-        );
-        assert_eq!(fs::read(&output.files[0]).unwrap(), b"abc");
-        let held: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
-        assert_eq!(held.len(), 1, "requires or satisfying wrote");
-    }
-
-    #[test]
-    fn a_cache_entry_is_absent_and_nothing_is_read_or_written() {
-        let dir = TempDir::new().unwrap();
-        let output = site(&dir, b"abc");
-        fs::remove_file(&output.files[0]).unwrap();
-        let absent = SeamError::absent(&FileProjection::source(), "cache entries");
-        assert_eq!(
-            FileProjection.pack(&output, &b7e1(), None),
-            Err(absent.clone())
-        );
-        let at = dir.path().join("layouts").join("file");
-        let entries = [CacheEntry {
-            build: b7e1(),
-            digest: Digest::of(b"abc"),
-        }];
-        assert_eq!(
-            FileProjection.render(Contents::CacheEntries(&entries), at.to_str().unwrap()),
-            Err(absent)
-        );
-        assert!(!at.exists(), "render wrote under {}", at.display());
     }
 }

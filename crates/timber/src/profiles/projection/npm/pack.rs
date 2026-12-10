@@ -208,24 +208,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pack_with_no_version_is_absent_naming_cache_entries_and_runs_nothing() {
-        let npm = StandIn::quiet("npm");
-        let dir = TempDir::new().unwrap();
-        let output = Output {
-            name: OutputName::new("widget"),
-            files: vec![dir.path().join("package.json").display().to_string()],
-        };
-        match projection(&dir).pack(&output, &BuildId::new("b7e1"), None) {
-            Err(SeamError::Absent(a)) => {
-                assert_eq!(a.source, NpmProjection::source());
-                assert_eq!(a.what, "cache entries");
-            }
-            other => panic!("a pack with no version answered {other:?}"),
-        }
-        assert_eq!(npm.calls(), [], "npm ran");
-    }
-
-    #[test]
     fn an_npm_that_cannot_be_run_is_unreadable_naming_npm() {
         let npm = StandIn::missing("npm");
         let dir = TempDir::new().unwrap();

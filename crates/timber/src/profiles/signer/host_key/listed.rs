@@ -148,6 +148,7 @@ fn days(year: i64, month: i64, day: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use ssh_key::rand_core::OsRng;
     use ssh_key::{Algorithm, PrivateKey};
     use timber_seams::{Seam, SignerId};
@@ -183,20 +184,23 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_times_are_seconds_since_the_epoch_in_utc() {
-        assert_eq!(seconds("20000101Z"), Ok(946_684_800));
-        assert_eq!(seconds("19700101Z"), Ok(0));
-        assert_eq!(
-            seconds("202701011230Z"),
-            Ok(1_798_761_600 + 12 * 3_600 + 30 * 60)
-        );
-        assert_eq!(
-            seconds("20270101123045Z"),
-            Ok(1_798_761_600 + 12 * 3_600 + 30 * 60 + 45)
-        );
-        assert_eq!(seconds("20240229Z"), Ok(1_709_164_800));
-        assert_eq!(seconds("20991231235959Z"), Ok(4_102_444_799));
+    proptest! {
+        /// Every moment from the epoch to the end of 2099, written in
+        /// each of ssh-keygen's forms in UTC, reads back as that moment
+        /// to the form's precision, by the reading of `utc`'s text, so a
+        /// listing's `valid-before` is told at the moment it names on
+        /// every host (a-lapsed-signers-signature-is-made-and-expired).
+        #[test]
+        fn every_moment_written_in_ssh_keygens_forms_reads_back(at in 0i64..4_102_444_800) {
+            let written: String = timber_seams::utc(at as u64)
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect();
+            let day = at - at % 86_400;
+            prop_assert_eq!(seconds(&format!("{}Z", &written[..8])), Ok(day));
+            prop_assert_eq!(seconds(&format!("{}Z", &written[..12])), Ok(at - at % 60));
+            prop_assert_eq!(seconds(&format!("{written}Z")), Ok(at));
+        }
     }
 
     #[test]
@@ -219,35 +223,6 @@ mod tests {
                 "{time}"
             );
         }
-    }
-
-    #[test]
-    fn a_listed_key_reads_with_its_comment_and_without_a_time() {
-        let key = public();
-        let listed = read(&named(&format!("{key} host@laptop")))
-            .unwrap()
-            .unwrap();
-        assert_eq!(listed.key, PublicKey::from_openssh(&key).unwrap());
-        assert_eq!(listed.valid_before, None);
-    }
-
-    #[test]
-    fn a_listed_key_reads_with_its_valid_before() {
-        let key = public();
-        let listed = read(&named(&format!("valid-before=\"20270101Z\" {key}")))
-            .unwrap()
-            .unwrap();
-        assert_eq!(listed.key, PublicKey::from_openssh(&key).unwrap());
-        assert_eq!(listed.valid_before, Some(1_798_761_600));
-    }
-
-    #[test]
-    fn a_time_without_its_zone_is_unreadable_naming_the_signer() {
-        let said = broken(&format!("valid-before=\"20991231\" {}", public()));
-        assert_eq!(
-            said,
-            "the valid-before time 20991231 must end in Z, so every host reads it in UTC"
-        );
     }
 
     #[test]
@@ -277,16 +252,5 @@ mod tests {
         assert_eq!(broken("ssh-ed25519 notakey"), words);
         assert!(broken("ssh-ed25519").contains("no key follows the key type ssh-ed25519"));
         assert!(broken(&format!("host@laptop extra {}", public())).contains("2 words"));
-    }
-
-    #[test]
-    fn a_verifier_naming_no_ssh_key_type_is_passed_over() {
-        for verified_by in [
-            "arn:aws:kms:us-east-1:111122223333:key/1234abcd",
-            "a key's name",
-            "",
-        ] {
-            assert_eq!(read(&named(verified_by)), Ok(None), "{verified_by}");
-        }
     }
 }

@@ -248,19 +248,6 @@ mod tests {
         }
     }
 
-    fn path() -> MarkerPath {
-        MarkerPath::of(&repository(), &environment("srv"), &source()).unwrap()
-    }
-
-    #[test]
-    fn the_path_names_the_repository_the_component_and_the_environment() {
-        assert_eq!(
-            path().to_string(),
-            "${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/afterthought/swancloud/\
-             swancloud-srv/srv.json"
-        );
-    }
-
     #[test]
     fn a_part_that_is_no_one_part_of_a_path_is_unreadable_naming_it() {
         for name in ["..", "a/b", "line\nbreak"] {

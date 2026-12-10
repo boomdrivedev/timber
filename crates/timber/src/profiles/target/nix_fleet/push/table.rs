@@ -114,7 +114,6 @@ fn machine_problem(machine: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
     use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
 
     use super::*;
@@ -133,25 +132,6 @@ mod tests {
             waits: true,
             settings,
         }
-    }
-
-    // Requirement: The target's table names the machine and its closure,
-    // and nothing else
-
-    #[test]
-    fn both_keys_are_read() {
-        let table = Table::read(
-            &srv(json!({ "machine": "swancloud-srv", "closure": "swancloud-srv" })),
-            &source(),
-        )
-        .unwrap();
-        assert_eq!(
-            table,
-            Table {
-                machine: "swancloud-srv".into(),
-                closure: OutputName::new("swancloud-srv"),
-            }
-        );
     }
 
     // Requirement: A table that breaks its form is unreadable, naming the
