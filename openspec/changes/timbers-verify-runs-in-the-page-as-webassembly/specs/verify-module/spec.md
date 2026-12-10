@@ -12,7 +12,8 @@ itself (142).
 The module SHALL export `verify(export, trust, at)` for a JavaScript
 host. `export` is the JSON text of an object that maps each document's
 file name to its text, `trust` the trusted root's text, and `at` the
-moment of the check in RFC 3339. It SHALL give the text that
+moment of the check in RFC 3339. Where the trusted root reads and its
+`[sigstore]` names no files, it SHALL give the text that
 `timber verify --export --json` prints for the same documents, trusted
 root and moment (142).
 
