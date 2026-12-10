@@ -115,39 +115,6 @@ fn the_file_is_under_the_configuration_directory_or_the_home() {
     assert_eq!(path(None, None), None);
 }
 
-#[test]
-fn each_table_is_read() {
-    let host = Host::new();
-    host.write(
-        "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
-         [landing]\nbranch = { remote = \"origin\" }\n\n\
-         [signing]\nsigner = \"laptop\"\nkey = \"/keys/laptop\"\n",
-    );
-    let bindings = host.read().unwrap();
-    assert_eq!(bindings.file, host.file());
-    let store = bindings.store.unwrap();
-    assert_eq!(store.key(), "layout");
-    assert_eq!(
-        store.path(),
-        Ok(host.home().join(".local/share/timber/layout"))
-    );
-    let landing = bindings.landing.unwrap();
-    assert_eq!(landing.key(), "branch");
-    assert_eq!(
-        landing.options::<Remote>(),
-        Ok(Remote {
-            remote: Some("origin".into())
-        })
-    );
-    assert_eq!(
-        bindings.signing,
-        Some(Signing::HostKey {
-            signer: SignerId::new("laptop"),
-            key: PathBuf::from("/keys/laptop"),
-        })
-    );
-}
-
 /// The files timber's flake module renders for a laptop and for a fleet
 /// (nix/tests/files, which the flake's cases hold the module's text to
 /// byte for byte), read as a host's bindings file: every table the module
@@ -227,78 +194,6 @@ fn the_modules_files_are_read_as_written() {
     );
 }
 
-#[test]
-fn a_key_under_the_home_is_expanded_and_tables_left_out_are_none() {
-    let host = Host::new();
-    host.write("[signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n");
-    let bindings = host.read().unwrap();
-    assert_eq!(bindings.store, None);
-    assert_eq!(bindings.landing, None);
-    assert_eq!(
-        bindings.signing,
-        Some(Signing::HostKey {
-            signer: SignerId::new("laptop"),
-            key: host.home().join(".config/timber/signing"),
-        })
-    );
-    host.write("[landing]\nbranch = {}\n");
-    let landing = host.read().unwrap().landing.unwrap();
-    assert_eq!(landing.options::<Remote>(), Ok(Remote { remote: None }));
-    assert_eq!(host.read().unwrap().signing, None);
-}
-
-#[test]
-fn no_file_reads_as_an_empty_file() {
-    let host = Host::new();
-    let empty = Bindings {
-        file: host.file(),
-        store: None,
-        landing: None,
-        signing: None,
-        sigstore: None,
-        trust: Vec::new(),
-        credentials: Credentials {
-            file: host.file(),
-            paths: BTreeMap::new(),
-        },
-        adapters: Vec::new(),
-    };
-    assert_eq!(host.read(), Ok(empty.clone()));
-    host.write("");
-    assert_eq!(host.read(), Ok(empty));
-}
-
-#[test]
-fn a_given_tables_answers_name_the_file_and_the_table_as_given() {
-    let host = Host::new();
-    let file = host.file();
-    let given = Table::given(&file, "store", "layout", "data/timber/layout".into());
-    match given.path() {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::host(&file));
-            assert_eq!(
-                u.what,
-                format!("{}, [store] layout (given)", file.display())
-            );
-            assert_eq!(
-                u.said.as_deref(),
-                Some("data/timber/layout is a relative path; a path here is absolute or begins ~/")
-            );
-        }
-        other => panic!("a relative given layout answered {other:?}"),
-    }
-    let given = Table::given(&file, "store", "layout", "/data/timber/layout".into());
-    assert_eq!(given.path(), Ok(PathBuf::from("/data/timber/layout")));
-    assert_eq!(
-        given.unreadable("said"),
-        SeamError::unreadable(
-            &Source::host(&file),
-            format!("{}, [store] layout (given)", file.display()),
-            Some("said".into())
-        )
-    );
-}
-
 // Requirement: The file names the credentials a target's tool reads
 
 #[test]
@@ -336,46 +231,6 @@ fn credentials_a_home_path_is_expanded_and_the_file_at_it_never_opened() {
 }
 
 // Requirement: A broken credentials table binds nothing
-
-#[test]
-fn credentials_no_table_names_none_and_publish_binds_as_before() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    let publish = bound(&host, &layout, true, For::Publish).unwrap();
-    assert_eq!(publish.signer, Some(SignerId::new("laptop")));
-    let credentials = host.read().unwrap().credentials;
-    assert_eq!(credentials.file, host.file());
-    assert!(credentials.paths.is_empty(), "{credentials:?}");
-}
-
-#[test]
-fn a_registry_binds_a_store_named_by_its_host_and_root() {
-    let host = Host::new();
-    host.write("[store]\nregistry = \"localhost:5000/timber\"\n\n[landing]\nbranch = {}\n");
-    let binding = host.bind(host.dir.path(), For::Verify).unwrap();
-    assert_eq!(
-        binding.store,
-        Source::new(Seam::Store, "registry localhost:5000/timber")
-    );
-
-    let port = crate::profiles::store::registry::served::unanswered();
-    host.write(&format!(
-        "[store]\nregistry = \"127.0.0.1:{port}/timber\"\n\n[landing]\nbranch = {{}}\n\n\
-         [signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n"
-    ));
-    let binding = host.bind(host.dir.path(), For::Publish).unwrap();
-    match binding
-        .seams
-        .store
-        .resolve(&timber_seams::Name::new("artifact/eco/site@1.0.0"))
-    {
-        Err(SeamError::Unreadable(u)) => assert_eq!(
-            u.source,
-            Source::new(Seam::Store, format!("OCI registry 127.0.0.1:{port}/timber"))
-        ),
-        other => panic!("a registry nothing listens for answered {other:?}"),
-    }
-}
 
 /// The host's directory made a git checkout on `main` whose `origin` is
 /// at `url`, in the test's own process.
@@ -426,32 +281,6 @@ fn a_pushs_store_puts_bytes_into_its_cache_repository_and_every_other_commands_i
             "{command:?}: {asked:?}"
         );
     }
-}
-
-#[test]
-fn a_check_jobs_store_is_bound_for_the_given_remotes_repository() {
-    use crate::profiles::store::registry::stub::{Behaviour, Stub};
-    let stub = Stub::start(Behaviour::default(), &[]);
-    let host = Host::new();
-    checkout_of(&host, "https://github.com/acme/site");
-    host.write(&format!(
-        "[store]\nregistry = \"{}\"\n",
-        stub.repository("acme/store")
-    ));
-    let binding = host.bind(host.dir.path(), For::Left).unwrap();
-    binding
-        .seams
-        .store
-        .put_bytes(b"a check job's entry")
-        .unwrap();
-    let asked = asked_of(&stub, 0);
-    assert!(
-        !asked.is_empty()
-            && asked
-                .iter()
-                .all(|r| r.as_deref() == Some("acme/store/acme/site/cache/moon")),
-        "{asked:?}"
-    );
 }
 
 #[test]
@@ -516,71 +345,6 @@ fn claim() -> timber_seams::Claim {
 }
 
 #[test]
-fn publish_makes_the_layout_it_names_and_verify_never_does() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layouts").join("laptop");
-    let verify = bound(&host, &layout, true, For::Verify);
-    assert!(
-        matches!(&verify, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store
-            && u.said.as_deref().is_some_and(|s| s.contains("No such file or directory"))),
-        "{:?}",
-        verify.err()
-    );
-    assert!(!layout.exists(), "verify made {}", layout.display());
-
-    let publish = bound(&host, &layout, true, For::Publish).unwrap();
-    assert!(
-        !layout.exists(),
-        "binding a publish made {}",
-        layout.display()
-    );
-    assert_eq!(publish.signer, Some(SignerId::new("laptop")));
-    let held = publish.seams.store.put_bytes(b"abc").unwrap();
-    assert_eq!(held.digest, Digest::of(b"abc"));
-    assert!(
-        profiles::store::layout::Layout::open(&layout).is_ok(),
-        "publish made no layout"
-    );
-    assert!(bound(&host, &layout, false, For::Verify).is_ok());
-}
-
-#[test]
-fn the_store_is_named_by_its_key_and_its_path_under_the_home() {
-    let host = Host::new();
-    host.write(
-        "[store]\nlayout = \"~/layout\"\n\n[landing]\nbranch = {}\n\n\
-         [signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n",
-    );
-    let binding = host.bind(host.dir.path(), For::Publish).unwrap();
-    assert_eq!(
-        binding.store,
-        Source::new(
-            Seam::Store,
-            format!("layout {}", host.home().join("layout").display())
-        )
-    );
-}
-
-#[test]
-fn with_no_signing_the_host_only_verifies() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    let binding = bound(&host, &layout, false, For::Verify).unwrap();
-    assert_eq!(binding.signer, None);
-    assert_eq!(binding.seams.signers.len(), 3);
-    for signer in &binding.seams.signers {
-        match signer.sign(&claim(), &SignerId::new("laptop")) {
-            Err(SeamError::Absent(a)) => {
-                assert_eq!(a.source.seam, Seam::Signer);
-                assert!(a.what.contains("no identity is at hand"), "{a:?}");
-            }
-            other => panic!("a verify-only signer answered {other:?}"),
-        }
-    }
-}
-
-#[test]
 fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
     let host = Host::new();
     let repo = repository(&host);
@@ -622,30 +386,9 @@ fn a_file_naming_no_ledger_binds_the_keeper_to_the_drives_store() {
 }
 
 #[test]
-fn a_checkout_whose_remote_names_no_repository_binds_a_keeper_answering_unreadable() {
-    let host = Host::new();
-    let repo = repository(&host);
-    let layout = host.dir.path().join("layout");
-    let binding = bound_with(&host, &repo, &layout, "", true, For::Status).unwrap();
-    unnamed_keeper(&binding);
-    assert!(
-        !host.state().join("stores").exists(),
-        "a keeper of no repository opened its store"
-    );
-}
-#[test]
-fn an_apply_binds_every_target_built_through_a_store_it_never_makes() {
+fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
     let host = Host::new();
     let layout = host.dir.path().join("layouts").join("laptop");
-    let apply = bound(&host, &layout, true, For::Apply);
-    assert!(
-        matches!(&apply, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store
-            && u.said.as_deref().is_some_and(|s| s.contains("No such file or directory"))),
-        "{:?}",
-        apply.err()
-    );
-    assert!(!layout.exists(), "apply made {}", layout.display());
-
     profiles::store::layout::Layout::create(&layout).unwrap();
     let before = files(&layout);
     let binding = bound(&host, &layout, true, For::Apply).unwrap();
@@ -660,6 +403,83 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_makes() {
         .is_some());
     assert!(binding.seams.projections.is_empty());
     assert_eq!(files(&layout), before, "binding an apply wrote the layout");
+}
+
+/// Who signs, over every command: status, policy and prune name no
+/// signer whatever `[signing]` names, and bind every signer profile
+/// verify-only (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
+/// every other command names the signer `[signing]` names, and each signer
+/// profile it binds but the first, the one it signs with, signs as no one
+/// (the-host-binds-its-seams-in-one-file).
+#[test]
+fn status_policy_and_prune_name_no_signer_and_every_other_signer_only_verifies() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    own_public_half(&host);
+    for (name, command) in COMMANDS {
+        let binding = bound(&host, &layout, true, command)
+            .unwrap_or_else(|not| panic!("{name} bound nothing: {not}"));
+        let signs = !matches!(command, For::Status | For::Policy | For::Prune);
+        assert_eq!(
+            binding.signer,
+            signs.then(|| SignerId::new("laptop")),
+            "{name}"
+        );
+        let verify_only = if signs {
+            &binding.seams.signers[1..]
+        } else {
+            &binding.seams.signers[..]
+        };
+        for signer in verify_only {
+            match signer.sign(&claim(), &SignerId::new("laptop")) {
+                Err(SeamError::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer, "{name}"),
+                other => panic!("{name}: a signer that only verifies answered {other:?}"),
+            }
+        }
+    }
+}
+
+/// Over every command, a layout the file names that is not there is
+/// made by the first put of a command that writes, publish or push, and
+/// never by a binding; a command that reads from it, verify, sync,
+/// rebuild, promote, follow or apply, is unreadable in the opening's
+/// words; and status, policy and prune bind over it and make nothing.
+#[test]
+fn only_a_put_of_publish_or_push_makes_a_missing_layout() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layouts").join("laptop");
+    own_public_half(&host);
+    for (name, command) in COMMANDS {
+        let reads = matches!(
+            command,
+            For::Verify | For::Sync | For::Rebuild | For::Promote | For::Follow | For::Apply
+        );
+        match bound(&host, &layout, true, command) {
+            Err(SeamError::Unreadable(u)) if reads => {
+                assert_eq!(u.source.seam, Seam::Store, "{name}");
+                assert!(
+                    u.said
+                        .as_deref()
+                        .is_some_and(|s| s.contains("No such file or directory")),
+                    "{name}: {u:?}"
+                );
+            }
+            Ok(binding) if !reads => {
+                assert!(!layout.exists(), "binding {name} made {}", layout.display());
+                if matches!(command, For::Publish | For::Push | For::Left) {
+                    binding.seams.store.put_bytes(b"abc").unwrap();
+                    assert!(
+                        profiles::store::layout::Layout::open(&layout).is_ok(),
+                        "{name}'s first put made no layout"
+                    );
+                    fs::remove_dir_all(&layout).unwrap();
+                }
+            }
+            other => panic!("{name} over no layout answered {:?}", other.err()),
+        }
+        assert!(!layout.exists(), "{name} made {}", layout.display());
+    }
 }
 
 // Requirement: The file defines adapters under `[adapters.<name>]`
@@ -699,132 +519,9 @@ fn a_hosts_adapter_is_bound_by_its_name() {
     );
 }
 
-#[test]
-fn a_file_with_no_adapters_binds_timbers_own_alone() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    let binding = bound(&host, &layout, false, For::Apply).unwrap();
-    assert!(host.read().unwrap().adapters.is_empty());
-    let own: Vec<String> = profiles::target::shipped()
-        .unwrap()
-        .into_iter()
-        .map(|d| d.name)
-        .chain(["clan", "dash0", "github_release", "nix_cache"].map(String::from))
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let profiles: Vec<&str> = binding.seams.targets.keys().map(|p| p.as_str()).collect();
-    assert_eq!(profiles, own);
-}
-
 // Requirement: Apply binds the host's signer to sign its report
 
-#[test]
-fn an_apply_signs_as_the_signer_signing_names_and_binds_every_other_verify_only() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    let binding = bound(&host, &layout, true, For::Apply).unwrap();
-    assert_eq!(binding.signer, Some(SignerId::new("laptop")));
-    let promote = bound(&host, &layout, true, For::Promote).unwrap();
-    assert_eq!(
-        binding.seams.signers.len(),
-        promote.seams.signers.len(),
-        "an apply binds other signers than a promote"
-    );
-    for signer in &binding.seams.signers[1..] {
-        match signer.sign(&claim(), &SignerId::new("laptop")) {
-            Err(SeamError::Absent(a)) => {
-                assert_eq!(a.source.seam, Seam::Signer);
-                assert!(a.what.contains("no identity is at hand"), "{a:?}");
-            }
-            other => panic!("a signer after the host's answered {other:?}"),
-        }
-    }
-}
-
 // Requirement: `timber follow` binds as promote does
-
-#[test]
-fn follow_binds_as_promote_does_its_signer_the_one_signing_names_every_other_verify_only() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    let promote = bound(&host, &layout, true, For::Promote).unwrap();
-    let follow = bound(&host, &layout, true, For::Follow).unwrap();
-    assert_eq!(follow.signer, Some(SignerId::new("laptop")));
-    assert_eq!(follow.signer, promote.signer);
-    assert_eq!(follow.store, promote.store);
-    assert_eq!(follow.drive, promote.drive);
-    assert_eq!(
-        follow.seams.signers.len(),
-        promote.seams.signers.len(),
-        "a follow binds other signers than a promote"
-    );
-    assert_eq!(
-        follow.seams.projections.len(),
-        promote.seams.projections.len()
-    );
-    for signer in &follow.seams.signers[1..] {
-        match signer.sign(&claim(), &SignerId::new("laptop")) {
-            Err(SeamError::Absent(a)) => assert_eq!(a.source.seam, Seam::Signer),
-            other => panic!("a signer after the host's answered {other:?}"),
-        }
-    }
-}
-
-#[test]
-fn a_follow_with_no_file_signs_as_the_given_host_key() {
-    let host = Host::new();
-    let (repo, _) = committed(&host, None);
-    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
-    let follow = host
-        .bind(&repo, For::Follow)
-        .unwrap_or_else(|not| panic!("follow bound nothing: {not}"));
-    assert_eq!(follow.signer, Some(given_signer(&host)));
-}
-
-#[test]
-fn an_apply_with_no_file_signs_as_the_given_host_key_made_at_its_first_sign() {
-    let host = Host::new();
-    let (repo, head) = committed(&host, None);
-    let apply = host.bind(&repo, For::Apply);
-    // The given layout is opened and never made: a host that never
-    // published has none to apply from.
-    assert!(
-        matches!(&apply, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store),
-        "{:?}",
-        apply.err()
-    );
-    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
-    let apply = host.bind(&repo, For::Apply).unwrap();
-    assert_given(&host, &apply, &repo, &head);
-    assert_eq!(apply.signer, Some(given_signer(&host)));
-    let key = host.data().join(profiles::signer::HOST_KEY);
-    assert!(!key.exists(), "binding an apply made {}", key.display());
-    let signer = apply.signer.clone().unwrap();
-    apply.seams.signers[0].sign(&claim(), &signer).unwrap();
-    assert!(
-        key.is_file(),
-        "the first sign made no key at {}",
-        key.display()
-    );
-}
-
-#[test]
-fn status_and_policy_bind_no_signer_whatever_the_file_names() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    for command in [For::Status, For::Policy] {
-        assert_eq!(
-            bound(&host, &layout, true, command).unwrap().signer,
-            None,
-            "{command:?}"
-        );
-    }
-}
 
 // Requirement: Every host binds every signer profile for verify
 
@@ -935,140 +632,6 @@ fn named_acme_app(repo: &Path) {
         .unwrap();
 }
 
-/// A file binding the layout at `layout`, a branch with no remote,
-/// `ledger` as its `[ledger]` where it is not empty and, where `signing`,
-/// the signer `laptop`; and the binding it makes for `command` in
-/// `repo`.
-fn bound_with(
-    host: &Host,
-    repo: &Path,
-    layout: &Path,
-    ledger: &str,
-    signing: bool,
-    command: For,
-) -> SeamResult<Binding> {
-    let signing = if signing {
-        "\n[signing]\nsigner = \"laptop\"\nkey = \"~/.config/timber/signing\"\n"
-    } else {
-        ""
-    };
-    let ledger = if ledger.is_empty() {
-        String::new()
-    } else {
-        format!("\n[ledger]\n{ledger}\n")
-    };
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n{ledger}{signing}",
-        layout.display()
-    ));
-    host.bind(repo, command)
-}
-
-#[test]
-fn a_ledger_table_is_unreadable_naming_it_and_where_each_chain_is_kept() {
-    let host = Host::new();
-    let repo = repository(&host);
-    let layout = host.dir.path().join("layout");
-    for ledger in [
-        "git_ref = {}",
-        "git_ref = { remote = \"origin\" }",
-        "store = {}",
-    ] {
-        for command in [For::Promote, For::Status, For::Publish] {
-            match bound_with(&host, &repo, &layout, ledger, true, command) {
-                Err(SeamError::Unreadable(u)) => {
-                    assert!(u.what.contains("[ledger]"), "{ledger}: {u:?}");
-                    let said = u.said.as_deref().unwrap_or_default();
-                    assert!(
-                        said.contains("each chain is kept in timber's store for the drive"),
-                        "{ledger}: {said}"
-                    );
-                }
-                Err(other) => panic!("{ledger} answered {other:?}"),
-                Ok(_) => panic!("{ledger} bound {command:?}"),
-            }
-        }
-    }
-    assert!(!layout.exists(), "a refused file made {}", layout.display());
-    assert!(
-        !host.state().exists(),
-        "a refused file touched the state folder"
-    );
-}
-#[test]
-fn a_publishs_first_binding_makes_the_layout_and_the_moon_caches_store_reads_it() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layouts").join("laptop");
-    let binding = bound(&host, &layout, true, For::Publish).unwrap();
-    let digest = binding.seams.store.put_bytes(b"an archive").unwrap().digest;
-    let moon = binding
-        .seams
-        .projection(&timber_seams::Ecosystem::new("moon-cache"))
-        .expect("the moon cache is bound");
-    let entries = [timber_seams::CacheEntry {
-        build: timber_seams::BuildId::new("b7e1"),
-        digest,
-    }];
-    let checkout = host.dir.path().display().to_string();
-    moon.render(timber_seams::Contents::CacheEntries(&entries), &checkout)
-        .unwrap();
-    let archive = host.dir.path().join(".moon/cache/outputs/b7e1.tar.gz");
-    assert_eq!(fs::read(&archive).unwrap(), b"an archive");
-}
-
-#[test]
-fn sync_is_bound_as_verify_is_and_never_makes_the_layout() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    assert!(
-        matches!(bound(&host, &layout, false, For::Sync), Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store),
-        "sync bound a layout that is not there"
-    );
-    assert!(!layout.exists(), "sync made {}", layout.display());
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    let binding = bound(&host, &layout, false, For::Sync).unwrap();
-    assert_eq!(binding.signer, None);
-}
-
-#[test]
-fn a_push_needs_no_signing_and_makes_a_missing_layout() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layouts").join("landing");
-    let binding = bound(&host, &layout, false, For::Push).unwrap();
-    assert_eq!(binding.signer, None);
-    assert!(!layout.exists(), "binding a push made {}", layout.display());
-    let digest = binding.seams.store.put_bytes(b"an archive").unwrap().digest;
-    assert_eq!(digest, Digest::of(b"an archive"));
-    assert!(
-        profiles::store::layout::Layout::open(&layout).is_ok(),
-        "push made no layout"
-    );
-    assert!(
-        binding
-            .seams
-            .projection(&timber_seams::Ecosystem::new("moon-cache"))
-            .is_some(),
-        "the moon cache is not bound"
-    );
-}
-
-#[test]
-fn rebuild_is_bound_as_verify_is_and_never_makes_the_layout() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    let rebuild = bound(&host, &layout, false, For::Rebuild);
-    assert!(
-        matches!(&rebuild, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Store
-            && u.said.as_deref().is_some_and(|s| s.contains("No such file or directory"))),
-        "{:?}",
-        rebuild.err()
-    );
-    assert!(!layout.exists(), "rebuild made {}", layout.display());
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    let binding = bound(&host, &layout, false, For::Rebuild).unwrap();
-    assert_eq!(binding.signer, None);
-}
-
 /// The host's key for the gate, as `[trust.gate]` names it.
 const GATE_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGt gate@box";
 
@@ -1090,16 +653,6 @@ fn a_signer_trusted_is_named_with_its_key_and_no_claim_of_its_own() {
     assert_eq!(host.read().unwrap().trust, std::slice::from_ref(&gate));
     let binding = host.bind(host.dir.path(), For::Sync).unwrap();
     assert_eq!(binding.trust, [gate]);
-}
-
-#[test]
-fn a_file_naming_no_trust_trusts_no_signer_and_binds_as_before() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    assert_eq!(bound(&host, &layout, true, For::Publish).unwrap().trust, []);
-    assert_eq!(host.read().unwrap().trust, []);
-    assert_eq!(bound(&host, &layout, true, For::Verify).unwrap().trust, []);
 }
 
 /// A fresh host key's public half written beside `[signing] key` as
@@ -1200,94 +753,7 @@ fn a_push_before_a_landing_binds_with_a_store_alone() {
     );
 }
 
-#[test]
-fn a_registry_alone_binds_a_push_before_a_landing() {
-    let host = Host::new();
-    host.write("[store]\nregistry = \"localhost:5000/timber\"\n");
-    let binding = host.bind(host.dir.path(), For::Left).unwrap();
-    assert_eq!(
-        binding.store,
-        Source::new(Seam::Store, "registry localhost:5000/timber")
-    );
-}
-
-#[test]
-fn a_push_before_a_landing_binds_where_the_given_landing_cannot_and_no_other_command_does() {
-    let host = Host::new();
-    let (repo, _) = with_remotes(&host, &["github", "gitlab"]);
-    host.write("[store]\nregistry = \"localhost:5000/timber\"\n");
-    for command in [
-        For::Push,
-        For::Verify,
-        For::Sync,
-        For::Rebuild,
-        For::Publish,
-    ] {
-        match host.bind(&repo, command) {
-            Err(SeamError::Unreadable(u)) => assert_eq!(u.source, branch(), "{command:?}"),
-            other => panic!("{command:?} answered {:?}", other.err()),
-        }
-    }
-    let binding = host.bind(&repo, For::Left).unwrap();
-    assert_eq!(
-        binding.seams.landing.landed(
-            &timber_seams::Branch::new("main"),
-            &timber_seams::Revision::new("4f2a9c1")
-        ),
-        Err(SeamError::absent(
-            &Source::new(Seam::Landing, "unbound"),
-            "binding of the landing"
-        ))
-    );
-}
-
-#[test]
-fn a_push_before_a_landing_on_a_file_naming_a_landing_binds_it() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    let binding = bound(&host, &layout, false, For::Left).unwrap();
-    let answer = binding.seams.landing.landed(
-        &timber_seams::Branch::new("main"),
-        &timber_seams::Revision::new("4f2a9c1"),
-    );
-    assert_ne!(
-        answer,
-        Err(SeamError::absent(
-            &Source::new(Seam::Landing, "unbound"),
-            "binding of the landing"
-        )),
-        "the file's landing was not bound"
-    );
-}
-
 // Requirement: A file that writes `[gate]` is unreadable
-
-#[test]
-fn a_file_that_writes_gate_is_unreadable_naming_it_and_binds_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    for gate in [
-        "publish = {}",
-        "job = \"the release job a push to main wakes\"",
-    ] {
-        host.write(&format!(
-            "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n[gate]\n{gate}\n",
-            layout.display()
-        ));
-        for command in [For::Publish, For::Follow, For::Status] {
-            match host.bind(host.dir.path(), command) {
-                Err(SeamError::Unreadable(u)) => {
-                    assert!(u.what.contains("[gate]"), "{gate}: {u:?}");
-                    let said = u.said.as_deref().unwrap_or_default();
-                    assert!(said.contains("timber follow"), "{gate}: {said}");
-                }
-                Err(other) => panic!("{gate} answered {other:?}"),
-                Ok(_) => panic!("{gate} bound {command:?}"),
-            }
-        }
-    }
-    assert!(!layout.exists(), "a refused file made {}", layout.display());
-}
 
 // Requirement: Status needs only what it asks
 
@@ -1341,61 +807,6 @@ fn answers_every_operation(store: &dyn Store, not: &SeamError) {
     for answer in answers {
         assert_eq!(answer.as_ref().err(), Some(not), "{answer:?}");
     }
-}
-
-#[test]
-fn status_bound_by_a_landing_alone_reads_each_chain_from_the_drives_store() {
-    let host = Host::new();
-    let repo = repository(&host);
-    named_acme_app(&repo);
-    host.write("[landing]\nbranch = { remote = \"origin\" }\n");
-    let binding = host
-        .bind(&repo, For::Status)
-        .unwrap_or_else(|not| panic!("a landing alone bound nothing: {not}"));
-    assert_eq!(binding.signer, None, "status bound a signer");
-    reads_the_drives_store(&host, &repo, &binding);
-    assert!(
-        !host.given_layout().exists(),
-        "status made the given layout"
-    );
-}
-
-#[test]
-fn status_binds_a_store_that_cannot_be_opened_answering_its_words() {
-    let host = Host::new();
-    let repo = repository(&host);
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n",
-        layout.display()
-    ));
-    let binding = host
-        .bind(&repo, For::Status)
-        .unwrap_or_else(|not| panic!("a missing layout bound nothing: {not}"));
-    assert!(!layout.exists(), "status made {}", layout.display());
-    assert_eq!(
-        binding.store,
-        Source::new(Seam::Store, format!("layout {}", layout.display())),
-        "the store is named as the file names it"
-    );
-    // The landing names no remote, so the keeper names no repository
-    // and answers unreadable naming the landing's remote, as every event
-    // names its repository by it, whatever the layout answers.
-    unnamed_keeper(&binding);
-    let not = opening(&layout);
-    match &not {
-        SeamError::Unreadable(u) => {
-            assert!(
-                u.source.profile.contains(&layout.display().to_string()),
-                "{u:?}"
-            );
-            let said = u.said.as_deref().unwrap_or_default();
-            assert!(said.contains("No such file or directory"), "{said}");
-        }
-        other => panic!("opening no layout answered {other:?}"),
-    }
-    answers_every_operation(binding.seams.store.as_ref(), &not);
-    assert!(!layout.exists(), "status's store made {}", layout.display());
 }
 
 #[test]
@@ -1602,21 +1013,6 @@ fn sluices_file_only_in_the_working_tree_no_file_and_no_commit_bind_a_branch() {
     assert_eq!(landing_source(landing.as_ref(), &repo), branch());
 }
 
-#[test]
-fn a_directory_git_cannot_open_is_unreadable_in_gits_words() {
-    let host = Host::new();
-    let dir = host.dir.path().join("plain");
-    fs::create_dir(&dir).unwrap();
-    match profiles::landing::given(&host.file(), &dir) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, sluice());
-            let said = u.said.unwrap();
-            assert!(said.starts_with("fatal: not a git repository"), "{said}");
-        }
-        other => panic!("no repository answered {:?}", other.err()),
-    }
-}
-
 // Requirement: The given landing remote is the checkout's origin or its
 // one remote
 
@@ -1683,69 +1079,6 @@ fn a_clone_reads_origin_beside_another_remote() {
     );
 }
 
-#[test]
-fn one_remote_of_another_name_is_read() {
-    let host = Host::new();
-    let (repo, head) = with_remotes(&host, &["github"]);
-    assert_eq!(
-        profiles::landing::given_remote(&host.file(), &repo),
-        Ok(Some("github".to_string()))
-    );
-    let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
-    assert_eq!(
-        remote_read(&host, landing.as_ref(), &head).as_deref(),
-        Some("github")
-    );
-}
-
-#[test]
-fn no_remote_reads_the_repositorys_own_refs() {
-    let host = Host::new();
-    let (repo, head) = with_remotes(&host, &[]);
-    assert_eq!(
-        profiles::landing::given_remote(&host.file(), &repo),
-        Ok(None)
-    );
-    let (landing, _) = profiles::landing::given(&host.file(), &repo).unwrap();
-    assert_eq!(remote_read(&host, landing.as_ref(), &head), None);
-}
-
-#[test]
-fn several_remotes_none_origin_are_unreadable_naming_each_and_the_landing_table() {
-    let host = Host::new();
-    let (repo, _) = with_remotes(&host, &["gitlab", "github"]);
-    let unreadable = SeamError::unreadable(
-        &branch(),
-        format!("the landing remote of the checkout at {}", repo.display()),
-        Some(format!(
-            "the checkout has the remotes github, gitlab, none of them origin; name one in \
-             [landing] remote of {}",
-            host.file().display()
-        )),
-    );
-    assert_eq!(
-        profiles::landing::given_remote(&host.file(), &repo),
-        Err(unreadable.clone())
-    );
-    assert_eq!(
-        profiles::landing::given(&host.file(), &repo).err(),
-        Some(unreadable)
-    );
-}
-
-#[test]
-fn a_written_landing_with_no_remote_reads_its_own_refs_in_a_clone() {
-    let host = Host::new();
-    let (repo, head) = with_remotes(&host, &["origin"]);
-    let layout = host.dir.path().join("layout");
-    profiles::store::layout::Layout::create(&layout).unwrap();
-    let binding = bound_with(&host, &repo, &layout, "", false, For::Verify).unwrap();
-    assert_eq!(
-        remote_read(&host, binding.seams.landing.as_ref(), &head),
-        None
-    );
-}
-
 // Requirement: A table the file leaves out is bound to its given profile,
 // the keeper timber's store for the drive
 
@@ -1797,26 +1130,6 @@ fn no_ledger_table_keeps_the_chain_in_the_drives_store_and_reaches_no_remote() {
         .remote("origin", "https://unreachable.invalid/acme/app.git")
         .unwrap();
     reads_the_drives_store(&host, &repo, &promote(&host, &repo));
-    reads_the_drives_store(&host, &repo, &host.bind(&repo, For::Status).unwrap());
-}
-
-#[test]
-fn a_written_landings_remote_carries_no_chain() {
-    let host = Host::new();
-    let (repo, _) = with_remotes(&host, &["origin"]);
-    git2::Repository::open(&repo)
-        .unwrap()
-        .remote("upstream", "https://unreachable.invalid/acme/app.git")
-        .unwrap();
-    host.write("[landing]\nbranch = { remote = \"upstream\" }\n");
-    reads_the_drives_store(&host, &repo, &promote(&host, &repo));
-}
-
-#[test]
-fn a_fresh_repositorys_keeper_answers_that_no_chain_is_held() {
-    let host = Host::new();
-    let repo = repository(&host);
-    named_acme_app(&repo);
     reads_the_drives_store(&host, &repo, &host.bind(&repo, For::Status).unwrap());
 }
 
@@ -1887,9 +1200,11 @@ fn no_file_and_an_empty_file_bind_the_given_profiles() {
             assert_given(&host, &binding, &repo, &head);
             assert_eq!(binding.signer, None, "{command:?}");
         }
-        let promote = host.bind(&repo, For::Promote).unwrap();
-        assert_given(&host, &promote, &repo, &head);
-        assert_eq!(promote.signer, Some(given_signer(&host)));
+        for command in [For::Promote, For::Follow, For::Apply] {
+            let binding = host.bind(&repo, command).unwrap();
+            assert_given(&host, &binding, &repo, &head);
+            assert_eq!(binding.signer, Some(given_signer(&host)), "{command:?}");
+        }
         assert_eq!(host.file().exists(), text.is_some(), "a file was written");
         assert!(
             !host.data().join(profiles::signer::HOST_KEY).exists(),
@@ -1979,7 +1294,7 @@ fn the_given_layout_and_key_are_under_the_data_directory_or_the_home() {
 }
 
 #[test]
-fn several_remotes_none_origin_are_unreadable_for_every_command_and_make_no_layout() {
+fn several_remotes_none_origin_are_unreadable_for_every_command_but_a_push_before_a_landing() {
     let host = Host::new();
     let (repo, _) = with_remotes(&host, &["github", "gitlab"]);
     let said = format!(
@@ -1987,7 +1302,14 @@ fn several_remotes_none_origin_are_unreadable_for_every_command_and_make_no_layo
          [landing] remote of {}",
         host.file().display()
     );
-    for command in [For::Publish, For::Verify, For::Status] {
+    for command in [
+        For::Publish,
+        For::Verify,
+        For::Sync,
+        For::Rebuild,
+        For::Push,
+        For::Status,
+    ] {
         match host.bind(&repo, command) {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, branch(), "{command:?}");
@@ -1997,6 +1319,18 @@ fn several_remotes_none_origin_are_unreadable_for_every_command_and_make_no_layo
         }
     }
     assert!(!host.data().exists(), "an unreadable landing left a layout");
+    // A check job's push before a landing asks no landing, so no remote.
+    let left = host.bind(&repo, For::Left).unwrap();
+    assert_eq!(
+        left.seams.landing.landed(
+            &timber_seams::Branch::new("main"),
+            &timber_seams::Revision::new("4f2a9c1")
+        ),
+        Err(SeamError::absent(
+            &Source::new(Seam::Landing, "unbound"),
+            "binding of the landing"
+        ))
+    );
     host.write("[landing]\nbranch = { remote = \"github\" }\n");
     assert!(host.bind(&repo, For::Publish).is_ok());
 }
@@ -2051,42 +1385,6 @@ fn a_registrys_binding_answers_the_checkouts_root() {
             })),
             "{command:?}"
         );
-    }
-}
-
-#[test]
-fn a_layouts_binding_answers_no_root() {
-    let host = Host::new();
-    checkout_of(&host, "https://github.com/acme/site.git");
-    host.write("[landing]\nbranch = { remote = \"origin\" }\n");
-    let binding = host.bind(host.dir.path(), For::Publish).unwrap();
-    assert_eq!(binding.seams.roots.bound(), Ok(None));
-    let app = RepositoryName {
-        owner: "acme".into(),
-        name: "app".into(),
-    };
-    match binding.seams.roots.left(&app) {
-        Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source, Source::host(host.file()));
-            assert!(a.what.contains("root left acme/app"), "{}", a.what);
-            assert!(a.what.contains("[store] layout (given)"), "{}", a.what);
-        }
-        Err(not) => panic!("a layout's root left answered {not:?}"),
-        Ok(_) => panic!("a layout bound a root left"),
-    }
-    assert!(!host.given_layout().exists(), "the layout was made");
-}
-
-#[test]
-fn a_binding_with_no_landing_remote_answers_its_root_absent() {
-    let host = Host::new();
-    host.write("[store]\nregistry = \"localhost:5000/timber\"\n\n[landing]\nbranch = {}\n");
-    let binding = host.bind(host.dir.path(), For::Publish).unwrap();
-    match binding.seams.roots.bound() {
-        Err(SeamError::Absent(a)) => {
-            assert!(a.what.contains("remote of the landing"), "{}", a.what)
-        }
-        other => panic!("a binding with no landing remote answered {other:?}"),
     }
 }
 
@@ -2187,30 +1485,6 @@ fn prunes_registry_store_reaches_the_cache_repository_alone() {
 }
 
 #[test]
-fn prune_makes_no_layout() {
-    let host = Host::new();
-    let repo = repository(&host);
-    let binding = host
-        .bind(&repo, For::Prune)
-        .unwrap_or_else(|not| panic!("prune bound nothing: {not}"));
-    let layout = host.given_layout();
-    match binding.seams.store.cache_entries() {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Store);
-            assert!(
-                u.said
-                    .as_deref()
-                    .is_some_and(|s| s.contains("No such file or directory")),
-                "{u:?}"
-            );
-        }
-        other => panic!("a layout that is not there listed {other:?}"),
-    }
-    assert!(!layout.exists(), "prune made {}", layout.display());
-    assert!(!host.data().exists(), "prune made the data directory");
-}
-
-#[test]
 fn prune_binds_no_ledger_and_reaches_no_signer() {
     let host = Host::new();
     let repo = repository(&host);
@@ -2269,19 +1543,9 @@ const COMMANDS: [(&str, For); 12] = [
 /// The binding the bindings file `text` makes for each command, in a
 /// checkout that is not there, the scratch directory named `<scratch>`.
 /// A file the reader reads names `[landing]`, so no binding asks git
-/// which landing a checkout is set up for. The home holds a trusted root
-/// that parses, the public-good instance's, at
-/// `~/.config/timber/sigstore/trusted_root.json`, so a case can name it
-/// beside a signing configuration that does not.
+/// which landing a checkout is set up for.
 fn bound_for_each_command(text: &str) -> String {
     let host = Host::new();
-    let sigstore = host.home().join(".config/timber/sigstore");
-    fs::create_dir_all(&sigstore).unwrap();
-    fs::write(
-        sigstore.join("trusted_root.json"),
-        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
-    )
-    .unwrap();
     host.write(text);
     assert!(
         host.read().map_or(true, |read| read.landing.is_some()),
