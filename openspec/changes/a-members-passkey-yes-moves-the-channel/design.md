@@ -105,9 +105,12 @@ Sigstore bundle v0.3:
 - `dsseEnvelope`: the statement and the one signature.
 
 The certificate carries one extension of timber's, the passkey
-extension, under an OID in the arc of the private enterprise number that
-IANA assigns, `1.3.6.1.4.1.<number>`, fixed in the profile. Its
-value is an OCTET STRING holding UTF-8 JSON:
+extension, under the OID `1.3.6.1.4.1.<number>.1`: the first arc under
+the private enterprise number IANA assigns Boomdrive, which the user
+registers. The OID is one named constant of the profile, `EXTENSION`,
+which the stand-in authority shares, so its number is written once and
+parses wherever a signature is checked. Its value is an OCTET STRING
+holding UTF-8 JSON:
 
 ```json
 {
@@ -134,8 +137,10 @@ the bundle beside it, where nothing the authority signed binds the
 passkey to the member; an OID in the `2.25` arc (X.667) minted from a
 random UUID, whose one 128-bit arc `const-oid`'s 32-bit arcs do not
 parse, so neither `x509-cert` nor `sigstore-verify` reads the
-certificate; CBOR for the value, which the cloud's authority, in
-TypeScript, writes less readily than JSON.
+certificate, nor any verifier that holds an arc to 32 or 64 bits; an arc
+under another party's enterprise number, which is not timber's to
+assign; CBOR for the value, which the cloud's authority, in TypeScript,
+writes less readily than JSON.
 
 ### 3. The passkey profile tells a member's signature and signs nothing
 
@@ -309,6 +314,11 @@ Tasks propose, with this change's design as their provenance:
 
 ## Risks / Trade-offs
 
+- [IANA has not yet assigned Boomdrive's number] The passkey extension's
+  OID has no value until the user's registration gives it, and no other
+  value stands in for it. → The number is written once, in `EXTENSION`;
+  the tasks that need its value come last, so every other task is built
+  and checked first, and the code stage waits on the number alone.
 - [No member can sign yet] Until the account's authority and log exist,
   no channel that waits on a person moves, since a host key no longer
   stands for the person. → Any authority and log in this form under a
