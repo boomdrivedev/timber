@@ -937,9 +937,10 @@ fn lib_beta() -> ChannelId {
 }
 
 /// `beta`'s chain in the ledger moved to each of `versions` in turn, each
-/// promotion signed by `ci` as the fake signer signs and appended after
-/// the one before it.
-fn beta_moved_to(fakes: &Fakes, versions: &[&str]) {
+/// promotion naming `asker`'s kind, or none as a move made before the
+/// kinds were named, signed by `ci` as the fake signer signs and appended
+/// after the one before it.
+fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
     let ci = SignerId::new("ci");
     fakes.signer.hold(&ci);
     let mut head: Option<Digest> = None;
@@ -948,8 +949,8 @@ fn beta_moved_to(fakes: &Fakes, versions: &[&str]) {
         let promotion = Promotion {
             channel: ChannelName::new("beta"),
             asked_by: ci.clone(),
-            asker: Some(Asker::Ci),
-            cause: Some(Cause::Publish {
+            asker,
+            cause: (asker == Some(Asker::Ci)).then(|| Cause::Publish {
                 revision: Revision::new("4f2a9c1"),
                 index: Digest::of(version.as_bytes()),
             }),
@@ -986,17 +987,19 @@ fn never_held() -> Why {
 
 proptest! {
     /// A move of a channel bound to another counts only to a version the
-    /// bound channel's chain moved to, though it has since left it, and
-    /// is refused naming both otherwise; a channel bound to none reads no
-    /// chain (a-channel-is-its-component-and-its-name).
+    /// bound channel's chain moved to, though it has since left it and
+    /// whatever kind its moves name, and is refused naming both
+    /// otherwise; a channel bound to none reads no chain
+    /// (a-channel-is-its-component-and-its-name).
     #[test]
     fn a_bound_channel_takes_only_what_its_bound_channel_held(
         moved in prop::sample::subsequence(VERSIONS.to_vec(), 0..=VERSIONS.len()),
+        asker in prop::option::of(asker()),
         asked in version(),
         bound in any::<bool>(),
     ) {
         let fakes = Fakes::new();
-        beta_moved_to(&fakes, &moved);
+        beta_moved_to(&fakes, &moved, asker);
         let before = fakes.ledger.calls().len();
         if !bound {
             let answer = check::held_by(
@@ -1020,7 +1023,7 @@ proptest! {
 #[test]
 fn a_bound_channels_chain_answered_as_last_read_serves() {
     let fakes = Fakes::new();
-    beta_moved_to(&fakes, &["0.2.0"]);
+    beta_moved_to(&fakes, &["0.2.0"], Some(Asker::Ci));
     fakes
         .ledger
         .chain(&lib_beta())
