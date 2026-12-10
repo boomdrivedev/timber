@@ -1743,8 +1743,10 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
     );
 
     let value = serde_json::to_value(&synced).unwrap();
+    // In the order written, as the binary prints it: serde_json's
+    // preserve_order, which timber-verify takes, reaches the core's build.
     let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["branch", "entries", "layouts", "revision"]);
+    assert_eq!(keys, ["branch", "revision", "entries", "layouts"]);
     assert_eq!(value["revision"], LANDED);
     assert_eq!(value["entries"][0]["build"], "b7e1");
     let layout = &value["layouts"][0];

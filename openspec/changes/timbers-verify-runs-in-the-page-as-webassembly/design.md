@@ -211,6 +211,15 @@ binary names a path, this change makes it give the file name.
 crate's native tests run it. `src/wasm.rs` holds only the wasm-bindgen
 export, which installs the provider of decision 4 once and calls it.
 
+The answer is the binary's byte for byte, the order of each object's
+members too. The core builds the answer as a `serde_json::Value`, and
+the binary's build takes serde_json's `preserve_order` through its
+dependencies, so the binary prints each object's members in the order
+written. timber-verify takes `preserve_order` itself, so the module
+writes that order with none of them in its build. cargo unifies the feature into each
+crate that depends on timber-verify, the core and the conformance
+suite among them, so their tests hold the order that the binary prints.
+
 The module reads no file. A trusted root whose `[sigstore]` names the
 files of a Sigstore instance is unreadable in the module, naming
 `[sigstore]` and saying that the module reads no file; with no
@@ -229,6 +238,11 @@ reads `at` alone.
   adds the control plane's own Sigstore root can add its text then.
 - Not taken: JavaScript values through serde-wasm-bindgen. Boom's
   judge speaks JSON text, and the answer is JSON text already.
+- Not taken: an answer written member by member, with no
+  `serde_json::Value`, in the module's build alone, so that no crate
+  but timber-verify takes `preserve_order`. The binary's order would
+  then rest on its dependencies' features, and the core's tests would hold
+  an order that the binary does not print.
 - Not taken: the module reads the clock for `valid-before`. The page
   says the moment it checked at, and a test fixes the moment
   (`timbers-fakes-read-a-fixed-moment-and-the-suite-paces-its-waits`).
