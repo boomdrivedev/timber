@@ -2,7 +2,7 @@
 
 ## Purpose
 How each channel of a repository moves, which channels every component
-is given and which an environment's words make, who may ask for each to
+is given and which an installation's words make, who may ask for each to
 move and who signs its promotion, as the policy seam answers them and
 the gate and the ledger read them.
 

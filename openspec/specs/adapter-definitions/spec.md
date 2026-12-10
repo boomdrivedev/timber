@@ -2,8 +2,8 @@
 
 ## Purpose
 An adapter definition: a table of TOML that tells timber which programs
-an environment's apply runs and how it reads what runs, from timber's
-own, the host's or the repository's definitions, so that an environment
+an installation's apply runs and how it reads what runs, from timber's
+own, the host's or the repository's definitions, so that an installation
 names an adapter and its settings and never a command line.
 
 ## Requirements

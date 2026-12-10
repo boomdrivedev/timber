@@ -3,7 +3,7 @@
 ## Purpose
 timber's own adapter for a stage of an Alchemy program, `alchemy`: a
 definition timber ships, which deploys the program at the version's
-revision to the stage an environment names and reads the version the
+revision to the stage an installation names and reads the version the
 stage runs from the stack's output.
 
 ## Requirements
