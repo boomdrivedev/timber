@@ -9,6 +9,7 @@ touches `site/` or the README.
 devenv shell -- site-dev                      # http://localhost:4321/
 devenv shell -- moon run site:build           # dist/, with every internal link checked
 devenv shell -- moon run site:test            # the build's pages: address, links, no price
+devenv shell -- moon run site:live            # what a reader of timber.dev gets; needs the network
 devenv shell -- bash -c 'cd site && bun run shots <dir>'   # screenshots, after a build
 ```
 
