@@ -106,6 +106,7 @@ pub struct Applied {
 /// ordered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reported {
+    #[serde(alias = "environment")] // boom: allow environment
     pub installation: InstallationName,
     pub component: ComponentName,
     pub channel: ChannelName,
@@ -568,4 +569,61 @@ fn tagged(c: &Converged<'_>) -> SeamResult<Revision> {
                 format!("tag {tag} reached from {}", c.at_head.revision()),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn index() -> Digest {
+        Digest::of(b"index")
+    }
+
+    /// A report's body as a host signed it, naming its installation under
+    /// `key`.
+    fn body(key: &str) -> serde_json::Value {
+        let mut body = json!({
+            "component": "lib",
+            "channel": "stable",
+            "version": "1.3.0",
+            "index": index(),
+            "runs": Digest::of(b"runs"),
+            "converged_at": "2026-12-10T09:00:00Z",
+            "at": 1_700_000_000,
+        });
+        body[key] = json!("srv");
+        body
+    }
+
+    fn report_of(body: serde_json::Value) -> Claim {
+        Claim {
+            subject: index(),
+            kind: ClaimKind::Report,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body,
+        }
+    }
+
+    // Requirement: A report signed under the key of before reads as made
+    #[test]
+    fn reported_of_a_body_of_before_names_its_installation() {
+        let before = report_of(body("environment")); // boom: allow environment
+        let reported = Reported::of(&before).expect("a report of before reads as made");
+        assert_eq!(reported.installation, InstallationName::new("srv"));
+        assert_eq!(
+            Reported::of(&report_of(body("installation"))),
+            Some(reported)
+        );
+    }
+
+    #[test]
+    fn reported_writes_installation() {
+        let reported = Reported::of(&report_of(body("installation"))).unwrap();
+        let written = reported.claim(Revision::new("4f2a9c1")).body;
+        assert_eq!(written["installation"], "srv", "{written}");
+        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
+    }
 }

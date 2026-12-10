@@ -2397,3 +2397,57 @@ fn reported_by(
         .unwrap();
     envelope
 }
+
+// Requirement: A report signed under the key of before reads as made
+
+#[test]
+fn a_report_of_before_counts_in_status() {
+    let world = World::new();
+    lets_report(&world);
+    declare(&world, &stable(), None);
+    declares(&world, "srv", &stable(), false, &[]);
+    let chain = held_chain(&world, &stable(), &["0.1.0"]);
+    let index = &chain[0].1.to.index;
+    let report = timber_core::Reported {
+        installation: inst("srv"),
+        component: stable().component_name(),
+        channel: stable().name.clone(),
+        version: Version::new("0.1.0"),
+        index: index.clone(),
+        runs: index.clone(),
+        converged_at: "2026-10-31T09:00:00Z".into(),
+        at: AT,
+    };
+    let mut body = serde_json::to_value(&report).unwrap();
+    let srv = body
+        .as_object_mut()
+        .unwrap()
+        .remove("installation")
+        .unwrap();
+    body["environment"] = srv; // boom: allow environment
+    let envelope = attach_claim(
+        &world,
+        index,
+        DEPLOYER,
+        timber_seams::ClaimKind::Report,
+        body,
+    );
+    world
+        .fakes
+        .ledger
+        .record(&Record::Report(timber_seams::InstallationReport {
+            installation: inst("srv"),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: index.clone(),
+            envelope: envelope.clone(),
+        }))
+        .unwrap();
+
+    let answer = asked(&world, &ask(&world));
+    let srv = one(&answer, "srv");
+    let runs = srv.runs.as_ref().expect("srv's report of before counts");
+    assert_eq!(&runs.index, index);
+    assert_eq!(runs.claim, envelope.digest());
+    assert_eq!(srv.state, Ok(timber_core::State::Converged));
+}
