@@ -21,29 +21,29 @@ outside `profiles/target/`.
 
 #### Scenario: Bound by its profile name
 
-- **WHEN** a repository's environment names `target.nix_cache = { attic = "fleet:swancloud", closures = ["swancloud-srv"] }`
-- **THEN** apply of that environment reaches the Nix cache target, handed the environment with those settings
+- **WHEN** a repository's installation names `target.nix_cache = { attic = "fleet:swancloud", closures = ["swancloud-srv"] }`
+- **THEN** apply of that installation reaches the Nix cache target, handed the installation with those settings
 
 #### Scenario: A Cachix cache bound by the same profile
 
-- **WHEN** a repository's environment names `target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }`
-- **THEN** apply of that environment reaches the same Nix cache target, handed the environment with those settings
+- **WHEN** a repository's installation names `target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }`
+- **THEN** apply of that installation reaches the same Nix cache target, handed the installation with those settings
 
 ### Requirement: The target's table names the cache and the closures, and nothing else
 
-The environment's `nix_cache` table SHALL name its cache once, by
+The installation's `nix_cache` table SHALL name its cache once, by
 `attic`, the cache as attic's own command names it, `<server>:<cache>`,
 or by `cachix` with `credential`, and `closures`, one or more output
 names whose artifacts name closures. Any other key, both caches or
 neither, an empty `closures`, or an `attic` that is not
-`<server>:<cache>` SHALL be unreadable naming the environment and the
+`<server>:<cache>` SHALL be unreadable naming the installation and the
 key, and nothing SHALL be pushed; so no credential sits in the table
 (45, 58, rule core.21).
 
 #### Scenario: A token in the table
 
-- **WHEN** the environment's `nix_cache` table names `attic`, `closures` and `token`
-- **THEN** apply answers unreadable naming the environment and `token`, and attic is not run
+- **WHEN** the installation's `nix_cache` table names `attic`, `closures` and `token`
+- **THEN** apply answers unreadable naming the installation and `token`, and attic is not run
 
 #### Scenario: A cache with no server
 
@@ -58,7 +58,7 @@ key, and nothing SHALL be pushed; so no credential sits in the table
 #### Scenario: No cache named
 
 - **WHEN** the table names `closures` alone
-- **THEN** apply answers unreadable naming the environment's `nix_cache` table and saying it names no cache, by `attic` or by `cachix`
+- **THEN** apply answers unreadable naming the installation's `nix_cache` table and saying it names no cache, by `attic` or by `cachix`
 
 #### Scenario: A credential beside attic
 
@@ -139,18 +139,18 @@ unreadable, verbatim (59).
 - **WHEN** the table names `attic`, and the root is valid in this host's store and refers to one other store path
 - **THEN** after the apply the cache holds both store paths
 
-### Requirement: The push uses the environment's own credential
+### Requirement: The push uses the installation's own credential
 
 Where the table names `attic`, the push SHALL be run with the credential
 attic reads from its own configuration on the host, at the push, the
-environment's own place (45). timber SHALL pass no token on attic's
-command line or in its environment, SHALL read nothing of attic's
+installation's own place (45). timber SHALL pass no token on attic's
+command line or in its installation, SHALL read nothing of attic's
 configuration, and SHALL keep nothing of it (rule core.21).
 
 #### Scenario: The token stays attic's
 
 - **WHEN** apply pushes to an attic cache whose token is held only in attic's own configuration
-- **THEN** the push succeeds, and neither attic's command line, its environment as timber set it, nor anything timber wrote holds the token
+- **THEN** the push succeeds, and neither attic's command line, its installation as timber set it, nor anything timber wrote holds the token
 
 ### Requirement: current and report are unread, since a cache keeps no marker
 
@@ -185,7 +185,7 @@ cache's key, SHALL realise the root and its leaf from that cache alone
 
 #### Scenario: Realised from the cache alone
 
-- **WHEN** the version is applied to the cache environment from the host that built it
+- **WHEN** the version is applied to the cache installation from the host that built it
 - **THEN** a fresh Nix store with the cache as its only source realises the root, and holds the leaf it refers to
 
 ### Requirement: A Cachix cache is named by its name, with the host's credential
@@ -195,7 +195,7 @@ one or more lowercase letters, digits and `-`, beginning with no `-`,
 and `credential` SHALL name the host's credential, a non-empty name with
 no whitespace, which the host's `[credentials]` maps to a file holding a
 token that may push to that cache (118; record 0044). Either otherwise
-SHALL be unreadable naming the environment and the key, and nothing
+SHALL be unreadable naming the installation and the key, and nothing
 SHALL be pushed.
 
 #### Scenario: Boomdrive's cache
@@ -258,7 +258,7 @@ no credential (45, 64; record 0044).
 
 #### Scenario: current reads no credential
 
-- **WHEN** the host's bindings file names no `cachix-boomdrive`, and current is asked of the environment
+- **WHEN** the host's bindings file names no `cachix-boomdrive`, and current is asked of the installation
 - **THEN** current answers unreadable saying the cache keeps no marker of what was pushed to it
 
 ### Requirement: The token reaches one run of cachix alone
@@ -293,7 +293,7 @@ that cache alone. It SHALL refuse to run without the setting, naming it
 
 #### Scenario: Realised from Cachix alone
 
-- **WHEN** the version is applied to the Cachix environment from the host that built it, with wrong `CACHIX_AUTH_TOKEN` and `CACHIX_SIGNING_KEY` values in the test's own environment
+- **WHEN** the version is applied to the Cachix installation from the host that built it, with wrong `CACHIX_AUTH_TOKEN` and `CACHIX_SIGNING_KEY` values in the test's own environment
 - **THEN** a fresh Nix store with the cache as its only source realises the root, and holds the leaf it refers to
 
 #### Scenario: No cache named

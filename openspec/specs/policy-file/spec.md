@@ -76,7 +76,7 @@ C.10). The acceptance and layout tables SHALL name no channel.
 Where the revision holds no policy file, or its file holds no table for
 acceptance or for a channel asked, the answer SHALL be absent naming
 the audience (82, 58), except for a channel the givens declare, a held
-one the repository has switched on, or one an environment's words make,
+one the repository has switched on, or one an installation's words make,
 whose policy SHALL be answered as given (C.10). A file that cannot be
 read or parsed SHALL be unreadable naming the file and the revision,
 with git's or the parser's own words (59).
@@ -108,7 +108,7 @@ with git's or the parser's own words (59).
 
 #### Scenario: A channel neither given nor declared
 
-- **WHEN** the policy for `edge` is asked and neither the file nor the fragment declares it and no environment makes it
+- **WHEN** the policy for `edge` is asked and neither the file nor the fragment declares it and no installation makes it
 - **THEN** the answer is absent naming the channel
 
 ### Requirement: The profile passes the policy group
@@ -186,7 +186,7 @@ table and the form to use. The profile reads only each component's
 
 A `bound_to` SHALL name a channel of the same component that the table
 in force lists, given, switched on, declared by hand or made by an
-environment; one that names a channel of no
+installation; one that names a channel of no
 such kind SHALL be unreadable naming the table and the channel it names
 (37, 125). A channel's component and how it moves SHALL be read the same way
 whether the channels are listed or one channel's policy is asked, so
@@ -199,7 +199,7 @@ the two never disagree (83).
 
 #### Scenario: A binding to a channel not declared
 
-- **WHEN** `[channels.next]` names `bound_to = "edge"` and neither the file nor the fragment declares an `edge` and no environment makes one
+- **WHEN** `[channels.next]` names `bound_to = "edge"` and neither the file nor the fragment declares an `edge` and no installation makes one
 - **THEN** the channels are unreadable, naming `[channels.next]` and `edge`
 
 #### Scenario: A binding to a given channel
@@ -211,7 +211,7 @@ the two never disagree (83).
 
 The profile SHALL answer channels with every channel the table in force
 lists, the givens of every component among them, and each channel an
-environment's words make, once each, ordered by name and then
+installation's words make, once each, ordered by name and then
 component, each with its component and how it moves (131, C.10). Where
 the revision holds no policy file the answer SHALL be the givens the
 fragment declares, of the one component.
@@ -223,7 +223,7 @@ fragment declares, of the one component.
 
 #### Scenario: No channel declared
 
-- **WHEN** the file at the revision holds `[acceptance]` and no `[channels]` or `[environments]`, or the revision holds no policy file
+- **WHEN** the file at the revision holds `[acceptance]` and no `[channels]` or `[installations]`, or the revision holds no policy file
 - **THEN** the channels answer `beta` moving on each publish and `stable` bound to `beta`
 
 #### Scenario: A checkout's channel is not read
@@ -274,8 +274,8 @@ since such a channel takes no version from a publish (37).
 A channel's table MAY name `approvers`, a list of signers by their
 names in `[signers]`, and the policy for the channel SHALL answer them
 as the signers that may sign a person's move of it; for a channel a
-manual environment makes, the policy SHALL answer the `approvers` the
-environment's table names; where neither names `approvers`, the policy
+manual installation makes, the policy SHALL answer the `approvers` the
+installation's table names; where neither names `approvers`, the policy
 SHALL answer none named, with each signer `[signers]` lets claim a
 promotion as one that may sign a person's move (C.10).
 
@@ -293,85 +293,6 @@ promotion as one that may sign a person's move (C.10).
 
 - **WHEN** `[channels.stable]` names `approvers = ["nobody"]` and `[signers]` holds no `nobody`
 - **THEN** the channels are unreadable naming `[channels.stable]` and `nobody`
-
-### Requirement: The environments' words are read
-
-An environment's keys SHALL be C.10's words and `runs`, and no others:
-its `channel`, `policy` (`auto` or `manual`, `auto` where unwritten),
-`after`, a list of environment names of the same component, `target`,
-`runs`, what runs its apply (`an-apply-runs-wherever-the-operator-binds-it`),
-and, where the environment is manual, `approvers`, the signers that may
-say yes, read as a channel's `approvers` is (C.10, as ruled at
-boomdrivedev/blueprints 088430c).
-
-#### Scenario: An environment naming its target
-
-- **WHEN** `[environments.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`
-- **THEN** the channels answer is read, and `site` makes no channel
-
-#### Scenario: An environment naming what runs its apply
-
-- **WHEN** `[environments.site]` names `channel = "stable"`, `target.nix_cache = { attic = "fleet:site" }` and `runs = { kind = "timber/apply" }`
-- **THEN** the channels answer is read, and `site` makes no channel
-
-#### Scenario: An environment with a target's own key
-
-- **WHEN** `[environments.site]` names `channel = "stable"` and `bucket = "example-site"`
-- **THEN** the channels are unreadable naming `[environments.site]` and `bucket`, and saying a target's settings sit in the target's table
-
-#### Scenario: A target naming two profiles
-
-- **WHEN** `[environments.site]` names `channel = "stable"` and a `target` table with the keys `nix_cache` and `bucket`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `target`
-
-#### Scenario: A target whose profile names no table
-
-- **WHEN** `[environments.site]` names `target = { nix_cache = "fleet:site" }`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `target`
-
-#### Scenario: Approvers in a manual environment's table
-
-- **WHEN** `[signers.ci]` is declared and `[environments.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["ci"]`
-- **THEN** the channels answer lists `prod` bound to `stable`, and the policy for `prod` names `ci` as the one signer that may ask
-
-#### Scenario: Approvers on an environment that moves on its own
-
-- **WHEN** `[environments.site]` names `channel = "stable"` and `approvers = ["ci"]`, and no `policy`
-- **THEN** the channels are unreadable naming `[environments.site]` and `approvers`
-
-#### Scenario: An unknown policy word
-
-- **WHEN** `[environments.prod]` names `policy = "sometimes"`
-- **THEN** the channels are unreadable naming `[environments.prod]` and `sometimes`
-
-### Requirement: An environment's channel is named for it
-
-The channel a manual or after environment is given SHALL take the
-environment's name, in its component, and a line under it SHALL add the
-claims it names (C.10). A channel so made that shares a name with a
-channel the fragment holds, held or not, or with another made channel,
-or a line under it naming another binding or `on_each_publish`, SHALL
-be unreadable naming the table (C.10).
-
-#### Scenario: A manual environment named beta
-
-- **WHEN** `[environments.beta]` names `channel = "stable"` and `policy = "manual"`
-- **THEN** the channels are unreadable naming `[environments.beta]`
-
-#### Scenario: A line that restates prod's binding
-
-- **WHEN** the manual environment `prod` names `stable`, and `[channels.prod]` names `bound_to = "stable"` and a `require`
-- **THEN** `prod` is listed bound to `stable`, and its policy requires the line's claims
-
-#### Scenario: Approvers under a made channel
-
-- **WHEN** the manual environment `prod` names `stable`, and `[channels.prod]` names `approvers = ["ci"]`
-- **THEN** the channels are unreadable naming `[channels.prod]` and `approvers`, and saying who may ask for `prod` is written on `[environments.prod]`
-
-#### Scenario: A manual environment named for a held given
-
-- **WHEN** `[environments.lts]` names `channel = "stable"` and `policy = "manual"`, and the file writes no `[channels.lts]`
-- **THEN** the channels are unreadable naming `[environments.lts]`
 
 ### Requirement: The table in force lays the fragment beneath the file
 
@@ -460,57 +381,10 @@ for it, and `[layout]`'s claims SHALL be asked of every artifact.
 - **WHEN** an entry of `[acceptance]`'s `require` names a key besides `kind`, `check` and `signers`
 - **THEN** the answer is unreadable, naming the file and the table, as for any other unknown key
 
-### Requirement: The profile answers the environments the file declares
-
-The policy file profile SHALL answer environments at a revision from the
-file at that revision's tree and the table in force the channels are
-read from, so the two never disagree (136, 65, rule core.22): each
-environment, ordered by component and then name, the channel it follows,
-the made one where it is manual or names `after`, whether it waits, its
-`approvers` where manual, and its target's profile and settings, or
-none.
-
-#### Scenario: A cache environment in a component
-
-- **WHEN** the file declares a component `swancloud-srv` and `[environments.swancloud-srv.cache]` names `channel = "beta"` and `target.nix_cache = { attic = "fleet:swancloud", closures = ["swancloud-srv"] }`
-- **THEN** environments answers `cache` of `swancloud-srv`, following `beta` of `swancloud-srv`, not waiting, with the profile `nix_cache` and the settings `attic` and `closures` as written
-
-#### Scenario: A manual environment follows its made channel
-
-- **WHEN** `[environments.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["ci"]`
-- **THEN** environments answers `prod` following the channel `prod`, waiting on `ci`
-
-#### Scenario: An environment with no target
-
-- **WHEN** `[environments.prod]` names `channel = "stable"` and no `target`
-- **THEN** environments answers `prod` with no target
-
-#### Scenario: No environment declared
-
-- **WHEN** the file at a revision declares no environment
-- **THEN** environments answers an empty list
-
-### Requirement: The environments are unreadable as the channels are
-
-A file that declares no environment, or no file, SHALL answer
-environments with an empty list. A file whose environments' tables are
-unreadable SHALL answer environments unreadable naming the table, as it
-answers the channels.
-
-#### Scenario: No policy file
-
-- **WHEN** the revision's tree holds no `.config/timber.toml`
-- **THEN** environments answers an empty list
-
-#### Scenario: A broken environment table
-
-- **WHEN** `[environments.prod]` names `policy = "sometimes"`
-- **THEN** environments answers unreadable naming `[environments.prod]`, as the channels do
-
 ### Requirement: report is a kind a signer may claim
 
 A `[signers.<name>]` table's `kinds` SHALL take `report`, letting that
-signer claim reports of any environment the file declares (116). No
+signer claim reports of any installation the file declares (116). No
 signer SHALL be let claim a report by any rule of the profile's own:
 a file whose `[signers]` lists no signer with `report` lets none
 (C.10, 116).
@@ -528,8 +402,8 @@ a file whose `[signers]` lists no signer with `report` lets none
 ### Requirement: A require names no report
 
 A `require` entry of kind `report` SHALL make the file unreadable naming
-its table. An entry has no key to name the environment a report is of,
-and a report is required only of the environments an `after` names
+its table. An entry has no key to name the installation a report is of,
+and a report is required only of the installations an `after` names
 (C.10).
 
 #### Scenario: A report a require names
@@ -537,12 +411,12 @@ and a report is required only of the environments an `after` names
 - **WHEN** `[channels.us]` writes `require = [{ kind = "report", signers = ["deployer"] }]`
 - **THEN** the policy file is unreadable naming `[channels.us]` and the report
 
-### Requirement: A channel an after makes lists its environments
+### Requirement: A channel an after makes lists its installations
 
-The profile SHALL list a channel an environment's `after` makes as
-bound to the channel the environments it names follow, coming after
-those environments, in the order `after` names them (131, C.10). A
-channel bound by `bound_to`, or by a manual environment, SHALL come
+The profile SHALL list a channel an installation's `after` makes as
+bound to the channel the installations it names follow, coming after
+those installations, in the order `after` names them (131, C.10). A
+channel bound by `bound_to`, or by a manual installation, SHALL come
 after none.
 
 #### Scenario: eu after us
@@ -550,10 +424,10 @@ after none.
 - **WHEN** `us` names `stable` with `policy = "manual"`, and `eu` names `stable` with `after = ["us"]`
 - **THEN** the channels answer lists `eu` bound to `us` and coming after `us`, and `us` bound to `stable` and coming after none
 
-### Requirement: The policy for an after channel requires a report of each environment
+### Requirement: The policy for an after channel requires a report of each installation
 
 The policy for a channel an `after` makes SHALL require, after any
-claim its line adds, one report of each environment it comes after, in
+claim its line adds, one report of each installation it comes after, in
 the order `after` names them. Each SHALL be by the signers `[signers]`
 lets claim a report (83, 116, C.10). Where no signer may claim a
 report, each requirement SHALL name no signer, and every version SHALL
@@ -602,10 +476,10 @@ naming the table, since it would read as naming no one (C.10).
 - **WHEN** `[channels.stable]` names `approvers = []`
 - **THEN** the channels are unreadable naming `[channels.stable]`
 
-### Requirement: An environment's target is one adapter's table, carried as written
+### Requirement: An installation's target is one adapter's table, carried as written
 
-An environment's `target` SHALL be a table of exactly one key, the name
-of the adapter the environment's target is reached through, whose value
+An installation's `target` SHALL be a table of exactly one key, the name
+of the adapter the installation's target is reached through, whose value
 is a table, the adapter's settings and its `credentials`, which the
 profile SHALL carry as written and read nothing of (C.10, 136,
 `timber-meets-each-system-through-an-adapter`). A `target` naming no
@@ -614,50 +488,30 @@ unreadable naming the table and `target`.
 
 #### Scenario: A target's settings carried as written
 
-- **WHEN** `[environments.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site", closures = ["site"] }`
-- **THEN** the environment's target is `nix_cache`, with those settings as written
+- **WHEN** `[installations.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site", closures = ["site"] }`
+- **THEN** the installation's target is `nix_cache`, with those settings as written
 
 #### Scenario: A target naming no profile
 
-- **WHEN** `[environments.site]` names `channel = "stable"` and `target = {}`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `target`
+- **WHEN** `[installations.site]` names `channel = "stable"` and `target = {}`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `target`
 
 #### Scenario: An adapter's settings and credentials carried as written
 
-- **WHEN** `[environments.control-plane.production.target.alchemy]` names `stage = "production"` and `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`
-- **THEN** the environment's target is `alchemy`, with `stage` and `credentials` as written
-
-### Requirement: An environment's words outside C.10 are unreadable
-
-Any `policy` but `auto` or `manual`, or a `channel` the file does not
-declare, give or make, SHALL be unreadable naming the table.
-`approvers` on an environment that is not manual SHALL be unreadable
-naming the table and the key, since no one says yes to it. Any key but
-`channel`, `policy`, `after`, `target`, `runs` and `approvers` SHALL be
-unreadable naming the table and the key, since a target's own settings
-sit in the target's table and nowhere else (C.10).
-
-#### Scenario: A channel the file does not give
-
-- **WHEN** `[environments.site]` names `channel = "nightly"`, which the file neither declares, gives nor makes
-- **THEN** the channels are unreadable naming `[environments.site]`
-
-#### Scenario: A workflow named beside the environment's words
-
-- **WHEN** `[environments.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `workflow = "deploy.yml"`
-- **THEN** the channels are unreadable naming `[environments.site]` and `workflow`
+- **WHEN** `[installations.control-plane.production.target.alchemy]` names `stage = "production"` and `credentials = { CLOUDFLARE_API_TOKEN = "cf-production" }`
+- **THEN** the installation's target is `alchemy`, with `stage` and `credentials` as written
 
 ### Requirement: A line under a made channel naming approvers is unreadable
 
 A line under a made channel naming `approvers` SHALL be unreadable
 naming the table, saying that who may ask for it is written on the
-environment, since the made channel takes its environment's (C.10, as
+installation, since the made channel takes its installation's (C.10, as
 ruled at boomdrivedev/blueprints 088430c).
 
 #### Scenario: Approvers under qa's channel
 
-- **WHEN** the manual environment `qa` names `beta`, and `[channels.qa]` names `approvers = ["ci", "desk"]`
-- **THEN** the channels are unreadable naming `[channels.qa]`, saying who may ask for `qa` is written on `[environments.qa]`
+- **WHEN** the manual installation `qa` names `beta`, and `[channels.qa]` names `approvers = ["ci", "desk"]`
+- **THEN** the channels are unreadable naming `[channels.qa]`, saying who may ask for `qa` is written on `[installations.qa]`
 
 ### Requirement: A key the repository writes replaces the fragment's
 
@@ -670,17 +524,6 @@ repository writes its own (C.10).
 
 - **WHEN** `[channels.stable]` names `on_each_publish = true`
 - **THEN** `stable` is listed moving on each publish, and bound to no channel
-
-### Requirement: An environment is declared under its component
-
-An environment SHALL be declared as `[environments.<name>]` where no
-component is declared and `[environments.<component>.<name>]` where
-components are (C.10).
-
-#### Scenario: An environment of one of two components
-
-- **WHEN** the file declares `lib` and `web`, and `[environments.web.site]` names `channel = "stable"`
-- **THEN** `site` is an environment of `web`, following `stable` of `web`
 
 ### Requirement: A fragment that cannot be read makes every answer unreadable
 
@@ -815,9 +658,9 @@ The profile SHALL write nothing into any file (118, C.10).
 
 ### Requirement: A given or made channel's policy is its line, promoted by the file's promoters
 
-The policy for a given channel in force, or one an environment's words
+The policy for a given channel in force, or one an installation's words
 make, SHALL require the claims a line under it names, in order, then,
-for one an `after` makes, its environments' reports, and nothing else;
+for one an `after` makes, its installations' reports, and nothing else;
 and SHALL name as its promoters every signer `[signers]` lets claim a
 promotion, whatever the line names
 (a-channels-line-narrows-who-asks-and-never-widens-who-signs, C.10). A
@@ -841,7 +684,7 @@ names that may claim one.
 
 #### Scenario: A made channel's promoters
 
-- **WHEN** `[signers.ci]` and `[signers.desk]` each name kinds `promotion`, and the manual environment `prod` names `stable`
+- **WHEN** `[signers.ci]` and `[signers.desk]` each name kinds `promotion`, and the manual installation `prod` names `stable`
 - **THEN** the policy for `prod` requires no claim and names `ci` and `desk` as its promoters
 
 ### Requirement: The given policy for a layout admits what a counted move reached
@@ -874,147 +717,106 @@ its host's trusted signers (118).
 - **WHEN** the file names two signers that may claim provenance, none that may claim a promotion, and no `[layout]`
 - **THEN** the policy for a layout requires a promotion naming no signer, marked as given, never absent and never unreadable
 
-### Requirement: An approver that may not claim a promotion is unreadable
-
-A name in `approvers`, under a channel's table or a manual
-environment's, whose `[signers]` table does not let it claim
-`promotion` SHALL make the channels unreadable naming the table and the
-name, since that signer could sign no move of the channel
-(a-channels-line-narrows-who-asks-and-never-widens-who-signs).
-
-#### Scenario: An approver that may claim provenance alone
-
-- **WHEN** `[signers.laptop]` names `kinds = ["provenance"]`, and `[channels.stable]` names `approvers = ["laptop"]`
-- **THEN** the channels are unreadable naming `[channels.stable]` and `laptop`
-
-#### Scenario: A manual environment's approver that may not claim a promotion
-
-- **WHEN** `[signers.deployer]` names `kinds = ["report"]`, and the manual environment `prod` names `approvers = ["deployer"]`
-- **THEN** the channels are unreadable naming `[environments.prod]` and `deployer`
-
-### Requirement: The repository defines adapters under `[adapters.<name>]`
-
-The profile SHALL read `[adapters]` as a table of tables, each an
-adapter's definition, and SHALL carry with an environment's target the
-definition of the adapter it names, as written, where the file writes
-one, and none where it does not. It SHALL read nothing within a
-definition (`timber-meets-each-system-through-an-adapter`).
-
-#### Scenario: An environment whose adapter the repository defines
-
-- **WHEN** the file defines `[adapters.fly]` and `[environments.web.production]` names `target.fly = { app = "acme-web" }`
-- **THEN** the environments answer `production` of `web` with its target `fly`, its settings, and the definition `[adapters.fly]` as written
-
-#### Scenario: An adapter the repository does not define
-
-- **WHEN** the file defines no `[adapters.alchemy]` and an environment names `target.alchemy`
-- **THEN** the environment's target is `alchemy` with no definition carried
-
-#### Scenario: A definition the profile does not judge
-
-- **WHEN** the file defines `[adapters.fly]` holding `command = "flyctl deploy"`
-- **THEN** the environments answer carries that definition as written, and the profile answers no refusal of it
-
 ### Requirement: An `[adapters]` that is no table of tables is unreadable
 
 An `[adapters]` that is not a table, or an `[adapters.<name>]` that is
-not a table, SHALL make the channels and the environments unreadable,
+not a table, SHALL make the channels and the installations unreadable,
 naming the file, the revision and that table.
 
 #### Scenario: A definition that is a string
 
 - **WHEN** the file writes `[adapters]` with `fly = "flyctl deploy"`
-- **THEN** the channels and the environments are unreadable naming `[adapters.fly]`
+- **THEN** the channels and the installations are unreadable naming `[adapters.fly]`
 
-### Requirement: An environment's `runs` names one of three bindings
+### Requirement: An installation's `runs` names one of three bindings
 
-An environment's `runs` SHALL be a table of exactly one key, `ci`,
+An installation's `runs` SHALL be a table of exactly one key, `ci`,
 `kind` or `schedule`, whose value is a string of at least one
-character, and the profile SHALL answer it with the environment as
+character, and the profile SHALL answer it with the installation as
 written: the repository's CI service, a kind, or a scheduler
 (`an-apply-runs-wherever-the-operator-binds-it`).
 
 #### Scenario: The repository's CI
 
-- **WHEN** `[environments.control-plane.production]` names `channel = "stable"` and `runs = { ci = "github-actions" }`
-- **THEN** the environments answer `production` of `control-plane`, applied by the CI service `github-actions`
+- **WHEN** `[installations.control-plane.production]` names `channel = "stable"` and `runs = { ci = "github-actions" }`
+- **THEN** the installations answer `production` of `control-plane`, applied by the CI service `github-actions`
 
 #### Scenario: A kind
 
-- **WHEN** `[environments.cache]` names `channel = "beta"` and `runs = { kind = "timber/apply" }`
-- **THEN** the environments answer `cache`, applied by the kind `timber/apply`
+- **WHEN** `[installations.cache]` names `channel = "beta"` and `runs = { kind = "timber/apply" }`
+- **THEN** the installations answer `cache`, applied by the kind `timber/apply`
 
 #### Scenario: A scheduler
 
-- **WHEN** `[environments.close]` names `channel = "stable"` and `runs = { schedule = "dagu" }`
-- **THEN** the environments answer `close`, applied by the scheduler `dagu`
+- **WHEN** `[installations.close]` names `channel = "stable"` and `runs = { schedule = "dagu" }`
+- **THEN** the installations answer `close`, applied by the scheduler `dagu`
 
-### Requirement: An environment that writes no `runs` names nothing that runs its apply
+### Requirement: An installation that writes no `runs` names nothing that runs its apply
 
-An environment whose table writes no `runs` SHALL be read as written,
-and the environments answer SHALL carry it with nothing that runs its
+An installation whose table writes no `runs` SHALL be read as written,
+and the installations answer SHALL carry it with nothing that runs its
 apply, never a binding the profile chose for it.
 
 #### Scenario: A file from before `runs`
 
-- **WHEN** `[environments.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`, and no `runs`
-- **THEN** the environments answer `site` with its target and nothing that runs its apply
+- **WHEN** `[installations.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`, and no `runs`
+- **THEN** the installations answer `site` with its target and nothing that runs its apply
 
 ### Requirement: A `runs` outside its form is unreadable
 
 A `runs` that is no table, that names no key or two, that names a key
 but `ci`, `kind` and `schedule`, or whose value is no string or is
-empty, SHALL make the channels and the environments unreadable, naming
-the environment's table and the key, and saying that a binding names
+empty, SHALL make the channels and the installations unreadable, naming
+the installation's table and the key, and saying that a binding names
 `ci`, `kind` or `schedule` and no workflow, token or host.
 
 #### Scenario: A workflow inside the binding
 
-- **WHEN** `[environments.site]` names `runs = { ci = "github-actions", workflow = "deploy.yml" }`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.workflow`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions", workflow = "deploy.yml" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.workflow`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
 
 #### Scenario: A host as the binding
 
-- **WHEN** `[environments.site]` names `runs = { host = "deneb" }`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.host`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
+- **WHEN** `[installations.site]` names `runs = { host = "deneb" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.host`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
 
 #### Scenario: Two bindings
 
-- **WHEN** `[environments.site]` names `runs = { ci = "github-actions", kind = "timber/apply" }`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]`, `runs.ci` and `runs.kind`
+- **WHEN** `[installations.site]` names `runs = { ci = "github-actions", kind = "timber/apply" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]`, `runs.ci` and `runs.kind`
 
 #### Scenario: A binding given a table
 
-- **WHEN** `[environments.site]` names `runs = { ci = { workflow = "deploy.yml" } }`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.ci`
+- **WHEN** `[installations.site]` names `runs = { ci = { workflow = "deploy.yml" } }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.ci`
 
 #### Scenario: A binding that is a string
 
-- **WHEN** `[environments.site]` names `runs = "github-actions"`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs`
+- **WHEN** `[installations.site]` names `runs = "github-actions"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs`
 
 #### Scenario: An empty binding
 
-- **WHEN** `[environments.site]` names `runs = {}`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs`
+- **WHEN** `[installations.site]` names `runs = {}`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs`
 
 #### Scenario: A scheduler of no name
 
-- **WHEN** `[environments.site]` names `runs = { schedule = "" }`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `runs.schedule`
+- **WHEN** `[installations.site]` names `runs = { schedule = "" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.schedule`
 
 ### Requirement: A `ci` binding names a CI service the cloud starts
 
 A `ci` binding SHALL name `github-actions`, the one CI service whose job
-the cloud starts. Any other SHALL make the channels and the environments
-unreadable, naming the environment's table and the service, and saying
+the cloud starts. Any other SHALL make the channels and the installations
+unreadable, naming the installation's table and the service, and saying
 that a CI service the cloud does not start is bound as a `schedule`
 (`an-apply-runs-wherever-the-operator-binds-it`).
 
 #### Scenario: GitLab named as the CI
 
-- **WHEN** `[environments.site]` names `runs = { ci = "gitlab" }`
-- **THEN** the channels and the environments are unreadable naming `[environments.site]` and `gitlab`, saying that a CI service the cloud does not start is bound as a `schedule`
+- **WHEN** `[installations.site]` names `runs = { ci = "gitlab" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `gitlab`, saying that a CI service the cloud does not start is bound as a `schedule`
 
 ### Requirement: A kind's and a scheduler's names are carried as written
 
@@ -1025,10 +827,227 @@ starts a scheduler.
 
 #### Scenario: A kind of another source at a version
 
-- **WHEN** `[environments.cache]` names `runs = { kind = "acme/apply@2" }`
-- **THEN** the environments answer `cache` applied by the kind `acme/apply@2`, as written
+- **WHEN** `[installations.cache]` names `runs = { kind = "acme/apply@2" }`
+- **THEN** the installations answer `cache` applied by the kind `acme/apply@2`, as written
 
 #### Scenario: A scheduler the profile does not know
 
-- **WHEN** `[environments.box]` names `runs = { schedule = "systemd" }`
-- **THEN** the environments answer `box` applied by the scheduler `systemd`, as written
+- **WHEN** `[installations.box]` names `runs = { schedule = "systemd" }`
+- **THEN** the installations answer `box` applied by the scheduler `systemd`, as written
+
+### Requirement: The installations' words are read
+
+An installation's keys SHALL be C.10's words and `runs`, and no others:
+its `channel`, `policy` (`auto` or `manual`, `auto` where unwritten),
+`after`, a list of installation names of the same component, `target`,
+`runs`, what runs its apply (`an-apply-runs-wherever-the-operator-binds-it`),
+and, where the installation is manual, `approvers`, the signers that may
+say yes, read as a channel's `approvers` is (C.10, as ruled at
+boomdrivedev/blueprints 088430c).
+
+#### Scenario: An installation naming its target
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`
+- **THEN** the channels answer is read, and `site` makes no channel
+
+#### Scenario: An installation naming what runs its apply
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `target.nix_cache = { attic = "fleet:site" }` and `runs = { kind = "timber/apply" }`
+- **THEN** the channels answer is read, and `site` makes no channel
+
+#### Scenario: An installation with a target's own key
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `bucket = "example-site"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `bucket`, and saying a target's settings sit in the target's table
+
+#### Scenario: A target naming two profiles
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and a `target` table with the keys `nix_cache` and `bucket`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `target`
+
+#### Scenario: A target whose profile names no table
+
+- **WHEN** `[installations.site]` names `target = { nix_cache = "fleet:site" }`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `target`
+
+#### Scenario: Approvers in a manual installation's table
+
+- **WHEN** `[signers.ci]` is declared and `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["ci"]`
+- **THEN** the channels answer lists `prod` bound to `stable`, and the policy for `prod` names `ci` as the one signer that may ask
+
+#### Scenario: Approvers on an installation that moves on its own
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `approvers = ["ci"]`, and no `policy`
+- **THEN** the channels are unreadable naming `[installations.site]` and `approvers`
+
+#### Scenario: An unknown policy word
+
+- **WHEN** `[installations.prod]` names `policy = "sometimes"`
+- **THEN** the channels are unreadable naming `[installations.prod]` and `sometimes`
+
+### Requirement: An installation's channel is named for it
+
+The channel a manual or after installation is given SHALL take the
+installation's name, in its component, and a line under it SHALL add the
+claims it names (C.10). A channel so made that shares a name with a
+channel the fragment holds, held or not, or with another made channel,
+or a line under it naming another binding or `on_each_publish`, SHALL
+be unreadable naming the table (C.10).
+
+#### Scenario: A manual installation named beta
+
+- **WHEN** `[installations.beta]` names `channel = "stable"` and `policy = "manual"`
+- **THEN** the channels are unreadable naming `[installations.beta]`
+
+#### Scenario: A line that restates prod's binding
+
+- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `bound_to = "stable"` and a `require`
+- **THEN** `prod` is listed bound to `stable`, and its policy requires the line's claims
+
+#### Scenario: Approvers under a made channel
+
+- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `approvers = ["ci"]`
+- **THEN** the channels are unreadable naming `[channels.prod]` and `approvers`, and saying who may ask for `prod` is written on `[installations.prod]`
+
+#### Scenario: A manual installation named for a held given
+
+- **WHEN** `[installations.lts]` names `channel = "stable"` and `policy = "manual"`, and the file writes no `[channels.lts]`
+- **THEN** the channels are unreadable naming `[installations.lts]`
+
+### Requirement: The profile answers the installations the file declares
+
+The policy file profile SHALL answer installations at a revision from the
+file at that revision's tree and the table in force the channels are
+read from, so the two never disagree (136, 65, rule core.22): each
+installation, ordered by component and then name, the channel it follows,
+the made one where it is manual or names `after`, whether it waits, its
+`approvers` where manual, and its target's profile and settings, or
+none.
+
+#### Scenario: A cache installation in a component
+
+- **WHEN** the file declares a component `swancloud-srv` and `[installations.swancloud-srv.cache]` names `channel = "beta"` and `target.nix_cache = { attic = "fleet:swancloud", closures = ["swancloud-srv"] }`
+- **THEN** installations answers `cache` of `swancloud-srv`, following `beta` of `swancloud-srv`, not waiting, with the profile `nix_cache` and the settings `attic` and `closures` as written
+
+#### Scenario: A manual installation follows its made channel
+
+- **WHEN** `[installations.prod]` names `channel = "stable"`, `policy = "manual"` and `approvers = ["ci"]`
+- **THEN** installations answers `prod` following the channel `prod`, waiting on `ci`
+
+#### Scenario: An installation with no target
+
+- **WHEN** `[installations.prod]` names `channel = "stable"` and no `target`
+- **THEN** installations answers `prod` with no target
+
+#### Scenario: No installation declared
+
+- **WHEN** the file at a revision declares no installation
+- **THEN** installations answers an empty list
+
+### Requirement: The installations are unreadable as the channels are
+
+A file that declares no installation, or no file, SHALL answer
+installations with an empty list. A file whose installations' tables are
+unreadable SHALL answer installations unreadable naming the table, as it
+answers the channels.
+
+#### Scenario: No policy file
+
+- **WHEN** the revision's tree holds no `.config/timber.toml`
+- **THEN** installations answers an empty list
+
+#### Scenario: A broken installation table
+
+- **WHEN** `[installations.prod]` names `policy = "sometimes"`
+- **THEN** installations answers unreadable naming `[installations.prod]`, as the channels do
+
+### Requirement: An installation's words outside C.10 are unreadable
+
+Any `policy` but `auto` or `manual`, or a `channel` the file does not
+declare, give or make, SHALL be unreadable naming the table.
+`approvers` on an installation that is not manual SHALL be unreadable
+naming the table and the key, since no one says yes to it. Any key but
+`channel`, `policy`, `after`, `target`, `runs` and `approvers` SHALL be
+unreadable naming the table and the key, since a target's own settings
+sit in the target's table and nowhere else (C.10).
+
+#### Scenario: A channel the file does not give
+
+- **WHEN** `[installations.site]` names `channel = "nightly"`, which the file neither declares, gives nor makes
+- **THEN** the channels are unreadable naming `[installations.site]`
+
+#### Scenario: A workflow named beside the installation's words
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `workflow = "deploy.yml"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `workflow`
+
+### Requirement: An installation is declared under its component
+
+An installation SHALL be declared as `[installations.<name>]` where no
+component is declared and `[installations.<component>.<name>]` where
+components are (C.10).
+
+#### Scenario: An installation of one of two components
+
+- **WHEN** the file declares `lib` and `web`, and `[installations.web.site]` names `channel = "stable"`
+- **THEN** `site` is an installation of `web`, following `stable` of `web`
+
+### Requirement: An approver of a channel or a manual installation that may not claim a promotion is unreadable
+
+A name in `approvers`, under a channel's table or a manual
+installation's, whose `[signers]` table does not let it claim
+`promotion` SHALL make the channels unreadable naming the table and the
+name, since that signer could sign no move of the channel
+(a-channels-line-narrows-who-asks-and-never-widens-who-signs).
+
+#### Scenario: An approver that may claim provenance alone
+
+- **WHEN** `[signers.laptop]` names `kinds = ["provenance"]`, and `[channels.stable]` names `approvers = ["laptop"]`
+- **THEN** the channels are unreadable naming `[channels.stable]` and `laptop`
+
+#### Scenario: A manual installation's approver that may not claim a promotion
+
+- **WHEN** `[signers.deployer]` names `kinds = ["report"]`, and the manual installation `prod` names `approvers = ["deployer"]`
+- **THEN** the channels are unreadable naming `[installations.prod]` and `deployer`
+
+### Requirement: The repository defines the adapters its installations name under `[adapters.<name>]`
+
+The profile SHALL read `[adapters]` as a table of tables, each an
+adapter's definition, and SHALL carry with an installation's target the
+definition of the adapter it names, as written, where the file writes
+one, and none where it does not. It SHALL read nothing within a
+definition (`timber-meets-each-system-through-an-adapter`).
+
+#### Scenario: An installation whose adapter the repository defines
+
+- **WHEN** the file defines `[adapters.fly]` and `[installations.web.production]` names `target.fly = { app = "acme-web" }`
+- **THEN** the installations answer `production` of `web` with its target `fly`, its settings, and the definition `[adapters.fly]` as written
+
+#### Scenario: An adapter the repository does not define
+
+- **WHEN** the file defines no `[adapters.alchemy]` and an installation names `target.alchemy`
+- **THEN** the installation's target is `alchemy` with no definition carried
+
+#### Scenario: A definition the profile does not judge
+
+- **WHEN** the file defines `[adapters.fly]` holding `command = "flyctl deploy"`
+- **THEN** the installations answer carries that definition as written, and the profile answers no refusal of it
+
+### Requirement: The table of before is refused naming the installations' table
+
+A file that declares an installation under the table of before SHALL
+make the channels, the installations and the policy for any channel
+unreadable, naming the file, the revision, the table as written and
+`[installations]` as the form to use, as a channel's table of a form
+timber no longer reads is
+(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
+
+#### Scenario: An installation declared under the table of before
+
+- **WHEN** the file holds `[environments.site]` naming `channel = "stable"` <!-- boom: allow environment -->
+- **THEN** the channels and the installations are unreadable, naming `[environments.site]` and `[installations.site]` as the form to use, and so is the policy for any channel <!-- boom: allow environment -->
+
+#### Scenario: One declared under its component in the table of before
+
+- **WHEN** the file declares `lib` and holds `[environments.lib.site]` <!-- boom: allow environment -->
+- **THEN** the channels are unreadable, naming `[environments.lib.site]` and `[installations.lib.site]` as the form to use <!-- boom: allow environment -->

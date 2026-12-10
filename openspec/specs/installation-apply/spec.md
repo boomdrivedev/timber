@@ -1,31 +1,31 @@
-# environment-apply Specification
+# installation-apply Specification
 
 ## Purpose
-`timber apply` of one environment: found at the governed branch's landed
+`timber apply` of one installation: found at the governed branch's landed
 head, its target reached by the binding it names, the head of its
 channel's chain judged under the channel's policy and handed to the
-target as the verified version, nothing applied that the environment
+target as the verified version, nothing applied that the installation
 already runs, an answer naming what was applied and what the target
 reports, and no name moved and no store made (40, 42, 88 to 90).
 
 ## Requirements
 
-### Requirement: Apply finds the environment at the landed head
+### Requirement: Apply finds the installation at the landed head
 
 The core's apply SHALL read the governed branch's head, landed, and the
 component it is asked for, as a promotion reads them (65, 77, 123), and
-SHALL find the environment of that name in that component among the
-environments the policy answers at that revision (136, rule core.22).
+SHALL find the installation of that name in that component among the
+installations the policy answers at that revision (136, rule core.22).
 
-#### Scenario: An environment the policy does not declare
+#### Scenario: An installation the policy does not declare
 
-- **WHEN** apply is asked for `cache` of `web`, and the policy at the landed head declares no environment `cache` in `web`
+- **WHEN** apply is asked for `cache` of `web`, and the policy at the landed head declares no installation `cache` in `web`
 - **THEN** the answer is absent naming `cache` and `web`, and no target is asked anything
 
-### Requirement: Apply reaches the target the environment names
+### Requirement: Apply reaches the target the installation names
 
-An environment that names no target SHALL be absent naming the
-environment's `target`. Where the policy at the landed head carries the
+An installation that names no target SHALL be absent naming the
+installation's `target`. Where the policy at the landed head carries the
 repository's definition of the adapter the target names, the core SHALL
 ask the binding's maker for a target from it; otherwise it SHALL find
 the target bound by that name, and absent naming the adapter where none
@@ -33,17 +33,17 @@ is (92). In each case no target SHALL be asked anything before.
 
 #### Scenario: A target profile no binding holds
 
-- **WHEN** the environment's target names the profile `bucket` and the binding holds no target of that profile
+- **WHEN** the installation's target names the profile `bucket` and the binding holds no target of that profile
 - **THEN** the answer is absent naming `bucket`, and no target is asked anything
 
-#### Scenario: An environment with no target
+#### Scenario: An installation with no target
 
-- **WHEN** the environment names no target
-- **THEN** the answer is absent naming the environment's `target`, and no target is asked anything
+- **WHEN** the installation names no target
+- **THEN** the answer is absent naming the installation's `target`, and no target is asked anything
 
 #### Scenario: The repository's definition first
 
-- **WHEN** the environment's target names `alchemy`, the binding holds a target bound as `alchemy`, and the policy at the landed head carries the repository's definition of `alchemy`
+- **WHEN** the installation's target names `alchemy`, the binding holds a target bound as `alchemy`, and the policy at the landed head carries the repository's definition of `alchemy`
 - **THEN** the binding's maker is handed `alchemy` and that definition, and the target it makes is asked; the target bound as `alchemy` is asked nothing
 
 #### Scenario: A definition the maker cannot read
@@ -51,10 +51,10 @@ is (92). In each case no target SHALL be asked anything before.
 - **WHEN** the policy carries the repository's definition of `fly`, and the maker answers it unreadable naming `[adapters.fly]` and `command`
 - **THEN** the apply answers unreadable with those words, and no target is asked anything
 
-### Requirement: Apply reads what the environment should run from its channel's chain
+### Requirement: Apply reads what the installation should run from its channel's chain
 
 The core SHALL hand the target, as the head `desired` is given, the
-digest of the index the head promotion of the environment's channel
+digest of the index the head promotion of the installation's channel
 moved to, read from the ledger's chain, never from resolving the
 channel's store name (88, rules core.4, core.50). An empty chain SHALL
 answer absent naming the channel, and no target SHALL be asked to apply
@@ -62,7 +62,7 @@ answer absent naming the channel, and no target SHALL be asked to apply
 
 #### Scenario: An empty channel
 
-- **WHEN** the environment follows `beta` of `web`, and the chain of `beta` of `web` holds no promotion
+- **WHEN** the installation follows `beta` of `web`, and the chain of `beta` of `web` holds no promotion
 - **THEN** the answer is absent naming `beta` of `web`, and the target is asked to apply nothing
 
 ### Requirement: A target's desired must be the chain's head
@@ -78,7 +78,7 @@ refused naming both, and nothing SHALL be applied (40, rule core.16).
 ### Requirement: Apply judges the head's claims before it hands over the version
 
 The core SHALL judge (`move-checks`) the claims each version requires
-and then those the policy for the environment's channel requires, at
+and then those the policy for the installation's channel requires, at
 the landed head, of the head's index, once every other check of its
 move is made and before the target is handed anything; a claim found
 wanting SHALL refuse the apply naming that claim, the target asked to
@@ -106,28 +106,28 @@ prefix followed by the version, and hand it to the target's apply (22,
 
 #### Scenario: The channel's head applied
 
-- **WHEN** the chain of `beta` of `web` has its head at `1.2.0`, every claim its policy requires is held, and the environment runs another version
-- **THEN** the target is asked to apply `1.2.0` at its index, after the claims are judged, and the answer names the environment, `beta` of `web`, `1.2.0`, its index and the target's report
+- **WHEN** the chain of `beta` of `web` has its head at `1.2.0`, every claim its policy requires is held, and the installation runs another version
+- **THEN** the target is asked to apply `1.2.0` at its index, after the claims are judged, and the answer names the installation, `beta` of `web`, `1.2.0`, its index and the target's report
 
 #### Scenario: The version's tag handed over
 
 - **WHEN** the component `web` declares the prefix `web-v`, and the target is asked to apply the head `1.2.0`
 - **THEN** the verified version it is handed names the tag `web-v1.2.0`
 
-### Requirement: Apply does not apply what the environment already runs
+### Requirement: Apply does not apply what the installation already runs
 
 Where the target's `current` answers the digest the chain's head names,
-the core SHALL ask no apply, and the answer SHALL say the environment
+the core SHALL ask no apply, and the answer SHALL say the installation
 runs that version already (89, 90).
 
 #### Scenario: Already converged
 
 - **WHEN** the target's current answers the index `beta`'s head names
-- **THEN** no apply is asked, and the answer says the environment runs that version
+- **THEN** no apply is asked, and the answer says the installation runs that version
 
 ### Requirement: Apply's answer
 
-Apply's answer SHALL name the environment, its component, the channel
+Apply's answer SHALL name the installation, its component, the channel
 it follows, the version and index applied, what `current` answered
 before, as a digest or its unread answer with the reason, and the
 target's report after, or its answer where it gives none, in the one
@@ -141,7 +141,7 @@ target's apply SHALL be the answer, in the target's words verbatim (59).
 
 #### Scenario: A target that keeps no marker
 
-- **WHEN** the head is applied to an environment whose target answers current and report unreadable, saying it holds no marker
+- **WHEN** the head is applied to an installation whose target answers current and report unreadable, saying it holds no marker
 - **THEN** the apply is asked, and the answer names the version applied with current before and the report after as those unreadable answers, never as converged
 
 ### Requirement: Apply moves no name and makes no store
@@ -151,18 +151,18 @@ store, reading through a store binding that is opened and never made.
 
 #### Scenario: No name moved
 
-- **WHEN** an environment is applied
+- **WHEN** an installation is applied
 - **THEN** every name the store holds is at the digest it was at before
 
 #### Scenario: No store made
 
-- **WHEN** an environment is applied on a host whose bound layout does not exist
+- **WHEN** an installation is applied on a host whose bound layout does not exist
 - **THEN** no layout is made
 
 ### Requirement: A refused apply is recorded
 
 An apply the core answers refused SHALL be recorded through the keeper
-as a refusal of the act `apply`, naming the environment, its component,
+as a refusal of the act `apply`, naming the installation, its component,
 the channel it follows, the version and index it was to apply, the
 refusing source and its words verbatim. An apply answered unreadable
 SHALL record none. A keeper that cannot record it SHALL leave apply's
@@ -212,7 +212,7 @@ the head.
 #### Scenario: A move made before the asker's kind
 
 - **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
-- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the keeper records one refusal of the act `apply` naming the environment and the version
+- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the keeper records one refusal of the act `apply` naming the installation and the version
 
 ### Requirement: Apply checks the head moves from where its predecessor moved to
 
@@ -254,7 +254,7 @@ SHALL carry no `after` member.
 
 ### Requirement: Apply checks a policy's move's run and the version's build record
 
-Where the head of the environment's channel is a `ci` move, the core
+Where the head of the installation's channel is a `ci` move, the core
 SHALL check, before the target is asked anything and after its signer
 counts for its kind, that it was made in a run on the governed branch,
 and that the version's build record counts (`move-checks`). The first
@@ -278,7 +278,7 @@ the act `apply`.
 
 ### Requirement: Apply refuses a person's move made in a CI job's run
 
-Where the head of the environment's channel is a `person` move whose
+Where the head of the installation's channel is a `person` move whose
 signature was made in a CI job's run, the core SHALL refuse the apply
 naming its signer and the run, before the target is asked anything,
 whatever list the signer is on
@@ -291,7 +291,7 @@ whatever list the signer is on
 
 ### Requirement: Apply checks that a bound channel held the head's version
 
-Where the environment's channel is bound to another, the core SHALL
+Where the installation's channel is bound to another, the core SHALL
 check, before the target is asked anything, once the head's signer and
 where it moves from are checked and before its version is judged, that
 the bound channel's chain holds a promotion to the index the head moved
@@ -302,7 +302,7 @@ channel it is bound to, recorded as a refusal of the act `apply`.
 #### Scenario: A head stable's bound channel never held
 
 - **WHEN** `stable` is bound to `beta`, and the head of `stable`'s chain, signed by a signer the policy names for its kind and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
-- **THEN** the apply is refused naming `stable` and `beta`, the target is asked nothing, and the fake keeper records one refusal of the act `apply` naming the environment, the version and the refusal's words
+- **THEN** the apply is refused naming `stable` and `beta`, the target is asked nothing, and the fake keeper records one refusal of the act `apply` naming the installation, the version and the refusal's words
 
 #### Scenario: A head beta held and has since left
 
@@ -321,19 +321,19 @@ channel it is bound to, recorded as a refusal of the act `apply`.
 
 #### Scenario: A channel bound to none reads no other chain
 
-- **WHEN** the environment follows `beta`, which moves on each publish, and its head counts
+- **WHEN** the installation follows `beta`, which moves on each publish, and its head counts
 - **THEN** the apply reads no chain but `beta`'s
 
 ### Requirement: Apply is the same whatever runs it
 
-The core's apply SHALL read nothing of what runs the environment's
-apply: for an environment applied by a CI service, a kind or a
+The core's apply SHALL read nothing of what runs the installation's
+apply: for an installation applied by a CI service, a kind or a
 scheduler, or naming none, it SHALL ask the same seams in the same
 order, apply the same version and answer the same, its report signed by
 the host that ran it (`an-apply-runs-wherever-the-operator-binds-it`,
 `a-report-is-signed-only-by-the-applying-host-beside-its-index`).
 
-#### Scenario: An environment applied by CI, applied on a host
+#### Scenario: An installation applied by CI, applied on a host
 
 - **WHEN** apply is asked on a host for `cache`, whose policy names it applied by the CI service `github-actions`, and its channel's head carries every claim its policy requires
 - **THEN** the target records the same calls and the same apply as for `cache` naming nothing that runs its apply, and the answer names the same version and report
@@ -341,11 +341,11 @@ the host that ran it (`an-apply-runs-wherever-the-operator-binds-it`,
 ### Requirement: No command starts what runs an apply
 
 No command of timber SHALL start a CI job, offer a kind's launch or run
-a scheduler for an environment, and no core crate SHALL hold a watcher
-or a timer that applies one: what runs an environment's apply runs
+a scheduler for an installation, and no core crate SHALL hold a watcher
+or a timer that applies one: what runs an installation's apply runs
 `timber apply` (`the-core-starts-nothing-after-an-offer-or-a-landing`).
 
-#### Scenario: A publish while an environment is applied by a kind
+#### Scenario: A publish while an installation is applied by a kind
 
 - **WHEN** a version is published over the fakes, and `cache`, following `beta`, is applied by the kind `timber/apply`
 - **THEN** the fake target records no call, and the publish's answer names no apply of `cache`

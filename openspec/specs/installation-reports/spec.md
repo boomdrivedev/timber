@@ -1,10 +1,10 @@
-# environment-reports Specification
+# installation-reports Specification
 
 ## Purpose
-What an apply says of an environment: one report claim of timber's own
+What an apply says of an installation: one report claim of timber's own
 kind, signed as the host that ran a converged apply and attached beside
 the index applied, counted only through a signer the policy lets claim
-one, and an environment's newest report read from its channel's chain,
+one, and an installation's newest report read from its channel's chain,
 absent or unreadable and never guessed (11, 43, 91, 116, 141, rules
 core.8, core.27, core.71).
 
@@ -29,17 +29,17 @@ place.
 - **WHEN** the target converges but its report answers `sha256:bb…` for an apply of `sha256:aa…`
 - **THEN** no report is signed, and apply's answer is unread naming both digests
 
-### Requirement: An environment already running the head is reported once
+### Requirement: An installation already running the head is reported once
 
-Where apply was not asked because the environment already runs the
+Where apply was not asked because the installation already runs the
 head, the core SHALL ask the target's report, and sign one only where
-the environment's newest report names another index or none. A report
+the installation's newest report names another index or none. A report
 the keeper holds that the store lacks beside its index SHALL be attached
 again, and none SHALL be made twice.
 
 #### Scenario: Already running the head, reported
 
-- **WHEN** current already answers the channel's head, and the environment's newest report names that head
+- **WHEN** current already answers the channel's head, and the installation's newest report names that head
 - **THEN** no report is signed
 
 #### Scenario: Already running the head, its report lost
@@ -51,7 +51,7 @@ again, and none SHALL be made twice.
 
 A report claim SHALL be about the index digest applied, and name the
 revision the index names (13, rule core.9). Its body SHALL name the
-environment and its component, the channel it follows, the version, the
+installation and its component, the channel it follows, the version, the
 digest the target reported, the time the target says it converged, and
 the moment of the apply that made it, read from the asker as a
 promotion's is.
@@ -64,7 +64,7 @@ promotion's is.
 ### Requirement: A report is of timber's own kind
 
 A report claim SHALL be of timber's own kind, `report`, since the
-in-toto catalogue carries no claim that an environment runs a digest
+in-toto catalogue carries no claim that an installation runs a digest
 (141, rule core.57, section 9).
 
 #### Scenario: The report's type
@@ -106,8 +106,8 @@ never counted.
 
 ### Requirement: No newest report is absent or unreadable, never a guess
 
-Where no report of the environment counts, its newest report SHALL be
-absent naming the environment. Reports that cannot be read SHALL make
+Where no report of the installation counts, its newest report SHALL be
+absent naming the installation. Reports that cannot be read SHALL make
 it unreadable naming what could not be read (58).
 
 #### Scenario: No report yet
@@ -118,7 +118,7 @@ it unreadable naming what could not be read (58).
 ### Requirement: Verify lists reports as it lists every claim
 
 `timber verify` of a version SHALL list each report claim attached to
-its index, with the signer that made it and the environment it names,
+its index, with the signer that made it and the installation it names,
 as it lists every attestation (69, 80).
 
 #### Scenario: Verify after an apply
@@ -128,7 +128,7 @@ as it lists every attestation (69, 80).
 
 ### Requirement: Each reader reads the newest report from the chain it reads
 
-The policy's move and apply SHALL read an environment's newest report
+The policy's move and apply SHALL read an installation's newest report
 from the keeper read from its source, and reports answered as last read
 SHALL make it unreadable naming the keeper (rule core.45). Status SHALL
 read it from the keeper as last read included, saying when (60, 61,
@@ -144,10 +144,10 @@ read it from the keeper as last read included, saying when (60, 61,
 - **WHEN** status is asked while the keeper holds two reports of `srv` on two indexes
 - **THEN** status reads `srv`'s newest report from the keeper, and the store is asked no claim
 
-### Requirement: An environment's newest report is its last counted apply's
+### Requirement: An installation's newest report is its last counted apply's
 
-The core SHALL read an environment's newest report from the reports the
-keeper holds of that environment and its component: those that count
+The core SHALL read an installation's newest report from the reports the
+keeper holds of that installation and its component: those that count
 under the policy, and of those the one whose apply came last by the
 moment each names, the later recorded where two name one moment. The
 target's convergence time SHALL order nothing (40, rule core.50). The
@@ -168,3 +168,22 @@ counts SHALL be told.
 
 - **WHEN** status is asked while the keeper answers `srv`'s reports as last read
 - **THEN** status answers `srv`'s newest report from them, saying when they were read
+
+### Requirement: A report signed under the key of before reads as made
+
+A report claim whose body names its installation under the key of
+before SHALL be read as that installation's report, as made, and
+counted as any report is; nothing SHALL sign it again or change it
+(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`,
+`a-lapsed-signers-signature-is-made-and-expired`). Each report signed
+from this change on SHALL name `installation`.
+
+#### Scenario: A report of before counts
+
+- **WHEN** `srv`'s newest report was signed with its body naming `srv` under `environment`, by a signer the policy lets claim a report, and status is asked <!-- boom: allow environment -->
+- **THEN** `srv` runs the index that report names, counted as any report is
+
+#### Scenario: A report signed now
+
+- **WHEN** apply converges `srv` and signs its report
+- **THEN** the report's body names `srv` under `installation`

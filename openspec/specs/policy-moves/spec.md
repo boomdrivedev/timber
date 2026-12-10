@@ -131,7 +131,7 @@ channel.
 #### Scenario: main's workflow signs beta's move
 
 - **WHEN** the policy lists `main` by `https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main` among `beta`'s promoters, and `timber follow 0.2.0` runs in a run of that workflow on `main` whose host binds `[signing]` to the job's workflow identity as `main`
-- **THEN** `beta`'s promotion is signed with a certificate for that identity, carries its certificate and the log's entry, names `ci` as its asker's kind, and counts at an apply of an environment on `beta`
+- **THEN** `beta`'s promotion is signed with a certificate for that identity, carries its certificate and the log's entry, names `ci` as its asker's kind, and counts at an apply of an installation on `beta`
 
 ### Requirement: The policy's move names main's CI job and its cause
 
@@ -176,9 +176,9 @@ be reported, and nothing retried (35, core.34).
 
 `timber follow` with no version SHALL, for each channel of the
 component that the channels answer lists as made by an `after`, read
-the newest counted report of each environment it comes after, and where
+the newest counted report of each installation it comes after, and where
 every one names one index SHALL move the channel to that index as the
-policy's move, whatever binding the environments have (37, 43, 91,
+policy's move, whatever binding the installations have (37, 43, 91,
 `an-after-channel-moves-only-to-what-every-environment-last-reported`).
 
 #### Scenario: second follows first
@@ -191,23 +191,11 @@ policy's move, whatever binding the environments have (37, 43, 91,
 - **WHEN** `first` is applied at `0.4.0` and signs its report, and `timber follow` does not run
 - **THEN** `second`'s channel does not move
 
-### Requirement: A channel whose environments disagree is held
-
-Where the newest reports of the environments a channel comes after name
-different indexes, or one is absent or unreadable, the policy's move
-SHALL not move the channel. Its answer SHALL name each environment and
-what it last reported, or its absent or unreadable answer (58).
-
-#### Scenario: Two environments that disagree
-
-- **WHEN** `eu` comes after `us` and `asia`, both following `stable`, `us` last reported `0.4.0` while `asia` last reported `0.3.0`, and `timber follow` runs
-- **THEN** `eu`'s channel does not move, and its answer names `us` at `0.4.0` and `asia` at `0.3.0`
-
 ### Requirement: The channel is never moved ahead of what was last reported
 
 The policy's move SHALL never move a channel an `after` makes to a
-version that an environment it comes after did not last report it runs,
-even on a report that counts but is not that environment's newest. It
+version that an installation it comes after did not last report it runs,
+even on a report that counts but is not that installation's newest. It
 SHALL take the version only from among those its bound channel has held
 (37, 83).
 
@@ -216,9 +204,9 @@ SHALL take the version only from among those its bound channel has held
 - **WHEN** `first` reported `0.4.0`, then was moved back and reported `0.3.0`, and `timber follow` runs
 - **THEN** `second`'s channel is moved to `0.3.0`, never to `0.4.0`
 
-### Requirement: The channel follows its environments back
+### Requirement: The channel follows its installations back
 
-Where every environment a channel comes after last reported a version
+Where every installation a channel comes after last reported a version
 older than the one the channel names, the policy's move SHALL move the
 channel back to it as any move is made: a promotion naming its
 predecessor, held by the ledger before the store is written (33, 34,
@@ -229,11 +217,11 @@ predecessor, held by the ledger before the store is written (33, 34,
 - **WHEN** `first`'s channel is moved back from `0.4.0` to `0.3.0`, `first` converges back and reports `0.3.0`, and `timber follow` runs
 - **THEN** `second`'s channel moves back to `0.3.0`, and its chain holds both moves
 
-### Requirement: A move on reports requires a counted report of each environment
+### Requirement: A move on reports requires a counted report of each installation
 
 The policy for a channel an `after` makes SHALL require, beside the
 claims each version requires and its line's claims, a counted report of
-each environment it comes after, and a report SHALL count only through a
+each installation it comes after, and a report SHALL count only through a
 signer the policy lets claim one (83, 9). A report found wanting SHALL
 leave that channel unmoved, with nothing signed or appended.
 
@@ -245,7 +233,7 @@ leave that channel unmoved, with nothing signed or appended.
 ### Requirement: Each channel is answered on its own
 
 `timber follow`'s answer SHALL carry one answer for each channel it
-moves or holds: moved, already there, held with its environments'
+moves or holds: moved, already there, held with its installations'
 reports, or refused or unreadable naming why (57, 58). A refused
 channel SHALL leave the others' moves standing, the publish SHALL stand
 whichever channels move, and nothing SHALL be retried (35, core.6).
@@ -314,5 +302,17 @@ nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
 
 #### Scenario: A run on reports with nothing new
 
-- **WHEN** `timber follow` moved `second` to `0.4.0` on `first`'s report, and runs again before any environment reports anything new
+- **WHEN** `timber follow` moved `second` to `0.4.0` on `first`'s report, and runs again before any installation reports anything new
 - **THEN** nothing is appended to `second`'s chain, and the answer for `second` says it is there already
+
+### Requirement: A channel whose installations disagree is held
+
+Where the newest reports of the installations a channel comes after name
+different indexes, or one is absent or unreadable, the policy's move
+SHALL not move the channel. Its answer SHALL name each installation and
+what it last reported, or its absent or unreadable answer (58).
+
+#### Scenario: Two installations that disagree
+
+- **WHEN** `eu` comes after `us` and `asia`, both following `stable`, `us` last reported `0.4.0` while `asia` last reported `0.3.0`, and `timber follow` runs
+- **THEN** `eu`'s channel does not move, and its answer names `us` at `0.4.0` and `asia` at `0.3.0`

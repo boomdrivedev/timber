@@ -10,20 +10,6 @@ current and report read (42, 45, 119, I3, rule core.73).
 
 ## Requirements
 
-### Requirement: The clan push profile is a target profile of its own
-
-The clan push profile SHALL implement the target seam for one machine
-of a clan fleet, pushed to from a host that holds the machine's key
-(B.7, C.12). It SHALL be bound under the profile name `clan`, among
-every target profile the binding holds. It SHALL be reached through the
-target seam alone, and it SHALL name clan, Nix and ssh only under
-`profiles/target/` (rules core.1, core.2).
-
-#### Scenario: An environment names the clan profile
-
-- **WHEN** the environment `srv` writes `target.clan = { machine = "swancloud-srv", closure = "swancloud-srv" }`
-- **THEN** apply reaches the clan push profile with `srv`'s settings
-
 ### Requirement: The target's table names the machine and its closure, and nothing else
 
 The profile's table SHALL hold `machine`, the machine's name in the
@@ -164,7 +150,7 @@ After a converged update, apply SHALL write a marker on the machine
 naming the index digest applied, the version, the closure's root and
 the time of the switch (119). It SHALL write it in the state directory
 of the user the fleet deploys as, under a path naming the publishing
-repository, the component and the environment, replacing an earlier
+repository, the component and the installation, replacing an earlier
 marker whole.
 
 #### Scenario: The marker after a switch
@@ -200,7 +186,7 @@ reported as made (58, 59).
 ### Requirement: current is what the machine runs, read through the marker
 
 current SHALL read the closure the machine runs and the marker for the
-environment, and answer the marker's digest where the machine runs the
+installation, and answer the marker's digest where the machine runs the
 closure the marker names (89, 119, C.12). It SHALL never guess a
 digest.
 
@@ -224,7 +210,7 @@ not reach it (89, 119, 58).
 
 #### Scenario: A machine timber never applied
 
-- **WHEN** the machine holds no marker for the environment
+- **WHEN** the machine holds no marker for the installation
 - **THEN** current is unread naming the closure it runs and saying no marker of timber's is held
 
 ### Requirement: report is what the machine answers after
@@ -270,3 +256,17 @@ file (rule core.38).
 
 - **WHEN** the run applies version A and then version B to the machine, and then A again
 - **THEN** after each apply current and report name that version's index, and the machine runs that version's root
+
+### Requirement: The clan push profile is a target profile an installation names by `clan`
+
+The clan push profile SHALL implement the target seam for one machine
+of a clan fleet, pushed to from a host that holds the machine's key
+(B.7, C.12). It SHALL be bound under the profile name `clan`, among
+every target profile the binding holds. It SHALL be reached through the
+target seam alone, and it SHALL name clan, Nix and ssh only under
+`profiles/target/` (rules core.1, core.2).
+
+#### Scenario: An installation names the clan profile
+
+- **WHEN** the installation `srv` writes `target.clan = { machine = "swancloud-srv", closure = "swancloud-srv" }`
+- **THEN** apply reaches the clan push profile with `srv`'s settings
