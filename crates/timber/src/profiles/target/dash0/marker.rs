@@ -67,6 +67,7 @@ pub(super) struct Record {
     pub marker: String,
     pub repository: String,
     pub component: String,
+    #[serde(alias = "environment")] // boom: allow environment
     pub installation: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<Digest>,

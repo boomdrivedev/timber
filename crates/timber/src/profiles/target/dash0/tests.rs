@@ -265,6 +265,27 @@ fn left(world: &World, installation: &Installation, record: &Record) {
     );
 }
 
+/// The marker `world` holds for `installation`, set to `record` as an
+/// apply before the rename left it, naming its installation under the key
+/// of before.
+fn left_before(world: &World, installation: &Installation, record: &Record) {
+    let mut written = serde_json::to_value(record).unwrap();
+    let named = written
+        .as_object_mut()
+        .unwrap()
+        .remove("installation")
+        .unwrap();
+    written["environment"] = named; // boom: allow environment
+    world.dash0.holds_marker(
+        &marker_of(installation).id(),
+        Held {
+            description: Some(written.to_string()),
+            updated_at: Some(CLOCK.into()),
+            deleted_at: None,
+        },
+    );
+}
+
 mod reads {
     use super::*;
 
@@ -447,6 +468,22 @@ mod reads {
         let (what, said) = unreadable(world.target.report(&deneb()));
         assert_eq!(what, "when installation deneb of dashboards converged");
         assert!(said.contains("no updatedAt"), "{said}");
+    }
+
+    // Requirement: A marker written under the key of before reads as made
+
+    #[test]
+    fn a_marker_of_before_reads_as_made() {
+        let world = World::new();
+        let version = world.version("1.3.0", &["overview", "sluice"]);
+        let record = marker_of(&deneb()).record(
+            Some(&applying(&version)),
+            ["overview".to_string(), "sluice".into()],
+            None,
+        );
+        left_before(&world, &deneb(), &record);
+        assert_eq!(world.target.current(&deneb()), Ok(version.index().clone()));
+        assert_eq!(world.record(&deneb()), record);
     }
 }
 
@@ -845,6 +882,35 @@ mod applies {
             marker.record(Some(&applying(&c)), ["overview".to_string()], None)
         );
         assert_eq!(world.target.current(&deneb()), Ok(c.index().clone()));
+    }
+
+    // Requirement: A marker written under the key of before reads as made
+
+    #[test]
+    fn the_next_apply_writes_a_marker_of_before_naming_installation() {
+        let world = World::new();
+        let a = world.version("1.3.0", &["overview", "sluice"]);
+        let b = world.version("1.4.0", &["overview"]);
+        let marker = marker_of(&deneb());
+        left_before(
+            &world,
+            &deneb(),
+            &marker.record(
+                Some(&applying(&a)),
+                ["overview".to_string(), "sluice".into()],
+                None,
+            ),
+        );
+        assert_eq!(world.target.apply(&deneb(), &b), Ok(()));
+        assert_eq!(
+            world.record(&deneb()),
+            marker.record(Some(&applying(&b)), ["overview".to_string()], None)
+        );
+        let held = world.dash0.held(&marker.id()).unwrap();
+        let written: Value = serde_json::from_str(&held.description.unwrap()).unwrap();
+        assert_eq!(written["installation"], "deneb", "{written}");
+        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
+        assert_eq!(world.dash0.dashboards(), ["overview"]);
     }
 }
 
