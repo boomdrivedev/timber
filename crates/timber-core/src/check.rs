@@ -262,8 +262,14 @@ pub fn not_on(
 /// `required`, names for that kind ([`signers_for`]), as the signer seam
 /// verifies it: the signer named for the kind counts whatever else it may
 /// claim, and the kind and what the seam told of the signature are the
-/// answer, the run it was made in among it. Refused naming the signer the
-/// envelope names and who may sign otherwise ([`not_on`]), `said` beside
+/// answer, the run it was made in and the member it was made by among it.
+/// Refused naming the signer the envelope names and who may sign otherwise
+/// ([`not_on`]); and a person's move the seam tells as made by no member,
+/// a host key's, a key service's or a workflow identity's, refused
+/// [`Why::NotAMember`] naming the channel and its signer, whatever list it
+/// is on, since a person's move counts only through a member's signature
+/// (only-the-gate-accepts-or-promotes,
+/// a-yes-that-moves-a-channel-is-the-members-signed-ask). `said` is beside
 /// every refusal (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-claim-counts-only-through-a-signer-the-policy-names,
 /// offering-is-never-trusting). Every caller asks [`ran`] of what it
@@ -299,7 +305,7 @@ pub fn signed(
             signer
         })
         .collect();
-    let (told, ran) = tell_run(
+    let (told, made) = tell_run(
         seams,
         &signers,
         &promotion.to.index,
@@ -308,19 +314,25 @@ pub fn signed(
         None,
         None,
     )?;
-    if let (true, Some(signer)) = (told.counts, &told.made_by) {
-        return Ok((
-            asker,
-            timber_seams::Made {
-                signer: signer.clone(),
-                expired: told.expired,
-                ran,
-                member: None,
-            },
-        ));
+    match made {
+        Some(made) if told.counts => {
+            if asker == Asker::Person && made.member.is_none() {
+                return Err(SeamError::refused(
+                    &Source::new(Seam::Policy, BOUND),
+                    Why::NotAMember {
+                        channel: channel.channel.clone(),
+                        signer: made.signer,
+                    },
+                    said,
+                ));
+            }
+            Ok((asker, made))
+        }
+        made => {
+            let signer = made.map_or(claimed, |m| m.signer);
+            Err(not_on(channel, &signer, asker, &signers, said))
+        }
     }
-    let signer = told.made_by.unwrap_or(claimed);
-    Err(not_on(channel, &signer, asker, &signers, said))
 }
 
 /// The run `made`, a move of `asker`'s kind as the signer seam told it
@@ -621,7 +633,7 @@ impl Judging {
             if claim.kind != ClaimKind::Provenance || claim.revision != self.revision {
                 continue;
             }
-            let (told, ran) = tell_run(
+            let (told, made) = tell_run(
                 seams,
                 promoters,
                 artifact,
@@ -633,6 +645,7 @@ impl Judging {
             let (true, Some(signer)) = (told.counts, told.made_by) else {
                 continue;
             };
+            let ran = made.and_then(|m| m.ran);
             let why = match ran {
                 None => Unbuilt::NoRun { signer },
                 Some(ran) if ran.branch.as_ref() != Some(branch) => {

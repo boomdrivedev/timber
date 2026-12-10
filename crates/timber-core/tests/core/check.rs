@@ -9,9 +9,9 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeSigner, LedgerOp, PolicyOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger, Moved,
-    Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger,
+    MemberId, Moved, Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim,
+    Revision, Root, Seam, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -851,10 +851,23 @@ fn declared(name: &str, moves: Moves) -> DeclaredChannel {
     }
 }
 
-/// `beta` follows each publish, promoted by `ci`, its one approver `desk`.
+/// The root `acme`, as a policy over the fakes holds it.
+fn acme() -> Root {
+    Root {
+        name: "acme".into(),
+        bytes: b"acme's trusted root".to_vec(),
+    }
+}
+
+/// `beta` follows each publish, promoted by `ci`, its one approver `desk`,
+/// listed under the root `acme`, a member where the fake signer scripts
+/// it as one.
 fn beta() -> (DeclaredChannel, Required) {
     let ci = named("ci", &[ClaimKind::Promotion], &[]);
-    let desk = named("desk", &[ClaimKind::Promotion], &[]);
+    let desk = NamedSigner {
+        root: Some(acme()),
+        ..named("desk", &[ClaimKind::Promotion], &[])
+    };
     (
         declared("beta", Moves::EachPublish { prereleases: false }),
         Required::Channel {
@@ -1141,7 +1154,26 @@ fn a_move_after_a_first_that_names_nothing_it_moves_from_is_refused() {
 /// signs, told through the list its kind names and then for its run on
 /// the world's branch.
 fn told_in_run(world: &World, signer: &str, asker: Asker) -> SeamResult<()> {
-    let (declared, required) = beta();
+    told_under(world, beta(), signer, asker)
+}
+
+/// `desk` scripted as the member `mbr_7Q2` under `acme`.
+fn desk_a_member(world: &World) {
+    world
+        .fakes
+        .signer
+        .member(&SignerId::new("desk"), &MemberId::new("mbr_7Q2"), &acme());
+}
+
+/// `beta`'s move of `asker`'s kind under `channel`'s policy, signed by
+/// `signer` as the fake signer signs, told through the list its kind
+/// names and then for its run on the world's branch.
+fn told_under(
+    world: &World,
+    (declared, required): (DeclaredChannel, Required),
+    signer: &str,
+    asker: Asker,
+) -> SeamResult<()> {
     let promotion = Promotion {
         channel: ChannelName::new("beta"),
         asked_by: Some(SignerId::new(signer)),
@@ -1215,6 +1247,7 @@ fn the_policys_move_made_in_a_run_on_another_branch_or_none_is_refused_naming_th
 #[test]
 fn a_persons_move_made_in_a_ci_jobs_run_is_refused_naming_its_signer_and_the_run() {
     let world = World::new();
+    desk_a_member(&world);
     world
         .fakes
         .signer
@@ -1234,7 +1267,115 @@ fn a_persons_move_made_in_a_ci_jobs_run_is_refused_naming_its_signer_and_the_run
 #[test]
 fn a_persons_move_made_in_no_run_counts_its_signer() {
     let world = World::new();
+    desk_a_member(&world);
     assert_eq!(told_in_run(&world, "desk", Asker::Person), Ok(()));
+}
+
+// Requirement: A person's move counts only through a member's signature;
+// A move's signer is one the channel's policy names for its kind
+
+#[test]
+fn a_members_person_move_counts_naming_the_member() {
+    let world = World::new();
+    desk_a_member(&world);
+    let (declared, required) = beta();
+    let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        asked_by: None,
+        asker: Some(Asker::Person),
+        cause: None,
+        ..a_move(None, "0.2.0")
+    };
+    world.fakes.signer.hold(&SignerId::new("desk"));
+    let envelope = world
+        .fakes
+        .signer
+        .sign(
+            &promotion.claim(Revision::new("4f2a9c1")),
+            &SignerId::new("desk"),
+        )
+        .unwrap();
+    let (kind, made) = check::signed(
+        &world.fakes.seams(),
+        &declared,
+        &required,
+        &envelope,
+        &promotion,
+        None,
+    )
+    .unwrap();
+    assert_eq!(kind, Asker::Person);
+    assert_eq!(made.signer, SignerId::new("desk"));
+    assert_eq!(made.member, Some(MemberId::new("mbr_7Q2")));
+}
+
+#[test]
+fn a_persons_move_by_a_key_a_key_service_or_a_workflow_identity_is_refused_as_no_members() {
+    for (verified_by, in_run) in [
+        ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv desk@laptop", false),
+        (
+            "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+            false,
+        ),
+        (
+            "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main",
+            true,
+        ),
+    ] {
+        let world = World::new();
+        if in_run {
+            world
+                .fakes
+                .signer
+                .in_run(&SignerId::new("desk"), Some(&world.main));
+        }
+        let (declared, mut required) = beta();
+        let Required::Channel { approvers, .. } = &mut required else {
+            unreachable!("beta's policy is a channel's")
+        };
+        *approvers = Approvers::Named(vec![NamedSigner {
+            verified_by: verified_by.into(),
+            root: None,
+            ..named("desk", &[ClaimKind::Promotion], &[])
+        }]);
+        let before = world.fakes.ledger.calls().len();
+        assert_eq!(
+            refused_why(told_under(
+                &world,
+                (declared, required),
+                "desk",
+                Asker::Person
+            )),
+            Why::NotAMember {
+                channel: beta().0.channel,
+                signer: SignerId::new("desk"),
+            },
+            "{verified_by}"
+        );
+        assert!(
+            !world.fakes.ledger.calls()[before..]
+                .iter()
+                .any(|c| c.op == LedgerOp::Append),
+            "{verified_by}: a refused move was appended"
+        );
+    }
+}
+
+#[test]
+fn a_promoters_person_move_is_refused_through_the_approvers_before_its_member() {
+    let world = World::new();
+    world
+        .fakes
+        .signer
+        .in_run(&SignerId::new("ci"), Some(&world.main));
+    assert_eq!(
+        refused_why(told_in_run(&world, "ci", Asker::Person)),
+        Why::NotApprover {
+            channel: beta().0.channel,
+            asker: SignerId::new("ci"),
+            approvers: ids(&["desk"]),
+        }
+    );
 }
 
 // Requirement: Every check refuses a move that names no asker's kind
