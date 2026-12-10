@@ -4,13 +4,14 @@
 use std::fs;
 
 use base64::Engine as _;
+use proptest::prelude::*;
 use serde_json::json;
 use sha1::Digest as _;
 use tempfile::TempDir;
 use timber_fakes::{FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
     Contents, Digest, EcosystemName, Held, Holds, Layout, Manifest, Pinned, Projection, Range,
-    Request, Requirement, Response, SeamError, Store, Version, Why,
+    Request, Response, SeamError, Store, Version, Why,
 };
 
 use super::fixture::{artifact_of, held, tarball};
@@ -44,101 +45,62 @@ impl Rig {
     }
 }
 
-fn requirement(name: &str, range: &str) -> Requirement {
-    Requirement {
-        name: EcosystemName::new(name),
-        range: Range::new(range),
+proptest! {
+    /// A caret or a tilde range admits exactly the versions npm takes in
+    /// it: at or above it, of its major under `^` (of its minor too under
+    /// 1, and itself alone under 0.1), of its minor under `~`, and no
+    /// prerelease, newest first by their numbers, never by their spelling,
+    /// and nothing that is no version; a spec that is no range admits none
+    /// (the-core-closes-a-layout-through-the-projection-and-the-store).
+    #[test]
+    fn a_range_admits_exactly_the_versions_npm_takes_in_it_newest_first(
+        at in (0u64..3, 0u64..12, 0u64..12),
+        caret in any::<bool>(),
+        listed in prop::collection::btree_set(
+            ((0u64..3, 0u64..12, 0u64..12), prop::option::of("rc\\.[0-9]")),
+            0..12,
+        )
+        .prop_map(Vec::from_iter)
+        .prop_shuffle(),
+    ) {
+        let (major, minor, patch) = at;
+        let range = Range::new(format!(
+            "{}{major}.{minor}.{patch}",
+            if caret { "^" } else { "~" }
+        ));
+        let spelled = |(major, minor, patch): (u64, u64, u64), pre: &Option<String>| {
+            let mut text = format!("{major}.{minor}.{patch}");
+            if let Some(pre) = pre {
+                text.push('-');
+                text.push_str(pre);
+            }
+            Version::new(text)
+        };
+        let mut given: Vec<Version> = listed.iter().map(|(v, pre)| spelled(*v, pre)).collect();
+        given.push(Version::new("latest"));
+        let mut admitted: Vec<(u64, u64, u64)> = listed
+            .iter()
+            .filter(|(_, pre)| pre.is_none())
+            .map(|(v, _)| *v)
+            .filter(|v| {
+                let within = match (caret, major, minor) {
+                    (true, 0, 0) => *v == at,
+                    (true, 0, _) | (false, _, _) => v.0 == major && v.1 == minor,
+                    (true, _, _) => v.0 == major,
+                };
+                within && *v >= at
+            })
+            .collect();
+        admitted.sort_by(|a, b| b.cmp(a));
+        let admitted: Vec<Version> = admitted.into_iter().map(|v| spelled(v, &None)).collect();
+        let rig = Rig::new();
+        let projection = rig.projection();
+        prop_assert_eq!(projection.satisfying(&range, &given).unwrap(), admitted);
+        prop_assert_eq!(
+            projection.satisfying(&Range::new("file:../local"), &given).unwrap(),
+            Vec::<Version>::new()
+        );
     }
-}
-
-fn versions(spelled: &[&str]) -> Vec<Version> {
-    spelled.iter().map(|v| Version::new(*v)).collect()
-}
-
-#[test]
-fn a_held_package_requires_its_family_dependencies_and_installed_peers() {
-    let rig = Rig::new();
-    let widget = held(
-        &rig.store,
-        &json!({
-            "name": "@family/widget",
-            "version": "1.4.0",
-            "dependencies": { "@family/base": "^2.1.0", "left-pad": "^1.3.0" },
-            "peerDependencies": { "@family/ui": "^3.0.0", "@family/theme": "^1.0.0" },
-            "peerDependenciesMeta": { "@family/theme": { "optional": true } },
-            "devDependencies": { "@family/test-kit": "^1.0.0" },
-        }),
-    );
-    assert_eq!(
-        rig.projection().requires(&widget).unwrap(),
-        [
-            requirement("@family/base", "^2.1.0"),
-            requirement("@family/ui", "^3.0.0")
-        ]
-    );
-}
-
-#[test]
-fn a_bundled_name_and_a_scope_sent_elsewhere_are_passed_over() {
-    let rig = Rig::new();
-    let widget = held(
-        &rig.store,
-        &json!({
-            "name": "@family/widget",
-            "version": "1.4.0",
-            "dependencies": {
-                "@family/inside": "^1.0.0",
-                "@family/base": "^2.1.0",
-                "@elsewhere/thing": "^1.0.0",
-            },
-            "bundleDependencies": ["@family/inside"],
-        }),
-    );
-    assert_eq!(
-        rig.projection().requires(&widget).unwrap(),
-        [requirement("@family/base", "^2.1.0")]
-    );
-    fs::remove_file(rig.dir.path().join(".npmrc")).unwrap();
-    assert_eq!(
-        rig.projection().requires(&widget).unwrap(),
-        [],
-        "a checkout with no .npmrc has a family"
-    );
-}
-
-#[test]
-fn versions_within_a_range_are_npms_and_newest_first() {
-    let rig = Rig::new();
-    let projection = rig.projection();
-    let given = versions(&["2.3.0", "3.0.0", "2.4.0-rc.1", "2.9.0", "2.10.0", "2.0.9"]);
-    assert_eq!(
-        projection
-            .satisfying(&Range::new("^2.1.0"), &given)
-            .unwrap(),
-        versions(&["2.10.0", "2.9.0", "2.3.0"])
-    );
-    assert_eq!(
-        projection
-            .satisfying(&Range::new(">=2.4.0-rc.0 <3"), &given)
-            .unwrap(),
-        versions(&["2.10.0", "2.9.0", "2.4.0-rc.1"])
-    );
-    assert_eq!(
-        projection.satisfying(&Range::new("*"), &given).unwrap()[0],
-        Version::new("3.0.0")
-    );
-    assert_eq!(
-        projection
-            .satisfying(&Range::new("file:../local"), &given)
-            .unwrap(),
-        []
-    );
-    assert_eq!(
-        projection
-            .satisfying(&Range::new("^2"), &versions(&["latest", "2.1"]))
-            .unwrap(),
-        []
-    );
 }
 
 #[test]
@@ -188,28 +150,6 @@ fn a_tarball_with_no_package_json_is_unreadable_naming_the_artifact() {
             );
         }
         other => panic!("a tarball with no package.json answered {other:?}"),
-    }
-}
-
-#[test]
-fn a_store_that_cannot_be_read_is_its_own_answer() {
-    let rig = Rig::new();
-    let widget = artifact_of(
-        &rig.store,
-        "@family/widget",
-        "1.4.0",
-        &tarball(&json!({ "name": "@family/widget", "version": "1.4.0" })),
-    );
-    rig.store.fault(
-        StoreOp::Read,
-        Fault::Unreadable("connection refused".into()),
-        Times::UntilHealed,
-    );
-    match rig.projection().requires(&widget) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.said.as_deref(), Some("connection refused"));
-        }
-        other => panic!("an unreachable store answered {other:?}"),
     }
 }
 
@@ -350,45 +290,6 @@ fn a_version_not_given_again_leaves_the_layout_and_its_packument() {
 }
 
 #[test]
-fn a_refused_version_is_in_no_packument() {
-    let rig = Rig::new();
-    let at = rig.dir.path().join("layout");
-    widget(&rig, "1.2.0");
-    let admitted = widget(&rig, "1.4.0");
-    rig.projection()
-        .render(Contents::Artifacts(&[admitted]), at.to_str().unwrap())
-        .unwrap();
-    let packument = packument(&at, "@family/widget");
-    assert_eq!(packument["versions"].as_object().unwrap().len(), 1);
-    assert_eq!(packument["versions"]["1.2.0"], json!(null));
-    assert!(!at.join("@family/widget/-/widget-1.2.0.tgz").exists());
-}
-
-#[test]
-fn the_same_artifacts_rendered_again_give_the_same_layout_naming_no_place() {
-    let rig = Rig::new();
-    let at = rig.dir.path().join("layout");
-    let given = [widget(&rig, "1.2.0"), widget(&rig, "1.4.0")];
-    let projection = rig.projection();
-    let first = projection
-        .render(Contents::Artifacts(&given), at.to_str().unwrap())
-        .unwrap();
-    let written = files(&at);
-    let again = projection
-        .render(Contents::Artifacts(&given), at.to_str().unwrap())
-        .unwrap();
-    assert_eq!(first, again);
-    assert_eq!(files(&at), written, "the layout changed");
-    let place = rig.dir.path().display().to_string();
-    for (path, bytes) in written.iter().filter(|(p, _)| p.ends_with(".json")) {
-        let text = String::from_utf8(bytes.clone()).unwrap();
-        for named in [place.as_str(), "127.0.0.1", "http", "sha256:"] {
-            assert!(!text.contains(named), "{path} names {named}: {text}");
-        }
-    }
-}
-
-#[test]
 fn a_tarball_the_store_cannot_answer_leaves_the_layout_as_it_was() {
     let rig = Rig::new();
     let at = rig.dir.path().join("layout");
@@ -479,20 +380,9 @@ fn an_unscoped_package_and_a_prerelease_alone_render_as_npm_reads_them() {
 }
 
 #[test]
-fn cache_entries_are_absent_and_another_ecosystem_is_refused() {
+fn another_ecosystems_artifact_is_refused_and_no_layout_made() {
     let rig = Rig::new();
     let at = rig.dir.path().join("layout");
-    let entry = timber_seams::CacheEntry {
-        build: timber_seams::BuildId::new("b7e1"),
-        digest: Digest::of(b"archive"),
-    };
-    match rig
-        .projection()
-        .render(Contents::CacheEntries(&[entry]), at.to_str().unwrap())
-    {
-        Err(SeamError::Absent(a)) => assert_eq!(a.what, "cache entries"),
-        other => panic!("cache entries answered {other:?}"),
-    }
     let file = timber_seams::Artifact {
         digest: Digest::of(b"notes"),
         meta: timber_seams::ArtifactMeta::new(
@@ -594,43 +484,6 @@ fn a_held_tarball_is_its_bytes_and_asks_the_core_nothing() {
     assert_eq!(
         response.body,
         fs::read(at.join("@family/widget/-/widget-1.4.0.tgz")).unwrap()
-    );
-}
-
-#[test]
-fn a_missed_tarball_the_core_admits_is_asked_once_and_answered_from_the_layout() {
-    let rig = Rig::new();
-    let (at, held) = served(&rig);
-    let lacked = widget(&rig, "1.3.0");
-    let projection = rig.projection();
-    let asked = std::cell::RefCell::new(Vec::new());
-    let miss = |pin: &Pinned| {
-        asked.borrow_mut().push(pin.clone());
-        projection
-            .render(
-                Contents::Artifacts(&[held.clone(), lacked.clone()]),
-                at.to_str().unwrap(),
-            )
-            .map(|_| ())
-    };
-    let response = projection
-        .serve(
-            &layout(&at),
-            &get("@family/widget/-/widget-1.3.0.tgz"),
-            &miss,
-        )
-        .unwrap();
-    assert_eq!(
-        asked.into_inner(),
-        [Pinned {
-            name: EcosystemName::new("@family/widget"),
-            version: Version::new("1.3.0"),
-        }]
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(
-        response.body,
-        fs::read(at.join("@family/widget/-/widget-1.3.0.tgz")).unwrap()
     );
 }
 

@@ -103,6 +103,7 @@ fn workspaces(checkout: &Path, globs: &[String]) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use serde_json::{json, Value};
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
@@ -178,6 +179,67 @@ mod tests {
                 range("@family/tool", "*")
             ]
         );
+    }
+
+    /// A range as a manifest spells one.
+    fn spelled_range() -> impl Strategy<Value = String> {
+        const NUMBER: &str = "(0|[1-9][0-9]?)";
+        prop_oneof![
+            Just("*".to_string()),
+            NUMBER,
+            NUMBER.prop_map(|major| format!("{major}.x")),
+            (
+                prop::sample::select(vec!["^", "~", ">=", "<", ""]),
+                (NUMBER, NUMBER, NUMBER),
+            )
+                .prop_map(|(op, (major, minor, patch))| format!("{op}{major}.{minor}.{patch}")),
+            (NUMBER, NUMBER).prop_map(|(from, to)| format!(">={from}.0.0 <{to}")),
+        ]
+    }
+
+    proptest! {
+        /// A manifest and no lockfile answers each name of the family it
+        /// depends on at a range, as the manifest spells the range, in the
+        /// order it gives them, and no name of another scope, of no scope
+        /// or at a spec that is no range; one depending on none of the
+        /// family is absent naming the lockfile
+        /// (the-core-closes-a-layout-through-the-projection-and-the-store).
+        #[test]
+        fn a_manifest_answers_each_family_range_as_it_spells_it(
+            declared in prop::collection::btree_map(
+                ("[a-z][a-z0-9-]{0,8}", 0..3usize),
+                (spelled_range(), any::<bool>()),
+                0..6,
+            ),
+        ) {
+            let mut dependencies = Vec::new();
+            let mut ranges = Vec::new();
+            for ((base, scope), (written, a_range)) in &declared {
+                let name = match scope {
+                    0 => format!("@family/{base}"),
+                    1 => format!("@elsewhere/{base}"),
+                    _ => base.clone(),
+                };
+                let spec = if *a_range { written.clone() } else { format!("file:../{base}") };
+                if *scope == 0 && *a_range {
+                    ranges.push(range(&name, written));
+                }
+                dependencies.push(format!("{}: {}", json!(name), json!(spec)));
+            }
+            let manifest = format!(
+                "{{ \"name\": \"consumer\", \"dependencies\": {{ {} }} }}",
+                dependencies.join(", ")
+            );
+            let (_, answer) = pinned(&[(".npmrc", json!(FAMILY)), ("package.json", json!(manifest))]);
+            if ranges.is_empty() {
+                match answer {
+                    Err(SeamError::Absent(a)) => prop_assert_eq!(a.what, "lockfile"),
+                    other => prop_assert!(false, "answered {:?}", other),
+                }
+            } else {
+                prop_assert_eq!(answer.unwrap(), ranges);
+            }
+        }
     }
 
     #[test]
