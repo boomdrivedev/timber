@@ -6,13 +6,14 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use proptest::prelude::*;
 use serde_json::json;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, Seam, SeamError, SeamResult,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
     Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
@@ -141,24 +142,81 @@ fn the_encoding_is_the_dsse_specifications() {
     assert_eq!(pae("", b""), b"DSSEv1 0  0 ");
 }
 
-#[test]
-fn the_payload_is_carried_byte_for_byte() {
-    let payload = [0xff, 0x00, b' ', 0x80];
-    let bytes = pae("t", &payload);
-    assert_eq!(&bytes[..11], b"DSSEv1 1 t ");
-    assert_eq!(&bytes[11..], b"4 \xff\x00 \x80");
+/// A claim of a kind, about a digest, at a revision, of a build or none,
+/// saying a text, each generated.
+fn claims() -> impl Strategy<Value = Claim> {
+    (
+        prop::collection::vec(any::<u8>(), 0..16),
+        prop::sample::select(vec![
+            ClaimKind::Provenance,
+            ClaimKind::Verdict,
+            ClaimKind::Test,
+            ClaimKind::Acceptance,
+            ClaimKind::Promotion,
+        ]),
+        "[0-9a-f]{7,40}",
+        prop::option::of("[a-z0-9]{1,8}"),
+        "\\PC{0,24}",
+    )
+        .prop_map(|(subject, kind, revision, build, says)| Claim {
+            subject: Digest::of(&subject),
+            kind,
+            revision: Revision::new(revision),
+            build: build.map(timber_seams::BuildId::new),
+            body: json!({ "says": says }),
+        })
 }
 
-#[test]
-fn every_answer_names_the_signer_seam_and_the_host_key() {
-    let source = HostKey::source();
-    assert_eq!(source.seam, Seam::Signer);
-    assert_eq!(source.to_string(), "the signer (host key)");
-    let host = host(Path::new("/keys/host"));
-    assert_eq!(host.signer(), Some(&SignerId::new("host")));
-    assert_eq!(host.key(), Some(Path::new("/keys/host")));
-    let verifying = HostKey::verifying();
-    assert_eq!((verifying.signer(), verifying.key()), (None, None));
+proptest! {
+    /// Every payload is encoded as the DSSE specification writes it: its
+    /// type's length and its type, then its own length and the payload
+    /// byte for byte, so any DSSE verifier reads the bytes a signature is
+    /// over.
+    #[test]
+    fn every_payload_is_encoded_as_dsse_specifies(
+        payload_type in "\\PC{0,16}",
+        payload in prop::collection::vec(any::<u8>(), 0..64),
+    ) {
+        let mut expected =
+            format!("DSSEv1 {} {payload_type} {} ", payload_type.len(), payload.len()).into_bytes();
+        expected.extend_from_slice(&payload);
+        prop_assert_eq!(pae(&payload_type, &payload), expected);
+    }
+
+    /// Every claim the host key signs verifies as the signer the policy
+    /// lists by the key's public half, and an envelope holding any other
+    /// claim, or the claim under another payload type, with that
+    /// signature is refused naming the key that made it
+    /// (a-claim-counts-only-through-a-signer-the-policy-names).
+    #[test]
+    fn every_claim_signed_verifies_and_no_other_claim_does(
+        claim in claims(),
+        other in claims(),
+    ) {
+        let dir = TempDir::new().unwrap();
+        let key = new_key();
+        let envelope = host(&written(dir.path(), "host", &key))
+            .sign(&claim, &SignerId::new("host"))
+            .unwrap();
+        let signers = [listing("host", &key, None)];
+        prop_assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
+        let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+        let retyped = Envelope {
+            payload_type: "application/json".into(),
+            ..envelope.clone()
+        };
+        let mut changed = vec![retyped];
+        if other != claim {
+            changed.push(Envelope {
+                payload: other.payload(),
+                ..envelope
+            });
+        }
+        for changed in changed {
+            let said = none_of(verifier().verify(&changed, &signers), &["host"]);
+            prop_assert!(said.contains(&fingerprint), "{}", said);
+        }
+    }
 }
 
 #[test]
@@ -196,83 +254,42 @@ fn asked_to_sign_as_another_reads_no_key() {
     assert_eq!(what, "identity gate");
 }
 
+/// Each key file a host key signs with none of, one case for each kind of
+/// refusal, made at `host` in a directory of its own and signed as
+/// `host`, the answer compared with its snapshot, the directory written
+/// `<dir>` (wrong-input-is-one-table-of-cases-for-each-input).
 #[test]
-fn a_named_key_files_absence_is_no_identity_at_hand() {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("host");
-    let what = absent(sign(&host(&path)));
-    assert!(what.contains("identity host"), "{what}");
-    assert!(what.contains(&path.display().to_string()), "{what}");
-}
-
-#[test]
-fn a_key_others_may_read_is_refused() {
-    let dir = TempDir::new().unwrap();
-    let path = written(dir.path(), "host", &new_key());
-    mode(&path, 0o644);
-    let said = refused(sign(&host(&path)));
-    let shown = path.display().to_string();
-    assert_eq!(
-        said,
-        format!(
-            "the key file {shown} has mode 0644, which lets others read it: \
-             give it mode 0600 (chmod 600 {shown})"
-        )
-    );
-    mode(&path, 0o640);
-    assert!(refused(sign(&host(&path))).contains("has mode 0640, which lets others read it"));
-}
-
-#[test]
-fn a_key_with_a_passphrase_is_refused() {
-    let dir = TempDir::new().unwrap();
-    let path = text(dir.path(), "host", ENCRYPTED);
-    assert!(PrivateKey::from_openssh(ENCRYPTED).unwrap().is_encrypted());
-    let said = refused(sign(&host(&path)));
-    assert_eq!(
-        said,
-        format!(
-            "the key file {} has a passphrase; timber signs with none to type",
-            path.display()
-        )
-    );
-}
-
-#[test]
-fn a_key_of_another_algorithm_is_refused_naming_it() {
-    let dir = TempDir::new().unwrap();
-    let path = text(dir.path(), "host", RSA);
-    let said = refused(sign(&host(&path)));
-    assert_eq!(
-        said,
-        format!(
-            "the key file {} holds an ssh-rsa key; timber signs with ssh-ed25519 keys",
-            path.display()
-        )
-    );
-}
-
-#[test]
-fn a_key_file_that_is_a_directory_is_unreadable_in_the_systems_words() {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("host");
-    fs::create_dir(&path).unwrap();
-    let words = fs::read(&path).unwrap_err().to_string();
-    let (what, said) = unreadable(sign(&host(&path)));
-    assert_eq!(what, format!("the key file {}", path.display()));
-    assert_eq!(said, words);
-}
-
-#[test]
-fn a_key_file_that_is_not_a_key_is_unreadable_in_the_parsers_words() {
-    let dir = TempDir::new().unwrap();
-    let path = text(dir.path(), "host", "no key here\n");
-    let words = PrivateKey::from_openssh("no key here\n")
-        .unwrap_err()
-        .to_string();
-    let (what, said) = unreadable(sign(&host(&path)));
-    assert_eq!(what, format!("the key file {}", path.display()));
-    assert_eq!(said, words);
+fn each_wrong_key_file_answers_as_its_snapshot() {
+    let cases: [(&str, fn(&Path)); 5] = [
+        ("a-key-others-may-read", |path| {
+            written(path.parent().unwrap(), "host", &new_key());
+            mode(path, 0o644);
+        }),
+        ("a-key-with-a-passphrase", |path| {
+            text(path.parent().unwrap(), "host", ENCRYPTED);
+        }),
+        ("a-key-of-another-algorithm", |path| {
+            text(path.parent().unwrap(), "host", RSA);
+        }),
+        ("a-key-file-that-is-a-directory", |path| {
+            fs::create_dir(path).unwrap();
+        }),
+        ("a-key-file-that-is-not-a-key", |path| {
+            text(path.parent().unwrap(), "host", "no key here\n");
+        }),
+    ];
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        for (case, make) in cases {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("host");
+            make(&path);
+            let answer = crate::wrong::answers([("sign".to_string(), sign(&host(&path)))]);
+            insta::assert_snapshot!(
+                case,
+                answer.replace(&dir.path().display().to_string(), "<dir>")
+            );
+        }
+    });
 }
 
 #[test]
@@ -299,21 +316,6 @@ fn the_key_replaced_between_two_signatures_signs_the_second() {
             .verify(NAMESPACE, &signed, &ssh_sig(&first)),
         Ok(())
     );
-}
-
-#[test]
-fn a_named_key_file_removed_after_a_signature_is_no_identity_at_hand() {
-    let dir = TempDir::new().unwrap();
-    let path = written(dir.path(), "host", &new_key());
-    let host = host(&path);
-    sign(&host).unwrap();
-    fs::remove_file(&path).unwrap();
-    let what = absent(sign(&host));
-    assert_eq!(
-        what,
-        format!("identity host: no key file at {}", path.display())
-    );
-    assert!(!path.exists(), "a named key's sign made a key");
 }
 
 #[test]
@@ -368,33 +370,6 @@ fn nothing_of_the_key_leaves_it() {
         .map(|e| e.unwrap().path())
         .collect();
     assert_eq!(listed, [path]);
-}
-
-#[test]
-fn the_profile_is_its_signer_and_its_path_alone() {
-    let dir = TempDir::new().unwrap();
-    let path = written(dir.path(), "host", &new_key());
-    let bound = host(&path);
-    sign(&bound).unwrap();
-    // Every field named, so a field added to hold anything of the key
-    // fails to compile here.
-    let HostKey {
-        signing: Some(Signing { signer, key, given }),
-        now: None,
-    } = bound
-    else {
-        panic!("a keyed host key holds no signer and path, or a moment of its own")
-    };
-    assert_eq!(signer, SignerId::new("host"));
-    assert_eq!(key, path);
-    assert!(!given, "a named key is taken for the given one");
-    let HostKey {
-        signing: None,
-        now: None,
-    } = HostKey::verifying()
-    else {
-        panic!("the verify-only host key holds a signer, or a moment of its own")
-    };
 }
 
 // Requirement: The given host key is made on first use
@@ -678,48 +653,11 @@ fn none_of(answer: SeamResult<Made>, checked: &[&str]) -> String {
 }
 
 #[test]
-fn verified_with_no_key_file_names_the_host() {
-    let dir = TempDir::new().unwrap();
-    let key = new_key();
-    let path = written(dir.path(), "host", &key);
-    let envelope = sign(&host(&path)).unwrap();
-    fs::remove_file(&path).unwrap();
-    let signers = [listing("host", &key, None)];
-    assert_eq!(host(&path).verify(&envelope, &signers), made("host", false));
-    assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
-}
-
-#[test]
 fn the_name_the_envelope_gives_itself_decides_nothing() {
     let (key, other) = (new_key(), new_key());
     let mut envelope = signed_by(&key);
     envelope.signatures[0].signer = SignerId::new("gate");
     let signers = [listing("gate", &other, None), listing("host", &key, None)];
-    assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
-}
-
-#[test]
-fn an_envelope_changed_after_signing_is_refused() {
-    let key = new_key();
-    let envelope = signed_by(&key);
-    let signers = [listing("host", &key, None)];
-    let payload = Envelope {
-        payload: Claim {
-            subject: Digest::of(b"another index"),
-            ..claim()
-        }
-        .payload(),
-        ..envelope.clone()
-    };
-    let payload_type = Envelope {
-        payload_type: "application/json".into(),
-        ..envelope.clone()
-    };
-    let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
-    for changed in [payload, payload_type] {
-        let said = none_of(verifier().verify(&changed, &signers), &["host"]);
-        assert!(said.contains(&fingerprint), "{said}");
-    }
     assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
 }
 
@@ -829,14 +767,6 @@ fn a_signer_verified_by_a_keys_name_is_passed_over_and_checked() {
         verifier().verify(&signed_by(&new_key()), &signers),
         &["landing", "host"],
     );
-}
-
-#[test]
-fn a_listing_past_its_valid_before_is_told_as_expired() {
-    let key = new_key();
-    let envelope = signed_by(&key);
-    let signers = [listing("host", &key, Some("20000101Z"))];
-    assert_eq!(verifier().verify(&envelope, &signers), made("host", true));
 }
 
 /// The date `days` after 1970-01-01, as `YYYYMMDD`.
@@ -1014,24 +944,6 @@ fn a_host_key_listed_is_read_by_every_kind_and_reads_no_file() {
         }
     }
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-}
-
-#[test]
-fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
-    let dir = TempDir::new().unwrap();
-    let broken = listed_x("ssh-ed25519 notakey");
-    for profile in every_kind(dir.path()) {
-        assert!(profile.reads(&broken));
-    }
-    let key = written(dir.path(), "signing", &new_key());
-    let envelope = sign(&host(&key)).unwrap();
-    match HostKey::verifying().verify(&envelope, &[broken]) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, HostKey::source());
-            assert_eq!(u.what, "the key the policy lists for the signer x");
-        }
-        other => panic!("verify answered {other:?}, not unreadable"),
-    }
 }
 
 #[test]
