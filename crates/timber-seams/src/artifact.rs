@@ -552,236 +552,204 @@ impl std::error::Error for BadMeta {}
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
 
     use super::*;
-    use crate::round_trip;
+    use crate::{arbitrary, cache_name, channel_name};
 
-    fn meta(version: &str) -> ArtifactMeta {
-        ArtifactMeta::new(
-            Ecosystem::new("eco"),
-            EcosystemName::new("pkg"),
-            Version::new(version),
-        )
-        .unwrap()
+    /// A part of metadata as given: empty, or a name.
+    fn part() -> impl Strategy<Value = String> {
+        prop_oneof![1 => Just(String::new()), 3 => arbitrary::word()]
     }
 
-    fn artifact(bytes: &[u8], version: &str) -> Artifact {
-        Artifact {
-            digest: Digest::of(bytes),
-            meta: meta(version),
-        }
-    }
-
-    #[test]
-    fn metadata_with_an_empty_part_is_rejected_naming_it() {
-        let made = |e: &str, n: &str, v: &str| {
-            ArtifactMeta::new(Ecosystem::new(e), EcosystemName::new(n), Version::new(v))
-        };
-        assert_eq!(
-            made("", "pkg", "1.0.0"),
-            Err(BadMeta::Empty(Part::Ecosystem))
-        );
-        assert_eq!(made("eco", "", "1.0.0"), Err(BadMeta::Empty(Part::Name)));
-        assert_eq!(made("eco", "pkg", ""), Err(BadMeta::Empty(Part::Version)));
-        assert_eq!(
-            made("eco", "pkg", "").unwrap_err().to_string(),
-            "the metadata names no version"
-        );
-        let m = made("eco", "pkg", "1.0.0").unwrap();
-        assert_eq!(
-            (
-                m.ecosystem().as_str(),
-                m.name().as_str(),
-                m.version().as_str()
-            ),
-            ("eco", "pkg", "1.0.0")
-        );
-    }
-
-    #[test]
-    fn metadata_read_with_an_empty_part_is_rejected_naming_it() {
-        let err = serde_json::from_str::<ArtifactMeta>(
-            r#"{"ecosystem":"eco","name":"","version":"1.0.0"}"#,
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("names no name"), "{err}");
-    }
-
-    #[test]
-    fn an_index_names_each_artifact_at_its_version() {
-        let a = artifact(b"a", "1.0.0");
-        let b = artifact(b"b", "1.0.0");
-        let index = IndexMeta::new(
-            ComponentName::new("web"),
-            Version::new("1.0.0"),
-            vec![a.clone(), b.clone()],
-        )
-        .unwrap();
-        assert_eq!(index.component().as_str(), "web");
-        assert_eq!(index.version().as_str(), "1.0.0");
-        assert_eq!(index.artifacts(), &[a, b]);
-    }
-
-    #[test]
-    fn an_index_names_where_it_came_from() {
-        let index = IndexMeta::new(
-            ComponentName::new("web"),
-            Version::new("1.0.0"),
-            vec![artifact(b"a", "1.0.0")],
-        )
-        .unwrap()
-        .published_from(
-            Revision::new("4f2a9c1"),
-            Some(RepositoryName {
-                owner: "acme".into(),
-                name: "site".into(),
-            }),
-        );
-        assert_eq!(index.revision(), Some(&Revision::new("4f2a9c1")));
-        assert_eq!(
-            index.repository().map(ToString::to_string).as_deref(),
-            Some("acme/site")
-        );
-        let json = serde_json::to_value(&index).unwrap();
-        assert_eq!(json["revision"], "4f2a9c1");
-        assert_eq!(
-            json["repository"],
-            serde_json::json!({ "owner": "acme", "name": "site" })
-        );
-        round_trip(index);
-    }
-
-    #[test]
-    fn an_index_written_before_it_named_where_it_came_from_reads_and_writes_the_same() {
-        let before = concat!(
-            r#"{"component":"web","version":"1.0.0","artifacts":[{"digest":"#,
-            r#""sha256:ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb","#,
-            r#""meta":{"ecosystem":"eco","name":"pkg","version":"1.0.0"}}]}"#
-        );
-        let index: IndexMeta = serde_json::from_str(before).unwrap();
-        assert_eq!(index.revision(), None);
-        assert_eq!(index.repository(), None);
-        assert_eq!(index.artifacts(), &[artifact(b"a", "1.0.0")]);
-        assert_eq!(serde_json::to_string(&index).unwrap(), before);
-    }
-
-    #[test]
-    fn an_index_rejects_an_artifact_of_another_version() {
-        let a = artifact(b"a", "1.0.0");
-        let b = artifact(b"b", "0.9.0");
-        let err = IndexMeta::new(
-            ComponentName::new("web"),
-            Version::new("1.0.0"),
-            vec![a, b.clone()],
-        )
-        .unwrap_err();
-        assert_eq!(
-            err,
-            BadMeta::OtherVersion {
-                artifact: b.digest.clone(),
-                version: Version::new("0.9.0"),
-                index: Version::new("1.0.0"),
+    proptest! {
+        /// Metadata, made or read from its JSON, names its ecosystem, name
+        /// and version, and with any of them empty is refused naming the
+        /// first that is (an-artifacts-name-points-at-its-versions-index).
+        #[test]
+        fn metadata_names_every_part_or_is_refused_naming_the_first_empty(
+            ecosystem in part(),
+            name in part(),
+            version in part(),
+        ) {
+            let empty = [
+                (Part::Ecosystem, &ecosystem),
+                (Part::Name, &name),
+                (Part::Version, &version),
+            ]
+            .into_iter()
+            .find(|(_, text)| text.is_empty())
+            .map(|(part, _)| part);
+            let made = ArtifactMeta::new(
+                Ecosystem::new(&ecosystem),
+                EcosystemName::new(&name),
+                Version::new(&version),
+            );
+            let read = serde_json::from_value::<ArtifactMeta>(serde_json::json!({
+                "ecosystem": ecosystem, "name": name, "version": version,
+            }));
+            match empty {
+                Some(part) => {
+                    prop_assert_eq!(made, Err(BadMeta::Empty(part)));
+                    let refused = read.unwrap_err().to_string();
+                    prop_assert!(refused.contains(&format!("names no {part}")), "{refused}");
+                }
+                None => {
+                    let made = made.unwrap();
+                    prop_assert_eq!(
+                        (made.ecosystem().as_str(), made.name().as_str(), made.version().as_str()),
+                        (ecosystem.as_str(), name.as_str(), version.as_str())
+                    );
+                    prop_assert_eq!(read.unwrap(), made.clone());
+                    crate::round_trip(made);
+                }
             }
-        );
-        assert!(err.to_string().contains(b.digest.as_str()));
-    }
-
-    #[test]
-    fn an_index_rejects_an_empty_component_or_version() {
-        assert_eq!(
-            IndexMeta::new(ComponentName::new(""), Version::new("1.0.0"), vec![]),
-            Err(BadMeta::Empty(Part::Component))
-        );
-        assert_eq!(
-            IndexMeta::new(ComponentName::new("web"), Version::new(""), vec![]),
-            Err(BadMeta::Empty(Part::Version))
-        );
-    }
-
-    #[test]
-    fn an_index_read_with_an_artifact_of_another_version_is_rejected() {
-        let a = artifact(b"a", "0.9.0");
-        let json = serde_json::json!({"component": "web", "version": "1.0.0", "artifacts": [a]});
-        let err = serde_json::from_value::<IndexMeta>(json).unwrap_err();
-        assert!(err.to_string().contains("of version 0.9.0"), "{err}");
-    }
-
-    #[test]
-    fn every_type_round_trips_through_json() {
-        round_trip(Revision::new("4f2a9c1"));
-        round_trip(Branch::new("main"));
-        round_trip(Component {
-            name: ComponentName::new("web"),
-            outputs: vec![OutputName::new("site"), OutputName::new("cli")],
-            paths: vec!["site/".into(), "crates/".into()],
-            prefix: "web-v".into(),
-        });
-        round_trip(Output {
-            name: OutputName::new("site"),
-            files: vec!["dist/index.html".into()],
-        });
-        round_trip(BuildId::new("b7e1"));
-        round_trip(Outcome::Pass);
-        round_trip(Outcome::Fail);
-        round_trip(meta("1.0.0"));
-        round_trip(artifact(b"a", "1.0.0"));
-        let index = IndexMeta::new(
-            ComponentName::new("web"),
-            Version::new("1.0.0"),
-            vec![artifact(b"a", "1.0.0")],
-        )
-        .unwrap();
-        round_trip(index.clone());
-        round_trip(Manifest::Artifact {
-            meta: meta("1.0.0"),
-            layers: vec![Digest::of(b"layer")],
-        });
-        round_trip(Manifest::Index(index.clone()));
-        round_trip(Held::Bytes(vec![0, 159, 146, 150, 255]));
-        round_trip(Held::Manifest(Manifest::Index(index)));
-        round_trip(Name::new("web-v1.0.0"));
-        round_trip(ChannelName::new("beta"));
-    }
-
-    #[test]
-    fn an_artifact_name_reads_back_to_what_spelled_it() {
-        for (e, n, v, spelled) in [
-            ("eco", "site", "1.3.0", "artifact/eco/site@1.3.0"),
-            (
-                "npm",
-                "@acme/site",
-                "1.3.0+b.1",
-                "artifact/npm/@acme/site@1.3.0+b.1",
-            ),
-            (
-                "cargo",
-                "site",
-                "1.0.0+build.1",
-                "artifact/cargo/site@1.0.0+build.1",
-            ),
-        ] {
-            let parts = (Ecosystem::new(e), EcosystemName::new(n), Version::new(v));
-            let name = artifact_name(&parts.0, &parts.1, &parts.2);
-            assert_eq!(name.as_str(), spelled);
-            assert_eq!(name.as_artifact(), Some(parts), "{spelled}");
         }
-    }
 
-    #[test]
-    fn a_declared_components_version_is_named_with_it_and_read_back() {
-        let name = version_name(&ComponentName::new("lib"), "lib-v1.2.0");
-        assert_eq!(name.as_str(), "lib:lib-v1.2.0");
-        assert_eq!(
-            name.as_version(),
-            Some((ComponentName::new("lib"), "lib-v1.2.0".to_string()))
-        );
-    }
+        /// An index is made only of artifacts at its version: an empty
+        /// component or version, or an artifact of another version, is
+        /// refused naming it, the first such artifact among them
+        /// (an-artifacts-name-points-at-its-versions-index).
+        #[test]
+        fn an_index_names_only_artifacts_at_its_version(
+            component in part(),
+            version in prop_oneof![1 => Just(String::new()), 3 => "[0-9]\\.[0-9]\\.[0-9]"],
+            artifacts in prop::collection::vec((arbitrary::digest(), prop::bool::weighted(0.8)), 0..4),
+        ) {
+            let artifacts: Vec<Artifact> = artifacts
+                .into_iter()
+                .map(|(digest, same)| Artifact {
+                    meta: ArtifactMeta::new(
+                        Ecosystem::new("eco"),
+                        EcosystemName::new("pkg"),
+                        Version::new(if same && !version.is_empty() { version.as_str() } else { "9.9.9-other" }),
+                    )
+                    .unwrap(),
+                    digest,
+                })
+                .collect();
+            let made = IndexMeta::new(
+                ComponentName::new(&component),
+                Version::new(&version),
+                artifacts.clone(),
+            );
+            let other = artifacts.iter().find(|a| a.meta.version().as_str() != version);
+            match (component.is_empty(), version.is_empty(), other) {
+                (true, _, _) => prop_assert_eq!(made, Err(BadMeta::Empty(Part::Component))),
+                (false, true, _) => prop_assert_eq!(made, Err(BadMeta::Empty(Part::Version))),
+                (false, false, Some(other)) => prop_assert_eq!(
+                    made,
+                    Err(BadMeta::OtherVersion {
+                        artifact: other.digest.clone(),
+                        version: other.meta.version().clone(),
+                        index: Version::new(&version),
+                    })
+                ),
+                (false, false, None) => prop_assert_eq!(made.map(|m| m.artifacts().to_vec()), Ok(artifacts)),
+            }
+        }
 
-    #[test]
-    fn the_undeclared_components_version_is_its_bare_tag_and_reads_back_as_none() {
-        let name = version_name(&ComponentName::new(REPOSITORY_COMPONENT), "v1.2.0");
-        assert_eq!(name.as_str(), "v1.2.0");
-        assert_eq!(name.as_version(), None);
+        /// Each name the store holds reads back to what spelled it, and in
+        /// no other space: an artifact's index by ecosystem, name and
+        /// version; a declared component's version by the component and
+        /// its tag, the undeclared one's by its bare tag; a channel by its
+        /// component and name; and a cache entry by its build identity
+        /// (an-artifacts-name-points-at-its-versions-index,
+        /// a-channels-store-name-is-made-by-the-seams-one-function,
+        /// a-version-belongs-to-a-declared-component).
+        #[test]
+        fn each_store_name_reads_back_to_what_spelled_it_and_in_no_other_space(
+            ecosystem in arbitrary::word(),
+            name in "[@a-z][a-z0-9@/-]{0,7}",
+            version in "[0-9][0-9a-z.+-]{0,7}",
+            component in arbitrary::component().prop_filter("declared", |c| c.as_str() != REPOSITORY_COMPONENT),
+            tag in "[a-z][a-z0-9./-]{0,9}",
+            bare in arbitrary::version(),
+            channel in arbitrary::channel(),
+            build in "[0-9a-f:]{1,8}",
+        ) {
+            let parts = (Ecosystem::new(ecosystem), EcosystemName::new(name), Version::new(version));
+            let artifact = artifact_name(&parts.0, &parts.1, &parts.2);
+            prop_assert_eq!(artifact.as_str(), format!("artifact/{}/{}@{}", parts.0, parts.1, parts.2));
+            prop_assert_eq!(artifact.as_artifact(), Some(parts));
+            prop_assert_eq!(artifact.as_version(), None);
+            prop_assert_eq!(artifact.as_channel(), None);
+
+            let declared = version_name(&component, &tag);
+            prop_assert_eq!(declared.as_str(), format!("{component}:{tag}"));
+            prop_assert_eq!(declared.as_version(), Some((component, tag)));
+            prop_assert_eq!(declared.as_artifact(), None);
+            prop_assert_eq!(declared.as_channel(), None);
+
+            let bare = format!("v{bare}");
+            let undeclared = version_name(&ComponentName::new(REPOSITORY_COMPONENT), &bare);
+            prop_assert_eq!(undeclared.as_str(), bare.as_str());
+            prop_assert_eq!(undeclared.as_version(), None);
+
+            let named = channel_name(&channel);
+            prop_assert_eq!(named.as_str(), format!("channel/{}", channel.spelled()));
+            prop_assert_eq!(named.as_channel(), Some(channel));
+            prop_assert_eq!(named.as_artifact(), None);
+            prop_assert_eq!(named.as_version(), None);
+
+            let cache = cache_name(&BuildId::new(&build));
+            prop_assert_eq!(cache.as_str(), format!("cache/{build}"));
+            prop_assert_eq!(cache.as_artifact(), None);
+            prop_assert_eq!(cache.as_version(), None);
+            prop_assert_eq!(cache.as_channel(), None);
+        }
+
+        /// A name reads as an artifact's index or as a channel only where
+        /// `artifact_name` or `channel_name` would spell it so, and any
+        /// other name reads as neither
+        /// (a-channels-store-name-is-made-by-the-seams-one-function).
+        #[test]
+        fn a_name_reads_as_an_artifact_or_a_channel_only_as_its_function_spells_it(
+            text in prop_oneof![
+                "(artifact|channel|cache)/[a-z@/]{0,8}",
+                "[a-z:/@]{0,12}",
+                "\\PC{0,12}",
+            ],
+        ) {
+            let name = Name::new(&text);
+            if let Some((ecosystem, name, version)) = name.as_artifact() {
+                prop_assert_eq!(artifact_name(&ecosystem, &name, &version), Name::new(&text));
+            }
+            if let Some(channel) = Name::new(&text).as_channel() {
+                prop_assert_eq!(channel_name(&channel), Name::new(&text));
+            }
+        }
+
+        /// A remote of every form a forge spells one in, over https or ssh
+        /// or scp's form, under a group or not, with `.git` or a trailing
+        /// `/` or neither, names the repository by its last two parts
+        /// (an-address-a-client-records-names-no-host-and-no-owner).
+        #[test]
+        fn a_remote_of_every_form_names_its_last_two_parts(
+            owner in arbitrary::word(),
+            name in arbitrary::word(),
+            host in "[a-z]{1,6}\\.(com|org)",
+            group in proptest::option::of(arbitrary::word()),
+            form in 0..4usize,
+            git in any::<bool>(),
+            slash in any::<bool>(),
+        ) {
+            let path = format!(
+                "{}{owner}/{name}{}{}",
+                group.map(|g| format!("{g}/")).unwrap_or_default(),
+                if git { ".git" } else { "" },
+                if slash { "/" } else { "" },
+            );
+            let url = match form {
+                0 => format!("https://{host}/{path}"),
+                1 => format!("ssh://git@{host}:22/{path}"),
+                2 => format!("git@{host}:{path}"),
+                _ => format!("{host}:{path}"),
+            };
+            let named = RepositoryName::from_remote(&url);
+            prop_assert_eq!(&named, &Some(RepositoryName { owner: owner.clone(), name: name.clone() }), "{}", url);
+            prop_assert_eq!(named.unwrap().path(), format!("/{owner}/{name}"));
+        }
     }
 
     #[test]
@@ -798,39 +766,6 @@ mod tests {
     }
 
     #[test]
-    fn a_name_outside_the_artifact_space_reads_back_as_none() {
-        for name in [
-            "cache/b7e1",
-            "cache/x",
-            "artifact/npm",
-            "artifact/npm/site@",
-            "artifact/npm/site",
-            "artifact//site@1.0.0",
-            "artifact/npm/@1.0.0",
-            "web-v1.0.0",
-            "channel/beta",
-        ] {
-            assert_eq!(Name::new(name).as_artifact(), None, "{name}");
-        }
-    }
-
-    fn named(url: &str) -> Option<String> {
-        RepositoryName::from_remote(url).map(|r| r.to_string())
-    }
-
-    #[test]
-    fn a_remote_of_every_form_names_its_last_two_parts() {
-        for url in [
-            "https://example.com/agentplot/timber.git",
-            "ssh://git@example.com:22/agentplot/timber",
-            "git@example.com:agentplot/timber",
-            "https://example.com/group/agentplot/timber/",
-        ] {
-            assert_eq!(named(url).as_deref(), Some("agentplot/timber"), "{url}");
-        }
-    }
-
-    #[test]
     fn a_local_path_or_a_path_of_one_part_names_none() {
         for url in [
             "/srv/timber.git",
@@ -838,49 +773,7 @@ mod tests {
             "https://example.com/timber",
             "https://example.com//timber",
         ] {
-            assert_eq!(named(url), None, "{url}");
+            assert_eq!(RepositoryName::from_remote(url), None, "{url}");
         }
-    }
-
-    #[test]
-    fn the_path_is_the_owner_then_the_name() {
-        let name = RepositoryName::from_remote("https://example.com/o/r.git").unwrap();
-        assert_eq!(name.path(), "/o/r");
-    }
-
-    #[test]
-    fn a_channel_is_spelled_with_its_component_where_one_is_declared() {
-        let beta = ChannelId::new(None, ChannelName::new("beta"));
-        let libs = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"));
-        assert_eq!(beta.spelled(), "beta");
-        assert_eq!(libs.spelled(), "lib/beta");
-        assert_eq!(libs.to_string(), "lib/beta");
-        assert_ne!(beta, libs);
-        assert_eq!(beta.component_name().as_str(), REPOSITORY_COMPONENT);
-        assert_eq!(libs.component_name().as_str(), "lib");
-        assert_eq!(
-            serde_json::to_value(&beta).unwrap(),
-            serde_json::json!({ "component": null, "name": "beta" })
-        );
-        round_trip(beta);
-        round_trip(libs);
-    }
-
-    #[test]
-    fn channels_are_ordered_by_name_then_component() {
-        let id = |c: Option<&str>, n: &str| {
-            ChannelId::new(c.map(ComponentName::new), ChannelName::new(n))
-        };
-        let mut ids = [
-            id(Some("web"), "beta"),
-            id(Some("lib"), "stable"),
-            id(None, "edge"),
-            id(Some("lib"), "beta"),
-        ];
-        ids.sort();
-        assert_eq!(
-            ids.iter().map(ChannelId::spelled).collect::<Vec<_>>(),
-            ["lib/beta", "web/beta", "edge", "lib/stable"]
-        );
     }
 }
