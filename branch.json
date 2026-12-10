@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-timber-release-runs-without-nix",
+  "log": "sluice/log@1",
+  "base": "068cf4070151989185674349c89115c13fb47b6b",
+  "verified": true,
+  "covered_by": {
+    "at": "068cf4070151989185674349c89115c13fb47b6b",
+    "result": "passed",
+    "ran": 4,
+    "replayed": 13
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "068cf4070151989185674349c89115c13fb47b6b",
+  "kept": "2026-12-10T17:34:28Z"
+}

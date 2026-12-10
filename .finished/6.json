@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 6,
+  "branch": "bolt/a-timber-release-runs-without-nix",
+  "head": "75d3a40eb93d28ea7d8102d284d49654effbced1",
+  "from": {
+    "agent": "change/a-timber-release-runs-on-a-runner-with-no-nix",
+    "worktree": "change/a-timber-release-runs-on-a-runner-with-no-nix",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-timber-release-runs-on-a-runner-with-no-nix",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-10T17:32:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "2d884de9c88323784ca0a13dad551ac245be1fe3",
+    "on": "47e5ee01da8a710f4ee81fde222a03a95c0c6998",
+    "submissions": [
+      6
+    ]
+  },
+  "result": "passed",
+  "landed_as": "068cf4070151989185674349c89115c13fb47b6b",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 116000
+}
