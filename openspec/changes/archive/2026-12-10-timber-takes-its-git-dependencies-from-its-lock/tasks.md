@@ -12,7 +12,7 @@ each task's check is its own.
 
 ## 2. The specs
 
-- [ ] 2.1 Read this change's `the-gate` delta against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timber-takes-its-git-dependencies-from-its-lock --strict` and `devenv shell -- moon run root:changes` pass.
+- [x] 2.1 Read this change's `the-gate` delta against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate timber-takes-its-git-dependencies-from-its-lock --strict` and `devenv shell -- moon run root:changes` pass.
 
 ## Workflow follow-up
 
