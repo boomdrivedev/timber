@@ -2,8 +2,10 @@
 //! distribution each started for the test: the conformance suite's store
 //! group over each, and what only a real registry proves beside it, a
 //! signature another tool pushed left as it was, in the referrers API or
-//! the referrers tag, and a registry reached through a Docker credential
-//! helper, which no file is written with. The profile's own cases, its
+//! the referrers tag, an attestation's referrers tag another writer
+//! pushed over refused rather than taken as attached, and a registry
+//! reached through a Docker credential helper, which no file is written
+//! with. The profile's own cases, its
 //! repositories, tags, cache manifests, a race read back, a mount and a
 //! moved root, are its unit tests' over the stub registry. Needs the
 //! registries the devenv shell pins, so it is in the tools layer.
@@ -252,6 +254,52 @@ fn another_tools_referrer_is_not_answered_and_is_left() {
             );
         }
     }
+}
+
+/// An attestation whose referrers tag another writer pushes over between
+/// the put and its read back is unreadable, naming the tag and the
+/// referrer it no longer lists, and is put once: a claim lost to another
+/// writer is never answered as attached
+/// (the-registry-store-checks-a-tag-before-and-after-its-put). The
+/// reference distribution answers no referrers API, so the tag is the
+/// one place a referrer is listed.
+#[test]
+fn a_referrers_tag_rewritten_before_the_read_back_is_unreadable() {
+    let server = Server::start(Kind::Distribution);
+    let proxy = Proxy::before(&server);
+    let repository = server.repository();
+    let mut store = proxy.store(&repository);
+    let subject = put(&store, "1.0.0");
+    let direct = own(&registry::site(&repository));
+    store.between_put_and_read_back(move |tag| {
+        if tag.starts_with("sha256-") {
+            let empty = json!({"schemaVersion": 2, "mediaType": IMAGE_INDEX, "manifests": []});
+            let url = format!("{direct}manifests/{tag}");
+            assert_eq!(
+                put_raw(&url, IMAGE_INDEX, &serde_json::to_vec(&empty).unwrap()),
+                201
+            );
+        }
+    });
+    let envelope = attestation(&subject, "it passed");
+    proxy.passed();
+    let tag = format!("sha256-{}", subject.hex());
+    match store.attach(&subject, &envelope) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(&u.source, store.source());
+            assert!(u.what.contains(&tag), "{u:?}");
+            let said = u.said.unwrap();
+            assert!(said.contains(&tag), "{said}");
+            assert!(said.contains("sha256:"), "{said}");
+        }
+        other => panic!("an entry pushed over answered {other:?}"),
+    }
+    let pushes: Vec<_> = proxy
+        .passed()
+        .into_iter()
+        .filter(|p| p.method == "PUT" && p.path.ends_with(&format!("manifests/{tag}")))
+        .collect();
+    assert_eq!(pushes.len(), 1, "{pushes:?}");
 }
 
 /// Every file under `dir`, by its path there, with its bytes.

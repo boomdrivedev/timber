@@ -4,7 +4,8 @@
 //! the page named and the process started where none answers, over a
 //! scratch remote bound to a plain branch landing, its records in the
 //! drive's store the process leads; the lock that keeps it one, the
-//! built binary's `timber serve` ending where it finds the lock held; its
+//! built binary's `timber serve` ending where it finds the lock held, and
+//! two askers that find none at once served by one process; its
 //! idle ending, which lets the lock go; and its stay while a layout is
 //! served, ending once the layout is removed. Each route's answer is a
 //! unit of the lib, `src/commands/serve/serving_process.rs`, and the
@@ -18,7 +19,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -236,6 +237,52 @@ fn a_second_serve_with_the_lock_held_returns_at_once_saying_the_first_answers() 
     let (status, named) = json(address, "/serving.json");
     assert_eq!(status, 200);
     assert_eq!(named["pid"], std::process::id(), "the first answers");
+}
+
+/// Two askers that find none at once each start one, and one process
+/// serves both: the other start finds the host's lock held and ends
+/// (one-serving-process-answers-a-host).
+#[test]
+fn two_askers_that_find_none_each_start_one_and_one_serves_both() {
+    let bare = Bare::new();
+    let address = free();
+    // Each start waits for the other, so both askers find none.
+    let starts = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let ended = Arc::new(Mutex::new(Vec::new()));
+    let askers: Vec<_> = (0..2)
+        .map(|_| {
+            let (host, starts, ended) = (bare.host.clone(), starts.clone(), ended.clone());
+            thread::spawn(move || {
+                find_or_start(address, move || {
+                    let (count, both) = &*starts;
+                    let mut count = count.lock().unwrap();
+                    *count += 1;
+                    both.notify_all();
+                    let _ = both
+                        .wait_timeout_while(count, Duration::from_secs(5), |c| *c < 2)
+                        .unwrap();
+                    thread::spawn(move || {
+                        let served = serve_on(address, &host, Duration::from_secs(1));
+                        ended.lock().unwrap().push(served);
+                    });
+                    Ok(())
+                })
+            })
+        })
+        .collect();
+    let found: Vec<_> = askers
+        .into_iter()
+        .map(|asker| asker.join().unwrap().expect("each asker found one"))
+        .collect();
+    assert_eq!(*starts.0.lock().unwrap(), 2, "both askers started one");
+    assert_eq!(found[0].pid, found[1].pid);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while ended.lock().unwrap().len() < 2 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let mut ended = ended.lock().unwrap().clone();
+    ended.sort_by_key(|e| format!("{e:?}"));
+    assert_eq!(ended, [Ok(Served::Held), Ok(Served::Idle)]);
 }
 
 #[test]
