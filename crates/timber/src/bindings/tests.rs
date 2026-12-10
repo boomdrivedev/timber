@@ -405,14 +405,17 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
     assert_eq!(files(&layout), before, "binding an apply wrote the layout");
 }
 
-/// Who signs, over every command: status, policy and prune name no
-/// signer whatever `[signing]` names, and bind every signer profile
-/// verify-only (a-read-of-what-timber-holds-reaches-no-signer-and-no-target);
-/// every other command names the signer `[signing]` names, and each signer
-/// profile it binds but the first, the one it signs with, signs as no one
-/// (the-host-binds-its-seams-in-one-file).
+/// Who signs: status, policy and prune name no signer whatever
+/// `[signing]` names, and bind every signer profile verify-only
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); a
+/// publish, a promote, a follow and an apply sign as the signer
+/// `[signing]` names, and each signer profile they bind but the first,
+/// the one they sign with, signs as no one
+/// (timber-signs-only-what-its-own-party-observed). The other commands
+/// sign nothing, so what signer their binding names is no one's to rely
+/// on.
 #[test]
-fn status_policy_and_prune_name_no_signer_and_every_other_signer_only_verifies() {
+fn status_policy_and_prune_name_no_signer_and_the_signing_commands_sign_as_signing_names() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
     profiles::store::layout::Layout::create(&layout).unwrap();
@@ -420,16 +423,16 @@ fn status_policy_and_prune_name_no_signer_and_every_other_signer_only_verifies()
     for (name, command) in COMMANDS {
         let binding = bound(&host, &layout, true, command)
             .unwrap_or_else(|not| panic!("{name} bound nothing: {not}"));
-        let signs = !matches!(command, For::Status | For::Policy | For::Prune);
-        assert_eq!(
-            binding.signer,
-            signs.then(|| SignerId::new("laptop")),
-            "{name}"
-        );
-        let verify_only = if signs {
-            &binding.seams.signers[1..]
-        } else {
-            &binding.seams.signers[..]
+        let verify_only = match command {
+            For::Status | For::Policy | For::Prune => {
+                assert_eq!(binding.signer, None, "{name}");
+                &binding.seams.signers[..]
+            }
+            For::Publish | For::Promote | For::Follow | For::Apply => {
+                assert_eq!(binding.signer, Some(SignerId::new("laptop")), "{name}");
+                &binding.seams.signers[1..]
+            }
+            _ => continue,
         };
         for signer in verify_only {
             match signer.sign(&claim(), &SignerId::new("laptop")) {
