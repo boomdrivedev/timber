@@ -25,7 +25,7 @@ runner that built it and, on Linux, asks for no program interpreter.
 #### Scenario: A Linux binary that asks for an interpreter
 
 - **WHEN** `root:release` reads `.github/workflows/ci.yml`
-- **THEN** the binaries job, on Linux, fails where `readelf -l` of the binary it built names a program interpreter
+- **THEN** the binaries job, on Linux, writes `readelf -lW` of the binary it built to a file, and fails where the file names a program interpreter
 
 #### Scenario: The release waits on every binary
 
