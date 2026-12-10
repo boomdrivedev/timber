@@ -17,10 +17,13 @@
 #                 against the binary and the tools the devenv shell pins
 #   check-host    the herdr pane against a real timber serve at the core's
 #                 address, the host's own port
-# Each live run has a tag of its own. A task whose inputs are identical
-# to a run that passed on this host, in any worktree, replays from
-# .moon/cache/outputs (a link into the git common dir, made by
-# devenv.nix), so every task's inputs name everything it reads, and a
+# Each live run has a tag of its own, and no gate requires it:
+#   check-site-live  the site as timber.dev serves it and the cloud's
+#                    pricing and sign-up it links, run by hand
+# A task whose inputs are identical to a run that passed on this host,
+# in any worktree, replays from .moon/cache/outputs (a link into the git
+# common dir, made by devenv.nix), so every task's inputs name
+# everything it reads, and a
 # test task's nothing else
 # (a-test-tasks-key-changes-only-with-what-its-tests-read).
 # Each project's test task, and each of cli's tasks that runs another set
