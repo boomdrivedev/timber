@@ -12,3 +12,4 @@
 
 pub mod export;
 pub mod profiles;
+pub mod trust;

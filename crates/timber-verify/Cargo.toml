@@ -29,6 +29,9 @@ sigstore-verify.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
 tlog_tiles.workspace = true
+# Reads the trusted root, and the tables of it that the policy file and the
+# bindings file share.
+toml.workspace = true
 
 # aws-lc's backend for sigstore-rust on the machine, as the binary takes
 # it; it builds for no WebAssembly target.
