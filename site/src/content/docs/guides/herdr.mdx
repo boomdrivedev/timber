@@ -1,18 +1,18 @@
 ---
 title: The herdr plugin
-description: timber's plugin for herdr, the terminal multiplexer for coding agents, showing channels, environments and refusals beside the agents, with one key to promote.
+description: timber's plugin for herdr, the terminal multiplexer for coding agents, showing channels, installations and refusals beside the agents, with one key to promote.
 sidebar:
   order: -1
 ---
 
 [herdr](https://herdr.dev) runs coding agents in panes. timber's herdr
 plugin shows, beside them, what the agents' landings became: each channel's
-head, each environment's state, a publish in flight, and the last
+head, each installation's state, a publish in flight, and the last
 refusals. It reads; the one thing it writes is a promotion, when a person
 presses the key for it and confirms. Designed, not built.
 
-<a class="screenshot-light" href="/screenshots/herdr-light.webp"><img src="/screenshots/herdr-light.webp" alt="herdr with timber's status popup over four Claude Code agents: the channels beta 1.5.0 and stable 1.4.0, the environments laptop, staging and prod with prod waiting on an approval, api-retry's publish in flight, and the refusal of 1.4.3 for stable selected with its reason open, naming the refusing verdict's words, the signers the policy requires and the claims attached; the keys legend at its foot. In the sidebar, acme-kit's row with its channel heads and each agent's line; the tab bar's timber segment at the top and the toast beta → 1.5.0 at the bottom right." width="1280" height="754" /></a>
-<a class="screenshot-dark" href="/screenshots/herdr-dark.webp"><img src="/screenshots/herdr-dark.webp" alt="herdr with timber's status popup over four Claude Code agents: the channels beta 1.5.0 and stable 1.4.0, the environments laptop, staging and prod with prod waiting on an approval, api-retry's publish in flight, and the refusal of 1.4.3 for stable selected with its reason open, naming the refusing verdict's words, the signers the policy requires and the claims attached; the keys legend at its foot. In the sidebar, acme-kit's row with its channel heads and each agent's line; the tab bar's timber segment at the top and the toast beta → 1.5.0 at the bottom right." width="1280" height="754" /></a>
+<a class="screenshot-light" href="/screenshots/herdr-light.webp"><img src="/screenshots/herdr-light.webp" alt="herdr with timber's status popup over four Claude Code agents: the channels beta 1.5.0 and stable 1.4.0, the installations laptop, staging and prod with prod waiting on an approval, api-retry's publish in flight, and the refusal of 1.4.3 for stable selected with its reason open, naming the refusing verdict's words, the signers the policy requires and the claims attached; the keys legend at its foot. In the sidebar, acme-kit's row with its channel heads and each agent's line; the tab bar's timber segment at the top and the toast beta → 1.5.0 at the bottom right." width="1280" height="754" /></a>
+<a class="screenshot-dark" href="/screenshots/herdr-dark.webp"><img src="/screenshots/herdr-dark.webp" alt="herdr with timber's status popup over four Claude Code agents: the channels beta 1.5.0 and stable 1.4.0, the installations laptop, staging and prod with prod waiting on an approval, api-retry's publish in flight, and the refusal of 1.4.3 for stable selected with its reason open, naming the refusing verdict's words, the signers the policy requires and the claims attached; the keys legend at its foot. In the sidebar, acme-kit's row with its channel heads and each agent's line; the tab bar's timber segment at the top and the toast beta → 1.5.0 at the bottom right." width="1280" height="754" /></a>
 
 ## Install
 
@@ -29,10 +29,10 @@ where that ends.
 ## What it shows
 
 - **In the sidebar**, a row under each repository: `beta 1.5.0 · stable
-  1.4.0 · 3 envs · 1 behind`. A row turns the accent while a publish runs
+  1.4.0 · 3 installations · 1 behind`. A row turns the accent while a publish runs
   and red when a verdict refused something.
 - **The status popup**, on its key: the channels with their heads and when
-  each moved; every environment with its state, running what it should,
+  each moved; every installation with its state, running what it should,
   behind, waiting on a person or unread with the reason, the channel it
   follows, what it runs and since when or why that cannot be read, what
   it should run, what it waits on, and beside one that is behind the
@@ -61,7 +61,7 @@ herdr plugin action invoke agentplot.timber.setup
   the policy requires and which claims satisfy it, then runs
   `timber promote <version> --to <channel>` as you, the approver; the
   promotion is recorded in the ledger before the pane shows the move.
-- `s` on an environment: the sync command for its target and whether the
+- `s` on an installation: the sync command for its target and whether the
   reconciler's last report differs from the channel's head.
 
 ## What it never does
