@@ -26,6 +26,15 @@
       url = "github:nix-darwin/nix-darwin";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # sluice's source, for the gate's check of each git crate's hash
+    # (a-tools-flake-takes-each-git-dependency-from-its-lock): the devenv
+    # shell fetches Cargo.lock's git sources by its nix/git-trees.nix, and
+    # nix:typecheck runs its nix/tests/git-crates.nix. No output reads it,
+    # so a host that builds timber never fetches it.
+    sluice = {
+      url = "github:boomdrivedev/sluice";
+      flake = false;
+    };
   };
 
   outputs =
