@@ -173,6 +173,15 @@ after this change lands proves both targets on GitHub.
   the store. sluice takes the same trade.
 - [`timber --version` changes its build text to `rustc <version> (...)
   for <target>`] → Nothing parses it. The revision is unchanged.
+- [check-targets.sh reads `check-release.sh`'s text of the cargo build
+  line, `cargo build ... -p timber`, as a build of timber by
+  `root:release`, in the workspace's `target` where `cli:test` builds
+  timber] → `check-release.sh` names the package as `$package`, so no
+  line of it reads as that build, and it still holds the workflow to the
+  whole line. The scanner, copied from boomdrivedev/flume's, stays as it
+  is: in shell text it cannot tell a string from a command that
+  `sh -c` runs, and it errs toward reading a build, which fails the gate
+  rather than passing two tasks in one folder.
 
 ## Migration Plan
 
