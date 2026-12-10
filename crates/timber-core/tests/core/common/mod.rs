@@ -394,11 +394,6 @@ impl Repo {
         self.open().config().unwrap().set_str(key, value).unwrap();
     }
 
-    /// `key` removed from the repository's own configuration.
-    pub fn config_unset(&self, key: &str) {
-        self.open().config().unwrap().remove(key).unwrap();
-    }
-
     /// A worktree `name` at `path`, on a new branch of its name at HEAD,
     /// as `git worktree add -b <name>` makes it.
     pub fn worktree(&self, name: &str, path: &Path) {
