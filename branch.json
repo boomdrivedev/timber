@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-tests-prove-what-is-relied-on",
+  "log": "sluice/log@1",
+  "base": "180602e883740e066d18b0545d723a899c926630",
+  "verified": true,
+  "covered_by": {
+    "at": "180602e883740e066d18b0545d723a899c926630",
+    "result": "passed",
+    "ran": 16,
+    "replayed": 1
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "180602e883740e066d18b0545d723a899c926630",
+  "kept": "2026-12-10T21:24:12Z"
+}

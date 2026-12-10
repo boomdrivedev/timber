@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 9,
+  "branch": "bolt/timbers-tests-prove-what-is-relied-on",
+  "head": "8347c37e449fb48075a503ce114992fd6696487f",
+  "from": {
+    "agent": "chore/timbers-remaining-tests-prove-what-is-relied-on",
+    "worktree": "chore/timbers-remaining-tests-prove-what-is-relied-on",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/chore--timbers-remaining-tests-prove-what-is-relied-on",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-10T21:19:38Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "758fe7e69ddce7190c4da65302cca72b86291e39",
+    "on": "90cfed7e91d8cf3f2b14fecfa7376463343ef696",
+    "submissions": [
+      9
+    ]
+  },
+  "result": "passed",
+  "landed_as": "180602e883740e066d18b0545d723a899c926630",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 245000
+}
