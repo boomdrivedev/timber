@@ -9,7 +9,7 @@
 ## 2. timber.dev's custom domain
 
 - [x] 2.1 Set the custom domain of the Pages site of `boomdrivedev/timber` with the person's `gh` login, as design 1 says: `gh api -X PUT repos/boomdrivedev/timber/pages -f cname=timber.dev`; then read `gh api repos/boomdrivedev/timber/pages --jq '.https_certificate.state'` every 30 seconds, for up to one hour, until it gives `approved`; then `gh api -X PUT repos/boomdrivedev/timber/pages -F https_enforced=true`. Where the certificate is not `approved` within the hour, stop short with `flume needs --to ops`, naming the certificate's state and saying that the domain is set and HTTPS is not yet enforced. Check: `gh api repos/boomdrivedev/timber/pages --jq '[.cname, .https_certificate.state, .https_enforced] | @tsv'` prints `timber.dev`, `approved` and `true`, and `devenv shell -- moon run site:live` passes.
-- [ ] 2.2 `.github/workflows/pages.yml`'s comment says that `timber.dev` and its HTTPS are settings of the repository's Pages site, set once by calls of GitHub's Pages API and kept by GitHub, which no file of the repository sets, and that `moon run site:live` reads what a reader of `timber.dev` gets (design 4). Check: `devenv shell -- actionlint .github/workflows/pages.yml` reports nothing.
+- [x] 2.2 `.github/workflows/pages.yml`'s comment says that `timber.dev` and its HTTPS are settings of the repository's Pages site, set once by calls of GitHub's Pages API and kept by GitHub, which no file of the repository sets, and that `moon run site:live` reads what a reader of `timber.dev` gets (design 4). Check: `devenv shell -- actionlint .github/workflows/pages.yml` reports nothing.
 
 ## 3. The claim
 
