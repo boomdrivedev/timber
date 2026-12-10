@@ -53,7 +53,17 @@ regex = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# RFC 8785's JSON, of which a store's tree leaf is the hash: the leaf's
+# six members and the hash of an event's arguments
+# (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).
+serde_json_canonicalizer = "0.4"
 sha1 = "0.10"
+# Azul's C2SP signed note: reads each signed tree head of a drive's
+# export, a note under its store's origin, and verifies its Ed25519
+# signature by a head key the trusted root gives, calling no service
+# (verify-a-drives-export-with-timbers-open-verifier). Pinned exactly, as
+# a young crate.
+signed_note = "=0.2.0"
 sha2 = "0.10"
 # The workflow identity signer (C.9): sigstore-rust's crates at one
 # release with their default backend, signing through a Sigstore
@@ -70,6 +80,12 @@ x509-cert = "0.2"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
 tar = "0.4"
 tempfile = "3"
+# Azul's C2SP checkpoint and RFC 6962's proofs, which RFC 9162 keeps:
+# reads the checkpoint each signed tree head holds, and checks each
+# consistency and inclusion proof of a drive's export against it
+# (each-stores-log-is-proved-by-a-hash-tree). Pinned exactly, as a young
+# crate.
+tlog_tiles = "=0.2.0"
 # The serving process leads timber's stores on a runtime of several
 # threads, which syncs them while it answers on its own threads.
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time"] }
