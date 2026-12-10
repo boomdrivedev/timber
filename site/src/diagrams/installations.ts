@@ -1,6 +1,6 @@
-// The environments diagram, still: a channel moves, and every environment
+// The installations diagram, still: a channel moves, and every installation
 // that follows it converges, pushed or pulling, now or after an approval.
-// One claim: an environment is never told a version; it follows a channel,
+// One claim: an installation is never told a version; it follows a channel,
 // and what it runs is reported back beside what it should run. Drawn twice,
 // wide and tall; Figure.astro shows the one that fits.
 
@@ -44,11 +44,11 @@ const style = `
 .${P} .${P}-badt{fill:var(--d-bad);font-size:11.5px;font-weight:600}
 `;
 
-const title = "timber: a channel moves and its environments converge";
+const title = "timber: a channel moves and its installations converge";
 const desc =
-  "The stable channel moves from 1.4.1 to 1.4.2 by a signed promotion, recorded in the ledger, in timber's store for the drive. Three environments follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, checks the move’s signer and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
+  "The stable channel moves from 1.4.1 to 1.4.2 by a signed promotion, recorded in the ledger, in timber's store for the drive. Three installations follow stable. A static site moves on its own: a push reconciler syncs the bundle, and it reports running 1.4.2. A CloudFormation stack waits: it follows its own channel prod, bound to stable, and runs 1.4.1 until an approver promotes prod. A Kubernetes cluster pulls: Flux watches the channel tag, checks the move’s signer and applies it, and a watcher reports 1.4.2. Each reports what it runs beside what it should run, and where the two differ the status says so.";
 
-const env = (
+const installation = (
   o: string[],
   x: number,
   y: number,
@@ -74,7 +74,7 @@ function wide(): string {
   const o: string[] = [];
   o.push(text(20, 38, "hd", "A PROMOTION"));
   o.push(text(300, 38, "hd", "THE CHANNEL"));
-  o.push(text(520, 38, "hd", "ENVIRONMENTS THAT FOLLOW IT"));
+  o.push(text(520, 38, "hd", "INSTALLATIONS THAT FOLLOW IT"));
 
   o.push(rect(20, 58, 236, 70, "box"));
   o.push(text(36, 82, "sm b", "an approver promotes"));
@@ -92,7 +92,7 @@ function wide(): string {
   o.push(path("M505,93 V178 H513") + head(520, 178, "r"));
   o.push(path("M505,178 V250 H513", "pull") + head(520, 250, "r"));
 
-  env(
+  installation(
     o,
     520,
     58,
@@ -104,7 +104,7 @@ function wide(): string {
     true,
   );
   o.push(text(880, 82, "xs m", "auto", "end"));
-  env(
+  installation(
     o,
     520,
     130,
@@ -117,7 +117,7 @@ function wide(): string {
     true,
   );
   o.push(text(880, 154, "xs m", "manual", "end"));
-  env(
+  installation(
     o,
     520,
     202,
@@ -130,7 +130,7 @@ function wide(): string {
   );
   o.push(text(880, 226, "xs m", "pull", "end"));
 
-  o.push(text(20, 170, "xs m", "no environment is told a version;"));
+  o.push(text(20, 170, "xs m", "no installation is told a version;"));
   o.push(text(20, 186, "xs m", "each follows a channel, and reports"));
   o.push(text(20, 202, "xs m", "what it runs beside what it should."));
   o.push(text(20, 236, "xs m", "push or pull is the target’s own;"));
@@ -153,7 +153,7 @@ function tall(): string {
   o.push(text(34, 170, "xs mono", "→ app 1.4.2 · one head for every follower"));
   o.push(path("M180,182 V195") + head(180, 202, "d"));
 
-  env(
+  installation(
     o,
     20,
     202,
@@ -165,7 +165,7 @@ function tall(): string {
     true,
   );
   o.push(path("M180,298 V311") + head(180, 318, "d"));
-  env(
+  installation(
     o,
     20,
     318,
@@ -178,7 +178,7 @@ function tall(): string {
     true,
   );
   o.push(path("M180,414 V427", "pull") + head(180, 434, "d"));
-  env(
+  installation(
     o,
     20,
     434,
@@ -203,6 +203,6 @@ function svg(W: number, H: number, body: string[], id: string): string {
   );
 }
 
-export function environmentsSvg(layout: Layout): string {
+export function installationsSvg(layout: Layout): string {
   return layout === "wide" ? wide() : tall();
 }
