@@ -5,17 +5,19 @@ dependsOn: [seams, fakes]
 
 tasks:
   # The crate's type check and its lint, each a task of its own beside its
-  # tests (one-task-per-check), over every target and every feature. cargo check and clippy build no binary, so
-  # they keep cargo's `target` (root:targets).
+  # tests (one-task-per-check), over every target and every feature, then
+  # for wasm32-unknown-unknown, the WebAssembly module's. cargo check and
+  # clippy build no binary, so they keep cargo's `target` (root:targets).
   typecheck:
-    command: 'cargo check -p timber-verify --all-targets --all-features'
+    script: 'cargo check -p timber-verify --all-targets --all-features && cargo check -p timber-verify --target wasm32-unknown-unknown'
     inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The crate's lint, then, last, its dependencies, which take no git, no
-  # SQLite, no runtime, no network and no cloud SDK (check-dependencies.sh).
+  # The machine's lint, then the WebAssembly module's, then, last, the
+  # crate's dependencies, which take no git, no SQLite, no runtime, no
+  # network and no cloud SDK (check-dependencies.sh).
   lint:
-    script: 'cargo clippy -p timber-verify --all-targets --all-features -- -D warnings && sh crates/timber-verify/check-dependencies.sh'
+    script: 'cargo clippy -p timber-verify --all-targets --all-features -- -D warnings && cargo clippy -p timber-verify --target wasm32-unknown-unknown -- -D warnings && sh crates/timber-verify/check-dependencies.sh'
     inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}

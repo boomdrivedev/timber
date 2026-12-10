@@ -15,3 +15,5 @@ pub mod export;
 pub mod module;
 pub mod profiles;
 pub mod trust;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
