@@ -6,7 +6,10 @@
 //! store's chain of events with its tree's root at each size, read from
 //! the tree's right edge (each-stores-log-is-proved-by-a-hash-tree), and
 //! each signed head read as a checkpoint of its own store, signed by a
-//! head key that the trusted root gives.
+//! head key that the trusted root gives, its root held to the tree's
+//! where the events give its size and otherwise tied by a consistency
+//! proof to a head that holds, and each event held alone tied by an
+//! inclusion proof to a head that holds.
 //!
 //! The check takes the export and the trusted root as data and opens
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
@@ -443,6 +446,219 @@ fn signed_by(note: &Note, origin: &str, keys: &[HeadKey]) -> Result<(), String> 
     }
 }
 
+/// A store's head answered: its size and root where it reads as a
+/// checkpoint, and whether it holds, is unproved or fails, with why. The
+/// heads are answered in the order the document holds them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HeadVerified {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<TreeHash>,
+    #[serde(flatten)]
+    pub answer: Answer,
+}
+
+/// An event held alone answered: its number, the size of its proof, and
+/// whether its proof ties its leaf to a head that holds at that size.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct IncludedVerified {
+    pub event: u64,
+    pub size: u64,
+    #[serde(flatten)]
+    pub answer: Answer,
+}
+
+/// A store's chain, each of its heads and each event it holds alone,
+/// answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proved {
+    pub chain: ChainVerified,
+    pub heads: Vec<HeadVerified>,
+    pub included: Vec<IncludedVerified>,
+}
+
+/// `document`'s chain, heads and events held alone, under the head keys
+/// `keys` (each-stores-log-is-proved-by-a-hash-tree). A signed head holds
+/// where the run of events gives its size and its root is the tree's
+/// there, and fails where its root is another. A head whose size the run
+/// does not give holds where a consistency proof ties it, either way
+/// round, to a head that holds; it fails where such a proof does not
+/// check, and is unproved where none ties it. The chain fails where the
+/// subtrees before its first event give a root that no head of their size
+/// holds. An event held alone holds where its inclusion proof ties its
+/// leaf to a head that holds at the proof's size.
+pub fn proved(document: &Document, keys: &[HeadKey]) -> Proved {
+    let Chained { mut chain, roots } = chain_of(document);
+    let origin = document.origin();
+    let reads: Vec<HeadRead> = document
+        .heads
+        .iter()
+        .map(|text| read_head(text, &origin, keys))
+        .collect();
+
+    // Each signed head whose size the run gives, held to its root there.
+    let mut answers: Vec<Option<Answer>> = reads
+        .iter()
+        .map(|read| match (&read.signed, read.size, read.root) {
+            (Err(why), _, _) => Some(Answer::Fails(why.clone())),
+            (Ok(()), Some(size), Some(root)) => roots.get(&size).map(|given| {
+                if *given == root {
+                    Answer::Holds
+                } else {
+                    Answer::Fails(format!(
+                        "its root is {root}, and the events give {given} at size {size}"
+                    ))
+                }
+            }),
+            (Ok(()), _, _) => Some(Answer::Fails("it is no checkpoint".into())),
+        })
+        .collect();
+
+    // Each other signed head, tied by a consistency proof to a head that
+    // holds, until no more is tied.
+    loop {
+        let held: Vec<(u64, TreeHash)> = held(&reads, &answers);
+        let mut tied = false;
+        for (read, answer) in reads.iter().zip(answers.iter_mut()) {
+            let (None, Some(size), Some(root)) = (&answer, read.size, read.root) else {
+                continue;
+            };
+            let mut checked = None;
+            for proof in &document.consistency {
+                for (other, other_root) in &held {
+                    let result = if proof.earlier == size && proof.later == *other {
+                        consistent(proof, *other_root, root)
+                    } else if proof.later == size && proof.earlier == *other {
+                        consistent(proof, root, *other_root)
+                    } else {
+                        continue;
+                    };
+                    checked = match (checked, result) {
+                        (Some(Answer::Fails(why)), _) => Some(Answer::Fails(why)),
+                        (_, Err(why)) => Some(Answer::Fails(why)),
+                        (_, Ok(())) => Some(Answer::Holds),
+                    };
+                }
+            }
+            if checked.is_some() {
+                *answer = checked;
+                tied = true;
+            }
+        }
+        if !tied {
+            break;
+        }
+    }
+    let heads: Vec<HeadVerified> = reads
+        .iter()
+        .zip(answers)
+        .map(|(read, answer)| HeadVerified {
+            size: read.size,
+            root: read.root,
+            answer: answer.unwrap_or_else(|| {
+                Answer::Unproved("no consistency proof ties it to a head that holds".into())
+            }),
+        })
+        .collect();
+    let held: Vec<(u64, TreeHash)> = heads
+        .iter()
+        .filter(|h| h.answer.holds())
+        .filter_map(|h| Some((h.size?, h.root?)))
+        .collect();
+
+    // The subtrees before the first event, held to a head of their size.
+    if chain.answer.holds() && chain.before > 0 {
+        let root = roots[&chain.before];
+        if !held.contains(&(chain.before, root)) {
+            chain.at = document.events.first().map(|e| e.number);
+            chain.answer = Answer::Fails(format!(
+                "no head that holds at size {} has the root {root} of the subtrees before it",
+                chain.before
+            ));
+        }
+    }
+
+    // Each event held alone, tied to a head that holds at its proof's size.
+    let included = document
+        .included
+        .iter()
+        .map(|alone| {
+            let number = alone.event.number;
+            let at: Vec<TreeHash> = held
+                .iter()
+                .filter(|(size, _)| *size == alone.size)
+                .map(|(_, root)| *root)
+                .collect();
+            let answer = if at.is_empty() {
+                Answer::Fails(format!("no head that holds is at size {}", alone.size))
+            } else {
+                included(alone, &at)
+            };
+            IncludedVerified {
+                event: number,
+                size: alone.size,
+                answer,
+            }
+        })
+        .collect();
+    Proved {
+        chain,
+        heads,
+        included,
+    }
+}
+
+/// The size and root of each head that holds so far.
+fn held(reads: &[HeadRead], answers: &[Option<Answer>]) -> Vec<(u64, TreeHash)> {
+    reads
+        .iter()
+        .zip(answers)
+        .filter(|(_, answer)| answer.as_ref().is_some_and(Answer::holds))
+        .filter_map(|(read, _)| Some((read.size?, read.root?)))
+        .collect()
+}
+
+/// Whether `proof` ties the head at its later size, of root `later`, to
+/// the head at its earlier size, of root `earlier`.
+fn consistent(proof: &Consistency, later: TreeHash, earlier: TreeHash) -> Result<(), String> {
+    let hashes: Vec<tlog_tiles::Hash> = proof.proof.iter().map(|h| (*h).into()).collect();
+    tlog_tiles::check_tree(
+        &hashes,
+        proof.later,
+        later.into(),
+        proof.earlier,
+        earlier.into(),
+    )
+    .map_err(|e| {
+        format!(
+            "the consistency proof from size {} to size {} does not check: {e}",
+            proof.earlier, proof.later
+        )
+    })
+}
+
+/// Whether `alone`'s inclusion proof ties its event's leaf to one of the
+/// roots `at` of the heads that hold at its size.
+fn included(alone: &Included, at: &[TreeHash]) -> Answer {
+    let Some(index) = alone.event.number.checked_sub(1) else {
+        return Answer::Fails("event 0 is numbered before event 1".into());
+    };
+    let path: Vec<tlog_tiles::Hash> = alone.path.iter().map(|h| (*h).into()).collect();
+    let leaf = leaf(&alone.event);
+    let mut why = String::new();
+    for root in at {
+        match tlog_tiles::check_record(&path, alone.size, (*root).into(), index, leaf.into()) {
+            Ok(()) => return Answer::Holds,
+            Err(e) => why = e.to_string(),
+        }
+    }
+    Answer::Fails(format!(
+        "its inclusion proof at size {} does not check: {why}",
+        alone.size
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -823,7 +1039,6 @@ mod tests {
         assert_eq!(read_head(&text, TIMBER, &[]).signed, read.signed);
         // A signature under the given key's name and id that does not
         // verify fails too.
-        let forged = text.replace(&head(TIMBER, 3, TreeHash([3; 32]), OTHER)[..0], "");
         let good = head(TIMBER, 3, TreeHash([3; 32]), STAGE);
         let line = good.lines().last().unwrap();
         let mut bytes = STANDARD.decode(line.rsplit(' ').next().unwrap()).unwrap();
@@ -842,7 +1057,6 @@ mod tests {
                 .starts_with("its signature does not verify"),
             "{read:?}"
         );
-        assert_eq!(forged, text);
     }
 
     #[test]
@@ -936,5 +1150,265 @@ mod tests {
             signed_by(&note, name, &[stage()]),
             Err("no head key that the trusted root gives signed it".into())
         );
+    }
+
+    /// The tree over `leaves` as a log keeps it, from which tlog_tiles
+    /// proves records and trees.
+    struct Stored(Vec<tlog_tiles::Hash>);
+
+    impl tlog_tiles::HashReader for Stored {
+        fn read_hashes(&self, indexes: &[u64]) -> Result<Vec<tlog_tiles::Hash>, tlog_tiles::Error> {
+            Ok(indexes.iter().map(|i| self.0[*i as usize]).collect())
+        }
+    }
+
+    fn stored(leaves: &[TreeHash]) -> Stored {
+        let mut stored = Stored(Vec::new());
+        for (n, leaf) in leaves.iter().enumerate() {
+            let more = tlog_tiles::stored_hashes_for_record_hash(n as u64, (*leaf).into(), &stored)
+                .unwrap();
+            stored.0.extend(more);
+        }
+        stored
+    }
+
+    fn consistency(stored: &Stored, earlier: u64, later: u64) -> Consistency {
+        Consistency {
+            earlier,
+            later,
+            proof: tlog_tiles::prove_tree(later, earlier, stored)
+                .unwrap()
+                .into_iter()
+                .map(TreeHash::from)
+                .collect(),
+        }
+    }
+
+    /// Events 1 to 8 of timber_d1, their leaves and their tree.
+    fn eight() -> (Vec<Event>, Vec<TreeHash>, Stored) {
+        let events = run(1, 8);
+        let leaves: Vec<TreeHash> = events.iter().map(leaf).collect();
+        let stored = stored(&leaves);
+        (events, leaves, stored)
+    }
+
+    fn timber(events: Vec<Event>, before: Vec<TreeHash>, heads: Vec<String>) -> Document {
+        Document {
+            store: "timber_d1".into(),
+            class: "TimberStore".into(),
+            heads,
+            ..document(events, before)
+        }
+    }
+
+    /// The signed head of the tree over `leaves`.
+    fn head_over(leaves: &[TreeHash]) -> String {
+        head(TIMBER, leaves.len() as u64, mth(leaves), STAGE)
+    }
+
+    #[test]
+    fn proof_head_over_the_held_events_holds() {
+        let (events, leaves, _) = eight();
+        let document = timber(
+            events[..5].to_vec(),
+            Vec::new(),
+            vec![head_over(&leaves[..3]), head_over(&leaves[..5])],
+        );
+        let proved = proved(&document, &[stage()]);
+        assert_eq!(proved.chain.answer, Answer::Holds);
+        assert_eq!(
+            proved.heads,
+            [
+                HeadVerified {
+                    size: Some(3),
+                    root: Some(mth(&leaves[..3])),
+                    answer: Answer::Holds
+                },
+                HeadVerified {
+                    size: Some(5),
+                    root: Some(mth(&leaves[..5])),
+                    answer: Answer::Holds
+                },
+            ]
+        );
+        let json = serde_json::to_value(&proved.heads[0]).unwrap();
+        assert_eq!(json["answer"], "holds", "{json}");
+        assert_eq!(json["size"], 3, "{json}");
+    }
+
+    #[test]
+    fn proof_head_after_an_altered_event_fails() {
+        let (mut events, leaves, _) = eight();
+        events[1].args = json!({"n": "altered"});
+        let altered: Vec<TreeHash> = events.iter().map(leaf).collect();
+        let document = timber(
+            events[..5].to_vec(),
+            Vec::new(),
+            vec![head_over(&leaves[..3])],
+        );
+        let proved = proved(&document, &[stage()]);
+        assert_eq!(proved.chain.answer, Answer::Holds);
+        assert_eq!(
+            proved.heads[0].answer,
+            Answer::Fails(format!(
+                "its root is {}, and the events give {} at size 3",
+                mth(&leaves[..3]),
+                mth(&altered[..3])
+            ))
+        );
+    }
+
+    #[test]
+    fn proof_earlier_head_holds_by_consistency() {
+        let (events, leaves, stored) = eight();
+        // Events 5 to 8 from a head at size 4, a head at size 2 before it
+        // and one at size 8 after.
+        let mut document = timber(
+            events[4..].to_vec(),
+            vec![mth(&leaves[..4])],
+            vec![head_over(&leaves[..2]), head_over(&leaves[..4])],
+        );
+        document.consistency = vec![consistency(&stored, 2, 4)];
+        let answer = proved(&document, &[stage()]);
+        assert_eq!(answer.chain.answer, Answer::Holds);
+        assert_eq!(answer.heads[0].answer, Answer::Holds);
+        assert_eq!(answer.heads[1].answer, Answer::Holds);
+        // Either way round, and through a head that a proof tied.
+        let mut document = timber(
+            events[..2].to_vec(),
+            Vec::new(),
+            vec![
+                head_over(&leaves[..6]),
+                head_over(&leaves[..2]),
+                head_over(&leaves[..8]),
+            ],
+        );
+        document.consistency = vec![consistency(&stored, 6, 8), consistency(&stored, 2, 6)];
+        let answer = proved(&document, &[stage()]);
+        assert!(answer.heads.iter().all(|h| h.answer.holds()), "{answer:?}");
+    }
+
+    #[test]
+    fn proof_head_with_no_proof_is_unproved() {
+        let (events, leaves, stored) = eight();
+        let mut document = timber(
+            events[4..].to_vec(),
+            vec![mth(&leaves[..4])],
+            vec![head_over(&leaves[..2]), head_over(&leaves[..4])],
+        );
+        document.consistency = vec![consistency(&stored, 3, 4)];
+        let answer = proved(&document, &[stage()]);
+        assert_eq!(answer.heads[0].size, Some(2));
+        assert_eq!(
+            answer.heads[0].answer,
+            Answer::Unproved("no consistency proof ties it to a head that holds".into())
+        );
+        assert_eq!(answer.heads[1].answer, Answer::Holds);
+        let json = serde_json::to_value(&answer.heads[0]).unwrap();
+        assert_eq!(json["answer"], "unproved", "{json}");
+    }
+
+    #[test]
+    fn proof_changed_consistency_hash_fails() {
+        let (events, leaves, stored) = eight();
+        let mut document = timber(
+            events[4..].to_vec(),
+            vec![mth(&leaves[..4])],
+            vec![head_over(&leaves[..2]), head_over(&leaves[..4])],
+        );
+        let mut changed = consistency(&stored, 2, 4);
+        changed.proof[0].0[0] ^= 1;
+        document.consistency = vec![changed];
+        let answer = proved(&document, &[stage()]);
+        assert_eq!(
+            answer.heads[0].answer,
+            Answer::Fails(
+                "the consistency proof from size 2 to size 4 does not check: invalid transparency proof"
+                    .into()
+            )
+        );
+        assert_eq!(answer.heads[1].answer, Answer::Holds);
+    }
+
+    #[test]
+    fn proof_event_held_alone_holds() {
+        let (events, leaves, stored) = eight();
+        let mut document = timber(
+            events[4..].to_vec(),
+            vec![mth(&leaves[..4])],
+            vec![head_over(&leaves[..4])],
+        );
+        let path = tlog_tiles::prove_record(4, 1, &stored).unwrap();
+        document.included = vec![Included {
+            event: events[1].clone(),
+            size: 4,
+            path: path.into_iter().map(TreeHash::from).collect(),
+        }];
+        let answer = proved(&document, &[stage()]);
+        assert_eq!(
+            answer.included,
+            [IncludedVerified {
+                event: 2,
+                size: 4,
+                answer: Answer::Holds
+            }]
+        );
+        // The same proof for another event does not check.
+        document.included[0].event = events[2].clone();
+        let answer = proved(&document, &[stage()]);
+        assert_eq!(
+            answer.included[0].answer,
+            Answer::Fails(
+                "its inclusion proof at size 4 does not check: invalid transparency proof".into()
+            )
+        );
+    }
+
+    #[test]
+    fn proof_event_at_a_size_with_no_head_fails() {
+        let (events, leaves, stored) = eight();
+        let mut document = timber(
+            events[4..].to_vec(),
+            vec![mth(&leaves[..4])],
+            vec![head_over(&leaves[..4])],
+        );
+        let path = tlog_tiles::prove_record(6, 1, &stored).unwrap();
+        document.included = vec![Included {
+            event: events[1].clone(),
+            size: 6,
+            path: path.into_iter().map(TreeHash::from).collect(),
+        }];
+        let answer = proved(&document, &[stage()]);
+        assert_eq!(
+            answer.included,
+            [IncludedVerified {
+                event: 2,
+                size: 6,
+                answer: Answer::Fails("no head that holds is at size 6".into())
+            }]
+        );
+    }
+
+    #[test]
+    fn proof_subtrees_that_no_head_gives_fail_the_chain() {
+        let (events, leaves, _) = eight();
+        let other = TreeHash([1; 32]);
+        let document = timber(
+            events[4..].to_vec(),
+            vec![other],
+            vec![head_over(&leaves[..4])],
+        );
+        let answer = proved(&document, &[stage()]);
+        assert_eq!(answer.chain.at, Some(5));
+        assert_eq!(
+            answer.chain.answer,
+            Answer::Fails(format!(
+                "no head that holds at size 4 has the root {other} of the subtrees before it"
+            ))
+        );
+        assert!(!answer.heads[0].answer.holds());
+        // With no head at their size at all.
+        let document = timber(events[4..].to_vec(), vec![mth(&leaves[..4])], Vec::new());
+        assert_eq!(proved(&document, &[stage()]).chain.at, Some(5));
     }
 }
