@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/timber-seams",
+  "crates/timber-verify",
   "crates/timber-core",
   "crates/timber-fakes",
   "crates/timber-conformance",

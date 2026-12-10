@@ -1,0 +1,18 @@
+[package]
+name = "timber-verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "timber's check of a drive's export, the reading of its trusted root and the verify half of each signer it gives, for the binary and, as WebAssembly, for the page."
+
+# An rlib for timber-core and the binary, and a cdylib for wasm-bindgen to
+# make the WebAssembly module of.
+[lib]
+crate-type = ["rlib", "cdylib"]
+doctest = false
+
+[dependencies]
+timber-seams = { path = "../timber-seams" }
+
+[lints]
+workspace = true

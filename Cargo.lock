@@ -5196,6 +5196,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "timber-verify"
+version = "0.0.0"
+dependencies = [
+ "timber-seams",
+]
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
