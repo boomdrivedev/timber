@@ -18,9 +18,9 @@ use timber_fakes::{
 use timber_seams::{
     channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
     ComponentName, DeclaredEnvironment, Digest, Envelope, Environment, EnvironmentName, Head,
-    Ledger, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Running, Seam,
-    SeamError, SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile, TargetTable,
-    Verified, Version, Why,
+    Ledger, MemberId, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Root,
+    Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile,
+    TargetTable, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -29,6 +29,10 @@ const GATE: &str = "gate";
 
 /// The second signer, whose rebuild the policy for `stable` requires.
 const REBUILD: &str = "rebuild";
+
+/// The person who asks for `stable`'s moves, a member under `acme`, whom
+/// the fake signer tells as `mbr_7Q2`.
+const CHUCK: &str = "chuck";
 
 /// The moment the promotion is asked at.
 const AT: u64 = 1_767_225_600;
@@ -67,8 +71,37 @@ fn gate() -> NamedSigner {
     named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])
 }
 
+/// The root `acme`, as the policy at the landed head holds it.
+fn acme() -> Root {
+    Root {
+        name: "acme".into(),
+        bytes: b"acme's trusted root".to_vec(),
+    }
+}
+
+/// `chuck`, listed as the member `mbr_7Q2` under `acme`, who may claim a
+/// promotion.
+fn chuck() -> NamedSigner {
+    NamedSigner {
+        verified_by: "mbr_7Q2@acme".into(),
+        root: Some(acme()),
+        ..named(CHUCK, &[ClaimKind::Promotion])
+    }
+}
+
+/// The host, main's CI job, which builds each version in a run on
+/// `main`, so a person's move of a channel bound to no other finds the
+/// version's build record.
+fn builder() -> NamedSigner {
+    named(
+        crate::world::HOST,
+        &[ClaimKind::Provenance, ClaimKind::Promotion],
+    )
+}
+
 /// `stable` requires the gate's acceptance and a rebuild by
-/// `rebuilt_by`, and is promoted by the gate.
+/// `rebuilt_by`, is promoted by the gate and the host, and moved by a
+/// person through `chuck`, the one member that may claim a promotion.
 fn stable_policy(rebuilt_by: &str) -> Required {
     Required::Channel {
         claims: vec![wanted(
@@ -76,9 +109,30 @@ fn stable_policy(rebuilt_by: &str) -> Required {
             vec![named(rebuilt_by, &[ClaimKind::Rebuild])],
         )],
         bound_to: None,
-        promoted_by: vec![gate()],
-        approvers: Approvers::NoneNamed(vec![gate()]),
+        promoted_by: vec![gate(), builder()],
+        approvers: Approvers::NoneNamed(vec![chuck()]),
     }
+}
+
+/// `component`'s `channel` moved by `chuck` to `to` at `at`, as a person's
+/// move is, the fake signer holding the gate again after.
+fn promoted_by_chuck(world: &World, component: &str, channel: ChannelName, to: To, at: u64) {
+    world.fakes.signer.hold(&SignerId::new(CHUCK));
+    let promoted = promote(
+        &world.fakes.seams(),
+        &world.history(),
+        &PromoteAsk {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new(component)),
+            channel,
+            to,
+            from: None,
+            signer: SignerId::new(CHUCK),
+            at,
+        },
+    );
+    world.fakes.signer.hold(&SignerId::new(GATE));
+    assert!(promoted.is_ok(), "{promoted:?}");
 }
 
 /// The channel `name` of `component`, as the world declares components.
@@ -178,6 +232,10 @@ fn applying() -> Applying {
     world.fakes.signer.hold(&SignerId::new(GATE));
     world
         .fakes
+        .signer
+        .member(&SignerId::new(CHUCK), &MemberId::new("mbr_7Q2"), &acme());
+    world
+        .fakes
         .policy
         .require(Audience::Channel(stable()), stable_policy(REBUILD));
     world.fakes.policy.require(
@@ -198,20 +256,13 @@ fn applying() -> Applying {
             ],
         },
     );
-    let promoted = promote(
-        &world.fakes.seams(),
-        &world.history(),
-        &PromoteAsk {
-            branch: world.main.clone(),
-            component: Some(ComponentName::new("lib")),
-            channel: stable().name,
-            to: To::Version(Version::new("0.2.0")),
-            from: None,
-            signer: SignerId::new(GATE),
-            at: AT,
-        },
+    promoted_by_chuck(
+        &world,
+        "lib",
+        stable().name,
+        To::Version(Version::new("0.2.0")),
+        AT,
     );
-    assert!(promoted.is_ok(), "{promoted:?}");
 
     world
         .fakes
@@ -782,30 +833,27 @@ fn the_verified_version_names_the_components_tag() {
     let index = index_of(&published, "1.2.0");
     attach(&world, &index, GATE, ClaimKind::Acceptance, json!({}));
     world.fakes.signer.hold(&SignerId::new(GATE));
+    world
+        .fakes
+        .signer
+        .member(&SignerId::new(CHUCK), &MemberId::new("mbr_7Q2"), &acme());
     let web = of("web", "stable");
     world.fakes.policy.require(
         Audience::Channel(web.clone()),
         Required::Channel {
             claims: vec![],
             bound_to: None,
-            promoted_by: vec![gate()],
-            approvers: Approvers::NoneNamed(vec![gate()]),
+            promoted_by: vec![gate(), builder()],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
         },
     );
-    let promoted = promote(
-        &world.fakes.seams(),
-        &world.history(),
-        &PromoteAsk {
-            branch: world.main.clone(),
-            component: Some(ComponentName::new("web")),
-            channel: web.name.clone(),
-            to: To::Version(Version::new("1.2.0")),
-            from: None,
-            signer: SignerId::new(GATE),
-            at: AT,
-        },
+    promoted_by_chuck(
+        &world,
+        "web",
+        web.name.clone(),
+        To::Version(Version::new("1.2.0")),
+        AT,
     );
-    assert!(promoted.is_ok(), "{promoted:?}");
     world
         .fakes
         .policy
@@ -1353,22 +1401,9 @@ fn a_refused_attach_is_the_reports_answer_in_the_stores_words_with_the_convergen
     assert_eq!(r.said.as_deref().map(str::as_bytes), Some(WORDS.as_bytes()));
 }
 
-/// `stable` moved by the gate to `to` at `at`.
+/// `stable` moved by `chuck` to `to` at `at`.
 fn promote_to(world: &World, to: To, at: u64) {
-    let promoted = promote(
-        &world.fakes.seams(),
-        &world.history(),
-        &PromoteAsk {
-            branch: world.main.clone(),
-            component: Some(ComponentName::new("lib")),
-            channel: stable().name,
-            to,
-            from: None,
-            signer: SignerId::new(GATE),
-            at,
-        },
-    );
-    assert!(promoted.is_ok(), "{promoted:?}");
+    promoted_by_chuck(world, "lib", stable().name, to, at);
 }
 
 // Requirement: Apply checks the head's signer for its kind, and that it
@@ -1488,7 +1523,7 @@ fn a_head_signed_by_a_signer_its_kind_does_not_name_is_refused_and_the_target_as
         Why::NotApprover {
             channel: stable(),
             asker: SignerId::new("laptop"),
-            approvers: vec![SignerId::new(GATE)],
+            approvers: vec![SignerId::new(CHUCK)],
         }
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
@@ -1579,7 +1614,7 @@ fn a_head_that_moves_from_elsewhere_is_refused_naming_both_and_the_target_asked_
     } = applying();
     head_moved(
         &world,
-        GATE,
+        CHUCK,
         person(),
         Some(("0.1.0", &first)),
         ("0.1.0", &first),
@@ -1902,7 +1937,7 @@ fn a_policys_head_whose_versions_notes_were_built_elsewhere_is_refused_naming_th
 }
 
 #[test]
-fn a_persons_head_main_signed_in_a_ci_jobs_run_is_refused_naming_the_run() {
+fn a_persons_head_main_signed_in_a_ci_jobs_run_is_refused_through_the_approvers() {
     let Applying {
         world,
         target,
@@ -1919,13 +1954,184 @@ fn a_persons_head_main_signed_in_a_ci_jobs_run_is_refused_naming_the_run() {
     );
     assert_eq!(
         refused(applied(&world)),
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new(GATE),
+            approvers: vec![SignerId::new(CHUCK)],
+        }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+#[test]
+fn a_members_person_head_told_as_made_in_a_run_is_refused_naming_the_run() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    world
+        .fakes
+        .signer
+        .in_run(&SignerId::new(CHUCK), Some(&world.main));
+    head_moved_in(
+        &world,
+        CHUCK,
+        Some(&world.main),
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    assert_eq!(
+        refused(applied(&world)),
         Why::PersonInRun {
-            signer: SignerId::new(GATE),
+            signer: SignerId::new(CHUCK),
             ran: timber_seams::Ran {
                 branch: Some(Branch::new("main")),
                 revision: world.start.clone(),
             },
         }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+// Requirement: Apply verifies a person's head under the root at the
+// landed head
+
+#[test]
+fn a_members_person_head_is_handed_the_target() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    head_moved(
+        &world,
+        CHUCK,
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    target.runs(
+        &cache(),
+        Running {
+            digest: second.clone(),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+        },
+    );
+    let applied = applied(&world).expect("the apply answered");
+    assert_eq!(applied.index, first);
+    assert!(
+        ops(&target).contains(&TargetOp::Apply),
+        "the target was not handed the version: {:?}",
+        ops(&target)
+    );
+}
+
+#[test]
+fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    head_moved(
+        &world,
+        CHUCK,
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    // The landed head's `acme` names none of the authorities that issued
+    // chuck's certificate: the fake signer tells chuck only through the
+    // root it was certified under.
+    let Required::Channel {
+        claims,
+        bound_to,
+        promoted_by,
+        ..
+    } = stable_policy(REBUILD)
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    let rotated = NamedSigner {
+        root: Some(Root {
+            name: "acme".into(),
+            bytes: b"acme's trusted root, naming only a newer authority".to_vec(),
+        }),
+        ..chuck()
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers: Approvers::NoneNamed(vec![rotated]),
+        },
+    );
+    assert_eq!(
+        refused(applied(&world)),
+        Why::NotApprover {
+            channel: stable(),
+            asker: SignerId::new(CHUCK),
+            approvers: vec![SignerId::new(CHUCK)],
+        }
+    );
+    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
+    recorded_as_apply(&world);
+}
+
+#[test]
+fn a_person_head_a_host_key_signed_is_refused_as_no_members() {
+    let Applying {
+        world,
+        target,
+        first,
+        second,
+    } = applying();
+    let Required::Channel {
+        claims,
+        bound_to,
+        promoted_by,
+        ..
+    } = stable_policy(REBUILD)
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims,
+            bound_to,
+            promoted_by,
+            approvers: Approvers::Named(vec![named("desk", &[ClaimKind::Promotion])]),
+        },
+    );
+    head_moved(
+        &world,
+        "desk",
+        person(),
+        Some(("0.2.0", &second)),
+        ("0.1.0", &first),
+    );
+    let answer = applied(&world);
+    let words = answer.as_ref().unwrap_err().to_string();
+    assert_eq!(
+        refused(answer),
+        Why::NotAMember {
+            channel: stable(),
+            signer: SignerId::new("desk"),
+        }
+    );
+    assert!(
+        words.contains("a person's move is signed by a member"),
+        "{words}"
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
     recorded_as_apply(&world);
@@ -2041,7 +2247,7 @@ fn a_head_its_bound_channel_never_held_is_refused_naming_both_and_recorded() {
     beta_moved_to(&world, &[("0.2.0", &second)]);
     head_moved(
         &world,
-        GATE,
+        CHUCK,
         person(),
         Some(("0.2.0", &second)),
         ("0.1.0", &first),
@@ -2084,7 +2290,7 @@ fn a_head_its_bound_channel_held_and_has_since_left_is_handed_the_target() {
     beta_moved_to(&world, &[("0.1.0", &first), ("0.2.0", &second)]);
     head_moved(
         &world,
-        GATE,
+        CHUCK,
         person(),
         Some(("0.2.0", &second)),
         ("0.1.0", &first),
@@ -2126,7 +2332,7 @@ fn a_head_its_bound_channel_held_by_a_move_that_names_no_kind_is_handed_the_targ
     beta_moved_naming(&world, None, &[("0.1.0", &first)]);
     head_moved(
         &world,
-        GATE,
+        CHUCK,
         person(),
         Some(("0.2.0", &second)),
         ("0.1.0", &first),
@@ -2200,7 +2406,7 @@ fn a_head_that_moves_from_elsewhere_to_a_version_never_held_is_refused_for_where
     beta_moved_to(&world, &[("0.2.0", &second)]);
     head_moved(
         &world,
-        GATE,
+        CHUCK,
         person(),
         Some(("0.1.0", &first)),
         ("0.1.0", &first),
