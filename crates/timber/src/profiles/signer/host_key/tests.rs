@@ -182,6 +182,11 @@ proptest! {
         expected.extend_from_slice(&payload);
         prop_assert_eq!(pae(&payload_type, &payload), expected);
     }
+}
+
+proptest! {
+    // Each case makes a key, signs with it and verifies three envelopes.
+    #![proptest_config(ProptestConfig::with_cases(64))]
 
     /// Every claim the host key signs verifies as the signer the policy
     /// lists by the key's public half, and an envelope holding any other
