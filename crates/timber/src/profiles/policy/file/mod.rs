@@ -1696,8 +1696,9 @@ fn channel_policy(
 }
 
 /// `[signers.<name>]` read as the signer a policy names: its one
-/// verifier, and what it may claim.
-fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
+/// verifier, and what it may claim. An export's trusted root reads its
+/// own `[signers.<name>]` with it, in the same form.
+pub(crate) fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
     let verifiers: Vec<(&String, &toml::Value)> = table
         .iter()
         .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks"))
