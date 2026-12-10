@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::{
     ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
@@ -17,6 +18,18 @@ use crate::{
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
 pub type SeamResult<T> = Result<T, SeamError>;
+
+/// An answer as a program reads it: `answer` names which of the four it
+/// is, with the value or the reason beside it. Every surface renders
+/// this one form.
+pub fn answer_json<T: Serialize>(answer: &SeamResult<T>) -> Value {
+    match answer {
+        Ok(value) => json!({ "answer": "ok", "value": value }),
+        Err(SeamError::Absent(a)) => json!({ "answer": "absent", "absent": a }),
+        Err(SeamError::Refused(r)) => json!({ "answer": "refused", "refused": r }),
+        Err(SeamError::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
+    }
+}
 
 /// Why an operation did not answer what was asked: absent, refused or
 /// unreadable, and never anything else
@@ -1728,5 +1741,36 @@ mod tests {
         assert_eq!(why["from"]["name"], "app", "{json}");
         assert_eq!(why["to"]["name"], "site", "{json}");
         crate::round_trip(moved());
+    }
+
+    #[test]
+    fn answer_json_names_each_of_the_four_answers() {
+        let ok: SeamResult<&str> = Ok("v1.2.3");
+        assert_eq!(
+            answer_json(&ok),
+            serde_json::json!({ "answer": "ok", "value": "v1.2.3" })
+        );
+        let cases = [
+            (SeamError::absent(&store(), "x"), "absent"),
+            (
+                SeamError::refused(&store(), Why::NameAt { at: None }, Some(WORDS.into())),
+                "refused",
+            ),
+            (
+                SeamError::unreadable(&store(), "the index", Some(WORDS.into())),
+                "unreadable",
+            ),
+        ];
+        for (not, answer) in cases {
+            let json = answer_json(&Err::<&str, _>(not.clone()));
+            assert_eq!(json["answer"], answer, "{json}");
+            assert_eq!(
+                json[answer],
+                serde_json::to_value(&not).unwrap()[answer],
+                "{json}"
+            );
+            assert!(json.get("value").is_none(), "{json}");
+            assert_eq!(json.as_object().unwrap().len(), 2, "{json}");
+        }
     }
 }

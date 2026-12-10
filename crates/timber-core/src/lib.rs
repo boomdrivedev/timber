@@ -108,6 +108,10 @@ pub use status::*;
 pub use verify::*;
 pub use version::*;
 
+// The one JSON form of an answer is the seams', which timber-verify writes
+// too; the core names it where it always has.
+pub use timber_seams::answer_json;
+
 // A layout and a move each judge a version under a policy; the root
 // names the layout's, and every move's is `check::judge`.
 pub use render::judge;
