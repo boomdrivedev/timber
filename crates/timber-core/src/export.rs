@@ -13,7 +13,9 @@
 //! signed step's digests are held to the envelope and the index it names,
 //! a promotion's predecessor to a promotion before it, and its signature
 //! told by the signer that the trusted root gives that made it; another
-//! tool's steps are told as not checked here.
+//! tool's steps are told as not checked here. [`verify_export`] answers
+//! each store of the export, in the order of its document's file name,
+//! and the export holds only where every check of every store holds.
 //!
 //! The check takes the export and the trusted root as data and opens
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
@@ -30,8 +32,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
 use signed_note::{Note, NoteError, StandardVerifier, Verifier, VerifierList};
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, SeamError, Signer, SignerId,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signer,
+    SignerId, Source,
 };
+
+use crate::{answer_json, BOUND};
 use tlog_tiles::Checkpoint;
 
 /// A store's document in a drive's export: the store's id, its object's
@@ -974,6 +979,136 @@ fn made(
         }
     }
     Ok(None)
+}
+
+/// A document of an export as it was read: its file's name, and the
+/// document, or the words why it did not read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportDocument {
+    pub file: String,
+    pub document: Result<Document, String>,
+}
+
+impl ExportDocument {
+    /// The document of the file `file` whose bytes are `bytes`.
+    pub fn read(file: impl Into<String>, bytes: &[u8]) -> ExportDocument {
+        ExportDocument {
+            file: file.into(),
+            document: Document::read(bytes),
+        }
+    }
+}
+
+/// A store of an export answered: its document's file, its id and class,
+/// its chain, each head, each event held alone and its steps, and whether
+/// every one of them holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StoreVerified {
+    pub file: String,
+    pub store: String,
+    pub class: String,
+    pub chain: ChainVerified,
+    pub heads: Vec<HeadVerified>,
+    pub included: Vec<IncludedVerified>,
+    pub steps: Steps,
+    pub holds: bool,
+}
+
+/// An export answered: a part for each store, in the order of its
+/// document's file name, the store's answer or its document unreadable,
+/// naming its file; and whether the export holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportVerified {
+    pub stores: Vec<SeamResult<StoreVerified>>,
+    pub holds: bool,
+}
+
+impl Serialize for ExportVerified {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let stores: Vec<Value> = self.stores.iter().map(answer_json).collect();
+        json!({ "stores": stores, "holds": self.holds }).serialize(serializer)
+    }
+}
+
+/// `export` checked under the trusted root's signers `given` and head
+/// keys `heads`, each signature asked of the verify-only signer profiles
+/// `signers` (a-drives-export-is-verified-by-timbers-verify,
+/// a-bundle-is-verified-under-a-given-root-with-no-service). It opens no
+/// store, file, landing, policy, service or connection, reads no clock
+/// and writes nothing. Each store is answered on its own, in the order of
+/// its document's file name; a document that did not read is that
+/// store's part unreadable, naming its file, and the rest are answered.
+/// The export holds only where every part reads and every check of every
+/// store holds, with no head unproved. Before anything is checked, each
+/// of `given` must be read by some profile of `signers`: the first that
+/// none reads is unreadable, naming it and its signer, and nothing is
+/// checked (`a-listed-signer-that-cannot-be-read-is-unreadable`).
+pub fn verify_export(
+    signers: &[Box<dyn Signer>],
+    given: &[NamedSigner],
+    export: &[ExportDocument],
+    heads: &[HeadKey],
+) -> SeamResult<ExportVerified> {
+    if let Some(unread) = given
+        .iter()
+        .find(|listing| !signers.iter().any(|s| s.reads(listing)))
+    {
+        return Err(SeamError::unreadable(
+            &Source::new(Seam::Signer, BOUND),
+            format!(
+                "the listing {} of the signer {}",
+                unread.verified_by, unread.id
+            ),
+            Some("no signer profile reads it".into()),
+        ));
+    }
+    let mut documents: Vec<&ExportDocument> = export.iter().collect();
+    documents.sort_by(|a, b| a.file.cmp(&b.file));
+    let stores: Vec<SeamResult<StoreVerified>> = documents
+        .into_iter()
+        .map(|read| match &read.document {
+            Ok(document) => Ok(store(&read.file, document, signers, given, heads)),
+            Err(why) => Err(SeamError::unreadable(
+                &Source::host(&read.file),
+                format!("the export's document {}", read.file),
+                Some(why.clone()),
+            )),
+        })
+        .collect();
+    let holds = stores
+        .iter()
+        .all(|part| part.as_ref().is_ok_and(|store| store.holds));
+    Ok(ExportVerified { stores, holds })
+}
+
+/// `document`, of the file `file`, answered.
+fn store(
+    file: &str,
+    document: &Document,
+    signers: &[Box<dyn Signer>],
+    given: &[NamedSigner],
+    heads: &[HeadKey],
+) -> StoreVerified {
+    let Proved {
+        chain,
+        heads,
+        included,
+    } = proved(document, heads);
+    let steps = steps_of(document, signers, given);
+    let holds = chain.answer.holds()
+        && heads.iter().all(|h| h.answer.holds())
+        && included.iter().all(|i| i.answer.holds())
+        && steps.hold();
+    StoreVerified {
+        file: file.to_string(),
+        store: document.store.clone(),
+        class: document.class.clone(),
+        chain,
+        heads,
+        included,
+        steps,
+        holds,
+    }
 }
 
 #[cfg(test)]
@@ -2116,5 +2251,148 @@ mod tests {
         assert_eq!(steps, Steps::NotCheckedHere);
         assert!(steps.hold());
         assert_eq!(serde_json::to_value(&steps).unwrap(), "not_checked_here");
+    }
+
+    /// timber_d1's document of events 1 to 4, event 2 a promotion by
+    /// `ci`, and a head over the four.
+    fn timber_export() -> ExportDocument {
+        let events = timber_log(1, 4, vec![promoted(2, "stable", &index(1), None, "ci")]);
+        let leaves: Vec<TreeHash> = events.iter().map(leaf).collect();
+        let document = timber(events, Vec::new(), vec![head_over(&leaves)]);
+        ExportDocument {
+            file: "timber_d1.json".into(),
+            document: Ok(document),
+        }
+    }
+
+    /// flume_d1's document of events 1 to 3, and a head over them.
+    fn flume_export() -> ExportDocument {
+        let flume = "boomdrive.dev/FlumeStore/flume_d1";
+        let events = run(1, 3);
+        let leaves: Vec<TreeHash> = events.iter().map(leaf).collect();
+        let document = Document {
+            heads: vec![head(flume, 3, mth(&leaves), STAGE)],
+            ..document(events, Vec::new())
+        };
+        ExportDocument {
+            file: "flume_d1.json".into(),
+            document: Ok(document),
+        }
+    }
+
+    fn verified(export: &[ExportDocument]) -> ExportVerified {
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
+        verify_export(&signers, &given(), export, &[stage()]).unwrap()
+    }
+
+    fn part(verified: &ExportVerified, at: usize) -> &StoreVerified {
+        verified.stores[at].as_ref().unwrap()
+    }
+
+    #[test]
+    fn answer_every_check_holds() {
+        let answer = verified(&[timber_export()]);
+        assert!(answer.holds, "{answer:?}");
+        let store = part(&answer, 0);
+        assert_eq!(store.store, "timber_d1");
+        assert_eq!(store.heads.len(), 1);
+        assert_eq!(checked(store.steps.clone()).len(), 1);
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(json["holds"], true, "{json}");
+        assert_eq!(json["stores"][0]["answer"], "ok", "{json}");
+        assert_eq!(json["stores"][0]["value"]["holds"], true, "{json}");
+        assert_eq!(
+            json["stores"][0]["value"]["file"], "timber_d1.json",
+            "{json}"
+        );
+        assert_eq!(
+            json["stores"][0]["value"]["chain"]["answer"], "holds",
+            "{json}"
+        );
+        // A listing that no signer profile reads is unreadable, and nothing
+        // is checked.
+        let fake = FakeSigner::new();
+        fake.not_read("the key of ops");
+        let signers: Vec<Box<dyn Signer>> = vec![Box::new(fake)];
+        let Err(SeamError::Unreadable(u)) =
+            verify_export(&signers, &given(), &[timber_export()], &[stage()])
+        else {
+            panic!("a listing no profile reads is unreadable");
+        };
+        assert_eq!(u.what, "the listing the key of ops of the signer ops");
+    }
+
+    #[test]
+    fn answer_one_failed_head_names_it() {
+        let mut export = timber_export();
+        let document = export.document.as_mut().unwrap();
+        document
+            .heads
+            .push(head(TIMBER, 2, TreeHash([2; 32]), OTHER));
+        let answer = verified(&[export, flume_export()]);
+        assert!(!answer.holds);
+        assert!(part(&answer, 0).holds, "flume_d1 holds");
+        let timber = part(&answer, 1);
+        assert!(!timber.holds);
+        assert_eq!(timber.heads[1].size, Some(2));
+        assert_eq!(
+            timber.heads[1].answer,
+            Answer::Fails("no head key that the trusted root gives signed it".into())
+        );
+    }
+
+    #[test]
+    fn answer_unproved_head_does_not_hold() {
+        // A head at size 6, beyond the four events, with no proof.
+        let (_, leaves, _) = eight();
+        let mut export = timber_export();
+        let document = export.document.as_mut().unwrap();
+        document.heads.push(head_over(&leaves[..6]));
+        let answer = verified(&[export]);
+        assert!(!answer.holds);
+        let timber = part(&answer, 0);
+        assert!(timber.chain.answer.holds());
+        assert!(matches!(timber.heads[1].answer, Answer::Unproved(_)));
+        assert!(!timber.holds);
+    }
+
+    #[test]
+    fn answer_unreadable_document_leaves_the_rest() {
+        let bad = ExportDocument::read("boom_d1.json", b"{\"store\": \"boom_d1\"}");
+        let answer = verified(&[timber_export(), bad]);
+        assert!(!answer.holds);
+        let Err(SeamError::Unreadable(u)) = &answer.stores[0] else {
+            panic!("boom_d1.json does not read: {answer:?}");
+        };
+        assert_eq!(u.what, "the export's document boom_d1.json");
+        assert_eq!(u.source, Source::host("boom_d1.json"));
+        assert!(u.said.as_ref().unwrap().contains("missing field"), "{u:?}");
+        assert!(part(&answer, 1).holds);
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(json["stores"][0]["answer"], "unreadable", "{json}");
+        assert_eq!(json["stores"][1]["answer"], "ok", "{json}");
+    }
+
+    #[test]
+    fn answer_two_stores_in_file_order() {
+        let answer = verified(&[timber_export(), flume_export()]);
+        assert!(answer.holds, "{answer:?}");
+        let stores: Vec<(&str, &str)> = answer
+            .stores
+            .iter()
+            .map(|p| {
+                let p = p.as_ref().unwrap();
+                (p.file.as_str(), p.store.as_str())
+            })
+            .collect();
+        assert_eq!(
+            stores,
+            [
+                ("flume_d1.json", "flume_d1"),
+                ("timber_d1.json", "timber_d1")
+            ]
+        );
+        assert_eq!(part(&answer, 0).steps, Steps::NotCheckedHere);
+        assert!(matches!(part(&answer, 1).steps, Steps::Checked(_)));
     }
 }
