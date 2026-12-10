@@ -242,6 +242,12 @@ mod tests;
 /// The policy file, at the root of the revision's tree.
 pub const POLICY_FILE: &str = ".config/timber.toml";
 
+/// The top-level table a repository declared its installations under
+/// before timber named them installations. A file that holds it is
+/// unreadable naming `[installations]` as the form to use
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+const TABLE_OF_BEFORE: &str = "environments"; // boom: allow environment
+
 /// The given channels shipped with timber, a fragment in the policy
 /// file's own form.
 const GIVENS: &str = include_str!("givens.toml");
@@ -320,6 +326,10 @@ struct File {
     #[serde(default)]
     build: BuildTable,
     adapters: Option<toml::Value>,
+    /// The table of before, as written, read apart from the rest of the
+    /// file only to refuse it ([`TABLE_OF_BEFORE`]).
+    #[serde(skip)]
+    before: Option<toml::Value>,
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
@@ -562,7 +572,9 @@ impl AtRevision {
         };
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
-        let file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        file.before = top.remove(TABLE_OF_BEFORE);
         let mut written = Vec::new();
         for (name, table) in &file.signers {
             let named = signer(name.as_ref(), table).map_err(unreadable)?;
@@ -605,6 +617,51 @@ fn listed(components: &[ComponentName]) -> String {
         .map(ComponentName::as_str)
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The words that refuse the table of before ([`TABLE_OF_BEFORE`]) where
+/// the file holds it: each table written under it, the form an
+/// installation is declared in, and each table to write in its place;
+/// `None` where the file holds none. A table under a declared component
+/// that holds only tables is read as that component's installations.
+fn before(file: &File, components: &[ComponentName]) -> Option<String> {
+    let value = file.before.as_ref()?;
+    let mut written = Vec::new();
+    let mut write = Vec::new();
+    for (key, value) in value.as_table().into_iter().flatten() {
+        let nested = value.as_table().filter(|table| {
+            components.contains(&ComponentName::new(key))
+                && !table.is_empty()
+                && table.values().all(toml::Value::is_table)
+        });
+        match nested {
+            Some(table) => {
+                for name in table.keys() {
+                    written.push(format!("[{TABLE_OF_BEFORE}.{key}.{name}]"));
+                    write.push(format!("[installations.{key}.{name}]"));
+                }
+            }
+            None => {
+                written.push(format!("[{TABLE_OF_BEFORE}.{key}]"));
+                write.push(format!("[installations.{key}]"));
+            }
+        }
+    }
+    if written.is_empty() {
+        written.push(format!("[{TABLE_OF_BEFORE}]"));
+        write.push("[installations]".into());
+    }
+    let form = if components.is_empty() {
+        "[installations.<name>]"
+    } else {
+        "[installations.<component>.<name>]"
+    };
+    Some(format!(
+        "{} {} under [{TABLE_OF_BEFORE}], which timber no longer reads: an installation is declared as {form}, here {}",
+        written.join(", "),
+        if written.len() == 1 { "is" } else { "are" },
+        write.join(", ")
+    ))
 }
 
 /// The name a table of `section` takes for `name` in `component`:
@@ -992,6 +1049,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 1: the components, or none.
     let components = components(table.file);
     let scopes = scopes(&components);
+    if let Some(words) = before(table.file, &components) {
+        return Err(words);
+    }
 
     // 2: the channels' tables.
     let written: Vec<(Option<ComponentName>, String, String, ChannelTable)> = tables(
@@ -1975,6 +2035,7 @@ impl File {
             projections: BTreeMap::new(),
             build: BuildTable::default(),
             adapters: None,
+            before: None,
         }
     }
 }

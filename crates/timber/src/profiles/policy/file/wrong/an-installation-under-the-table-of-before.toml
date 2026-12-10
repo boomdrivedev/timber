@@ -1,0 +1,3 @@
+# An installation declared under the table of before.
+[environments.site] # boom: allow environment
+channel = "stable"
