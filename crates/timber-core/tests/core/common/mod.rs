@@ -334,28 +334,6 @@ impl Repo {
             .to_string()
     }
 
-    /// The commit `spec` names as `git log -1
-    /// --format='%an <%ae>|%cn <%ce>|%s|%P'` prints it.
-    pub fn commit_line(&self, spec: &str) -> String {
-        let repo = self.open();
-        let commit = repo
-            .revparse_single(spec)
-            .unwrap()
-            .peel_to_commit()
-            .unwrap();
-        let (author, committer) = (commit.author(), commit.committer());
-        let parents: Vec<String> = commit.parent_ids().map(|p| p.to_string()).collect();
-        format!(
-            "{} <{}>|{} <{}>|{}|{}",
-            author.name().unwrap(),
-            author.email().unwrap(),
-            committer.name().unwrap(),
-            committer.email().unwrap(),
-            commit.summary().unwrap().unwrap(),
-            parents.join(" ")
-        )
-    }
-
     /// The ref `name` moved to `to`, as `git update-ref` moves it.
     pub fn update_ref(&self, name: &str, to: &str) {
         self.open()
