@@ -4,20 +4,12 @@
 //! bound for the repository `timber-checks/store`, reached with the
 //! host's Docker credential for `ghcr.io`, every name they pass prefixed
 //! by the run so no run's names meet an earlier one's, through the live
-//! rig the run against ECR shares. A third test makes an artifact's name
-//! in a package the push makes, reports the mounts the registry took, and
-//! reads the index there with no credential, which must never be answered
-//! the index. A fourth makes a declared component's version, a cache
-//! entry and an artifact's name, and finds each in the package the
-//! registry store places it in, the version's and the entry's under
-//! `<root>/timber-checks/store/` and the name's under `<root>/artifact/`,
-//! and the index's claims read from the name's package by a store bound
-//! for another repository. A fifth carries a moved repository's history
-//! from `timber-checks/carried-from` to `timber-checks/carried-to` under
-//! the root, every version and channel under the run's prefix: the
-//! version and its claims and the channel found under the new root, and
-//! the old root's package answering where it went, a later run finding
-//! the mark naming the same root and carrying again. It refuses to run,
+//! rig the run against ECR shares; then, in the same test, an artifact's
+//! name made in a package the push makes, the mounts the registry took
+//! reported, and the index read there with no credential, which must
+//! never be answered the index. Where the registry store places each
+//! package, and a moved repository's history carried, are the profile's
+//! unit tests' over the stub registry and the core's. It refuses to run,
 //! naming the setting, on a host that names no root of `ghcr.io`, rather
 //! than pass without running
 //! (every-profile-passes-the-one-conformance-suite,
@@ -25,10 +17,8 @@
 
 use crate::registry;
 
-use registry::{
-    cache_entries, live, run_prefix, store_group_against, store_under, Prefixed, LIVE, PUT_AT,
-};
-use timber_seams::{Digest, Envelope, Held, Manifest, Name, Signature, SignerId, Store, IN_TOTO};
+use registry::{cache_entries, live, run_prefix, store_group_against, Prefixed, PUT_AT};
+use timber_seams::{Digest, Manifest, Store};
 
 /// The setting a host names its root of GitHub's registry by.
 const SETTING: &str = "TIMBER_TOOLS_GHCR";
@@ -59,14 +49,21 @@ fn repository() -> String {
     named.to_string()
 }
 
+/// The store group and the cache manifest's scenarios under the root the
+/// host names; then what the run records: an artifact's name made at an
+/// index, so the push makes the name's repository under the root, with
+/// whether GitHub's registry took each cross-repository mount; and a
+/// read of the index in that repository with no credential, which is
+/// never answered the index, since a repository made public on push
+/// would publish a private store's artifacts
+/// (the-registry-store-on-githubs-registry-asks-to-pull-and-push). Run
+/// with `-- --nocapture` to read both.
 #[test]
-fn ghcr_keeps_the_stores_contract() {
-    store_group_against(&repository());
-}
+fn ghcr_keeps_the_stores_contract_and_keeps_a_repository_its_push_makes_private() {
+    let repository = repository();
+    store_group_against(&repository);
 
-#[test]
-fn ghcr_names_a_cache_entry_through_a_cache_manifest() {
-    let registry = live(&repository())
+    let registry = live(&repository)
         .bound_for("moon", false)
         .with_clock(Box::new(|| PUT_AT));
     let within = registry.bound();
@@ -79,19 +76,7 @@ fn ghcr_names_a_cache_entry_through_a_cache_manifest() {
         within,
         &prefix,
     );
-}
 
-/// What the run records: an artifact's name made at an index, so the
-/// push makes the name's repository under the root, with whether
-/// GitHub's registry took each cross-repository mount; and a read of
-/// the index in that repository with no credential, which is never
-/// answered the index, since a repository made public on push would
-/// publish a private store's artifacts
-/// (the-registry-store-on-githubs-registry-asks-to-pull-and-push). Run
-/// with `-- --nocapture` to read both.
-#[test]
-fn ghcr_makes_an_artifacts_repository_on_push_and_keeps_it_private() {
-    let repository = repository();
     let prefix = run_prefix();
     let registry = live(&repository);
     let meta = timber_seams::ArtifactMeta::new(
@@ -153,124 +138,6 @@ fn ghcr_makes_an_artifacts_repository_on_push_and_keeps_it_private() {
          it public on push, which would publish a private store's artifacts: {said}"
     );
     println!("ghcr: a read of {GHCR}/{made} with no credential answered: {said}");
-}
-
-/// An attestation holding `words`, as a signer would make it.
-fn claim(words: &str) -> Envelope {
-    Envelope::signed(
-        IN_TOTO,
-        words.as_bytes().to_vec(),
-        Signature {
-            signer: SignerId::new("the GHCR check"),
-            keyid: String::new(),
-            sig: vec![7],
-            material: None,
-        },
-    )
-}
-
-/// On GitHub's registry: a declared component's version and a cache entry
-/// made for the repository [`LIVE`] are held in packages under
-/// `<root>/timber-checks/store/`, the component's and the moon build
-/// profile's cache's, and found by no store bound for another repository;
-/// an artifact's name at the version's index is held in
-/// `<root>/artifact/`, where a store bound for `timber-checks/reader`
-/// resolves it and reads the index's and the artifact's claims. Each
-/// package a write went into is printed. Run with `-- --nocapture` to read
-/// them.
-#[test]
-fn ghcr_keeps_each_repositorys_packages_under_its_own_root() {
-    let root = repository();
-    let prefix = run_prefix();
-    let store = live(&root).bound_for("moon", false);
-    let component = format!("{prefix}-lib");
-    let meta = timber_seams::ArtifactMeta::new(
-        timber_seams::Ecosystem::new("file"),
-        timber_seams::EcosystemName::new(format!("{prefix}-lib")),
-        timber_seams::Version::new("1.0.0"),
-    )
-    .unwrap();
-    let layer = store
-        .put_bytes(format!("{prefix} the lib").as_bytes())
-        .unwrap()
-        .digest;
-    let artifact = store
-        .put_artifact(&Manifest::Artifact {
-            meta: meta.clone(),
-            layers: vec![layer],
-        })
-        .unwrap()
-        .digest;
-    store
-        .attach(&artifact, &claim("it was built here"))
-        .unwrap();
-    let index = timber_seams::IndexMeta::new(
-        timber_seams::ComponentName::new(&component),
-        meta.version().clone(),
-        vec![timber_seams::Artifact {
-            digest: artifact.clone(),
-            meta: meta.clone(),
-        }],
-    )
-    .unwrap();
-    let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-    store.attach(&index, &claim("its notes")).unwrap();
-    let version = Name::new(format!("{component}:{component}-v1.0.0"));
-    store.name(&version, &index, None).unwrap();
-    let bytes = store
-        .put_bytes(format!("{prefix} a cache entry").as_bytes())
-        .unwrap()
-        .digest;
-    let entry = Name::new(format!("cache/{prefix}-b7e1"));
-    store.name(&entry, &bytes, None).unwrap();
-    let name = timber_seams::artifact_name(meta.ecosystem(), meta.name(), meta.version());
-    store.name(&name, &index, None).unwrap();
-    for (made, at) in [(&version, &index), (&entry, &bytes), (&name, &index)] {
-        assert_eq!(store.resolve(made).as_ref(), Ok(at), "{made}");
-    }
-
-    let (_, path) = root.split_once('/').unwrap();
-    let own = format!("{path}/{}/{}", LIVE.0, LIVE.1);
-    let places = [
-        format!("{own}/{component}"),
-        format!("{own}/cache/moon"),
-        format!("{path}/artifact/file/{prefix}-lib"),
-    ];
-    let written: std::collections::BTreeSet<String> =
-        store.mounts().into_iter().map(|(r, _)| r).collect();
-    println!("ghcr: the places run wrote into {written:?}");
-    for place in &places {
-        assert!(
-            written.contains(place),
-            "nothing was written into {GHCR}/{place}: {written:?}"
-        );
-    }
-    assert!(
-        written.iter().all(|r| places.contains(r)),
-        "a package outside C.1's places was written: {written:?}"
-    );
-
-    let reader = store_under(&root, LIVE.0, "reader").bound_for("moon", false);
-    // A package that does not exist may be answered absent or refused,
-    // as GitHub's registry chooses; either way it is not found.
-    for unseen in [&version, &entry] {
-        let answered = reader.resolve(unseen);
-        println!("ghcr: a store of timber-checks/reader resolving {unseen} answered {answered:?}");
-        assert!(
-            answered.is_err(),
-            "a store of timber-checks/reader found {unseen}, which is under {own}"
-        );
-    }
-    assert_eq!(reader.resolve(&name).as_ref(), Ok(&index));
-    assert!(matches!(
-        reader.read(&index),
-        Ok(Held::Manifest(Manifest::Index(_)))
-    ));
-    for subject in [&index, &artifact] {
-        let claims = reader.claims_of(subject).unwrap();
-        assert_eq!(claims.len(), 1, "{subject}: {claims:?}");
-        assert_eq!(Ok(claims), store.claims_of(subject), "{subject}");
-    }
 }
 
 /// Whether GitHub's registry answers the manifest `digest` of
@@ -356,19 +223,4 @@ fn anonymous(repository: &str, digest: &Digest) -> (bool, String) {
              answered {status}: {body}"
         ),
     )
-}
-
-/// On GitHub's registry: a moved repository's history carried from
-/// `timber-checks/carried-from` to `timber-checks/carried-to` under the
-/// root the host names, every version and channel under the run's
-/// prefix, as the tools layer carries it on zot and the reference
-/// distribution.
-#[test]
-fn ghcr_carries_a_moved_repositorys_history_to_its_new_root() {
-    registry::carried_between(
-        &repository(),
-        ("timber-checks", "carried-from"),
-        ("timber-checks", "carried-to"),
-        &format!("{}-", run_prefix()),
-    );
 }
