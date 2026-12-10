@@ -55,7 +55,7 @@ session's term hook refuses it.
 
 ## 9. The change's specs
 
-- [ ] 9.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer once archived. Check: `devenv shell -- openspec validate timber-calls-what-follows-a-channel-an-installation --strict` and `devenv shell -- moon run root:changes` pass.
+- [x] 9.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer once archived. Check: `devenv shell -- openspec validate timber-calls-what-follows-a-channel-an-installation --strict` and `devenv shell -- moon run root:changes` pass.
 
 ## Workflow follow-up
 
