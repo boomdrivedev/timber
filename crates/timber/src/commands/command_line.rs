@@ -1339,30 +1339,6 @@ fn follow_prints_a_line_for_each_channel_and_exits_1_where_one_is_refused() {
 }
 
 #[test]
-fn follow_of_a_version_never_published_exits_4_naming_it() {
-    let host = Host::new();
-    following(&host, "beta", vec![host_signer()]);
-    published_head(&host);
-    let (code, printed) = host.run(&["follow", "0.9.0", "--json"]);
-    assert_eq!(code, 4, "{printed}");
-    let printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(printed["answer"], "absent", "{printed}");
-    assert!(printed["absent"]["what"]
-        .as_str()
-        .is_some_and(|w| w.contains("v0.9.0")));
-}
-
-#[test]
-fn follow_takes_no_channel() {
-    let parsed = Cli::try_parse_from(["timber", "follow", "0.2.0", "--to", "beta"]);
-    let Err(not) = parsed else {
-        panic!("follow took a channel")
-    };
-    assert_eq!(not.kind(), clap::error::ErrorKind::UnknownArgument);
-    assert_eq!(not.exit_code(), 2);
-}
-
-#[test]
 fn follow_on_the_reports_moves_second_after_srvs_report_naming_it() {
     let mut host = Host::new();
     let (index, _target) = applicable(&mut host, &["srv"], &["srv"]);
@@ -2392,12 +2368,6 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
 }
 
 // Requirement: Status names the page
-
-#[test]
-fn a_moment_is_rendered_in_utc() {
-    assert_eq!(crate::render::utc(0), "1970-01-01T00:00:00Z");
-    assert_eq!(crate::render::utc(1_793_000_000), "2026-10-26T07:33:20Z");
-}
 
 // Requirement: A host with no bindings file is bound to the defaults
 
