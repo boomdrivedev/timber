@@ -999,7 +999,10 @@ pub fn mirror(store: &dyn Store, ledger: &dyn Ledger, channel: &ChannelId) -> Se
 /// and with its words, an empty one among them, and one the ledger
 /// answers absent is empty as the source holds it; a claim of it
 /// holding no promotion of timber's form is unreadable naming its
-/// digest.
+/// digest. A person's move whose body names no one who asked is read as
+/// asked by the signer its one signature names, the member its
+/// certificate named when its bundle was read, and no signer is reached
+/// to tell it (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
 pub fn channel(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Channel> {
     let chain = match ledger.chain(channel) {
         Ok(chain) => chain,
@@ -1008,7 +1011,14 @@ pub fn channel(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Channel> 
     };
     let mut read = Vec::new();
     for envelope in &chain.claims {
-        read.push((envelope.digest(), promotion_of(channel, envelope)?));
+        let mut promotion = promotion_of(channel, envelope)?;
+        if promotion.asked_by.is_none() && promotion.asker == Some(Asker::Person) {
+            promotion.asked_by = envelope
+                .sole()
+                .map(|s| s.signer.clone())
+                .filter(|signer| !signer.as_str().is_empty());
+        }
+        read.push((envelope.digest(), promotion));
     }
     Ok(match read.last() {
         None => Channel::Empty { read: chain.read },
