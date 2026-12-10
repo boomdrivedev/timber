@@ -45,7 +45,6 @@ mod laptop;
 mod nix_cache;
 mod npm_projection;
 mod npm_served;
-mod one_host;
 mod policy_file;
 mod pool_run_publish;
 mod promote;
