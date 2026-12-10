@@ -1,4 +1,4 @@
-//! A target: where an environment runs, converged by its own reconciler
+//! A target: where an installation runs, converged by its own reconciler
 //! on the version its channel names.
 
 use serde::{Deserialize, Serialize};
@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::{ChannelId, Digest, SeamResult, TargetProfile, Version};
 
 text! {
-    /// An environment, by name.
-    EnvironmentName
+    /// An installation, by name.
+    InstallationName
 }
 
 /// One target, the channel it follows with its component
@@ -18,14 +18,14 @@ text! {
 /// target's own settings as the policy answered them, its `target`
 /// table's one key's table as written (timber-keeps-no-credential).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Environment {
-    pub name: EnvironmentName,
+pub struct Installation {
+    pub name: InstallationName,
     pub channel: ChannelId,
     pub waits: bool,
     pub settings: serde_json::Value,
 }
 
-/// The head of an environment's channel as the core read it from the
+/// The head of an installation's channel as the core read it from the
 /// chain: the digest of the index its head promotion moved to, or
 /// absent naming the channel where the chain holds none
 /// (a-channels-head-is-read-from-its-chain). A target that is pushed to
@@ -74,7 +74,7 @@ impl Verified {
     }
 }
 
-/// What an environment runs, by digest, and when it last converged, as
+/// What an installation runs, by digest, and when it last converged, as
 /// an RFC 3339 time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
@@ -82,31 +82,31 @@ pub struct Running {
     pub converged_at: String,
 }
 
-/// A target reads no setting but its own: a key of the environment's
+/// A target reads no setting but its own: a key of the installation's
 /// settings it does not read answers unreadable naming it, so no
 /// credential sits where the policy is written
 /// (timber-keeps-no-credential). A target that can hold no marker of the
 /// digest it applied answers current and report unreadable with the
 /// reason, never a digest and never converged.
 pub trait Target {
-    /// The digest `environment`'s channel names, given `head`, the head
+    /// The digest `installation`'s channel names, given `head`, the head
     /// the core read from its chain; absent when the channel is empty.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest>;
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest>;
 
-    /// The digest `environment` runs; unreadable with the reason when its
+    /// The digest `installation` runs; unreadable with the reason when its
     /// state cannot be read, or where the target holds no marker of what
     /// it applied, never a guess.
-    fn current(&self, environment: &Environment) -> SeamResult<Digest>;
+    fn current(&self, installation: &Installation) -> SeamResult<Digest>;
 
-    /// `environment` converged on `version`, which the reconciler has
+    /// `installation` converged on `version`, which the reconciler has
     /// verified (a-reconciler-verifies-before-every-apply), or what
     /// stopped it.
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()>;
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()>;
 
-    /// What `environment` runs and when it last converged, recorded
+    /// What `installation` runs and when it last converged, recorded
     /// where every asker reads it; unreadable with the reason where the
     /// target holds no marker of what it applied.
-    fn report(&self, environment: &Environment) -> SeamResult<Running>;
+    fn report(&self, installation: &Installation) -> SeamResult<Running>;
 }
 
 /// The binding's one maker of targets from the repository's definitions
@@ -131,9 +131,9 @@ mod tests {
 
     #[test]
     fn every_type_round_trips_through_json() {
-        round_trip(EnvironmentName::new("production"));
-        round_trip(Environment {
-            name: EnvironmentName::new("production"),
+        round_trip(InstallationName::new("production"));
+        round_trip(Installation {
+            name: InstallationName::new("production"),
             channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("stable")),
             waits: true,
             settings: json!({ "at": "a place of its own", "outputs": ["site"] }),

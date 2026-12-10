@@ -16,7 +16,7 @@ session's term hook refuses it.
 
 ## 2. The seams
 
-- [ ] 2.1 In `crates/timber-seams`, call what follows a channel an installation (design 1; seam-contracts delta): `EnvironmentName` becomes `InstallationName`, `Environment` `Installation`, `DeclaredEnvironment` `DeclaredInstallation`, `EnvironmentReport` `InstallationReport`, `PolicyEnvironment` `PolicyInstallation`, the policy seam's `environments` `installations`, and the keeper's `reports` takes an `InstallationName`; so does each field, variable, test, comment, word and error that names what follows a channel, and each key serde gives them, `installation` and `installations`, the policy record's `installations` among them. Commit as `refactor(seams): what follows a channel is an installation`. Check: `devenv shell -- moon run seams:test` passes, and the word check over `crates/timber-seams`.
+- [x] 2.1 In `crates/timber-seams`, call what follows a channel an installation (design 1; seam-contracts delta): `EnvironmentName` becomes `InstallationName`, `Environment` `Installation`, `DeclaredEnvironment` `DeclaredInstallation`, `EnvironmentReport` `InstallationReport`, `PolicyEnvironment` `PolicyInstallation`, the policy seam's `environments` `installations`, and the keeper's `reports` takes an `InstallationName`; so does each field, variable, test, comment, word and error that names what follows a channel, and each key serde gives them, `installation` and `installations`, the policy record's `installations` among them. Commit as `refactor(seams): what follows a channel is an installation`. Check: `devenv shell -- moon run seams:test` passes, and the word check over `crates/timber-seams`.
 
 ## 3. The fakes and the core
 

@@ -63,7 +63,7 @@ pub enum ClaimKind {
     /// declared them at the revision the claim names
     /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
     LayoutPolicy,
-    /// An environment runs a version's index, as the host that ran the
+    /// An installation runs a version's index, as the host that ran the
     /// apply observed it after the target converged.
     Report,
     /// The publisher's link to a version's landing, about its index: the
@@ -479,7 +479,7 @@ mod tests {
             kind: ClaimKind::Report,
             revision: Revision::new("4f2a9c1"),
             build: None,
-            body: json!({"environment": "first", "component": "web"}),
+            body: json!({"installation": "first", "component": "web"}),
         };
         let statement: Value = serde_json::from_slice(&c.payload()).unwrap();
         assert_eq!(

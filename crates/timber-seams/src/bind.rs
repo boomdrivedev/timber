@@ -13,7 +13,7 @@ use crate::{
 /// Exactly one store written, one build asked, one landing read, one
 /// policy and one ledger appended to; the signers bound for the host; any
 /// number of projections, by ecosystem, and targets, by the adapter each
-/// is bound as, which an environment's target names
+/// is bound as, which an installation's target names
 /// (the-host-binds-its-seams-in-one-file); and one maker of targets from
 /// the repository's definitions
 /// (timber-meets-each-system-through-an-adapter). How the host's bindings
@@ -28,7 +28,7 @@ pub struct Seams {
     pub projections: BTreeMap<Ecosystem, Box<dyn Projection>>,
     pub targets: BTreeMap<TargetProfile, Box<dyn Target>>,
     /// The binding's one maker of targets from the repository's
-    /// definitions, which the core asks where an environment's target
+    /// definitions, which the core asks where an installation's target
     /// carries one (timber-meets-each-system-through-an-adapter).
     pub adapters: Box<dyn Adapters>,
     /// The root the one store written is bound for, and the store and

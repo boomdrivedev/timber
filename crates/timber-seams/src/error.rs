@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
-    EnvironmentName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName, RequiredClaim,
+    InstallationName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName, RequiredClaim,
     Revision, SignerId,
 };
 
@@ -334,13 +334,13 @@ pub enum Why {
     /// (a-version-belongs-to-a-declared-component).
     WhichComponent { declared: Vec<ComponentName> },
     /// No attestation of `kind`, for a verdict of `check` and for a report
-    /// of `environment`, counts under the policy, which lets `signers`
+    /// of `installation`, counts under the policy, which lets `signers`
     /// make it (absent-refused-and-unreadable-are-three-answers).
     Wanting {
         kind: ClaimKind,
         check: Option<Check>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        environment: Option<EnvironmentName>,
+        installation: Option<InstallationName>,
         signers: Vec<SignerId>,
     },
     /// `channel`, with its component
@@ -376,12 +376,12 @@ pub enum Why {
         promoters: Vec<SignerId>,
     },
     /// `channel` comes after `after`, so the policy's move alone moves
-    /// it, on those environments' newest reports, and no person's move
+    /// it, on those installations' newest reports, and no person's move
     /// may (an-after-channel-moves-only-to-what-every-environment-last-reported,
     /// a-channel-is-its-component-and-its-name).
     MovesOnReports {
         channel: ChannelId,
-        after: Vec<EnvironmentName>,
+        after: Vec<InstallationName>,
     },
     /// The move at the head of `channel`'s chain moves from `names`, none
     /// where it names none, and the claim before it moved the channel to
@@ -421,7 +421,7 @@ pub enum Why {
     NotInStore { output: OutputName, build: BuildId },
     /// A target answered `desired` as what `channel` names, with its
     /// component (a-channel-is-its-component-and-its-name), and the
-    /// channel's chain has its head at `head`, so the environment is
+    /// channel's chain has its head at `head`, so the installation is
     /// handed nothing (a-channel-moves-only-from-the-version-it-is-at).
     Desired {
         channel: ChannelId,
@@ -654,15 +654,15 @@ impl fmt::Display for Why {
             Why::Wanting {
                 kind,
                 check,
-                environment,
+                installation,
                 signers,
             } => {
                 write!(f, "no {kind}")?;
                 if let Some(check) = check {
                     write!(f, " of {check}")?;
                 }
-                if let Some(environment) = environment {
-                    write!(f, " of {environment}")?;
+                if let Some(installation) = installation {
+                    write!(f, " of {installation}")?;
                 }
                 write!(
                     f,
@@ -874,7 +874,7 @@ mod tests {
             ),
             SeamError::unreadable(
                 &Source::new(Seam::Target, "a target"),
-                "the environment",
+                "the installation",
                 Some(WORDS.into()),
             ),
         ];
@@ -1221,7 +1221,7 @@ mod tests {
         let wanting = RequiredClaim {
             kind: crate::ClaimKind::Verdict,
             check: Some(crate::Check::new("test")),
-            environment: None,
+            installation: None,
             signers: vec![named("landing"), named("gate")],
             asked_of: crate::AskedOf::Every,
         };
@@ -1256,7 +1256,7 @@ mod tests {
             wanting: RequiredClaim {
                 kind: crate::ClaimKind::Acceptance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![],
                 asked_of: crate::AskedOf::Every,
             },
@@ -1388,7 +1388,7 @@ mod tests {
                 Why::Wanting {
                     kind: ClaimKind::Acceptance,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![SignerId::new("gate")],
                 },
                 "no acceptance counts under the policy, which lets gate make it".to_string(),
@@ -1397,7 +1397,7 @@ mod tests {
                 Why::Wanting {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("test")),
-                    environment: None,
+                    installation: None,
                     signers: vec![SignerId::new("landing"), SignerId::new("ci")],
                 },
                 "no verdict of test counts under the policy, which lets landing, ci make it".into(),
@@ -1406,7 +1406,7 @@ mod tests {
                 Why::Wanting {
                     kind: ClaimKind::Report,
                     check: None,
-                    environment: Some(EnvironmentName::new("first")),
+                    installation: Some(InstallationName::new("first")),
                     signers: vec![],
                 },
                 "no report of first counts under the policy, which lets none make it".into(),
@@ -1454,7 +1454,7 @@ mod tests {
             (
                 Why::MovesOnReports {
                     channel: lib("second"),
-                    after: vec![EnvironmentName::new("us"), EnvironmentName::new("asia")],
+                    after: vec![InstallationName::new("us"), InstallationName::new("asia")],
                 },
                 "lib/second comes after us, asia, and the policy's move moves it on their reports; no person's move may move it".into(),
             ),
@@ -1512,7 +1512,7 @@ mod tests {
                     cause: None,
                     moves: Moves::Bound {
                         to: crate::ChannelName::new("first"),
-                        after: vec![EnvironmentName::new("first")],
+                        after: vec![InstallationName::new("first")],
                     },
                 },
                 "the policy's move of lib/second names no cause, and lib/second comes after first".into(),
@@ -1659,23 +1659,23 @@ mod tests {
     }
 
     #[test]
-    fn a_wanting_with_no_environment_writes_none_and_reads_back_with_none() {
+    fn a_wanting_with_no_installation_writes_none_and_reads_back_with_none() {
         let why = Why::Wanting {
             kind: ClaimKind::Acceptance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new("gate")],
         };
         let json = serde_json::to_value(&why).unwrap();
-        assert!(json["wanting"].get("environment").is_none(), "{json}");
+        assert!(json["wanting"].get("installation").is_none(), "{json}");
         let report = Why::Wanting {
             kind: ClaimKind::Report,
             check: None,
-            environment: Some(EnvironmentName::new("first")),
+            installation: Some(InstallationName::new("first")),
             signers: vec![SignerId::new("deployer")],
         };
         let json = serde_json::to_value(&report).unwrap();
-        assert_eq!(json["wanting"]["environment"], "first", "{json}");
+        assert_eq!(json["wanting"]["installation"], "first", "{json}");
         crate::round_trip(report);
     }
 
