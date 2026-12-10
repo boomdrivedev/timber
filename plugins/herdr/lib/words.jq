@@ -59,12 +59,12 @@ def not_lines($lead; $indent):
   | [{text: $lead + $first}]
     + [($not.said // null) | strings | rtrimstr("\n") | split("\n") | .[] | {text: "\($indent)  \(clean)"}];
 
-# The environments' four counts under their four words
+# The installations' four counts under their four words
 # (status-reads-what-an-environment-runs-from-its-reports).
 def count_words:
   "\(.converged) running what they should · \(.behind) behind · \(.waiting) waiting on a person · \(.unreadable) cannot be read";
 
-def environments_lines($lead; $indent):
+def installations_lines($lead; $indent):
   if .answer == "ok" then [{text: $lead + (.value | count_words)}] else not_lines($lead; $indent) end;
 
 # A row's head inline: its component, its channel, and the version it is
@@ -78,7 +78,7 @@ def head_inline:
 
 # One repository's row, numbered $n, the cursor's mark where it is on
 # it: its channels' heads, each head that is not a value said beneath
-# it, and its environments' counts or the answer in their place.
+# it, and its installations' counts or the answer in their place.
 def row_lines($n; $cursor; $width):
   .value as $r
   | "\(if $cursor == $n then "▸" else " " end) [\($n)] \($r.repository | name_of | pad($width))  " as $lead
@@ -87,7 +87,7 @@ def row_lines($n; $cursor; $width):
       | [{text: $lead + (if ($heads | length) == 0 then "no channel declared" else $heads | map(head_inline) | join(" · ") end)}]
         + [$heads[] | . as $h | select(.at.answer != "ok") | .at | not_lines("      \($h.component | clean) \($h.channel | clean): "; "      ")[]]
     else $r.heads | not_lines($lead; "      ") end)
-  + ($r.environments | environments_lines("      environments: "; "      "))
+  + ($r.installations | installations_lines("      installations: "; "      "))
   | map(. + {row: $n});
 
 # Every repository the host knows, one row each in the process's order;
@@ -167,12 +167,12 @@ def channel_lines:
     else [{text: "\($name) \(.value | tojson | clean)"}] end)
   + $logged;
 
-# A channel's head where an environment's line names it: a version and
+# A channel's head where an installation's line names it: a version and
 # its index, or empty.
 def head_words: if .state == "at" then "\(.version | clean) \(.index | short)"
   elif .state == "empty" then "empty" else tojson | clean end;
 
-# An environment's state as the core answers it: running what it should,
+# An installation's state as the core answers it: running what it should,
 # behind, waiting on a person, or cannot be read
 # (status-reads-what-an-environment-runs-from-its-reports).
 def state_words: if .answer != "ok" then "cannot be read"
@@ -181,7 +181,7 @@ def state_words: if .answer != "ok" then "cannot be read"
   elif .value == "waiting" then "waiting on a person"
   else .value | tojson | clean end;
 
-# The versions between what an environment that is behind runs and what
+# The versions between what an installation that is behind runs and what
 # it should, each by its version and its tag's revision with its notes
 # beneath, as rendered, or why they cannot be
 # (a-versions-notes-are-rendered-by-the-version-rules-tool).
@@ -200,7 +200,7 @@ def between_lines:
     end
   end;
 
-# One environment: its state and the channel it follows; what it runs
+# One installation: its state and the channel it follows; what it runs
 # and since when, saying where its reports were read as last fetched, or
 # why it cannot be read; what it should run, said once with what it runs
 # where the two are one answer; what its channel moves on; a reason its
@@ -209,9 +209,9 @@ def between_lines:
 # (an-environment-that-waits-converges-only-by-a-promotion,
 # status-reads-what-an-environment-runs-from-its-reports,
 # a-versions-notes-are-rendered-by-the-version-rules-tool).
-def environment_lines:
+def installation_lines:
   . as $e
-  | [{text: "\($e.environment | clean) \($e.state | state_words) · follows \($e.component | clean) \($e.channel | clean)"}]
+  | [{text: "\($e.installation | clean) \($e.state | state_words) · follows \($e.component | clean) \($e.channel | clean)"}]
   + (if $e.runs.answer != "ok" and $e.runs == $e.should then $e.runs | not_lines("  runs and should run: "; "  ")
      else
        ($e.runs | if .answer == "ok" then
@@ -231,10 +231,10 @@ def environment_lines:
      then $e.state | not_lines("  "; "  ") else [] end)
   + ($e.between | between_lines);
 
-# Every environment of a repository's answer, each beneath the counts
+# Every installation of a repository's answer, each beneath the counts
 # (status-reads-what-an-environment-runs-from-its-reports).
-def environment_list:
-  if .answer == "ok" then [(.value.environments // [])[] | environment_lines[]] else [] end;
+def installation_list:
+  if .answer == "ok" then [(.value.installations // [])[] | installation_lines[]] else [] end;
 
 # One version this host published, and its notes or why they cannot be
 # rendered (a-versions-notes-are-rendered-by-the-version-rules-tool).
@@ -279,7 +279,7 @@ def store_lines($d):
 # One repository whole, as the process answers it at its path, what
 # `timber status --json` prints in its checkout: the branch and the
 # landed revision its policy was read at, each channel, the drive's
-# store and its sync, the environments' counts and every environment,
+# store and its sync, the installations' counts and every installation,
 # and what this host published.
 def one($repo):
   if .answer != "ok" then [{text: $repo}, {text: ""}] + not_lines(""; "")
@@ -295,8 +295,8 @@ def one($repo):
       + ($o.channels | not_lines("channels: "; ""))
     end)
   + [{text: ""}] + ($o.sync | store_lines($d))
-  + [{text: ""}] + ($o.environments | environments_lines("environments: "; ""))
-  + ($o.environments | environment_list)
+  + [{text: ""}] + ($o.installations | installations_lines("installations: "; ""))
+  + ($o.installations | installation_list)
   + [{text: ""}] + ($o.published | published_lines)
   end;
 

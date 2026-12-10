@@ -187,7 +187,7 @@ fn a_fake_target_holding_no_marker_keeps_a_targets_contract() {
         inapplicable(&report),
         [(
             "converged and reported",
-            "the target holds no marker of what it applied, so what an environment runs is \
+            "the target holds no marker of what it applied, so what an installation runs is \
              unread, and the group runs \"applied where no marker is held\" in its stead (119)"
         )],
         "{report}"

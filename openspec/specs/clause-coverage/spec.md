@@ -100,7 +100,7 @@ naming a part with no unit or no reason (core.33, section 12).
 
 #### Scenario: A part pending on a pass
 
-- **WHEN** the coverage check passes with 132 cited and its environments named as a part waiting on the first target
+- **WHEN** the coverage check passes with 132 cited and its installations named as a part waiting on the first target
 - **THEN** its output lists that part as pending with its unit and reason, and 132 as cited
 
 #### Scenario: A part of a clause nothing cites
@@ -111,7 +111,7 @@ naming a part with no unit or no reason (core.33, section 12).
 #### Scenario: The parts this unit leaves
 
 - **WHEN** the register is read as this unit leaves it
-- **THEN** it names as parts 132's environments, with the four counts of each repository's row, for the first target, and 132's notes, for the notes unit; 36 leaves the clauses that wait, 98 waits on the first target, and 114 still waits on bolt 5's first served projection, whose served layout will cite it
+- **THEN** it names as parts 132's installations, with the four counts of each repository's row, for the first target, and 132's notes, for the notes unit; 36 leaves the clauses that wait, 98 waits on the first target, and 114 still waits on bolt 5's first served projection, whose served layout will cite it
 
 ### Requirement: The clauses the statement added through 143 wait named
 

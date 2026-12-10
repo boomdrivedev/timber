@@ -4,5 +4,5 @@ expression: "asked(&text, &givens)"
 input_file: crates/timber/src/profiles/policy/file/wrong/a-prefix-in-a-reserved-space.toml
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
-layout, channels, the channel lib/beta, the channel web/beta, the channel lib/stable, the channel web/stable, environments, cache: answered
+layout, channels, the channel lib/beta, the channel web/beta, the channel lib/stable, the channel web/stable, installations, cache: answered
 declarations: the policy (policy file) refused: the component web declares the prefix "artifact/web-v", which enters artifact/, and no component's names may

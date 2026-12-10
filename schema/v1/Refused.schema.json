@@ -13,7 +13,7 @@
     "component",
     "version",
     "channel",
-    "environment",
+    "installation",
     "index",
     "source",
     "words",
@@ -51,8 +51,8 @@
       "type": ["string", "null"],
       "minLength": 1
     },
-    "environment": {
-      "description": "The environment the act was about, or null where it names none.",
+    "installation": {
+      "description": "The installation the act was about, or null where it names none.",
       "type": ["string", "null"],
       "minLength": 1
     },
@@ -85,7 +85,7 @@
       "component": null,
       "version": null,
       "channel": null,
-      "environment": null,
+      "installation": null,
       "index": null,
       "source": { "seam": "landing", "profile": "sluice" },
       "words": "refused: the output `site` is one no verdict names",
@@ -99,7 +99,7 @@
       "component": "lib",
       "version": "0.2.0",
       "channel": null,
-      "environment": null,
+      "installation": null,
       "index": "sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e",
       "source": { "seam": "policy", "profile": "file" },
       "words": "refused: the artifact lacks the claim `acceptance` its policy requires",

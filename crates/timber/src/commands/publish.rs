@@ -19,7 +19,7 @@
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
 //! core's answer carries it; then the policy it handed the keeper, by its
-//! revision and how many environments and channels it declares, or why
+//! revision and how many installations and channels it declares, or why
 //! it handed none (timbers-records-are-events-of-its-store-for-each-drive).
 //! The exit is the worst of the components' answers and the policy's.
 
@@ -174,9 +174,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
     match &publish.policy {
         Ok(policy) => writeln!(
             out,
-            "policy at {}: {} environments, {} channels",
+            "policy at {}: {} installations, {} channels",
             policy.revision,
-            policy.environments.len(),
+            policy.installations.len(),
             policy.channels.len()
         )?,
         Err(not) => {
@@ -256,8 +256,8 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
 mod tests {
     use timber_core::carry::{Carried, CarriedChannel, CarriedVersion, Marked};
     use timber_seams::{
-        ChannelId, ChannelName, DeclaredPolicy, Digest, EnvironmentName, Name, PolicyChannel,
-        PolicyEnvironment, RepositoryName, Revision, Seam,
+        ChannelId, ChannelName, DeclaredPolicy, Digest, InstallationName, Name, PolicyChannel,
+        PolicyInstallation, RepositoryName, Revision, Seam,
     };
 
     use super::*;
@@ -274,7 +274,7 @@ mod tests {
         DeclaredPolicy {
             branch: Branch::new("main"),
             revision: Revision::new("4f2a9c1"),
-            environments: vec![],
+            installations: vec![],
             channels: vec![],
         }
     }
@@ -376,9 +376,9 @@ mod tests {
 
     #[test]
     fn the_text_names_the_policy_before_the_components() {
-        let environment = |name: &str| PolicyEnvironment {
+        let installation = |name: &str| PolicyInstallation {
             component: ComponentName::new("lib"),
-            environment: EnvironmentName::new(name),
+            installation: InstallationName::new(name),
             channel: ChannelName::new("beta"),
             applied_by: None,
         };
@@ -389,7 +389,7 @@ mod tests {
             after: vec![],
         };
         let policy = DeclaredPolicy {
-            environments: vec![environment("srv"), environment("web")],
+            installations: vec![installation("srv"), installation("web")],
             channels: vec![channel("beta"), channel("eu"), channel("stable")],
             ..nothing()
         };
@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(
             written(publish.clone()),
             "recorded the root acme/site\n\
-             policy at 4f2a9c1: 2 environments, 3 channels\n\
+             policy at 4f2a9c1: 2 installations, 3 channels\n\
              lib unchanged since lib-v0.1.0\n"
         );
         let json = answer_json(&Ok(publish.clone()));
@@ -415,7 +415,7 @@ mod tests {
     fn a_policy_that_cannot_be_read_prints_its_words_and_exits_unreadable() {
         let unreadable = SeamError::unreadable(
             &Source::new(Seam::Policy, "file"),
-            "the environments",
+            "the installations",
             Some("bad table".into()),
         );
         let publish = Publish {
@@ -445,7 +445,7 @@ mod tests {
         assert_eq!(
             text,
             "recorded the root acme/site\n\
-             policy at 4f2a9c1: 0 environments, 0 channels\n\
+             policy at 4f2a9c1: 0 installations, 0 channels\n\
              no component was touched since its last release\n"
         );
     }
@@ -494,7 +494,7 @@ mod tests {
                 "carried acme/app's history to acme/site: 2 versions, 2 channels\n\
                  \x20 v1.0.0 passed over: acme/app does not hold it\n\
                  \x20 beta made at {index}, its head {head}\n\
-                 policy at 4f2a9c1: 0 environments, 0 channels\n\
+                 policy at 4f2a9c1: 0 installations, 0 channels\n\
                  no component was touched since its last release\n"
             )
         );

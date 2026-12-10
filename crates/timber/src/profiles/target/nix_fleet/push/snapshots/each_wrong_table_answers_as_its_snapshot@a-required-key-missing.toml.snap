@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/nix_fleet/push/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/nix_fleet/push/wrong/a-required-key-missing.toml
 ---
-read: the target (clan) could not read setting closure of environment srv of swancloud-srv; it said: the table names no closure, which is required: the output whose file names the machine's closure
+read: the target (clan) could not read setting closure of installation srv of swancloud-srv; it said: the table names no closure, which is required: the output whose file names the machine's closure

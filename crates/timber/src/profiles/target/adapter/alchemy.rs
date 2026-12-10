@@ -7,7 +7,7 @@
 //! `TIMBER_INDEX` as `index` and `TIMBER_AT` as `at`, among its stack's
 //! outputs. No run reads the host's own Alchemy or Cloudflare settings:
 //! `ALCHEMY_HOME` is the operation's empty folder, and each credential is
-//! handed by value in the variable the environment names
+//! handed by value in the variable the installation names
 //! (timber-meets-each-system-through-an-adapter, timber-keeps-no-credential).
 
 /// The adapter's name.
@@ -28,7 +28,7 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Environment, EnvironmentName, SeamError, Target,
+        ChannelId, ChannelName, ComponentName, Installation, InstallationName, SeamError, Target,
     };
 
     use super::super::definition::Handed;
@@ -70,10 +70,10 @@ mod tests {
         }
     }
 
-    /// The environment `production` of `control-plane`, its table `table`.
-    fn production(table: Value) -> Environment {
-        Environment {
-            name: EnvironmentName::new("production"),
+    /// The installation `production` of `control-plane`, its table `table`.
+    fn production(table: Value) -> Installation {
+        Installation {
+            name: InstallationName::new("production"),
             channel: ChannelId::new(
                 Some(ComponentName::new("control-plane")),
                 ChannelName::new("stable"),
@@ -133,10 +133,10 @@ mod tests {
         let alchemy = alchemy();
         let _git = git_at("r2", "");
         let target = target(&store, &credentials(dir.path()));
-        let environment = production(json!({ "stage": "production" }));
+        let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        target.apply(&environment, &version).unwrap();
-        assert_eq!(target.current(&environment), Ok(version.index().clone()));
+        target.apply(&installation, &version).unwrap();
+        assert_eq!(target.current(&installation), Ok(version.index().clone()));
         let calls = alchemy.calls();
         let asked: Vec<Vec<String>> = calls.iter().map(Call::args_text).collect();
         assert_eq!(
@@ -177,13 +177,13 @@ mod tests {
         let alchemy = alchemy();
         let _git = git_at("r2", "");
         let target = target(&store, &credentials(dir.path()));
-        let environment = production(json!({
+        let installation = production(json!({
             "stage": "staging",
             "folder": "workers/control-plane",
         }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        target.apply(&environment, &version).unwrap();
-        target.report(&environment).unwrap();
+        target.apply(&installation, &version).unwrap();
+        target.report(&installation).unwrap();
         let folder = Path::new(CHECKOUT).join("workers/control-plane");
         for call in alchemy.calls() {
             assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
@@ -250,8 +250,8 @@ mod tests {
         let alchemy = alchemy();
         let _git = git_at("r2", "");
         let target = target(&store, &credentials(dir.path()));
-        let environment = production(json!({ "stage": "production" }));
-        match target.current(&environment) {
+        let installation = production(json!({ "stage": "production" }));
+        match target.current(&installation) {
             Err(SeamError::Unreadable(u)) => assert_eq!(
                 u.said.as_deref(),
                 Some("Error: no state at control-plane/production/output")
@@ -259,9 +259,9 @@ mod tests {
             other => panic!("current of a stage never deployed answered {other:?}"),
         }
         let version = publish(&store, Some("r2"), &[], &[]);
-        target.apply(&environment, &version).unwrap();
+        target.apply(&installation, &version).unwrap();
         assert_eq!(
-            target.report(&environment).map(|r| r.digest),
+            target.report(&installation).map(|r| r.digest),
             Ok(version.index().clone())
         );
         let deploys = alchemy

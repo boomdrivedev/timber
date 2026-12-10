@@ -1,4 +1,4 @@
-# An environment's policy that is neither auto nor manual.
-[environments.prod]
+# An installation's policy that is neither auto nor manual.
+[installations.prod]
 channel = "stable"
 policy = "sometimes"

@@ -55,19 +55,19 @@ chain the store could only answer as last read says when, with its
 sync's own words (36, 61).
 
 Beside the channels are two parts of their own. The first is every
-environment the policy declares at the landed revision, of the
-component asked where status names one (136). Under `environments` come
+installation the policy declares at the landed revision, of the
+component asked where status names one (136). Under `installations` come
 four counts, how many run what they should, are behind, wait on a
-person and cannot be read, each environment in exactly one; then a line
-for each environment, its state, the channel it follows, what it runs
+person and cannot be read, each installation in exactly one; then a line
+for each installation, its state, the channel it follows, what it runs
 and since when, what it should run, and what its channel moves on. The
 line ends with what runs its apply, `applied by` then `ci`, `kind` or
-`schedule` and the name, where the environment's `runs` names one, and
+`schedule` and the name, where the installation's `runs` names one, and
 with nothing of it where it names none (see
-[what runs an environment's apply](/guides/integrations/targets/#what-runs-an-environments-apply)):
+[what runs an installation's apply](/guides/integrations/targets/#what-runs-an-installations-apply)):
 
 ```text
-environments
+installations
   0 running what they should, 1 behind, 0 waiting, 0 unreadable
   srv  behind on repository/stable: runs 0.2.0 (sha256:…) since 2026-11-05T09:00:00Z; should run 0.4.0 (sha256:…); applied by ci github-actions
        ahead, the versions between:
@@ -87,7 +87,7 @@ state is one of four: running what it should; behind, where its newest
 report names another index than its channel's head; waiting, where it
 waits on an approver and the channel its own is bound to is somewhere
 else, naming the approvers and that channel's head (41, 97); or
-unreadable, with the reason. An environment no counted report names,
+unreadable, with the reason. An installation no counted report names,
 one whose channel was never promoted among them, is unreadable saying
 so, never shown as converged (98). One that comes after others names
 them, and is never waiting on a person, since its channel moves on
@@ -97,7 +97,7 @@ before its target is asked anything: its signer for its kind, where it
 moves from, for a bound channel that the channel it is bound to held the
 version, and the claims its version carries.
 
-Beside an environment that is behind are the notes of every version
+Beside an installation that is behind are the notes of every version
 between what it runs and what it should, `ahead` where what it should
 run is higher and `back`, the versions whose changes it leaves, where it
 is lower: each release above the lower and at or below the higher, and
@@ -107,19 +107,19 @@ channels' changelog renders them (134). A version the channel skipped is
 among them. One version's notes that cannot be rendered are answered
 unreadable in its place and the others shown; where the local history
 no longer holds a commit between, the versions between are unreadable
-with git's words, and the environment's state is shown as it is (58).
+with git's words, and the installation's state is shown as it is (58).
 
-Status reads each environment's reports from timber's store for the
+Status reads each installation's reports from timber's store for the
 drive, where each apply records its report before it attaches it beside
 the index (61). Where the drive's sync is cut off, it answers from the
 reports as last read, saying `reports as last read` and when, with the
 sync's own words beneath; reports the store cannot read leave what the
-environment runs unreadable, with the store's words, and status still
+installation runs unreadable, with the store's words, and status still
 exits 0 (59, 60). A deleted store gets its reports back from `timber
 rebuild`, which records each report attached in the bound store (63). A report counts only
 through a signer the policy lets claim `report` (116), and status
 reaches no signer: a report signed by a key-service signer is
-unreadable naming the key, and its environment unread, until the policy
+unreadable naming the key, and its installation unread, until the policy
 carries the key's public half (C.7).
 
 The second part is what was published, from the publishes timber's
@@ -127,9 +127,9 @@ store for the drive holds, absent on a drive no publish recorded in
 (61). A chain that cannot be read, a fork the keeper refuses and a
 channel never promoted are three answers, each carrying the store's own
 words, and one channel's or one
-environment's answer leaves every other shown (58, 59).
+installation's answer leaves every other shown (58, 59).
 `timber status --json` prints the same answer as one document, each
-environment carrying what runs its apply as `applied_by`, one key, `ci`,
+installation carrying what runs its apply as `applied_by`, one key, `ci`,
 `kind` or `schedule`, whose value is the name, as the policy file writes
 `runs`, and no `applied_by` where it names none; and asking reaches no
 signer and no target and writes nothing but the host's copies (60).
@@ -139,12 +139,12 @@ signer and no target and writes nothing but the host's copies (60).
 The host's one serving process answers at `http://127.0.0.1:7420`, an
 address no setting moves (114). `http://127.0.0.1:7420/` shows every
 repository the host knows together, one row each: every channel's head
-version, and how many of its environments run what they should, are
+version, and how many of its installations run what they should, are
 behind, wait on a person or cannot be read; `/status.json` is the same
 answer for a program. `http://127.0.0.1:7420/<owner>/<name>/status`
 shows one repository whole: its channels and their chains, each
 promotion with who asked and the notes of the version it moved to, the
-same changelog the command line prints; every environment, in a table
+same changelog the command line prints; every installation, in a table
 of what it follows, its state, what it runs, what it should run and
 what it moves on, with a row beneath one that is behind for the
 versions between and each one's notes; and what this host published,
@@ -168,9 +168,9 @@ saying so.
 The herdr plugin, `plugins/herdr`, opens a pane as a split beside the
 pane a person is in. It shows every repository the host knows, one row
 each, as the root's answer gives them: every channel's head and the
-environments' four counts, or the answer given in their place. Opening a
+installations' four counts, or the answer given in their place. Opening a
 row shows that repository whole, as its own path answers: what
-`timber status --json` prints in its checkout. Of each environment it
+`timber status --json` prints in its checkout. Of each installation it
 shows the state and the channel it follows, then, one beneath the
 other, what it runs and since when or why that cannot be read, what it
 should run, what it waits on, and, beside one that is behind, the notes
@@ -192,7 +192,7 @@ command run in a checkout of it does.
 | the command line, to come | `attest`, with a machine-readable answer | designed |
 | Claude Code | a plugin whose skill and command read status and verdicts in a session, and refuse the ecosystem's own publish command where timber is bound | designed |
 | herdr | a pane beside the agents showing every repository the host knows and each one whole, read from the host's one serving process, which it starts where none answers | built |
-| Boomdrive, through millpond | a promotion waiting on approval, or an environment that failed to converge, handed to millpond, the inbox, as a capture | designed |
+| Boomdrive, through millpond | a promotion waiting on approval, or an installation that failed to converge, handed to millpond, the inbox, as a capture | designed |
 
 ## Adding one
 

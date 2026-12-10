@@ -1,4 +1,4 @@
-//! `timber apply`: one environment converged on the version its
+//! `timber apply`: one installation converged on the version its
 //! channel's chain names, the head's move checked as every check of a move
 //! checks it, a bound channel's version one its bound channel's chain
 //! held among them, and the claims the channel's policy requires of it
@@ -9,17 +9,17 @@
 //! every-act-resolves-a-name-to-a-digest-first,
 //! a-channels-head-is-read-from-its-chain).
 //!
-//! The environment, its channel and its target are learned through the
+//! The installation, its channel and its target are learned through the
 //! policy seam alone, at the governed branch's landed head
 //! (the-policy-is-read-from-a-landed-revision); the channel's head
 //! through the ledger seam alone, read from its chain and never from the
 //! channel's name in the store (a-channels-head-is-read-from-its-chain);
 //! the target through the binding's maker where the policy carries the
-//! repository's definition of the adapter the environment's `target`
+//! repository's definition of the adapter the installation's `target`
 //! table names (timber-meets-each-system-through-an-adapter), and
 //! otherwise through the one bound by that name
 //! (the-host-binds-its-seams-in-one-file). The
-//! target is handed the environment with its own settings as the policy
+//! target is handed the installation with its own settings as the policy
 //! answered them, and reads them itself (timber-keeps-no-credential,
 //! the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy).
 //!
@@ -31,12 +31,12 @@
 //! but that report beside the index it is about
 //! (timber-signs-only-what-its-own-party-observed,
 //! an-attestation-is-kept-only-beside-its-digest): only once the
-//! target's report names the index applied, and, where the environment
+//! target's report names the index applied, and, where the installation
 //! ran the head already, only where its newest report names another
 //! index or none, so a report the store failed to hold is made again and
 //! one held is never made twice. A chain the ledger answers as last read
 //! is not applied from, since its head may be behind the one held and an
-//! apply from it could take the environment back
+//! apply from it could take the installation back
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). What
 //! stops the target is the answer, in its own words
 //! (absent-refused-and-unreadable-are-three-answers).
@@ -44,7 +44,7 @@
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
-    ComponentName, Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held,
+    ComponentName, Digest, Envelope, Held, Installation, InstallationName, InstallationReport,
     Manifest, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId,
     Source, Target, Verified, Version, Why,
 };
@@ -56,7 +56,7 @@ use crate::{
     History, Landed, Promotion, Refusing, BOUND, LOCAL,
 };
 
-/// What an apply is asked: the environment of that name in the one
+/// What an apply is asked: the installation of that name in the one
 /// component named, or the only one declared
 /// (a-version-belongs-to-a-declared-component,
 /// a-channel-is-its-component-and-its-name), at the landed head of the
@@ -69,21 +69,21 @@ use crate::{
 pub struct ApplyAsk {
     pub branch: Branch,
     pub component: Option<ComponentName>,
-    pub environment: EnvironmentName,
+    pub installation: InstallationName,
     pub signer: SignerId,
     pub at: u64,
 }
 
-/// What an apply answers: the environment, its component, the channel it
+/// What an apply answers: the installation, its component, the channel it
 /// follows, and the version and index its chain's head names; whether the
-/// target was asked to apply it, which it is not where the environment
+/// target was asked to apply it, which it is not where the installation
 /// ran it already; what `current` answered before, and what the target's
 /// report says it `running` after, each its digest or its own answer, an
 /// unread one with its reason; and the `report` claim's digest, or the
 /// answer given in its place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Applied {
-    pub environment: EnvironmentName,
+    pub installation: InstallationName,
     pub component: ComponentName,
     pub channel: ChannelName,
     pub version: Version,
@@ -98,15 +98,16 @@ pub struct Applied {
 }
 
 /// The body of a report claim, what the host that ran an apply observed
-/// the target answer once it converged: the environment and its
+/// the target answer once it converged: the installation and its
 /// component, the channel it follows, the version and index applied, the
 /// digest the target reported it runs and the time the target says it
 /// converged, and `at`, the moment of the apply that made it, in seconds
-/// since the Unix epoch, by which an environment's newest report is
+/// since the Unix epoch, by which an installation's newest report is
 /// ordered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reported {
-    pub environment: EnvironmentName,
+    #[serde(alias = "environment")] // boom: allow environment
+    pub installation: InstallationName,
     pub component: ComponentName,
     pub channel: ChannelName,
     pub version: Version,
@@ -191,8 +192,8 @@ struct Head {
     before: Option<Promotion>,
 }
 
-/// The environment `ask` names converged on its channel's head, in this
-/// order: the environment found among those the policy declares at the
+/// The installation `ask` names converged on its channel's head, in this
+/// order: the installation found among those the policy declares at the
 /// branch's landed head, with its target table and its target: the one
 /// the binding's maker makes from the repository's definition of the
 /// table's adapter where the policy carries one, what stops the maker the
@@ -218,7 +219,7 @@ struct Head {
 /// made (absent-refused-and-unreadable-are-three-answers).
 ///
 /// A refusal is recorded through the keeper as a refusal of the act
-/// `apply`, naming the branch, the environment, its component, the channel
+/// `apply`, naming the branch, the installation, its component, the channel
 /// it follows and the version and index it was to apply where the apply
 /// learned them, after the answer is made
 /// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
@@ -227,7 +228,7 @@ pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<App
         branch: Some(ask.branch.clone()),
         revision: history.head(&ask.branch).ok(),
         component: ask.component.clone(),
-        environment: Some(ask.environment.clone()),
+        installation: Some(ask.installation.clone()),
         ..Refusing::of(Act::Apply, ask.at)
     };
     let answer = applying(seams, history, ask, &mut refusing);
@@ -250,32 +251,32 @@ fn applying(
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
 
-    // 2: the environment of that name in that component, its target
+    // 2: the installation of that name in that component, its target
     // table, and its target: made from the repository's definition of the
     // table's adapter where the policy carries one
     // (timber-meets-each-system-through-an-adapter), else the one bound
     // by that name (the-host-binds-its-seams-in-one-file,
     // a-channel-is-its-component-and-its-name).
-    let declared_environment = seams
+    let declared_installation = seams
         .policy
-        .environments(at_head.revision())?
+        .installations(at_head.revision())?
         .into_iter()
-        .find(|e| e.name == ask.environment && e.channel.component_name() == component.name)
+        .find(|e| e.name == ask.installation && e.channel.component_name() == component.name)
         .ok_or_else(|| {
             SeamError::absent(
                 &policy(),
                 format!(
-                    "environment {} of {} at {head}",
-                    ask.environment, component.name
+                    "installation {} of {} at {head}",
+                    ask.installation, component.name
                 ),
             )
         })?;
-    let table = declared_environment.target.ok_or_else(|| {
+    let table = declared_installation.target.ok_or_else(|| {
         SeamError::absent(
             &policy(),
             format!(
-                "target of environment {} of {} at {head}",
-                ask.environment, component.name
+                "target of installation {} of {} at {head}",
+                ask.installation, component.name
             ),
         )
     })?;
@@ -292,18 +293,18 @@ fn applying(
             )
         })?,
     };
-    let environment = Environment {
-        name: declared_environment.name,
-        channel: declared_environment.channel,
-        waits: declared_environment.waits,
+    let installation = Installation {
+        name: declared_installation.name,
+        channel: declared_installation.channel,
+        waits: declared_installation.waits,
         settings: table.settings,
     };
 
     // 3: the chain's head, the target asked nothing where there is
     // none.
-    refusing.channel = Some(environment.channel.name.clone());
+    refusing.channel = Some(installation.channel.name.clone());
     crate::carry::hand_roots(seams, history, &at_head)?;
-    let head_move = head_of(seams, &environment.channel)?;
+    let head_move = head_of(seams, &installation.channel)?;
     let (version, index) = (
         head_move.promotion.to.version.clone(),
         head_move.promotion.to.index.clone(),
@@ -325,8 +326,8 @@ fn applying(
     // a-channel-moves-only-from-the-version-it-is-at,
     // a-channel-is-its-component-and-its-name,
     // a-lapsed-signers-signature-is-made-and-expired).
-    let listed = listed(seams, &at_head, &environment.channel.name, &component.name)?;
-    let audience = Audience::Channel(environment.channel.clone());
+    let listed = listed(seams, &at_head, &installation.channel.name, &component.name)?;
+    let audience = Audience::Channel(installation.channel.clone());
     let required =
         policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
@@ -342,7 +343,7 @@ fn applying(
     )?;
     check::ran(&ask.branch, asker, &made)?;
     check::moves_from(
-        &environment.channel,
+        &installation.channel,
         head_move.before.as_ref(),
         &head_move.promotion,
     )?;
@@ -367,43 +368,43 @@ fn applying(
     }
     judging.judge(seams, &required)?.counted()?;
 
-    // 5: what the target says the environment should run, handed the
+    // 5: what the target says the installation should run, handed the
     // head, which it must answer
     // (a-channel-moves-only-from-the-version-it-is-at); and what it
     // runs, where nothing is applied if it runs the head already.
-    let desired = target.desired(&environment, &|| Ok(index.clone()))?;
+    let desired = target.desired(&installation, &|| Ok(index.clone()))?;
     if desired != index {
         return Err(SeamError::refused(
             &Source::new(Seam::Target, table.profile.as_str()),
             Why::Desired {
-                channel: environment.channel.clone(),
+                channel: installation.channel.clone(),
                 head: index,
                 desired,
             },
             None,
         ));
     }
-    let current = target.current(&environment);
+    let current = target.current(&installation);
     let already = current.as_ref() == Ok(&index);
 
     // 6: the version the move checked handed to the target, where it
     // runs it not already.
     if !already {
         let verified = Verified::new(index.clone(), version.clone(), tag(component, &version));
-        target.apply(&environment, &verified)?;
+        target.apply(&installation, &verified)?;
     }
 
-    // 7: what the target reports the environment runs after, and the
+    // 7: what the target reports the installation runs after, and the
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
-    let running = target.report(&environment);
+    let running = target.report(&installation);
     let report = reported(
         seams,
         &Converged {
             history,
             at_head: &at_head,
             component,
-            environment: &environment,
+            installation: &installation,
             profile: table.profile.as_str(),
             version: &version,
             index: &index,
@@ -413,9 +414,9 @@ fn applying(
         ask,
     );
     Ok(Applied {
-        environment: environment.name.clone(),
+        installation: installation.name.clone(),
         component: component.name.clone(),
-        channel: environment.channel.name.clone(),
+        channel: installation.channel.name.clone(),
         version,
         index,
         applied: !already,
@@ -431,7 +432,7 @@ struct Converged<'a> {
     history: &'a History,
     at_head: &'a Landed,
     component: &'a Component,
-    environment: &'a Environment,
+    installation: &'a Installation,
     profile: &'a str,
     version: &'a Version,
     index: &'a Digest,
@@ -445,7 +446,7 @@ struct Converged<'a> {
 /// an-attestation-is-kept-only-beside-its-digest). The target's own
 /// answer in its place where its report is not one, and unreadable naming
 /// both digests where it names another than the index applied, nothing
-/// signed for either. Where the environment ran the head already, the
+/// signed for either. Where the installation ran the head already, the
 /// digest of its newest report where that names the head, nothing signed,
 /// and its answer where it cannot be read. What stops the signer or the
 /// store is the answer, in its own words
@@ -456,13 +457,13 @@ fn reported(
     running: &SeamResult<Running>,
     ask: &ApplyAsk,
 ) -> SeamResult<Digest> {
-    let environment = &c.environment.name;
+    let installation = &c.installation.name;
     let running = running.as_ref().map_err(SeamError::clone)?;
     if running.digest != *c.index {
         return Err(SeamError::unreadable(
             &Source::new(Seam::Target, c.profile),
             format!(
-                "the report of {environment}, which names {} where {} was applied",
+                "the report of {installation}, which names {} where {} was applied",
                 running.digest, c.index
             ),
             None,
@@ -477,7 +478,7 @@ fn reported(
     // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
         let reporters = reporters(seams, c.at_head)?;
-        let reports = acted_reports(seams.ledger.as_ref(), environment, &c.component.name)?;
+        let reports = acted_reports(seams.ledger.as_ref(), installation, &c.component.name)?;
         match newest_of(seams, &reporters, &reports) {
             Ok(counted) if counted.newest.report.index == *c.index => {
                 let kept = reports
@@ -515,9 +516,9 @@ fn reported(
         }
     };
     let claim = Reported {
-        environment: environment.clone(),
+        installation: installation.clone(),
         component: c.component.name.clone(),
-        channel: c.environment.channel.name.clone(),
+        channel: c.installation.channel.name.clone(),
         version: c.version.clone(),
         index: c.index.clone(),
         runs: running.digest.clone(),
@@ -533,10 +534,10 @@ fn reported(
     // Recorded before it is attached: a keeper that cannot record it
     // leaves it unattached, its words the report's answer
     // (timber-records-a-report-before-it-attaches-it).
-    seams.ledger.record(&Record::Report(EnvironmentReport {
-        environment: environment.clone(),
+    seams.ledger.record(&Record::Report(InstallationReport {
+        installation: installation.clone(),
         component: c.component.name.clone(),
-        channel: c.environment.channel.name.clone(),
+        channel: c.installation.channel.name.clone(),
         index: c.index.clone(),
         envelope: envelope.clone(),
     }))?;
@@ -568,4 +569,61 @@ fn tagged(c: &Converged<'_>) -> SeamResult<Revision> {
                 format!("tag {tag} reached from {}", c.at_head.revision()),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn index() -> Digest {
+        Digest::of(b"index")
+    }
+
+    /// A report's body as a host signed it, naming its installation under
+    /// `key`.
+    fn body(key: &str) -> serde_json::Value {
+        let mut body = json!({
+            "component": "lib",
+            "channel": "stable",
+            "version": "1.3.0",
+            "index": index(),
+            "runs": Digest::of(b"runs"),
+            "converged_at": "2026-12-10T09:00:00Z",
+            "at": 1_700_000_000,
+        });
+        body[key] = json!("srv");
+        body
+    }
+
+    fn report_of(body: serde_json::Value) -> Claim {
+        Claim {
+            subject: index(),
+            kind: ClaimKind::Report,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body,
+        }
+    }
+
+    // Requirement: A report signed under the key of before reads as made
+    #[test]
+    fn reported_of_a_body_of_before_names_its_installation() {
+        let before = report_of(body("environment")); // boom: allow environment
+        let reported = Reported::of(&before).expect("a report of before reads as made");
+        assert_eq!(reported.installation, InstallationName::new("srv"));
+        assert_eq!(
+            Reported::of(&report_of(body("installation"))),
+            Some(reported)
+        );
+    }
+
+    #[test]
+    fn reported_writes_installation() {
+        let reported = Reported::of(&report_of(body("installation"))).unwrap();
+        let written = reported.claim(Revision::new("4f2a9c1")).body;
+        assert_eq!(written["installation"], "srv", "{written}");
+        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
+    }
 }

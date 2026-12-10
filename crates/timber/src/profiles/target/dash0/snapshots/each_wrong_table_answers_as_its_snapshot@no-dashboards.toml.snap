@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/dash0/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/dash0/wrong/no-dashboards.toml
 ---
-read: the target (dash0) could not read setting dashboards of environment deneb of dashboards; it said: dashboards is no list of the component's outputs whose files are dashboard files: it names no output; the dash0 target reads api, dataset, credential and dashboards
+read: the target (dash0) could not read setting dashboards of installation deneb of dashboards; it said: dashboards is no list of the component's outputs whose files are dashboard files: it names no output; the dash0 target reads api, dataset, credential and dashboards

@@ -114,8 +114,8 @@ impl Policy for Judged<'_> {
         self.at(revision)?.channels()
     }
 
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
-        self.at(revision)?.environments()
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        self.at(revision)?.installations()
     }
 
     fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
@@ -172,7 +172,7 @@ fn a_host_key_listed_is_a_signer_with_its_verifier_and_reach() {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Provenance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![laptop()],
                 asked_of: AskedOf::Every,
             }],
@@ -237,7 +237,7 @@ fn a_signer_may_claim_a_link_and_a_require_names_one() {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Link,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![main],
                 asked_of: AskedOf::Every,
             }],
@@ -404,7 +404,7 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Provenance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![laptop()],
                 asked_of: AskedOf::Every,
             }],
@@ -613,7 +613,7 @@ fn a_bound_channel_names_the_channel_it_is_bound_to() {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Provenance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![laptop()],
                 asked_of: AskedOf::Every,
             }],
@@ -734,7 +734,7 @@ fn a_rebuild() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Rebuild,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![NamedSigner {
             id: SignerId::new("verifier"),
             verified_by: "ssh-ed25519 VVVV".into(),
@@ -884,7 +884,7 @@ fn the_files_promoters_promote_every_given_whatever_a_line_names() {
             RequiredClaim {
                 kind: ClaimKind::Promotion,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![promoter("release", "RRRR")],
                 asked_of: AskedOf::Every,
             },
@@ -912,7 +912,7 @@ fn beta_with_no_line_requires_no_claim_and_names_its_one_promoter() {
 fn a_made_channel_requires_no_claim_and_is_promoted_by_every_signer_that_may_promote() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
+        "{}{}[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
         promoters_table(),
         signers()
     ));
@@ -1013,10 +1013,10 @@ fn approvers_under_a_hand_declared_channel_are_read() {
 }
 
 #[test]
-fn a_manual_environments_approvers_are_who_may_sign_a_persons_move_of_the_channel_it_makes() {
+fn a_manual_installations_approvers_are_who_may_sign_a_persons_move_of_the_channel_it_makes() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
+        "{}[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
         promoters_table()
     ));
     let mut all = givens(None);
@@ -1031,22 +1031,22 @@ fn a_manual_environments_approvers_are_who_may_sign_a_persons_move_of_the_channe
     );
 }
 
-// Requirement: The environments' words are read
+// Requirement: The installations' words are read
 
 #[test]
-fn an_environment_naming_its_target_is_read_and_makes_no_channel() {
+fn an_installation_naming_its_target_is_read_and_makes_no_channel() {
     let repo = Repo::new();
     let at = repo.at(
-        "[environments.site]\nchannel = \"stable\"\ntarget.nix_cache = { attic = \"fleet:site\" }\n",
+        "[installations.site]\nchannel = \"stable\"\ntarget.nix_cache = { attic = \"fleet:site\" }\n",
     );
     assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
 }
 
 #[test]
-fn environments_among_components_are_declared_per_component() {
+fn installations_among_components_are_declared_per_component() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[environments.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
+        "{}{}[installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
         component("lib"),
         component("web")
     ));
@@ -1055,20 +1055,20 @@ fn environments_among_components_are_declared_per_component() {
     assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
 }
 
-// Requirement: The profile answers the environments the file declares
+// Requirement: The profile answers the installations the file declares
 
-/// The environment `name` of `component`, following `channel`, waiting
+/// The installation `name` of `component`, following `channel`, waiting
 /// on `approvers` where `waits`, with `target`.
-fn environment(
+fn installation(
     component: Option<&str>,
     name: &str,
     channel: &str,
     waits: bool,
     approvers: &[&str],
     target: Option<(&str, serde_json::Value)>,
-) -> DeclaredEnvironment {
-    DeclaredEnvironment {
-        name: EnvironmentName::new(name),
+) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
         channel: id(component, channel),
         waits,
         approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
@@ -1082,16 +1082,16 @@ fn environment(
 }
 
 #[test]
-fn a_cache_environment_in_a_component_is_answered_with_its_target_as_written() {
+fn a_cache_installation_in_a_component_is_answered_with_its_target_as_written() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.swancloud-srv.cache]\nchannel = \"beta\"\n\
+        "{}[installations.swancloud-srv.cache]\nchannel = \"beta\"\n\
          target.nix_cache = {{ attic = \"fleet:swancloud\", closures = [\"swancloud-srv\"] }}\n",
         component("swancloud-srv")
     ));
     assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![environment(
+        repo.policy().installations(&at),
+        Ok(vec![installation(
             Some("swancloud-srv"),
             "cache",
             "beta",
@@ -1106,55 +1106,62 @@ fn a_cache_environment_in_a_component_is_answered_with_its_target_as_written() {
 }
 
 #[test]
-fn a_manual_environment_follows_its_made_channel_and_waits_on_its_approvers() {
+fn a_manual_installation_follows_its_made_channel_and_waits_on_its_approvers() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
+        "{}[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
         promoters_table()
     ));
     assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![environment(None, "prod", "prod", true, &["ci"], None)])
+        repo.policy().installations(&at),
+        Ok(vec![installation(
+            None,
+            "prod",
+            "prod",
+            true,
+            &["ci"],
+            None
+        )])
     );
 }
 
 #[test]
-fn an_environment_after_another_follows_its_made_channel() {
+fn an_installation_after_another_follows_its_made_channel() {
     let repo = Repo::new();
-    let at = repo.at("[environments.us]\nchannel = \"stable\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n");
+    let at = repo.at("[installations.us]\nchannel = \"stable\"\n\n\
+         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n");
     assert_eq!(
-        repo.policy().environments(&at),
+        repo.policy().installations(&at),
         Ok(vec![
-            environment(None, "eu", "eu", false, &[], None),
-            environment(None, "us", "stable", false, &[], None),
+            installation(None, "eu", "eu", false, &[], None),
+            installation(None, "us", "stable", false, &[], None),
         ])
     );
 }
 
 #[test]
-fn an_environment_with_no_target_is_answered_with_none() {
+fn an_installation_with_no_target_is_answered_with_none() {
     let repo = Repo::new();
-    let at = repo.at("[environments.prod]\nchannel = \"stable\"\n");
+    let at = repo.at("[installations.prod]\nchannel = \"stable\"\n");
     assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![environment(None, "prod", "stable", false, &[], None)])
+        repo.policy().installations(&at),
+        Ok(vec![installation(None, "prod", "stable", false, &[], None)])
     );
 }
 
 #[test]
-fn the_environments_are_ordered_by_component_and_then_name() {
+fn the_installations_are_ordered_by_component_and_then_name() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[environments.web.staging]\nchannel = \"beta\"\n\n\
-         [environments.web.cache]\nchannel = \"beta\"\n\n\
-         [environments.lib.docs]\nchannel = \"stable\"\n",
+        "{}{}[installations.web.staging]\nchannel = \"beta\"\n\n\
+         [installations.web.cache]\nchannel = \"beta\"\n\n\
+         [installations.lib.docs]\nchannel = \"stable\"\n",
         component("web"),
         component("lib")
     ));
     let names: Vec<(Option<String>, String)> = repo
         .policy()
-        .environments(&at)
+        .installations(&at)
         .unwrap()
         .into_iter()
         .map(|e| {
@@ -1175,8 +1182,8 @@ fn the_environments_are_ordered_by_component_and_then_name() {
 fn a_targets_settings_are_carried_as_written() {
     let repo = Repo::new();
     let at = repo.at(
-        "[environments.site]\nchannel = \"stable\"\n\n\
-         [environments.site.target.pushed]\nat = \"a place\"\ntries = 3\nshare = 0.5\non = true\n\
+        "[installations.site]\nchannel = \"stable\"\n\n\
+         [installations.site.target.pushed]\nat = \"a place\"\ntries = 3\nshare = 0.5\non = true\n\
          since = 2026-01-01T00:00:00Z\noutputs = [\"site\", \"docs\"]\nnested = { deeper = { key = \"value\" } }\n",
     );
     let settings = serde_json::json!({
@@ -1189,8 +1196,8 @@ fn a_targets_settings_are_carried_as_written() {
         "nested": { "deeper": { "key": "value" } },
     });
     assert_eq!(
-        repo.policy().environments(&at),
-        Ok(vec![environment(
+        repo.policy().installations(&at),
+        Ok(vec![installation(
             None,
             "site",
             "stable",
@@ -1201,30 +1208,30 @@ fn a_targets_settings_are_carried_as_written() {
     );
 }
 
-// Requirement: The repository defines adapters under `[adapters.<name>]`
+// Requirement: The repository defines the adapters its installations name under `[adapters.<name>]`
 
-/// `[environments.web.production]` of `web` following `stable`, its
+/// `[installations.web.production]` of `web` following `stable`, its
 /// target `fly` with `app`, beside `adapters`, the file's `[adapters]`
 /// tables as written.
 fn fly_production(adapters: &str) -> String {
     format!(
-        "{}{adapters}\n[environments.web.production]\nchannel = \"stable\"\n\
+        "{}{adapters}\n[installations.web.production]\nchannel = \"stable\"\n\
          target.fly = {{ app = \"acme-web\" }}\n",
         component("web")
     )
 }
 
-/// The one environment the file at `at` declares.
-fn the_one(repo: &Repo, at: &Revision) -> DeclaredEnvironment {
-    let environments = repo.policy().environments(at).unwrap();
-    let [one] = environments.as_slice() else {
-        panic!("the file declares {environments:?}")
+/// The one installation the file at `at` declares.
+fn the_one(repo: &Repo, at: &Revision) -> DeclaredInstallation {
+    let installations = repo.policy().installations(at).unwrap();
+    let [one] = installations.as_slice() else {
+        panic!("the file declares {installations:?}")
     };
     one.clone()
 }
 
 #[test]
-fn an_environment_carries_the_repositorys_definition_of_its_adapter() {
+fn an_installation_carries_the_repositorys_definition_of_its_adapter() {
     let repo = Repo::new();
     let at = repo.at(&fly_production(
         "[adapters.fly]\ncredentials = \"value\"\n\
@@ -1248,7 +1255,7 @@ fn an_environment_carries_the_repositorys_definition_of_its_adapter() {
 }
 
 #[test]
-fn an_environment_carries_no_definition_the_file_does_not_write() {
+fn an_installation_carries_no_definition_the_file_does_not_write() {
     let repo = Repo::new();
     let at = repo.at(&fly_production(
         "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
@@ -1277,28 +1284,28 @@ fn a_definition_is_carried_unjudged() {
     );
 }
 
-// Requirement: An environment's `runs` names one of three bindings
+// Requirement: An installation's `runs` names one of three bindings
 
-/// `environment`, its apply run by `by`.
-fn applied(environment: DeclaredEnvironment, by: AppliedBy) -> DeclaredEnvironment {
-    DeclaredEnvironment {
+/// `installation`, its apply run by `by`.
+fn applied(installation: DeclaredInstallation, by: AppliedBy) -> DeclaredInstallation {
+    DeclaredInstallation {
         applied_by: Some(by),
-        ..environment
+        ..installation
     }
 }
 
 #[test]
-fn an_environment_applied_by_ci_names_its_service() {
+fn an_installation_applied_by_ci_names_its_service() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.control-plane.production]\nchannel = \"stable\"\n\
+        "{}[installations.control-plane.production]\nchannel = \"stable\"\n\
          runs = {{ ci = \"github-actions\" }}\n",
         component("control-plane")
     ));
     assert_eq!(
-        repo.policy().environments(&at),
+        repo.policy().installations(&at),
         Ok(vec![applied(
-            environment(
+            installation(
                 Some("control-plane"),
                 "production",
                 "stable",
@@ -1312,11 +1319,11 @@ fn an_environment_applied_by_ci_names_its_service() {
 }
 
 #[test]
-fn an_environment_applied_by_a_kind_names_it_as_written() {
+fn an_installation_applied_by_a_kind_names_it_as_written() {
     for kind in ["timber/apply", "acme/apply@2"] {
         let repo = Repo::new();
         let at = repo.at(&format!(
-            "[environments.cache]\nchannel = \"beta\"\n\
+            "[installations.cache]\nchannel = \"beta\"\n\
              target.nix_cache = {{ attic = \"fleet:site\" }}\nruns = {{ kind = \"{kind}\" }}\n"
         ));
         assert_eq!(
@@ -1325,9 +1332,9 @@ fn an_environment_applied_by_a_kind_names_it_as_written() {
             "{kind}"
         );
         assert_eq!(
-            repo.policy().environments(&at),
+            repo.policy().installations(&at),
             Ok(vec![applied(
-                environment(
+                installation(
                     None,
                     "cache",
                     "beta",
@@ -1343,16 +1350,16 @@ fn an_environment_applied_by_a_kind_names_it_as_written() {
 }
 
 #[test]
-fn an_environment_applied_by_a_scheduler_names_it_as_written() {
+fn an_installation_applied_by_a_scheduler_names_it_as_written() {
     for scheduler in ["dagu", "systemd"] {
         let repo = Repo::new();
         let at = repo.at(&format!(
-            "[environments.close]\nchannel = \"stable\"\nruns = {{ schedule = \"{scheduler}\" }}\n"
+            "[installations.close]\nchannel = \"stable\"\nruns = {{ schedule = \"{scheduler}\" }}\n"
         ));
         assert_eq!(
-            repo.policy().environments(&at),
+            repo.policy().installations(&at),
             Ok(vec![applied(
-                environment(None, "close", "stable", false, &[], None),
+                installation(None, "close", "stable", false, &[], None),
                 AppliedBy::Schedule(scheduler.into()),
             )]),
             "{scheduler}"
@@ -1361,14 +1368,14 @@ fn an_environment_applied_by_a_scheduler_names_it_as_written() {
 }
 
 #[test]
-fn an_environment_applied_by_nothing_writes_no_runs() {
+fn an_installation_applied_by_nothing_writes_no_runs() {
     let repo = Repo::new();
-    let at = repo.at("[environments.site]\nchannel = \"stable\"\n\
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
          target.nix_cache = { attic = \"fleet:site\" }\n");
-    let answered = repo.policy().environments(&at).unwrap();
+    let answered = repo.policy().installations(&at).unwrap();
     assert_eq!(
         answered,
-        vec![environment(
+        vec![installation(
             None,
             "site",
             "stable",
@@ -1380,24 +1387,24 @@ fn an_environment_applied_by_nothing_writes_no_runs() {
     assert_eq!(answered[0].applied_by, None);
 }
 
-// Requirement: The environments are unreadable as the channels are
+// Requirement: The installations are unreadable as the channels are
 
 #[test]
-fn no_environment_declared_and_no_file_answer_an_empty_list() {
+fn no_installation_declared_and_no_file_answer_an_empty_list() {
     let repo = Repo::new();
     let none = repo.commit();
-    assert_eq!(repo.policy().environments(&none), Ok(vec![]));
+    assert_eq!(repo.policy().installations(&none), Ok(vec![]));
     let at = repo.at(&format!("{}[channels.edge]\n", ci_table()));
-    assert_eq!(repo.policy().environments(&at), Ok(vec![]));
+    assert_eq!(repo.policy().installations(&at), Ok(vec![]));
 }
 
-// Requirement: A manual environment has a channel of its own
+// Requirement: A manual installation has a channel of its own
 
 #[test]
 fn prod_waits_on_stable_with_a_channel_of_its_own() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
+        "{}[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n",
         ci_table()
     ));
     let mut all = givens(None);
@@ -1414,15 +1421,15 @@ fn prod_waits_on_stable_with_a_channel_of_its_own() {
     );
 }
 
-// Requirement: An after environment has a channel bound to theirs
+// Requirement: An after installation has a channel bound to theirs
 
-/// Bound to `to` and coming after `environments`, in their order.
-fn bound_after(to: &str, environments: &[&str]) -> Moves {
+/// Bound to `to` and coming after `installations`, in their order.
+fn bound_after(to: &str, installations: &[&str]) -> Moves {
     Moves::Bound {
         to: ChannelName::new(to),
-        after: environments
+        after: installations
             .iter()
-            .map(|e| EnvironmentName::new(*e))
+            .map(|e| InstallationName::new(*e))
             .collect(),
     }
 }
@@ -1431,8 +1438,8 @@ fn bound_after(to: &str, environments: &[&str]) -> Moves {
 fn eu_after_us_is_bound_to_us_and_comes_after_it() {
     let repo = Repo::new();
     let at = repo.at(
-        "[environments.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n",
+        "[installations.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n",
     );
     let mut all = givens(None);
     all.push(declared(id(None, "us"), bound("stable")));
@@ -1441,11 +1448,11 @@ fn eu_after_us_is_bound_to_us_and_comes_after_it() {
 }
 
 #[test]
-fn a_channel_an_after_makes_comes_after_its_environments_in_the_order_written() {
+fn a_channel_an_after_makes_comes_after_its_installations_in_the_order_written() {
     let repo = Repo::new();
     let at = repo.at(
-        "[environments.us]\nchannel = \"stable\"\n\n[environments.ca]\nchannel = \"stable\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
+        "[installations.us]\nchannel = \"stable\"\n\n[installations.ca]\nchannel = \"stable\"\n\n\
+         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
     );
     let mut all = givens(None);
     all.push(declared(
@@ -1456,22 +1463,22 @@ fn a_channel_an_after_makes_comes_after_its_environments_in_the_order_written() 
 }
 
 // Requirement: The policy for an after channel requires a report of each
-// environment
+// installation
 
-/// A report of `environment` by `signers`, asked of every artifact.
-fn report_of(environment: &str, signers: Vec<NamedSigner>) -> RequiredClaim {
+/// A report of `installation` by `signers`, asked of every artifact.
+fn report_of(installation: &str, signers: Vec<NamedSigner>) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Report,
         check: None,
-        environment: Some(EnvironmentName::new(environment)),
+        installation: Some(InstallationName::new(installation)),
         signers,
         asked_of: AskedOf::Every,
     }
 }
 
 /// `us` waiting on `stable`, and `eu` after it.
-const EU_AFTER_US: &str = "[environments.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
-     [environments.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n";
+const EU_AFTER_US: &str = "[installations.us]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+     [installations.eu]\nchannel = \"stable\"\nafter = [\"us\"]\n";
 
 #[test]
 fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promoter() {
@@ -1494,7 +1501,7 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
                 RequiredClaim {
                     kind: ClaimKind::Provenance,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![laptop()],
                     asked_of: AskedOf::Every,
                 },
@@ -1505,7 +1512,7 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
             approvers: Approvers::NoneNamed(vec![deployer.clone()]),
         })
     );
-    // us, which a manual environment makes, comes after none and
+    // us, which a manual installation makes, comes after none and
     // requires no report.
     assert_eq!(
         channel_policy(&repo, &at, &id(None, "us")),
@@ -1519,12 +1526,12 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
 }
 
 #[test]
-fn a_channel_after_two_environments_requires_a_report_of_each_in_the_order_written() {
+fn a_channel_after_two_installations_requires_a_report_of_each_in_the_order_written() {
     let repo = Repo::new();
     let at = repo.at(&format!(
         "{}[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
-         [environments.us]\nchannel = \"stable\"\n\n[environments.ca]\nchannel = \"stable\"\n\n\
-         [environments.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
+         [installations.us]\nchannel = \"stable\"\n\n[installations.ca]\nchannel = \"stable\"\n\n\
+         [installations.eu]\nchannel = \"stable\"\nafter = [\"us\", \"ca\"]\n",
         ci_table()
     ));
     let deployer = NamedSigner {
@@ -1603,13 +1610,13 @@ fn the_one_host_may_claim_provenance_alone_and_neither_promotes_nor_reports() {
     );
 }
 
-// Requirement: An environment's channel is named for it
+// Requirement: An installation's channel is named for it
 
 #[test]
 fn a_line_that_restates_prods_binding_adds_its_claims() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
+        "{}{}[installations.prod]\nchannel = \"stable\"\npolicy = \"manual\"\n\n\
          [channels.prod]\nbound_to = \"stable\"\nrequire = [{{ kind = \"provenance\", signers = [\"laptop\"] }}]\n",
         ci_table(),
         signers()
@@ -1622,7 +1629,7 @@ fn a_line_that_restates_prods_binding_adds_its_claims() {
         Ok(vec![RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![laptop()],
             asked_of: AskedOf::Every,
         },])
@@ -1698,7 +1705,7 @@ fn a_fragment_of_other_names_is_read_with_a_line_under_one() {
         &[RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![laptop()],
             asked_of: AskedOf::Every,
         },]
@@ -1784,7 +1791,7 @@ fn provenance_by(signers: Vec<NamedSigner>) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -2078,14 +2085,14 @@ fn acceptance_asks_its_provenance_of_every_artifact_and_its_verdict_of_built_one
                 RequiredClaim {
                     kind: ClaimKind::Provenance,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![laptop()],
                     asked_of: AskedOf::Every,
                 },
                 RequiredClaim {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("cli:test")),
-                    environment: None,
+                    installation: None,
                     signers: vec![the_box()],
                     asked_of: AskedOf::Built,
                 },
@@ -2133,7 +2140,7 @@ fn a_promotion_a_line_requires_is_asked_of_every_artifact() {
         Ok(vec![RequiredClaim {
             kind: ClaimKind::Promotion,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![ci()],
             asked_of: AskedOf::Every,
         }])
@@ -2153,7 +2160,7 @@ fn a_layouts_verdict_is_asked_of_every_artifact() {
         [RequiredClaim {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("cli:test")),
-            environment: None,
+            installation: None,
             signers: vec![the_box()],
             asked_of: AskedOf::Every,
         }]
@@ -2457,7 +2464,7 @@ const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 /// [`JUDGED_AT`], with the fragment `givens` beneath it, and its answer:
 /// acceptance, a layout, the channels and the policy of each channel in
 /// force, or of the given beta where the channels cannot be read, the
-/// environments, the keeping time and the declarations.
+/// installations, the keeping time and the declarations.
 fn asked(text: &[u8], givens: &str) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
@@ -2490,8 +2497,8 @@ fn asked(text: &[u8], givens: &str) -> String {
         asked.push((audience_name(&audience), answer));
     }
     asked.push((
-        "environments".into(),
-        at().and_then(|at| at.environments()).map(drop),
+        "installations".into(),
+        at().and_then(|at| at.installations()).map(drop),
     ));
     asked.push((
         "cache".into(),

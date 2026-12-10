@@ -3,25 +3,25 @@
 //! cachix, from the host that holds them, so a closure built on one host
 //! is realised on another from the cache alone.
 //!
-//! An environment names it in its `target` table, which names the cache
+//! An installation names it in its `target` table, which names the cache
 //! once and the outputs whose artifacts name closures, and nothing else:
 //! an attic cache as attic's own command names it, `<server>:<cache>`, or
 //! a Cachix cache by its name on Cachix with `credential`, the name of the
 //! host's credential holding its token:
 //!
 //! ```toml
-//! [environments.swancloud-srv.cache]
+//! [installations.swancloud-srv.cache]
 //! channel = "beta"
 //! target.nix_cache = { attic = "fleet:swancloud", closures = ["swancloud-srv"] }
 //!
-//! [environments.boomdrive.cachix-x86_64-linux]
+//! [installations.boomdrive.cachix-x86_64-linux]
 //! channel = "beta"
 //! target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }
 //! ```
 //!
 //! Any other key, both caches or neither, a `credential` beside `attic`,
 //! a `cachix` with none, an empty `closures`, or a cache or credential of
-//! another form is unreadable naming the environment and the key, at every
+//! another form is unreadable naming the installation and the key, at every
 //! operation, so no token is written where timber reads
 //! (timber-keeps-no-credential).
 //!
@@ -45,7 +45,7 @@
 //! unreadable, verbatim (absent-refused-and-unreadable-are-three-answers).
 //!
 //! - **attic**: `attic push <server>:<cache> <roots…>`. attic reads its
-//!   servers and the environment's token from its own configuration on
+//!   servers and the installation's token from its own configuration on
 //!   that host, `$XDG_CONFIG_HOME/attic/config.toml`, at the push: timber
 //!   passes it no token, sets none of its variables and reads nothing of
 //!   its configuration (timber-keeps-no-credential).
@@ -84,7 +84,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Environment, Head, Running, Seam, SeamError, SeamResult, Source, Store, Target,
+    Digest, Head, Installation, Running, Seam, SeamError, SeamResult, Source, Store, Target,
     Verified, Why,
 };
 
@@ -94,7 +94,7 @@ use crate::bindings::Credentials;
 use crate::profiles::run::Tool;
 use table::{Cache, Named, Table};
 
-/// The profile name an environment's `target` table names this target by.
+/// The profile name an installation's `target` table names this target by.
 pub const PROFILE: &str = "nix_cache";
 
 /// The variables removed from cachix's run: every one of the host's own
@@ -147,12 +147,12 @@ impl NixCache {
         Source::new(Seam::Target, PROFILE)
     }
 
-    /// What the environment runs, unread, since the cache keeps no
+    /// What the installation runs, unread, since the cache keeps no
     /// marker of what was pushed to it.
-    fn no_marker(&self, environment: &Environment, table: &Table) -> SeamError {
+    fn no_marker(&self, installation: &Installation, table: &Table) -> SeamError {
         SeamError::unreadable(
             &self.source,
-            format!("what {} runs", Named(environment)),
+            format!("what {} runs", Named(installation)),
             Some(format!(
                 "the Nix binary cache {} holds store paths by their hash and keeps no marker of \
                  what was pushed to it",
@@ -240,11 +240,15 @@ impl NixCache {
     /// the path of the file holding its token, looked up in the host's
     /// credentials by the name the table gives it, the file never opened
     /// (the-host-binds-its-seams-in-one-file).
-    fn push_of<'a>(&'a self, environment: &Environment, cache: &'a Cache) -> SeamResult<Push<'a>> {
+    fn push_of<'a>(
+        &'a self,
+        installation: &Installation,
+        cache: &'a Cache,
+    ) -> SeamResult<Push<'a>> {
         match cache {
             Cache::Attic(attic) => Ok(Push::Attic(attic)),
             Cache::Cachix { name, credential } => {
-                let named = Named(environment);
+                let named = Named(installation);
                 let path = token::path(
                     &self.credentials,
                     &cachix_credential(credential, &named),
@@ -273,7 +277,7 @@ enum Push<'a> {
     },
 }
 
-/// The Cachix cache's credential `name`, of the environment `of`, as this
+/// The Cachix cache's credential `name`, of the installation `of`, as this
 /// target names it in its answers.
 fn cachix_credential<'a>(name: &'a str, of: &'a Named<'a>) -> Credential<'a> {
     Credential {
@@ -303,14 +307,14 @@ fn host() -> String {
 impl Target for NixCache {
     /// The head the core handed, as a target that is pushed to answers
     /// it, once the table is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        Table::read(environment, &self.source)?;
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        Table::read(installation, &self.source)?;
         head()
     }
 
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        let table = Table::read(environment, &self.source)?;
-        Err(self.no_marker(environment, &table))
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        let table = Table::read(installation, &self.source)?;
+        Err(self.no_marker(installation, &table))
     }
 
     /// The roots of every closure the table names, read from the version's
@@ -319,9 +323,9 @@ impl Target for NixCache {
     /// up before the store is asked and its token read once every root is
     /// held; nothing runs before every closure is read, and neither attic
     /// nor cachix runs before every root is held.
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        let table = Table::read(environment, &self.source)?;
-        let push = self.push_of(environment, &table.cache)?;
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        let table = Table::read(installation, &self.source)?;
+        let push = self.push_of(installation, &table.cache)?;
         let index = nix_closure::index(self.store.as_ref(), version, &self.source)?;
         let store_dir = nix_closure::store_dir();
         let mut roots: Vec<StorePath> = Vec::new();
@@ -342,7 +346,7 @@ impl Target for NixCache {
                 credential,
                 path,
             } => {
-                let named = Named(environment);
+                let named = Named(installation);
                 let token =
                     token::read(path, &cachix_credential(credential, &named), &self.source)?;
                 self.push_cachix(name, &token, &roots)
@@ -350,8 +354,8 @@ impl Target for NixCache {
         }
     }
 
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        let table = Table::read(environment, &self.source)?;
-        Err(self.no_marker(environment, &table))
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        let table = Table::read(installation, &self.source)?;
+        Err(self.no_marker(installation, &table))
     }
 }

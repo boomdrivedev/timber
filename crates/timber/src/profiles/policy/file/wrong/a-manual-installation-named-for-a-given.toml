@@ -1,0 +1,4 @@
+# A manual installation that would make a channel the givens hold.
+[installations.beta]
+channel = "stable"
+policy = "manual"

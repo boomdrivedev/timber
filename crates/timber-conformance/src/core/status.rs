@@ -8,11 +8,11 @@
 //! the marker, the channels status shows on any machine, read from the
 //! ledger beside it, each channel's answer its own, as last read where
 //! the ledger no longer answers, the same with everything kept deleted,
-//! each in a world whose policy declares no environment, so status asks
+//! each in a world whose policy declares no installation, so status asks
 //! the landing, the policy and the ledger and the store nothing
 //! (a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 //! a-channel-is-its-component-and-its-name); the channels shown from a
-//! landing read as last fetched, saying when; and every environment the
+//! landing read as last fetched, saying when; and every installation the
 //! policy declares, what it should run from its channel's chain and what
 //! it runs from the newest counted report the fakes' apply attached, read
 //! from the store into the host's copy and never asked of the target,
@@ -29,14 +29,14 @@
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk};
 use timber_core::{
-    apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction,
-    EnvironmentCounts, EnvironmentStatus, Environments, HeadAt, MovesOn, Noted, Overview,
-    OverviewAsk, Promoted, Published, RebuildAsk, Runs, State, StatusAsk,
+    apply, overview, rebuild, row, status, ApplyAsk, Channel, ChannelStatus, Direction, HeadAt,
+    InstallationCounts, InstallationStatus, Installations, MovesOn, Noted, Overview, OverviewAsk,
+    Promoted, Published, RebuildAsk, Runs, State, StatusAsk,
 };
 use timber_fakes::{Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, EnvironmentName, Held, IndexMeta, Manifest, Moves, Name,
+    DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Moves, Name,
     NamedSigner, Read, Required, Revision, Seam, SeamError, Signer, SignerId, Store, TargetProfile,
     TargetTable, Version, Why,
 };
@@ -100,40 +100,40 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: the_landing_read_as_last_fetched,
         },
         Scenario {
-            name: "an environment running what it should",
+            name: "an installation running what it should",
             plays: None,
             cites: &[40, 43, 60, 91, 98],
-            run: an_environment_running_what_it_should,
+            run: an_installation_running_what_it_should,
         },
         Scenario {
-            name: "an environment behind, with the notes between",
+            name: "an installation behind, with the notes between",
             plays: None,
             cites: &[23, 60, 98, 134],
-            run: an_environment_behind_with_the_notes_between,
+            run: an_installation_behind_with_the_notes_between,
         },
         Scenario {
-            name: "an environment its channel moved back",
+            name: "an installation its channel moved back",
             plays: None,
             cites: &[34, 98, 134],
-            run: an_environment_its_channel_moved_back,
+            run: an_installation_its_channel_moved_back,
         },
         Scenario {
-            name: "an environment waiting on a person",
+            name: "an installation waiting on a person",
             plays: None,
             cites: &[41, 97, 98, 132],
-            run: an_environment_waiting_on_a_person,
+            run: an_installation_waiting_on_a_person,
         },
         Scenario {
-            name: "an environment after another",
+            name: "an installation after another",
             plays: None,
             cites: &[37, 41, 98],
-            run: an_environment_after_another,
+            run: an_installation_after_another,
         },
         Scenario {
-            name: "an environment no counted report names",
+            name: "an installation no counted report names",
             plays: None,
             cites: &[58, 98],
-            run: an_environment_no_counted_report_names,
+            run: an_installation_no_counted_report_names,
         },
         Scenario {
             name: "a report by a signer the policy lets claim none",
@@ -142,40 +142,40 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_report_by_a_signer_the_policy_lets_claim_none,
         },
         Scenario {
-            name: "an environment whose chain cannot be read, beside another",
+            name: "an installation whose chain cannot be read, beside another",
             plays: None,
             cites: &[58, 59, 98],
-            run: an_environment_whose_chain_cannot_be_read_beside_another,
+            run: an_installation_whose_chain_cannot_be_read_beside_another,
         },
         Scenario {
-            name: "an environment's reports and its chain as the keeper last read them",
+            name: "an installation's reports and its chain as the keeper last read them",
             plays: None,
             cites: &[59, 60, 98],
-            run: an_environments_reports_read_across_a_chain_as_last_read,
+            run: an_installations_reports_read_across_a_chain_as_last_read,
         },
         Scenario {
-            name: "S10 the environments as the keeper holds them, the store unreachable",
+            name: "S10 the installations as the keeper holds them, the store unreachable",
             plays: Some("S10"),
             cites: &[60, 61],
-            run: s10_the_environments_as_last_fetched_the_store_unreachable,
+            run: s10_the_installations_as_last_fetched_the_store_unreachable,
         },
         Scenario {
-            name: "S12 the environments answered again once rebuilt and stable brought back",
+            name: "S12 the installations answered again once rebuilt and stable brought back",
             plays: Some("S12"),
             cites: &[61, 63],
-            run: s12_the_environments_answered_again_from_the_keepers_reports,
+            run: s12_the_installations_answered_again_from_the_keepers_reports,
         },
         Scenario {
-            name: "one environment of each state, counted on the part and the row",
+            name: "one installation of each state, counted on the part and the row",
             plays: None,
             cites: &[98, 132],
-            run: one_environment_of_each_state_counted_on_the_part_and_the_row,
+            run: one_installation_of_each_state_counted_on_the_part_and_the_row,
         },
         Scenario {
-            name: "S11 each environment with what it should run and what it runs",
+            name: "S11 each installation with what it should run and what it runs",
             plays: Some("S11"),
             cites: &[56, 57, 98, 132],
-            run: s11_each_environment_with_what_it_should_run_and_what_it_runs,
+            run: s11_each_installation_with_what_it_should_run_and_what_it_runs,
         },
     ]
 }
@@ -393,19 +393,19 @@ fn channels_of(overview: &Overview) -> &[ChannelStatus] {
     }
 }
 
-/// The environments' part of `overview` in a world whose policy
-/// declares no environment: an empty list with four counts of none, so
-/// status had no environment's reports to ask the store for
+/// The installations' part of `overview` in a world whose policy
+/// declares no installation: an empty list with four counts of none, so
+/// status had no installation's reports to ask the store for
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// status-reads-what-an-environment-runs-from-its-reports).
-fn declares_no_environment(overview: &Overview) {
+fn declares_no_installation(overview: &Overview) {
     assert_eq!(
-        overview.environments,
-        Ok(Environments {
-            counts: EnvironmentCounts::default(),
-            environments: vec![],
+        overview.installations,
+        Ok(Installations {
+            counts: InstallationCounts::default(),
+            installations: vec![],
         }),
-        "the world's policy declares an environment"
+        "the world's policy declares an installation"
     );
 }
 
@@ -454,7 +454,7 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
     let (before, appended, record) = (reached(world), appends(world), world.record());
 
     let answer = asked(world);
-    declares_no_environment(&answer);
+    declares_no_installation(&answer);
     assert_eq!(
         answer.channels.as_ref().map(|c| &c.revision),
         Ok(&world.head),
@@ -541,7 +541,7 @@ fn s10_a_channel_read_as_last_read_the_store_unreachable(world: &FakeWorld) {
     let store = world.store_calls().len();
 
     let again = asked(world);
-    declares_no_environment(&again);
+    declares_no_installation(&again);
     let (before, after) = (channels_of(&first), channels_of(&again));
     assert_eq!(after.len(), before.len());
     for (was, is) in before.iter().zip(after) {
@@ -623,7 +623,7 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
     let before = reached(world);
 
     let answer = asked(world);
-    declares_no_environment(&answer);
+    declares_no_installation(&answer);
     let channels = channels_of(&answer);
     match &channels[0].at {
         Err(SeamError::Unreadable(u)) => {
@@ -794,14 +794,14 @@ fn the_landing_read_as_last_fetched(world: &FakeWorld) {
     assert_eq!(landing["said"], WORDS, "{json}");
 }
 
-// The environments: what each should run, read from its channel's chain,
+// The installations: what each should run, read from its channel's chain,
 // and what it runs, the newest counted report the fakes' apply attached
 // beside an index that chain moved to, fetched from the store into the
 // host's copy and never asked of the target
 // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 // status-reads-what-an-environment-runs-from-its-reports).
 
-/// The environments the scenarios declare: two on `stable`, and one
+/// The installations the scenarios declare: two on `stable`, and one
 /// that waits on [`OPS`] with a channel of its own.
 const SRV: &str = "srv";
 const EU: &str = "eu";
@@ -816,8 +816,8 @@ const GROWN: &str = "0.3.0";
 /// When the fake target's applies converge.
 const CONVERGED: &str = "2026-11-06T09:00:00Z";
 
-fn environment(name: &str) -> EnvironmentName {
-    EnvironmentName::new(name)
+fn installation(name: &str) -> InstallationName {
+    InstallationName::new(name)
 }
 
 fn channel(name: &str) -> ChannelId {
@@ -923,8 +923,8 @@ pub(crate) fn declares(
     let head = ok(world.history().head(&world.main), "the branch's head");
     world.fakes.policy.declares_at(
         &head,
-        DeclaredEnvironment {
-            name: environment(name),
+        DeclaredInstallation {
+            name: installation(name),
             channel: channel(follows),
             waits,
             approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
@@ -948,7 +948,7 @@ pub(crate) fn reported(world: &FakeWorld, name: &str, at: u64) -> Digest {
             &ApplyAsk {
                 branch: world.main.clone(),
                 component: None,
-                environment: environment(name),
+                installation: installation(name),
                 signer: SignerId::new(HOST),
                 at,
             },
@@ -958,7 +958,7 @@ pub(crate) fn reported(world: &FakeWorld, name: &str, at: u64) -> Digest {
     ok(applied.report, &format!("{name}'s report"))
 }
 
-/// What an environment runs where the host's apply at `at` reported
+/// What an installation runs where the host's apply at `at` reported
 /// `released`, its claim `claim`, read as `read`.
 fn runs(released: &Released, at: u64, claim: &Digest, read: Read) -> Runs {
     Runs {
@@ -980,25 +980,30 @@ fn at(released: &Released) -> HeadAt {
     }
 }
 
-/// The environments' part of `overview`, answered.
-fn environments_of(overview: &Overview) -> &Environments {
-    match &overview.environments {
-        Ok(environments) => environments,
-        Err(not) => panic!("the environments' part answered {not:?}"),
+/// The installations' part of `overview`, answered.
+fn installations_of(overview: &Overview) -> &Installations {
+    match &overview.installations {
+        Ok(installations) => installations,
+        Err(not) => panic!("the installations' part answered {not:?}"),
     }
 }
 
-/// The environment `name` of `overview`'s environments.
-fn of<'o>(overview: &'o Overview, name: &str) -> &'o EnvironmentStatus {
-    environments_of(overview)
-        .environments
+/// The installation `name` of `overview`'s installations.
+fn of<'o>(overview: &'o Overview, name: &str) -> &'o InstallationStatus {
+    installations_of(overview)
+        .installations
         .iter()
-        .find(|e| e.environment == environment(name))
-        .unwrap_or_else(|| panic!("no environment {name} in {:?}", overview.environments))
+        .find(|e| e.installation == installation(name))
+        .unwrap_or_else(|| panic!("no installation {name} in {:?}", overview.installations))
 }
 
-fn counts(converged: usize, behind: usize, waiting: usize, unreadable: usize) -> EnvironmentCounts {
-    EnvironmentCounts {
+fn counts(
+    converged: usize,
+    behind: usize,
+    waiting: usize,
+    unreadable: usize,
+) -> InstallationCounts {
+    InstallationCounts {
         converged,
         behind,
         waiting,
@@ -1017,7 +1022,7 @@ fn signs(world: &FakeWorld) -> usize {
         .count()
 }
 
-/// What status may not do while it reads the environments: ask a
+/// What status may not do while it reads the installations: ask a
 /// target, sign, or write to the store, all told
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 fn untouched(world: &FakeWorld) -> (usize, usize, usize) {
@@ -1051,7 +1056,7 @@ fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::SeamResult<T>) -> Stri
     }
 }
 
-fn an_environment_running_what_it_should(world: &FakeWorld) {
+fn an_installation_running_what_it_should(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
     world.promote_fake_by_person(STABLE, "0.1.0");
@@ -1093,9 +1098,9 @@ fn an_environment_running_what_it_should(world: &FakeWorld) {
     assert_eq!(srv.state, Ok(State::Converged));
     assert_eq!(
         srv.between, None,
-        "an environment running what it should has versions between"
+        "an installation running what it should has versions between"
     );
-    assert_eq!(environments_of(&answer).counts, counts(1, 0, 0, 0));
+    assert_eq!(installations_of(&answer).counts, counts(1, 0, 0, 0));
     assert_eq!(
         untouched(world),
         before,
@@ -1103,7 +1108,7 @@ fn an_environment_running_what_it_should(world: &FakeWorld) {
     );
 }
 
-fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
+fn an_installation_behind_with_the_notes_between(world: &FakeWorld) {
     let [first, second, third] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
     world.promote_fake_by_person(STABLE, "0.1.0");
@@ -1143,7 +1148,7 @@ fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
         "the versions between are not those above what srv runs, ascending, \
          each at its tag's revision with the notes its index names"
     );
-    assert_eq!(environments_of(&answer).counts, counts(0, 1, 0, 0));
+    assert_eq!(installations_of(&answer).counts, counts(0, 1, 0, 0));
     assert_eq!(
         untouched(world),
         before,
@@ -1151,7 +1156,7 @@ fn an_environment_behind_with_the_notes_between(world: &FakeWorld) {
     );
 }
 
-fn an_environment_its_channel_moved_back(world: &FakeWorld) {
+fn an_installation_its_channel_moved_back(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
     world.promote_fake_by_person(STABLE, "0.1.0");
@@ -1187,7 +1192,7 @@ fn an_environment_its_channel_moved_back(world: &FakeWorld) {
     );
 }
 
-fn an_environment_waiting_on_a_person(world: &FakeWorld) {
+fn an_installation_waiting_on_a_person(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     accepting(world, &[DESK], Some(STABLE));
     declares(world, DESK, DESK, true, &[OPS]);
@@ -1219,9 +1224,9 @@ fn an_environment_waiting_on_a_person(world: &FakeWorld) {
     );
     assert_eq!(desk.state, Ok(State::Waiting));
     assert_eq!(desk.between, None);
-    assert_eq!(environments_of(&answer).counts, counts(0, 0, 1, 0));
+    assert_eq!(installations_of(&answer).counts, counts(0, 0, 1, 0));
     let json = serde_json::to_value(&answer).expect("status serializes");
-    let desk = &json["environments"]["value"]["environments"][0];
+    let desk = &json["installations"]["value"]["installations"][0];
     assert_eq!(desk["approvers"], json!([OPS]), "{json}");
     assert_eq!(desk["moves_on"]["by"], "asking", "{json}");
     assert_eq!(desk["state"]["value"], "waiting", "{json}");
@@ -1230,12 +1235,12 @@ fn an_environment_waiting_on_a_person(world: &FakeWorld) {
 const FIRST: &str = "first";
 const SECOND: &str = "second";
 
-fn an_environment_after_another(world: &FakeWorld) {
+fn an_installation_after_another(world: &FakeWorld) {
     let [first, second, _] = three_versions(world);
     accepting(world, &[FIRST], Some(STABLE));
     world.fakes.policy.after(
         &channel(SECOND),
-        &[environment(FIRST)],
+        &[installation(FIRST)],
         &[reporter()],
         Required::Channel {
             claims: vec![],
@@ -1280,7 +1285,7 @@ fn an_environment_after_another(world: &FakeWorld) {
     assert_eq!(
         after.moves_on,
         Some(MovesOn::Reports {
-            after: vec![environment(FIRST)],
+            after: vec![installation(FIRST)],
         }),
         "second's channel does not move on first's reports"
     );
@@ -1291,7 +1296,7 @@ fn an_environment_after_another(world: &FakeWorld) {
     assert_eq!(
         after.state,
         Ok(State::Converged),
-        "an environment after another waited on a person"
+        "an installation after another waited on a person"
     );
     assert_eq!(
         of(&answer, FIRST).state,
@@ -1299,7 +1304,7 @@ fn an_environment_after_another(world: &FakeWorld) {
         "first, behind stable's {} on its own channel, is not waiting",
         second.version
     );
-    let json = serde_json::to_value(after).expect("an environment serializes");
+    let json = serde_json::to_value(after).expect("an installation serializes");
     assert_eq!(
         json["moves_on"],
         json!({ "by": "reports", "after": [FIRST] }),
@@ -1307,7 +1312,7 @@ fn an_environment_after_another(world: &FakeWorld) {
     );
 }
 
-fn an_environment_no_counted_report_names(world: &FakeWorld) {
+fn an_installation_no_counted_report_names(world: &FakeWorld) {
     three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
     world.promote_fake(STABLE, "0.1.0");
@@ -1316,7 +1321,7 @@ fn an_environment_no_counted_report_names(world: &FakeWorld) {
     let srv = of(&answer, SRV);
     let what = absent_what(&srv.runs);
     assert!(
-        what.contains("a counted report of environment srv of repository"),
+        what.contains("a counted report of installation srv of repository"),
         "srv's absence names another thing: {what}"
     );
     assert_eq!(
@@ -1324,7 +1329,7 @@ fn an_environment_no_counted_report_names(world: &FakeWorld) {
         srv.runs.as_ref().err(),
         "srv's state is not unread with the reason what it runs is"
     );
-    assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
+    assert_eq!(installations_of(&answer).counts, counts(0, 0, 0, 1));
 }
 
 /// A signer the policy lets claim a report, which is not the host's.
@@ -1341,15 +1346,15 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
     let srv = of(&answer, SRV);
     let what = absent_what(&srv.runs);
     assert!(
-        what.contains("a counted report of environment srv of repository"),
+        what.contains("a counted report of installation srv of repository"),
         "a report by a signer the policy lets claim none was counted: {what}"
     );
-    assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
+    assert_eq!(installations_of(&answer).counts, counts(0, 0, 0, 1));
     // Kept by the keeper, and never counted
     // (a-claim-counts-only-through-a-signer-the-policy-names).
     let kept: Vec<Digest> = timber_seams::Ledger::reports(
         &world.fakes.ledger,
-        &environment(SRV),
+        &installation(SRV),
         &timber_seams::ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
     )
     .expect("the keeper's reports of srv")
@@ -1367,7 +1372,7 @@ fn a_report_by_a_signer_the_policy_lets_claim_none(world: &FakeWorld) {
     );
 }
 
-fn an_environment_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) {
+fn an_installation_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) {
     let [first, ..] = three_versions(world);
     let edge = "edge";
     accepting(world, &[edge], None);
@@ -1404,10 +1409,10 @@ fn an_environment_whose_chain_cannot_be_read_beside_another(world: &FakeWorld) {
         Ok(State::Converged),
         "srv was not shown beside web"
     );
-    assert_eq!(environments_of(&answer).counts, counts(1, 0, 0, 1));
+    assert_eq!(installations_of(&answer).counts, counts(1, 0, 0, 1));
 }
 
-fn an_environments_reports_read_across_a_chain_as_last_read(world: &FakeWorld) {
+fn an_installations_reports_read_across_a_chain_as_last_read(world: &FakeWorld) {
     const WORDS: &str = "connection refused";
     let [_, second, _] = three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
@@ -1466,11 +1471,11 @@ pub(crate) fn one_behind_and_one_not(world: &FakeWorld) -> [Released; 3] {
     released
 }
 
-fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld) {
+fn s10_the_installations_as_last_fetched_the_store_unreachable(world: &FakeWorld) {
     const WORDS: &str = "connection refused";
     one_behind_and_one_not(world);
     let first = asked_at(world, ASKED);
-    assert_eq!(environments_of(&first).counts, counts(1, 1, 0, 0));
+    assert_eq!(installations_of(&first).counts, counts(1, 1, 0, 0));
     for op in [
         StoreOp::PutBytes,
         StoreOp::PutArtifact,
@@ -1489,13 +1494,13 @@ fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld)
     let writes = world.writes().len();
     let signed = world.fakes.signer.calls().len();
 
-    // The environments, the channels and the record are the keeper's:
+    // The installations, the channels and the record are the keeper's:
     // the store unreachable, status answers them as before.
     let again = asked_at(world, ASKED);
     assert_eq!(
-        environments_of(&again),
-        environments_of(&first),
-        "the environments answered otherwise with the store unreachable"
+        installations_of(&again),
+        installations_of(&first),
+        "the installations answered otherwise with the store unreachable"
     );
     assert_eq!(
         again.channels, first.channels,
@@ -1516,7 +1521,7 @@ fn s10_the_environments_as_last_fetched_the_store_unreachable(world: &FakeWorld)
     );
 }
 
-fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorld) {
+fn s12_the_installations_answered_again_from_the_keepers_reports(world: &FakeWorld) {
     // stable promoted twice by the gate, srv reporting the first version
     // and eu the second.
     three_versions(world);
@@ -1535,11 +1540,11 @@ fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorl
     promote(VERSION);
     reported(world, EU, WHEN + 60);
     let before = asked(world);
-    assert_eq!(environments_of(&before).counts, counts(1, 1, 0, 0));
+    assert_eq!(installations_of(&before).counts, counts(1, 1, 0, 0));
 
     // timber_local deleted and the record rebuilt: the keeper holds the
     // publishes and reports again, and the rebuild appends no promotion,
-    // so stable is empty and each environment following it says so.
+    // so stable is empty and each installation following it says so.
     world.delete_record();
     let head = ok(world.history().head(&world.main), "the branch's head");
     ok(
@@ -1575,7 +1580,7 @@ fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorl
 
     // The gate's next act on stable, a promotion to the version it was
     // at, brings its chain back from the claims attached in the store:
-    // the channels and the environments answer as before.
+    // the channels and the installations answer as before.
     let there = promote(VERSION);
     assert!(
         matches!(there, timber_core::Promoted::There { .. }),
@@ -1587,12 +1592,12 @@ fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorl
         "the channels answered otherwise once the gate brought stable's chain"
     );
     assert_eq!(
-        again.environments, before.environments,
-        "the environments answered otherwise once the gate brought stable's chain"
+        again.installations, before.installations,
+        "the installations answered otherwise once the gate brought stable's chain"
     );
 }
 
-fn one_environment_of_each_state_counted_on_the_part_and_the_row(world: &FakeWorld) {
+fn one_installation_of_each_state_counted_on_the_part_and_the_row(world: &FakeWorld) {
     one_behind_and_one_not(world);
     accepting(world, &[BETA], None);
     accepting(world, &[DESK], Some(STABLE));
@@ -1602,12 +1607,12 @@ fn one_environment_of_each_state_counted_on_the_part_and_the_row(world: &FakeWor
     reported(world, DESK, WHEN + 120);
 
     let answer = asked(world);
-    let states: Vec<(&str, Result<State, &'static str>)> = environments_of(&answer)
-        .environments
+    let states: Vec<(&str, Result<State, &'static str>)> = installations_of(&answer)
+        .installations
         .iter()
         .map(|e| {
             (
-                e.environment.as_str(),
+                e.installation.as_str(),
                 e.state.as_ref().copied().map_err(|_| "unread"),
             )
         })
@@ -1620,12 +1625,12 @@ fn one_environment_of_each_state_counted_on_the_part_and_the_row(world: &FakeWor
             ("lab", Err("unread")),
             (SRV, Ok(State::Behind)),
         ],
-        "the environments are not one of each state, in the policy's order"
+        "the installations are not one of each state, in the policy's order"
     );
-    assert_eq!(environments_of(&answer).counts, counts(1, 1, 1, 1));
+    assert_eq!(installations_of(&answer).counts, counts(1, 1, 1, 1));
     let row = row(&world.repository(), &answer);
     assert_eq!(
-        row.environments,
+        row.installations,
         Ok(counts(1, 1, 1, 1)),
         "the row's counts are not the part's"
     );
@@ -1636,15 +1641,16 @@ fn one_environment_of_each_state_counted_on_the_part_and_the_row(world: &FakeWor
         ("waiting", 1),
         ("unreadable", 1),
     ] {
-        assert_eq!(json["environments"]["value"][key], n, "{json}");
+        assert_eq!(json["installations"]["value"][key], n, "{json}");
         assert_eq!(
-            serde_json::to_value(&answer).expect("status serializes")["environments"]["value"][key],
+            serde_json::to_value(&answer).expect("status serializes")["installations"]["value"]
+                [key],
             n
         );
     }
 }
 
-fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWorld) {
+fn s11_each_installation_with_what_it_should_run_and_what_it_runs(world: &FakeWorld) {
     let [first, _, third] = one_behind_and_one_not(world);
     let answer = asked(world);
     let shown: Vec<(
@@ -1652,12 +1658,12 @@ fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWor
         &timber_seams::SeamResult<HeadAt>,
         Option<&Digest>,
         Option<State>,
-    )> = environments_of(&answer)
-        .environments
+    )> = installations_of(&answer)
+        .installations
         .iter()
         .map(|e| {
             (
-                e.environment.as_str(),
+                e.installation.as_str(),
                 &e.should,
                 e.runs.as_ref().ok().map(|r| &r.index),
                 e.state.as_ref().ok().copied(),
@@ -1680,7 +1686,7 @@ fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWor
                 Some(State::Behind)
             ),
         ],
-        "status does not name each environment with what it should run, what it runs \
+        "status does not name each installation with what it should run, what it runs \
          and whether they differ"
     );
     // As a program reads it.
@@ -1689,8 +1695,8 @@ fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWor
         .into_iter()
         .enumerate()
     {
-        let shown = &json["environments"]["value"]["environments"][n];
-        assert_eq!(shown["environment"], name, "{json}");
+        let shown = &json["installations"]["value"]["installations"][n];
+        assert_eq!(shown["installation"], name, "{json}");
         assert_eq!(shown["should"]["value"]["version"], GROWN, "{json}");
         assert_eq!(
             shown["should"]["value"]["index"],
@@ -1712,7 +1718,7 @@ fn s11_each_environment_with_what_it_should_run_and_what_it_runs(world: &FakeWor
     }
     // The row made from it.
     assert_eq!(
-        row(&world.repository(), &answer).environments,
+        row(&world.repository(), &answer).installations,
         Ok(counts(1, 1, 0, 0)),
         "the row's counts are not one running what it should and one behind"
     );

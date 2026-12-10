@@ -31,14 +31,14 @@
         "said": "database disk image is malformed"
       }
     },
-    "environments": {
+    "installations": {
       "answer": "absent",
       "absent": {
         "source": {
           "seam": "target",
           "profile": "unread"
         },
-        "what": "environment of agentplot/beta"
+        "what": "installation of agentplot/beta"
       }
     },
     "published": {

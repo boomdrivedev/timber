@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/adapter/definition.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-default-naming-a-setting.toml
 ---
-read: [adapters.fly] in the repository's .config/timber.toml names {{app}} in settings.config.default, and a default names {{component}} and {{environment}} alone
+read: [adapters.fly] in the repository's .config/timber.toml names {{app}} in settings.config.default, and a default names {{component}} and {{installation}} alone

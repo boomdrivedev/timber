@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName,
-    HeldReports, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReports,
+    InstallationName, Ledger, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult,
     Source, StoreSync,
 };
 use weir_resident::store::{DriveId, OpenError};
@@ -398,13 +398,13 @@ impl Ledger for Client {
 
     fn reports(
         &self,
-        environment: &EnvironmentName,
+        installation: &InstallationName,
         component: &ComponentName,
     ) -> SeamResult<HeldReports> {
         self.ask(
             false,
             Ask::Reports {
-                environment: environment.clone(),
+                installation: installation.clone(),
                 component: component.clone(),
             },
         )
@@ -439,7 +439,7 @@ mod tests {
 
     use tempfile::TempDir;
     use timber_seams::{
-        AppliedBy, Branch, ChannelName, PolicyChannel, PolicyEnvironment, Revision, Version,
+        AppliedBy, Branch, ChannelName, PolicyChannel, PolicyInstallation, Revision, Version,
     };
     use weir_attach::{HostKey, KeyError, KeyName, KeyStore};
 
@@ -478,9 +478,9 @@ mod tests {
         DeclaredPolicy {
             branch: Branch::new("main"),
             revision: Revision::new("4f2a9c1"),
-            environments: vec![PolicyEnvironment {
+            installations: vec![PolicyInstallation {
                 component: ComponentName::new("lib"),
-                environment: EnvironmentName::new("srv"),
+                installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: Some(AppliedBy::Kind("timber/apply".into())),
             }],
@@ -664,7 +664,7 @@ mod tests {
             component: Some(ComponentName::new("lib")),
             version: Some(Version::new("0.2.0")),
             channel: Some(ChannelName::new("beta")),
-            environment: Some(timber_seams::EnvironmentName::new("srv")),
+            installation: Some(timber_seams::InstallationName::new("srv")),
             index: Some(Digest::of(b"0.2.0")),
             source: Source::new(Seam::Policy, "file"),
             words: "refused: the claim `rebuild` is wanting".into(),

@@ -26,9 +26,9 @@
 
 use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
-    DeclaredPolicy, Digest, Envelope, EnvironmentName, EnvironmentReport, HeldReport, Ledger, Link,
-    NotesFrom, PolicyChannel, PolicyEnvironment, Publish, Read, Record, Revision, Seam, SeamError,
-    Signature, SignerId, Source, Version, Why, IN_TOTO,
+    DeclaredPolicy, Digest, Envelope, HeldReport, InstallationName, InstallationReport, Ledger,
+    Link, NotesFrom, PolicyChannel, PolicyInstallation, Publish, Read, Record, Revision, Seam,
+    SeamError, Signature, SignerId, Source, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
@@ -439,9 +439,9 @@ fn publish(component: &str, version: &str) -> Publish {
 
 /// A report of `srv` of `web` following `stable`, about `index`, its
 /// envelope `envelope`.
-fn report(index: &Digest, envelope: &Envelope) -> EnvironmentReport {
-    EnvironmentReport {
-        environment: EnvironmentName::new("srv"),
+fn report(index: &Digest, envelope: &Envelope) -> InstallationReport {
+    InstallationReport {
+        installation: InstallationName::new("srv"),
         component: ComponentName::new("web"),
         channel: ChannelName::new("stable"),
         index: index.clone(),
@@ -449,8 +449,8 @@ fn report(index: &Digest, envelope: &Envelope) -> EnvironmentReport {
     }
 }
 
-fn srv() -> (EnvironmentName, ComponentName) {
-    (EnvironmentName::new("srv"), ComponentName::new("web"))
+fn srv() -> (InstallationName, ComponentName) {
+    (InstallationName::new("srv"), ComponentName::new("web"))
 }
 
 fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
@@ -473,7 +473,7 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
         component: Some(ComponentName::new("lib")),
         version: Some(Version::new("0.2.0")),
         channel: Some(ChannelName::new("stable")),
-        environment: None,
+        installation: None,
         index: Some(Digest::of(b"0.2.0's index")),
         source: Source::new(Seam::Policy, "file"),
         words: "refused: the claim `acceptance` is wanting".into(),
@@ -496,8 +496,8 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
         [made],
         "lib's publishes read back are not the one recorded"
     );
-    let (environment, component) = srv();
-    let reports = ok(ledger.reports(&environment, &component), "srv's reports");
+    let (installation, component) = srv();
+    let reports = ok(ledger.reports(&installation, &component), "srv's reports");
     assert_eq!(
         reports.reports,
         [HeldReport { index, envelope }],
@@ -537,9 +537,9 @@ fn a_record_given_twice_held_once(rig: &dyn LedgerRig) {
             &format!("the {time} record of one report"),
         );
     }
-    let (environment, component) = srv();
+    let (installation, component) = srv();
     assert_eq!(
-        ok(ledger.reports(&environment, &component), "srv's reports").reports,
+        ok(ledger.reports(&installation, &component), "srv's reports").reports,
         [HeldReport { index, envelope }],
         "a report recorded twice is held twice"
     );
@@ -577,12 +577,12 @@ fn publishes_of_two_components_apart(rig: &dyn LedgerRig) {
 
 fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
     let ledger = rig.ledger();
-    let (environment, component) = srv();
+    let (installation, component) = srv();
     absent(
-        ledger.reports(&environment, &component),
+        ledger.reports(&installation, &component),
         Seam::Ledger,
         "srv",
-        "the reports of an environment never reported",
+        "the reports of an installation never reported",
     );
     let first = rig.promotion(&stable(), 1);
     let second = rig.promotion(&stable(), 2);
@@ -593,16 +593,16 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
             "the record of a report",
         );
     }
-    let other = EnvironmentReport {
-        environment: EnvironmentName::new("ap"),
+    let other = InstallationReport {
+        installation: InstallationName::new("ap"),
         ..report(&newer, &rig.promotion(&stable(), 3))
     };
     ok(
         ledger.record(&Record::Report(other)),
-        "the record of another environment's report",
+        "the record of another installation's report",
     );
     assert_eq!(
-        ok(ledger.reports(&environment, &component), "srv's reports").reports,
+        ok(ledger.reports(&installation, &component), "srv's reports").reports,
         [
             HeldReport {
                 index: older,
@@ -697,7 +697,7 @@ fn refusal(rig: &dyn LedgerRig) -> ActRefused {
         component: Some(ComponentName::new("lib")),
         version: Some(Version::new("0.2.0")),
         channel: Some(ChannelName::new("stable")),
-        environment: None,
+        installation: None,
         index: Some(Digest::of(b"0.2.0's index")),
         source: Source::new(Seam::Policy, "file"),
         words: "refused: the claim `acceptance` is wanting".into(),
@@ -720,9 +720,9 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
     DeclaredPolicy {
         branch: Branch::new("main"),
         revision: Revision::new(revision),
-        environments: vec![PolicyEnvironment {
+        installations: vec![PolicyInstallation {
             component: lib,
-            environment: EnvironmentName::new("srv"),
+            installation: InstallationName::new("srv"),
             channel: ChannelName::new("beta"),
             applied_by: Some(AppliedBy::Kind("timber/apply".into())),
         }],
@@ -736,7 +736,7 @@ fn eu() -> PolicyChannel {
         component: ComponentName::new("lib"),
         channel: ChannelName::new("eu"),
         bound_to: Some(ChannelName::new("us")),
-        after: vec![EnvironmentName::new("us")],
+        after: vec![InstallationName::new("us")],
     }
 }
 
@@ -784,12 +784,12 @@ fn a_policy_back_as_it_was(rig: &dyn LedgerRig) {
     );
 }
 
-/// A keeper holding no policy records one declaring no environment and no
+/// A keeper holding no policy records one declaring no installation and no
 /// channel: held, and its policies absent.
 fn a_first_policy_that_declares_nothing(rig: &dyn LedgerRig) {
     let ledger = rig.ledger();
     let nothing = DeclaredPolicy {
-        environments: vec![],
+        installations: vec![],
         channels: vec![],
         ..policy("4f2a9c1", &[])
     };

@@ -21,8 +21,8 @@ use timber_core::{
 use timber_fakes::{FakeSharedHistory, FakeTarget, Fakes, Fault, PolicyOp, StoreOp, Times};
 use timber_seams::{
     AppliedBy, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredEnvironment, Digest, Ecosystem,
-    EcosystemName, EnvironmentName, Held, IndexMeta, Ledger, Left, Manifest, Moves, NamedSigner,
+    ChannelName, Check, Claim, ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem,
+    EcosystemName, Held, IndexMeta, InstallationName, Ledger, Left, Manifest, Moves, NamedSigner,
     Outcome, Output, OutputName, Pinned, Promotion, PushedRef, Report, Required, RequiredClaim,
     Revision, Seam, SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable,
     Verdict, Version,
@@ -561,7 +561,7 @@ fn pinning_one_of_each_served(host: &Host) {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Promotion,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![NamedSigner {
                     id: SignerId::new("ci"),
                     verified_by: "ci's key".into(),
@@ -963,7 +963,7 @@ fn verify_prints_the_notes_after_the_claims() {
 // Requirement: Verify lists reports as it lists every claim
 
 #[test]
-fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
+fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
     let host = Host::new();
     let (code, published) = host.run(&["publish", "HEAD", "--json"]);
     assert_eq!(code, 0, "{published}");
@@ -974,9 +974,9 @@ fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
             .expect("the index"),
     )
     .unwrap();
-    let srv = EnvironmentName::new("srv");
+    let srv = InstallationName::new("srv");
     let report = Reported {
-        environment: srv.clone(),
+        installation: srv.clone(),
         component: ComponentName::new("repository"),
         channel: ChannelName::new("stable"),
         version: Version::new("0.1.0"),
@@ -997,7 +997,7 @@ fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Report,
                 check: None,
-                environment: Some(srv),
+                installation: Some(srv),
                 signers: vec![NamedSigner {
                     id: SignerId::new("host"),
                     verified_by: "the host's key".into(),
@@ -1022,7 +1022,7 @@ fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
         .iter()
         .find(|c| c["kind"] == "report")
         .expect("no report listed");
-    assert_eq!(told["environment"], "srv", "{told}");
+    assert_eq!(told["installation"], "srv", "{told}");
     assert_eq!(told["made_by"], "host", "{told}");
     assert_eq!(told["counts"], true, "{told}");
     assert_eq!(told["envelope"], envelope.digest().as_str(), "{told}");
@@ -1030,8 +1030,8 @@ fn verify_lists_a_report_with_its_signer_and_the_environment_it_reports() {
         claims
             .iter()
             .filter(|c| c["kind"] != "report")
-            .all(|c| c.get("environment").is_none()),
-        "a claim other than the report names an environment: {json}"
+            .all(|c| c.get("installation").is_none()),
+        "a claim other than the report names an installation: {json}"
     );
 }
 
@@ -1062,7 +1062,7 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
         claims: vec![RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![host_signer()],
             asked_of: AskedOf::Every,
         }],
@@ -1141,8 +1141,8 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
     for name in declared {
         host.fakes.policy.declares_at(
             &host.head,
-            DeclaredEnvironment {
-                name: EnvironmentName::new(*name),
+            DeclaredInstallation {
+                name: InstallationName::new(*name),
                 channel: stable(),
                 waits: false,
                 approvers: vec![],
@@ -1155,7 +1155,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
             },
         );
     }
-    let after: Vec<EnvironmentName> = after.iter().map(|e| EnvironmentName::new(*e)).collect();
+    let after: Vec<InstallationName> = after.iter().map(|e| InstallationName::new(*e)).collect();
     host.fakes.policy.after(
         &second(),
         &after,
@@ -1394,7 +1394,7 @@ fn follow_on_the_reports_moves_second_after_srvs_report_naming_it() {
 }
 
 #[test]
-fn follow_holds_a_channel_whose_environments_disagree_naming_each_and_exits_0() {
+fn follow_holds_a_channel_whose_installations_disagree_naming_each_and_exits_0() {
     let mut host = Host::new();
     let (index, _target) = applicable(&mut host, &["srv", "eu"], &["srv", "eu"]);
     let (code, printed) = host.run(&["apply", "srv"]);
@@ -1417,7 +1417,7 @@ fn follow_holds_a_channel_whose_environments_disagree_naming_each_and_exits_0() 
 }
 
 #[test]
-fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_environments() {
+fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_installations() {
     let mut host = Host::new();
     applicable(&mut host, &["srv"], &["srv"]);
     let (code, printed) = host.run(&["promote", "0.1.0", "--to", "second"]);
@@ -1666,10 +1666,10 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
         "{printed}"
     );
     assert_eq!(lines[stable + 5..stable + 7], unread("0.1.0"), "{printed}");
-    // The policy declares no environment: four counts of none.
-    let environments = at("environments");
+    // The policy declares no installation: four counts of none.
+    let installations = at("installations");
     assert_eq!(
-        lines[environments + 1],
+        lines[installations + 1],
         "  0 running what they should, 0 behind, 0 waiting, 0 unreadable",
         "{printed}"
     );
@@ -1677,7 +1677,7 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
     assert!(lines[published + 1].contains("holds no"), "{printed}");
 }
 
-// Requirement: The environments on the command line
+// Requirement: The installations on the command line
 
 /// The fake store's index of `version`, which the fake chains move to.
 /// The members `drive` and `store` of a command's JSON document, taken
@@ -1698,7 +1698,7 @@ fn index_of(version: &str) -> Digest {
 fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
     let index = index_of(version);
     let report = Reported {
-        environment: EnvironmentName::new("srv"),
+        installation: InstallationName::new("srv"),
         component: ComponentName::new("repository"),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -1714,8 +1714,8 @@ fn reported(host: &Host, version: &str, converged_at: &str, at: u64) {
         .unwrap();
     timber_seams::Ledger::record(
         &host.fakes.ledger,
-        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
-            environment: report.environment.clone(),
+        &timber_seams::Record::Report(timber_seams::InstallationReport {
+            installation: report.installation.clone(),
             component: report.component.clone(),
             channel: report.channel.clone(),
             index: index.clone(),
@@ -1759,8 +1759,8 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
     chained(host, "stable", &["0.2.0", "0.3.0", "0.4.0"]);
     host.fakes.policy.declares_at(
         &landed,
-        DeclaredEnvironment {
-            name: EnvironmentName::new("srv"),
+        DeclaredInstallation {
+            name: InstallationName::new("srv"),
             channel: stable(),
             waits: false,
             approvers: vec![],
@@ -1794,14 +1794,14 @@ fn srv_line(lines: &[&str], printed: &str) -> usize {
 }
 
 #[test]
-fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_the_cores() {
+fn an_installation_behind_prints_its_line_and_the_notes_between_and_its_json_is_the_cores() {
     let host = Host::new();
     let (_, revisions) = srv_behind(&host);
 
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
-    let part = &json["value"]["environments"];
+    let part = &json["value"]["installations"];
     assert_eq!(part["answer"], "ok", "{json}");
     for (count, n) in [
         ("converged", 0),
@@ -1811,8 +1811,8 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
     ] {
         assert_eq!(part["value"][count], n, "{count}: {json}");
     }
-    let srv = &part["value"]["environments"][0];
-    assert_eq!(srv["environment"], "srv");
+    let srv = &part["value"]["installations"][0];
+    assert_eq!(srv["installation"], "srv");
     assert_eq!(srv["state"]["value"], "behind", "{json}");
     assert_eq!(srv["runs"]["value"]["version"], "0.2.0", "{json}");
     assert_eq!(srv["should"]["value"]["version"], "0.4.0", "{json}");
@@ -1850,23 +1850,23 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
     );
     assert_eq!(
         *part,
-        answer_json(&Ok::<_, timber_seams::SeamError>(core))["value"]["environments"]
+        answer_json(&Ok::<_, timber_seams::SeamError>(core))["value"]["installations"]
     );
 
     let (code, printed) = host.run(&["status"]);
     assert_eq!(code, 0, "{printed}");
     let lines: Vec<&str> = printed.lines().collect();
-    let environments = lines
+    let installations = lines
         .iter()
-        .position(|l| *l == "environments")
+        .position(|l| *l == "installations")
         .expect(&printed);
     assert_eq!(
-        lines[environments + 1],
+        lines[installations + 1],
         "  0 running what they should, 1 behind, 0 waiting, 0 unreadable",
         "{printed}"
     );
     let srv = srv_line(&lines, &printed);
-    assert_eq!(srv, environments + 2, "{printed}");
+    assert_eq!(srv, installations + 2, "{printed}");
     assert_eq!(
         lines[srv],
         format!(
@@ -1904,7 +1904,7 @@ fn an_environment_behind_prints_its_line_and_the_notes_between_and_its_json_is_t
 }
 
 #[test]
-fn what_runs_an_environments_apply_prints_on_its_line_and_in_its_json() {
+fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
     let host = Host::new();
     let (landed, _) = srv_behind(&host);
     for (name, applied_by) in [
@@ -1913,8 +1913,8 @@ fn what_runs_an_environments_apply_prints_on_its_line_and_in_its_json() {
     ] {
         host.fakes.policy.declares_at(
             &landed,
-            DeclaredEnvironment {
-                name: EnvironmentName::new(name),
+            DeclaredInstallation {
+                name: InstallationName::new(name),
                 channel: stable(),
                 waits: false,
                 approvers: vec![],
@@ -1941,13 +1941,13 @@ fn what_runs_an_environments_apply_prints_on_its_line_and_in_its_json() {
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
-    let environments = json["value"]["environments"]["value"]["environments"]
+    let installations = json["value"]["installations"]["value"]["installations"]
         .as_array()
-        .unwrap_or_else(|| panic!("no environments: {json}"));
+        .unwrap_or_else(|| panic!("no installations: {json}"));
     let named = |name: &str| {
-        environments
+        installations
             .iter()
-            .find(|e| e["environment"] == name)
+            .find(|e| e["installation"] == name)
             .unwrap_or_else(|| panic!("no {name}: {json}"))
     };
     assert_eq!(
@@ -1961,14 +1961,14 @@ fn what_runs_an_environments_apply_prints_on_its_line_and_in_its_json() {
 // Requirement: The keeper answers the reports as it last read them
 
 #[test]
-fn the_keeper_cut_off_after_a_read_prints_what_each_environment_ran_as_last_read() {
+fn the_keeper_cut_off_after_a_read_prints_what_each_installation_ran_as_last_read() {
     let host = Host::new();
     srv_behind(&host);
     let (code, first) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{first}");
     let first: Value = serde_json::from_str(&first).unwrap();
     let fetched = timber_fakes::NOW;
-    let srv = &first["value"]["environments"]["value"]["environments"][0];
+    let srv = &first["value"]["installations"]["value"]["installations"][0];
     assert_eq!(srv["runs"]["value"]["read"], "source", "{first}");
 
     const WORDS: &str = "dial tcp 10.0.0.1:443: connect: connection refused";
@@ -1976,7 +1976,7 @@ fn the_keeper_cut_off_after_a_read_prints_what_each_environment_ran_as_last_read
     let (code, json) = host.run(&["status", "--json"]);
     assert_eq!(code, 0, "{json}");
     let json: Value = serde_json::from_str(&json).unwrap();
-    let again = &json["value"]["environments"]["value"]["environments"][0];
+    let again = &json["value"]["installations"]["value"]["installations"][0];
     assert_eq!(again["state"], srv["state"], "{json}");
     assert_eq!(again["between"], srv["between"], "{json}");
     for key in ["version", "index", "converged_at", "at", "claim", "signer"] {
@@ -2246,14 +2246,14 @@ fn policy_shows_a_verdict_asked_of_built_artifacts_alone() {
                 RequiredClaim {
                     kind: ClaimKind::Provenance,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![signer("laptop", &[ClaimKind::Provenance], &[])],
                     asked_of: AskedOf::Every,
                 },
                 RequiredClaim {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("cli:test")),
-                    environment: None,
+                    installation: None,
                     signers: vec![signer("box", &[ClaimKind::Verdict], &["cli:test"])],
                     asked_of: AskedOf::Built,
                 },
@@ -2466,7 +2466,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Provenance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![host_signer.clone()],
                 asked_of: AskedOf::Every,
             }],

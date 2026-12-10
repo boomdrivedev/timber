@@ -9,7 +9,7 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeSigner, LedgerOp, PolicyOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger, Moved,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, InstallationName, Ledger, Moved,
     Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim, Revision, Seam,
     SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
@@ -27,7 +27,7 @@ fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredCl
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![signer],
         asked_of,
     }
@@ -501,11 +501,11 @@ fn a_provenance_naming_another_revision_does_not_count() {
 }
 
 #[test]
-fn a_report_counts_only_of_the_environment_required() {
+fn a_report_counts_only_of_the_installation_required() {
     let (world, published) = published(vec![provenance()]);
     let (_, index) = version_of(&published);
-    let report = |environment: &str| RequiredClaim {
-        environment: Some(timber_seams::EnvironmentName::new(environment)),
+    let report = |installation: &str| RequiredClaim {
+        installation: Some(timber_seams::InstallationName::new(installation)),
         ..wanted(
             ClaimKind::Report,
             named("deployer", &[ClaimKind::Report], &[]),
@@ -518,7 +518,7 @@ fn a_report_counts_only_of_the_environment_required() {
         ClaimKind::Report,
         "deployer",
         json!({
-            "environment": "first",
+            "installation": "first",
             "component": "lib",
             "channel": "stable",
             "version": "0.2.0",
@@ -692,7 +692,7 @@ fn the_refusal_a_wanting_makes_names_the_artifact_and_the_claim() {
         Why::Wanting {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new(LANDING)],
         }
     );
@@ -964,7 +964,7 @@ fn the_policys_move_needs_a_cause_that_fits_how_the_channel_moves() {
             "second",
             Moves::Bound {
                 to: ChannelName::new("first"),
-                after: vec![EnvironmentName::new("first")],
+                after: vec![InstallationName::new("first")],
             },
         ),
         beta.1.clone(),
@@ -983,7 +983,7 @@ fn a_persons_move_of_a_channel_an_after_makes_is_refused_naming_the_signer() {
             "second",
             Moves::Bound {
                 to: ChannelName::new("first"),
-                after: vec![EnvironmentName::new("first")],
+                after: vec![InstallationName::new("first")],
             },
         ),
         beta().1,
@@ -995,7 +995,7 @@ fn a_persons_move_of_a_channel_an_after_makes_is_refused_naming_the_signer() {
         r.why,
         Why::MovesOnReports {
             channel: second.0.channel.clone(),
-            after: vec![EnvironmentName::new("first")],
+            after: vec![InstallationName::new("first")],
         }
     );
     assert!(r.said.unwrap().contains("desk"));

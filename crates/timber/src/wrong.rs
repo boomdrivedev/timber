@@ -49,7 +49,7 @@ pub(crate) fn answers<T, E: Display>(
         .collect()
 }
 
-/// The target's table the case file `case` holds, as an environment's
+/// The target's table the case file `case` holds, as an installation's
 /// `target.<profile>` table in the policy file writes it and the policy
 /// carries it to its target.
 pub(crate) fn settings(case: &Path) -> serde_json::Value {

@@ -27,14 +27,14 @@ holds the clauses that the specs and the code cite by number.
 ## What is settled
 
 - timber is one tool, organized around three concepts: artifacts, what
-  was built; channels, what is released; environments, where it runs.
+  was built; channels, what is released; installations, where it runs.
 - It takes the place of a package manager's backend, Artifactory or GitHub
   Packages, with an OCI store: `push` after the merge queue, and consumers
   reading through `sync` or `serve`, everything signed and verifiable.
 - Publishing to a package manager, to a Nix cache or to a live server are
   deployments to different targets of one system.
 - Channels such as `beta` and `stable`, promotion between them, and
-  environments tied to a channel under an `auto` or `manual` policy.
+  installations tied to a channel under an `auto` or `manual` policy.
 - Push and pull reconcilers are both supported; each target picks.
 - The same store is moon's remote cache.
 - The value is the three together: cache, artifact store and release
@@ -65,7 +65,7 @@ otherwise:
   moves from, for a bound channel that the channel it is bound to held
   the version, and the claims its version carries; an independent rebuild
   before `stable` moves.
-- Policies and environment definitions edited in git and packaged on
+- Policies and installation definitions edited in git and packaged on
   landing; promotions as signed events, never edits.
 - No reconciler for Kubernetes, where Flux and Argo consume the channel
   tags; reconcilers of timber's own where no good pull tool exists.
@@ -90,7 +90,7 @@ landing as given. It builds nothing: moon and the repository's own tools
 do, and timber packages what they left. It proves that bytes match
 their source, never that the source is benign; bad source is caught at
 the merge, by signed commits and review in sluice. And it runs nothing
-itself: an environment's target does, once the reconciler hands it the
+itself: an installation's target does, once the reconciler hands it the
 version.
 
 ## Questions the statement must answer

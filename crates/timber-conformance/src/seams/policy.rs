@@ -1,5 +1,5 @@
 //! The policy's group: the claims an audience requires, the channels and
-//! the environments a policy declares, and its components
+//! the installations a policy declares, and its components
 //! (a-version-belongs-to-a-declared-component,
 //! a-channel-is-its-component-and-its-name), each signer bound to the
 //! claims it may make as a policy keeps it
@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
-    Component, ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, Ecosystem,
-    EnvironmentName, HeldChannel, Moves, NamedSigner, OutputName, Policy, Required, RequiredClaim,
+    Component, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
+    HeldChannel, InstallationName, Moves, NamedSigner, OutputName, Policy, Required, RequiredClaim,
     Revision, Seam, SignerId, TargetProfile, TargetTable,
 };
 
@@ -52,10 +52,10 @@ pub trait PolicyRig: Rig {
     fn held(&self, components: &[ComponentName]) -> Vec<HeldChannel>;
 
     /// A landed revision at which the repository, declaring no component,
-    /// declares each of `environments` as written, and each channel one of
+    /// declares each of `installations` as written, and each channel one of
     /// them names that its profile does not give, moving by a promotion
     /// alone and requiring no claim.
-    fn environments(&self, environments: &[Declares]) -> Revision;
+    fn installations(&self, installations: &[Declares]) -> Revision;
 
     /// A landed revision at which the repository declares `declarations`:
     /// its components, each output's build task, its version rule and its
@@ -67,13 +67,13 @@ pub trait PolicyRig: Rig {
     fn unreachable(&self) -> String;
 }
 
-/// An environment as a repository declares it: its name, the channel it
+/// An installation as a repository declares it: its name, the channel it
 /// names, the signers it waits on where it waits, none where it moves on
 /// its own, its target, and what runs its apply, none where it names none
 /// (an-apply-runs-wherever-the-operator-binds-it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declares {
-    pub name: EnvironmentName,
+    pub name: InstallationName,
     pub channel: ChannelName,
     pub waits_on: Option<Vec<SignerId>>,
     pub target: Option<TargetTable>,
@@ -81,17 +81,17 @@ pub struct Declares {
 }
 
 impl Declares {
-    /// The environment as the policy answers it: following the channel it
+    /// The installation as the policy answers it: following the channel it
     /// names where it moves on its own, and where it waits the channel
     /// made for it, named for it, waiting on its signers
     /// (an-environment-that-waits-converges-only-by-a-promotion), and what
     /// runs its apply as declared.
-    pub fn answered(&self) -> DeclaredEnvironment {
+    pub fn answered(&self) -> DeclaredInstallation {
         let channel = match self.waits_on {
             Some(_) => ChannelName::new(self.name.as_str()),
             None => self.channel.clone(),
         };
-        DeclaredEnvironment {
+        DeclaredInstallation {
             name: self.name.clone(),
             channel: ChannelId::new(None, channel),
             waits: self.waits_on.is_some(),
@@ -166,10 +166,10 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             run: the_givens_held_off,
         },
         Scenario {
-            name: "environments declared",
+            name: "installations declared",
             plays: None,
             cites: &[136],
-            run: environments_declared,
+            run: installations_declared,
         },
         Scenario {
             name: "none declared",
@@ -230,14 +230,14 @@ fn claims() -> Vec<RequiredClaim> {
         RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![named("host", &[ClaimKind::Provenance], &[])],
             asked_of: AskedOf::Every,
         },
         RequiredClaim {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
-            environment: None,
+            installation: None,
             signers: vec![named("landing", &[ClaimKind::Verdict], &["test"])],
             asked_of: AskedOf::Built,
         },
@@ -539,14 +539,14 @@ fn target(profile: &str, settings: serde_json::Value) -> Option<TargetTable> {
     })
 }
 
-/// A policy answers each environment it declares, by name, with the
+/// A policy answers each installation it declares, by name, with the
 /// channel it follows, the one made for it where it waits, whom it waits
 /// on, its target's profile and settings as written, and what runs its
 /// apply as declared, or none
 /// (an-apply-runs-wherever-the-operator-binds-it).
-fn environments_declared(rig: &dyn PolicyRig) {
+fn installations_declared(rig: &dyn PolicyRig) {
     let cache = Declares {
-        name: EnvironmentName::new("cache"),
+        name: InstallationName::new("cache"),
         channel: ChannelName::new("beta"),
         waits_on: None,
         target: target(
@@ -556,23 +556,23 @@ fn environments_declared(rig: &dyn PolicyRig) {
         applied_by: Some(AppliedBy::Kind("timber/apply".into())),
     };
     let prod = Declares {
-        name: EnvironmentName::new("prod"),
+        name: InstallationName::new("prod"),
         channel: ChannelName::new("stable"),
         waits_on: Some(vec![SignerId::new("box")]),
         target: target("pulled", json!({ "at": { "place": "another" } })),
         applied_by: None,
     };
     // Declared in another order than the answer's, which is by name.
-    let at = rig.environments(&[prod.clone(), cache.clone()]);
-    let answer = ok(rig.policy().environments(&at), "environments");
+    let at = rig.installations(&[prod.clone(), cache.clone()]);
+    let answer = ok(rig.policy().installations(&at), "installations");
     assert_eq!(
         answer,
         [cache.answered(), prod.answered()],
-        "the policy answered other environments, channels, waits, approvers, targets or what runs each apply than it declares, or not by name"
+        "the policy answered other installations, channels, waits, approvers, targets or what runs each apply than it declares, or not by name"
     );
 }
 
-/// A policy that declares no environment answers an empty list, not
+/// A policy that declares no installation answers an empty list, not
 /// absent.
 fn none_declared(rig: &dyn PolicyRig) {
     let at = rig.at(&[(
@@ -580,9 +580,9 @@ fn none_declared(rig: &dyn PolicyRig) {
         Required::Acceptance { claims: claims() },
     )]);
     assert_eq!(
-        ok(rig.policy().environments(&at), "environments"),
+        ok(rig.policy().installations(&at), "installations"),
         [],
-        "a policy declaring no environment answered environments"
+        "a policy declaring no installation answered installations"
     );
 }
 
@@ -705,7 +705,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     let promotion = RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![main.clone()],
         asked_of: AskedOf::Every,
     };

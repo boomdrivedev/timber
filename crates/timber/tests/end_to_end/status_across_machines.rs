@@ -35,7 +35,7 @@ use timber::profiles::store::layout::Layout;
 use timber::{run, Binding, Cli};
 use timber_core::{History, Reported, RepositoryName};
 use timber_seams::{
-    ChannelName, Claim, ClaimKind, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, IndexMeta, InstallationName, Manifest,
     Name, Revision, SeamResult, SignerId, Version,
 };
 
@@ -124,8 +124,8 @@ impl Two {
 
     /// The same, the desk's `kinds` the policy's `kinds`, each channel
     /// requiring the desk's provenance, and the policy declaring
-    /// `environments` after its channels.
-    fn with(kinds: &str, environments: &str) -> Two {
+    /// `installations` after its channels.
+    fn with(kinds: &str, installations: &str) -> Two {
         let scratch = Scratch::new();
         scratch.named("agentplot/site");
         let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
@@ -138,7 +138,7 @@ impl Two {
                  [channels.beta]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.stable]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
-                 {environments}",
+                 {installations}",
                 key.public_key().to_openssh().unwrap()
             ),
         );
@@ -379,15 +379,15 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
         ours["value"]["channels"]["value"]["revision"]
     );
     assert_eq!(theirs["value"]["published"]["answer"], "absent", "{theirs}");
-    // The policy declares no environment: an empty list on both.
+    // The policy declares no installation: an empty list on both.
     assert_eq!(
-        theirs["value"]["environments"]["value"]["environments"],
+        theirs["value"]["installations"]["value"]["installations"],
         serde_json::json!([]),
         "{theirs}"
     );
     assert_eq!(
-        theirs["value"]["environments"],
-        ours["value"]["environments"]
+        theirs["value"]["installations"],
+        ours["value"]["installations"]
     );
     assert_eq!(files(&two.b_home, true), [], "B's home was written");
     assert!(!two.nowhere.exists(), "a bindings file was made");
@@ -540,7 +540,7 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
     );
 }
 
-/// Environment status, one drive's store read from two checkouts:
+/// Installation status, one drive's store read from two checkouts:
 /// machine A reports `srv` running 0.1.0 while `rc`, which it follows, is
 /// at 0.2.0, the report signed by the desk's key, which the policy lets
 /// claim a report, recorded through the keeper and attached to 0.1.0's
@@ -552,19 +552,19 @@ fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
 /// status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[test]
-fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
+fn a_machine_that_never_published_reads_the_same_installations_from_one_store() {
     let two = Two::with(
         "\"provenance\", \"promotion\", \"report\"",
-        "[environments.srv]\nchannel = \"rc\"\n",
+        "[installations.srv]\nchannel = \"rc\"\n",
     );
     let first = status(&two.bind_a(For::Status), &two.a.path);
-    let srv = &first["value"]["environments"]["value"]["environments"][0];
+    let srv = &first["value"]["installations"]["value"]["installations"][0];
     assert_eq!(srv["runs"]["answer"], "absent", "{first}");
     let to = &channel(&first, "rc")["at"]["value"]["chain"][0][1]["to"];
     assert_eq!(to["version"], "0.1.0", "{first}");
     let index = Digest::parse(to["index"].as_str().unwrap()).unwrap();
     let report = Reported {
-        environment: EnvironmentName::new("srv"),
+        installation: InstallationName::new("srv"),
         component: ComponentName::new("repository"),
         channel: ChannelName::new("rc"),
         version: Version::new("0.1.0"),
@@ -581,8 +581,8 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     a.seams
         .ledger
         .record(&timber_seams::Record::Report(
-            timber_seams::EnvironmentReport {
-                environment: report.environment.clone(),
+            timber_seams::InstallationReport {
+                installation: report.installation.clone(),
                 component: report.component.clone(),
                 channel: report.channel.clone(),
                 index: index.clone(),
@@ -594,7 +594,7 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     drop(a);
 
     let ours = status(&two.bind_a(For::Status), &two.a.path);
-    let srv = &ours["value"]["environments"]["value"]["environments"][0];
+    let srv = &ours["value"]["installations"]["value"]["installations"][0];
     assert_eq!(srv["state"]["value"], "behind", "{ours}");
     assert_eq!(srv["runs"]["value"]["version"], "0.1.0", "{ours}");
     assert_eq!(srv["runs"]["value"]["signer"], DESK, "{ours}");
@@ -623,7 +623,7 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
     let b_tree = files(&two.b.path, false);
     let theirs = status(&two.bind_b_by(&b_file), &two.b.path);
     assert_eq!(
-        theirs["value"]["environments"], ours["value"]["environments"],
+        theirs["value"]["installations"], ours["value"]["installations"],
         "{theirs}"
     );
     assert_eq!(files(&two.b_home, true), [], "B's home was written");

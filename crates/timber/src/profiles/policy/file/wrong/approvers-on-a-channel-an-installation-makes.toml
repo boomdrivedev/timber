@@ -1,0 +1,15 @@
+# Approvers written on the channel a manual installation makes.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.desk]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["promotion"]
+
+[installations.prod]
+channel = "stable"
+policy = "manual"
+
+[channels.prod]
+approvers = ["ci"]

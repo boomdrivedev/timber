@@ -7,7 +7,7 @@
 // stable, each written to the ledger, in timber's store, first, and each
 // apply checks the move again. Two paths leave the store:
 // consumers read, through sync and serve, into a laptop's and a build's
-// layouts under the policy; environments converge, each following a
+// layouts under the policy; installations converge, each following a
 // channel through a reconciler, pushed to or pulling, now or after an
 // approval, reporting what it runs beside what it should. One claim: the bytes
 // each move was checked against are the bytes that run; your hands are on the
@@ -57,7 +57,7 @@ const check = (x: number, y: number, w: number) => {
 const page = (x: number, y: number) =>
   `<path d="M${x},${y} H${x + 11} L${x + 16},${y + 5} V${y + 20} H${x} Z" class="${c("page")}"/>` +
   `<path d="M${x + 11},${y} V${y + 5} H${x + 16}" class="${c("page")}"/>`;
-/** What an environment runs beside what it should, in one line after a green or amber dot. */
+/** What an installation runs beside what it should, in one line after a green or amber dot. */
 const runs = (x: number, y: number, runs: string, should: string) =>
   dot(x, y - 4, runs === should ? "ok" : "bad") +
   `<text x="${x + 10}" y="${y}" class="${c("xxs mono")}"><tspan class="${c(runs === should ? "okt" : "badt")}">runs ${esc(runs)}</tspan>` +
@@ -89,11 +89,17 @@ const style = `
 .${P} .${P}-okt{fill:var(--d-ok);font-weight:600} .${P} .${P}-badt{fill:var(--d-bad);font-weight:600}
 `;
 
-const title = "timber: from a landing, through a checked move, to the environments";
+const title = "timber: from a landing, through a checked move, to the installations";
 const desc =
-  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. Each move is checked against the policy, which lives in the repo, and counts the version only where it carries every claim the policy requires. Two channels point at versions so counted, beta at 1.4.2 and stable at 1.4.1; only a signed move moves a channel, signed by whoever makes it, and every move is written first to the ledger, an event of timber's store for your drive: stable 1.4.0 to 1.4.1 by a person's key, beta 1.4.1 to 1.4.2 by main's CI job running timber follow. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Environments converge: from each channel, reconcilers carry the version to the environments that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and checks the move before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes each move was checked against are the bytes that run; your hands are on the policy and the moves.";
+  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. Each move is checked against the policy, which lives in the repo, and counts the version only where it carries every claim the policy requires. Two channels point at versions so counted, beta at 1.4.2 and stable at 1.4.1; only a signed move moves a channel, signed by whoever makes it, and every move is written first to the ledger, an event of timber's store for your drive: stable 1.4.0 to 1.4.1 by a person's key, beta 1.4.1 to 1.4.2 by main's CI job running timber follow. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Installations converge: from each channel, reconcilers carry the version to the installations that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and checks the move before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes each move was checked against are the bytes that run; your hands are on the policy and the moves.";
 
-const envs: Array<{ name: string; channel: string; how: string; runs: string; should: string }> = [
+const installations: Array<{
+  name: string;
+  channel: string;
+  how: string;
+  runs: string;
+  should: string;
+}> = [
   { name: "laptop", channel: "beta", how: "push · auto", runs: "1.4.2", should: "1.4.2" },
   { name: "staging", channel: "beta", how: "pull (Flux) · auto", runs: "1.4.2", should: "1.4.2" },
   {
@@ -107,12 +113,18 @@ const envs: Array<{ name: string; channel: string; how: string; runs: string; sh
 const ledger = ["stable 1.4.0 → 1.4.1 · a person's key", "beta 1.4.1 → 1.4.2 · main's CI job"];
 const reconciler =
   "a reconciler converges each: pushed to, or pulling; now, or after an approval; it checks the move before it applies";
-const reads = "consumers read; environments converge.";
+const reads = "consumers read; installations converge.";
 const claim =
   "The bytes each move was checked against are the bytes that run; your hands are on the policy and the moves.";
 
-/** One environment's card: the channel it follows, how it converges, what it runs beside what it should. */
-const envCard = (o: string[], x: number, y: number, w: number, e: (typeof envs)[number]) => {
+/** One installation's card: the channel it follows, how it converges, what it runs beside what it should. */
+const installationCard = (
+  o: string[],
+  x: number,
+  y: number,
+  w: number,
+  e: (typeof installations)[number],
+) => {
   o.push(rect(x, y, w, 66, "box"));
   o.push(text(x + 14, y + 22, "sm b", e.name));
   o.push(text(x + w - 14, y + 22, "xs mono m", `follows ${e.channel}`, "end"));
@@ -198,7 +210,7 @@ function wide(): string {
     o.push(text(684, 164 + i * 14, "xxs m", s));
   }
 
-  // From each channel to the environments that follow it.
+  // From each channel to the installations that follow it.
   const cx = [126, 354, 582];
   o.push(path(`M356,269 H332 V404 H${cx[0]} V423 M332,404 H${cx[1]} V423`));
   o.push(head(cx[0], 430, "d") + head(cx[1], 430, "d"));
@@ -206,10 +218,10 @@ function wide(): string {
   o.push(text(240, 399, "xxs m", "reconcilers", "middle"));
   o.push(text(629, 399, "xxs m", "reconcilers", "middle"));
 
-  // The environments, each on a channel, and the status that reads their reports.
-  o.push(text(20, 420, "hd", "ENVIRONMENTS"));
+  // The installations, each on a channel, and the status that reads their reports.
+  o.push(text(20, 420, "hd", "INSTALLATIONS"));
   o.push(text(880, 420, "xs b", reads, "end"));
-  for (const [i, e] of envs.entries()) envCard(o, 20 + i * 228, 430, 212, e);
+  for (const [i, e] of installations.entries()) installationCard(o, 20 + i * 228, 430, 212, e);
   statusChip(o, 708, 441, 172);
   o.push(
     path(`M${cx[0]},496 V518 H794 V492 M${cx[1]},496 V518 M${cx[2]},496 V518`, "rep") +
@@ -274,7 +286,7 @@ function tall(): string {
   o.push(path(`M${x + 132},358 V368`, "ref"));
   o.push(page(x + 124, 368));
   o.push(text(x + 148, 382, "xxs m", "policy, in the repo"));
-  // The channels, each with a rail down to the environments that follow it.
+  // The channels, each with a rail down to the installations that follow it.
   o.push(rect(x + 16, 398, 104, 26, "beta", 13));
   o.push(text(x + 68, 415, "betat mono", "beta → 1.4.2", "middle"));
   o.push(rect(x + 130, 398, 108, 26, "stable", 13));
@@ -296,15 +308,15 @@ function tall(): string {
   o.push(text(x + 16, 614, "xs m", "under the policy"));
   o.push(text(x, 652, "xs b", reads));
 
-  // The environments, each on a channel; the rails from the channels on the
+  // The installations, each on a channel; the rails from the channels on the
   // right, the reports to the status on the left.
   const beta = x + 292;
   const stable = x + 310;
   const cxl = x + 20;
   const cw = 250;
   const cy = [688, 766, 844];
-  o.push(text(x, 676, "hd", "ENVIRONMENTS"));
-  for (const [i, e] of envs.entries()) envCard(o, cxl, cy[i], cw, e);
+  o.push(text(x, 676, "hd", "INSTALLATIONS"));
+  for (const [i, e] of installations.entries()) installationCard(o, cxl, cy[i], cw, e);
   // beta: out of its pill, right under the stable pill, down the outer rail.
   o.push(
     path(

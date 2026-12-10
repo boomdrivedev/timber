@@ -9,7 +9,7 @@
 //! the-version-is-derived-and-claimed-before-anything-is-packed). Rooted
 //! is the record's root read against the store's, a first root recorded
 //! and a moved repository's history carried to the root bound before
-//! anything is built. The policy is the channels and the environments
+//! anything is built. The policy is the channels and the installations
 //! the landed revision declares, handed to the keeper as the landing's
 //! policy before any component is derived, whatever the publish then
 //! offers (timbers-records-are-events-of-its-store-for-each-drive); one
@@ -224,7 +224,7 @@ fn bound(seam: Seam) -> Source {
 /// a move read and a moved repository's history carried before any
 /// component is derived, built, claimed or offered, its refusal the
 /// publish's; then the policy the landed revision declares, its channels
-/// and its environments, is handed to the keeper, whatever the ask names,
+/// and its installations, is handed to the keeper, whatever the ask names,
 /// and answered apart: one that cannot be read or held stops no component
 /// and is recorded as no refusal
 /// (timbers-records-are-events-of-its-store-for-each-drive,
@@ -316,19 +316,19 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
 }
 
 /// The policy the landed revision declares, its channels and its
-/// environments as the policy seam answers them at it
+/// installations as the policy seam answers them at it
 /// (the-policy-is-read-from-a-landed-revision), handed to the keeper as
 /// the policy of that revision and its branch; the policy seam's or the
 /// keeper's answer where it cannot be read or held. It starts nothing
 /// the policy names (the-core-starts-nothing-after-an-offer-or-a-landing).
 fn policy(seams: &Seams, landed: &Landed) -> SeamResult<DeclaredPolicy> {
     let channels = seams.policy.channels(landed.revision())?;
-    let environments = seams.policy.environments(landed.revision())?;
+    let installations = seams.policy.installations(landed.revision())?;
     let policy = DeclaredPolicy::of(
         landed.branch().clone(),
         landed.revision().clone(),
         &channels,
-        &environments,
+        &installations,
     );
     seams.ledger.record(&Record::Policy(policy.clone()))?;
     Ok(policy)

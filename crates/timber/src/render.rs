@@ -122,7 +122,7 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
 }
 
 /// `told` on one line: its kind, the check of a verdict or the
-/// environment of a report, the digest it is attached to and the
+/// installation of a report, the digest it is attached to and the
 /// provenance it was carried in, the named signer that made it or the
 /// signers checked where none did, and whether it counts
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
@@ -130,9 +130,9 @@ pub fn told(told: &Told) -> String {
     let kind = told
         .kind
         .map_or_else(|| "a claim in another form".to_string(), |k| k.to_string());
-    let of = match (&told.check, &told.environment) {
+    let of = match (&told.check, &told.installation) {
         (Some(check), _) => format!(" of {check}"),
-        (None, Some(environment)) => format!(" of {environment}"),
+        (None, Some(installation)) => format!(" of {installation}"),
         (None, None) => String::new(),
     };
     let carried = told
@@ -164,7 +164,7 @@ pub fn utc(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use timber_seams::{
-        BuildId, ClaimKind, Digest, EnvironmentName, OutputName, Seam, SignerId, Source, Why,
+        BuildId, ClaimKind, Digest, InstallationName, OutputName, Seam, SignerId, Source, Why,
     };
 
     use super::*;
@@ -175,7 +175,7 @@ mod tests {
             envelope: Digest::of(b"envelope"),
             kind: Some(ClaimKind::Report),
             check: None,
-            environment: Some(EnvironmentName::new("srv")),
+            installation: Some(InstallationName::new("srv")),
             made_by: made_by.map(SignerId::new),
             expired: false,
             counts,
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn a_report_is_one_line_naming_its_environment_and_its_signer() {
+    fn a_report_is_one_line_naming_its_installation_and_its_signer() {
         let index = Digest::of(b"index");
         assert_eq!(
             told(&report(Some("deployer"), true)),

@@ -662,7 +662,7 @@ answer as it is, with the keeper's words beside it.
 ### Requirement: A publish records the policy its landing declares
 
 Once the root is read, and before any component is derived, a publish
-SHALL read the channels and the environments the policy declares at the
+SHALL read the channels and the installations the policy declares at the
 landed revision and hand them to the keeper as that revision's and
 branch's policy, whatever it then publishes (65, 131, 136,
 `timbers-records-are-events-of-its-store-for-each-drive`). It SHALL
@@ -681,8 +681,8 @@ start nothing the policy names
 
 #### Scenario: One component asked for
 
-- **WHEN** a publish names `lib` in a repository that declares `lib` and `web`, each with an environment
-- **THEN** the policy recorded names both environments, each with its component
+- **WHEN** a publish names `lib` in a repository that declares `lib` and `web`, each with an installation
+- **THEN** the policy recorded names both installations, each with its component
 
 #### Scenario: A revision not landed
 
@@ -694,31 +694,12 @@ start nothing the policy names
 - **WHEN** a publish runs from a checkout whose record marks its root left
 - **THEN** the publish is refused as before, and the fake keeper records no policy
 
-### Requirement: A policy that cannot be read or held stops no component
-
-A policy whose channels or environments the policy seam answers
-unreadable or absent, or that the keeper cannot hold, SHALL be answered
-apart in the publish's answer with its source's words, and every
-component SHALL be published as it would be otherwise. No refusal SHALL
-be recorded for it, since an answer absent or unreadable records none
-(58, 59).
-
-#### Scenario: Environments that cannot be read
-
-- **WHEN** the fake policy answers the environments unreadable with the words `bad table`, and a revision is published as `0.2.0` of `lib`
-- **THEN** `0.2.0` is published and recorded, the publish's policy answers unreadable with `bad table`, and the fake keeper holds no policy and no refusal
-
-#### Scenario: A keeper that cannot hold the policy
-
-- **WHEN** the fake keeper's record of a policy is scripted unreadable with the words `disk full`, and a revision is published as `0.2.0` of `lib`
-- **THEN** `0.2.0` is published and its publish recorded, and the publish's policy answers unreadable with `disk full`
-
 ### Requirement: A publish answers the policy it handed the keeper
 
 A publish's answer SHALL name the policy it handed the keeper: the
-revision and branch, each environment with its component, the channel it
+revision and branch, each installation with its component, the channel it
 follows and what runs its apply or none, and each channel in force with
-its component, the channel it is bound to or none and the environments
+its component, the channel it is bound to or none and the installations
 it comes after; or why it handed none. A publish refused whole SHALL
 name no policy (57).
 
@@ -803,3 +784,22 @@ its link whole, the envelope attached beside the index
 
 - **WHEN** a version is published
 - **THEN** the fake keeper holds one publish of it whose link is byte for byte the link the fake store holds beside the index, and verifies under the publishing host
+
+### Requirement: A policy whose channels or installations cannot be read or held stops no component
+
+A policy whose channels or installations the policy seam answers
+unreadable or absent, or that the keeper cannot hold, SHALL be answered
+apart in the publish's answer with its source's words, and every
+component SHALL be published as it would be otherwise. No refusal SHALL
+be recorded for it, since an answer absent or unreadable records none
+(58, 59).
+
+#### Scenario: Installations that cannot be read
+
+- **WHEN** the fake policy answers the installations unreadable with the words `bad table`, and a revision is published as `0.2.0` of `lib`
+- **THEN** `0.2.0` is published and recorded, the publish's policy answers unreadable with `bad table`, and the fake keeper holds no policy and no refusal
+
+#### Scenario: A keeper that cannot hold the policy
+
+- **WHEN** the fake keeper's record of a policy is scripted unreadable with the words `disk full`, and a revision is published as `0.2.0` of `lib`
+- **THEN** `0.2.0` is published and its publish recorded, and the publish's policy answers unreadable with `disk full`

@@ -718,7 +718,7 @@ fn a_file_with_no_adapters_binds_timbers_own_alone() {
     assert_eq!(profiles, own);
 }
 
-// Requirement: Apply binds the host's signer to sign its report
+// Requirement: Apply binds the host's signer to sign an installation's report
 
 #[test]
 fn an_apply_signs_as_the_signer_signing_names_and_binds_every_other_verify_only() {

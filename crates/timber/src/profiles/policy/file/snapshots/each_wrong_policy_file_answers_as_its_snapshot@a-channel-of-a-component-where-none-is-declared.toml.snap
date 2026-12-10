@@ -5,4 +5,4 @@ input_file: crates/timber/src/profiles/policy/file/wrong/a-channel-of-a-componen
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
 layout, cache, declarations: answered
-channels, the channel beta, environments: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.lib.edge] names the component lib, and .config/timber.toml declares no component: a channel is declared as [channels.<name>]
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.lib.edge] names the component lib, and .config/timber.toml declares no component: a channel is declared as [channels.<name>]

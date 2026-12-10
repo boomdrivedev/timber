@@ -9,7 +9,7 @@ use tempfile::TempDir;
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    EnvironmentName, IndexMeta, Manifest, Version,
+    IndexMeta, InstallationName, Manifest, Version,
 };
 
 use super::*;
@@ -35,9 +35,9 @@ fn other_root() -> String {
     )
 }
 
-fn cache(settings: Value) -> Environment {
-    Environment {
-        name: EnvironmentName::new("cache"),
+fn cache(settings: Value) -> Installation {
+    Installation {
+        name: InstallationName::new("cache"),
         channel: ChannelId::new(
             Some(ComponentName::new(COMPONENT)),
             ChannelName::new("beta"),
@@ -47,7 +47,7 @@ fn cache(settings: Value) -> Environment {
     }
 }
 
-fn swancloud() -> Environment {
+fn swancloud() -> Installation {
     cache(json!({ "attic": "fleet:swancloud", "closures": [COMPONENT] }))
 }
 
@@ -260,19 +260,19 @@ fn a_token_in_the_table_is_unreadable_at_every_operation_and_attic_is_not_run() 
     let (store, programs) = (FakeStore::new(), Programs::new());
     let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
     let target = programs.target(&store);
-    let environment = cache(json!({
+    let installation = cache(json!({
         "attic": "fleet:swancloud",
         "closures": [COMPONENT],
         "token": "eyJhbGciOi",
     }));
-    let named = "setting token of environment cache of swancloud-srv";
-    assert_eq!(unreadable(target.apply(&environment, &version)).0, named);
+    let named = "setting token of installation cache of swancloud-srv";
+    assert_eq!(unreadable(target.apply(&installation, &version)).0, named);
     assert_eq!(
-        unreadable(target.desired(&environment, &|| Ok(index(3)))).0,
+        unreadable(target.desired(&installation, &|| Ok(index(3)))).0,
         named
     );
-    assert_eq!(unreadable(target.current(&environment)).0, named);
-    assert_eq!(unreadable(target.report(&environment)).0, named);
+    assert_eq!(unreadable(target.current(&installation)).0, named);
+    assert_eq!(unreadable(target.report(&installation)).0, named);
     assert_eq!(programs.args("attic"), None, "attic ran");
     assert_eq!(programs.args("nix-store"), None, "nix-store ran");
 }
@@ -307,7 +307,7 @@ fn current_and_report_are_unread_naming_the_cache_even_after_an_apply() {
         unreadable(target.current(&swancloud())),
         unreadable(target.report(&swancloud())),
     ] {
-        assert_eq!(what, "what environment cache of swancloud-srv runs");
+        assert_eq!(what, "what installation cache of swancloud-srv runs");
         assert_eq!(
             said,
             "the Nix binary cache fleet:swancloud holds store paths by their hash and keeps no \
@@ -329,7 +329,7 @@ fn attic_is_given_the_cache_and_the_roots_and_nothing_else() {
             ("file", "tools", &closure_of(&[other_root(), root()])),
         ],
     );
-    let environment = cache(json!({
+    let installation = cache(json!({
         "attic": "fleet:swancloud",
         "closures": [COMPONENT, "tools"],
     }));
@@ -339,7 +339,7 @@ fn attic_is_given_the_cache_and_the_roots_and_nothing_else() {
             .collect();
         (
             before,
-            programs.target(&store).apply(&environment, &version),
+            programs.target(&store).apply(&installation, &version),
         )
     });
     assert_eq!(applied, Ok(()));
@@ -508,7 +508,7 @@ mod cachix {
     const REFUSED: &str =
         "Binary cache boomdrive doesn't exist or you're not authorized to access it.";
 
-    pub(super) fn boomdrive() -> Environment {
+    pub(super) fn boomdrive() -> Installation {
         cache(json!({
             "cachix": "boomdrive",
             "credential": CREDENTIAL,
@@ -565,13 +565,13 @@ mod cachix {
                 ("file", "tools", &closure_of(&[other_root(), root()])),
             ],
         );
-        let environment = cache(json!({
+        let installation = cache(json!({
             "cachix": "boomdrive",
             "credential": CREDENTIAL,
             "closures": [COMPONENT, "tools"],
         }));
         let target = programs.target_with(&store, &host(&dir));
-        assert_eq!(target.apply(&environment, &version), Ok(()));
+        assert_eq!(target.apply(&installation, &version), Ok(()));
         assert_eq!(programs.ran(), ["nix-store", "cachix"]);
         let folder = folder(&programs).display().to_string();
         assert_eq!(
@@ -677,7 +677,7 @@ mod cachix {
         let (what, said) = unreadable(target.apply(&boomdrive(), &unheld));
         assert_eq!(
             what,
-            "credential cachix-boomdrive of environment cache of swancloud-srv"
+            "credential cachix-boomdrive of installation cache of swancloud-srv"
         );
         assert_eq!(
             said,
@@ -704,7 +704,7 @@ mod cachix {
             ),
             (
                 &blank,
-                "credential cachix-boomdrive of environment cache of swancloud-srv".to_string(),
+                "credential cachix-boomdrive of installation cache of swancloud-srv".to_string(),
                 format!(
                     "the file {} holds no token, only whitespace",
                     blank.display()
@@ -764,7 +764,7 @@ mod cachix {
             unreadable(target.current(&boomdrive())),
             unreadable(target.report(&boomdrive())),
         ] {
-            assert_eq!(what, "what environment cache of swancloud-srv runs");
+            assert_eq!(what, "what installation cache of swancloud-srv runs");
             assert_eq!(
                 said,
                 "the Nix binary cache boomdrive on Cachix holds store paths by their hash and \
@@ -789,7 +789,7 @@ mod group {
 
     /// The target group's rig over the Nix cache target naming a Cachix
     /// cache, with the stand-in cachix and nix-store: the target holds no
-    /// marker, every environment names the closure the version published,
+    /// marker, every installation names the closure the version published,
     /// and its foreign settings add a `token`
     /// (timber-keeps-no-credential).
     struct CachixRig {
@@ -797,7 +797,7 @@ mod group {
         programs: Programs,
         target: NixCache,
         _credentials: TempDir,
-        environments: Cell<u32>,
+        installations: Cell<u32>,
     }
 
     impl CachixRig {
@@ -810,15 +810,16 @@ mod group {
                 programs,
                 target,
                 _credentials: dir,
-                environments: Cell::new(0),
+                installations: Cell::new(0),
             }
         }
 
-        fn next(&self) -> Environment {
-            self.environments.set(self.environments.get() + 1);
-            let mut environment = super::cachix::boomdrive();
-            environment.name = EnvironmentName::new(format!("cachix-{}", self.environments.get()));
-            environment
+        fn next(&self) -> Installation {
+            self.installations.set(self.installations.get() + 1);
+            let mut installation = super::cachix::boomdrive();
+            installation.name =
+                InstallationName::new(format!("cachix-{}", self.installations.get()));
+            installation
         }
     }
 
@@ -842,13 +843,13 @@ mod group {
 
         /// The cache is pushed to, handed the head at desired, so `head`
         /// is left unread.
-        fn environment(&self, _head: Option<&Digest>) -> Environment {
+        fn installation(&self, _head: Option<&Digest>) -> Installation {
             self.next()
         }
 
-        /// No environment of a cache can be read, for the cache keeps no
+        /// No installation of a cache can be read, for the cache keeps no
         /// marker of what was pushed to it.
-        fn unreadable_environment(&self) -> (Environment, String) {
+        fn unreadable_installation(&self) -> (Installation, String) {
             (
                 self.next(),
                 "the Nix binary cache boomdrive on Cachix holds store paths by their hash and \
@@ -861,10 +862,10 @@ mod group {
             false
         }
 
-        fn foreign_settings(&self) -> (Environment, String) {
-            let mut environment = self.next();
-            environment.settings["token"] = json!("a credential");
-            (environment, "token".into())
+        fn foreign_settings(&self) -> (Installation, String) {
+            let mut installation = self.next();
+            installation.settings["token"] = json!("a credential");
+            (installation, "token".into())
         }
     }
 
@@ -882,7 +883,7 @@ mod group {
     fn the_rig_pushes_through_the_stand_in_cachix() {
         let rig = CachixRig::new();
         let version = rig.verified(&index(1));
-        assert_eq!(rig.target.apply(&rig.environment(None), &version), Ok(()));
+        assert_eq!(rig.target.apply(&rig.installation(None), &version), Ok(()));
         assert_eq!(rig.programs.ran(), ["nix-store", "cachix"]);
     }
 }

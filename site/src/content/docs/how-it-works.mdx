@@ -4,7 +4,7 @@ description: How timber packages and signs what the merge queue lands, keeps it 
 ---
 
 import Figure from '../../components/Figure.astro';
-import { environmentsSvg } from '../../diagrams/environments';
+import { installationsSvg } from '../../diagrams/installations';
 
 timber answers one question about a landed change: what did it produce,
 and where may it run. It pushes, it attests, it promotes, and it serves.
@@ -78,13 +78,13 @@ the direction being five: the cache, which any edge machine writes and
 which expires early; quarantine, where a push lands and from which nothing
 promotes itself; the artifacts, verified and immutable, which no edge
 machine writes; the releases, the channel ledger; and config, the policies
-and environment definitions packaged from git. A machine an agent runs on
+and installation definitions packaged from git. A machine an agent runs on
 writes only to the cache and to quarantine. A poisoned upload sits in
 quarantine and goes nowhere.
 
 `timber publish` offers what a landing made. For a revision the branch
 has landed, it first records in the drive's store the policy the landing
-declares, each environment with the channel it follows and what runs its
+declares, each installation with the channel it follows and what runs its
 apply, and each channel's binding and `after`, where it differs from the
 repository's newest, before it publishes any component; a policy that
 cannot be read or recorded stops no version, and the publish's answer
@@ -181,28 +181,31 @@ attestations satisfy it, so a developer's install and an agent's build see
 only what the policy admits. The same store is moon's remote cache, and
 the direction is a Nix binary cache over it.
 
-## Environments converge
+## Installations converge
 
-An environment is one target, the channel it follows, whether it moves on
-its own or waits for an approver, and a reconciler. No environment is
-told a version: what it should run is its channel's head, and nothing
-else, so a channel that moves is the whole of a deploy's cause.
+An installation is one running copy of a component: one target, the
+channel it follows, whether it moves on its own or waits for an
+approver, and a reconciler. A place such as a Switchboard environment {/* boom: allow environment */}
+holds several installations of one component, each on its own channel.
+No installation is told a version: what it should run is its channel's
+head, and nothing else, so a channel that moves is the whole of a
+deploy's cause.
 
-<Figure wide={environmentsSvg('wide')} tall={environmentsSvg('tall')} />
+<Figure wide={installationsSvg('wide')} tall={installationsSvg('tall')} />
 
-**Auto or manual.** An environment that moves on its own converges as
+**Auto or manual.** An installation that moves on its own converges as
 soon as its channel's head moves. One that waits follows a channel of
 its own, bound to the one it waits on: `prod` follows `prod`, which
 takes versions only from `stable`, and a person's yes is the promotion
 of `prod`. Every approval is a promotion, so the ledger says who let
 production move and when.
 
-**Push or pull.** Whether an environment is pushed to or pulls is the
+**Push or pull.** Whether an installation is pushed to or pulls is the
 target's own, and the ledger, the channel and the policy are the same
 either way. Where no good pull tool stands, timber brings a reconciler:
 a package registry such as CodeArtifact or npmjs is pushed the version's
 projection; a static site is synced by digest; a CloudFormation stack
-gets one stack operation with the environment's parameters; a function
+gets one stack operation with the installation's parameters; a function
 is pointed at the version's image. Where a pull tool already watches,
 timber adds nothing but a watcher: a Kubernetes cluster's Flux or Argo
 follows the channel's tag and verifies the move's signature before it
@@ -218,15 +221,15 @@ held, whether or not that channel is still there, and the version, read
 by digest, carries every claim each version requires and every claim the
 channel requires. An apply moves no
 channel; a channel an `after` makes moves only at `timber follow`.
-It runs with the environment's own credentials in the environment's own
+It runs with the installation's own credentials in the installation's own
 place; timber holds no credential that reaches a target.
 
-**What runs where.** Every reconciler reports what the environment runs,
+**What runs where.** Every reconciler reports what the installation runs,
 by digest, and when it last converged. `timber status` answers, for
-every environment, what it should run, what it runs, and that the two
-differ where they do; an environment whose state cannot be read is
+every installation, what it should run, what it runs, and that the two
+differ where they do; an installation whose state cannot be read is
 reported unread with the reason, never as converged. Until a target is
-read, status answers the environments unread, saying no target is read. A rollback is a
+read, status answers the installations unread, saying no target is read. A rollback is a
 promotion back to the earlier version, recorded like any other, and the
 same convergence in reverse.
 
@@ -247,6 +250,6 @@ Execution stays on the machines the agents run on.
 The family's tools keep their state in git, and timber's small things
 go there: manifests, signatures, attestations and the ledger. Large blobs
 do not: the direction is a file-based OCI layout on disk, synced to object
-storage, that git only points at by digest. Policies and environment
+storage, that git only points at by digest. Policies and installation
 definitions are edited in git and, on landing, packaged as a signed
 artifact into config, so everything that executes reads from the store.

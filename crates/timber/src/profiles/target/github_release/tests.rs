@@ -12,7 +12,7 @@ use tempfile::TempDir;
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, EnvironmentName, Held as Holds, Manifest, Name, Put, Version,
+    Envelope, Held as Holds, InstallationName, Manifest, Name, Put, Version,
 };
 
 use super::scripted::{Asked, Held, Scripted, CLOCK};
@@ -33,9 +33,9 @@ fn repository() -> RepositoryName {
     }
 }
 
-fn environment(name: &str, settings: Value) -> Environment {
-    Environment {
-        name: EnvironmentName::new(name),
+fn installation(name: &str, settings: Value) -> Installation {
+    Installation {
+        name: InstallationName::new(name),
         channel: ChannelId::new(
             Some(ComponentName::new(COMPONENT)),
             ChannelName::new("stable"),
@@ -51,8 +51,8 @@ fn table(assets: &[&str]) -> Value {
 }
 
 /// `github`, whose release carries the Linux and Darwin binaries.
-fn github() -> Environment {
-    environment("github", table(&[LINUX, DARWIN]))
+fn github() -> Installation {
+    installation("github", table(&[LINUX, DARWIN]))
 }
 
 /// The tag version `version` of the component was claimed under.
@@ -307,7 +307,7 @@ mod credential {
         for (what, said) in each_unreadable(&world) {
             assert_eq!(
                 what,
-                "credential flume-releases of environment github of flume"
+                "credential flume-releases of installation github of flume"
             );
             assert!(
                 said.starts_with(&format!(
@@ -342,7 +342,7 @@ mod credential {
             for (what, said) in each_unreadable(&world) {
                 assert_eq!(
                     what,
-                    "credential flume-releases of environment github of flume"
+                    "credential flume-releases of installation github of flume"
                 );
                 assert_eq!(
                     said,
@@ -429,9 +429,9 @@ mod reads {
             world.target.desired(&github(), &empty),
             Err(SeamError::Absent(_))
         ));
-        let foreign = environment("github", json!({ "token": TOKEN }));
+        let foreign = installation("github", json!({ "token": TOKEN }));
         let (what, _) = unreadable(world.target.desired(&foreign, &|| Ok(Digest::of(b"x"))));
-        assert_eq!(what, "setting token of environment github of flume");
+        assert_eq!(what, "setting token of installation github of flume");
         assert_eq!(world.github.ran(), Vec::<&str>::new());
     }
 
@@ -443,7 +443,7 @@ mod reads {
             unreadable(world.target.current(&github())),
             unreadable(world.target.report(&github())),
         ] {
-            assert_eq!(what, "what environment github of flume runs");
+            assert_eq!(what, "what installation github of flume runs");
             assert_eq!(
                 said,
                 "github.com/boomdrivedev/flume marks no release latest, so no version is \
@@ -467,7 +467,7 @@ mod reads {
             unreadable(world.target.report(&github())),
         ] {
             let (what, said) = answer;
-            assert_eq!(what, "what environment github of flume runs");
+            assert_eq!(what, "what installation github of flume runs");
             assert!(
                 said.starts_with(
                     "the release github.com/boomdrivedev/flume marks latest is of the tag \
@@ -524,7 +524,7 @@ mod reads {
             unreadable(world.target.current(&github())),
             unreadable(world.target.report(&github())),
         ] {
-            assert_eq!(what, "what environment github of flume runs");
+            assert_eq!(what, "what installation github of flume runs");
             assert!(
                 said.starts_with(&format!(
                     "github.com/boomdrivedev/flume holds the tag v0.31.0 of its latest release \
@@ -549,7 +549,7 @@ mod reads {
             Ok(verified.index().clone())
         );
         let (what, said) = unreadable(world.target.report(&github()));
-        assert_eq!(what, "when environment github of flume converged");
+        assert_eq!(what, "when installation github of flume converged");
         assert!(
             said.starts_with(
                 "GitHub answered the latest release, of the tag v0.31.0, with no updated_at"
@@ -834,7 +834,7 @@ mod applies {
     fn a_release_of_notes_alone_uploads_nothing() {
         let world = World::new();
         let verified = world.version("0.31.0");
-        let notes_alone = environment("github", table(&[]));
+        let notes_alone = installation("github", table(&[]));
         assert_eq!(world.target.apply(&notes_alone, &verified), Ok(()));
         assert_eq!(world.github.ran(), ["tag", "release", "create", "publish"]);
         let release = world.github.release_of("v0.31.0").unwrap();
@@ -913,12 +913,12 @@ mod group {
 
     /// The target group's rig over the profile and the scripted GitHub:
     /// the target holds a marker, the release GitHub marks latest; each
-    /// environment is one of its own over the one repository, the
+    /// installation is one of its own over the one repository, the
     /// unreadable one naming a credential whose token GitHub refuses, and
     /// the foreign settings add a `token` (timber-keeps-no-credential).
     struct GithubRig {
         world: World,
-        environments: Cell<u32>,
+        installations: Cell<u32>,
     }
 
     impl GithubRig {
@@ -933,14 +933,14 @@ mod group {
             world.github.refuses(REFUSED, WORDS);
             GithubRig {
                 world,
-                environments: Cell::new(0),
+                installations: Cell::new(0),
             }
         }
 
-        fn next(&self, settings: Value) -> Environment {
-            self.environments.set(self.environments.get() + 1);
-            environment(
-                &format!("environment-{}", self.environments.get()),
+        fn next(&self, settings: Value) -> Installation {
+            self.installations.set(self.installations.get() + 1);
+            installation(
+                &format!("installation-{}", self.installations.get()),
                 settings,
             )
         }
@@ -976,19 +976,19 @@ mod group {
 
         /// The target is pushed to, handed the head at desired, so `head`
         /// is left unread.
-        fn environment(&self, _head: Option<&Digest>) -> Environment {
+        fn installation(&self, _head: Option<&Digest>) -> Installation {
             self.next(table(&[LINUX, DARWIN]))
         }
 
-        fn unreadable_environment(&self) -> (Environment, String) {
+        fn unreadable_installation(&self) -> (Installation, String) {
             let settings = json!({ "credential": "revoked", "assets": [LINUX] });
             (self.next(settings), WORDS.into())
         }
 
-        fn foreign_settings(&self) -> (Environment, String) {
-            let mut environment = self.next(table(&[LINUX]));
-            environment.settings["token"] = json!(TOKEN);
-            (environment, "token".into())
+        fn foreign_settings(&self) -> (Installation, String) {
+            let mut installation = self.next(table(&[LINUX]));
+            installation.settings["token"] = json!(TOKEN);
+            (installation, "token".into())
         }
     }
 

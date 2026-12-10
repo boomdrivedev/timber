@@ -186,8 +186,8 @@ mod tests {
         fn channels(&self, _: &Revision) -> SeamResult<PolicyChannels> {
             nothing(Seam::Policy, "channels")
         }
-        fn environments(&self, _: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
-            nothing(Seam::Policy, "environments")
+        fn installations(&self, _: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+            nothing(Seam::Policy, "installations")
         }
         fn cache_kept(&self, _: &Revision) -> SeamResult<Keeping> {
             nothing(Seam::Policy, "cache-kept")
@@ -219,16 +219,16 @@ mod tests {
     }
 
     impl Target for Nowhere {
-        fn desired(&self, _: &Environment, _: Head<'_>) -> SeamResult<Digest> {
+        fn desired(&self, _: &Installation, _: Head<'_>) -> SeamResult<Digest> {
             nothing(Seam::Target, "desired")
         }
-        fn current(&self, _: &Environment) -> SeamResult<Digest> {
+        fn current(&self, _: &Installation) -> SeamResult<Digest> {
             nothing(Seam::Target, "current")
         }
-        fn apply(&self, _: &Environment, _: &Verified) -> SeamResult<()> {
+        fn apply(&self, _: &Installation, _: &Verified) -> SeamResult<()> {
             nothing(Seam::Target, "apply")
         }
-        fn report(&self, _: &Environment) -> SeamResult<Running> {
+        fn report(&self, _: &Installation) -> SeamResult<Running> {
             nothing(Seam::Target, "report")
         }
     }
@@ -252,7 +252,7 @@ mod tests {
         fn published(&self, _: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
             nothing(Seam::Ledger, "published")
         }
-        fn reports(&self, _: &EnvironmentName, _: &ComponentName) -> SeamResult<HeldReports> {
+        fn reports(&self, _: &InstallationName, _: &ComponentName) -> SeamResult<HeldReports> {
             nothing(Seam::Ledger, "reports")
         }
         fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
@@ -301,8 +301,8 @@ mod tests {
         )
         .unwrap();
         let stable = ChannelId::new(None, ChannelName::new("stable"));
-        let environment = Environment {
-            name: EnvironmentName::new("production"),
+        let installation = Installation {
+            name: InstallationName::new("production"),
             channel: stable.clone(),
             waits: false,
             settings: Value::Null,
@@ -356,7 +356,7 @@ mod tests {
             asked(signer.verify(&envelope, &[])),
             asked(policy.policy_for(&rev, &Audience::Acceptance)),
             asked(policy.channels(&rev)),
-            asked(policy.environments(&rev)),
+            asked(policy.installations(&rev)),
             asked(policy.cache_kept(&rev)),
             asked(policy.declarations(&rev)),
             asked(projection.pack(
@@ -391,25 +391,25 @@ mod tests {
                 meta,
             })),
             asked(projection.satisfying(&Range::new("^1"), &[Version::new("1.0.0")])),
-            asked(target.desired(&environment, &|| Ok(d.clone()))),
-            asked(target.current(&environment)),
+            asked(target.desired(&installation, &|| Ok(d.clone()))),
+            asked(target.current(&installation)),
             asked(target.apply(
-                &environment,
+                &installation,
                 &Verified::new(d.clone(), Version::new("1.0.0"), "v1.0.0"),
             )),
-            asked(target.report(&environment)),
+            asked(target.report(&installation)),
             asked(adapters.defined(&TargetProfile::new("fly"), &Value::Null)),
             asked(ledger.append(&stable, &envelope, None)),
             asked(ledger.chain(&stable)),
-            asked(ledger.record(&Record::Report(EnvironmentReport {
-                environment: environment.name.clone(),
+            asked(ledger.record(&Record::Report(InstallationReport {
+                installation: installation.name.clone(),
                 component: component.name.clone(),
                 channel: stable.name.clone(),
                 index: d.clone(),
                 envelope: envelope.clone(),
             }))),
             asked(ledger.published(Some(&component.name))),
-            asked(ledger.reports(&environment.name, &component.name)),
+            asked(ledger.reports(&installation.name, &component.name)),
             asked(ledger.refusals()),
             asked(ledger.policies()),
             asked(ledger.sync()),
@@ -450,7 +450,7 @@ mod tests {
             [
                 "policy-for",
                 "channels",
-                "environments",
+                "installations",
                 "cache-kept",
                 "declarations"
             ]
@@ -497,16 +497,16 @@ mod tests {
     }
 
     impl Target for Profiled {
-        fn desired(&self, _: &Environment, _: Head<'_>) -> SeamResult<Digest> {
+        fn desired(&self, _: &Installation, _: Head<'_>) -> SeamResult<Digest> {
             self.nothing("desired")
         }
-        fn current(&self, _: &Environment) -> SeamResult<Digest> {
+        fn current(&self, _: &Installation) -> SeamResult<Digest> {
             self.nothing("current")
         }
-        fn apply(&self, _: &Environment, _: &Verified) -> SeamResult<()> {
+        fn apply(&self, _: &Installation, _: &Verified) -> SeamResult<()> {
             self.nothing("apply")
         }
-        fn report(&self, _: &Environment) -> SeamResult<Running> {
+        fn report(&self, _: &Installation) -> SeamResult<Running> {
             self.nothing("report")
         }
     }
@@ -534,8 +534,8 @@ mod tests {
             adapters: Box::new(Nowhere),
             roots: Box::new(NoRoots),
         };
-        let environment = |component: &str| Environment {
-            name: EnvironmentName::new("cache"),
+        let installation = |component: &str| Installation {
+            name: InstallationName::new("cache"),
             channel: ChannelId::new(
                 Some(ComponentName::new(component)),
                 ChannelName::new("beta"),
@@ -548,7 +548,7 @@ mod tests {
                 .target(profile)
                 .unwrap_or_else(|| panic!("no target is bound for {profile}"));
             for component in ["web", "api"] {
-                match target.current(&environment(component)) {
+                match target.current(&installation(component)) {
                     Err(SeamError::Absent(a)) => assert_eq!(a.source.profile, profile.as_str()),
                     other => panic!("the target bound for {profile} answered {other:?}"),
                 }

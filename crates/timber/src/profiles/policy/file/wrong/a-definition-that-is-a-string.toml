@@ -2,6 +2,6 @@
 [adapters]
 fly = "flyctl deploy"
 
-[environments.site]
+[installations.site]
 channel = "stable"
 target.fly = { app = "acme-web" }

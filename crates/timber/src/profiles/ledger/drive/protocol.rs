@@ -8,7 +8,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use timber_seams::{
-    ChannelId, ComponentName, Digest, Envelope, EnvironmentName, Record, RepositoryName, SeamResult,
+    ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName,
+    SeamResult,
 };
 
 use super::keeper::Keeper;
@@ -22,8 +23,10 @@ pub const SOCKET: &str = "keeper.sock";
 /// policy and the ask `policies`, which a serving process of version 1
 /// cannot read. Version 3 carries a publish's link, which a serving
 /// process of version 2 would take and drop, since a publish reads
-/// unknown fields without refusal.
-pub const PROTOCOL: u32 = 3;
+/// unknown fields without refusal. Version 4 names the installation in
+/// its records and its asks under the keys `installation` and
+/// `installations`, which a serving process of version 3 cannot read.
+pub const PROTOCOL: u32 = 4;
 
 /// The serving process's first line: timber's name and the protocol's
 /// version.
@@ -62,7 +65,7 @@ pub enum Ask {
         component: Option<ComponentName>,
     },
     Reports {
-        environment: EnvironmentName,
+        installation: InstallationName,
         component: ComponentName,
     },
     Refusals,
@@ -108,9 +111,9 @@ pub async fn answer(keeper: &Keeper<'_>, ask: Ask) -> SeamResult<Value> {
         Ask::Record { record } => value(keeper.record(&record).await?),
         Ask::Published { component } => value(keeper.published(component.as_ref())?),
         Ask::Reports {
-            environment,
+            installation,
             component,
-        } => value(keeper.reports(&environment, &component)?),
+        } => value(keeper.reports(&installation, &component)?),
         Ask::Refusals => value(keeper.refusals()?),
         Ask::Policies => value(keeper.policies()?),
         Ask::Sync => value(keeper.sync()?),
@@ -123,12 +126,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_3() {
+    fn the_hello_names_protocol_4() {
         assert_eq!(
             serde_json::to_value(Hello::ours()).unwrap(),
-            serde_json::json!({ "hello": "timber", "protocol": 3 })
+            serde_json::json!({ "hello": "timber", "protocol": 4 })
         );
-        for before in [1, 2] {
+        for before in [1, 2, 3] {
             let hello: Hello = serde_json::from_value(
                 serde_json::json!({ "hello": "timber", "protocol": before }),
             )

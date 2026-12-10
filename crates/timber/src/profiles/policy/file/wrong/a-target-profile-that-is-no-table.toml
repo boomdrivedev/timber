@@ -1,4 +1,4 @@
 # A target whose profile names no table of settings.
-[environments.site]
+[installations.site]
 channel = "stable"
 target = { nix_cache = "fleet:site" }

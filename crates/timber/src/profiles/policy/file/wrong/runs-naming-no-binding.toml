@@ -1,4 +1,4 @@
 # A runs naming no binding.
-[environments.site]
+[installations.site]
 channel = "stable"
 runs = {}

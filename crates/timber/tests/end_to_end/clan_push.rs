@@ -23,7 +23,7 @@ use timber::profiles::target::nix_fleet::push::ClanPush;
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Environment, EnvironmentName, IndexMeta, Manifest, RepositoryName, Revision, Running,
+    IndexMeta, Installation, InstallationName, Manifest, RepositoryName, Revision, Running,
     SeamError, Store, Target, Verified, Version,
 };
 
@@ -53,9 +53,9 @@ fn repository() -> RepositoryName {
     }
 }
 
-fn srv() -> Environment {
-    Environment {
-        name: EnvironmentName::new(MACHINE),
+fn srv() -> Installation {
+    Installation {
+        name: InstallationName::new(MACHINE),
         channel: ChannelId::new(
             Some(ComponentName::new(COMPONENT)),
             ChannelName::new("stable"),

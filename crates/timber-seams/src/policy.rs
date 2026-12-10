@@ -1,13 +1,13 @@
 //! The policy: the authors' rule for an audience, the channels it lists
-//! with how each moves, and the environments it declares with their
+//! with how each moves, and the installations it declares with their
 //! targets, read at a landed revision
 //! (a-channel-is-its-component-and-its-name).
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, Declarations, EnvironmentName, NamedSigner, Revision,
-    SeamResult, SignerId,
+    ChannelId, ChannelName, Check, ClaimKind, Declarations, InstallationName, NamedSigner,
+    Revision, SeamResult, SignerId,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -24,7 +24,7 @@ pub enum Audience {
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
-/// a verdict, the environment it is a report of where it is a report, the
+/// a verdict, the installation it is a report of where it is a report, the
 /// signers that may make it, each with what it may claim, and the
 /// artifacts it is asked of
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool), every
@@ -34,7 +34,7 @@ pub struct RequiredClaim {
     pub kind: ClaimKind,
     pub check: Option<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment: Option<EnvironmentName>,
+    pub installation: Option<InstallationName>,
     pub signers: Vec<NamedSigner>,
     #[serde(default, skip_serializing_if = "AskedOf::is_every")]
     pub asked_of: AskedOf,
@@ -187,8 +187,8 @@ impl Required {
 /// the version rule makes and prereleases too only where `prereleases`
 /// says so; by a promotion alone; or bound to a
 /// channel of its own component, taking only what that channel held
-/// (a-channel-is-its-component-and-its-name), and where an environment's
-/// `after` makes it, coming after the environments `after` names, each
+/// (a-channel-is-its-component-and-its-name), and where an installation's
+/// `after` makes it, coming after the installations `after` names, each
 /// by its name within the channel's component, in `after`'s order
 /// (an-environment-that-waits-converges-only-by-a-promotion). One of the
 /// three, so no channel both follows each publish and is bound.
@@ -202,7 +202,7 @@ pub enum Moves {
     Bound {
         to: ChannelName,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        after: Vec<EnvironmentName>,
+        after: Vec<InstallationName>,
     },
 }
 
@@ -256,12 +256,12 @@ pub struct PolicyChannels {
 }
 
 text! {
-    /// A target profile, by the one key an environment's `target` table
+    /// A target profile, by the one key an installation's `target` table
     /// names it by (the-host-binds-its-seams-in-one-file).
     TargetProfile
 }
 
-/// An environment's target: the adapter its `target` table names by its
+/// An installation's target: the adapter its `target` table names by its
 /// one key, that key's table as written, the target's own settings,
 /// which the target alone reads (timber-keeps-no-credential), and the
 /// repository's definition of that adapter as written, where its file
@@ -275,7 +275,7 @@ pub struct TargetTable {
     pub definition: Option<serde_json::Value>,
 }
 
-/// What runs an environment's apply, as the policy writes `runs`: the
+/// What runs an installation's apply, as the policy writes `runs`: the
 /// repository's CI service, a kind that a host of the drive takes, or a
 /// scheduler on its own clock, each by its one name as written
 /// (an-apply-runs-wherever-the-operator-binds-it). It is written as one
@@ -288,7 +288,7 @@ pub enum AppliedBy {
     Schedule(String),
 }
 
-/// An environment the policy declares: the channel it follows, with its
+/// An installation the policy declares: the channel it follows, with its
 /// component (a-channel-is-its-component-and-its-name), the one made for
 /// it where it waits or comes after another
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
@@ -297,8 +297,8 @@ pub enum AppliedBy {
 /// carries and acts on none of
 /// (an-apply-runs-wherever-the-operator-binds-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeclaredEnvironment {
-    pub name: EnvironmentName,
+pub struct DeclaredInstallation {
+    pub name: InstallationName,
     pub channel: ChannelId,
     pub waits: bool,
     pub approvers: Vec<SignerId>,
@@ -338,12 +338,12 @@ pub trait Policy {
     /// one answer, so the two never disagree.
     fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels>;
 
-    /// Every environment the policy at `revision` declares, ordered by
+    /// Every installation the policy at `revision` declares, ordered by
     /// component and then name, each with the channel it follows,
     /// whether it waits, whom it waits on and its target with its own
     /// settings as written; an empty list, never absent, where it
     /// declares none.
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>>;
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>>;
 
     /// How long the repository at `revision` keeps its cache entries
     /// from their push, the repository's own and none of a component's;
@@ -391,7 +391,7 @@ mod tests {
         vec![RequiredClaim {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
-            environment: None,
+            installation: None,
             signers: vec![NamedSigner {
                 id: SignerId::new("landing"),
                 verified_by: "a public key".into(),
@@ -561,7 +561,7 @@ mod tests {
         let every = RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![],
             asked_of: AskedOf::Every,
         };
@@ -613,7 +613,7 @@ mod tests {
             (
                 Moves::Bound {
                     to: ChannelName::new("first"),
-                    after: vec![EnvironmentName::new("first")],
+                    after: vec![InstallationName::new("first")],
                 },
                 serde_json::json!({ "by": "bound", "to": "first", "after": ["first"] }),
             ),
@@ -629,12 +629,12 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_after_environments_names_them_in_the_order_written() {
+    fn a_channel_after_installations_names_them_in_the_order_written() {
         let eu = DeclaredChannel {
             channel: lib("eu"),
             moves: Moves::Bound {
                 to: ChannelName::new("stable"),
-                after: vec![EnvironmentName::new("us"), EnvironmentName::new("ap")],
+                after: vec![InstallationName::new("us"), InstallationName::new("ap")],
             },
         };
         let json = serde_json::to_value(&eu).unwrap();
@@ -667,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn a_report_requirement_names_its_environment_and_reads_back_the_same() {
+    fn a_report_requirement_names_its_installation_and_reads_back_the_same() {
         let deployer = NamedSigner {
             id: SignerId::new("deployer"),
             verified_by: "a public key".into(),
@@ -677,13 +677,13 @@ mod tests {
         let report = RequiredClaim {
             kind: ClaimKind::Report,
             check: None,
-            environment: Some(EnvironmentName::new("first")),
+            installation: Some(InstallationName::new("first")),
             signers: vec![deployer],
             asked_of: AskedOf::Every,
         };
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(json["kind"], "report", "{json}");
-        assert_eq!(json["environment"], "first", "{json}");
+        assert_eq!(json["installation"], "first", "{json}");
         assert!(json.get("asked_of").is_none(), "{json}");
         round_trip(report.clone());
         let read: RequiredClaim = serde_json::from_value(json).unwrap();
@@ -692,12 +692,12 @@ mod tests {
 
         let verdict = claims().remove(0);
         let json = serde_json::to_value(&verdict).unwrap();
-        assert!(json.get("environment").is_none(), "{json}");
+        assert!(json.get("installation").is_none(), "{json}");
         let read: RequiredClaim = serde_json::from_value(json!({
             "kind": "verdict", "check": "test", "signers": [],
         }))
         .unwrap();
-        assert_eq!(read.environment, None);
+        assert_eq!(read.installation, None);
     }
 
     #[test]
@@ -709,7 +709,7 @@ mod tests {
         let link = RequiredClaim {
             kind: ClaimKind::Link,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![main],
             asked_of: AskedOf::Every,
         };
@@ -813,9 +813,9 @@ mod tests {
     }
 
     #[test]
-    fn an_environment_reads_back_with_its_targets_settings_and_definition_or_none() {
-        let prod = DeclaredEnvironment {
-            name: EnvironmentName::new("prod"),
+    fn an_installation_reads_back_with_its_targets_settings_and_definition_or_none() {
+        let prod = DeclaredInstallation {
+            name: InstallationName::new("prod"),
             channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("prod")),
             waits: true,
             approvers: vec![SignerId::new("box")],
@@ -843,8 +843,8 @@ mod tests {
         );
         round_trip(prod.clone());
 
-        let defined = DeclaredEnvironment {
-            name: EnvironmentName::new("production"),
+        let defined = DeclaredInstallation {
+            name: InstallationName::new("production"),
             channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("stable")),
             waits: false,
             approvers: vec![],
@@ -865,8 +865,8 @@ mod tests {
         );
         round_trip(defined.clone());
 
-        let beta = DeclaredEnvironment {
-            name: EnvironmentName::new("staging"),
+        let beta = DeclaredInstallation {
+            name: InstallationName::new("staging"),
             channel: ChannelId::new(None, ChannelName::new("beta")),
             waits: false,
             approvers: vec![],
@@ -877,13 +877,13 @@ mod tests {
         assert_eq!(json["target"], Value::Null, "{json}");
         round_trip(beta.clone());
         round_trip(vec![prod, defined, beta]);
-        round_trip(Vec::<DeclaredEnvironment>::new());
+        round_trip(Vec::<DeclaredInstallation>::new());
     }
 
     #[test]
-    fn an_environments_applied_by_is_written_as_the_file_writes_runs() {
-        let production = DeclaredEnvironment {
-            name: EnvironmentName::new("production"),
+    fn an_installations_applied_by_is_written_as_the_file_writes_runs() {
+        let production = DeclaredInstallation {
+            name: InstallationName::new("production"),
             channel: ChannelId::new(
                 Some(ComponentName::new("control-plane")),
                 ChannelName::new("stable"),
@@ -917,13 +917,13 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_value(&applied_by).unwrap(), written);
             round_trip(applied_by.clone());
-            round_trip(DeclaredEnvironment {
+            round_trip(DeclaredInstallation {
                 applied_by: Some(applied_by),
                 ..production.clone()
             });
         }
 
-        let by_hand = DeclaredEnvironment {
+        let by_hand = DeclaredInstallation {
             applied_by: None,
             ..production.clone()
         };
@@ -931,7 +931,7 @@ mod tests {
         assert!(json.get("applied_by").is_none(), "{json}");
         round_trip(by_hand.clone());
 
-        let before: DeclaredEnvironment = serde_json::from_value(json!({
+        let before: DeclaredInstallation = serde_json::from_value(json!({
             "name": "production",
             "channel": { "component": "control-plane", "name": "stable" },
             "waits": false,

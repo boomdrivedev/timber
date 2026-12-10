@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/nix_cache/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/nix_cache/wrong/both-caches.toml
 ---
-read: the target (nix_cache) could not read setting cachix of environment cache of swancloud-srv; it said: the table names attic too, and names one cache, by attic or by cachix
+read: the target (nix_cache) could not read setting cachix of installation cache of swancloud-srv; it said: the table names attic too, and names one cache, by attic or by cachix

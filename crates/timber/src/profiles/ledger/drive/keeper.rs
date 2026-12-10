@@ -4,7 +4,7 @@
 //! roots, each publish, with its link whole, report and refusal recorded
 //! and answered back,
 //! each policy a landing declares recorded once where the repository's
-//! newest declares other environments or channels and answered back, and
+//! newest declares other installations or channels and answered back, and
 //! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-ledger-is-a-signed-chain-held-behind-a-seam,
 //! timbers-keeper-appends-a-promotion-in-one-commit-of-its-stores-leader).
@@ -38,10 +38,10 @@ use livestore_schema::EventInput;
 use serde_json::{Map, Value};
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
-    Claim, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName, HeldReport,
-    HeldReports, NotesFrom, PolicyChannel, PolicyEnvironment, Promotion, Publish, PushRefusal,
-    Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Source, StoreSync,
-    SyncFailure, Version, Why,
+    Claim, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport, HeldReports,
+    InstallationName, NotesFrom, PolicyChannel, PolicyInstallation, Promotion, Publish,
+    PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Source,
+    StoreSync, SyncFailure, Version, Why,
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -451,7 +451,7 @@ impl<'a> Keeper<'a> {
     /// `record` held, whatever the read: a publish once by its component
     /// and version, a report once by its envelope's digest, each refusal
     /// as it comes, and a policy written only where the repository's
-    /// newest, read from the source, declares other environments or
+    /// newest, read from the source, declares other installations or
     /// channels, none counting as a policy that declares neither; where
     /// the store is not read from its source, the policy is written
     /// whatever it holds.
@@ -513,7 +513,7 @@ impl<'a> Keeper<'a> {
                 Event::Reported(v1::Reported {
                     repository: bound,
                     component: v1::Component(report.component.to_string()),
-                    environment: v1::Environment(report.environment.to_string()),
+                    installation: v1::Installation(report.installation.to_string()),
                     channel: v1::Channel(report.channel.to_string()),
                     index: v1::Digest(report.index.to_string()),
                     digest: v1::Digest(digest.to_string()),
@@ -555,7 +555,7 @@ impl<'a> Keeper<'a> {
                 component: refused.component.as_ref().map(ToString::to_string),
                 version: refused.version.as_ref().map(ToString::to_string),
                 channel: refused.channel.as_ref().map(ToString::to_string),
-                environment: refused.environment.as_ref().map(ToString::to_string),
+                installation: refused.installation.as_ref().map(ToString::to_string),
                 index: refused.index.as_ref().map(ToString::to_string),
                 source: v1::Source {
                     seam: serde_json::from_value(
@@ -620,19 +620,19 @@ impl<'a> Keeper<'a> {
         Ok(held)
     }
 
-    /// Every report held of `environment` of `component`, in the order
+    /// Every report held of `installation` of `component`, in the order
     /// recorded across the roots, each once by its digest, read as a chain
     /// is: absent where the store, read from its source, holds none.
     pub fn reports(
         &self,
-        environment: &EnvironmentName,
+        installation: &InstallationName,
         component: &ComponentName,
     ) -> SeamResult<HeldReports> {
-        let what = format!("the reports of {environment} of {component}");
+        let what = format!("the reports of {installation} of {component}");
         let read = self.read().map_err(|said| self.unreadable(&what, said))?;
         let filter = format!(
-            "environment = {} and component = {}",
-            literal(environment.as_str()),
+            "installation = {} and component = {}",
+            literal(installation.as_str()),
             literal(component.as_str())
         );
         let mut reports: Vec<HeldReport> = Vec::new();
@@ -646,7 +646,7 @@ impl<'a> Keeper<'a> {
         if reports.is_empty() && read == Read::Source {
             return Err(SeamError::absent(
                 &self.source(),
-                format!("reports of {environment} of {component}"),
+                format!("reports of {installation} of {component}"),
             ));
         }
         Ok(HeldReports { reports, read })
@@ -763,18 +763,18 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
 }
 
 /// The event of `policy`, recorded under the root `bound` now: what runs
-/// each environment's apply written as the binding `by` and its `name`.
+/// each installation's apply written as the binding `by` and its `name`.
 fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
     v1::Declared {
         repository: bound,
         branch: policy.branch.to_string(),
         revision: v1::Revision(policy.revision.to_string()),
-        environments: policy
-            .environments
+        installations: policy
+            .installations
             .iter()
-            .map(|e| v1::DeclaredEnvironmentsItem {
+            .map(|e| v1::DeclaredInstallationsItem {
                 component: v1::Component(e.component.to_string()),
-                environment: v1::Environment(e.environment.to_string()),
+                installation: v1::Installation(e.installation.to_string()),
                 channel: v1::Channel(e.channel.to_string()),
                 applied_by: e.applied_by.as_ref().map(applied_by_written),
             })
@@ -789,7 +789,7 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
                 after: c
                     .after
                     .iter()
-                    .map(|e| v1::Environment(e.to_string()))
+                    .map(|e| v1::Installation(e.to_string()))
                     .collect(),
             })
             .collect(),
@@ -799,22 +799,22 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
 
 /// What runs an apply as the event writes it: the binding by `by` and its
 /// one name by `name`, since weir takes no union of strings.
-fn applied_by_written(applied_by: &AppliedBy) -> v1::DeclaredEnvironmentsItemAppliedBy {
-    use v1::DeclaredEnvironmentsItemAppliedByBy as By;
+fn applied_by_written(applied_by: &AppliedBy) -> v1::DeclaredInstallationsItemAppliedBy {
+    use v1::DeclaredInstallationsItemAppliedByBy as By;
     let (by, name) = match applied_by {
         AppliedBy::Ci(name) => (By::Ci, name),
         AppliedBy::Kind(name) => (By::Kind, name),
         AppliedBy::Schedule(name) => (By::Schedule, name),
     };
-    v1::DeclaredEnvironmentsItemAppliedBy {
+    v1::DeclaredInstallationsItemAppliedBy {
         by,
         name: name.clone(),
     }
 }
 
 /// What runs an apply, read back from the event's `by` and `name`.
-fn applied_by_read(written: &v1::DeclaredEnvironmentsItemAppliedBy) -> AppliedBy {
-    use v1::DeclaredEnvironmentsItemAppliedByBy as By;
+fn applied_by_read(written: &v1::DeclaredInstallationsItemAppliedBy) -> AppliedBy {
+    use v1::DeclaredInstallationsItemAppliedByBy as By;
     let name = written.name.clone();
     match written.by {
         By::Ci => AppliedBy::Ci(name),
@@ -839,16 +839,16 @@ fn json_column<T: serde::de::DeserializeOwned>(
 
 /// The policy a row of `policies` holds.
 fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
-    let environments: Vec<v1::DeclaredEnvironmentsItem> = json_column(row, "environments")?;
+    let installations: Vec<v1::DeclaredInstallationsItem> = json_column(row, "installations")?;
     let channels: Vec<v1::DeclaredChannelsItem> = json_column(row, "channels")?;
     Ok(DeclaredPolicy {
         branch: Branch::new(text_of(row, "branch")?),
         revision: Revision::new(text_of(row, "revision")?),
-        environments: environments
+        installations: installations
             .iter()
-            .map(|e| PolicyEnvironment {
+            .map(|e| PolicyInstallation {
                 component: ComponentName::new(e.component.0.as_str()),
-                environment: EnvironmentName::new(e.environment.0.as_str()),
+                installation: InstallationName::new(e.installation.0.as_str()),
                 channel: ChannelName::new(e.channel.0.as_str()),
                 applied_by: e.applied_by.as_ref().map(applied_by_read),
             })
@@ -862,7 +862,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                 after: c
                     .after
                     .iter()
-                    .map(|e| EnvironmentName::new(e.0.as_str()))
+                    .map(|e| InstallationName::new(e.0.as_str()))
                     .collect(),
             })
             .collect(),
@@ -951,7 +951,7 @@ fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
         component: named_of(row, "component")?.map(ComponentName::new),
         version: named_of(row, "version")?.map(Version::new),
         channel: named_of(row, "channel")?.map(timber_seams::ChannelName::new),
-        environment: named_of(row, "environment")?.map(EnvironmentName::new),
+        installation: named_of(row, "installation")?.map(InstallationName::new),
         index: named_of(row, "index")?
             .map(Digest::parse)
             .transpose()
@@ -1008,15 +1008,15 @@ mod tests {
         .unwrap_or_else(|error| panic!("the store did not open: {error}"))
     }
 
-    /// The policy of `revision` declaring `environment` of `lib`, following
+    /// The policy of `revision` declaring `installation` of `lib`, following
     /// `beta` and applied by `applied_by`, and the channel `beta`.
-    fn policy(revision: &str, environment: &str, applied_by: Option<AppliedBy>) -> DeclaredPolicy {
+    fn policy(revision: &str, installation: &str, applied_by: Option<AppliedBy>) -> DeclaredPolicy {
         DeclaredPolicy {
             branch: Branch::new("main"),
             revision: Revision::new(revision),
-            environments: vec![PolicyEnvironment {
+            installations: vec![PolicyInstallation {
                 component: ComponentName::new("lib"),
-                environment: EnvironmentName::new(environment),
+                installation: InstallationName::new(installation),
                 channel: ChannelName::new("beta"),
                 applied_by,
             }],
@@ -1086,7 +1086,7 @@ mod tests {
             let reading = Reading::new(kit.state(), &local(), false);
             let keeper = Keeper::new(&store, &keeping, &reading);
             let nothing = DeclaredPolicy {
-                environments: vec![],
+                installations: vec![],
                 channels: vec![],
                 ..policy("4f2a9c1", "srv", None)
             };
@@ -1309,8 +1309,8 @@ mod tests {
             }
             let written = rows(&store);
             for (row, (_, applied_by)) in written.iter().zip(&made) {
-                let environments: Value = json_column(row, "environments").unwrap();
-                assert_eq!(environments[0]["applied_by"], *applied_by, "{row:?}");
+                let installations: Value = json_column(row, "installations").unwrap();
+                assert_eq!(installations[0]["applied_by"], *applied_by, "{row:?}");
             }
             assert_eq!(
                 keeper.policies(),

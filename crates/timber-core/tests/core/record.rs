@@ -446,7 +446,7 @@ fn the_store_is_asked_only_to_resolve_and_read_and_the_signer_nothing() {
     assert!(
         asked
             .iter()
-            .all(|op| matches!(op, PolicyOp::Declarations | PolicyOp::Environments)),
+            .all(|op| matches!(op, PolicyOp::Declarations | PolicyOp::Installations)),
         "the policy was asked {asked:?}"
     );
     let after: Vec<usize> = world
@@ -579,7 +579,7 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_records_nothi
     );
 }
 
-// Requirement: A rebuild records the reports the store holds and appends no promotion
+// Requirement: A rebuild records each installation's reports the store holds and appends no promotion
 
 /// `srv` of `lib` declared at the head following `lib`'s `stable`, and a
 /// report of it on `index`, signed by a deployer and attached in the store
@@ -591,8 +591,8 @@ fn attached_report(world: &World, index: &Digest) -> timber_seams::Envelope {
     );
     world.fakes.policy.declares_at(
         &world.history().head(&world.main).unwrap(),
-        timber_seams::DeclaredEnvironment {
-            name: timber_seams::EnvironmentName::new("srv"),
+        timber_seams::DeclaredInstallation {
+            name: timber_seams::InstallationName::new("srv"),
             channel: stable,
             waits: false,
             approvers: vec![],
@@ -601,7 +601,7 @@ fn attached_report(world: &World, index: &Digest) -> timber_seams::Envelope {
         },
     );
     let report = timber_core::Reported {
-        environment: timber_seams::EnvironmentName::new("srv"),
+        installation: timber_seams::InstallationName::new("srv"),
         component: timber_seams::ComponentName::new("lib"),
         channel: timber_seams::ChannelName::new("stable"),
         version: timber_seams::Version::new("0.2.0"),
@@ -663,7 +663,7 @@ fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothi
     attached_report(&world, &entries[0].index);
     world.fakes.ledger.deleted();
     let _ = world.fakes.ledger.reports(
-        &timber_seams::EnvironmentName::new("srv"),
+        &timber_seams::InstallationName::new("srv"),
         &timber_seams::ComponentName::new("lib"),
     );
     world.fakes.ledger.unreachable("connection refused");
@@ -683,16 +683,16 @@ fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothi
 }
 
 #[test]
-fn a_keeper_answered_as_last_read_with_no_environment_declared_records_nothing() {
+fn a_keeper_answered_as_last_read_with_no_installation_declared_records_nothing() {
     let world = World::new();
     published(&world);
     world.fakes.ledger.deleted();
     world.fakes.ledger.read().unwrap();
     world.fakes.ledger.unreachable("connection refused");
     assert_eq!(
-        timber_seams::Policy::environments(&world.fakes.policy, &world.head).unwrap_or_default(),
+        timber_seams::Policy::installations(&world.fakes.policy, &world.head).unwrap_or_default(),
         [],
-        "the policy declares an environment"
+        "the policy declares an installation"
     );
 
     match rebuild(

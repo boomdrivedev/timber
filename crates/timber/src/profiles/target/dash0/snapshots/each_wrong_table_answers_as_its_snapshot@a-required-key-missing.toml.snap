@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/dash0/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/dash0/wrong/a-required-key-missing.toml
 ---
-read: the target (dash0) could not read setting dataset of environment deneb of dashboards; it said: the table names no dataset, which is required: dataset's identifier; the dash0 target reads api, dataset, credential and dashboards
+read: the target (dash0) could not read setting dataset of installation deneb of dashboards; it said: the table names no dataset, which is required: dataset's identifier; the dash0 target reads api, dataset, credential and dashboards

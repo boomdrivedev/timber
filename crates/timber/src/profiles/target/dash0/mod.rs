@@ -1,14 +1,14 @@
 //! The Dash0 target, bound as `dash0`: one dataset of Dash0 converged on
-//! the dashboards its environment's version holds, each by its fixed
+//! the dashboards its installation's version holds, each by its fixed
 //! identifier, from the host that holds the dataset's write token.
 //!
-//! An environment names it in its `target` table, which names the API's
+//! An installation names it in its `target` table, which names the API's
 //! address, the dataset, the host's credential and the component's outputs
 //! whose files are dashboard files, and nothing else
 //! (timber-keeps-no-credential):
 //!
 //! ```toml
-//! [environments.dashboards.deneb]
+//! [installations.dashboards.deneb]
 //! channel = "stable"
 //! target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "dash0-dashboards", dashboards = ["dashboards"] }
 //! ```
@@ -36,7 +36,7 @@
 //!    identifier, two give one identifier, one gives the marker's, or an
 //!    output's file holds no dashboard. Nothing has reached Dash0.
 //! 3. The marker read (see [`marker`]): what it names is every dashboard
-//!    timber may have applied to the dataset for the environment.
+//!    timber may have applied to the dataset for the installation.
 //! 4. The marker written naming those and every identifier of the version,
 //!    and the version being applied, before any dashboard is.
 //! 5. Every file applied with one `dash0 apply`.
@@ -49,7 +49,7 @@
 //! applied in full, and report when Dash0 says it was last written; they
 //! answer unread where there is no marker, where it is deleted, where it
 //! names an apply that did not finish, or where it is not timber's record
-//! of the environment, and never guess. desired answers the head the core
+//! of the installation, and never guess. desired answers the head the core
 //! hands it.
 
 mod cli;
@@ -64,8 +64,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Environment, Head, RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store,
-    Target, Verified, Why,
+    Digest, Head, Installation, RepositoryName, Running, Seam, SeamError, SeamResult, Source,
+    Store, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -74,7 +74,7 @@ use cli::{At, Backend, Cli, Document};
 use marker::{Applying, Held, Marker, Record};
 use table::{Named, Table};
 
-/// The profile name an environment's `target` table names this target by.
+/// The profile name an installation's `target` table names this target by.
 pub const PROFILE: &str = "dash0";
 
 /// A dashboard file, as the family module names one in an answer.
@@ -98,7 +98,7 @@ pub struct Dash0 {
 
 impl Dash0 {
     /// The target reading through `store`, its markers named for
-    /// `repository`, the checkout's, the token of each environment the
+    /// `repository`, the checkout's, the token of each installation the
     /// file of `credentials` names, and running `dash0` as found on
     /// `PATH`.
     pub fn new(
@@ -154,12 +154,12 @@ impl Dash0 {
     /// `[credentials]` names it; unreadable naming the credential and the
     /// bindings file where it names none, so nothing runs
     /// (the-host-binds-its-seams-in-one-file). The file is never opened.
-    fn token<'a>(&'a self, environment: &Environment, table: &Table) -> SeamResult<&'a Path> {
+    fn token<'a>(&'a self, installation: &Installation, table: &Table) -> SeamResult<&'a Path> {
         let name = &table.credential;
         self.credentials.path(name).ok_or_else(|| {
             SeamError::unreadable(
                 &self.source,
-                format!("credential {name} of {}", Named(environment)),
+                format!("credential {name} of {}", Named(installation)),
                 Some(format!(
                     "the bindings file {} names no {name} in its [credentials], the path of the \
                      file holding the token the {PROFILE} target hands Dash0's CLI",
@@ -169,21 +169,21 @@ impl Dash0 {
         })
     }
 
-    /// The marker of `environment`, named for the checkout's repository,
+    /// The marker of `installation`, named for the checkout's repository,
     /// or why the repository is unread.
-    fn marker(&self, environment: &Environment) -> SeamResult<(RepositoryName, Marker)> {
+    fn marker(&self, installation: &Installation) -> SeamResult<(RepositoryName, Marker)> {
         let repository = self.repository.clone()?;
-        let marker = Marker::of(&repository, environment);
+        let marker = Marker::of(&repository, installation);
         Ok((repository, marker))
     }
 
-    /// What `environment` runs, as its marker says: the index the marker
+    /// What `installation` runs, as its marker says: the index the marker
     /// names as applied in full, and the marker as Dash0 holds it; unread
     /// naming why where the marker does not say.
-    fn running(&self, environment: &Environment) -> SeamResult<(Digest, Held)> {
-        let table = Table::read(environment, &self.source)?;
-        let token = self.token(environment, &table)?;
-        let (_, marker) = self.marker(environment)?;
+    fn running(&self, installation: &Installation) -> SeamResult<(Digest, Held)> {
+        let table = Table::read(installation, &self.source)?;
+        let token = self.token(installation, &table)?;
+        let (_, marker) = self.marker(installation)?;
         let at = At {
             api: &table.api,
             dataset: &table.dataset,
@@ -194,14 +194,14 @@ impl Dash0 {
         let unread = |said: String| {
             SeamError::unreadable(
                 &self.source,
-                format!("what {} runs", Named(environment)),
+                format!("what {} runs", Named(installation)),
                 Some(said),
             )
         };
         let Some(held) = self.backend.marker(&at, &id)? else {
             return Err(unread(format!(
                 "the dataset {dataset} at {} holds no marker {id} of timber's: it holds nothing \
-                 timber applied for the environment, or what it holds was applied otherwise",
+                 timber applied for the installation, or what it holds was applied otherwise",
                 table.api
             )));
         };
@@ -242,7 +242,7 @@ impl Dash0 {
     /// every-act-resolves-a-name-to-a-digest-first).
     fn files(
         &self,
-        environment: &Environment,
+        installation: &Installation,
         table: &Table,
         repository: &RepositoryName,
         version: &Verified,
@@ -256,14 +256,14 @@ impl Dash0 {
                     "the index {digest} of version {number} names the publishing repository \
                      {named}, and this checkout is of {repository}, under which the marker of {} \
                      is kept",
-                    Named(environment)
+                    Named(installation)
                 )))
             }
             None => {
                 return Err(self.refused(format!(
                     "the index {digest} of version {number} names no publishing repository, and \
                      the marker of {} is kept under this checkout's, {repository}",
-                    Named(environment)
+                    Named(installation)
                 )))
             }
         }
@@ -287,7 +287,7 @@ impl Dash0 {
     /// gives, or where an output's file holds no dashboard.
     fn identifiers(
         &self,
-        environment: &Environment,
+        installation: &Installation,
         table: &Table,
         marker: &str,
         version: &Verified,
@@ -328,7 +328,7 @@ impl Dash0 {
                 return Err(self.refused(format!(
                     "the output {output} holds the {kind} {name:?}, whose identifier {id} is the \
                      marker timber keeps for {}",
-                    Named(environment)
+                    Named(installation)
                 )));
             }
             if let Some(place) = first.insert(id.as_str(), document.file) {
@@ -355,7 +355,7 @@ impl Dash0 {
 
     /// The marker's record before this apply, where Dash0 holds one, deleted
     /// or not; unreadable where it is not timber's record of the
-    /// environment, since what timber applied there is then not known.
+    /// installation, since what timber applied there is then not known.
     fn before(&self, at: &At<'_>, marker: &Marker) -> SeamResult<Option<Record>> {
         let id = marker.id();
         let Some(held) = self.backend.marker(at, &id)? else {
@@ -376,27 +376,27 @@ impl Dash0 {
 impl Target for Dash0 {
     /// The head the core handed, as a target that is pushed to answers it,
     /// once the table is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        Table::read(environment, &self.source)?;
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        Table::read(installation, &self.source)?;
         head()
     }
 
     /// The index the marker names as applied in full.
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        self.running(environment).map(|(index, _)| index)
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.running(installation).map(|(index, _)| index)
     }
 
     /// The version's dashboards applied by their identifiers, every one
     /// named in the marker before any is applied, and each the marker
     /// named that the version does not hold removed after.
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        let table = Table::read(environment, &self.source)?;
-        let token = self.token(environment, &table)?;
-        let (repository, marker) = self.marker(environment)?;
-        let files = self.files(environment, &table, &repository, version)?;
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        let table = Table::read(installation, &self.source)?;
+        let token = self.token(installation, &table)?;
+        let (repository, marker) = self.marker(installation)?;
+        let files = self.files(installation, &table, &repository, version)?;
         let documents = self.backend.validate(&files)?;
         let identifiers =
-            self.identifiers(environment, &table, &marker.id(), version, &documents)?;
+            self.identifiers(installation, &table, &marker.id(), version, &documents)?;
         let at = At {
             api: &table.api,
             dataset: &table.dataset,
@@ -425,12 +425,12 @@ impl Target for Dash0 {
 
     /// The index the marker names as applied in full, and when Dash0
     /// says the marker was last written.
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        let (digest, held) = self.running(environment)?;
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        let (digest, held) = self.running(installation)?;
         let converged_at = held.updated_at.ok_or_else(|| {
             SeamError::unreadable(
                 &self.source,
-                format!("when {} converged", Named(environment)),
+                format!("when {} converged", Named(installation)),
                 Some(
                     "Dash0 answered its marker with no updatedAt, so when it was last written \
                      is not known"

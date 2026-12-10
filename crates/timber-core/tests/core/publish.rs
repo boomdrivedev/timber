@@ -19,8 +19,8 @@ use timber_fakes::{
 };
 use timber_seams::Ledger as _;
 use timber_seams::{
-    moved_name, ChannelId, ChannelName, DeclaredEnvironment, DeclaredPolicy, EnvironmentName,
-    MovedTo, PolicyEnvironment,
+    moved_name, ChannelId, ChannelName, DeclaredInstallation, DeclaredPolicy, InstallationName,
+    MovedTo, PolicyInstallation,
 };
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, Branch, BuildId, Claim, ClaimKind, ComponentName,
@@ -2024,13 +2024,13 @@ fn a_publish_moves_no_channel_and_reaches_no_target() {
 }
 
 #[test]
-fn a_publish_applies_no_environment_whatever_runs_it() {
+fn a_publish_applies_no_installation_whatever_runs_it() {
     let mut world = World::new();
     let target = world.fakes.target(&TargetProfile::new("fake"));
     world.fakes.policy.declares_at(
         &world.head,
-        timber_seams::DeclaredEnvironment {
-            name: timber_seams::EnvironmentName::new("cache"),
+        timber_seams::DeclaredInstallation {
+            name: timber_seams::InstallationName::new("cache"),
             channel: timber_seams::ChannelId::new(
                 Some(ComponentName::new("lib")),
                 timber_seams::ChannelName::new("beta"),
@@ -2065,7 +2065,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![NamedSigner {
             id: SignerId::new(signer),
             verified_by: format!("{signer}'s key"),
@@ -3104,16 +3104,16 @@ fn records(world: &World) -> Vec<String> {
         .collect()
 }
 
-/// The environment `name` of `component`, following its channel
+/// The installation `name` of `component`, following its channel
 /// `channel` and applied by `applied_by`.
-fn environment(
+fn installation(
     component: &str,
     name: &str,
     channel: &str,
     applied_by: Option<AppliedBy>,
-) -> DeclaredEnvironment {
-    DeclaredEnvironment {
-        name: EnvironmentName::new(name),
+) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
         channel: ChannelId::new(
             Some(ComponentName::new(component)),
             ChannelName::new(channel),
@@ -3125,13 +3125,13 @@ fn environment(
     }
 }
 
-/// `environment` as a declared policy names it.
-fn named(environment: &DeclaredEnvironment) -> PolicyEnvironment {
-    PolicyEnvironment {
-        component: environment.channel.component_name(),
-        environment: environment.name.clone(),
-        channel: environment.channel.name.clone(),
-        applied_by: environment.applied_by.clone(),
+/// `installation` as a declared policy names it.
+fn named(installation: &DeclaredInstallation) -> PolicyInstallation {
+    PolicyInstallation {
+        component: installation.channel.component_name(),
+        installation: installation.name.clone(),
+        channel: installation.channel.name.clone(),
+        applied_by: installation.applied_by.clone(),
     }
 }
 
@@ -3139,7 +3139,7 @@ fn named(environment: &DeclaredEnvironment) -> PolicyEnvironment {
 fn a_publish_records_its_landings_policy_before_its_versions() {
     let mut world = World::new();
     let target = world.fakes.target(&TargetProfile::new("fake"));
-    let srv = environment(
+    let srv = installation(
         "lib",
         "srv",
         "beta",
@@ -3150,7 +3150,7 @@ fn a_publish_records_its_landings_policy_before_its_versions() {
     let policy = DeclaredPolicy {
         branch: world.main.clone(),
         revision: world.head.clone(),
-        environments: vec![named(&srv)],
+        installations: vec![named(&srv)],
         channels: vec![],
     };
     assert_eq!(publish.policy, Ok(policy.clone()));
@@ -3162,7 +3162,7 @@ fn a_publish_records_its_landings_policy_before_its_versions() {
     let json = serde_json::to_value(&publish).unwrap();
     assert_eq!(json["policy"]["answer"], "ok", "{json}");
     assert_eq!(
-        json["policy"]["value"]["environments"][0]["applied_by"],
+        json["policy"]["value"]["installations"][0]["applied_by"],
         serde_json::json!({ "ci": "github-actions" }),
         "{json}"
     );
@@ -3174,7 +3174,7 @@ fn a_landing_that_touched_no_component_records_its_policy() {
     world.repo.tag("lib-v0.2.0", &world.head);
     let docs = world.repo.touch("docs: a readme", &["docs"]);
     world.fakes.landing.land(&world.main, &docs);
-    let srv = environment("lib", "srv", "beta", None);
+    let srv = installation("lib", "srv", "beta", None);
     world.fakes.policy.declares_at(&docs, srv.clone());
     let publish = world
         .publish(&Ask {
@@ -3192,7 +3192,7 @@ fn a_landing_that_touched_no_component_records_its_policy() {
     let held = world.fakes.ledger.policies_recorded();
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].revision, docs);
-    assert_eq!(held[0].environments, [named(&srv)]);
+    assert_eq!(held[0].installations, [named(&srv)]);
     assert_eq!(publish.policy, Ok(held[0].clone()));
 }
 
@@ -3200,22 +3200,22 @@ fn a_landing_that_touched_no_component_records_its_policy() {
 fn a_publish_of_one_component_records_the_whole_policy() {
     let world = World::new();
     let (srv, www) = (
-        environment("lib", "srv", "beta", None),
-        environment("web", "www", "stable", None),
+        installation("lib", "srv", "beta", None),
+        installation("web", "www", "stable", None),
     );
     world.fakes.policy.declares_at(&world.head, srv.clone());
     world.fakes.policy.declares_at(&world.head, www.clone());
     let publish = world.publish(&world.ask_for("lib")).unwrap();
     let policy = publish.policy.expect("the policy was recorded");
-    assert_eq!(policy.environments, [named(&srv), named(&www)]);
+    assert_eq!(policy.installations, [named(&srv), named(&www)]);
     assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
 }
 
 #[test]
-fn environments_that_cannot_be_read_stop_no_component() {
+fn installations_that_cannot_be_read_stop_no_component() {
     let world = World::new();
     world.fakes.policy.fault(
-        PolicyOp::Environments,
+        PolicyOp::Installations,
         Fault::Unreadable("bad table".into()),
         Times::UntilHealed,
     );
@@ -3299,8 +3299,8 @@ fn a_publish_under_a_root_left_records_no_policy() {
     }
     let asked: Vec<PolicyOp> = world.fakes.policy.calls().iter().map(|c| c.op).collect();
     assert!(
-        !asked.contains(&PolicyOp::Channels) && !asked.contains(&PolicyOp::Environments),
-        "the policy's channels or environments were asked: {asked:?}"
+        !asked.contains(&PolicyOp::Channels) && !asked.contains(&PolicyOp::Installations),
+        "the policy's channels or installations were asked: {asked:?}"
     );
     assert_eq!(world.fakes.ledger.policies_recorded(), []);
     assert_eq!(records(&world), ["refusal"]);
