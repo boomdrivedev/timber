@@ -12,8 +12,10 @@ tasks:
     inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  # The crate's lint, then, last, its dependencies, which take no git, no
+  # SQLite, no runtime, no network and no cloud SDK (check-dependencies.sh).
   lint:
-    command: 'cargo clippy -p timber-verify --all-targets --all-features -- -D warnings'
+    script: 'cargo clippy -p timber-verify --all-targets --all-features -- -D warnings && sh crates/timber-verify/check-dependencies.sh'
     inputs: ['/crates/timber-verify/**/*', '/crates/timber-seams/**/*', '/crates/timber-fakes/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
