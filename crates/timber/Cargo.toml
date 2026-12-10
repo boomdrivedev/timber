@@ -80,6 +80,10 @@ http.workspace = true
 insta.workspace = true
 tempfile.workspace = true
 x509-cert.workspace = true
+# The tests of `verify --export` sign each head of the exports they write
+# as the cloud's object signs one.
+ed25519-dalek.workspace = true
+signed_note.workspace = true
 
 [lib]
 doctest = false
