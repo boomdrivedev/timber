@@ -2097,9 +2097,9 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
     let host = Host::new();
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
-    for version in ["0.1.0", "0.2.0"] {
-        let (code, printed) = host.run(&["promote", version, "--to", "stable"]);
-        assert_eq!(code, 0, "{printed}");
+    for (version, at) in [("0.1.0", 1_793_000_000), ("0.2.0", 1_793_000_060)] {
+        let moved = chuck_moves(&host, &host.fakes, &stable_to(version, at));
+        assert!(moved.is_ok(), "{moved:?}");
     }
 
     let (code, json) = host.run(&["status", "--json"]);
@@ -2136,7 +2136,7 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
     let mut at = stable + 1;
     for (version, text) in [("0.2.0", &texts[1]), ("0.1.0", &texts[0])] {
         assert!(
-            lines[at].trim_start().starts_with(version) && lines[at].contains("asked by host"),
+            lines[at].trim_start().starts_with(version) && lines[at].contains("asked by chuck"),
             "{printed}"
         );
         let indent = " ".repeat(lines[at].len() - lines[at].trim_start().len() + 2);
@@ -2505,11 +2505,15 @@ fn grown(host: &Host) -> Revision {
 }
 
 /// Over `fakes`, the host's head published as 0.1.0 and `second`, landed
-/// and built, as 0.2.0, each artifact carrying the provenance the host's
-/// publish signs, and the policy for `stable` requiring it of the host,
-/// which it names for provenance and promotion.
+/// and built, as 0.2.0, by the host as main's CI job in a run on `main`,
+/// each artifact carrying the provenance its publish signs; and the policy
+/// for `stable` requiring it of the host, which it names for provenance
+/// and promotion, and moved by a person through [`CHUCK`].
 fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes.landing.land(&Branch::new("main"), second);
+    fakes
+        .signer
+        .in_run(&SignerId::new("host"), Some(&Branch::new("main")));
     fakes.build.made(
         second,
         &OutputName::new("site"),
@@ -2557,14 +2561,79 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![host_signer.clone()],
-            approvers: Approvers::NoneNamed(vec![host_signer]),
+            promoted_by: vec![host_signer],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
         },
     );
 }
 
+/// What `stable`'s person's move to `version` is asked, at `at`.
+fn stable_to(version: &str, at: u64) -> PromoteAsk {
+    PromoteAsk {
+        branch: Branch::new("main"),
+        component: None,
+        channel: stable().name,
+        to: To::Version(Version::new(version)),
+        from: None,
+        at,
+    }
+}
+
+/// `envelope`, a member's signed move, written into the host's scratch
+/// directory as `name`, a Sigstore bundle v0.3 holding it as a DSSE
+/// envelope, its verification material naming the member's key by its
+/// hint, as the fakes take it; its path.
+fn bundled(host: &Host, envelope: &timber_seams::Envelope, name: &str) -> PathBuf {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    let signature = envelope.sole().expect("one signature");
+    let bundle = json!({
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "verificationMaterial": {
+            "publicKey": { "hint": signature.signer.as_str() },
+            "tlogEntries": [],
+        },
+        "dsseEnvelope": {
+            "payloadType": envelope.payload_type,
+            "payload": STANDARD.encode(&envelope.payload),
+            "signatures": [{ "sig": STANDARD.encode(&signature.sig), "keyid": "" }],
+        },
+    });
+    let path = host.root().join(name);
+    fs::write(&path, bundle.to_string()).unwrap();
+    path
+}
+
 #[test]
-fn promote_through_the_command_line_prints_the_cores_answer_value_for_value() {
+fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+    let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
+        panic!("stable to 0.1.0 answered {first:?}")
+    };
+    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
+    assert_eq!(code, 0, "{printed}");
+    for named in [
+        "stable asked from 0.1.0 (",
+        &at.index.to_string(),
+        "to 0.2.0 (sha256:",
+        &format!("after {claim}"),
+        &format!("under the policy at {second}"),
+    ] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
+    assert_eq!(
+        timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap(),
+        chain,
+        "the ask appended to stable's chain"
+    );
+}
+
+#[test]
+fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     let host = Host::new();
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
@@ -2572,30 +2641,116 @@ fn promote_through_the_command_line_prints_the_cores_answer_value_for_value() {
     assert_eq!(code, 0, "{printed}");
     let mut printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
-
-    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
-    let head = chain.claims.last().unwrap();
-    let asked = Promotion::of(&Claim::from_envelope(head).unwrap()).unwrap();
-    assert_eq!(printed["value"]["claim"], head.digest().as_str());
+    assert_eq!(printed["value"]["asked"], "move", "{printed}");
+    assert_eq!(
+        printed["value"]["statement"]["payload_type"],
+        timber_seams::IN_TOTO
+    );
+    assert!(
+        matches!(
+            timber_seams::Ledger::chain(&host.fakes.ledger, &stable()),
+            Err(timber_seams::SeamError::Absent(_))
+        ),
+        "the ask appended to stable's chain"
+    );
 
     // The same question over an identical binding, at the moment the
     // command asked it.
+    let at = printed["value"]["promotion"]["at"]
+        .as_u64()
+        .expect("the moment asked");
     let other = fakes_at(&host.head);
     promotable(&host, &other, &second);
-    let core = promote(
-        &other.seams(),
-        &host.history(),
-        &PromoteAsk {
-            branch: Branch::new("main"),
-            component: None,
-            channel: stable().name,
-            to: To::Version(Version::new("0.2.0")),
-            from: None,
-            at: asked.at,
-        },
-    );
+    let core = promote(&other.seams(), &host.history(), &stable_to("0.2.0", at));
     assert_eq!(printed, answer_json(&core));
     assert_eq!(printed["value"]["to"]["version"], "0.2.0");
+}
+
+#[test]
+fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let asked = promote(
+        &host.fakes.seams(),
+        &host.history(),
+        &stable_to("0.2.0", 1_793_000_000),
+    )
+    .unwrap();
+    let signed = signed_move(&asked, CHUCK);
+    let path = bundled(&host, &signed, "yes.sigstore.json");
+    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    assert_eq!(
+        (&read.payload, read.sole().map(|s| (&s.signer, &s.sig))),
+        (&signed.payload, signed.sole().map(|s| (&s.signer, &s.sig))),
+        "the bundle was not read back into the move chuck signed"
+    );
+    let path = path.to_str().unwrap();
+    let (code, printed) = host.run(&["promote", "--signed", path, "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let mut printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
+    assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
+    assert_eq!(printed["value"]["claim"], read.digest().as_str());
+    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    assert_eq!(
+        chain.claims.last(),
+        Some(&read),
+        "the head is not chuck's move as given"
+    );
+}
+
+#[test]
+fn promote_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
+    let host = Host::new();
+    let path = host.root().join("notes.txt");
+    fs::write(&path, "a release's notes, and no bundle").unwrap();
+    let before = host.fakes.ledger.calls().len();
+    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(printed.contains("notes.txt"), "{printed}");
+    assert_eq!(
+        host.fakes.ledger.calls().len(),
+        before,
+        "the core was asked"
+    );
+}
+
+#[test]
+fn promote_signed_prints_the_move_its_member_and_the_stores_answer_where_it_did_not_follow() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+    let Ok(timber_core::Promoted::Moved { claim: before, .. }) = first else {
+        panic!("stable to 0.1.0 answered {first:?}")
+    };
+    let asked = promote(
+        &host.fakes.seams(),
+        &host.history(),
+        &stable_to("0.2.0", 1_793_000_060),
+    )
+    .unwrap();
+    let signed = signed_move(&asked, CHUCK);
+    let path = bundled(&host, &signed, "yes.sigstore.json");
+    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    host.fakes.store.fault(
+        StoreOp::Attach,
+        Fault::Unreadable("503 Service Unavailable".into()),
+        Times::Once,
+    );
+    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{printed}");
+    for named in [
+        "stable moved from 0.1.0 (",
+        "to 0.2.0 (sha256:",
+        &format!("claim {} after {before}", read.digest()),
+        "signed by chuck",
+        "the store did not follow",
+        "503 Service Unavailable",
+    ] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
 }
 
 #[test]
@@ -2603,13 +2758,8 @@ fn promote_from_a_version_the_channel_has_left_exits_1_naming_where_it_is() {
     let host = Host::new();
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
-    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
-    assert_eq!(code, 0, "{printed}");
-    assert!(
-        printed.starts_with("stable moved to 0.2.0 (sha256:")
-            && printed.contains("its first promotion"),
-        "{printed}"
-    );
+    let moved = chuck_moves(&host, &host.fakes, &stable_to("0.2.0", 1_793_000_000));
+    assert!(moved.is_ok(), "{moved:?}");
     let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable", "--from", "0.1.0"]);
     assert_eq!(code, 1, "{printed}");
     assert!(printed.contains("stable is at 0.2.0"), "{printed}");

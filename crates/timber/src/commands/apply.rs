@@ -241,8 +241,22 @@ mod tests {
         }
     }
 
+    /// `chuck`, the member `mbr_7Q2` under `acme`, who signs a person's
+    /// move on their own device.
+    const CHUCK: &str = "chuck";
+
+    /// The root `acme`, as a policy over the fakes holds it.
+    fn acme() -> timber_seams::Root {
+        timber_seams::Root {
+            name: "acme".into(),
+            bytes: b"acme's trusted root".to_vec(),
+        }
+    }
+
     /// A channel's policy requiring a claim of each `(kind, signer)`,
-    /// promoted by the host, which signs a person's move of it too.
+    /// promoted by the host and the builder, main's CI job, which builds
+    /// each version in a run on `main`, and moved by a person through
+    /// `chuck`, the one member it lets claim a promotion.
     fn requiring(claims: &[(ClaimKind, &str)]) -> Required {
         Required::Channel {
             claims: claims
@@ -256,8 +270,15 @@ mod tests {
                 })
                 .collect(),
             bound_to: None,
-            promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
-            approvers: Approvers::NoneNamed(vec![named(HOST, &[ClaimKind::Promotion])]),
+            promoted_by: vec![
+                named(HOST, &[ClaimKind::Promotion]),
+                named(BUILDER, &[ClaimKind::Provenance, ClaimKind::Promotion]),
+            ],
+            approvers: Approvers::NoneNamed(vec![NamedSigner {
+                verified_by: "mbr_7Q2@acme".into(),
+                root: Some(acme()),
+                ..named(CHUCK, &[ClaimKind::Promotion])
+            }]),
         }
     }
 
@@ -302,6 +323,11 @@ mod tests {
             fakes.policy.declares(declared());
             fakes.landing.land(&Branch::new("main"), &head);
             fakes.signer.hold(&SignerId::new(HOST));
+            fakes.signer.member(
+                &SignerId::new(CHUCK),
+                &timber_seams::MemberId::new("mbr_7Q2"),
+                &acme(),
+            );
             let target = fakes.target(&TargetProfile::new("fake"));
             let mut scratch = Scratch {
                 dir,
@@ -371,6 +397,7 @@ mod tests {
             let builder = SignerId::new(BUILDER);
             let signer = FakeSigner::new();
             signer.hold(&builder);
+            signer.in_run(&builder, Some(&Branch::new("main")));
             let claim = Claim {
                 subject: digest.clone(),
                 kind: ClaimKind::Provenance,
@@ -384,10 +411,11 @@ mod tests {
             index
         }
 
-        /// `channel` promoted by the host to 0.4.0, its first promotion, a
-        /// person's move made in no run, its policy requiring the builder's
-        /// provenance and naming no approvers, so the host, which the policy
-        /// lets claim a promotion, counts for a person's move.
+        /// `channel` moved to 0.4.0, its first promotion, by a person's
+        /// move `chuck` signed on their own device, in no run, its policy
+        /// requiring the builder's provenance and naming no approvers, so
+        /// chuck, the member the policy lets claim a promotion, counts for
+        /// a person's move.
         fn promoted(&self, channel: &str) {
             let promotion = Promotion {
                 channel: ChannelName::new(channel),
@@ -398,7 +426,7 @@ mod tests {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: Some(SignerId::new(HOST)),
+                asked_by: None,
                 asker: Some(timber_seams::Asker::Person),
                 cause: None,
                 policy: Satisfied {
@@ -407,10 +435,10 @@ mod tests {
                 },
                 at: 1_793_000_000,
             };
-            let envelope = self
-                .fakes
-                .signer
-                .sign(&promotion.claim(self.head.clone()), &SignerId::new(HOST))
+            let device = FakeSigner::new();
+            device.hold(&SignerId::new(CHUCK));
+            let envelope = device
+                .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
                 .unwrap();
             self.fakes
                 .ledger
