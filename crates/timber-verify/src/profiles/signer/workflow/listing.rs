@@ -156,6 +156,16 @@ mod tests {
 
     // Requirement: A workflow identity is listed by its identity
 
+    /// The one question a case asks, `verify`, and its answer, in the
+    /// words the command line prints for a person, as the binary's table
+    /// of wrong cases renders a question and its answer.
+    fn verify_answers(answer: SeamResult<Option<WorkflowIdentity>>) -> String {
+        match answer {
+            Ok(_) => "verify: answered\n".to_string(),
+            Err(not) => format!("verify: {not}\n"),
+        }
+    }
+
     /// Each case of `wrong/`, a listing of this profile's form with one
     /// kind of refusal, read as `main`'s listing and the answer compared
     /// with its snapshot (wrong-input-is-one-table-of-cases-for-each-input).
@@ -166,10 +176,7 @@ mod tests {
                 let text = std::fs::read_to_string(case).unwrap();
                 let listing = main_listed(text.trim_end_matches('\n'));
                 assert!(means_workflow(&listing.verified_by), "{case:?} is of another form");
-                insta::assert_snapshot!(crate::wrong::answers([(
-                    "verify".to_string(),
-                    listed(&listing)
-                )]));
+                insta::assert_snapshot!(verify_answers(listed(&listing)));
             });
         });
     }

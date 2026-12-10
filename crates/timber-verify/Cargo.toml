@@ -15,14 +15,29 @@ doctest = false
 timber-seams = { path = "../timber-seams" }
 base64.workspace = true
 ed25519-dalek.workspace = true
+# Reads a key service signer's ECDSA P-256 signature.
+p256.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_json_canonicalizer.workspace = true
 signed_note.workspace = true
+# Verifies a workflow identity's bundle under a trusted root, with no
+# default feature: no TUF, no network client and no backend of its own.
+sigstore-trust-root.workspace = true
+sigstore-types.workspace = true
+sigstore-verify.workspace = true
+# Reads a host key's listing and verifies its SSH signature.
+ssh-key.workspace = true
 tlog_tiles.workspace = true
+
+# aws-lc's backend for sigstore-rust on the machine, as the binary takes
+# it; it builds for no WebAssembly target.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sigstore-crypto = { workspace = true, features = ["aws-lc-rs"] }
 
 [dev-dependencies]
 timber-fakes = { path = "../timber-fakes" }
+insta.workspace = true
 
 [lints]
 workspace = true

@@ -18,7 +18,7 @@ use timber_seams::{NamedSigner, SeamError, SeamResult, Signer, SignerId};
 
 use crate::bindings::{path_of, unreadable};
 use host_key::{public_half, HostKey};
-use kms::{KeyArn, Kms, Reach};
+use kms::{KeyArn, Kms};
 use workflow::{Instance, Workflow};
 
 /// What the host signs with: the identity `[signing]` names and its key,
@@ -343,13 +343,11 @@ pub fn bind(signing: Option<&Signing>, instance: &Instance) -> Vec<Box<dyn Signe
 /// service could tell is unreadable naming the key
 /// (the-key-service-signer-takes-a-p-256-key-by-its-arn), and the workflow
 /// identity under `instance`'s root, which reaches no service to verify
-/// and asks no ID token (60). Nothing is read or reached.
+/// and asks no ID token (60): timber-verify's halves, which the page binds
+/// too, the host key's at the clock's moment now. Nothing is read or
+/// reached.
 pub fn unreaching(instance: &Instance) -> Vec<Box<dyn Signer>> {
-    vec![
-        Box::new(HostKey::verifying()),
-        Box::new(Kms::verifying().reaching(Reach::None)),
-        Box::new(Workflow::verifying(instance.clone())),
-    ]
+    timber_verify::profiles::signer::unreaching(instance.root(), host_key::now())
 }
 
 /// The Sigstore instance `[sigstore]` names: the paths of its trusted
