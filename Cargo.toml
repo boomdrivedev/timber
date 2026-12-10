@@ -53,6 +53,9 @@ http = "1"
 # (wrong-input-is-one-table-of-cases-for-each-input), reading the cases
 # from the table's folder.
 insta = { version = "1.49", features = ["glob"] }
+# The moment of a check, which the WebAssembly module of timber-verify is
+# given in RFC 3339, at the release sigstore-rust takes.
+jiff = "1"
 libc = "0.2"
 nodejs-semver = "4.2"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }

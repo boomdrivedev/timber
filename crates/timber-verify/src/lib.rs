@@ -12,5 +12,6 @@
 
 pub mod crypto;
 pub mod export;
+pub mod module;
 pub mod profiles;
 pub mod trust;

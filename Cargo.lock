@@ -5209,6 +5209,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "insta",
+ "jiff",
  "p256",
  "p384",
  "serde",
