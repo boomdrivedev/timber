@@ -34,7 +34,7 @@ change has landed; where it has not landed, stop short with
 ## 3. The flake's package
 
 - [x] 3.1 Write `nix/packages/timber-verify-wasm.nix`, Boom's `nix/packages/boom-judge-wasm.nix` for this crate, building with `crates/timber-verify/build-wasm.sh` into `$out`, with `passthru.wasmBindgen` and `passthru.wasmOpt` (design 7). Give it in `flake.nix` as `packages.<system>.timber-verify-wasm` for each system, with the Rust `.prototools` pins and the target `wasm32-unknown-unknown`, the git sources' hashes the default package takes, and a comment citing `booms-flake-gives-booms-webassembly-judge-as-a-package` by name. In `nix/tests`, evaluate the package for each system, and hold its `wasmBindgen`'s version to the release of `wasm-bindgen` that `Cargo.lock` locks and its `wasmOpt`'s to the release `devenv.nix` asserts. Check: `devenv shell -- moon run nix:lint nix:typecheck nix:test` passes.
-- [ ] 3.2 Build the package by hand, as no layer builds it. Check: `devenv shell -- nix build .#timber-verify-wasm --no-link --print-out-paths` exits 0, and the folder it prints holds `timber_verify_bg.wasm` and `timber_verify.js`.
+- [x] 3.2 Build the package by hand, as no layer builds it. Check: `devenv shell -- nix build .#timber-verify-wasm --no-link --print-out-paths` exits 0, and the folder it prints holds `timber_verify_bg.wasm` and `timber_verify.js`.
 
 ## 4. The site
 
