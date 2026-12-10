@@ -3,6 +3,18 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'rust'
 dependsOn: [seams, fakes]
 
+fileGroups:
+  # What a project that depends on the crate builds or reads of it, as
+  # .moon/tasks/rust.yml gives a crate's `sources`, and the example exports,
+  # which cli's tests replay through the binary, as nix's `sources` holds
+  # the bindings files that cli's tests read.
+  sources:
+    - 'src/**/*'
+    - '*.rs'
+    - 'build/**/*'
+    - 'Cargo.toml'
+    - 'tests/exports/**/*'
+
 tasks:
   # The crate's type check and its lint, each a task of its own beside its
   # tests (one-task-per-check), over every target and every feature, then
