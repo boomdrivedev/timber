@@ -192,15 +192,20 @@ kinds = ["promotion", "link"]
 ssh = "ssh-ed25519 AAAA… ops"
 kinds = ["promotion", "report"]
 
-[sigstore]
-# as the bindings file's [sigstore], or left out for Sigstore's public-good instance
+# Left out, [sigstore] is Sigstore's public-good instance. Another
+# instance takes the bindings file's form:
+# [sigstore]
+# root = "~/.config/timber/sigstore/trusted_root.json"
+# signing = "~/.config/timber/sigstore/signing_config.json"
 ```
 
 The binary reads `[signers.<id>]` with the policy file's own reader of
-that table, and `[sigstore]` with the bindings file's own reader. It
-then builds the signer profiles verify-only, as `status` builds them. A
-verifier takes its signers from what it is given, never from what it
-checks (142; weir 115), so the export carries no signer of its own.
+that table, and `[sigstore]` with the bindings file's own reader, which
+takes both `root` and `signing`. Left out, the instance is Sigstore's
+public-good one. It then builds the signer profiles verify-only, as
+`status` builds them. A verifier takes its signers from what it is
+given, never from what it checks (142; weir 115), so the export carries
+no signer of its own.
 
 - Not taken: signers read from each `v1.Declared` event. The event
   names no signer, and a listing inside the export would vouch for

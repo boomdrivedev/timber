@@ -156,16 +156,21 @@ kinds = ["promotion", "link"]
 ssh = "ssh-ed25519 AAAA… ops"
 kinds = ["promotion", "report"]
 
-[sigstore]
-# as the bindings file's [sigstore], or left out for Sigstore's public-good instance
+# Left out, [sigstore] is Sigstore's public-good instance. Another
+# instance takes the bindings file's form:
+# [sigstore]
+# root = "~/.config/timber/sigstore/trusted_root.json"
+# signing = "~/.config/timber/sigstore/signing_config.json"
 ```
 
 `[heads] keys` gives the Ed25519 public key, in base64, of each key
 that signs the drive's tree heads. One key signs the heads of every
 store, each under its store's own name. `[signers.<id>]` names each
 signer in the policy file's form, and `[sigstore]` names the Sigstore
-instance in the bindings file's form. The signers come from the trusted
-root alone, never from the export that it checks.
+instance in the bindings file's form, with both `root` and `signing`.
+Left out, as in the example, the instance is Sigstore's public-good one.
+The signers come from the trusted root alone, never from the export
+that it checks.
 
 `verify` prints a line for each store and an indented line for each
 check that does not hold, and `--json` prints the whole answer. It exits
