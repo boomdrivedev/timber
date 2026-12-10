@@ -36,5 +36,6 @@ in
     ./file.nix
     ./darwin.nix
     ./nixos.nix
+    ./package.nix
   ];
 }
