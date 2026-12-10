@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 8,
+  "branch": "bolt/timber-dev-shows-timbers-site",
+  "head": "dc3a3f993dcf8effa03b1d6b3cef22f749b06a12",
+  "from": {
+    "agent": "change/timber-dev-serves-timbers-site-from-its-repository",
+    "worktree": "change/timber-dev-serves-timbers-site-from-its-repository",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-dev-serves-timbers-site-from-its-repository",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-10T19:55:10Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9b28988638b244d947a51e4252635d539b3e1cdb",
+    "on": "90cfed7e91d8cf3f2b14fecfa7376463343ef696",
+    "submissions": [
+      8
+    ]
+  },
+  "result": "passed",
+  "landed_as": "9d85c526e97ae01cadb78ced13ad15af27666089",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 143000
+}

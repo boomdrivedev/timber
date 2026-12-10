@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-dev-shows-timbers-site",
+  "log": "sluice/log@1",
+  "base": "9d85c526e97ae01cadb78ced13ad15af27666089",
+  "verified": true,
+  "covered_by": {
+    "at": "9d85c526e97ae01cadb78ced13ad15af27666089",
+    "result": "passed",
+    "ran": 17,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "9d85c526e97ae01cadb78ced13ad15af27666089",
+  "kept": "2026-12-10T19:58:01Z"
+}
