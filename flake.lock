@@ -40,7 +40,8 @@
       "inputs": {
         "nix-darwin": "nix-darwin",
         "nixpkgs": "nixpkgs",
-        "rust-overlay": "rust-overlay"
+        "rust-overlay": "rust-overlay",
+        "sluice": "sluice"
       }
     },
     "rust-overlay": {
@@ -60,6 +61,22 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "sluice": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796861491,
+        "narHash": "sha256-Vmt2+QZO3iRg5Dov0MvyUvK+/6okxV2LZR2yX5a6XzQ=",
+        "owner": "boomdrivedev",
+        "repo": "sluice",
+        "rev": "5c42b82716a698779f1fcf8f137adec74ec0f682",
+        "type": "github"
+      },
+      "original": {
+        "owner": "boomdrivedev",
+        "repo": "sluice",
         "type": "github"
       }
     }

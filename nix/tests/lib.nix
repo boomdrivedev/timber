@@ -1,10 +1,11 @@
 # What every case reads: flake.nix imported as an attribute set, and its
 # outputs called with the lock's inputs and `self` as this tree, as
 # flake-compat calls them
-# (timbers-flake-gives-a-module-for-the-bindings-file).
-# boomdrivedev/sluice's nix/tests/lib.nix at 7ce112b4, for timber's
+# (timbers-flake-gives-a-module-for-the-bindings-file); and the trees of
+# Cargo.lock's git sources, by source, where the devenv shell fetched
+# them. boomdrivedev/sluice's nix/tests/lib.nix at 7ce112b4, for timber's
 # flake.
-{ paths }:
+{ paths, trees }:
 let
   inherit ((import ../inputs.nix { inherit paths; })) inputs;
   flake = import ../../flake.nix;
@@ -22,8 +23,18 @@ in
     inputs
     outputs
     self
+    trees
     ;
   inherit (inputs.nixpkgs) lib;
+
+  # Cargo.lock, the git crates the package fetches by their hashes, and
+  # sluice's check of the two, from the flake's input sluice
+  # (a-tools-flake-takes-each-git-dependency-from-its-lock).
+  cargoLock = builtins.fromTOML (builtins.readFile ../../Cargo.lock);
+  gitCrates = import ../git-crates.nix;
+  checkGitCrates = import "${inputs.sluice}/nix/tests/git-crates.nix" {
+    inherit (inputs.nixpkgs) lib;
+  };
 
   # The systems the flake gives: nixpkgs refuses x86_64-darwin since
   # 26.11.
