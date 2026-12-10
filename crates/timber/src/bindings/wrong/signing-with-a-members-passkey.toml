@@ -1,0 +1,9 @@
+# A host told to sign as a member, whom no host signs as.
+[store]
+registry = "registry.example.com/timber"
+
+[landing]
+branch = {}
+
+[signing]
+passkey = "mbr_7Q2@acme"

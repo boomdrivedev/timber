@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/bindings/tests.rs
+expression: bound_for_each_command(&text)
+input_file: crates/timber/src/bindings/wrong/signing-with-a-members-passkey.toml
+---
+publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [signing]; it said: [signing] names passkey, and a member signs on their own device: no host signs as one, and a member's passkey is listed in the policy file, never bound by a host

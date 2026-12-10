@@ -286,7 +286,8 @@ impl Signer for Passkeys {
         Err(SeamError::absent(
             &Passkeys::source(),
             format!(
-                "identity {identity}: a member signs on their own device, and no host signs as one"
+                "identity {identity}: no identity is at hand, since a member signs on their own \
+                 device, and no host signs as one"
             ),
         ))
     }
