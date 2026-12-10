@@ -2,7 +2,7 @@
 
 Delivers what the merge queue lands: versions, packages, signs and pushes
 the build's output as OCI artifacts with attestations into a registry the
-user owns, keeps channels and environments, and serves consumers under a
+user owns, keeps channels and installations, and serves consumers under a
 policy. The design is in Boom: the narrative `timbers-delivery` and the
 claims that it includes, which `boom query --repository timber` gives.
 The statement of invariants in boomdrivedev/blueprints,
