@@ -372,3 +372,154 @@ fn the_profile_never_signs() {
         other => panic!("answered {other:?}, not absent"),
     }
 }
+
+// Requirement: The signer group passes over a stand-in root
+
+/// Why the scenario of an expired identity is not one a member plays.
+const EXPIRED: &str = "a member has no standing that lapses at verify: their certificate lives \
+                       minutes and is told at the time the root's log gives it, never expired";
+
+/// Why the scenario of a signer that cannot be reached is not one a
+/// member plays.
+const UNREACHABLE: &str = "a member's verify reaches no service, and the profile signs nothing: \
+                           a member signs on their own device";
+
+/// The member the rig's identity is, under the stand-in's root.
+const MEMBER: &str = "mbr_7Q2";
+
+/// The signer the group signs and verifies through: the stand-in member's
+/// device signs, as the member does on their own device, while it is at
+/// hand; the profile verifies and reads.
+struct DeviceAndProfile {
+    stand_in: StandIn,
+    device: std::sync::Mutex<Option<crate::keyless::member::Device>>,
+}
+
+impl Signer for DeviceAndProfile {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> timber_seams::SeamResult<Envelope> {
+        let mut device = self.device.lock().unwrap();
+        match device.as_mut() {
+            Some(device) if identity.as_str() == "chuck" => {
+                let bundle = self.stand_in.yes(device, &claim.payload());
+                Ok(envelope(&bundle, identity.as_str()))
+            }
+            _ => Err(SeamError::absent(
+                &Passkeys::source(),
+                format!("identity {identity}: no member's device at hand"),
+            )),
+        }
+    }
+
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+    ) -> timber_seams::SeamResult<Made> {
+        Passkeys.verify(attestation, signers)
+    }
+
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        Passkeys.reads(listing)
+    }
+}
+
+/// The signer group's rig over a fresh stand-in: `chuck`, the member
+/// `mbr_7Q2` under `acme`, signing on the stand-in's device, what it
+/// signs dated a minute back so that a rotation ends the authority after
+/// each signature it issued.
+struct StandInRig {
+    signer: DeviceAndProfile,
+}
+
+impl StandInRig {
+    fn new() -> StandInRig {
+        let stand_in = StandIn::start();
+        stand_in.back(Duration::from_secs(60));
+        let device = stand_in.device(MEMBER);
+        StandInRig {
+            signer: DeviceAndProfile {
+                stand_in,
+                device: std::sync::Mutex::new(Some(device)),
+            },
+        }
+    }
+}
+
+impl timber_conformance::Rig for StandInRig {
+    fn profile(&self) -> String {
+        Passkeys::source().profile
+    }
+}
+
+impl timber_conformance::seams::signer::SignerRig for StandInRig {
+    fn signer(&self) -> &dyn Signer {
+        &self.signer
+    }
+
+    fn identity(&self) -> SignerId {
+        SignerId::new("chuck")
+    }
+
+    fn named(&self, identity: &SignerId) -> NamedSigner {
+        NamedSigner {
+            kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
+            ..member(identity.as_str(), MEMBER, self.signer.stand_in.root_bytes())
+        }
+    }
+
+    fn ran(&self) -> Option<timber_seams::Ran> {
+        None
+    }
+
+    fn member(&self) -> Option<MemberId> {
+        Some(MemberId::new(MEMBER))
+    }
+
+    fn stranger(&self) -> NamedSigner {
+        member("a stranger", "mbr_9K4", self.signer.stand_in.root_bytes())
+    }
+
+    fn no_identity(&self) {
+        self.signer.device.lock().unwrap().take();
+    }
+
+    fn expire(&self, _: &SignerId) {
+        timber_conformance::not_applicable(EXPIRED)
+    }
+
+    fn unreachable(&self) -> String {
+        timber_conformance::not_applicable(UNREACHABLE)
+    }
+
+    fn offline(&self) {
+        self.signer.stand_in.stop();
+    }
+
+    fn rotate(&self) {
+        self.signer.stand_in.rotate();
+    }
+}
+
+#[test]
+fn a_members_passkey_keeps_the_signers_contract() {
+    use timber_conformance::seams::signer;
+    let report = timber_conformance::run(signer::GROUP, &signer::scenarios(), &|| {
+        Box::new(StandInRig::new())
+    });
+    report.assert();
+    assert_eq!(report.profile, "passkey");
+    assert_eq!(report.ran, signer::scenarios().len());
+    let not_applicable: Vec<(&str, &str)> = report
+        .not_applicable
+        .iter()
+        .map(|n| (n.scenario, n.why.as_str()))
+        .collect();
+    assert_eq!(
+        not_applicable,
+        [
+            ("an expired identity", EXPIRED),
+            ("a signer that cannot be reached", UNREACHABLE),
+        ],
+        "{report}"
+    );
+}

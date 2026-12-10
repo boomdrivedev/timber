@@ -228,6 +228,10 @@ impl SignerRig for AccountRig {
     fn offline(&self) {
         timber_conformance::not_applicable(kms::OFFLINE)
     }
+
+    fn rotate(&self) {
+        timber_conformance::not_applicable(kms::NO_ROOT)
+    }
 }
 
 #[test]
@@ -251,7 +255,10 @@ fn a_kms_key_in_the_test_account_keeps_the_signers_contract() {
         .collect();
     assert_eq!(
         not_applicable,
-        [("verified with no service reached", kms::OFFLINE)],
+        [
+            ("verified with no service reached", kms::OFFLINE),
+            ("a root that rotated", kms::NO_ROOT),
+        ],
         "{report}"
     );
 }

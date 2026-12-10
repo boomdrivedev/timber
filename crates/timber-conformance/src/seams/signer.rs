@@ -58,6 +58,13 @@ pub trait SignerRig: Rig {
     /// scenario named not applicable, saying which service, where its
     /// profile reaches one to verify.
     fn offline(&self);
+
+    /// The root the identity at hand's signatures are told under rotated
+    /// from now: the certificate authority that issued them ended, and a
+    /// newer one named beside it, so [`SignerRig::named`] hands the root as
+    /// it now stands (143). Where the rig's profile verifies under no root
+    /// a policy names, the scenario named not applicable, saying why.
+    fn rotate(&self);
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
@@ -122,6 +129,12 @@ pub fn scenarios() -> Vec<Scenario<dyn SignerRig>> {
             plays: None,
             cites: &[80, 142],
             run: verified_with_no_service_reached,
+        },
+        Scenario {
+            name: "a root that rotated",
+            plays: None,
+            cites: &[81, 143],
+            run: a_root_that_rotated,
         },
     ]
 }
@@ -304,6 +317,7 @@ fn a_listing_of_no_profiles_form(rig: &dyn SignerRig) {
     let listing = NamedSigner {
         id: SignerId::new("x"),
         verified_by: OF_NO_FORM.into(),
+        root: None,
         ..rig.named(&rig.identity())
     };
     assert!(
@@ -329,5 +343,25 @@ fn verified_with_no_service_reached(rig: &dyn SignerRig) {
             member: rig.member(),
         },
         "verify with no service reached named another signer, or another run"
+    );
+}
+
+fn a_root_that_rotated(rig: &dyn SignerRig) {
+    let identity = rig.identity();
+    let envelope = signed(rig);
+    rig.rotate();
+    let made = ok(
+        rig.signer().verify(&envelope, &[rig.named(&identity)]),
+        "verify once the root ended the authority that issued the signature's certificate",
+    );
+    assert_eq!(
+        made,
+        Made {
+            signer: identity,
+            expired: false,
+            ran: rig.ran(),
+            member: rig.member(),
+        },
+        "a signature made while its authority stood was not told as made, or was told expired"
     );
 }

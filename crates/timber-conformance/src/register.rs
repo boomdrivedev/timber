@@ -28,7 +28,6 @@ pub struct Pending {
 
 const DRIVER: &str = "bolt 5 · the driver and the pool run publish";
 const CATALOGUED: &str = "every-claim-takes-the-catalogued-kind-that-carries-it";
-const PASSKEY: &str = "a-members-passkey-yes-is-the-channels-move";
 const REBUILD: &str = "phase 2 · the verifier's rebuild";
 const PHASE_2: &str = "phase 2";
 const NO_GATE: &str = "a-channel-move-is-signed-by-whoever-makes-it";
@@ -40,7 +39,6 @@ pub const PENDING: &[Pending] = &[
     Pending { clause: 135, unit: DRIVER, why: "A check job pushes what its run left before the landing and a publish takes its outputs from the store, and no publish reads the store for them yet." },
     Pending { clause: 139, unit: DRIVER, why: "The build answers what a checkout's run left, and the build seam has no such operation yet." },
     Pending { clause: 141, unit: CATALOGUED, why: "Every claim still takes a predicate type of timber's own, and a provenance, an acceptance, a rebuild, a test and a publish's link take the kinds SLSA and in-toto catalogue, the link in-toto's Link, only once the signer seam's form changes (ADR 0022, rule core.57)." },
-    Pending { clause: 143, unit: PASSKEY, why: "Another system's trusted root named as a signer is a policy naming the account's Boomdrive root, which comes with a member's passkey; the workflow identity verifies under Sigstore's root alone (rule core.33)." },
     Pending { clause: 55, unit: REBUILD, why: "A verifier's rebuild reads no cache entry it did not write, and phase 1 leaves the rebuild to phase 2." },
     Pending { clause: 112, unit: REBUILD, why: "A verifier compares the digests of outputs, and phase 1 leaves the rebuild to phase 2." },
     Pending { clause: 133, unit: REBUILD, why: "A verifier's rebuild reads no compilation's cache another party wrote, and phase 1 leaves the rebuild to phase 2." },
@@ -178,25 +176,25 @@ mod tests {
             .iter()
             .flat_map(|c| c.cites.iter().copied())
             .collect();
-        assert!(
-            citations()
-                .iter()
-                .any(|c| c.group == "signer" && c.cites.contains(&142)),
-            "no scenario of the signer group cites 142"
-        );
-        assert!(
-            !PENDING.iter().any(|p| p.clause == 142),
-            "142 is cited, and still in the register"
-        );
-        for (clause, waits_on) in [(141, CATALOGUED), (143, PASSKEY)] {
-            assert!(!cited.contains(&clause), "{clause} is cited");
-            let entry = PENDING
-                .iter()
-                .find(|p| p.clause == clause)
-                .unwrap_or_else(|| panic!("{clause} is not in the register"));
-            assert_eq!(entry.unit, waits_on, "{clause} waits on another unit");
-            assert!(!entry.why.trim().is_empty(), "{clause} waits for no reason");
+        for clause in [142, 143] {
+            assert!(
+                citations()
+                    .iter()
+                    .any(|c| c.group == "signer" && c.cites.contains(&clause)),
+                "no scenario of the signer group cites {clause}"
+            );
+            assert!(
+                !PENDING.iter().any(|p| p.clause == clause),
+                "{clause} is cited, and still in the register"
+            );
         }
+        assert!(!cited.contains(&141), "141 is cited");
+        let entry = PENDING
+            .iter()
+            .find(|p| p.clause == 141)
+            .unwrap_or_else(|| panic!("141 is not in the register"));
+        assert_eq!(entry.unit, CATALOGUED, "141 waits on another unit");
+        assert!(!entry.why.trim().is_empty(), "141 waits for no reason");
     }
 
     #[test]

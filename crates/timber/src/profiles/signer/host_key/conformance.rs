@@ -22,6 +22,9 @@ use timber_seams::{ClaimKind, NamedSigner, Signer, SignerId};
 const UNREACHABLE: &str = "a host key's verify reads only the public keys the policy lists and \
                            reaches nothing; an unreadable key file is the profile's own test";
 
+/// Why the scenario of a root that rotated is not one a host key plays.
+const NO_ROOT: &str = "a host key verifies under no root: its listing is its public key";
+
 /// The identity the rig's host key signs as.
 const HOST: &str = "host";
 
@@ -132,6 +135,10 @@ impl SignerRig for HostKeyRig {
 
     /// A host key's verify reads the listing alone and reaches nothing.
     fn offline(&self) {}
+
+    fn rotate(&self) {
+        not_applicable(NO_ROOT)
+    }
 }
 
 #[test]
@@ -149,7 +156,10 @@ fn the_host_key_keeps_the_signers_contract() {
         .collect();
     assert_eq!(
         not_applicable,
-        [("a signer that cannot be reached", UNREACHABLE)],
+        [
+            ("a signer that cannot be reached", UNREACHABLE),
+            ("a root that rotated", NO_ROOT),
+        ],
         "{report}"
     );
 }

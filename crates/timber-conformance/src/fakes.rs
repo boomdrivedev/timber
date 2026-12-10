@@ -380,6 +380,11 @@ impl FakeSignerRig {
     }
 }
 
+/// Why the signer group's scenario of a root that rotated is not one the
+/// fake signer plays.
+pub const NO_ROOT: &str = "the fake signer verifies under no root: it tells a scripted member by \
+                           the name of the root its listing carries, and reads no authority";
+
 /// The root named `name` as a policy over the fakes holds it, its bytes
 /// saying whose it is.
 pub fn root(name: &str) -> Root {
@@ -489,6 +494,10 @@ impl SignerRig for FakeSignerRig {
     fn offline(&self) {
         let signer = &self.fakes.signer;
         unreachable(|op, f, t| signer.fault(op, f, t), &[SignerOp::Sign]);
+    }
+
+    fn rotate(&self) {
+        crate::not_applicable(NO_ROOT)
     }
 }
 

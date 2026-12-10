@@ -576,6 +576,11 @@ const EXPIRED: &str = "a workflow identity has no standing that lapses: its cert
 const UNREACHABLE: &str = "a workflow identity's verify reaches no service; a service that \
                            cannot be reached at sign is the profile's own test";
 
+/// Why the scenario of a root that rotated is not one a workflow
+/// identity plays.
+const NO_ROOT: &str = "a workflow identity verifies under the root of the Sigstore instance the \
+                       host binds, read once when it is bound, and under no root a policy names";
+
 /// The signer group's rig over a fresh stand-in instance, the profile
 /// bound to sign as `main` in a run of `ci.yml` on `main`.
 struct StandInRig {
@@ -640,6 +645,10 @@ impl timber_conformance::seams::signer::SignerRig for StandInRig {
     fn offline(&self) {
         self.stand_in.stop();
     }
+
+    fn rotate(&self) {
+        timber_conformance::not_applicable(NO_ROOT)
+    }
 }
 
 #[test]
@@ -661,6 +670,7 @@ fn the_workflow_identity_keeps_the_signers_contract() {
         [
             ("an expired identity", EXPIRED),
             ("a signer that cannot be reached", UNREACHABLE),
+            ("a root that rotated", NO_ROOT),
         ],
         "{report}"
     );
