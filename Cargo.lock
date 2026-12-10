@@ -5153,6 +5153,8 @@ name = "timber-core"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "ed25519-dalek",
  "git-cliff-core",
  "git2",
  "glob",

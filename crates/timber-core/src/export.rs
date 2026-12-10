@@ -4,7 +4,9 @@
 //! a-bundle-is-verified-under-a-given-root-with-no-service): the form of
 //! a store's document, each event's leaf in its store's tree, and each
 //! store's chain of events with its tree's root at each size, read from
-//! the tree's right edge (each-stores-log-is-proved-by-a-hash-tree).
+//! the tree's right edge (each-stores-log-is-proved-by-a-hash-tree), and
+//! each signed head read as a checkpoint of its own store, signed by a
+//! head key that the trusted root gives.
 //!
 //! The check takes the export and the trusted root as data and opens
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
@@ -15,9 +17,13 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
+use signed_note::{Note, NoteError, StandardVerifier, Verifier, VerifierList};
 use timber_seams::Digest;
+use tlog_tiles::Checkpoint;
 
 /// A store's document in a drive's export: the store's id, its object's
 /// class, its run of events in their order, the text of each signed head,
@@ -338,6 +344,105 @@ impl Edge {
     }
 }
 
+/// The Ed25519 public key of a stage that signs tree heads, as the
+/// trusted root gives it. One key signs every store's heads of its stage,
+/// each under its origin's key name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeadKey(ed25519_dalek::VerifyingKey);
+
+impl HeadKey {
+    /// The key whose 32 bytes `text` writes in base64, or the words why
+    /// it is none.
+    pub fn parse(text: &str) -> Result<HeadKey, String> {
+        let bytes = STANDARD
+            .decode(text)
+            .map_err(|e| format!("`{text}` is no base64: {e}"))?;
+        let bytes: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
+            format!(
+                "`{text}` is {} bytes, and an Ed25519 public key is 32",
+                bytes.len()
+            )
+        })?;
+        ed25519_dalek::VerifyingKey::from_bytes(&bytes)
+            .map(HeadKey)
+            .map_err(|e| format!("`{text}` is no Ed25519 public key: {e}"))
+    }
+
+    /// The C2SP signed note verifier key of this key under `origin`, the
+    /// key name a head of that origin is signed under.
+    pub fn verifier_key(&self, origin: &str) -> String {
+        signed_note::new_ed25519_verifier_key(origin, &self.0)
+    }
+}
+
+/// A head read: its checkpoint's size and root, where it reads as a
+/// checkpoint of the document's own store, and whether a head key that
+/// the trusted root gives signed it, with why where none did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadRead {
+    pub size: Option<u64>,
+    pub root: Option<TreeHash>,
+    pub signed: Result<(), String>,
+}
+
+/// `text`, a head of the document whose origin is `origin`, read as a
+/// C2SP checkpoint as a C2SP signed note: no signed note, no checkpoint,
+/// or a checkpoint of another origin is not signed, naming why, and
+/// neither is one that no key of `keys` signed under `origin`.
+pub fn read_head(text: &str, origin: &str, keys: &[HeadKey]) -> HeadRead {
+    let not = |size, root, why: String| HeadRead {
+        size,
+        root,
+        signed: Err(why),
+    };
+    let note = match Note::from_bytes(text.as_bytes()) {
+        Ok(note) => note,
+        Err(e) => return not(None, None, format!("it is no signed note: {e}")),
+    };
+    let checkpoint = match Checkpoint::from_bytes(note.text()) {
+        Ok(checkpoint) => checkpoint,
+        Err(e) => return not(None, None, format!("it is no checkpoint: {e}")),
+    };
+    let size = Some(checkpoint.size());
+    let root = Some(TreeHash::from(*checkpoint.hash()));
+    if checkpoint.origin() != origin {
+        let why = format!(
+            "its origin is {}, not its store's {origin}",
+            checkpoint.origin()
+        );
+        return not(size, root, why);
+    }
+    HeadRead {
+        size,
+        root,
+        signed: signed_by(&note, origin, keys),
+    }
+}
+
+/// Whether one of `keys` signed `note` under the key name `origin`; the
+/// words why where none did, or where a signature under a given key's
+/// name and id does not verify.
+fn signed_by(note: &Note, origin: &str, keys: &[HeadKey]) -> Result<(), String> {
+    let mut verifiers: Vec<Box<dyn Verifier>> = Vec::new();
+    let mut seen: Vec<HeadKey> = Vec::new();
+    for key in keys {
+        if seen.contains(key) {
+            continue;
+        }
+        seen.push(*key);
+        let verifier = StandardVerifier::new(&key.verifier_key(origin))
+            .map_err(|e| format!("no verifier key under {origin}: {e}"))?;
+        verifiers.push(Box::new(verifier));
+    }
+    match note.verify(&VerifierList::new(verifiers)) {
+        Ok(_) => Ok(()),
+        Err(NoteError::UnverifiedNote) => {
+            Err("no head key that the trusted root gives signed it".into())
+        }
+        Err(e) => Err(format!("its signature does not verify: {e}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -644,5 +749,192 @@ mod tests {
                 assert_eq!(edge.root().to_string(), root_hashes[later + 1], "{size}");
             }
         }
+    }
+
+    /// The head key of a seed, and a signer of notes by it under `origin`.
+    fn signer(seed: [u8; 32], origin: &str) -> (HeadKey, signed_note::StandardSigner) {
+        let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
+        let public = [&[1u8][..], signing.verifying_key().as_bytes()].concat();
+        let private = [&[1u8][..], &seed[..]].concat();
+        let skey = format!(
+            "PRIVATE+KEY+{origin}+{:08x}+{}",
+            signed_note::key_id(origin, &public),
+            STANDARD.encode(private)
+        );
+        (
+            HeadKey(signing.verifying_key()),
+            signed_note::StandardSigner::new(&skey).unwrap(),
+        )
+    }
+
+    /// `text` signed as a note by `seed` under `origin`.
+    fn signed(text: &str, seed: [u8; 32], origin: &str) -> String {
+        let (_, signer) = signer(seed, origin);
+        let mut note = Note::new(text.as_bytes(), &[]).unwrap();
+        note.add_sigs(&[&signer]).unwrap();
+        String::from_utf8(note.to_bytes()).unwrap()
+    }
+
+    /// A head of `origin` at `size` with `root`, signed by `seed`, as the
+    /// cloud's object writes one.
+    fn head(origin: &str, size: u64, root: TreeHash, seed: [u8; 32]) -> String {
+        let root = STANDARD.encode(root.0);
+        signed(&format!("{origin}\n{size}\n{root}\n"), seed, origin)
+    }
+
+    const TIMBER: &str = "boomdrive.dev/TimberStore/timber_d1";
+    const STAGE: [u8; 32] = [7; 32];
+    const OTHER: [u8; 32] = [9; 32];
+
+    fn stage() -> HeadKey {
+        signer(STAGE, TIMBER).0
+    }
+
+    #[test]
+    fn head_of_a_given_key_is_signed() {
+        let root = TreeHash([3; 32]);
+        let text = head(TIMBER, 3, root, STAGE);
+        assert!(
+            text.contains("\n\n— boomdrive.dev/TimberStore/timber_d1 "),
+            "{text}"
+        );
+        let read = read_head(&text, TIMBER, &[signer(OTHER, TIMBER).0, stage()]);
+        assert_eq!(
+            read,
+            HeadRead {
+                size: Some(3),
+                root: Some(root),
+                signed: Ok(())
+            }
+        );
+        // A key given twice is one verifier.
+        assert_eq!(read_head(&text, TIMBER, &[stage(), stage()]).signed, Ok(()));
+    }
+
+    #[test]
+    fn head_of_another_key_fails() {
+        let text = head(TIMBER, 3, TreeHash([3; 32]), OTHER);
+        let read = read_head(&text, TIMBER, &[stage()]);
+        assert_eq!(read.size, Some(3));
+        assert_eq!(
+            read.signed,
+            Err("no head key that the trusted root gives signed it".into())
+        );
+        assert_eq!(read_head(&text, TIMBER, &[]).signed, read.signed);
+        // A signature under the given key's name and id that does not
+        // verify fails too.
+        let forged = text.replace(&head(TIMBER, 3, TreeHash([3; 32]), OTHER)[..0], "");
+        let good = head(TIMBER, 3, TreeHash([3; 32]), STAGE);
+        let line = good.lines().last().unwrap();
+        let mut bytes = STANDARD.decode(line.rsplit(' ').next().unwrap()).unwrap();
+        bytes[10] ^= 1;
+        let bad = format!(
+            "{}— {TIMBER} {}\n",
+            &good[..good.len() - line.len() - 1],
+            STANDARD.encode(bytes)
+        );
+        assert_ne!(bad, good);
+        let read = read_head(&bad, TIMBER, &[stage()]);
+        assert!(
+            read.signed
+                .as_ref()
+                .unwrap_err()
+                .starts_with("its signature does not verify"),
+            "{read:?}"
+        );
+        assert_eq!(forged, text);
+    }
+
+    #[test]
+    fn head_of_another_store_fails() {
+        let flume = "boomdrive.dev/FlumeStore/flume_d1";
+        let text = head(flume, 2, TreeHash([4; 32]), STAGE);
+        let read = read_head(&text, TIMBER, &[stage(), signer(STAGE, flume).0]);
+        assert_eq!(read.size, Some(2));
+        assert_eq!(
+            read.signed,
+            Err(format!("its origin is {flume}, not its store's {TIMBER}"))
+        );
+    }
+
+    #[test]
+    fn head_with_no_checkpoint_fails() {
+        let no_size = signed(&format!("{TIMBER}\n"), STAGE, TIMBER);
+        let read = read_head(&no_size, TIMBER, &[stage()]);
+        assert_eq!(read.size, None);
+        assert!(
+            read.signed
+                .as_ref()
+                .unwrap_err()
+                .starts_with("it is no checkpoint"),
+            "{read:?}"
+        );
+        let unsigned = format!("{TIMBER}\n3\n{}\n", STANDARD.encode([3; 32]));
+        let read = read_head(&unsigned, TIMBER, &[stage()]);
+        assert!(
+            read.signed
+                .as_ref()
+                .unwrap_err()
+                .starts_with("it is no signed note"),
+            "{read:?}"
+        );
+    }
+
+    #[test]
+    fn head_verifier_key_is_the_clouds_vector() {
+        // The local stage's vector, `vectors[0]`, in boomdrive-cloud's
+        // workers/control-plane/test/store/tree-head.test.ts: the seed
+        // that the secret `local` derives, and its verifier key for the
+        // origin, which OpenSSL computed apart from the cloud's code.
+        let origin = "boomdrive.dev/FlumeStore/flume_7c9e6679-7425-40de-944b-e07fc1f90ae7";
+        let seed = "d59b59727c4b742d77b543fa637ef262b20dc2233aab4b64d13b6540214f3cc6";
+        let vkey = format!("{origin}+e9bb61a6+AX8jjWR1nVV/kJTZiZ+he/POZnBVf/C63yeHFy4zT9Pi");
+        // The public key in the trusted root's form: the verifier key's
+        // key, after its algorithm's byte.
+        let public = STANDARD
+            .decode("AX8jjWR1nVV/kJTZiZ+he/POZnBVf/C63yeHFy4zT9Pi")
+            .unwrap();
+        assert_eq!(public[0], 1);
+        let given = STANDARD.encode(&public[1..]);
+        assert_eq!(given, "fyONZHWdVX+QlNmJn6F7885mcFV/8LrfJ4cXLjNP0+I=");
+        let key = HeadKey::parse(&given).unwrap();
+        assert_eq!(key.verifier_key(origin), vkey);
+        let seed: [u8; 32] = TreeHash::parse(seed).unwrap().0;
+        assert_eq!(signer(seed, origin).0, key);
+        // A head that the vector's key signs under its origin is signed.
+        let text = head(origin, 8, TreeHash([5; 32]), seed);
+        assert_eq!(read_head(&text, origin, &[key]).signed, Ok(()));
+        assert!(
+            HeadKey::parse("fyONZHWdVX+QlNmJn6F7885mcFV/8LrfJ4cXLjNP0w==")
+                .unwrap_err()
+                .contains("is 31 bytes")
+        );
+        assert!(HeadKey::parse("no key").unwrap_err().contains("no base64"));
+    }
+
+    #[test]
+    fn head_signed_note_reference_verifies() {
+        // golang.org/x/mod/sumdb/note's documentation, its "Example", in
+        // note.go at golang/mod dd05bf97a6a54cf56aa036c08db133ac4aff65cc
+        // (BSD-3-Clause), as boomdrive-cloud's
+        // workers/control-plane/test/store/tree-head.test.ts copies it: the
+        // signed note and the verifier key.
+        let msg = "If you think cryptography is the answer to your problem,\n\
+                   then you don't know what your problem is.\n\
+                   \n\
+                   — PeterNeumann x08go/ZJkuBS9UG/SffcvIAQxVBtiFupLLr8pAcElZInNIuGUgYN1FFYC2pZSNXgKvqfqdngotpRZb6KE6RyyBwJnAM=\n";
+        let vkey = "PeterNeumann+c74f20a3+ARpc2QcUPDhMQegwxbzhKqiBfsVkmqq/LDE4izWy10TW";
+        let (name, rest) = vkey.split_once('+').unwrap();
+        let key = HeadKey::parse(
+            &STANDARD.encode(&STANDARD.decode(rest.split_once('+').unwrap().1).unwrap()[1..]),
+        )
+        .unwrap();
+        assert_eq!(key.verifier_key(name), vkey);
+        let note = Note::from_bytes(msg.as_bytes()).unwrap();
+        assert_eq!(signed_by(&note, name, &[key]), Ok(()));
+        assert_eq!(
+            signed_by(&note, name, &[stage()]),
+            Err("no head key that the trusted root gives signed it".into())
+        );
     }
 }
