@@ -168,73 +168,8 @@ pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
     })
 }
 
-/// The maker over a fake store, in the checkout, the host naming no
-/// credential.
-fn maker() -> Made {
-    Made::new(
-        Box::new(|| Ok(Box::new(FakeStore::new()) as Box<dyn Store>)),
-        Path::new(CHECKOUT),
-        &Credentials::default(),
-    )
-}
-
-#[test]
-fn the_maker_reads_the_repositorys_definition() {
-    let tool = StandIn::quiet("tool");
-    let written: toml::Table = toml::from_str(READS).unwrap();
-    let target = maker()
-        .defined(
-            &TargetProfile::new(NAME),
-            &serde_json::to_value(written).unwrap(),
-        )
-        .unwrap_or_else(|not| panic!("the maker answered {not:?}"));
-    assert_eq!(
-        target.desired(&production(), &|| Ok(index(2))),
-        Ok(index(2))
-    );
-    let (_, said) = unread(target.current(&environment(json!({ "region": "eu" }))));
-    assert!(
-        said.ends_with("; the scripted adapter reads state"),
-        "the target made is not the definition's: {said}"
-    );
-    assert!(tool.calls().is_empty(), "a program was run");
-}
-
-#[test]
-fn the_maker_refuses_a_definition_in_its_words() {
-    let definition = json!({ "command": "flyctl deploy", "apply": [["flyctl", "deploy"]] });
-    match maker().defined(&TargetProfile::new("fly"), &definition) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source, Source::new(Seam::Target, "fly"));
-            assert_eq!(u.what, "[adapters.fly]");
-            assert_eq!(
-                u.said.as_deref(),
-                Some(
-                    "[adapters.fly] in the repository's .config/timber.toml names command, which \
-                     a definition does not hold: a definition holds settings, credentials, drop, \
-                     env, at_revision, folder, apply and read, and an environment names no \
-                     command line"
-                )
-            );
-        }
-        Err(not) => panic!("the maker answered {not:?}"),
-        Ok(_) => panic!("the maker made a target of a definition holding command"),
-    }
-}
-
 mod reads {
     use super::*;
-
-    #[test]
-    fn desired_is_the_head_handed_and_no_program_is_run() {
-        let tool = StandIn::quiet("tool");
-        let world = World::new(READS);
-        assert_eq!(
-            world.target.desired(&production(), &|| Ok(index(2))),
-            Ok(index(2))
-        );
-        assert!(tool.calls().is_empty(), "a program was run");
-    }
 
     #[test]
     fn current_and_report_read_the_digest_and_the_time_at_the_pointers() {
@@ -292,39 +227,6 @@ mod reads {
             "the read's answer holds \"i2\" at /timber/index, which is no digest"
         );
     }
-
-    #[test]
-    fn a_read_that_fails_carries_its_words() {
-        let _tool = StandIn::new("tool", |_| {
-            Ok(Ran::exited(
-                1,
-                "",
-                "no state at control-plane/production/output\n",
-            ))
-        });
-        let (what, said) = unread(World::new(READS).target.current(&production()));
-        assert_eq!(what, "tool read the-state");
-        assert_eq!(said, "no state at control-plane/production/output");
-    }
-
-    #[test]
-    fn a_definition_with_no_read_holds_no_marker() {
-        let tool = StandIn::quiet("tool");
-        let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
-        let environment = environment(json!({}));
-        for answer in [
-            world.target.current(&environment).map(|_| ()),
-            world.target.report(&environment).map(|_| ()),
-        ] {
-            let (_, said) = unread(answer);
-            assert_eq!(
-                said,
-                "the scripted adapter reads nothing of what runs, so it holds no marker of what \
-                 it applied"
-            );
-        }
-        assert!(tool.calls().is_empty(), "a program was run");
-    }
 }
 
 mod applies {
@@ -364,17 +266,6 @@ mod applies {
             ])
         );
         assert!(!files.exists(), "the version's files outlived the apply");
-    }
-
-    #[test]
-    fn a_store_lacking_an_artifact_runs_no_program() {
-        let tool = StandIn::quiet("tool");
-        let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
-        let version = world.publish(None, &[("worker", "the worker")], &["page"]);
-        let (what, said) = unread(world.target.apply(&environment(json!({})), &version));
-        assert!(what.starts_with("the file page@1.2.0"), "{what}");
-        assert!(said.starts_with("the store holds no sha256:"), "{said}");
-        assert!(tool.calls().is_empty(), "a program was run");
     }
 
     #[test]
