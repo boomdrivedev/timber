@@ -13,7 +13,7 @@
 
 ## 3. The claim
 
-- [ ] 3.1 Load the skill `boom:proposing-claims`, then propose to Boom a decision for timber: timber's site has a live check, `site:live`, which reads `timber.dev`, its other addresses and the cloud's pricing and sign-up as a reader gets them, and which a person or an agent runs by hand, never a gate. Its sources are `each-products-site-holds-no-price-and-the-cloud-serves-its-pricing@c0b331e5e599` and `a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`, and its provenance this change's design, decisions 2 and 3. Check: `boom show <its name>` lists it as proposed.
+- [x] 3.1 Load the skill `boom:proposing-claims`, then propose to Boom a decision for timber: timber's site has a live check, `site:live`, which reads `timber.dev`, its other addresses and the cloud's pricing and sign-up as a reader gets them, and which a person or an agent runs by hand, never a gate. Its sources are `each-products-site-holds-no-price-and-the-cloud-serves-its-pricing@c0b331e5e599` and `a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier@fe209f764601`, and its provenance this change's design, decisions 2 and 3. Check: `boom show <its name>` lists it as proposed.
 
 ## Workflow follow-up
 
