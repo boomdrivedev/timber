@@ -1,7 +1,8 @@
 # Verify: a-layout-admits-a-version-only-by-a-counted-promotion
 
 The verify stage checked `change/a-layout-admits-a-version-only-by-a-counted-promotion` at
-`d92c1ced`, which is cut from `bolt/a-members-passkey-yes-moves-a-channel`.
+`ee6bfe3f`, which is cut from `bolt/a-members-passkey-yes-moves-a-channel` and
+holds that bolt at `ed2c6c2a` (2.10).
 
 **Verdict: the work holds. The change is ready to archive.**
 
@@ -11,18 +12,18 @@ Each layer ran once, inside `devenv shell`, on the branch as it stands.
 
 | Layer | Command | Outcome |
 |---|---|---|
-| `check-static` | `moon run ':#check-static'` | Passed: 17 tasks (8 replayed from cache), 80 s |
-| `check-fast` | `moon run ':#check-fast'` | Passed: 46 tasks (8 replayed from cache), 93 s |
-| `check-tools` | `moon run ':#check-tools'` | Passed: `cli:tools`, 186 tests passed, 0 failed, 172 s |
+| `check-static` | `moon run ':#check-static'` | Passed: 19 tasks (10 replayed from cache), 108 s |
+| `check-fast` | `moon run ':#check-fast'` | Passed: 50 tasks (10 replayed from cache), 249 s |
+| `check-tools` | `moon run ':#check-tools'` | Passed: `cli:tools`, 45 tests passed, 0 failed, 208 s |
 
-`check-tools` filters out 14 tests: the `live::` tests. Its script skips them by
+`check-tools` filters out 8 tests: the `live::` tests. Its script skips them by
 design (`--skip live::`). The binary-tier modules that this change touches all
 ran and passed: `cli::`, `serve::` and `cargo_served::`.
 
 ## OpenSpec
 
 - `openspec instructions apply --change a-layout-admits-a-version-only-by-a-counted-promotion --json`
-  gives `state: all_done`: all 15 tasks are done.
+  gives `state: all_done`: all 16 tasks are done.
 - `openspec validate a-layout-admits-a-version-only-by-a-counted-promotion --strict`
   answers that the change is valid.
 
@@ -36,9 +37,10 @@ ran and passed: `cli::`, `serve::` and `cargo_served::`.
 | 2.2 | `render::judge` takes the governed branch. For a promotion, it calls `check::kind`, `tell_run` through the required claim's signers, `check::member`, `check::ran` and, for `ci`, `check::build_record` at the promotion's claim's revision. It reads the claims of the other artifacts only at that step (`index_claims`). It renames `kindless` to `uncounted`. The `counted` helper is in `tests/core/render.rs`. |
 | 2.3 to 2.5 | The `ci`, `person`, two-promotion, unnamed-signer and host's-trust tests in `tests/core/render.rs`. |
 | 2.6 | Counted fixtures in `commands/sync.rs`, `serve/serving_process.rs` and `command_line.rs`. |
-| 2.7 | Counted fixtures in the binary tier's `cli.rs` and `serve.rs`. |
+| 2.7 | The counted fixture of the promoted publish in the binary tier's `serve.rs`. `cli.rs` is the bolt's, which keeps no `published` fixture and holds no version by a promotion (2.10). |
 | 2.8 | `cargo_served.rs` signs each promotion as a member's `person` move through the keyless stand-in's device. It refuses the version that only the host key moved. |
 | 2.9 | `site/src/content/docs/guides/integrations/projections.mdx`. |
+| 2.10 | The merge `5877db14`. `render.rs` keeps 2.1's and 2.2's work on the bolt's tests, and 2.3 to 2.5's tests whole. The 1.1 test in `tests/core/check.rs` uses the bolt's world. |
 | 3.1 | `attach_counted_promotion` in `crates/timber-conformance/src/world.rs`. The layouts' group attaches through it. |
 | 3.2 | The scenarios "a ci promotion counted as its move over the fakes" and "a person promotion counted as its move over the fakes" in `core/layouts.rs`. Each cites 47 and 9. |
 | 3.3 | The scenario "one move refused alike by an apply and a layout" in `core/check.rs`. It cites 9 and 47. |
