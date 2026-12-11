@@ -11,6 +11,9 @@
 //! tell is unreadable naming the key until the policy carries that half
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 //!
+//! What verify reads before it reaches KMS, and its answer where it
+//! reaches no service, are timber-verify's half, which the page runs too.
+//!
 //! The profile is the key's ARN and how it reaches KMS, and nothing
 //! else: the host's credentials are found as the AWS tools find them at
 //! each call and dropped before it answers, so no credential is kept
@@ -25,19 +28,19 @@ use p256::ecdsa::VerifyingKey;
 use p256::pkcs8::DecodePublicKey;
 use sha2::{Digest as _, Sha256};
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
-    Source, Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
+    Why, IN_TOTO,
 };
+use timber_verify::profiles::signer::kms::{self as half, Listed};
 
 use super::host_key::pae;
 use reach::Failure;
 
-mod arn;
 mod reach;
 #[cfg(test)]
 mod tests;
 
-pub use arn::{KeyArn, NotKeyArn};
+pub use half::{KeyArn, NotKeyArn};
 pub use reach::{https, Reach};
 
 /// The codes KMS answers a sign with when the host may not sign with the
@@ -91,7 +94,7 @@ impl Kms {
 
     /// The signer seam and this profile, which every answer names.
     pub fn source() -> Source {
-        Source::new(Seam::Signer, "KMS key")
+        half::Kms::source()
     }
 }
 
@@ -102,10 +105,7 @@ impl Failure {
             Failure::NoCredentials(words)
             | Failure::Kms { words, .. }
             | Failure::Unreached(words) => words,
-            Failure::NoService => "status reaches no key service, and a key-service signer's \
-                                   public half is read from the service until the policy \
-                                   carries it"
-                .into(),
+            Failure::NoService => half::NO_SERVICE.into(),
         }
     }
 }
@@ -159,13 +159,7 @@ impl Signer for Kms {
     fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
         let source = Kms::source();
         if matches!(self.reach, Reach::None) {
-            return Err(SeamError::absent(
-                &source,
-                format!(
-                    "identity {identity}: no identity is at hand, since status reaches no key \
-                     service"
-                ),
-            ));
+            return half::Kms.sign(claim, identity);
         }
         let Some(key) = &self.signing else {
             return Err(SeamError::absent(
@@ -253,51 +247,18 @@ impl Signer for Kms {
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
     /// a-listed-signer-that-cannot-be-read-is-unreadable).
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        let source = Kms::source();
-        let mut keys = Vec::new();
-        for named in signers {
-            match KeyArn::parse(&named.verified_by) {
-                Ok(key) => keys.push((named, key)),
-                Err(NotKeyArn::Broken(words)) => {
-                    return Err(SeamError::unreadable(
-                        &source,
-                        format!("the key the policy lists for the signer {}", named.id),
-                        Some(words),
-                    ))
-                }
-                Err(NotKeyArn::Other(_)) => {}
-            }
+        if matches!(self.reach, Reach::None) {
+            return half::Kms.verify(attestation, signers);
         }
-        let refused = |said: String| {
-            SeamError::refused(
-                &source,
-                Why::NoNamedSigner {
-                    checked: signers.iter().map(|n| n.id.clone()).collect(),
-                },
-                Some(said),
-            )
-        };
-        let sigs: Vec<_> = attestation.signatures.iter().map(read_sig).collect();
-        let Some((first, key)) = keys.first() else {
-            return Err(refused("no signer checked is listed by a KMS key".into()));
-        };
-        if !sigs.iter().any(Result::is_ok) {
-            return Err(refused(not_made(attestation, &sigs)));
-        }
-        let listed = |named: &NamedSigner, key: &KeyArn, words: String| {
-            SeamError::unreadable(
-                &source,
-                format!("the key {key} the policy lists for the signer {}", named.id),
-                Some(words),
-            )
-        };
+        let Listed { keys, sigs } = half::listed(attestation, signers)?;
+        let (first, key) = &keys[0];
         let session = self
             .reach
             .open(key.region())
-            .map_err(|failure| listed(first, key, failure.words()))?;
+            .map_err(|failure| half::unreadable(first, key, failure.words()))?;
         let signed = pae(&attestation.payload_type, &attestation.payload);
         for (named, key) in &keys {
-            let unreadable = |words: String| listed(named, key, words);
+            let unreadable = |words: String| half::unreadable(named, key, words);
             let client = session.client(key.region());
             let public = session
                 .run(client.get_public_key().key_id(key.as_str()).send())
@@ -366,7 +327,7 @@ impl Signer for Kms {
                 member: None,
             });
         }
-        Err(refused(not_made(attestation, &sigs)))
+        Err(half::refused(signers, half::not_made(attestation, &sigs)))
     }
 
     /// Whether `listing` is a KMS key's: its verifier begins `arn:` and
@@ -376,50 +337,6 @@ impl Signer for Kms {
     /// the listing's text alone and reaches no service
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
     fn reads(&self, listing: &NamedSigner) -> bool {
-        arn::means_kms(&listing.verified_by)
-    }
-}
-
-/// One of an envelope's signatures, read as a DER-encoded ECDSA P-256
-/// signature with its S made low, as `p256` verifies only those and KMS
-/// does not promise one; or the words saying why it is none.
-fn read_sig(held: &Signature) -> Result<p256::ecdsa::Signature, String> {
-    let sig = p256::ecdsa::Signature::from_der(&held.sig).map_err(|_| {
-        format!(
-            "the signature the envelope names as made by {} is not a DER-encoded ECDSA \
-             signature",
-            held.signer
-        )
-    })?;
-    Ok(sig.normalize_s().unwrap_or(sig))
-}
-
-/// The words of a refusal no listed key made: each signature's key id
-/// and signer as the envelope gives them, so whoever reads the refusal
-/// can tell whose claim it says it was
-/// (a-claim-counts-only-through-a-signer-the-policy-names).
-fn not_made(attestation: &Envelope, sigs: &[Result<p256::ecdsa::Signature, String>]) -> String {
-    let said: Vec<String> = attestation
-        .signatures
-        .iter()
-        .zip(sigs)
-        .map(|(held, sig)| match sig {
-            Ok(_) => format!(
-                "the envelope names the signature as made by {} with the key {}; no key \
-                 listed for a signer checked made it",
-                held.signer,
-                if held.keyid.is_empty() {
-                    "it does not name"
-                } else {
-                    held.keyid.as_str()
-                }
-            ),
-            Err(said) => said.clone(),
-        })
-        .collect();
-    if said.is_empty() {
-        "the envelope holds no signature".into()
-    } else {
-        said.join("; ")
+        half::Kms.reads(listing)
     }
 }

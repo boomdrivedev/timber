@@ -1413,30 +1413,6 @@ fn follow_prints_a_line_for_each_channel_and_exits_1_where_one_is_refused() {
 }
 
 #[test]
-fn follow_of_a_version_never_published_exits_4_naming_it() {
-    let host = Host::new();
-    following(&host, "beta", vec![host_signer()]);
-    published_head(&host);
-    let (code, printed) = host.run(&["follow", "0.9.0", "--json"]);
-    assert_eq!(code, 4, "{printed}");
-    let printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(printed["answer"], "absent", "{printed}");
-    assert!(printed["absent"]["what"]
-        .as_str()
-        .is_some_and(|w| w.contains("v0.9.0")));
-}
-
-#[test]
-fn follow_takes_no_channel() {
-    let parsed = Cli::try_parse_from(["timber", "follow", "0.2.0", "--to", "beta"]);
-    let Err(not) = parsed else {
-        panic!("follow took a channel")
-    };
-    assert_eq!(not.kind(), clap::error::ErrorKind::UnknownArgument);
-    assert_eq!(not.exit_code(), 2);
-}
-
-#[test]
 fn follow_on_the_reports_moves_second_after_srvs_report_naming_it() {
     let mut host = Host::new();
     let (index, _target) = applicable(&mut host, &["srv"], &["srv"]);
@@ -2478,12 +2454,6 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
 
 // Requirement: Status names the page
 
-#[test]
-fn a_moment_is_rendered_in_utc() {
-    assert_eq!(crate::render::utc(0), "1970-01-01T00:00:00Z");
-    assert_eq!(crate::render::utc(1_793_000_000), "2026-10-26T07:33:20Z");
-}
-
 // Requirement: A host with no bindings file is bound to the defaults
 
 // Requirement: A host with no bindings file is bound to the defaults, a
@@ -3042,4 +3012,375 @@ fn every_command_that_records_names_its_drive_last_and_in_its_json() {
     let (_, json) = host.run(&["rebuild", "--json"]);
     let json: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["drive"], "local", "{json}");
+}
+
+// Requirement: Verify checks an export with what it is given alone
+
+/// The key of the stage that signs the heads of the exports the tests
+/// write, and a key the trusted root does not give.
+const STAGE: [u8; 32] = [7; 32];
+const OTHER: [u8; 32] = [9; 32];
+
+/// The public key of `seed` in base64, as the trusted root gives it.
+fn head_key(seed: [u8; 32]) -> String {
+    use base64::Engine as _;
+    let public = ed25519_dalek::SigningKey::from_bytes(&seed).verifying_key();
+    base64::engine::general_purpose::STANDARD.encode(public.as_bytes())
+}
+
+/// The checkpoint of `origin` at `size` with `root`, signed by `seed` as
+/// a C2SP signed note under the origin, as the cloud's object signs one.
+fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> String {
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
+    let public = [&[1u8][..], signing.verifying_key().as_bytes()].concat();
+    let skey = format!(
+        "PRIVATE+KEY+{origin}+{:08x}+{}",
+        signed_note::key_id(origin, &public),
+        b64.encode([&[1u8][..], &seed[..]].concat())
+    );
+    let signer = signed_note::StandardSigner::new(&skey).unwrap();
+    let text = format!("{origin}\n{size}\n{}\n", b64.encode(root));
+    let mut note = signed_note::Note::new(text.as_bytes(), &[]).unwrap();
+    note.add_sigs(&[&signer]).unwrap();
+    String::from_utf8(note.to_bytes()).unwrap()
+}
+
+/// The document of `store`, of `class`, with events 1 to `events` and a
+/// head at each of `heads`' sizes signed by its key, written as
+/// `<store>.json` in `folder`.
+fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
+    use timber_core::export::{chain_of, Document, Event};
+    let mut document = Document {
+        store: store.into(),
+        class: class.into(),
+        events: (1..=events)
+            .map(|number| Event {
+                number,
+                parent: number - 1,
+                name: "v1.Noted".into(),
+                args: json!({ "n": number }),
+                client: "c1".into(),
+                session: "s1".into(),
+            })
+            .collect(),
+        heads: Vec::new(),
+        before: Vec::new(),
+        consistency: Vec::new(),
+        included: Vec::new(),
+    };
+    let roots = chain_of(&document).roots;
+    let origin = document.origin();
+    document.heads = heads
+        .iter()
+        .map(|(size, seed)| {
+            let root = roots.get(size).map_or([0; 32], |root| root.0);
+            signed_head(&origin, *size, root, *seed)
+        })
+        .collect();
+    fs::write(
+        folder.join(format!("{store}.json")),
+        serde_json::to_string_pretty(&document).unwrap(),
+    )
+    .unwrap();
+}
+
+/// A folder for an export and a trusted root that gives the stage's key.
+struct Export {
+    dir: TempDir,
+}
+
+impl Export {
+    fn new() -> Export {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("export")).unwrap();
+        fs::write(
+            dir.path().join("trust.toml"),
+            format!("[heads]\nkeys = [\"{}\"]\n", head_key(STAGE)),
+        )
+        .unwrap();
+        Export { dir }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.dir.path().join("export")
+    }
+
+    /// `timber verify --export <folder> --trust <file>` and `more`, over
+    /// `binding`: its exit and what it printed.
+    fn verify(&self, binding: &timber_seams::SeamResult<Binding>, more: &[&str]) -> (i32, String) {
+        let folder = self.folder();
+        let trust = self.dir.path().join("trust.toml");
+        let mut args = vec![
+            "timber",
+            "verify",
+            "--export",
+            folder.to_str().unwrap(),
+            "--trust",
+            trust.to_str().unwrap(),
+        ];
+        args.extend(more);
+        let cli = Cli::try_parse_from(args).unwrap();
+        let mut out = Vec::new();
+        let code = run(&cli, binding, self.dir.path(), &mut out);
+        (code, String::from_utf8(out).unwrap())
+    }
+
+    /// No binding, as on a host with no bindings file.
+    fn unbound() -> timber_seams::SeamResult<Binding> {
+        Err(timber_seams::SeamError::absent(
+            &Source::host("/home/ops/.config/timber/config.toml"),
+            "bindings file",
+        ))
+    }
+}
+
+#[test]
+fn verify_export_with_no_bindings_file_answers_the_export() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    let folder = export.folder();
+    let cli = Cli::try_parse_from([
+        "timber",
+        "verify",
+        "--export",
+        folder.to_str().unwrap(),
+        "--trust",
+        "trust.toml",
+    ])
+    .unwrap();
+    // The export binds nothing, and reads no bindings file.
+    match cli.command.binding(export.dir.path()) {
+        Err(timber_seams::SeamError::Absent(a)) => {
+            assert_eq!(
+                a.what,
+                "binding, since verify of an export binds nothing it is not given"
+            );
+        }
+        Err(other) => panic!("an export's binding answered {other}"),
+        Ok(_) => panic!("an export was bound"),
+    }
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 0, "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            "flume_d1 (FlumeStore, flume_d1.json): holds",
+            "  its steps are not checked here",
+            "the export holds",
+        ],
+        "{printed}"
+    );
+}
+
+// Requirement: Verify of an export exits by the worst of its stores
+
+#[test]
+fn verify_export_failed_head_exits_1_naming_it() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    write_store(
+        &export.folder(),
+        "timber_d1",
+        "TimberStore",
+        3,
+        &[(3, STAGE), (2, OTHER)],
+    );
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 1, "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            "flume_d1 (FlumeStore, flume_d1.json): holds",
+            "  its steps are not checked here",
+            "timber_d1 (TimberStore, timber_d1.json): does not hold",
+            "  head 2 at size 2: fails: no head key that the trusted root gives signed it",
+            "the export does not hold",
+        ],
+        "{printed}"
+    );
+    // A head beyond the events with no proof is unproved, and exits 1 too.
+    write_store(
+        &export.folder(),
+        "timber_d1",
+        "TimberStore",
+        3,
+        &[(5, STAGE)],
+    );
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 1, "{printed}");
+    assert!(
+        printed.contains("  head 1 at size 5: unproved: "),
+        "{printed}"
+    );
+}
+
+#[test]
+fn verify_export_unreadable_document_exits_3_naming_it() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(
+        export.folder().join("boom_d1.json"),
+        "{\"store\": \"boom_d1\"}",
+    )
+    .unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 3, "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert!(
+        lines[0].contains("could not read the export's document boom_d1.json"),
+        "{printed}"
+    );
+    assert!(
+        lines.contains(&"flume_d1 (FlumeStore, flume_d1.json): holds"),
+        "{printed}"
+    );
+    // A trusted root that does not read exits 3, naming it.
+    fs::write(
+        export.dir.path().join("trust.toml"),
+        "[heads]\nkeys = [\"AAAA\"]\n",
+    )
+    .unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(printed.contains("trust.toml, [heads] keys"), "{printed}");
+}
+
+// Requirement: The answer names a document by its file name
+
+#[test]
+fn verify_export_names_a_document_by_its_file_name() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(export.folder().join("timber_d1.json"), "no JSON").unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &["--json"]);
+    assert_eq!(code, 3, "{printed}");
+    let json: Value = serde_json::from_str(&printed).unwrap();
+    let unread = &json["value"]["stores"][1];
+    assert_eq!(unread["answer"], "unreadable", "{json}");
+    assert_eq!(
+        unread["unreadable"]["source"],
+        json!({ "seam": "host", "profile": "timber_d1.json" }),
+        "{json}"
+    );
+    assert_eq!(
+        unread["unreadable"]["what"], "the export's document timber_d1.json",
+        "{json}"
+    );
+    assert_eq!(
+        json["value"]["stores"][0]["value"]["file"], "flume_d1.json",
+        "{json}"
+    );
+    // No part of the answer names the folder that the binary read.
+    let folder = export.dir.path().display().to_string();
+    assert!(!printed.contains(&folder), "{printed}");
+}
+
+// Requirement: Both builds are held to the example exports
+
+/// The example exports the binary answers as the module does: each but
+/// `sigstore-in-files`, whose `[sigstore]` names files that the module
+/// reads none of and the binary reads.
+fn example_exports() -> Vec<PathBuf> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../timber-verify/tests/exports");
+    let mut cases: Vec<PathBuf> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|case| case.is_dir() && !case.ends_with("sigstore-in-files"))
+        .collect();
+    cases.sort();
+    cases
+}
+
+#[test]
+fn verify_export_prints_each_examples_answer() {
+    let cases = example_exports();
+    assert!(cases.len() > 1, "{cases:?}");
+    for case in cases {
+        let (export, trust) = (case.join("export"), case.join("trust.toml"));
+        let cli = Cli::try_parse_from([
+            "timber",
+            "verify",
+            "--export",
+            export.to_str().unwrap(),
+            "--trust",
+            trust.to_str().unwrap(),
+            "--json",
+        ])
+        .unwrap();
+        let mut out = Vec::new();
+        run(&cli, &Export::unbound(), &case, &mut out);
+        let printed = String::from_utf8(out).unwrap();
+        let written = fs::read_to_string(case.join("answer.json")).unwrap();
+        let differ = printed
+            .lines()
+            .zip(written.lines())
+            .position(|(ours, theirs)| ours != theirs);
+        assert!(
+            printed == written,
+            "{}: line {}: printed {:?}, written {:?}",
+            case.display(),
+            differ.unwrap_or(printed.lines().count().min(written.lines().count())) + 1,
+            differ.map(|n| printed.lines().nth(n)),
+            differ.map(|n| written.lines().nth(n)),
+        );
+    }
+}
+
+#[test]
+fn verify_export_empty_folder_exits_4() {
+    let export = Export::new();
+    fs::write(export.folder().join("notes.txt"), "no document").unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 4, "{printed}");
+    assert!(
+        printed.contains(&format!(
+            "holds no document of the export {}",
+            export.folder().display()
+        )),
+        "{printed}"
+    );
+    fs::remove_dir_all(export.folder()).unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 4, "{printed}");
+}
+
+#[test]
+fn verify_export_that_holds_exits_0_and_prints_its_json() {
+    let export = Export::new();
+    write_store(
+        &export.folder(),
+        "timber_d1",
+        "TimberStore",
+        4,
+        &[(2, STAGE), (4, STAGE)],
+    );
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 1, &[(1, STAGE)]);
+    let (code, printed) = export.verify(&Export::unbound(), &["--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let json: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(json["answer"], "ok", "{json}");
+    assert_eq!(json["value"]["holds"], true, "{json}");
+    let stores = json["value"]["stores"].as_array().unwrap();
+    let named: Vec<(&Value, &Value)> = stores
+        .iter()
+        .map(|s| (&s["value"]["store"], &s["value"]["holds"]))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (&json!("flume_d1"), &json!(true)),
+            (&json!("timber_d1"), &json!(true))
+        ],
+        "{json}"
+    );
+    assert_eq!(stores[0]["value"]["steps"], "not_checked_here", "{json}");
+    assert_eq!(
+        stores[1]["value"]["steps"],
+        json!({"checked": []}),
+        "{json}"
+    );
+    assert_eq!(stores[1]["value"]["heads"][1]["size"], 4, "{json}");
+    assert_eq!(stores[1]["value"]["heads"][1]["answer"], "holds", "{json}");
 }

@@ -85,7 +85,8 @@ pub enum Command {
     /// it publishes, each with its provenance, the index last.
     Publish(commands::publish::PublishArgs),
     /// Tell which signer the policy names made each attestation on a
-    /// version, and whether each counts.
+    /// version, and whether each counts; or, with --export, check a
+    /// drive's export under the trusted root --trust gives alone.
     Verify(commands::verify::VerifyArgs),
     /// Where each channel is and the promotions that put it there, from
     /// the ledger, beside the versions this host published, from its own
@@ -153,6 +154,15 @@ impl Command {
         use bindings::For;
         let drive = self.drive();
         let command = match self {
+            // An export is checked under what the command is given
+            // alone, so it binds nothing and reads no bindings file
+            // (a-bundle-is-verified-under-a-given-root-with-no-service).
+            Command::Verify(args) if args.export.is_some() => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since verify of an export binds nothing it is not given",
+                ))
+            }
             Command::Publish(_) => For::Publish,
             Command::Verify(_) => For::Verify,
             Command::Sync(_) => For::Sync,

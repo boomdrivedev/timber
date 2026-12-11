@@ -1,8 +1,0 @@
-# A channel's approver listed by a host key, which may claim a promotion
-# and is no member.
-[signers.desk]
-ssh = "ssh-ed25519 AAAA desk@laptop"
-kinds = ["promotion"]
-
-[channels.stable]
-approvers = ["desk"]

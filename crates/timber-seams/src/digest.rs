@@ -121,14 +121,9 @@ pub fn canonical(value: &impl Serialize) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn equal_bytes_give_equal_digests() {
-        assert_eq!(Digest::of(b"timber"), Digest::of(b"timber"));
-        assert_ne!(Digest::of(b"timber"), Digest::of(b"timber "));
-        assert_ne!(Digest::of(b""), Digest::of(b"\0"));
-    }
+    use super::*;
 
     #[test]
     fn the_empty_input_has_its_known_digest() {
@@ -138,58 +133,48 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_digest_reads_back_from_its_text() {
-        let d = Digest::of(b"bytes");
-        assert_eq!(Digest::parse(d.as_str()), Ok(d.clone()));
-        assert_eq!(d.algorithm(), "sha256");
-        assert_eq!(d.hex().len(), 64);
-        let json = serde_json::to_string(&d).unwrap();
-        assert_eq!(json, format!("\"{d}\""));
-        assert_eq!(serde_json::from_str::<Digest>(&json).unwrap(), d);
+    /// Texts near a digest's form and far from it: a digest of any bytes,
+    /// one character off it, another algorithm, another length, and any
+    /// text at all.
+    fn text() -> impl Strategy<Value = String> {
+        let digest = prop::collection::vec(any::<u8>(), 0..8).prop_map(|b| Digest::of(&b).0);
+        let off = (digest.clone(), 7..71usize, "[0-9a-zA-Z:]")
+            .prop_map(|(d, at, c)| format!("{}{c}{}", &d[..at], &d[at + 1..]));
+        prop_oneof![
+            digest,
+            off,
+            "[a-z0-9]{0,7}:[0-9a-f]{64}",
+            "sha256:[0-9a-fA-F]{62,66}",
+            "\\PC{0,20}",
+        ]
     }
 
-    #[test]
-    fn a_text_with_no_algorithm_is_rejected_naming_it() {
-        let hex = Digest::of(b"x").hex().to_string();
-        for text in [hex.clone(), format!("sha512:{hex}"), format!(":{hex}")] {
-            let err = Digest::parse(&text).unwrap_err();
-            assert_eq!(err.text, text);
-            assert_eq!(err.problem, Problem::Algorithm);
-            assert!(err.to_string().contains(&text));
+    proptest! {
+        /// A digest is read from `sha256:` and 64 lowercase hex digits
+        /// alone, as its text and as JSON, and reads back to that text;
+        /// any other text is refused naming it
+        /// (every-act-resolves-a-name-to-a-digest-first).
+        #[test]
+        fn a_digest_is_sha256_and_64_lowercase_hex_digits_and_nothing_else(text in text()) {
+            let is_one = text.strip_prefix("sha256:").is_some_and(|hex| {
+                hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            });
+            let json = serde_json::Value::String(text.clone());
+            match Digest::parse(&text) {
+                Ok(digest) => {
+                    prop_assert!(is_one, "{text} was read as a digest");
+                    prop_assert_eq!(digest.as_str(), text.as_str());
+                    prop_assert_eq!(serde_json::to_value(&digest).unwrap(), json.clone());
+                    prop_assert_eq!(serde_json::from_value::<Digest>(json).unwrap(), digest);
+                }
+                Err(bad) => {
+                    prop_assert!(!is_one, "{text} was refused: {bad}");
+                    prop_assert_eq!(&bad.text, &text);
+                    prop_assert!(bad.to_string().contains(&text), "{bad}");
+                    let read = serde_json::from_value::<Digest>(json).unwrap_err();
+                    prop_assert!(read.to_string().contains(&text), "{read}");
+                }
+            }
         }
-    }
-
-    #[test]
-    fn a_text_of_the_wrong_length_is_rejected_naming_it() {
-        let text = "sha256:abc123";
-        let err = Digest::parse(text).unwrap_err();
-        assert_eq!(err.text, text);
-        assert_eq!(err.problem, Problem::Length(6));
-        assert!(err.to_string().contains(text));
-    }
-
-    #[test]
-    fn a_text_with_a_character_outside_hex_is_rejected_naming_it() {
-        let mut text = Digest::of(b"x").as_str().to_string();
-        text.replace_range(text.len() - 1.., "g");
-        let err = Digest::parse(&text).unwrap_err();
-        assert_eq!(err.text, text);
-        assert_eq!(err.problem, Problem::Character('g'));
-
-        let upper = Digest::of(b"x")
-            .as_str()
-            .to_uppercase()
-            .replace("SHA256", "sha256");
-        assert!(matches!(
-            Digest::parse(&upper).unwrap_err().problem,
-            Problem::Character(c) if c.is_ascii_uppercase()
-        ));
-    }
-
-    #[test]
-    fn a_text_that_is_not_a_digest_is_refused_as_json_naming_it() {
-        let err = serde_json::from_str::<Digest>("\"sha256:nope\"").unwrap_err();
-        assert!(err.to_string().contains("sha256:nope"), "{err}");
     }
 }

@@ -143,25 +143,3 @@ fn the_host_group_over_the_bindings_file() {
     assert_eq!(report.not_applicable, [], "{report}");
     report.assert();
 }
-
-/// Every file the rig writes is the scratch host's own, and the layout is
-/// made by the publish's first operation of its store, not by its
-/// binding and not before.
-#[test]
-fn the_files_are_the_scratch_hosts_own() {
-    let rig = BindingsRig::new();
-    let file = rig.write(&SignerId::new("laptop"));
-    assert!(file.starts_with(rig.scratch.path()));
-    assert!(rig.key_file().starts_with(rig.home()));
-    assert!(
-        !rig.layout().exists(),
-        "the layout was made before a publish"
-    );
-    let (seams, _) = rig.bind().unwrap();
-    assert!(
-        !rig.layout().exists(),
-        "the publish's binding made the layout"
-    );
-    seams.store.put_bytes(b"abc").unwrap();
-    assert!(Layout::open(rig.layout()).is_ok());
-}

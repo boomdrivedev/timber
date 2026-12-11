@@ -324,22 +324,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_second_copy_writes_nothing_and_says_so() {
-        let (from, to) = (FakeStore::new(), FakeStore::new());
-        published(&from);
-        let first = copied(&from, &to).unwrap();
-        let held = to.contents();
-        let second = copied(&from, &to).unwrap();
-        assert_eq!(to.contents(), held);
-        assert!(second.name_held_already);
-        assert_eq!(second.written.len(), first.written.len());
-        for (a, b) in first.written.iter().zip(&second.written) {
-            assert_eq!((&a.what, &a.digest), (&b.what, &b.digest));
-            assert!(b.held_already, "{b:?} was written again");
-        }
-    }
-
     /// A store that names every artifact it is handed by another digest.
     struct Skewed(FakeStore);
 

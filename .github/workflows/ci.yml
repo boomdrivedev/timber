@@ -10,7 +10,12 @@
 # jobs each make that commit, one id wherever it is made, and the
 # binaries are built from it with nothing given, so a build of the tag,
 # here or anywhere, says the release's version
-# (timbers-own-github-release-tags-a-release-commit).
+# (timbers-own-github-release-tags-a-release-commit). The binaries are
+# cargo's, built as sluice's binaries job builds sluice's, on runners
+# with no Nix: Linux's static against musl, so each release's Linux
+# binary runs on a GitHub-hosted runner with no Nix
+# (a-timber-release-runs-on-a-runner-with-no-nix). The flake's package
+# still builds timber for Nix hosts.
 name: ci
 
 on:
@@ -109,7 +114,9 @@ jobs:
   # the run holds as it starts, whose range `--unreleased` starts at that
   # tag, off main's history; empty when it is already tagged
   # (next-version.sh). Where it is new, the release commit of it, whose id
-  # the binaries and release jobs make again and hold theirs to.
+  # the binaries and release jobs make again and hold theirs to. This job
+  # has Nix and the binaries job none, so it holds the flake's package to
+  # the release's version on the release commit.
   version:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -126,13 +133,25 @@ jobs:
           tag="$(nix shell --inputs-from . nixpkgs#git-cliff -c sh next-version.sh)"
           if [ -n "$tag" ]; then
             sh release-commit.sh "${tag#v}"
+            version="$(nix eval --raw .#default.version)"
+            [ "$version" = "${tag#v}" ] || {
+              echo "the package's version on the release commit is $version, and the release's ${tag#v}" >&2
+              exit 1
+            }
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
             echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
 
   # The binary for each platform, built from the tree the release commit
   # holds, the pushed commit with the release's version written, so it
-  # says that version and names the commit the tag names.
+  # names the commit the tag names. This is sluice's binaries job, the
+  # family's one form of it: cargo builds by rust-toolchain.toml's Rust on
+  # a runner with no Nix, Linux's binaries static against musl and macOS's
+  # linked only to the system's libraries. The job installs no Nix, so its
+  # run of each binary is where no Nix is, and a Linux binary that asks
+  # for a program interpreter fails it: such a binary loads a library,
+  # which a runner may lack
+  # (a-timber-release-runs-on-a-runner-with-no-nix).
   binaries:
     if: needs.version.outputs.tag != ''
     needs: [version, build, fast, conventional]
@@ -141,20 +160,23 @@ jobs:
         include:
           - os: ubuntu-latest
             system: x86_64-linux
+            target: x86_64-unknown-linux-musl
           - os: ubuntu-24.04-arm
             system: aarch64-linux
+            target: aarch64-unknown-linux-musl
           - os: macos-latest
             system: aarch64-darwin
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     env:
+      TARGET: ${{ matrix.target }}
       TAG: ${{ needs.version.outputs.tag }}
       COMMIT: ${{ needs.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v5
-      - uses: cachix/install-nix-action@v31
       # The release commit, made again on the pushed commit: the version
-      # job's or nothing. Its tree gives the release's version, which the
-      # package takes from it.
+      # job's or nothing. Its tree gives the release's version, and git's
+      # HEAD the revision the binary names.
       - run: |
           sh release-commit.sh "${TAG#v}"
           made="$(git rev-parse HEAD)"
@@ -162,15 +184,20 @@ jobs:
             echo "the release commit made here is $made, and the version job's $COMMIT" >&2
             exit 1
           }
-          version="$(nix eval --raw .#default.version)"
-          [ "$version" = "${TAG#v}" ] || {
-            echo "the package's version is $version, and the release's ${TAG#v}" >&2
-            exit 1
-          }
-      # Built from the release commit's tree with nothing given.
-      - run: nix build .#default --print-build-logs
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: |
-          said="$(./result/bin/timber --version)"
+          if ! command -v rustup >/dev/null; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+          rustup target add "$TARGET"
+      # Built from the release commit's tree with nothing given.
+      - run: cargo build --release --locked -p timber --target "$TARGET"
+      - run: |
+          said="$("target/$TARGET/release/timber" --version)"
           case "$said" in
           "timber revision $COMMIT, built by "*) echo "$said" ;;
           *)
@@ -178,7 +205,16 @@ jobs:
             exit 1
             ;;
           esac
-      - run: tar -czf "timber-${{ matrix.system }}.tar.gz" -C result/bin timber
+      # The program headers go to a file first, so a readelf that fails
+      # fails the step and is not read as a binary with no interpreter.
+      - if: runner.os == 'Linux'
+        run: |
+          readelf -lW "target/$TARGET/release/timber" > headers
+          if grep -F 'program interpreter' headers; then
+            echo "timber for $TARGET asks for a program interpreter, so it loads a library a runner may lack" >&2
+            exit 1
+          fi
+      - run: tar -czf "timber-${{ matrix.system }}.tar.gz" -C "target/$TARGET/release" timber
       - uses: actions/upload-artifact@v4
         with:
           name: timber-${{ matrix.system }}

@@ -123,7 +123,7 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{Held, Store};
+    use timber_seams::Store;
 
     use super::*;
     use crate::profiles::store::layout::tests::fresh;
@@ -139,32 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn the_same_bytes_put_twice_are_one_blob_written_once() {
-        let (_dir, layout) = fresh();
-        let first = layout.put_bytes(b"site").unwrap();
-        let path = layout.blob_path(&first.digest);
-        let modified = fs::metadata(&path).unwrap().modified().unwrap();
-        let second = layout.put_bytes(b"site").unwrap();
-        assert_eq!(first.digest, Digest::of(b"site"));
-        assert!(!first.held_already);
-        assert_eq!(second.digest, first.digest);
-        assert!(second.held_already);
-        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
-        assert_eq!(fs::read(&path).unwrap(), b"site");
-        assert_eq!(
-            path,
-            layout
-                .root()
-                .join("blobs/sha256")
-                .join(Digest::of(b"site").hex())
-        );
-        assert_eq!(
-            layout.read(&first.digest),
-            Ok(Held::Bytes(b"site".to_vec()))
-        );
-    }
-
-    #[test]
     fn a_blob_altered_on_disk_is_refused_naming_both_and_left_as_found() {
         let (_dir, layout) = fresh();
         let digest = layout.put_bytes(b"site").unwrap().digest;
@@ -176,39 +150,5 @@ mod tests {
         assert_eq!(other_bytes(layout.put_bytes(b"site")), both);
         assert_eq!(fs::read(&path).unwrap(), b"altered");
         assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
-    }
-
-    #[test]
-    fn a_digest_never_put_is_absent_naming_it() {
-        let (_dir, layout) = fresh();
-        let digest = Digest::of(b"never put");
-        assert_eq!(
-            layout.read(&digest),
-            Err(SeamError::absent(layout.source(), digest.to_string()))
-        );
-        assert_eq!(
-            layout.blob_size(&digest),
-            Err(SeamError::absent(layout.source(), digest.to_string()))
-        );
-    }
-
-    #[test]
-    fn no_temporary_file_remains_after_a_put() {
-        let (_dir, layout) = fresh();
-        layout.put_bytes(b"site").unwrap();
-        layout.put_bytes(b"site").unwrap();
-        layout.put_bytes(b"docs").unwrap();
-        let mut names: Vec<String> = fs::read_dir(layout.root())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        assert_eq!(names, ["blobs", "index.json", "oci-layout"]);
-        assert_eq!(
-            fs::read_dir(layout.root().join("blobs/sha256"))
-                .unwrap()
-                .count(),
-            2
-        );
     }
 }

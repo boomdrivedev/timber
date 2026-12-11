@@ -139,11 +139,6 @@ impl StandIn {
         self.state.lock().unwrap().keys.get_mut(arn).unwrap().origin = origin;
     }
 
-    /// The key at `arn`'s state.
-    pub fn state_of(&self, arn: &str) -> &'static str {
-        self.state.lock().unwrap().keys[arn].state
-    }
-
     /// The operation `operation` (`Sign`, `GetPublicKey`, ...) answered
     /// from now with the error `code` and `message`.
     pub fn tell(&self, operation: &str, code: &str, message: &str) {

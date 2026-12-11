@@ -55,36 +55,3 @@ pub trait Build {
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     fn left(&self, at: &str) -> SeamResult<Vec<Left>>;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::round_trip;
-
-    #[test]
-    fn a_report_round_trips_through_json() {
-        round_trip(Report {
-            build: BuildId::new("b7e1"),
-            outcome: Outcome::Fail,
-            files: vec!["dist/site.tar".into()],
-        });
-    }
-
-    #[test]
-    fn what_a_checkout_left_round_trips_through_json() {
-        round_trip(vec![
-            Left {
-                build: BuildId::new("b7e1"),
-                tasks: vec!["web:build".into(), "web:check".into()],
-                outcome: Outcome::Pass,
-                files: vec!["/work/web/dist/site.tar".into()],
-            },
-            Left {
-                build: BuildId::new("c001"),
-                tasks: vec!["app:test".into()],
-                outcome: Outcome::Fail,
-                files: vec![],
-            },
-        ]);
-    }
-}

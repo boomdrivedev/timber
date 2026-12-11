@@ -249,6 +249,7 @@ impl Held {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName};
 
     use super::*;
@@ -319,7 +320,11 @@ mod tests {
 
     #[test]
     fn the_document_is_a_dashboard_in_the_timber_folder_named_for_whose_it_is() {
-        let record = deneb().record(None, ["overview".to_string()], None);
+        let record = deneb().record(
+            Some(&version("1.3.0")),
+            ["overview".to_string()],
+            Some(version("1.4.0")),
+        );
         let document: Value = serde_json::from_slice(&deneb().document(&record)).unwrap();
         assert_eq!(document["kind"], "Dashboard");
         assert_eq!(document["metadata"]["dash0Extensions"]["id"], deneb().id());
@@ -340,64 +345,48 @@ mod tests {
                 "repository": "madswan-dev/dashboards",
                 "component": "dashboards",
                 "environment": "deneb",
+                "index": Digest::of(b"1.3.0"),
+                "version": "1.3.0",
                 "dashboards": ["overview"],
+                "applying": { "index": Digest::of(b"1.4.0"), "version": "1.4.0" },
             })
         );
     }
 
     // Requirement: The marker's description is its record
 
-    #[test]
-    fn a_record_written_is_read_back_from_dash0s_answer() {
-        let applied = version("1.3.0");
-        let record = deneb().record(
-            Some(&applied),
-            ["sluice".to_string(), "overview".into(), "sluice".into()],
-            None,
-        );
-        assert_eq!(record.dashboards, ["overview", "sluice"]);
-        let held = Held::parse(&answered(&record, None)).unwrap();
-        assert_eq!(held.updated_at.as_deref(), Some("2026-11-14T10:00:00Z"));
-        assert_eq!(held.deleted_at, None);
-        let read = deneb().read(&held).unwrap();
-        assert_eq!(read, record);
-        assert_eq!(read.applied(), Some(applied.clone()));
-        assert_eq!(read.index, Some(applied.index));
-        assert_eq!(read.version, Some(Version::new("1.3.0")));
-        assert_eq!(read.applying, None);
+    fn applying() -> impl Strategy<Value = Option<Applying>> {
+        prop::option::of("[0-9]{1,2}\\.[0-9]{1,2}\\.[0-9]{1,2}".prop_map(|v| version(&v)))
     }
 
-    #[test]
-    fn a_record_in_progress_names_both_versions() {
-        let record = deneb().record(
-            Some(&version("1.3.0")),
-            ["overview".to_string(), "new".into()],
-            Some(version("1.4.0")),
-        );
-        let held = Held::parse(&answered(&record, None)).unwrap();
-        let read = deneb().read(&held).unwrap();
-        assert_eq!(read.applying, Some(version("1.4.0")));
-        assert_eq!(read.applied(), Some(version("1.3.0")));
-        let description: Value =
-            serde_json::from_str(held.description.as_deref().unwrap()).unwrap();
-        assert_eq!(
-            description["applying"],
-            json!({ "index": Digest::of(b"1.4.0"), "version": "1.4.0" })
-        );
-        let first = deneb().record(None, ["overview".to_string()], Some(version("1.4.0")));
-        let read = deneb()
-            .read(&Held::parse(&answered(&first, None)).unwrap())
-            .unwrap();
-        assert_eq!(read.applied(), None);
-        assert_eq!(read.applying, Some(version("1.4.0")));
-    }
-
-    #[test]
-    fn a_deleted_answer_is_read_with_when_it_was_deleted() {
-        let record = deneb().record(Some(&version("1.3.0")), ["overview".to_string()], None);
-        let held = Held::parse(&answered(&record, Some("2026-11-14T11:00:00Z"))).unwrap();
-        assert_eq!(held.deleted_at.as_deref(), Some("2026-11-14T11:00:00Z"));
-        assert_eq!(deneb().read(&held), Ok(record));
+    proptest! {
+        /// A record timber writes reads back from Dash0's answer as it was
+        /// written, whatever it names as applied in full and as an apply
+        /// not finished, its dashboards sorted and each once, with when
+        /// Dash0 last wrote it and, where Dash0 holds it deleted, when, so
+        /// a later apply and a later timber read the marker an apply left
+        /// (a-dash0-targets-marker-is-a-dashboard-of-timbers-own,
+        /// a-target-removes-only-what-its-own-marker-names).
+        #[test]
+        fn a_record_written_reads_back_from_dash0s_answer(
+            applied in applying(),
+            dashboards in prop::collection::vec("[a-z][a-z0-9-]{0,12}", 0..5),
+            unfinished in applying(),
+            deleted_at in prop::option::of("2026-1[0-2]-[0-2][0-9]T[01][0-9]:00:00Z"),
+        ) {
+            let record = deneb().record(applied.as_ref(), dashboards.clone(), unfinished.clone());
+            let mut once = dashboards;
+            once.sort();
+            once.dedup();
+            prop_assert_eq!(&record.dashboards, &once);
+            let held = Held::parse(&answered(&record, deleted_at.as_deref())).unwrap();
+            prop_assert_eq!(held.updated_at.as_deref(), Some("2026-11-14T10:00:00Z"));
+            prop_assert_eq!(&held.deleted_at, &deleted_at);
+            let read = deneb().read(&held).unwrap();
+            prop_assert_eq!(read.applied(), applied);
+            prop_assert_eq!(&read.applying, &unfinished);
+            prop_assert_eq!(read, record);
+        }
     }
 
     #[test]

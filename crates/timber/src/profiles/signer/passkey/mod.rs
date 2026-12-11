@@ -59,7 +59,7 @@ use x509_cert::der::{Decode, Encode};
 use x509_cert::spki::ObjectIdentifier;
 use x509_cert::Certificate;
 
-use super::workflow::{rebuilt, subject, words};
+use timber_verify::profiles::signer::workflow::{rebuilt, subject, words};
 
 /// The OID of timber's passkey extension, the one extension of timber's
 /// a member's certificate carries: its value an OCTET STRING holding UTF-8

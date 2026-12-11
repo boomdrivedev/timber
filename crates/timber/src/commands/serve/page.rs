@@ -627,13 +627,28 @@ fn published(body: &mut String, answer: &SeamResult<Status>) {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
-    #[test]
-    fn every_character_html_gives_a_meaning_is_escaped() {
-        assert_eq!(
-            escape("<script>alert(\"a\" & 'b')</script>"),
-            "&lt;script&gt;alert(&quot;a&quot; &amp; &#39;b&#39;)&lt;/script&gt;"
-        );
+    proptest! {
+        /// Whatever words a source or a policy says, the page shows them as
+        /// text and never as markup: escaped, they hold no character HTML
+        /// gives a meaning but the `&` that opens an entity, and they read
+        /// back as the words.
+        #[test]
+        fn every_character_html_gives_a_meaning_is_escaped(
+            text in prop_oneof![any::<String>(), "[<>&\"';#a-z0-9 ]{0,32}"]
+        ) {
+            let escaped = escape(&text);
+            prop_assert!(!escaped.contains(['<', '>', '"', '\'']), "{escaped}");
+            let read = escaped
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&");
+            prop_assert_eq!(read, text);
+        }
     }
 }
