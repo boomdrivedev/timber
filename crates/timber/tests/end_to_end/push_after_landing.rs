@@ -13,11 +13,11 @@
 //! the host's own checkout, whose run left nothing, writes nothing. A
 //! clone on a second host, bound to the same layout and sluice, syncs the
 //! revision, after which moon answers both tasks from the cache with the
-//! first host's bytes. The hosts are two homes and two configuration
-//! directories in the scratch directory, and the binary and moon run with
-//! none of the `SLUICE_*` or `MOON_*` variables of a gate that may be
-//! running these tests. Needs moon and sluice, so it is in the tools
-//! layer.
+//! first host's bytes. The hosts are two homes, two configuration
+//! directories and two state directories in the scratch directory, and
+//! the binary and moon run with none of the `SLUICE_*` or `MOON_*`
+//! variables of a gate that may be running these tests. Needs moon and
+//! sluice, so it is in the tools layer.
 
 use crate::scratch;
 
@@ -40,11 +40,13 @@ const OUTPUT: &str = "site/dist/site.txt";
 /// The task that declares none.
 const LINT: &str = "site:lint";
 
-/// A host as the binary sees it: a home and a configuration directory
-/// of its own, in the scratch directory.
+/// A host as the binary sees it: a home, a configuration directory and
+/// a state directory of its own, in the scratch directory, so its drive's
+/// store is its own and no other test's binary holds it.
 struct Host {
     home: PathBuf,
     config: PathBuf,
+    state: PathBuf,
 }
 
 impl Host {
@@ -52,6 +54,7 @@ impl Host {
         let host = Host {
             home: scratch.path().join(format!("{name}-home")),
             config: scratch.path().join(format!("{name}-config")),
+            state: scratch.path().join(format!("{name}-state")),
         };
         fs::create_dir_all(&host.home).unwrap();
         host
@@ -95,6 +98,7 @@ impl Host {
             .current_dir(&repo.path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
+            .env("XDG_STATE_HOME", &self.state)
             .output()
             .expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
@@ -174,13 +178,17 @@ fn a_landing_pushed_on_its_host_replays_on_another_host() {
     repo.push();
     // Host A's file names a layout the push makes; the branch's release
     // command pushes the landing from the place sluice ran its checks in,
-    // under host A's home and configuration directory.
+    // under host A's home, configuration directory and state directory.
     let layout = scratch.path().join("layouts/shared");
     let a = Host::new(&scratch, "a");
     a.bind(&layout);
     let answer = scratch.path().join("pushed.json");
     let release = release_push(
-        &[("HOME", &a.home), ("XDG_CONFIG_HOME", &a.config)],
+        &[
+            ("HOME", &a.home),
+            ("XDG_CONFIG_HOME", &a.config),
+            ("XDG_STATE_HOME", &a.state),
+        ],
         &answer,
     );
     let gate = Gate::with_release(&scratch, &recorder, &[SITE, LINT], &LINK_OUTPUTS, &release);

@@ -598,6 +598,7 @@ fn attached_report(world: &World, index: &Digest) -> timber_seams::Envelope {
             approvers: vec![],
             target: None,
             applied_by: None,
+            address: None,
         },
     );
     let report = timber_core::Reported {

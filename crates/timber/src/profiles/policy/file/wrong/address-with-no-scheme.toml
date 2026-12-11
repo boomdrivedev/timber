@@ -1,0 +1,4 @@
+# An address that names no scheme.
+[installations.site]
+channel = "stable"
+address = "site.acme.example"

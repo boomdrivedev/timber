@@ -66,6 +66,40 @@ between the version the channel's head names and the one the
 installation last reported, and a run that finds none does nothing.
 timber itself starts no CI job, offers no launch and runs no scheduler.
 
+## An installation's address
+
+An installation may name the one https URL where it answers with
+`address`. Two installations of one component each name their own:
+
+```toml
+[installations.web.staging]
+channel = "beta"
+address = "https://staging.acme.example"
+
+[installations.web.demo]
+channel = "stable"
+address = "https://demo.acme.example"
+```
+
+The cloud links each installation that runs a version to its address.
+An installation that writes no `address` has none, and shows by its
+name alone.
+
+An address is text that starts `https://`, names a host, and names no
+user and no password; a port, a path and a query are carried with it. An
+address outside that form, such as one over `http://`, one with a space
+or one that holds `user:password@`, makes the policy unreadable, naming
+the installation's table and `address`. The refusal never repeats the
+address, so a password written there is never printed.
+
+An address is public: anyone who reads the repository reads it, so it
+holds no credential, in its query neither. timber carries it as written,
+with no `/` added and no letter's case changed, and records it with the
+policy in the `Declared` event. It checks only the address's form,
+never that something answers there, and no apply reads it. A deploy
+program that sets its own domain, such as an Alchemy stage's, still
+names it in its own files: the address says it a second time, here.
+
 ## The contract
 
 The seam is four operations (88 to 91). **desired** takes an installation

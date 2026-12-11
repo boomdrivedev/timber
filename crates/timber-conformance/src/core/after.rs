@@ -168,6 +168,7 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, appr
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         },
     );
 }

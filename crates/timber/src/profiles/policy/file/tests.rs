@@ -1078,6 +1078,7 @@ fn installation(
             definition: None,
         }),
         applied_by: None,
+        address: None,
     }
 }
 
@@ -1385,6 +1386,154 @@ fn an_installation_applied_by_nothing_writes_no_runs() {
         )]
     );
     assert_eq!(answered[0].applied_by, None);
+}
+
+// Requirement: An installation's `address` is one https URL, carried as
+// written
+
+/// `installation`, answering at `address`.
+fn at_address(installation: DeclaredInstallation, address: &str) -> DeclaredInstallation {
+    DeclaredInstallation {
+        address: Some(InstallationAddress::new(address)),
+        ..installation
+    }
+}
+
+#[test]
+fn an_address_is_carried_as_written() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.web.staging]\nchannel = \"beta\"\n\
+         address = \"https://staging.acme.example\"\n",
+        component("web")
+    ));
+    assert_eq!(
+        repo.policy().listed(&at),
+        Ok(sorted(givens(Some("web")))),
+        "staging makes no channel"
+    );
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![at_address(
+            installation(Some("web"), "staging", "beta", false, &[], None),
+            "https://staging.acme.example",
+        )]
+    );
+    assert_eq!(
+        answered[0]
+            .address
+            .as_ref()
+            .map(InstallationAddress::as_str),
+        Some("https://staging.acme.example"),
+        "no `/` added"
+    );
+}
+
+#[test]
+fn an_address_with_a_port_a_path_and_a_query_is_carried_as_written() {
+    let written = "https://acme.example:8443/app?tenant=demo";
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "[installations.site]\nchannel = \"stable\"\naddress = \"{written}\"\n"
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![at_address(
+            installation(None, "site", "stable", false, &[], None),
+            written,
+        )])
+    );
+}
+
+#[test]
+fn an_address_for_each_of_two_installations_of_one_component() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}[installations.web.staging]\nchannel = \"beta\"\n\
+         address = \"https://staging.acme.example\"\n\n\
+         [installations.web.demo]\nchannel = \"stable\"\n\
+         address = \"https://demo.acme.example\"\n",
+        component("web")
+    ));
+    assert_eq!(
+        repo.policy().installations(&at),
+        Ok(vec![
+            at_address(
+                installation(Some("web"), "demo", "stable", false, &[], None),
+                "https://demo.acme.example",
+            ),
+            at_address(
+                installation(Some("web"), "staging", "beta", false, &[], None),
+                "https://staging.acme.example",
+            ),
+        ])
+    );
+}
+
+// Requirement: An installation that writes no `address` has none
+
+#[test]
+fn an_address_unwritten_is_none() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         target.nix_cache = { attic = \"fleet:site\" }\n");
+    let answered = repo.policy().installations(&at).unwrap();
+    assert_eq!(
+        answered,
+        vec![installation(
+            None,
+            "site",
+            "stable",
+            false,
+            &[],
+            Some(("nix_cache", serde_json::json!({ "attic": "fleet:site" }))),
+        )]
+    );
+    assert_eq!(answered[0].address, None);
+}
+
+// Requirement: An `address` outside its form is unreadable
+
+#[test]
+fn an_address_refused_never_holds_its_text() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         address = \"https://deploy:hunter2@site.acme.example\"\n");
+    for refused in [
+        repo.policy().installations(&at).map(drop).unwrap_err(),
+        repo.policy().channels(&at).map(drop).unwrap_err(),
+    ] {
+        let SeamError::Unreadable(unreadable) = &refused else {
+            panic!("the address is refused as unreadable: {refused:?}");
+        };
+        let said = unreadable.said.as_deref().unwrap_or_default();
+        assert!(
+            said.starts_with("[installations.site] names address,"),
+            "{unreadable:?}"
+        );
+        assert!(said.ends_with(ADDRESS_FORM), "{unreadable:?}");
+        assert!(!format!("{refused:?}").contains("hunter2"), "{refused:?}");
+        assert!(!refused.to_string().contains("hunter2"), "{refused}");
+    }
+}
+
+#[test]
+fn an_address_beside_a_key_of_no_installation_refuses_that_key() {
+    let repo = Repo::new();
+    let at = repo.at("[installations.site]\nchannel = \"stable\"\n\
+         address = \"https://site.acme.example\"\ndomain = \"site.acme.example\"\n");
+    let refused = repo.policy().channels(&at).map(drop).unwrap_err();
+    let SeamError::Unreadable(unreadable) = &refused else {
+        panic!("the key is refused as unreadable: {refused:?}");
+    };
+    assert!(
+        unreadable
+            .said
+            .as_deref()
+            .is_some_and(|said| said.starts_with("[installations.site] names domain,")),
+        "{unreadable:?}"
+    );
 }
 
 // Requirement: The installations are unreadable as the channels are

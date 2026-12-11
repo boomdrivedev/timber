@@ -934,6 +934,7 @@ pub(crate) fn declares(
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         },
     );
 }

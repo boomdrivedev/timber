@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "A policy a landing declares",
-  "description": "The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows and what runs its apply, and each channel in force with its binding and the installations it comes after.",
+  "description": "The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding and the installations it comes after.",
   "x-permission": "timber.publish",
   "type": "object",
   "additionalProperties": false,
@@ -51,6 +51,11 @@
                 "minLength": 1
               }
             }
+          },
+          "address": {
+            "description": "The one https URL where the installation answers, as the policy writes `address`; left out where the policy gives none.",
+            "type": "string",
+            "pattern": "^https://\\S+$"
           }
         }
       }
@@ -94,7 +99,8 @@
           "component": "repository",
           "installation": "production",
           "channel": "stable",
-          "applied_by": { "by": "ci", "name": "github-actions" }
+          "applied_by": { "by": "ci", "name": "github-actions" },
+          "address": "https://acme.example"
         }
       ],
       "channels": [

@@ -381,6 +381,7 @@ mod tests {
             installation: InstallationName::new(name),
             channel: ChannelName::new("beta"),
             applied_by: None,
+            address: None,
         };
         let channel = |name: &str| PolicyChannel {
             component: ComponentName::new("lib"),

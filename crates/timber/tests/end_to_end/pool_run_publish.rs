@@ -9,11 +9,11 @@
 //! clone's tasks wrote, with moon running none of them, and moving no
 //! channel. With one archive gone before the push, the publish is
 //! refused naming its output. The tasks write random bytes, so bytes a
-//! task made again would differ. The hosts are homes and configuration
-//! directories in the scratch directory, and the binary runs with none of
-//! the `SLUICE_*` or `MOON_*` variables of a gate that may be running
-//! these tests. Needs moon, sluice and ssh-keygen, so it is in the tools
-//! layer.
+//! task made again would differ. The hosts are homes, configuration
+//! directories and state directories in the scratch directory, and the
+//! binary runs with none of the `SLUICE_*` or `MOON_*` variables of a
+//! gate that may be running these tests. Needs moon, sluice and
+//! ssh-keygen, so it is in the tools layer.
 
 use crate::scratch;
 
@@ -39,11 +39,13 @@ const OUTPUTS: [(&str, &str, &str); 2] = [
     ("site", "site:make", "site/dist/site.txt"),
 ];
 
-/// A host as the binary sees it: a home and a configuration directory
-/// of its own, in the scratch directory.
+/// A host as the binary sees it: a home, a configuration directory and
+/// a state directory of its own, in the scratch directory, so its drive's
+/// store is its own and no other test's binary holds it.
 struct Host {
     home: PathBuf,
     config: PathBuf,
+    state: PathBuf,
 }
 
 impl Host {
@@ -51,6 +53,7 @@ impl Host {
         let host = Host {
             home: scratch.path().join(format!("{name}-home")),
             config: scratch.path().join(format!("{name}-config")),
+            state: scratch.path().join(format!("{name}-state")),
         };
         fs::create_dir_all(&host.home).unwrap();
         host
@@ -86,6 +89,7 @@ impl Host {
             .current_dir(&repo.path)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
+            .env("XDG_STATE_HOME", &self.state)
             .output()
             .expect("the binary runs");
         let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {

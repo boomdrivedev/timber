@@ -1234,6 +1234,7 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
             approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
             target: None,
             applied_by: None,
+            address: None,
         },
     );
 }
@@ -1250,6 +1251,7 @@ fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_b
             approvers: vec![],
             target: None,
             applied_by: Some(applied_by),
+            address: None,
         },
     );
 }

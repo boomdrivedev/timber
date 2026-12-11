@@ -346,11 +346,11 @@ publish from timber's store alone.
 
 Each policy the keeper writes SHALL be one `Declared` event naming the
 repository, the branch, the landed revision, each installation with its
-component, the channel it follows and what runs its apply or none, each
-channel in force with its component, the channel it is bound to or none
-and the installations it comes after, and the moment
-(`timbers-records-are-events-of-its-store-for-each-drive`). It SHALL
-hold no envelope and no target's settings.
+component, the channel it follows, what runs its apply or none and its
+address or none, each channel in force with its component, the channel
+it is bound to or none and the installations it comes after, and the
+moment (`timbers-records-are-events-of-its-store-for-each-drive`). It
+SHALL hold no envelope and no target's settings.
 
 #### Scenario: A policy recorded
 
@@ -361,6 +361,16 @@ hold no envelope and no target's settings.
 
 - **WHEN** a policy whose `site` follows `beta` and writes no `runs` is recorded
 - **THEN** its `Declared` event names `site` following `beta` with `applied_by` none
+
+#### Scenario: An installation at its address
+
+- **WHEN** a policy whose `production` follows `stable` at the address `https://acme.example` is recorded
+- **THEN** its `Declared` event names `production` following `stable` with `address` `"https://acme.example"`
+
+#### Scenario: An installation the policy gives no address
+
+- **WHEN** a policy whose `site` follows `beta` and gives no address is recorded
+- **THEN** its `Declared` event names `site` following `beta` and holds no `address` for it
 
 ### Requirement: Version 1 names what follows a channel an installation
 
@@ -381,3 +391,28 @@ key of its own.
 
 - **WHEN** a `v1.Reported` event naming its installation under `environment` is checked against version 1's file <!-- boom: allow environment -->
 - **THEN** the check refuses it, as any event its version's file does not hold
+
+### Requirement: A Declared installation's address may be left out
+
+A `Declared` event's installation SHALL NOT require `address`, so an
+event written before addresses reads as written and an installation with
+no address is written with none. An `address` that is there SHALL be
+text that starts `https://` and holds no space, a limit both ends check
+(`a-stores-schema-gives-only-limits-both-ends-check`). Version 1 SHALL
+take it in place, on the user's answer for this bolt, as no store holds
+an event of version 1.
+
+#### Scenario: An event written before addresses
+
+- **WHEN** a store holds a `Declared` event whose installations name no `address`, as one written before this change, and the policies are asked
+- **THEN** the event passes its check, and the keeper answers each of its installations with no address
+
+#### Scenario: An address over http
+
+- **WHEN** a `Declared` event whose installation names `address` `"http://site.acme.example"` is committed
+- **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
+
+#### Scenario: The policies table keeps each address
+
+- **WHEN** a policy declaring `staging` at `https://staging.acme.example` and `prod` with no address is recorded in `timber_local`
+- **THEN** the row of `policies` holds the installations as the event holds them, `staging` with its `address` and `prod` with none

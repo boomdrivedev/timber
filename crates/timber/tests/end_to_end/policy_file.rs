@@ -174,7 +174,8 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 /// `[signers]` as one that may claim a promotion, since an approver signs
 /// a person's move; its target under its profile's one key, the target's
 /// settings as an inline table; what runs its apply as `runs`, one key
-/// naming it, and no `runs` where it names none; and each channel one of
+/// naming it, and no `runs` where it names none; its address as
+/// `address`, and no `address` where it names none; and each channel one of
 /// them names that is not among `given`, declared moving by a promotion
 /// alone.
 fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> String {
@@ -229,6 +230,9 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
                 AppliedBy::Schedule(name) => ("schedule", name),
             };
             text.push_str(&format!("runs = {{ {key} = {} }}\n", quoted(name)));
+        }
+        if let Some(address) = &installation.address {
+            text.push_str(&format!("address = {}\n", quoted(address.as_str())));
         }
         text.push('\n');
     }

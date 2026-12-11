@@ -437,6 +437,7 @@ mod tests {
                         definition: None,
                     }),
                     applied_by: None,
+                    address: None,
                 },
             );
         }

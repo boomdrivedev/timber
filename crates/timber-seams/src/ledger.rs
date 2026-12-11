@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppliedBy, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredInstallation, Digest, Envelope, InstallationName, Moves, Name, PolicyChannels, Read,
-    RepositoryName, Revision, SeamResult, SignerId, Source, Version,
+    DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName, Moves, Name,
+    PolicyChannels, Read, RepositoryName, Revision, SeamResult, SignerId, Source, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -294,8 +294,12 @@ pub struct DeclaredPolicy {
 
 /// An installation of a declared policy: its component, the channel it
 /// follows, which is the one made for it where it waits or comes after
-/// another, and what runs its apply where the policy names it
-/// (an-apply-runs-wherever-the-operator-binds-it).
+/// another, what runs its apply where the policy names it
+/// (an-apply-runs-wherever-the-operator-binds-it), and its address where
+/// the policy gives one, as written
+/// (an-installations-address-is-declared-in-its-policy). An address
+/// counts in what a policy declares, so a policy that moves one alone is
+/// another policy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyInstallation {
     pub component: ComponentName,
@@ -303,6 +307,8 @@ pub struct PolicyInstallation {
     pub channel: ChannelName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<InstallationAddress>,
 }
 
 /// A channel in force of a declared policy: its component, the channel
@@ -340,6 +346,7 @@ impl DeclaredPolicy {
                     installation: installation.name.clone(),
                     channel: installation.channel.name.clone(),
                     applied_by: installation.applied_by.clone(),
+                    address: installation.address.clone(),
                 })
                 .collect(),
             channels: channels
@@ -818,6 +825,7 @@ mod tests {
             approvers: vec![],
             target: None,
             applied_by,
+            address: None,
         }
     }
 
@@ -830,6 +838,7 @@ mod tests {
                 installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                address: None,
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
@@ -872,11 +881,14 @@ mod tests {
             }],
         };
         let installations = [
-            installation(
-                "srv",
-                lib("beta"),
-                Some(AppliedBy::Kind("timber/apply".into())),
-            ),
+            DeclaredInstallation {
+                address: Some(InstallationAddress::new("https://srv.acme.example")),
+                ..installation(
+                    "srv",
+                    lib("beta"),
+                    Some(AppliedBy::Kind("timber/apply".into())),
+                )
+            },
             installation("prod", lib("prod"), None),
         ];
         let made = DeclaredPolicy::of(
@@ -896,12 +908,14 @@ mod tests {
                     installation: InstallationName::new("srv"),
                     channel: ChannelName::new("beta"),
                     applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                    address: Some(InstallationAddress::new("https://srv.acme.example")),
                 },
                 PolicyInstallation {
                     component: lib_.clone(),
                     installation: InstallationName::new("prod"),
                     channel: ChannelName::new("prod"),
                     applied_by: None,
+                    address: None,
                 },
             ]
         );
@@ -981,6 +995,23 @@ mod tests {
             ..policy("4f2a9c1")
         };
         assert!(!first.declares_the_same(&after));
+
+        let at = |address: &str| DeclaredPolicy {
+            installations: vec![PolicyInstallation {
+                address: Some(InstallationAddress::new(address)),
+                ..policy("4f2a9c1").installations[0].clone()
+            }],
+            ..policy("7b0e3d9")
+        };
+        let given = at("https://srv.acme.example");
+        assert!(
+            !first.declares_the_same(&given),
+            "an address given where there was none"
+        );
+        assert!(!given.declares_the_same(&first));
+        let moved = at("https://srv2.acme.example");
+        assert!(!given.declares_the_same(&moved), "an address moved");
+        assert!(given.declares_the_same(&at("https://srv.acme.example")));
     }
 
     #[test]
@@ -1014,6 +1045,25 @@ mod tests {
             "{written}"
         );
         round_trip(Record::Policy(none));
+        let at = DeclaredPolicy {
+            installations: vec![PolicyInstallation {
+                address: Some(InstallationAddress::new("https://srv.acme.example")),
+                ..policy("4f2a9c1").installations[0].clone()
+            }],
+            ..policy("4f2a9c1")
+        };
+        let written = serde_json::to_value(Record::Policy(at.clone())).unwrap();
+        assert_eq!(
+            written["installations"][0]["address"],
+            serde_json::json!("https://srv.acme.example"),
+            "{written}"
+        );
+        round_trip(Record::Policy(at));
+        let written = serde_json::to_value(Record::Policy(policy("4f2a9c1"))).unwrap();
+        assert!(
+            written["installations"][0].get("address").is_none(),
+            "{written}"
+        );
         round_trip(published());
         round_trip(Publish {
             notes: None,
