@@ -513,6 +513,16 @@ in
   # timbers-flake-gives-a-module-for-the-bindings-file).
   env.TIMBER_FLAKE_NIX = "${flakeNix}/bin/nix";
   env.TIMBER_FLAKE_INPUTS = builtins.toJSON (import ./nix/inputs.nix { }).paths;
+  # And each git source of Cargo.lock at the revision it names, by its
+  # tree's store path, fetched by sluice's nix/git-trees.nix from the
+  # flake's input sluice, so nix:typecheck runs sluice's check of each git
+  # crate's hash in nix/git-crates.nix against its tree
+  # (a-tools-flake-takes-each-git-dependency-from-its-lock).
+  env.TIMBER_GIT_TREES = builtins.toJSON (
+    import "${(import ./nix/inputs.nix { }).inputs.sluice}/nix/git-trees.nix" {
+      lock = builtins.fromTOML (builtins.readFile ./Cargo.lock);
+    }
+  );
 
   # The programs verify:module runs, by their store paths, which its key
   # names, so a test of the module replays only where it was built and

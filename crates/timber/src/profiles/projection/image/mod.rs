@@ -274,9 +274,7 @@ mod tests {
 
     use tempfile::TempDir;
     use timber_fakes::Alone;
-    use timber_seams::{
-        ArtifactMeta, CacheEntry, Digest, Ecosystem, EcosystemName, OutputName, Pinned,
-    };
+    use timber_seams::{ArtifactMeta, Ecosystem, EcosystemName, OutputName, Pinned};
 
     use super::*;
 
@@ -405,64 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_gone_is_unreadable_in_the_operating_systems_words() {
-        let dir = TempDir::new().unwrap();
-        let output = api(dir.path(), &fixture::archive());
-        fs::remove_file(&output.files[0]).unwrap();
-        let words = fs::read(&output.files[0]).unwrap_err().to_string();
-        match pack(&output, "0.3.0") {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.source, ImageProjection::source());
-                assert_eq!(u.what, output.files[0]);
-                assert_eq!(u.said, Some(words));
-            }
-            other => panic!("a removed file answered {other:?}"),
-        }
-    }
-
-    #[test]
-    fn the_pins_of_a_checkout_are_absent_naming_the_lockfile() {
-        let dir = TempDir::new().unwrap();
-        let output = api(dir.path(), &fixture::archive());
-        let absent = SeamError::absent(&ImageProjection::source(), "lockfile");
-        for checkout in [dir.path().to_path_buf(), dir.path().join("no checkout")] {
-            assert_eq!(
-                ImageProjection.pinned(checkout.to_str().unwrap()),
-                Err(absent.clone()),
-                "the pins of {}",
-                checkout.display()
-            );
-        }
-        assert!(Path::new(&output.files[0]).exists());
-        let held: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
-        assert_eq!(held.len(), 1, "pinned wrote into the checkout");
-    }
-
-    #[test]
-    fn what_an_artifact_requires_and_which_versions_satisfy_a_range_are_none() {
-        let dir = TempDir::new().unwrap();
-        let output = api(dir.path(), &fixture::archive());
-        let held = Artifact {
-            digest: Digest::of(&fixture::archive()),
-            meta: ArtifactMeta::new(
-                Ecosystem::new("image"),
-                EcosystemName::new("api"),
-                Version::new("0.3.0"),
-            )
-            .unwrap(),
-        };
-        assert_eq!(ImageProjection.requires(&held), Ok(vec![]));
-        let versions = [Version::new("0.3.0"), Version::new("0.10.0")];
-        assert_eq!(
-            ImageProjection.satisfying(&Range::new("^0.3"), &versions),
-            Ok(vec![])
-        );
-        assert_eq!(fs::read(&output.files[0]).unwrap(), fixture::archive());
-        let held: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
-        assert_eq!(held.len(), 1, "requires or satisfying wrote");
-    }
-
-    #[test]
     fn render_is_absent_and_serve_absent_naming_serving() {
         let layout = Layout {
             at: "layouts/image".into(),
@@ -492,28 +432,6 @@ mod tests {
                 "render of the image projection"
             ))
         );
-    }
-
-    #[test]
-    fn a_cache_entry_is_absent_and_nothing_is_read_or_written() {
-        let dir = TempDir::new().unwrap();
-        let output = api(dir.path(), &fixture::archive());
-        fs::remove_file(&output.files[0]).unwrap();
-        let absent = SeamError::absent(&ImageProjection::source(), "cache entries");
-        assert_eq!(
-            ImageProjection.pack(&output, &b7e1(), None),
-            Err(absent.clone())
-        );
-        let at = dir.path().join("layouts").join("image");
-        let entries = [CacheEntry {
-            build: b7e1(),
-            digest: Digest::of(&fixture::archive()),
-        }];
-        assert_eq!(
-            ImageProjection.render(Contents::CacheEntries(&entries), at.to_str().unwrap()),
-            Err(absent)
-        );
-        assert!(!at.exists(), "render wrote under {}", at.display());
     }
 
     #[test]

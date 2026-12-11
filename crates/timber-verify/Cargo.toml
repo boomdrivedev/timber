@@ -69,6 +69,7 @@ jiff = { workspace = true, features = ["js"] }
 [dev-dependencies]
 timber-fakes = { path = "../timber-fakes" }
 insta.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

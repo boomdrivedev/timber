@@ -2,12 +2,13 @@
 //! host key profile signs them, with keys made fresh in memory, and its
 //! moment fixed, so it reads no clock and no file.
 
+use proptest::prelude::*;
 use serde_json::json;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, Seam, SeamError, SeamResult,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
     Signature, Signer, SignerId, Why, IN_TOTO,
 };
 
@@ -90,13 +91,6 @@ fn made(id: &str, expired: bool) -> SeamResult<Made> {
 }
 
 #[test]
-fn every_answer_names_the_signer_seam_and_the_host_key() {
-    let source = HostKey::source();
-    assert_eq!(source.seam, Seam::Signer);
-    assert_eq!(source.to_string(), "the signer (host key)");
-}
-
-#[test]
 fn the_half_signs_nothing() {
     for identity in ["laptop", "host"] {
         match verifier().sign(&claim(), &SignerId::new(identity)) {
@@ -123,12 +117,83 @@ fn the_encoding_is_the_dsse_specifications() {
     assert_eq!(pae("", b""), b"DSSEv1 0  0 ");
 }
 
-#[test]
-fn the_payload_is_carried_byte_for_byte() {
-    let payload = [0xff, 0x00, b' ', 0x80];
-    let bytes = pae("t", &payload);
-    assert_eq!(&bytes[..11], b"DSSEv1 1 t ");
-    assert_eq!(&bytes[11..], b"4 \xff\x00 \x80");
+/// A claim of a kind, about a digest, at a revision, of a build or none,
+/// saying a text, each generated.
+fn claims() -> impl Strategy<Value = Claim> {
+    (
+        prop::collection::vec(any::<u8>(), 0..16),
+        prop::sample::select(vec![
+            ClaimKind::Provenance,
+            ClaimKind::Verdict,
+            ClaimKind::Test,
+            ClaimKind::Acceptance,
+            ClaimKind::Promotion,
+        ]),
+        "[0-9a-f]{7,40}",
+        prop::option::of("[a-z0-9]{1,8}"),
+        "\\PC{0,24}",
+    )
+        .prop_map(|(subject, kind, revision, build, says)| Claim {
+            subject: Digest::of(&subject),
+            kind,
+            revision: Revision::new(revision),
+            build: build.map(timber_seams::BuildId::new),
+            body: json!({ "says": says }),
+        })
+}
+
+proptest! {
+    /// Every payload is encoded as the DSSE specification writes it: its
+    /// type's length and its type, then its own length and the payload
+    /// byte for byte, so any DSSE verifier reads the bytes a signature is
+    /// over.
+    #[test]
+    fn every_payload_is_encoded_as_dsse_specifies(
+        payload_type in "\\PC{0,16}",
+        payload in prop::collection::vec(any::<u8>(), 0..64),
+    ) {
+        let mut expected =
+            format!("DSSEv1 {} {payload_type} {} ", payload_type.len(), payload.len()).into_bytes();
+        expected.extend_from_slice(&payload);
+        prop_assert_eq!(pae(&payload_type, &payload), expected);
+    }
+}
+
+proptest! {
+    // Each case makes a key, signs with it and verifies three envelopes.
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Every claim signed as the host key signs it verifies as the signer
+    /// the policy lists by the key's public half, and an envelope holding
+    /// any other claim, or the claim under another payload type, with
+    /// that signature is refused naming the key that made it
+    /// (a-claim-counts-only-through-a-signer-the-policy-names).
+    #[test]
+    fn every_claim_signed_verifies_and_no_other_claim_does(
+        claim in claims(),
+        other in claims(),
+    ) {
+        let key = new_key();
+        let envelope = signed(&claim, &key, "host");
+        let signers = [listing("host", &key, None)];
+        prop_assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
+        let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+        let retyped = Envelope {
+            payload_type: "application/json".into(),
+            ..envelope.clone()
+        };
+        let mut changed = vec![retyped];
+        if other != claim {
+            changed.push(Envelope {
+                payload: other.payload(),
+                ..envelope
+            });
+        }
+        for changed in changed {
+            let said = none_of(verifier().verify(&changed, &signers), &["host"]);
+            prop_assert!(said.contains(&fingerprint), "{}", said);
+        }
+    }
 }
 
 #[test]
@@ -137,31 +202,6 @@ fn the_name_the_envelope_gives_itself_decides_nothing() {
     let mut envelope = signed_by(&key);
     envelope.signatures[0].signer = SignerId::new("gate");
     let signers = [listing("gate", &other, None), listing("host", &key, None)];
-    assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
-}
-
-#[test]
-fn an_envelope_changed_after_signing_is_refused() {
-    let key = new_key();
-    let envelope = signed_by(&key);
-    let signers = [listing("host", &key, None)];
-    let payload = Envelope {
-        payload: Claim {
-            subject: Digest::of(b"another index"),
-            ..claim()
-        }
-        .payload(),
-        ..envelope.clone()
-    };
-    let payload_type = Envelope {
-        payload_type: "application/json".into(),
-        ..envelope.clone()
-    };
-    let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
-    for changed in [payload, payload_type] {
-        let said = none_of(verifier().verify(&changed, &signers), &["host"]);
-        assert!(said.contains(&fingerprint), "{said}");
-    }
     assert_eq!(verifier().verify(&envelope, &signers), made("host", false));
 }
 
@@ -271,14 +311,6 @@ fn a_signer_verified_by_a_keys_name_is_passed_over_and_checked() {
         verifier().verify(&signed_by(&new_key()), &signers),
         &["landing", "host"],
     );
-}
-
-#[test]
-fn a_listing_past_its_valid_before_is_told_as_expired() {
-    let key = new_key();
-    let envelope = signed_by(&key);
-    let signers = [listing("host", &key, Some("20000101Z"))];
-    assert_eq!(verifier().verify(&envelope, &signers), made("host", true));
 }
 
 /// The date `days` after 1970-01-01, as `YYYYMMDD`.

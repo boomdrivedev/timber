@@ -63,28 +63,29 @@ impl MovedTo {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
-    #[test]
-    fn the_marks_bytes_name_the_root_lowercased_and_read_back() {
-        let mark = MovedTo {
-            to: RepositoryName {
-                owner: "Acme".into(),
-                name: "Site".into(),
-            },
-        };
-        let bytes = mark.to_bytes();
-        assert_eq!(bytes, br#"{"moved_to":"acme/site"}"#);
-        assert_eq!(
-            MovedTo::of_bytes(&bytes),
-            Some(MovedTo {
-                to: RepositoryName {
-                    owner: "acme".into(),
-                    name: "site".into(),
-                },
-            })
-        );
-        assert_eq!(moved_name(), Name::new("moved"));
+    proptest! {
+        /// A mark's bytes are `{"moved_to":"<owner>/<name>"}`, the root
+        /// lowercased, and read back to that root, whatever case the
+        /// remote spells it in
+        /// (each-repository-keeps-its-own-root-in-the-store).
+        #[test]
+        fn a_marks_bytes_name_the_root_lowercased_and_read_back(
+            owner in "[A-Za-z][A-Za-z0-9-]{0,7}",
+            name in "[A-Za-z][A-Za-z0-9.-]{0,7}",
+        ) {
+            let to = RepositoryName { owner, name };
+            let bytes = MovedTo { to: to.clone() }.to_bytes();
+            let lower = to.lowercased();
+            prop_assert_eq!(
+                String::from_utf8(bytes.clone()).unwrap(),
+                format!(r#"{{"moved_to":"{}/{}"}}"#, lower.owner, lower.name)
+            );
+            prop_assert_eq!(MovedTo::of_bytes(&bytes), Some(MovedTo { to: lower }));
+        }
     }
 
     #[test]

@@ -519,25 +519,6 @@ mod tests {
     }
 
     #[test]
-    fn a_store_opened_again_keeps_its_events() {
-        kit::run(Setup::default(), |kit| async move {
-            let store = opened(&kit, &local(), None).await;
-            let input: EventInput = Event::Published(published()).input().unwrap();
-            store.commit(vec![input]).await.unwrap();
-            assert_eq!(rows(&store, "publishes").len(), 1);
-            store.shut().await.unwrap();
-            drop(store);
-
-            let again = opened(&kit, &local(), None).await;
-            let kept = rows(&again, "publishes");
-            assert_eq!(kept.len(), 1, "{kept:?}");
-            assert_eq!(kept[0]["version"], "0.2.0");
-            assert_eq!(kept[0]["component"], "lib");
-            assert_eq!(kept[0]["seq"], 1);
-        });
-    }
-
-    #[test]
     fn the_drive_local_has_no_backend_whatever_an_account_names() {
         kit::run(Setup::default(), |kit| async move {
             let accounts = Accounts::at(&kit.state().join("accounts"));

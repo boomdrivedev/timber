@@ -233,58 +233,52 @@ fn refused(source: &Source, said: String) -> SeamError {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{
-        ArtifactMeta, ComponentName, Digest, Ecosystem, EcosystemName, Seam, Version,
-    };
+    use proptest::prelude::*;
+    use proptest::sample::Index;
+    use timber_seams::{ArtifactMeta, Digest, Ecosystem, EcosystemName, Seam, Version};
 
     use super::*;
 
     const ROOT: &str = "/nix/store/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-nixos-system-srv-25.05";
     const LEAF: &str = "/nix/store/9kn2wd8q1ycx0l6hzm4fjrb3gv5sap7i-hello-2.12.1";
 
+    /// A hash of Nix's base32, for a line whose hash is not what is wrong.
+    const HASH: &str = "0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm";
+
     fn source() -> Source {
         Source::new(Seam::Target, "nix_cache")
     }
 
-    fn artifact(ecosystem: &str, name: &str, bytes: &[u8]) -> Artifact {
-        Artifact {
+    /// The roots `bytes` name, read as the closure file of
+    /// `swancloud-srv` at 0.4.0 under `store_dir`.
+    fn read(bytes: &[u8], store_dir: &str) -> SeamResult<Vec<StorePath>> {
+        let artifact = Artifact {
             digest: Digest::of(bytes),
             meta: ArtifactMeta::new(
-                Ecosystem::new(ecosystem),
-                EcosystemName::new(name),
+                Ecosystem::new(FILE),
+                EcosystemName::new("swancloud-srv"),
                 Version::new("0.4.0"),
             )
             .unwrap(),
-        }
+        };
+        roots(&artifact, bytes, store_dir, &source())
     }
 
-    /// The roots `text` names, read as the closure file of
-    /// `swancloud-srv` at 0.4.0 under the default store directory.
-    fn read(text: &str) -> SeamResult<Vec<StorePath>> {
-        let bytes = text.as_bytes();
-        roots(
-            &artifact(FILE, "swancloud-srv", bytes),
-            bytes,
-            STORE_DIR,
-            &source(),
-        )
-    }
-
-    /// The words `text` is refused in, naming the artifact.
-    fn refused_with(text: &str) -> String {
-        match read(text) {
+    /// The words `bytes` are refused in, once they name the closure file.
+    fn refused_with(bytes: &[u8], store_dir: &str) -> String {
+        match read(bytes, store_dir) {
             Err(SeamError::Refused(r)) => {
                 assert_eq!(r.source, source());
                 assert_eq!(r.why, Why::Said);
                 let said = r.said.unwrap();
                 let named = format!(
                     "the closure file swancloud-srv@0.4.0 ({})",
-                    Digest::of(text.as_bytes())
+                    Digest::of(bytes)
                 );
                 assert!(said.contains(&named), "{said} names not {named}");
                 said
             }
-            other => panic!("{text:?} answered {other:?}"),
+            other => panic!("{:?} answered {other:?}", String::from_utf8_lossy(bytes)),
         }
     }
 
@@ -293,129 +287,15 @@ mod tests {
     }
 
     #[test]
-    fn one_line_is_one_root() {
-        assert_eq!(paths(&read(&format!("{ROOT}\n")).unwrap()), [ROOT]);
-        assert_eq!(paths(&read(ROOT).unwrap()), [ROOT]);
-    }
-
-    #[test]
     fn two_lines_are_two_roots_in_their_order() {
-        let roots = read(&format!("{LEAF}\n{ROOT}\n")).unwrap();
+        let roots = read(format!("{LEAF}\n{ROOT}\n").as_bytes(), STORE_DIR).unwrap();
         assert_eq!(paths(&roots), [LEAF, ROOT]);
     }
 
     #[test]
     fn an_empty_file_is_refused_as_holding_no_line() {
-        let said = refused_with("");
+        let said = refused_with(b"", STORE_DIR);
         assert!(said.ends_with("holds no line"), "{said}");
-    }
-
-    #[test]
-    fn an_empty_line_is_refused_naming_it() {
-        let said = refused_with(&format!("{ROOT}\n\n{LEAF}\n"));
-        assert!(said.starts_with("line 2 of the closure file"), "{said}");
-        assert!(said.ends_with("is empty"), "{said}");
-        let said = refused_with("\n");
-        assert!(said.starts_with("line 1 of"), "{said}");
-    }
-
-    #[test]
-    fn a_repeated_line_is_refused_naming_it_and_the_first() {
-        let said = refused_with(&format!("{ROOT}\n{LEAF}\n{ROOT}\n"));
-        assert!(said.starts_with("line 3 of the closure file"), "{said}");
-        assert!(said.contains(&format!("`{ROOT}`")), "{said}");
-        assert!(said.ends_with("repeats line 1"), "{said}");
-    }
-
-    #[test]
-    fn result_is_no_store_path() {
-        let said = refused_with("result\n");
-        assert!(said.contains("line 1 of"), "{said}");
-        assert!(said.contains("`result`"), "{said}");
-        assert!(
-            said.ends_with("is no store path /nix/store/<hash>-<name>: it is not in the store directory /nix/store"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn a_path_outside_the_store_directory_is_no_store_path() {
-        for path in [
-            "/tmp/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-hello",
-            "/nix/store-other/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-hello",
-            "nix/store/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-hello",
-        ] {
-            let said = refused_with(path);
-            assert!(said.contains(&format!("`{path}`")), "{said}");
-            assert!(
-                said.ends_with("it is not in the store directory /nix/store"),
-                "{said}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_hash_of_31_characters_is_no_store_path() {
-        let said = refused_with("/nix/store/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sb-hello\n");
-        assert!(
-            said.ends_with("its hash is 31 characters, not 32"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn a_hash_with_a_character_outside_nixs_base32_is_no_store_path() {
-        for (c, path) in [
-            ('e', "/nix/store/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbe-hello"),
-            ('u', "/nix/store/uc7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-hello"),
-            ('A', "/nix/store/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbA-hello"),
-        ] {
-            let said = refused_with(path);
-            assert!(
-                said.ends_with(&format!("its hash holds `{c}`, outside Nix's base32")),
-                "{said}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_line_with_no_name_or_a_name_nix_refuses_is_no_store_path() {
-        let hash = "/nix/store/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm";
-        for (line, problem) in [
-            (hash.to_string(), "no `-` follows its hash".to_string()),
-            (format!("{hash}-"), "it names nothing after its hash".into()),
-            (
-                format!("{hash}-hello/bin/hello"),
-                "its name holds `/`".into(),
-            ),
-            (format!("{hash}-hello "), "its name holds ` `".into()),
-            (format!("{hash}-.."), "its name begins `..`".into()),
-            (format!("{hash}-.-x"), "its name begins `.`".into()),
-            (
-                format!("{hash}-{}", "a".repeat(212)),
-                "its name is 212 characters, more than 211".into(),
-            ),
-        ] {
-            let said = refused_with(&line);
-            assert!(said.ends_with(&problem), "{line}: {said}");
-        }
-        let dotted = format!("{hash}-.hello");
-        assert_eq!(paths(&read(&dotted).unwrap()), [dotted.as_str()]);
-    }
-
-    #[test]
-    fn a_line_that_is_not_text_is_no_store_path() {
-        let bytes = b"/nix/store/\xff\n";
-        let said = match roots(
-            &artifact(FILE, "swancloud-srv", bytes),
-            bytes,
-            STORE_DIR,
-            &source(),
-        ) {
-            Err(SeamError::Refused(r)) => r.said.unwrap(),
-            other => panic!("{other:?}"),
-        };
-        assert!(said.ends_with("is no store path: it is not text"), "{said}");
     }
 
     #[test]
@@ -426,54 +306,177 @@ mod tests {
             store_dir_of(Some("/srv/nix/store/".into())),
             "/srv/nix/store"
         );
-        let path = "/srv/nix/store/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-hello";
-        let bytes = path.as_bytes();
-        let file = artifact(FILE, "swancloud-srv", bytes);
-        let found = roots(&file, bytes, "/srv/nix/store", &source()).unwrap();
-        assert_eq!(paths(&found), [path]);
-        assert!(matches!(
-            roots(&file, ROOT.as_bytes(), "/srv/nix/store", &source()),
-            Err(SeamError::Refused(_))
-        ));
     }
 
-    fn index(artifacts: Vec<Artifact>) -> IndexMeta {
-        IndexMeta::new(
-            ComponentName::new("swancloud-srv"),
-            Version::new("0.4.0"),
-            artifacts,
+    /// A store directory: Nix's own, or another of one to three parts.
+    fn store_dir() -> impl Strategy<Value = String> {
+        prop_oneof![Just(STORE_DIR.to_string()), "(/[a-z]{1,6}){1,3}"]
+    }
+
+    /// A store directory, and store paths under it, each once, in an
+    /// order of their own: each 32 characters of Nix's base32, `-`, and
+    /// a name Nix takes.
+    fn store_paths() -> impl Strategy<Value = (String, Vec<String>)> {
+        let base = (
+            "[0-9abcdfghijklmnpqrsvwxyz]{32}",
+            "[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,40}",
         )
-        .unwrap()
+            .prop_map(|(hash, name)| format!("{hash}-{name}"));
+        store_dir().prop_flat_map(move |dir| {
+            let under = dir.clone();
+            let paths = prop::collection::btree_set(base.clone(), 1..5)
+                .prop_map(move |bases| {
+                    bases
+                        .into_iter()
+                        .map(|base| format!("{under}/{base}"))
+                        .collect::<Vec<_>>()
+                })
+                .prop_shuffle();
+            (Just(dir), paths)
+        })
     }
 
-    #[test]
-    fn the_file_artifact_of_an_output_is_found_in_the_index() {
-        let closure = artifact(FILE, "swancloud-srv", ROOT.as_bytes());
-        let other = artifact("eco", "swancloud-srv", b"other");
-        let index = index(vec![other, closure.clone()]);
-        let found = artifact_of(&index, &OutputName::new("swancloud-srv"), &source()).unwrap();
-        assert_eq!(found, &closure);
+    /// One way a line of a closure file names no root.
+    #[derive(Clone, Debug)]
+    enum Wrong {
+        /// A path under another directory than the store's.
+        Outside(String),
+        /// A hash of other than 32 characters.
+        HashOf(usize),
+        /// A hash holding, at a place, a character outside Nix's base32.
+        HashHolding(usize, char),
+        /// The hash and no `-` after it.
+        NoDash,
+        /// The hash, its `-`, and no name.
+        NoName,
+        /// A name holding, at a place, a character Nix refuses.
+        NameHolding(usize, char),
+        /// A name of more characters than Nix takes.
+        LongName(usize),
+        /// A name of `.` or `..`, alone or before a `-`.
+        Dots(&'static str),
+        /// A line that is not text.
+        NotText,
+        /// An empty line.
+        Empty,
+        /// A line repeating one before it.
+        Repeat(Index),
     }
 
-    #[test]
-    fn an_output_the_index_lacks_is_refused_naming_it_and_the_version() {
-        let index = index(vec![
-            artifact("eco", "swancloud-srv", b"other"),
-            artifact(FILE, "notes", b"notes"),
-        ]);
-        match artifact_of(&index, &OutputName::new("swancloud-srv"), &source()) {
-            Err(SeamError::Refused(r)) => {
-                assert_eq!(r.source, source());
-                assert_eq!(r.why, Why::Said);
-                assert_eq!(
-                    r.said.as_deref(),
-                    Some(
-                        "version 0.4.0 of swancloud-srv names no file artifact of the output \
-                         swancloud-srv, so it carries no closure of it"
-                    )
-                );
+    fn wrong() -> impl Strategy<Value = Wrong> {
+        prop_oneof![
+            "(/[a-z]{1,6}){1,3}".prop_map(Wrong::Outside),
+            prop_oneof![0usize..32, 33usize..40].prop_map(Wrong::HashOf),
+            (
+                0usize..32,
+                prop::sample::select(vec!['e', 'o', 'u', 't', 'A', '_', '.'])
+            )
+                .prop_map(|(at, c)| Wrong::HashHolding(at, c)),
+            Just(Wrong::NoDash),
+            Just(Wrong::NoName),
+            (
+                0usize..=5,
+                prop::sample::select(vec!['/', ' ', '@', '#', '%', '~', ','])
+            )
+                .prop_map(|(at, c)| Wrong::NameHolding(at, c)),
+            (212usize..240).prop_map(Wrong::LongName),
+            prop::sample::select(vec![".", "..", ".-x", "..-x"]).prop_map(Wrong::Dots),
+            Just(Wrong::NotText),
+            Just(Wrong::Empty),
+            any::<Index>().prop_map(Wrong::Repeat),
+        ]
+    }
+
+    /// The line `wrong` makes under `dir` among `lines`, the place it
+    /// goes at `place`, and, where it repeats one, that one's place, each
+    /// counted from 0.
+    fn placed(
+        wrong: &Wrong,
+        dir: &str,
+        lines: &[String],
+        place: Index,
+    ) -> (Vec<u8>, usize, Option<usize>) {
+        let path = |hash: &str, name: &str| format!("{dir}/{hash}-{name}").into_bytes();
+        let mut repeats = None;
+        let line = match wrong {
+            Wrong::Outside(other) if other == dir => format!("{other}x/{HASH}-hello").into_bytes(),
+            Wrong::Outside(other) => format!("{other}/{HASH}-hello").into_bytes(),
+            Wrong::HashOf(length) => path(&"0".repeat(*length), "hello"),
+            Wrong::HashHolding(at, c) => {
+                let mut hash: Vec<char> = HASH.chars().collect();
+                hash[*at] = *c;
+                path(&hash.into_iter().collect::<String>(), "hello")
             }
-            other => panic!("an output the index lacks answered {other:?}"),
+            Wrong::NoDash => format!("{dir}/{HASH}").into_bytes(),
+            Wrong::NoName => path(HASH, ""),
+            Wrong::NameHolding(at, c) => {
+                let mut name = "hello".to_string();
+                name.insert(*at, *c);
+                path(HASH, &name)
+            }
+            Wrong::LongName(length) => path(HASH, &"a".repeat(*length)),
+            Wrong::Dots(dots) => path(HASH, dots),
+            Wrong::NotText => {
+                let mut line = format!("{dir}/").into_bytes();
+                line.extend([0xff, b'-', b'x']);
+                line
+            }
+            Wrong::Empty => Vec::new(),
+            Wrong::Repeat(which) => {
+                let at = which.index(lines.len());
+                repeats = Some(at);
+                lines[at].clone().into_bytes()
+            }
+        };
+        let after = repeats.map_or(0, |at| at + 1);
+        (line, after + place.index(lines.len() + 1 - after), repeats)
+    }
+
+    proptest! {
+        /// A closure file of store paths, one a line, the last line ending
+        /// with a newline or not, reads as its roots in the order its lines
+        /// give them, each as written
+        /// (a-nix-closure-is-one-artifact-naming-its-roots).
+        #[test]
+        fn a_file_of_store_paths_reads_as_its_roots_in_their_order(
+            (dir, lines) in store_paths(),
+            newline in any::<bool>(),
+        ) {
+            let mut text = lines.join("\n");
+            if newline {
+                text.push('\n');
+            }
+            let roots = read(text.as_bytes(), &dir).unwrap();
+            prop_assert_eq!(paths(&roots), lines.iter().map(String::as_str).collect::<Vec<_>>());
+        }
+
+        /// A line that names no root, among store paths, refuses the
+        /// file naming the closure file, the line's place and its text, so
+        /// no push runs what the closure does not name
+        /// (a-nix-closure-is-one-artifact-naming-its-roots).
+        #[test]
+        fn a_line_that_names_no_root_is_refused_naming_its_place_and_its_text(
+            (dir, lines) in store_paths(),
+            wrong in wrong(),
+            place in any::<Index>(),
+        ) {
+            let (line, at, repeats) = placed(&wrong, &dir, &lines, place);
+            let mut all: Vec<Vec<u8>> = lines.iter().map(|l| l.clone().into_bytes()).collect();
+            all.insert(at, line.clone());
+            let mut bytes = all.join(&b'\n');
+            bytes.push(b'\n');
+            let said = refused_with(&bytes, &dir);
+            prop_assert!(
+                said.starts_with(&format!("line {} of the closure file", at + 1)),
+                "{}", said
+            );
+            if !line.is_empty() {
+                let text = format!("`{}`", String::from_utf8_lossy(&line));
+                prop_assert!(said.contains(&text), "{} names not {}", said, text);
+            }
+            if let Some(first) = repeats {
+                prop_assert!(said.ends_with(&format!("repeats line {}", first + 1)), "{}", said);
+            }
         }
     }
 }

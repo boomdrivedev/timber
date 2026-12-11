@@ -31,6 +31,15 @@
       url = "github:nix-darwin/nix-darwin";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # sluice's source, for the gate's check of each git crate's hash
+    # (a-tools-flake-takes-each-git-dependency-from-its-lock): the devenv
+    # shell fetches Cargo.lock's git sources by its nix/git-trees.nix, and
+    # nix:typecheck runs its nix/tests/git-crates.nix. No output reads it,
+    # so a host that builds timber never fetches it.
+    sluice = {
+      url = "github:boomdrivedev/sluice";
+      flake = false;
+    };
   };
 
   outputs =
@@ -62,16 +71,12 @@
       rustVersion = (builtins.fromTOML (builtins.readFile ./.prototools)).rust;
       workspace = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package;
       revision = self.rev or self.dirtyRev or "unknown";
-      # The hash of each git source Cargo.lock names, which the package and
-      # the WebAssembly module each vendor.
-      outputHashes = {
-        # boomdrivedev/weir at the revision Cargo.toml names, which moves
-        # with it.
-        "weir-resident-0.0.0" = "sha256-mxHJp0C4cH50L5azUilvexiFvMaAuynJijXNmzO9BNw=";
-        # livestore-contrib at the revision Cargo.toml names, for
-        # LiveStore's Rust client (timber's store for each drive).
-        "livestore-0.0.0" = "sha256-xty8D/x79vKqFaaip14B9lIQFM25SILwKBTH+XaM90k=";
-      };
+      # The git crates, weir's and LiveStore's, which the package and the
+      # WebAssembly module each vendor, by the hashes nix/git-crates.nix
+      # holds beside the revisions Cargo.lock names, which nix:typecheck
+      # holds to their trees
+      # (a-tools-flake-takes-each-git-dependency-from-its-lock).
+      outputHashes = nixpkgs.lib.mapAttrs (_: crate: crate.hash) (import ./nix/git-crates.nix);
       packages = forAll (
         pkgs:
         let

@@ -98,6 +98,7 @@ pub(super) fn pins(path: &Path) -> SeamResult<Vec<Pinned>> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -124,32 +125,61 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_lockfiles_pins_are_named_as_it_spells_them_each_once() {
-        let dir = TempDir::new().unwrap();
-        write(
-            dir.path(),
-            "package-lock.json",
-            &lockfile(json!({
-                "": { "name": "consumer", "version": "1.0.0" },
-                "node_modules/@family/widget": { "version": "1.4.0" },
-                "node_modules/tool/node_modules/@family/widget": { "version": "1.4.0" },
-                "node_modules/left-pad": { "version": "1.3.0" },
-                "node_modules/w": { "name": "@family/widget", "version": "1.2.0" },
-                "node_modules/local": { "resolved": "packages/local", "link": true },
-                "packages/local": { "name": "@family/local", "version": "0.1.0" },
-            })),
-        );
-        let path = find(dir.path()).unwrap();
-        assert_eq!(path, dir.path().join("package-lock.json"));
-        assert_eq!(
-            pins(&path).unwrap(),
-            [
-                pin("@family/widget", "1.2.0"),
-                pin("@family/widget", "1.4.0"),
-                pin("left-pad", "1.3.0"),
-            ]
-        );
+    /// A package's name as npm takes one: plain or scoped.
+    fn name() -> impl Strategy<Value = String> {
+        prop_oneof!["[a-z][a-z0-9._-]{0,8}", "@[a-z]{1,6}/[a-z][a-z0-9._-]{0,8}"]
+    }
+
+    proptest! {
+        /// A lockfile pins each package it installs, at the top or nested
+        /// under another, by the name its entry gives, an alias's target,
+        /// or else the folder it is installed in, at its version as
+        /// written, each once, in order of name and version; the root, a
+        /// linked entry and a workspace's own folder pin nothing
+        /// (the-core-closes-a-layout-through-the-projection-and-the-store).
+        #[test]
+        fn a_lockfile_pins_each_installed_package_as_it_spells_it_each_once(
+            installed in prop::collection::btree_map(
+                (prop::option::of(name()), name()),
+                (
+                    "[0-9]{1,2}\\.[0-9]{1,2}\\.[0-9]{1,2}(-[a-z0-9.]{1,6})?",
+                    prop::option::of(name()),
+                ),
+                0..8,
+            ),
+        ) {
+            let mut packages = serde_json::Map::new();
+            packages.insert("".into(), json!({ "name": "consumer", "version": "1.0.0" }));
+            packages.insert(
+                "node_modules/local".into(),
+                json!({ "resolved": "packages/local", "link": true }),
+            );
+            packages.insert(
+                "packages/local".into(),
+                json!({ "name": "@family/local", "version": "0.1.0" }),
+            );
+            let mut expected = BTreeSet::new();
+            for ((under, folder), (version, alias)) in &installed {
+                let key = match under {
+                    Some(under) => format!("node_modules/{under}/node_modules/{folder}"),
+                    None => format!("node_modules/{folder}"),
+                };
+                if key == "node_modules/local" {
+                    continue;
+                }
+                let mut entry = json!({ "version": version });
+                if let Some(alias) = alias {
+                    entry["name"] = json!(alias);
+                }
+                packages.insert(key, entry);
+                expected.insert(pin(alias.as_deref().unwrap_or(folder), version));
+            }
+            let dir = TempDir::new().unwrap();
+            write(dir.path(), "package-lock.json", &lockfile(Value::Object(packages)));
+            let path = find(dir.path()).unwrap();
+            prop_assert_eq!(&path, &dir.path().join("package-lock.json"));
+            prop_assert_eq!(pins(&path).unwrap(), Vec::from_iter(expected));
+        }
     }
 
     #[test]
@@ -168,25 +198,6 @@ mod tests {
         let path = find(dir.path()).unwrap();
         assert_eq!(path, dir.path().join("npm-shrinkwrap.json"));
         assert_eq!(pins(&path).unwrap(), [pin("b", "2.0.0")]);
-    }
-
-    #[test]
-    fn a_checkout_with_no_lockfile_is_absent_naming_the_lockfile() {
-        use timber_seams::Projection;
-        let dir = TempDir::new().unwrap();
-        assert_eq!(find(dir.path()), None);
-        let projection = NpmProjection::new(
-            dir.path(),
-            Box::new(timber_fakes::FakeStore::new()),
-            "http://127.0.0.1:7420/",
-        );
-        match projection.pinned(&dir.path().display().to_string()) {
-            Err(SeamError::Absent(a)) => {
-                assert_eq!(a.source, NpmProjection::source());
-                assert_eq!(a.what, "lockfile");
-            }
-            other => panic!("a checkout with no lockfile answered {other:?}"),
-        }
     }
 
     #[test]

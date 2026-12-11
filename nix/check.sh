@@ -6,7 +6,11 @@
 # computes every path and writes none, reads the flake's inputs where the
 # devenv shell fetched them (TIMBER_FLAKE_INPUTS) as plain files, and
 # needs neither the network nor the nix daemon, which the gate's sandbox
-# denies. Its configuration, caches and state are a scratch folder's,
+# denies. It reads the trees of Cargo.lock's git sources where the shell
+# fetched them too (TIMBER_GIT_TREES), whose hashes the type check holds
+# to the git crates' by sluice's check
+# (a-tools-flake-takes-each-git-dependency-from-its-lock). Its
+# configuration, caches and state are a scratch folder's,
 # never the host's or the home's. The test also runs the activation's
 # cases, nix/tests/activate.sh, by sh in scratch folders. Each failure is
 # one line, nix: <case>: <what>. boomdrivedev/sluice's nix/check.sh at
@@ -30,6 +34,10 @@ if [ -z "${TIMBER_FLAKE_NIX:-}" ]; then
 fi
 if [ -z "${TIMBER_FLAKE_INPUTS:-}" ]; then
   echo "nix: $check: TIMBER_FLAKE_INPUTS is not set: the devenv shell sets it" >&2
+  exit 1
+fi
+if [ -z "${TIMBER_GIT_TREES:-}" ]; then
+  echo "nix: $check: TIMBER_GIT_TREES is not set: the devenv shell sets it" >&2
   exit 1
 fi
 

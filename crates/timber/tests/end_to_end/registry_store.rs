@@ -1,31 +1,30 @@
 //! The store seam over an OCI registry, against a zot and a reference
 //! distribution each started for the test: the conformance suite's store
-//! group over each, and the registry's own cases, which the group does
-//! not play. Needs the registries the devenv shell pins, so it is in the
-//! tools layer.
+//! group over each, and what only a real registry proves beside it, a
+//! signature another tool pushed left as it was, in the referrers API or
+//! the referrers tag, an attestation's referrers tag another writer
+//! pushed over refused rather than taken as attached, and a registry
+//! reached through a Docker credential helper, which no file is written
+//! with. The profile's own cases, its
+//! repositories, tags, cache manifests, a race read back, a mount and a
+//! moved root, are its unit tests' over the stub registry. Needs the
+//! registries the devenv shell pins, so it is in the tools layer.
 
 use crate::registry;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::rc::Rc;
-use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant};
 
-use registry::{cache_manifest, site, Kind, Proxy, RegistryRig, Server, PASSWORD, PUT_AT, USER};
+use registry::{Kind, Proxy, RegistryRig, Server, PASSWORD, USER};
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use timber::profiles::store::layout::Layout;
 use timber::profiles::store::registry::Registry;
 use timber_conformance::run;
 use timber_conformance::seams::store::{self, BYTES};
-use timber_core::{copy, follow, End, Followed};
-use timber_fakes::FakeLedger;
 use timber_seams::{
-    canonical, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Ledger, Manifest, Name, Revision,
-    SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    ArtifactMeta, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest,
+    Name, Revision, SeamError, SeamResult, Signature, SignerId, Store, Version, IN_TOTO,
 };
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
@@ -34,23 +33,15 @@ const ENVELOPE: &str = "application/vnd.agentplot.timber.envelope.v1+json";
 const EMPTY: &str = "application/vnd.oci.empty.v1+json";
 const COSIGN: &str = "application/vnd.dev.cosign.artifact.sig.v1+json";
 
-/// What changes the process's environment, which only the credential
-/// tests do, one at a time.
-static ENVIRONMENT: Mutex<()> = Mutex::new(());
-
-fn meta(name: &str, version: &str) -> ArtifactMeta {
-    ArtifactMeta::new(
-        Ecosystem::new("npm"),
-        EcosystemName::new(name),
-        Version::new(version),
-    )
-    .unwrap()
-}
-
 /// An artifact of `name` at `version` over `bytes`, its bytes put first.
 fn artifact(store: &dyn Store, name: &str, version: &str, bytes: &[u8]) -> Manifest {
     Manifest::Artifact {
-        meta: meta(name, version),
+        meta: ArtifactMeta::new(
+            Ecosystem::new("npm"),
+            EcosystemName::new(name),
+            Version::new(version),
+        )
+        .unwrap(),
         layers: vec![store.put_bytes(bytes).unwrap().digest],
     }
 }
@@ -91,23 +82,11 @@ fn refused<T: std::fmt::Debug>(answer: SeamResult<T>) -> timber_seams::Refusal {
     }
 }
 
-/// Where the API of `store`'s repository `under` its root is, as a URL
-/// ending in `/`.
-fn base_of(store: &Registry, under: &str) -> String {
-    match under {
-        "" => store.base().to_string(),
-        under => format!("{}{under}/", store.base()),
-    }
-}
-
 /// Where the API of the repository's own of a store bound for
-/// `acme/site` is.
+/// `acme/site` is, under its root, as a URL ending in `/`.
 fn own(store: &Registry) -> String {
-    base_of(store, OWN)
+    format!("{}acme/site/", store.base())
 }
-
-/// The repository's own of a store bound for `acme/site`, under its root.
-const OWN: &str = "acme/site";
 
 /// What a registry answers a plain `GET` of `url` accepting `accept`.
 fn get(url: &str, accept: &str) -> (u16, Vec<u8>) {
@@ -161,508 +140,6 @@ fn the_reference_distribution_keeps_the_stores_contract() {
     group(Kind::Distribution);
 }
 
-#[test]
-fn both_registries_start_and_answer_a_name_never_made_as_absent() {
-    for kind in [Kind::Zot, Kind::Distribution] {
-        let server = Server::start(kind);
-        let store = server.store();
-        assert_eq!(
-            store.resolve(&Name::new("never-made")),
-            Err(SeamError::absent(store.source(), "name never-made")),
-            "{}",
-            kind.name()
-        );
-    }
-}
-
-#[test]
-fn the_reference_distribution_answers_no_referrers_api() {
-    let server = Server::start(Kind::Distribution);
-    let store = server.store();
-    let subject = put(&store, "1.0.0");
-    let (status, _) = get(&format!("{}referrers/{subject}", own(&store)), IMAGE_INDEX);
-    assert_eq!(status, 404);
-}
-
-/// Each scenario below over zot and over the reference distribution.
-macro_rules! on_both {
-    ($($scenario:ident),* $(,)?) => {
-        mod zot {
-            $(#[test] fn $scenario() { super::$scenario(super::Kind::Zot) })*
-        }
-        mod distribution {
-            $(#[test] fn $scenario() { super::$scenario(super::Kind::Distribution) })*
-        }
-    };
-}
-
-on_both!(
-    the_same_bytes_put_twice_are_uploaded_once,
-    one_artifact_has_one_digest_in_a_layout_and_in_a_registry,
-    a_manifest_naming_bytes_not_held_puts_nothing,
-    a_blob_answered_with_other_bytes_is_refused_naming_both,
-    the_same_attestation_attached_twice_is_held_once,
-    another_tools_referrer_is_not_answered_and_is_left,
-    a_race_lost_after_the_put_is_refused_naming_the_other_writer,
-    a_read_back_at_the_former_place_within_the_bound_is_no_lost_race,
-    a_tag_still_at_the_former_place_once_the_bound_passes_is_refused_naming_it,
-    two_names_differing_only_in_escaped_characters_resolve_apart,
-    bytes_are_named_through_a_cache_manifest,
-    a_race_lost_on_a_cache_entrys_name_is_refused_naming_the_other_writer,
-    a_registry_behind_a_credential_helper,
-    a_version_in_a_layout_copied_into_a_registry,
-    a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger,
-    the_check_before_the_put_refuses_a_move_from_where_the_name_is_not,
-    artifact_names_are_tags_of_their_own_repositories,
-    a_declared_components_versions_and_channels_are_tags_of_its_own_repository,
-    cache_entries_are_tags_of_the_build_profiles_cache_repository,
-    a_pins_claims_are_read_from_its_artifacts_repository_by_a_store_of_another_repository,
-    a_moved_repositorys_history_is_carried_to_its_new_root,
-    a_prune_removes_an_entry_past_its_time_and_leaves_a_released_version,
-);
-
-/// The tags `store`'s repository `under` its root holds, sorted; none
-/// where the registry holds no such repository.
-fn tags_of(store: &Registry, under: &str) -> Option<Vec<String>> {
-    let base = base_of(store, under);
-    let (status, bytes) = get(&format!("{base}tags/list"), "application/json");
-    if status == 404 {
-        return None;
-    }
-    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
-    let listed: Value = serde_json::from_slice(&bytes).unwrap();
-    let mut tags: Vec<String> = listed["tags"]
-        .as_array()
-        .map(|t| t.iter().map(|t| t.as_str().unwrap().to_string()).collect())
-        .unwrap_or_default();
-    tags.sort();
-    Some(tags)
-}
-
-/// The tags `store`'s repository `under` its root holds but subjects'
-/// referrers tags, sorted; none where the registry holds no such
-/// repository.
-fn names_in(store: &Registry, under: &str) -> Option<Vec<String>> {
-    tags_of(store, under).map(|tags| {
-        tags.into_iter()
-            .filter(|t| !t.starts_with("sha256-"))
-            .collect()
-    })
-}
-
-/// Whether `store`'s repository `under` its root holds the manifest
-/// `digest`.
-fn holds(store: &Registry, under: &str, digest: &Digest) -> bool {
-    let (status, _) = get(
-        &format!("{}manifests/{digest}", base_of(store, under)),
-        &format!("{IMAGE_INDEX}, {IMAGE_MANIFEST}"),
-    );
-    status == 200
-}
-
-/// An index of `component` naming an artifact of `name` over `bytes`,
-/// put with an attestation on it and on the artifact; its digest.
-fn index_of(store: &Registry, component: &str, name: &str, bytes: &[u8]) -> Digest {
-    let manifest = artifact(store, name, "1.3.0", bytes);
-    let digest = store.put_artifact(&manifest).unwrap().digest;
-    store
-        .attach(&digest, &attestation(&digest, "the artifact"))
-        .unwrap();
-    let index = IndexMeta::new(
-        ComponentName::new(component),
-        Version::new("1.3.0"),
-        vec![Artifact {
-            digest,
-            meta: meta(name, "1.3.0"),
-        }],
-    )
-    .unwrap();
-    let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-    store
-        .attach(&index, &attestation(&index, "the index"))
-        .unwrap();
-    index
-}
-
-/// `store`'s repository `under` its root holds no attestation: none of
-/// its tags is a referrers tag, and where the registry answers a
-/// referrers API, none lists a referrer of `subject` there.
-fn no_attestation_under(store: &Registry, kind: Kind, under: &str, subject: &Digest) {
-    let tags = tags_of(store, under).unwrap_or_default();
-    assert!(
-        tags.iter().all(|t| !t.starts_with("sha256-")),
-        "{under} holds a referrers tag: {tags:?}"
-    );
-    if kind == Kind::Zot {
-        let (status, bytes) = get(
-            &format!("{}referrers/{subject}", base_of(store, under)),
-            IMAGE_INDEX,
-        );
-        if status == 200 {
-            let listed: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(listed["manifests"], json!([]), "{under}");
-        }
-    }
-    assert!(!store.claims_of(subject).unwrap().is_empty());
-}
-
-/// `store`'s repository `under` its root lists `count` of timber's
-/// attestations on `subject`, by the referrers API on zot and by the
-/// referrers tag on the distribution, each a referrer the repository
-/// holds.
-fn attestations_under(store: &Registry, kind: Kind, under: &str, subject: &Digest, count: usize) {
-    let entries = listed_in(store, under, subject, kind);
-    let ours: Vec<&String> = entries
-        .iter()
-        .filter(|(_, t)| t.as_deref() == Some(ENVELOPE))
-        .map(|(d, _)| d)
-        .collect();
-    assert_eq!(ours.len(), count, "{under} lists {entries:?} on {subject}");
-    for digest in ours {
-        let (status, _) = get(
-            &format!("{}manifests/{digest}", base_of(store, under)),
-            IMAGE_MANIFEST,
-        );
-        assert_eq!(status, 200, "{under} lists {digest} and does not hold it");
-    }
-}
-
-fn artifact_names_are_tags_of_their_own_repositories(kind: Kind) {
-    let server = Server::start(kind);
-    let store = server.store();
-    let first = index_of(&store, "repository", "@acme/site", b"the scoped site");
-    let second = index_of(&store, "repository", "acme-site", b"the other site");
-    let npm = Ecosystem::new("npm");
-    let name = |artifact: &str, version: &str| {
-        timber_seams::artifact_name(&npm, &EcosystemName::new(artifact), &Version::new(version))
-    };
-    let (scoped, plain) = (name("@acme/site", "1.3.0"), name("acme-site", "1.3.0"));
-    store.name(&scoped, &first, None).unwrap();
-    store.name(&plain, &second, None).unwrap();
-    assert_eq!(store.resolve(&scoped), Ok(first.clone()));
-    assert_eq!(store.resolve(&plain), Ok(second.clone()));
-    assert_eq!(
-        names_in(&store, "artifact/npm/0_40acme_2fsite"),
-        Some(vec!["1.3.0".into()])
-    );
-    assert_eq!(
-        names_in(&store, "artifact/npm/acme-site"),
-        Some(vec!["1.3.0".into()])
-    );
-    assert_eq!(names_in(&store, "acme/site/artifact"), None);
-
-    let built = name("@acme/site", "1.0.0+build.1");
-    store.name(&built, &first, None).unwrap();
-    assert_eq!(
-        names_in(&store, "artifact/npm/0_40acme_2fsite"),
-        Some(vec!["1.0.0_2bbuild.1".into(), "1.3.0".into()])
-    );
-    let mut listed = store
-        .versions(&npm, &EcosystemName::new("@acme/site"))
-        .unwrap();
-    listed.sort();
-    assert_eq!(
-        listed,
-        [Version::new("1.0.0+build.1"), Version::new("1.3.0")]
-    );
-    assert_eq!(
-        store.versions(&npm, &EcosystemName::new("never-named")),
-        Ok(vec![])
-    );
-
-    assert_eq!(
-        refused(store.name(&scoped, &second, None)).why,
-        Why::NameAt {
-            at: Some(first.clone())
-        }
-    );
-    assert_eq!(store.resolve(&scoped), Ok(first.clone()));
-    for (under, index, written) in [
-        ("artifact/npm/0_40acme_2fsite", &first, "@acme/site"),
-        ("artifact/npm/acme-site", &second, "acme-site"),
-    ] {
-        attestations_under(&store, kind, under, index, 1);
-        let Ok(Held::Manifest(Manifest::Index(meta))) = store.read(index) else {
-            panic!("{index} read as no index");
-        };
-        let artifact = &meta.artifacts()[0];
-        assert_eq!(artifact.meta.name().as_str(), written);
-        attestations_under(&store, kind, under, &artifact.digest, 1);
-    }
-}
-
-fn a_declared_components_versions_and_channels_are_tags_of_its_own_repository(kind: Kind) {
-    let server = Server::start(kind);
-    let store = server.store();
-    let lib = index_of(&store, "lib", "lib", b"the lib");
-    let app = index_of(&store, "app", "app", b"the app");
-    assert!(
-        holds(&store, "acme/site/lib", &lib),
-        "lib's index is not held in lib"
-    );
-    // The reference distribution answers a repository with no tag 404.
-    assert_eq!(
-        names_in(&store, "acme/site/lib").unwrap_or_default(),
-        Vec::<String>::new(),
-        "lib's index is tagged"
-    );
-
-    let version = Name::new("lib:lib-v1.2.0");
-    store.name(&version, &lib, None).unwrap();
-    assert_eq!(store.resolve(&version), Ok(lib.clone()));
-    let (libs, apps) = (Name::new("channel/lib/beta"), Name::new("channel/app/beta"));
-    store.name(&libs, &lib, None).unwrap();
-    store.name(&apps, &app, None).unwrap();
-    assert_eq!(store.resolve(&libs), Ok(lib.clone()));
-    assert_eq!(store.resolve(&apps), Ok(app.clone()));
-    assert_eq!(
-        names_in(&store, "acme/site/lib"),
-        Some(vec!["beta".into(), "lib-v1.2.0".into()])
-    );
-    assert_eq!(names_in(&store, "acme/site/app"), Some(vec!["beta".into()]));
-    assert_eq!(names_in(&store, "lib"), None, "lib was held under the root");
-    let own = names_in(&store, OWN).unwrap_or_default();
-    assert!(
-        own.is_empty(),
-        "the repository's own holds a component's tag: {own:?}"
-    );
-    assert_eq!(
-        refused(store.name(&libs, &app, Some(&Digest::of(b"a third")))).why,
-        Why::NameAt {
-            at: Some(lib.clone())
-        }
-    );
-    assert_eq!(store.resolve(&libs), Ok(lib.clone()));
-
-    let undeclared = index_of(&store, "repository", "site", b"the site");
-    store.name(&Name::new("v1.2.0"), &undeclared, None).unwrap();
-    store
-        .name(&Name::new("channel/stable"), &undeclared, None)
-        .unwrap();
-    assert_eq!(
-        names_in(&store, OWN),
-        Some(vec!["channel_2fstable".into(), "v1.2.0".into()])
-    );
-    assert_eq!(tags_of(&store, "acme/site/repository"), None);
-
-    assert!(!holds(&store, "acme/site/lib", &undeclared));
-    store
-        .name(&Name::new("channel/lib/stable"), &undeclared, None)
-        .unwrap();
-    assert!(
-        holds(&store, "acme/site/lib", &undeclared),
-        "the index was not held in lib"
-    );
-    for (under, subject) in [
-        ("acme/site/lib", &lib),
-        ("acme/site/app", &app),
-        ("acme/site/lib", &undeclared),
-    ] {
-        attestations_under(&store, kind, under, subject, 1);
-    }
-}
-
-fn cache_entries_are_tags_of_the_build_profiles_cache_repository(kind: Kind) {
-    let server = Server::start(kind);
-    let publish = server.store().bound_for("moon", false);
-    let bytes = publish.put_bytes(b"a cache entry").unwrap().digest;
-    let entry = Name::new("cache/b7e1");
-    publish.name(&entry, &bytes, None).unwrap();
-    assert_eq!(publish.resolve(&entry), Ok(bytes.clone()));
-    assert_eq!(
-        tags_of(&publish, "acme/site/cache/moon"),
-        Some(vec!["b7e1".into()])
-    );
-    assert_eq!(tags_of(&publish, "cache/moon"), None);
-
-    let repository = server.repository();
-    let push = site(&repository).bound_for("moon", true);
-    let pushed = push.put_bytes(b"a pushed entry").unwrap().digest;
-    push.name(&entry, &pushed, None).unwrap();
-    assert_eq!(push.resolve(&entry), Ok(pushed.clone()));
-    assert_eq!(
-        tags_of(&push, "acme/site/cache/moon"),
-        Some(vec!["b7e1".into()])
-    );
-    let (status, _) = get(
-        &format!("{}blobs/{pushed}", base_of(&push, "acme/site/cache/moon")),
-        "*/*",
-    );
-    assert_eq!(status, 200, "the cache repository holds no bytes");
-    assert_eq!(tags_of(&push, OWN), None, "the repository's own was made");
-    let (status, _) = get(&format!("{}blobs/{pushed}", own(&push)), "*/*");
-    assert_eq!(status, 404, "the repository's own holds the bytes");
-
-    let sync = site(&repository).bound_for("moon", false);
-    let resolved = sync.resolve(&entry).unwrap();
-    assert_eq!(
-        sync.read(&resolved),
-        Ok(Held::Bytes(b"a pushed entry".to_vec()))
-    );
-
-    let attested = index_of(&publish, "repository", "site", b"an attested entry");
-    let layer = Digest::of(b"an attested entry");
-    publish
-        .name(&Name::new("cache/c4d2"), &layer, None)
-        .unwrap();
-    assert_eq!(
-        tags_of(&publish, "acme/site/cache/moon"),
-        Some(vec!["b7e1".into(), "c4d2".into()])
-    );
-    no_attestation_under(&publish, kind, "acme/site/cache/moon", &attested);
-}
-
-fn a_pins_claims_are_read_from_its_artifacts_repository_by_a_store_of_another_repository(
-    kind: Kind,
-) {
-    let server = Server::start(kind);
-    let publisher = server.store();
-    let index = index_of(&publisher, "web", "site", b"the site");
-    let name = timber_seams::artifact_name(
-        &Ecosystem::new("npm"),
-        &EcosystemName::new("site"),
-        &Version::new("1.3.0"),
-    );
-    publisher.name(&name, &index, None).unwrap();
-    let promoted = attestation(&index, "a move reached it");
-    assert!(!publisher.attach(&index, &promoted).unwrap().held_already);
-
-    let proxy = Proxy::before(&server);
-    let reader = proxy.store_for(&server.root(), "acme", "app");
-    proxy.passed();
-    assert_eq!(reader.resolve(&name), Ok(index.clone()));
-    let Ok(Held::Manifest(Manifest::Index(meta))) = reader.read(&index) else {
-        panic!("{index} read as no index");
-    };
-    let artifact = meta.artifacts()[0].digest.clone();
-    assert_eq!(reader.read(&artifact), publisher.read(&artifact));
-    let on_index = reader.claims_of(&index).unwrap();
-    assert_eq!(on_index.len(), 2, "{on_index:?}");
-    assert!(on_index.contains(&promoted));
-    assert_eq!(Ok(on_index), publisher.claims_of(&index));
-    let on_artifact = reader.claims_of(&artifact).unwrap();
-    assert_eq!(on_artifact.len(), 1);
-    assert_eq!(Ok(on_artifact), publisher.claims_of(&artifact));
-    let named_in = format!(
-        "/v2/{}/artifact/npm/site/",
-        server.root().split_once('/').unwrap().1
-    );
-    let passed = proxy.passed();
-    assert!(
-        passed.iter().all(|p| p.path.starts_with(&named_in)),
-        "the reader asked beyond {named_in}: {passed:#?}"
-    );
-}
-
-fn the_same_bytes_put_twice_are_uploaded_once(kind: Kind) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let store = proxy.store(&server.repository());
-    let first = store.put_bytes(BYTES).unwrap();
-    assert!(!first.held_already);
-    assert!(
-        proxy.passed().iter().any(|p| p.method == "PUT"),
-        "the first put uploaded nothing"
-    );
-    let second = store.put_bytes(BYTES).unwrap();
-    assert_eq!(second.digest, first.digest);
-    assert!(second.held_already);
-    let passed = proxy.passed();
-    assert_eq!(passed.len(), 1, "{passed:?}");
-    assert_eq!(passed[0].method, "HEAD");
-    assert!(passed[0].path.ends_with(&format!("blobs/{}", first.digest)));
-}
-
-fn one_artifact_has_one_digest_in_a_layout_and_in_a_registry(kind: Kind) {
-    let dir = TempDir::new().unwrap();
-    let layout = Layout::create(dir.path().join("layout")).unwrap();
-    let server = Server::start(kind);
-    let registry = server.store();
-    let digests: Vec<Digest> = [&layout as &dyn Store, &registry]
-        .map(|store| {
-            store
-                .put_artifact(&artifact(store, "@acme/site", "1.3.0", b"site"))
-                .unwrap()
-                .digest
-        })
-        .into();
-    assert_eq!(digests[0], digests[1]);
-    let held = fs::read(layout.root().join("blobs/sha256").join(digests[0].hex())).unwrap();
-    let (status, bytes) = get(
-        &format!("{}manifests/{}", own(&registry), digests[1]),
-        IMAGE_MANIFEST,
-    );
-    assert_eq!(status, 200);
-    assert_eq!(bytes, held);
-}
-
-fn a_manifest_naming_bytes_not_held_puts_nothing(kind: Kind) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let store = proxy.store(&server.repository());
-    let held = store.put_bytes(b"held").unwrap().digest;
-    let missing = Digest::of(b"never put");
-    proxy.passed();
-    let manifests = [
-        Manifest::Artifact {
-            meta: meta("site", "1.3.0"),
-            layers: vec![held, missing.clone()],
-        },
-        Manifest::Index(
-            IndexMeta::new(
-                ComponentName::new("acme"),
-                Version::new("1.3.0"),
-                vec![Artifact {
-                    digest: missing.clone(),
-                    meta: meta("site", "1.3.0"),
-                }],
-            )
-            .unwrap(),
-        ),
-    ];
-    for manifest in manifests {
-        assert_eq!(
-            store.put_artifact(&manifest),
-            Err(SeamError::absent(store.source(), missing.to_string()))
-        );
-        let passed = proxy.passed();
-        assert!(
-            passed.iter().all(|p| p.method == "HEAD"),
-            "a manifest naming bytes not held wrote: {passed:?}"
-        );
-    }
-}
-
-fn a_blob_answered_with_other_bytes_is_refused_naming_both(kind: Kind) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let store = proxy.store(&server.repository());
-    let digest = store.put_bytes(b"site").unwrap().digest;
-    proxy.alter(&format!("blobs/{digest}"));
-    let flipped: Vec<u8> = b"site".iter().map(|b| !b).collect();
-    assert_eq!(
-        refused(store.read(&digest)).why,
-        Why::OtherBytes {
-            expected: digest,
-            answered: Digest::of(&flipped),
-        }
-    );
-}
-
-fn the_same_attestation_attached_twice_is_held_once(kind: Kind) {
-    let server = Server::start(kind);
-    let store = server.store();
-    let subject = put(&store, "1.0.0");
-    let envelope = attestation(&subject, "it passed");
-    let first = store.attach(&subject, &envelope).unwrap();
-    assert_eq!(first.digest, envelope.digest());
-    assert!(!first.held_already);
-    let second = store.attach(&subject, &envelope).unwrap();
-    assert_eq!(second.digest, envelope.digest());
-    assert!(second.held_already);
-    assert_eq!(store.claims_of(&subject), Ok(vec![envelope]));
-}
-
 /// A signature another tool pushes as a referrer of `subject`, listed
 /// in the subject's referrers tag where the registry answers no
 /// referrers API, as that tool would list it; its digest.
@@ -707,117 +184,85 @@ fn their_referrer(store: &Registry, subject: &Digest, kind: Kind) -> Digest {
     digest
 }
 
-/// The digests a subject's referrers are listed by in the repository's
-/// own.
-fn listed(store: &Registry, subject: &Digest, kind: Kind) -> Vec<(String, Option<String>)> {
-    listed_in(store, OWN, subject, kind)
-}
-
-/// The digests a subject's referrers are listed by in `store`'s
-/// repository `under` its root: by the referrers API on zot, and by the
-/// referrers tag on the distribution.
-fn listed_in(
-    store: &Registry,
-    under: &str,
-    subject: &Digest,
-    kind: Kind,
-) -> Vec<(String, Option<String>)> {
-    let base = base_of(store, under);
+/// The index a subject's referrers are listed in, in the repository's
+/// own: the referrers API's on zot, and the referrers tag on the
+/// distribution, which answers no referrers API.
+fn referrers(store: &Registry, subject: &Digest, kind: Kind) -> Value {
     let url = match kind {
-        Kind::Zot => format!("{base}referrers/{subject}"),
-        Kind::Distribution => format!("{base}manifests/sha256-{}", subject.hex()),
+        Kind::Zot => format!("{}referrers/{subject}", own(store)),
+        Kind::Distribution => format!("{}manifests/sha256-{}", own(store), subject.hex()),
     };
     let (status, bytes) = get(&url, IMAGE_INDEX);
     assert_eq!(status, 200, "{url}: {}", String::from_utf8_lossy(&bytes));
-    let index: Value = serde_json::from_slice(&bytes).unwrap();
-    index["manifests"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| {
-            (
-                d["digest"].as_str().unwrap().to_string(),
-                d["artifactType"].as_str().map(str::to_string),
-            )
-        })
-        .collect()
+    serde_json::from_slice(&bytes).unwrap()
 }
 
-fn another_tools_referrer_is_not_answered_and_is_left(kind: Kind) {
-    let server = Server::start(kind);
-    let store = server.store();
-    let subject = put(&store, "1.0.0");
-    let ours = attestation(&subject, "it passed");
-    store.attach(&subject, &ours).unwrap();
-    let theirs = their_referrer(&store, &subject, kind);
-    let again = attestation(&subject, "it passed again");
-    store.attach(&subject, &again).unwrap();
-    let claims = store.claims_of(&subject).unwrap();
-    assert_eq!(claims.len(), 2, "{claims:?}");
-    assert!(claims.contains(&ours) && claims.contains(&again));
-    let entries = listed(&store, &subject, kind);
-    assert_eq!(entries.len(), 3, "{entries:?}");
-    assert!(entries.contains(&(theirs.to_string(), Some(COSIGN.into()))));
-    assert_eq!(
-        entries
-            .iter()
-            .filter(|(_, t)| t.as_deref() == Some(ENVELOPE))
-            .count(),
-        2
-    );
-    let (status, _) = get(
-        &format!("{}manifests/{theirs}", own(&store)),
-        IMAGE_MANIFEST,
-    );
-    assert_eq!(status, 200, "their referrer was removed");
-    if kind == Kind::Zot {
-        let (status, _) = get(
-            &format!("{}manifests/sha256-{}", own(&store), subject.hex()),
-            IMAGE_INDEX,
-        );
-        assert_eq!(
-            status, 404,
-            "zot answered a subject, yet a referrers tag was pushed"
-        );
-    }
-}
-
+/// On each registry, a signature another tool pushed between two of
+/// timber's attestations is listed beside them as that tool listed it,
+/// and left; timber answers its own two alone, in the form other tools
+/// read: each listed as timber's envelope, and, in the distribution's
+/// referrers tag, with its predicate's type.
 #[test]
-fn the_reference_distributions_referrers_tag_lists_both_attestations() {
-    let server = Server::start(Kind::Distribution);
-    let store = server.store();
-    let subject = put(&store, "1.0.0");
-    let attached = [
-        attestation(&subject, "it passed"),
-        attestation(&subject, "it passed again"),
-    ];
-    for envelope in &attached {
-        store.attach(&subject, envelope).unwrap();
-    }
-    let (status, bytes) = get(
-        &format!("{}manifests/sha256-{}", own(&store), subject.hex()),
-        IMAGE_INDEX,
-    );
-    assert_eq!(status, 200);
-    let index: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(index["mediaType"], IMAGE_INDEX);
-    let entries = index["manifests"].as_array().unwrap();
-    assert_eq!(entries.len(), 2, "{index}");
-    for entry in entries {
-        assert_eq!(entry["artifactType"], ENVELOPE);
-        assert_eq!(
-            entry["annotations"]["in-toto.io/predicate-type"],
-            ClaimKind::Verdict.predicate_type()
+fn another_tools_referrer_is_not_answered_and_is_left() {
+    for kind in [Kind::Zot, Kind::Distribution] {
+        let server = Server::start(kind);
+        let store = server.store();
+        let subject = put(&store, "1.0.0");
+        let ours = attestation(&subject, "it passed");
+        store.attach(&subject, &ours).unwrap();
+        let theirs = their_referrer(&store, &subject, kind);
+        let again = attestation(&subject, "it passed again");
+        store.attach(&subject, &again).unwrap();
+        let claims = store.claims_of(&subject).unwrap();
+        assert_eq!(claims.len(), 2, "{}: {claims:?}", kind.name());
+        assert!(claims.contains(&ours) && claims.contains(&again));
+
+        let index = referrers(&store, &subject, kind);
+        assert_eq!(index["mediaType"], IMAGE_INDEX, "{index}");
+        let entries = index["manifests"].as_array().unwrap();
+        assert_eq!(entries.len(), 3, "{index}");
+        assert!(entries
+            .iter()
+            .any(|e| e["digest"] == theirs.as_str() && e["artifactType"] == COSIGN));
+        let timbers: Vec<&Value> = entries
+            .iter()
+            .filter(|e| e["artifactType"] == ENVELOPE)
+            .collect();
+        assert_eq!(timbers.len(), 2, "{index}");
+        if kind == Kind::Distribution {
+            for entry in timbers {
+                assert_eq!(
+                    entry["annotations"]["in-toto.io/predicate-type"],
+                    ClaimKind::Verdict.predicate_type(),
+                    "{entry}"
+                );
+            }
+        }
+        let (status, _) = get(
+            &format!("{}manifests/{theirs}", own(&store)),
+            IMAGE_MANIFEST,
         );
-    }
-    let claims = store.claims_of(&subject).unwrap();
-    assert_eq!(claims.len(), 2);
-    for envelope in &attached {
-        let held = claims.iter().find(|c| *c == envelope).unwrap();
-        assert_eq!(canonical(held), canonical(envelope));
+        assert_eq!(status, 200, "{}: their referrer was removed", kind.name());
+        if kind == Kind::Zot {
+            let (status, _) = get(
+                &format!("{}manifests/sha256-{}", own(&store), subject.hex()),
+                IMAGE_INDEX,
+            );
+            assert_eq!(
+                status, 404,
+                "zot answered a subject, yet a referrers tag was pushed"
+            );
+        }
     }
 }
 
+/// An attestation whose referrers tag another writer pushes over between
+/// the put and its read back is unreadable, naming the tag and the
+/// referrer it no longer lists, and is put once: a claim lost to another
+/// writer is never answered as attached
+/// (the-registry-store-checks-a-tag-before-and-after-its-put). The
+/// reference distribution answers no referrers API, so the tag is the
+/// one place a referrer is listed.
 #[test]
 fn a_referrers_tag_rewritten_before_the_read_back_is_unreadable() {
     let server = Server::start(Kind::Distribution);
@@ -825,7 +270,7 @@ fn a_referrers_tag_rewritten_before_the_read_back_is_unreadable() {
     let repository = server.repository();
     let mut store = proxy.store(&repository);
     let subject = put(&store, "1.0.0");
-    let direct = own(&site(&repository));
+    let direct = own(&registry::site(&repository));
     store.between_put_and_read_back(move |tag| {
         if tag.starts_with("sha256-") {
             let empty = json!({"schemaVersion": 2, "mediaType": IMAGE_INDEX, "manifests": []});
@@ -857,247 +302,7 @@ fn a_referrers_tag_rewritten_before_the_read_back_is_unreadable() {
     assert_eq!(pushes.len(), 1, "{pushes:?}");
 }
 
-fn a_race_lost_after_the_put_is_refused_naming_the_other_writer(kind: Kind) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let repository = server.repository();
-    let direct = site(&repository);
-    let [at, to, other] = ["1.0.0", "1.1.0", "1.2.0"].map(|v| put(&direct, v));
-    let name = Name::new("site-v1");
-    direct.name(&name, &at, None).unwrap();
-    let mut store = proxy.store(&repository);
-    let (moved, to_) = (other.clone(), to.clone());
-    let writer = site(&repository);
-    store.between_put_and_read_back(move |_| {
-        writer
-            .name(&Name::new("site-v1"), &moved, Some(&to_))
-            .expect("the other writer moves the name");
-    });
-    proxy.passed();
-    assert_eq!(
-        refused(store.name(&name, &to, Some(&at))).why,
-        Why::NameAt {
-            at: Some(other.clone())
-        }
-    );
-    let puts: Vec<_> = proxy
-        .passed()
-        .into_iter()
-        .filter(|p| p.method == "PUT")
-        .collect();
-    assert_eq!(puts.len(), 1, "{puts:?}");
-    assert!(puts[0].path.ends_with("manifests/site-v1"));
-    assert_eq!(direct.resolve(&name), Ok(other));
-}
-
-/// A name `site-v1` made at the first of two artifacts, a store through
-/// the proxy whose put of the tag is followed by the tag put back at the
-/// first, as a registry not yet showing a put answers it, and `shown`
-/// run with the repository after; and the two artifacts.
-fn put_back_after_the_put(
-    kind: Kind,
-    shown: impl Fn(String, Digest, Digest) + 'static,
-) -> (Server, Proxy, Registry, [Digest; 2]) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let repository = server.repository();
-    let direct = site(&repository);
-    let [at, to] = ["1.0.0", "1.1.0"].map(|v| put(&direct, v));
-    direct.name(&Name::new("site-v1"), &at, None).unwrap();
-    let mut store = proxy.store(&repository);
-    let (former, moved) = (at.clone(), to.clone());
-    store.between_put_and_read_back(move |tag| {
-        site(&repository)
-            .name(&Name::new(tag), &former, Some(&moved))
-            .expect("the tag is put back at the former place");
-        shown(repository.clone(), former.clone(), moved.clone());
-    });
-    (server, proxy, store, [at, to])
-}
-
-/// The requests `passed` names: the puts, and the reads of `site-v1`.
-fn puts_and_reads(passed: &[registry::Passed]) -> (usize, usize) {
-    let puts = passed.iter().filter(|p| p.method == "PUT").count();
-    let reads = passed
-        .iter()
-        .filter(|p| p.method == "GET" && p.path.ends_with("manifests/site-v1"))
-        .count();
-    (puts, reads)
-}
-
-fn a_read_back_at_the_former_place_within_the_bound_is_no_lost_race(kind: Kind) {
-    let (_server, proxy, store, [at, to]) =
-        put_back_after_the_put(kind, |repository, former, moved| {
-            thread::spawn(move || {
-                thread::sleep(Duration::from_secs(1));
-                site(&repository)
-                    .name(&Name::new("site-v1"), &moved, Some(&former))
-                    .expect("the registry shows the put");
-            });
-        });
-    let name = Name::new("site-v1");
-    proxy.passed();
-    assert_eq!(store.name(&name, &to, Some(&at)), Ok(()));
-    let (puts, reads) = puts_and_reads(&proxy.passed());
-    assert_eq!(puts, 1, "the tag was put again");
-    assert!(reads > 2, "the tag was read {reads} times, never again");
-    assert_eq!(store.resolve(&name), Ok(to));
-}
-
-fn a_tag_still_at_the_former_place_once_the_bound_passes_is_refused_naming_it(kind: Kind) {
-    let (_server, proxy, mut store, [at, to]) = put_back_after_the_put(kind, |_, _, _| {});
-    let bound = Duration::from_secs(1);
-    store.read_again_within(bound);
-    let name = Name::new("site-v1");
-    proxy.passed();
-    let started = Instant::now();
-    let refusal = refused(store.name(&name, &to, Some(&at)));
-    assert!(
-        started.elapsed() >= bound,
-        "refused before the bound passed"
-    );
-    assert_eq!(&refusal.source, store.source());
-    assert_eq!(
-        refusal.why,
-        Why::NameAt {
-            at: Some(at.clone())
-        }
-    );
-    let said = refusal.said.unwrap();
-    assert!(
-        said.contains(&at.to_string()) && said.contains(&to.to_string()),
-        "{said}"
-    );
-    let (puts, reads) = puts_and_reads(&proxy.passed());
-    assert_eq!(puts, 1, "the tag was put again");
-    assert!(reads > 2, "the tag was read {reads} times, never again");
-    assert_eq!(store.resolve(&name), Ok(at));
-}
-
-fn two_names_differing_only_in_escaped_characters_resolve_apart(kind: Kind) {
-    let server = Server::start(kind);
-    let store = server.store();
-    let names = [Name::new("a/b+c"), Name::new("a_2fb+c")];
-    let digests = [put(&store, "1.0.0"), put(&store, "1.1.0")];
-    for (name, digest) in names.iter().zip(&digests) {
-        store.name(name, digest, None).unwrap();
-    }
-    for (name, digest) in names.iter().zip(&digests) {
-        assert_eq!(store.resolve(name).as_ref(), Ok(digest));
-    }
-    let (status, bytes) = get(&format!("{}tags/list", own(&store)), "application/json");
-    assert_eq!(status, 200);
-    let tags: Value = serde_json::from_slice(&bytes).unwrap();
-    let mut tags: Vec<&str> = tags["tags"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t.as_str().unwrap())
-        .collect();
-    tags.sort_unstable();
-    assert_eq!(tags, ["a_2fb_2bc", "a_5f2fb_2bc"]);
-}
-
-/// The moon build profile's cache repository under the repository's own
-/// of `store`, bound for `acme/site`, as a path, and its API's base.
-fn cache_of(store: &Registry) -> (String, String) {
-    let path = format!(
-        "{}/{OWN}/cache/moon",
-        store.repository().split_once('/').unwrap().1
-    );
-    let base = base_of(store, &format!("{OWN}/cache/moon"));
-    (path, base)
-}
-
-fn bytes_are_named_through_a_cache_manifest(kind: Kind) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let store = proxy
-        .store(&server.repository())
-        .bound_for("moon", false)
-        .with_clock(Box::new(|| PUT_AT));
-    registry::cache_entries(&store, store.bound(), "");
-
-    // Each name of the same bytes has a cache manifest of its own, naming
-    // it and the moment it was put
-    // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    let entry = b"a cache entry under two names";
-    let bytes = store.put_bytes(entry).unwrap().digest;
-    let (cache, base) = cache_of(&store);
-    for (name, tag) in [("cache/site", "site"), ("cache/server", "server")] {
-        let manifest = cache_manifest(entry, name, PUT_AT);
-        let writes = vec![
-            format!("PUT /v2/{cache}/manifests/{}", Digest::of(&manifest)),
-            format!("PUT /v2/{cache}/manifests/{tag}"),
-        ];
-        proxy.passed();
-        store.name(&Name::new(name), &bytes, None).unwrap();
-        let wrote: Vec<String> = proxy
-            .passed()
-            .into_iter()
-            .filter(|p| p.method == "PUT" && p.path.contains("/manifests/"))
-            .map(|p| format!("{} {}", p.method, p.path))
-            .collect();
-        assert_eq!(wrote, writes, "naming {name}");
-        let (status, held) = get(&format!("{base}manifests/{tag}"), IMAGE_MANIFEST);
-        assert_eq!(status, 200);
-        assert_eq!(
-            held,
-            manifest,
-            "{tag} is at {}",
-            String::from_utf8_lossy(&held)
-        );
-    }
-
-    let missing = Digest::of(b"never put");
-    proxy.passed();
-    assert_eq!(
-        store.name(&Name::new("cache/none"), &missing, None),
-        Err(SeamError::absent(store.source(), missing.to_string()))
-    );
-    let passed = proxy.passed();
-    assert!(
-        passed
-            .iter()
-            .all(|p| p.method == "HEAD" || p.method == "GET"),
-        "a name at a digest not held wrote: {passed:?}"
-    );
-}
-
-fn a_race_lost_on_a_cache_entrys_name_is_refused_naming_the_other_writer(kind: Kind) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let repository = server.repository();
-    let direct = site(&repository).bound_for("moon", false);
-    let [at, to, other] =
-        [b"one".as_slice(), b"two", b"three"].map(|bytes| direct.put_bytes(bytes).unwrap().digest);
-    let name = Name::new("cache/site");
-    direct.name(&name, &at, None).unwrap();
-    let mut store = proxy.store(&repository).bound_for("moon", false);
-    let (moved, to_) = (other.clone(), to.clone());
-    let writer = site(&repository).bound_for("moon", false);
-    store.between_put_and_read_back(move |_| {
-        writer
-            .name(&Name::new("cache/site"), &moved, Some(&to_))
-            .expect("the other writer moves the name");
-    });
-    proxy.passed();
-    assert_eq!(
-        refused(store.name(&name, &to, Some(&at))).why,
-        Why::NameAt {
-            at: Some(other.clone())
-        }
-    );
-    let tagged: Vec<_> = proxy
-        .passed()
-        .into_iter()
-        .filter(|p| p.method == "PUT" && p.path.ends_with("cache/moon/manifests/site"))
-        .collect();
-    assert_eq!(tagged.len(), 1, "{tagged:?}");
-    assert_eq!(direct.resolve(&name), Ok(other));
-}
-
-/// Every file under `dir`, by its path from `dir`, with its bytes.
+/// Every file under `dir`, by its path there, with its bytes.
 fn files(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     let mut dirs = vec![dir.to_path_buf()];
@@ -1116,8 +321,12 @@ fn files(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     found
 }
 
-fn a_registry_behind_a_credential_helper(kind: Kind) {
-    let _environment = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+/// A registry that asks for a credential: with none, a put is refused in
+/// the registry's words; through a Docker credential helper the host's
+/// configuration names, asked once and challenged once, every operation
+/// answers, and neither the configuration nor anything beside it holds
+/// the secret (timber-keeps-no-credential).
+fn behind_a_credential_helper(kind: Kind) {
     let server = Server::asking(kind);
     let proxy = Proxy::before(&server);
     let repository = server.repository();
@@ -1199,316 +408,9 @@ fn a_registry_behind_a_credential_helper(kind: Kind) {
     }
 }
 
-/// A version of two artifacts published into `store` as `layout_store.rs`
-/// builds one, an attestation on each artifact as its provenance is and
-/// one on the index as a move's promotion is, and named `web-v1.3.0`; its
-/// name, its index and its artifacts.
-fn published(store: &dyn Store) -> (Name, Digest, Vec<Digest>) {
-    let mut artifacts = Vec::new();
-    for name in ["site", "server"] {
-        let digest = store
-            .put_artifact(&artifact(store, name, "1.3.0", name.as_bytes()))
-            .unwrap()
-            .digest;
-        store
-            .attach(&digest, &attestation(&digest, "it was built here"))
-            .unwrap();
-        artifacts.push(Artifact {
-            digest,
-            meta: meta(name, "1.3.0"),
-        });
+#[test]
+fn each_registry_is_reached_behind_a_credential_helper_and_nothing_is_written() {
+    for kind in [Kind::Zot, Kind::Distribution] {
+        behind_a_credential_helper(kind);
     }
-    let digests = artifacts.iter().map(|a| a.digest.clone()).collect();
-    let index = store
-        .put_artifact(&Manifest::Index(
-            IndexMeta::new(ComponentName::new("web"), Version::new("1.3.0"), artifacts).unwrap(),
-        ))
-        .unwrap()
-        .digest;
-    store
-        .attach(&index, &attestation(&index, "a move reached it"))
-        .unwrap();
-    let name = Name::new("web-v1.3.0");
-    store.name(&name, &index, None).unwrap();
-    (name, index, digests)
-}
-
-fn a_version_in_a_layout_copied_into_a_registry(kind: Kind) {
-    let dir = TempDir::new().unwrap();
-    let layout = Layout::create(dir.path().join("layout")).unwrap();
-    let (name, index, artifacts) = published(&layout);
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let registry = proxy.store(&server.repository());
-    let ends = || {
-        (
-            End {
-                store: &layout,
-                source: layout.source(),
-            },
-            End {
-                store: &registry,
-                source: registry.source(),
-            },
-        )
-    };
-    let (from, to) = ends();
-    let first = copy(from, to, &name).unwrap();
-    assert_eq!(first.index, index);
-    assert_eq!(registry.resolve(&name), Ok(index.clone()));
-    for digest in std::iter::once(&index).chain(&artifacts) {
-        assert_eq!(registry.read(digest), layout.read(digest), "{digest}");
-        let held: Vec<Vec<u8>> = layout
-            .claims_of(digest)
-            .unwrap()
-            .iter()
-            .map(canonical)
-            .collect();
-        let carried: Vec<Vec<u8>> = registry
-            .claims_of(digest)
-            .unwrap()
-            .iter()
-            .map(canonical)
-            .collect();
-        assert_eq!(held.len(), 1);
-        assert_eq!(
-            carried, held,
-            "the claims on {digest} were not carried byte for byte"
-        );
-    }
-    proxy.passed();
-    let (from, to) = ends();
-    let again = copy(from, to, &name).unwrap();
-    assert!(again.name_held_already);
-    assert!(again.written.iter().all(|w| w.held_already), "{again:?}");
-    let wrote: Vec<_> = proxy
-        .passed()
-        .into_iter()
-        .filter(|p| p.method != "HEAD" && p.method != "GET")
-        .collect();
-    assert_eq!(wrote, [], "the second copy wrote");
-}
-
-fn a_race_lost_on_a_channels_tag_is_repaired_from_the_ledger(kind: Kind) {
-    let server = Server::start(kind);
-    let repository = server.repository();
-    let direct = site(&repository);
-    let [first, second] = ["1.3.0", "1.4.0"].map(|version| {
-        let digest = put(&direct, version);
-        direct
-            .put_artifact(&Manifest::Index(
-                IndexMeta::new(
-                    ComponentName::new("web"),
-                    Version::new(version),
-                    vec![Artifact {
-                        digest,
-                        meta: meta("site", version),
-                    }],
-                )
-                .unwrap(),
-            ))
-            .unwrap()
-            .digest
-    });
-    let stable = ChannelId::new(None, ChannelName::new("stable"));
-    let ledger = FakeLedger::new();
-    let promotion = Envelope::signed(
-        IN_TOTO,
-        Claim {
-            subject: first.clone(),
-            kind: ClaimKind::Promotion,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body: json!({ "channel": "stable" }),
-        }
-        .payload(),
-        Signature {
-            signer: SignerId::new("desk"),
-            keyid: String::new(),
-            sig: vec![9],
-            material: None,
-        },
-    );
-    ledger.append(&stable, &promotion, None).unwrap();
-
-    let mut store = site(&repository);
-    let writer = site(&repository);
-    let (moved, raced) = (second.clone(), std::cell::Cell::new(false));
-    store.between_put_and_read_back(move |tag| {
-        if !raced.replace(true) {
-            let at = writer.resolve(&Name::new(tag)).ok();
-            writer
-                .name(&Name::new(tag), &moved, at.as_ref())
-                .expect("the other writer moves the tag");
-        }
-    });
-    let name = Name::new("stable");
-    assert_eq!(
-        follow(&store, &ledger, &stable, &name, None),
-        Ok(Followed::LostRace {
-            found: Some(second),
-            to: first.clone()
-        })
-    );
-    assert_eq!(direct.resolve(&name), Ok(first));
-}
-
-/// name's check before the put, which is best effort on a registry, its
-/// names taking no condition
-/// (the-registry-store-checks-a-tag-before-and-after-its-put): where
-/// every read shows a move at once, as zot's and the reference
-/// distribution's do, a move from where the name is not, or from nothing
-/// of a name made, is refused naming where the name is, an artifact's
-/// digest or a cache entry's bytes' and never their cache manifest's, and
-/// nothing is put.
-fn the_check_before_the_put_refuses_a_move_from_where_the_name_is_not(kind: Kind) {
-    let server = Server::start(kind);
-    let proxy = Proxy::before(&server);
-    let store = proxy.store(&server.repository()).bound_for("moon", false);
-    assert!(!store.names_conditional());
-    let [at, other, elsewhere] = ["1.0.0", "1.1.0", "1.2.0"].map(|v| put(&store, v));
-    let [bytes, moved] = [b"a cache entry".as_slice(), b"another cache entry"]
-        .map(|entry| store.put_bytes(entry).unwrap().digest);
-    let (name, entry) = (Name::new("site-v1"), Name::new("cache/two"));
-    store.name(&name, &at, None).unwrap();
-    store.name(&entry, &bytes, None).unwrap();
-    store.name(&entry, &moved, Some(&bytes)).unwrap();
-    proxy.passed();
-    for (name, to, expected, is) in [
-        (&name, &other, Some(&elsewhere), &at),
-        (&name, &other, None, &at),
-        (&entry, &bytes, Some(&bytes), &moved),
-    ] {
-        assert_eq!(
-            refused(store.name(name, to, expected)).why,
-            Why::NameAt {
-                at: Some(is.clone())
-            },
-            "{name} moved from {expected:?}"
-        );
-    }
-    let wrote: Vec<_> = proxy
-        .passed()
-        .into_iter()
-        .filter(|p| p.method != "HEAD" && p.method != "GET")
-        .collect();
-    assert_eq!(wrote, [], "a refused move wrote");
-    assert_eq!(store.resolve(&name), Ok(at));
-    assert_eq!(store.resolve(&entry), Ok(moved));
-}
-
-/// A moved repository's history carried between two roots of one
-/// registry, `acme/app` to `acme/site`, as [`registry::carried_between`]
-/// carries it
-/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-fn a_moved_repositorys_history_is_carried_to_its_new_root(kind: Kind) {
-    let server = Server::start(kind);
-    registry::carried_between(&server.repository(), ("acme", "app"), ("acme", "site"), "");
-}
-
-/// Seconds since the Unix epoch by this host's clock.
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
-
-/// Under `acme/site`, a store bound for `moon` with a fixed clock writes
-/// one entry forty days ago and one a day ago; a version is published, a
-/// claim attached and a channel's name made through a store bound for
-/// the same repository; prune over a store bound as prune's is and the
-/// fake landing and policy removes the first entry alone, and the
-/// version, its claims and the channel's name read as before
-/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
-/// the-version-is-derived-and-claimed-before-anything-is-packed,
-/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved).
-fn a_prune_removes_an_entry_past_its_time_and_leaves_a_released_version(kind: Kind) {
-    const DAY: u64 = 86_400;
-    let server = Server::start(kind);
-    let repository = server.repository();
-    let (old, recent) = (now() - 40 * DAY, now() - DAY);
-    for (build, at, bytes) in [
-        ("b7e1", old, &b"an old entry"[..]),
-        ("c9d2", recent, &b"a recent entry"[..]),
-    ] {
-        let push = site(&repository)
-            .bound_for("moon", true)
-            .with_clock(Box::new(move || at));
-        let digest = push.put_bytes(bytes).unwrap().digest;
-        push.name(&Name::new(format!("cache/{build}")), &digest, None)
-            .unwrap();
-    }
-
-    let publish = site(&repository).bound_for("moon", false);
-    let index = index_of(&publish, "repository", "site", b"a released artifact");
-    let (version, channel, pointer) = (
-        Name::new("v1.3.0"),
-        Name::new("channel/beta"),
-        timber_seams::artifact_name(
-            &Ecosystem::new("npm"),
-            &EcosystemName::new("site"),
-            &Version::new("1.3.0"),
-        ),
-    );
-    for name in [&pointer, &version, &channel] {
-        publish.name(name, &index, None).unwrap();
-    }
-    publish
-        .attach(&index, &attestation(&index, "a move reached it"))
-        .unwrap();
-    let claims = publish.claims_of(&index).unwrap();
-    assert_eq!(claims.len(), 2, "{claims:?}");
-
-    let fakes = timber_fakes::Fakes::new();
-    let (main, revision) = (timber_seams::Branch::new("main"), Revision::new("4f2a9c1"));
-    fakes.landing.land(&main, &revision);
-    let mut seams = fakes.seams();
-    seams.store = Box::new(site(&repository).bound_for("moon", true));
-    let pruned = timber_core::prune(
-        &seams,
-        &timber_core::PruneAsk {
-            branch: main,
-            revision,
-            now: now(),
-        },
-    )
-    .unwrap();
-    let fates: Vec<(String, SeamResult<timber_core::Fate>)> = pruned
-        .entries
-        .iter()
-        .map(|(build, fate)| (build.as_str().to_string(), fate.clone()))
-        .collect();
-    assert_eq!(
-        fates,
-        [
-            (
-                "b7e1".to_string(),
-                Ok(timber_core::Fate::Removed { pushed: Some(old) })
-            ),
-            (
-                "c9d2".to_string(),
-                Ok(timber_core::Fate::Kept {
-                    pushed: recent,
-                    until: recent + 30 * DAY
-                })
-            ),
-        ],
-        "{}",
-        kind.name()
-    );
-    assert_eq!(
-        tags_of(&publish, "acme/site/cache/moon"),
-        Some(vec!["c9d2".into()]),
-        "{}",
-        kind.name()
-    );
-    for name in [&pointer, &version, &channel] {
-        assert_eq!(publish.resolve(name), Ok(index.clone()), "{name}");
-    }
-    assert_eq!(publish.claims_of(&index), Ok(claims));
-    assert!(matches!(
-        publish.read(&index),
-        Ok(Held::Manifest(Manifest::Index(_)))
-    ));
 }

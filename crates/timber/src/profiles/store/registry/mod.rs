@@ -2419,14 +2419,19 @@ mod tests {
     }
 
     #[test]
-    fn a_root_marked_moved_refuses_every_operation_of_its_own_spaces_naming_where_it_went() {
+    fn a_root_marked_moved_refuses_every_operation_of_its_own_spaces_and_writes_nothing() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let before = published_before(&stub);
         marked(&stub, ("acme", "app"), ("Acme", "Site"));
         let app = store_for(&stub, "Acme", "App").bound_for("moon", false);
+        let since = stub.asked().len();
         for answer in own_operations(&app, &before) {
             root_moved(answer, ("acme", "app"), ("acme", "site"));
         }
+        assert_eq!(writes(&stub, since), Vec::<String>::new());
+        assert!(stub.asked()[since..]
+            .iter()
+            .all(|a| a.method == "GET" || a.method == "HEAD"));
     }
 
     #[test]
@@ -2447,36 +2452,6 @@ mod tests {
         });
         assert_eq!(read, Ok(vec![Version::new("1.3.0")]));
         assert_eq!(asked, ["acme/store/artifact/eco/site"]);
-    }
-
-    #[test]
-    fn a_root_marked_moved_writes_nothing() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let before = published_before(&stub);
-        marked(&stub, ("acme", "app"), ("acme", "site"));
-        let app = store_for(&stub, "acme", "app").bound_for("moon", false);
-        let since = stub.asked().len();
-        own_operations(&app, &before);
-        assert_eq!(writes(&stub, since), Vec::<String>::new());
-        assert!(stub.asked()[since..]
-            .iter()
-            .all(|a| a.method == "GET" || a.method == "HEAD"));
-    }
-
-    #[test]
-    fn the_mark_is_read_once_in_a_stores_life() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let site = store(&stub);
-        site.put_bytes(b"one").unwrap();
-        site.put_bytes(b"two").unwrap();
-        assert!(site.resolve(&Name::new("channel/beta")).is_err());
-        let marks = stub
-            .asked()
-            .iter()
-            .filter(|a| a.path.ends_with("/manifests/moved"))
-            .map(|a| format!("{} {}", a.method, a.path))
-            .collect::<Vec<_>>();
-        assert_eq!(marks, ["GET /v2/acme/store/acme/site/manifests/moved"]);
     }
 
     #[test]
@@ -2708,81 +2683,6 @@ mod tests {
         (at, bytes)
     }
 
-    #[test]
-    fn two_names_of_the_same_bytes_each_have_a_cache_manifest() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let push = store(&stub)
-            .bound_for("moon", true)
-            .with_clock(Box::new(|| AT));
-        let bytes = push.put_bytes(b"an empty output").unwrap().digest;
-        for entry in ["cache/b7e1", "cache/c9d2"] {
-            push.name(&Name::new(entry), &bytes, None).unwrap();
-            assert_eq!(push.resolve(&Name::new(entry)), Ok(bytes.clone()));
-        }
-        let cache = "acme/store/acme/site/cache/moon";
-        let (first, first_bytes) = tagged(&stub, cache, "b7e1");
-        let (second, second_bytes) = tagged(&stub, cache, "c9d2");
-        assert_ne!(first, second, "one cache manifest for two names");
-        for (bytes_of, entry) in [(&first_bytes, "cache/b7e1"), (&second_bytes, "cache/c9d2")] {
-            let json: serde_json::Value = serde_json::from_slice(bytes_of).unwrap();
-            assert_eq!(json["annotations"][oci::STORE_NAME], entry);
-            assert_eq!(oci::cached(bytes_of), Ok(Some(bytes.clone())));
-            assert_eq!(oci::cache_pushed(bytes_of), Ok(Some(AT)));
-        }
-    }
-
-    #[test]
-    fn a_name_found_held_puts_no_cache_manifest() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let push = store(&stub)
-            .bound_for("moon", true)
-            .with_clock(Box::new(|| AT));
-        let bytes = push.put_bytes(b"a cache entry").unwrap().digest;
-        let entry = Name::new("cache/b7e1");
-        push.name(&entry, &bytes, None).unwrap();
-        let cache = "acme/store/acme/site/cache/moon";
-        let manifests = stub.held(cache).unwrap().manifests.len();
-        let since = stub.asked().len();
-
-        let later = store(&stub)
-            .bound_for("moon", true)
-            .with_clock(Box::new(|| AT + 60));
-        let other = later.put_bytes(b"another host's entry").unwrap().digest;
-        let since_put = stub.asked().len();
-        match later.name(&entry, &other, None) {
-            Err(SeamError::Refused(r)) => assert_eq!(r.why, Why::NameAt { at: Some(bytes) }),
-            answered => panic!("a name held was answered {answered:?}"),
-        }
-        assert_eq!(stub.held(cache).unwrap().manifests.len(), manifests);
-        let asked = &stub.asked()[since_put..];
-        assert!(
-            asked
-                .iter()
-                .all(|a| a.method == "GET" || a.method == "HEAD"),
-            "{asked:#?}"
-        );
-        assert!(since_put > since);
-    }
-
-    #[test]
-    fn the_mark_is_written_through_a_cache_manifest_naming_moved() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let to = repository("acme", "site");
-        let carrying = store_for(&stub, "acme", "app")
-            .carrying_to(to.clone())
-            .with_clock(Box::new(|| AT));
-        let bytes = carrying
-            .put_bytes(&MovedTo { to }.to_bytes())
-            .unwrap()
-            .digest;
-        carrying.name(&moved_name(), &bytes, None).unwrap();
-        let (_, manifest) = tagged(&stub, "acme/store/acme/app", "moved");
-        let json: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
-        assert_eq!(json["annotations"][oci::STORE_NAME], "moved");
-        assert_eq!(oci::cache_pushed(&manifest), Ok(Some(AT)));
-        assert_eq!(oci::cached(&manifest), Ok(Some(bytes)));
-    }
-
     /// The cache repository of `acme/site` for `moon` under `acme/store`.
     const CACHE_OF_SITE: &str = "acme/store/acme/site/cache/moon";
 
@@ -2802,20 +2702,6 @@ mod tests {
         digest
     }
 
-    /// A cache manifest of `bytes` as one was written before moments,
-    /// with no annotation, held in `repository` and tagged `tag`.
-    fn entry_from_before(stub: &Stub, repository: &str, tag: &str, bytes: &Digest) {
-        let manifest = serde_json::json!({
-            "schemaVersion": 2,
-            "mediaType": IMAGE_MANIFEST,
-            "artifactType": oci::CACHE,
-            "config": {"mediaType": oci::EMPTY, "digest": Digest::of(b"{}"), "size": 2},
-            "layers": [{"mediaType": OCTETS, "digest": bytes, "size": 13}],
-        });
-        let at = stub.manifest(repository, &serde_json::to_vec(&manifest).unwrap());
-        stub.tag(repository, tag, &at);
-    }
-
     /// The entries `store` lists, by build identity.
     fn listed(store: &Registry) -> std::collections::BTreeMap<String, SeamResult<Pushed>> {
         store
@@ -2824,56 +2710,6 @@ mod tests {
             .into_iter()
             .map(|(build, entry)| (build.as_str().to_string(), entry))
             .collect()
-    }
-
-    #[test]
-    fn a_cache_repositorys_entries_are_listed_with_their_moments() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let first = entry_at(&stub, "b7e1", b"a cache entry", AT);
-        let second = entry_at(&stub, "c9d2", b"another entry", AT + 60);
-        let lister = store(&stub).bound_for("moon", true);
-        assert_eq!(
-            listed(&lister),
-            std::collections::BTreeMap::from([
-                (
-                    "b7e1".to_string(),
-                    Ok(Pushed {
-                        digest: first,
-                        at: Some(AT)
-                    })
-                ),
-                (
-                    "c9d2".to_string(),
-                    Ok(Pushed {
-                        digest: second,
-                        at: Some(AT + 60)
-                    })
-                ),
-            ])
-        );
-    }
-
-    #[test]
-    fn an_entry_written_before_moments_lists_none() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let now = entry_at(&stub, "b7e1", b"a cache entry", AT);
-        let before = Digest::of(b"an older entry");
-        entry_from_before(&stub, CACHE_OF_SITE, "c9d2", &before);
-        let entries = listed(&store(&stub).bound_for("moon", true));
-        assert_eq!(
-            entries["b7e1"],
-            Ok(Pushed {
-                digest: now,
-                at: Some(AT)
-            })
-        );
-        assert_eq!(
-            entries["c9d2"],
-            Ok(Pushed {
-                digest: before,
-                at: None
-            })
-        );
     }
 
     #[test]
@@ -2939,82 +2775,6 @@ mod tests {
             .filter(|a| a.path.contains("/tags/list"))
             .count();
         assert_eq!(pages, 3);
-    }
-
-    #[test]
-    fn an_entry_removed_deletes_its_cache_manifest_alone() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let bytes = entry_at(&stub, "b7e1", b"an empty output", AT);
-        entry_at(&stub, "c9d2", b"an empty output", AT);
-        let (manifest, _) = tagged(&stub, CACHE_OF_SITE, "b7e1");
-        let prune = store(&stub).bound_for("moon", true);
-        let since = stub.asked().len();
-        assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
-            Ok(())
-        );
-        let deletes: Vec<_> = stub.asked()[since..]
-            .iter()
-            .filter(|a| a.method == "DELETE")
-            .cloned()
-            .collect();
-        assert_eq!(
-            deletes.iter().map(|a| a.path.as_str()).collect::<Vec<_>>(),
-            [format!("/v2/{CACHE_OF_SITE}/manifests/{manifest}")]
-        );
-        let held = stub.held(CACHE_OF_SITE).unwrap();
-        assert!(!held.tags.contains_key("b7e1"));
-        assert!(!held.manifests.contains_key(&manifest));
-        assert!(held.blobs.contains_key(&bytes), "the bytes went too");
-        assert_eq!(prune.resolve(&Name::new("cache/c9d2")), Ok(bytes.clone()));
-        assert_eq!(
-            prune.read(&bytes),
-            Ok(Held::Bytes(b"an empty output".to_vec()))
-        );
-        assert_eq!(
-            listed(&prune)
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            ["c9d2"]
-        );
-    }
-
-    #[test]
-    fn a_removal_at_another_digest_is_refused_naming_the_layer() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let bytes = entry_at(&stub, "b7e1", b"a cache entry", AT);
-        let prune = store(&stub).bound_for("moon", true);
-        assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &Digest::of(b"other bytes")),
-            Err(SeamError::refused(
-                prune.source(),
-                Why::NameAt {
-                    at: Some(bytes.clone())
-                },
-                None
-            ))
-        );
-        assert!(stub.asked().iter().all(|a| a.method != "DELETE"));
-        assert_eq!(prune.resolve(&Name::new("cache/b7e1")), Ok(bytes));
-    }
-
-    #[test]
-    fn a_removal_of_a_tag_not_held_is_absent() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let bytes = entry_at(&stub, "b7e1", b"a cache entry", AT);
-        let prune = store(&stub).bound_for("moon", true);
-        assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("c9d2"), &bytes),
-            Err(SeamError::absent(prune.source(), "cache entry c9d2"))
-        );
-        let never = Stub::start(Behaviour::default(), &[]);
-        let prune = store(&never).bound_for("moon", true);
-        assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("c9d2"), &bytes),
-            Err(SeamError::absent(prune.source(), "cache entry c9d2"))
-        );
-        assert!(stub.asked().iter().all(|a| a.method != "DELETE"));
     }
 
     #[test]
@@ -3301,41 +3061,7 @@ mod tests {
     }
 
     #[test]
-    fn ghcr_reads_the_namespaces_type_once() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let (prune, first) = on_github(&stub, "Organization");
-        let second = entry_at(&stub, "c9d2", b"another entry", AT);
-        let login = docker_login(&stub, "ghp_token");
-        logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &first)?;
-            prune.remove_cache_entry(&BuildId::new("c9d2"), &second)
-        })
-        .unwrap();
-        let namespaces = stub
-            .api_asked()
-            .iter()
-            .filter(|a| a.path == "/users/acme")
-            .count();
-        assert_eq!(namespaces, 1);
-    }
-
-    #[test]
-    fn ghcr_escapes_the_package_name() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let (prune, bytes) = on_github(&stub, "Organization");
-        let login = docker_login(&stub, "ghp_token");
-        logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
-        })
-        .unwrap();
-        for asked in &stub.api_asked()[1..] {
-            let (_, package) = asked.path.split_once("/packages/container/").unwrap();
-            assert!(
-                package.starts_with(&format!("{PACKAGE}/versions")),
-                "{}",
-                asked.path
-            );
-        }
+    fn ghcr_alone_removes_through_githubs_api() {
         assert!(Registry::new("ghcr.io/boomdrivedev")
             .unwrap()
             .github
@@ -3438,21 +3164,6 @@ mod tests {
     }
 
     #[test]
-    fn a_declared_components_version_is_a_tag_of_its_own_repository() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let store = store(&stub);
-        let version = published(&store, "lib", &[("eco", "lib")]);
-        let name = Name::new("lib:lib-v1.2.0");
-        store.name(&name, &version.index, None).unwrap();
-        assert_eq!(store.resolve(&name), Ok(version.index.clone()));
-        let held = stub.held("acme/store/acme/site/lib").unwrap();
-        assert_eq!(held.tags.get("lib-v1.2.0"), Some(&version.index));
-        let own = stub.held("acme/store/acme/site").unwrap();
-        assert!(!own.tags.contains_key("lib-v1.2.0"));
-        assert!(!own.tags.contains_key("lib_3alib-v1.2.0"));
-    }
-
-    #[test]
     fn two_components_channels_of_one_name_are_tags_of_their_own_repositories() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let store = store(&stub);
@@ -3538,37 +3249,6 @@ mod tests {
                 "acme/store/acme/site/lib",
                 "acme/store/artifact/eco/site"
             ]
-        );
-    }
-
-    #[test]
-    fn two_repositories_components_of_one_name_are_held_apart() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let (site, app) = (
-            store_for(&stub, "acme", "site"),
-            store_for(&stub, "acme", "app"),
-        );
-        let ours = published(&site, "lib", &[("eco", "site-lib")]);
-        let theirs = published(&app, "lib", &[("eco", "app-lib")]);
-        assert_ne!(ours.index, theirs.index);
-        let name = Name::new("lib:lib-v1.0.0");
-        site.name(&name, &ours.index, None).unwrap();
-        app.name(&name, &theirs.index, None).unwrap();
-        assert_eq!(site.resolve(&name), Ok(ours.index.clone()));
-        assert_eq!(app.resolve(&name), Ok(theirs.index.clone()));
-        assert_eq!(
-            stub.held("acme/store/acme/site/lib")
-                .unwrap()
-                .tags
-                .get("lib-v1.0.0"),
-            Some(&ours.index)
-        );
-        assert_eq!(
-            stub.held("acme/store/acme/app/lib")
-                .unwrap()
-                .tags
-                .get("lib-v1.0.0"),
-            Some(&theirs.index)
         );
     }
 
@@ -3984,32 +3664,6 @@ mod tests {
     }
 
     #[test]
-    fn a_declared_components_index_is_held_in_its_repository_untagged_from_the_put() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let store = store(&stub);
-        let version = published(&store, "lib", &[("eco", "lib"), ("eco", "lib-docs")]);
-        let held = stub.held("acme/store/acme/site/lib").unwrap();
-        for digest in std::iter::once(&version.index).chain(&version.artifacts) {
-            assert!(held.manifests.contains_key(digest), "{digest} not held");
-        }
-        for blob in &version.blobs {
-            assert!(held.blobs.contains_key(blob), "{blob} not held");
-        }
-        // The index is untagged; the attestation attached to it after the
-        // put is held beside it, listed in its referrers tag.
-        assert_eq!(
-            held.tags.keys().collect::<Vec<_>>(),
-            [&tag::referrers(version.index.hex())],
-            "{:?}",
-            held.tags
-        );
-        assert_eq!(held.manifests.len(), 5, "{:?}", held.manifests.keys());
-        let own = stub.held("acme/store/acme/site").unwrap();
-        assert!(own.manifests.contains_key(&version.index));
-        assert_eq!(store.claims_of(&version.index).unwrap().len(), 1);
-    }
-
-    #[test]
     fn an_index_its_components_repository_lacks_is_held_there_before_a_channels_tag() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let store = store(&stub);
@@ -4372,31 +4026,6 @@ mod tests {
     }
 
     #[test]
-    fn a_scoped_packages_name_is_escaped_into_one_path_component() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let store = store(&stub);
-        let first = published(&store, "web", &[("npm", "@acme/site")]);
-        let second = published(&store, "other", &[("npm", "acme-site")]);
-        let (scoped, plain) = (
-            named("npm", "@acme/site", "1.3.0"),
-            named("npm", "acme-site", "1.3.0"),
-        );
-        store.name(&scoped, &first.index, None).unwrap();
-        store.name(&plain, &second.index, None).unwrap();
-        assert_eq!(store.resolve(&scoped), Ok(first.index.clone()));
-        assert_eq!(store.resolve(&plain), Ok(second.index.clone()));
-        let tags = |repository: &str| stub.held(repository).unwrap().tags;
-        assert_eq!(
-            tags("acme/store/artifact/npm/0_40acme_2fsite").get("1.3.0"),
-            Some(&first.index)
-        );
-        assert_eq!(
-            tags("acme/store/artifact/npm/acme-site").get("1.3.0"),
-            Some(&second.index)
-        );
-    }
-
-    #[test]
     fn a_declined_mount_uploads_the_bytes_before_the_manifests_and_the_tag() {
         let stub = Stub::start(
             Behaviour {
@@ -4474,29 +4103,6 @@ mod tests {
                 "{blob} was not uploaded under its digest"
             );
         }
-    }
-
-    #[test]
-    fn a_second_name_in_a_repository_holding_the_index_writes_the_tag_alone() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let store = store(&stub);
-        let version = published(&store, "web", &[("eco", "site")]);
-        store
-            .name(&named("eco", "site", "1.3.0"), &version.index, None)
-            .unwrap();
-        let before = stub.asked().len();
-        store
-            .name(&named("eco", "site", "1.3.0-again"), &version.index, None)
-            .unwrap();
-        let writes: Vec<String> = stub.asked()[before..]
-            .iter()
-            .filter(|a| a.method == "PUT" || a.method == "POST")
-            .map(|a| a.path.clone())
-            .collect();
-        assert_eq!(
-            writes,
-            ["/v2/acme/store/artifact/eco/site/manifests/1.3.0-again"]
-        );
     }
 
     #[test]
@@ -4655,14 +4261,5 @@ mod tests {
             let words = refused(Registry::new(text));
             assert!(words.contains(&format!("{text:?}")), "{text}: {words}");
         }
-    }
-
-    #[test]
-    fn the_next_page_is_read_from_a_link_header() {
-        assert_eq!(
-            next(r#"</v2/timber/referrers/sha256:00?n=10&last=x>; rel="next""#).as_deref(),
-            Some("/v2/timber/referrers/sha256:00?n=10&last=x")
-        );
-        assert_eq!(next(r#"</v2/x>; rel="prev""#), None);
     }
 }

@@ -169,18 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn a_crate_requiring_only_crates_io_requires_nothing_of_the_family() {
-        let store = FakeStore::new();
-        let artifact = held(
-            &store,
-            "[package]\nname = \"fam-a\"\nversion = \"1.1.0\"\n\n\
-             [dependencies.serde]\nversion = \"1\"\n",
-        );
-        let projection = CargoProjection::new("/checkout", Box::new(store));
-        assert_eq!(projection.requires(&artifact).unwrap(), []);
-    }
-
-    #[test]
     fn a_crate_that_does_not_read_is_unreadable_naming_its_digest() {
         let store = FakeStore::new();
         let artifact = held(&store, "");

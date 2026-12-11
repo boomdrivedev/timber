@@ -353,10 +353,11 @@ pub struct NamedSigner {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use serde_json::json;
 
     use super::*;
-    use crate::round_trip;
+    use crate::arbitrary;
 
     fn claim(build: Option<&str>) -> Claim {
         Claim {
@@ -382,28 +383,6 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_reads_back_from_its_envelope() {
-        let c = claim(Some("b7e1"));
-        assert_eq!(Claim::from_envelope(&sealed(&c, "host")), Some(c));
-    }
-
-    #[test]
-    fn a_claim_with_no_build_identity_reads_back_with_none() {
-        let c = claim(None);
-        let back = Claim::from_envelope(&sealed(&c, "host")).unwrap();
-        assert_eq!(back.build, None);
-        assert_eq!(back, c);
-        let statement: Value = serde_json::from_slice(&c.payload()).unwrap();
-        assert!(statement["predicate"].get("build").is_none(), "{statement}");
-        assert_eq!(
-            serde_json::from_str::<Claim>(&serde_json::to_string(&c).unwrap())
-                .unwrap()
-                .build,
-            None
-        );
-    }
-
-    #[test]
     fn the_payload_is_an_in_toto_statement_about_the_digest() {
         let c = claim(Some("b7e1"));
         let statement: Value = serde_json::from_slice(&c.payload()).unwrap();
@@ -421,180 +400,117 @@ mod tests {
         assert_eq!(c.payload(), claim(Some("b7e1")).payload());
     }
 
-    #[test]
-    fn every_kind_reads_back_from_its_predicate_type() {
-        assert!(ClaimKind::ALL.contains(&ClaimKind::Link));
-        for kind in ClaimKind::ALL {
-            let c = Claim {
+    fn claims() -> impl Strategy<Value = Claim> {
+        (
+            arbitrary::digest(),
+            arbitrary::kind(),
+            arbitrary::revision(),
+            proptest::option::of(arbitrary::build()),
+            arbitrary::json(),
+        )
+            .prop_map(|(subject, kind, revision, build, body)| Claim {
+                subject,
                 kind,
-                ..claim(None)
-            };
-            assert_eq!(
-                Claim::from_envelope(&sealed(&c, "host")).unwrap().kind,
-                kind
+                revision,
+                build,
+                body,
+            })
+    }
+
+    proptest! {
+        /// Every claim reads back from the envelope its signer seals it
+        /// in, whatever its kind, build and body, under the predicate type
+        /// its kind is written as; a claim of no build writes none, so a
+        /// claim made before builds keeps its bytes
+        /// (every-claim-names-its-revision-and-its-build,
+        /// timber-signs-under-the-public-catalogue-of-claim-kinds).
+        #[test]
+        fn every_claim_reads_back_from_its_envelope(
+            claim in claims(),
+            signature in arbitrary::signature(),
+        ) {
+            let envelope = Envelope::signed(IN_TOTO, claim.payload(), signature);
+            prop_assert_eq!(Claim::from_envelope(&envelope), Some(claim.clone()));
+            let statement: Value = serde_json::from_slice(&claim.payload()).unwrap();
+            let kind = serde_json::to_value(claim.kind).unwrap();
+            prop_assert_eq!(
+                &statement["predicateType"],
+                &json!(format!("{PREDICATES}{}/v1", kind.as_str().unwrap()))
             );
+            prop_assert_eq!(statement["predicate"].get("build").is_none(), claim.build.is_none());
+            crate::round_trip(claim);
+        }
+
+        /// A publish's link reads back from its claim naming its index,
+        /// its revision and each verdict in order, and no claim of another
+        /// kind or naming a build reads as one
+        /// (every-publish-signs-a-link-to-its-landing).
+        #[test]
+        fn a_link_reads_back_from_its_claim_and_from_no_other(
+            index in arbitrary::digest(),
+            revision in arbitrary::revision(),
+            verdicts in prop::collection::vec(arbitrary::digest(), 0..4),
+            other in arbitrary::kind(),
+            build in arbitrary::build(),
+        ) {
+            let link = Link { index, revision, verdicts };
+            let made = link.claim();
+            prop_assert_eq!(made.build.clone(), None);
+            let back = Claim::from_envelope(&sealed(&made, "main")).unwrap();
+            prop_assert_eq!(Link::of(&back), Some(link.clone()));
+            let named = Claim { build: Some(build), ..back.clone() };
+            prop_assert_eq!(Link::of(&named), None);
+            if other != ClaimKind::Link {
+                prop_assert_eq!(Link::of(&Claim { kind: other, ..back }), None);
+            }
+            crate::round_trip(link);
+        }
+
+        /// An envelope, timber's own or another party's carried as made,
+        /// reads back from its canonical JSON byte for byte with the same
+        /// digest, its signatures in order with their key ids and
+        /// material, an empty key id and no material written as nothing;
+        /// carried in a claim's body it reads back the same; and one
+        /// holding any number of signatures but one is no claim of
+        /// timber's form (timber-signs-only-what-its-own-party-observed,
+        /// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+        #[test]
+        fn an_envelope_reads_back_byte_for_byte_with_its_digest(
+            envelope in arbitrary::envelope(),
+            found in arbitrary::words(),
+        ) {
+            let bytes = canonical(&envelope);
+            let back: Envelope = serde_json::from_slice(&bytes).unwrap();
+            prop_assert_eq!(&back, &envelope);
+            prop_assert_eq!(back.digest(), envelope.digest());
+            let written: Value = serde_json::from_slice(&bytes).unwrap();
+            for (signature, written) in envelope.signatures.iter().zip(written["signatures"].as_array().unwrap()) {
+                prop_assert_eq!(written.get("keyid").is_none(), signature.keyid.is_empty());
+                prop_assert_eq!(written.get("material").is_none(), signature.material.is_none());
+            }
+            if envelope.signatures.len() != 1 {
+                prop_assert_eq!(envelope.sole(), None);
+                prop_assert_eq!(Claim::from_envelope(&envelope), None);
+            }
+            let carrier = Claim {
+                kind: ClaimKind::Carried,
+                body: json!({"found": found, "envelope": envelope}),
+                ..claim(Some("b7e1"))
+            };
+            let carried = Claim::from_envelope(&sealed(&carrier, "host")).unwrap();
+            let found: Envelope = serde_json::from_value(carried.body["envelope"].clone()).unwrap();
+            prop_assert_eq!(found.digest(), envelope.digest());
+            prop_assert_eq!(found, envelope);
         }
     }
 
     #[test]
-    fn a_layout_policy_about_an_index_reads_back_with_its_revision_and_body() {
-        let required = json!({"claims": [{
-            "kind": "promotion",
-            "check": null,
-            "signers": [{
-                "id": "main",
-                "verified_by": "main's key",
-                "kinds": ["promotion"],
-                "checks": [],
-            }],
-        }]});
-        let c = Claim {
-            subject: Digest::of(b"index"),
-            kind: ClaimKind::LayoutPolicy,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body: required.clone(),
-        };
-        let statement: Value = serde_json::from_slice(&c.payload()).unwrap();
+    fn a_signature_with_no_material_is_written_as_before() {
+        let e = Envelope::signed("t", b"p".to_vec(), signature("host", "", &[1, 2]));
         assert_eq!(
-            statement["predicateType"],
-            "https://agentplot.github.io/timber/claim/layout_policy/v1"
+            String::from_utf8(canonical(&e)).unwrap(),
+            r#"{"payload_type":"t","payload":[112],"signatures":[{"signer":"host","sig":[1,2]}]}"#
         );
-        let back = Claim::from_envelope(&sealed(&c, "host")).unwrap();
-        assert_eq!(back.kind, ClaimKind::LayoutPolicy);
-        assert_eq!(back.subject, Digest::of(b"index"));
-        assert_eq!(back.revision, Revision::new("4f2a9c1"));
-        assert_eq!(back.build, None);
-        assert_eq!(back.body, required);
-        assert_eq!(
-            serde_json::to_value(ClaimKind::LayoutPolicy).unwrap(),
-            "layout_policy"
-        );
-    }
-
-    #[test]
-    fn a_report_about_an_index_is_written_under_timbers_own_report_type() {
-        let c = Claim {
-            subject: Digest::of(b"index"),
-            kind: ClaimKind::Report,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body: json!({"environment": "first", "component": "web"}),
-        };
-        let statement: Value = serde_json::from_slice(&c.payload()).unwrap();
-        assert_eq!(
-            statement["predicateType"],
-            "https://agentplot.github.io/timber/claim/report/v1"
-        );
-        assert_eq!(Claim::from_envelope(&sealed(&c, "deployer")), Some(c));
-        assert_eq!(serde_json::to_value(ClaimKind::Report).unwrap(), "report");
-        assert_eq!(
-            serde_json::from_value::<ClaimKind>(json!("report")).unwrap(),
-            ClaimKind::Report
-        );
-        round_trip(ClaimKind::Report);
-    }
-
-    #[test]
-    fn a_link_reads_back_naming_its_revision_and_each_verdict_in_order() {
-        let verdicts = vec![Digest::of(b"test passed"), Digest::of(b"lint failed")];
-        let link = Link {
-            index: Digest::of(b"index"),
-            revision: Revision::new("4f2a9c1"),
-            verdicts: verdicts.clone(),
-        };
-        let c = link.claim();
-        let statement: Value = serde_json::from_slice(&c.payload()).unwrap();
-        assert_eq!(
-            statement["predicateType"],
-            "https://agentplot.github.io/timber/claim/link/v1"
-        );
-        assert!(statement["predicate"].get("build").is_none(), "{statement}");
-        assert_eq!(
-            statement["predicate"]["body"],
-            json!({"landing": {"verdicts": [verdicts[0].as_str(), verdicts[1].as_str()]}})
-        );
-        let back = Claim::from_envelope(&sealed(&c, "main")).unwrap();
-        assert_eq!(back.kind, ClaimKind::Link);
-        assert_eq!(back.subject, Digest::of(b"index"));
-        assert_eq!(back.revision, Revision::new("4f2a9c1"));
-        assert_eq!(back.build, None);
-        assert_eq!(Link::of(&back), Some(link.clone()));
-        assert_eq!(Link::of(&back).unwrap().verdicts, verdicts);
-        assert_eq!(serde_json::to_value(ClaimKind::Link).unwrap(), "link");
-
-        let reordered = Link {
-            verdicts: vec![verdicts[1].clone(), verdicts[0].clone()],
-            ..link.clone()
-        };
-        assert_ne!(reordered.claim().payload(), c.payload());
-
-        assert_eq!(
-            Link::of(&Claim {
-                kind: ClaimKind::LayoutPolicy,
-                ..c.clone()
-            }),
-            None
-        );
-        assert_eq!(
-            Link::of(&Claim {
-                body: json!({"outputs": ["site"]}),
-                ..c.clone()
-            }),
-            None
-        );
-        assert_eq!(
-            Link::of(&Claim {
-                build: Some(BuildId::new("b7e1")),
-                ..c
-            }),
-            None
-        );
-    }
-
-    #[test]
-    fn a_link_of_a_landing_with_no_verdict_names_none() {
-        let link = Link {
-            index: Digest::of(b"index"),
-            revision: Revision::new("4f2a9c1"),
-            verdicts: vec![],
-        };
-        let c = link.claim();
-        assert_eq!(c.body, json!({"landing": {"verdicts": []}}));
-        let back = Link::of(&Claim::from_envelope(&sealed(&c, "main")).unwrap()).unwrap();
-        assert_eq!(back.revision, Revision::new("4f2a9c1"));
-        assert_eq!(back.verdicts, Vec::<Digest>::new());
-        assert_eq!(back, link);
-    }
-
-    #[test]
-    fn the_same_envelope_gives_the_same_digest() {
-        let e = sealed(&claim(None), "main");
-        let held_elsewhere: Envelope = serde_json::from_slice(&canonical(&e)).unwrap();
-        assert_eq!(e.digest(), held_elsewhere.digest());
-        assert_eq!(e.digest(), e.clone().digest());
-        assert_ne!(e.digest(), sealed(&claim(Some("b7e1")), "main").digest());
-        assert_ne!(e.digest(), sealed(&claim(None), "other").digest());
-    }
-
-    #[test]
-    fn a_claim_holding_another_partys_envelope_reads_it_back_byte_for_byte() {
-        let theirs = Envelope::signed(
-            "application/vnd.their-own+json",
-            vec![0xff, 0x00, b'{', 0x80, b'"'],
-            signature("landing", "", &[9, 8, 7, 0]),
-        );
-        let carrier = Claim {
-            kind: ClaimKind::Carried,
-            body: json!({"found": "the landing's record", "envelope": theirs}),
-            ..claim(Some("b7e1"))
-        };
-        let back = Claim::from_envelope(&sealed(&carrier, "host")).unwrap();
-        let found: Envelope = serde_json::from_value(back.body["envelope"].clone()).unwrap();
-        assert_eq!(found, theirs);
-        assert_eq!(found.payload, theirs.payload);
-        assert_eq!(found.signatures, theirs.signatures);
-        assert_eq!(found.digest(), theirs.digest());
     }
 
     #[test]
@@ -627,126 +543,5 @@ mod tests {
             ..sealed(&c, "landing")
         };
         assert_eq!(Claim::from_envelope(&not_json), None);
-    }
-
-    #[test]
-    fn every_type_round_trips_through_json() {
-        round_trip(SignerId::new("main"));
-        round_trip(Check::new("test"));
-        for kind in ClaimKind::ALL {
-            round_trip(kind);
-        }
-        assert!(ClaimKind::ALL.contains(&ClaimKind::Link));
-        round_trip(Link {
-            index: Digest::of(b"index"),
-            revision: Revision::new("4f2a9c1"),
-            verdicts: vec![Digest::of(b"verdict")],
-        });
-        round_trip(claim(None));
-        round_trip(claim(Some("b7e1")));
-        round_trip(sealed(&claim(None), "host"));
-        round_trip(signature("host", "", &[0, 255]));
-        round_trip(signature("host", "SHA256:4kq0", &[0, 255]));
-        round_trip(NamedSigner {
-            id: SignerId::new("landing"),
-            verified_by: "a key's name".into(),
-            kinds: vec![ClaimKind::Verdict],
-            checks: vec![Check::new("test"), Check::new("lint")],
-        });
-    }
-
-    #[test]
-    fn an_envelope_of_two_signatures_round_trips_in_order_with_its_key_ids() {
-        let theirs = Envelope {
-            payload_type: IN_TOTO.into(),
-            payload: b"{\"_type\":\"theirs\"}".to_vec(),
-            signatures: vec![
-                signature("forge", "SHA256:f0rge", &[9, 8]),
-                signature("box", "SHA256:b0x", &[7, 6, 0]),
-            ],
-        };
-        let json = serde_json::to_value(&theirs).unwrap();
-        assert_eq!(json["signatures"][0]["keyid"], "SHA256:f0rge", "{json}");
-        assert_eq!(json["signatures"][1]["keyid"], "SHA256:b0x", "{json}");
-        let back: Envelope = serde_json::from_value(json).unwrap();
-        assert_eq!(back, theirs);
-        assert_eq!(
-            back.signatures
-                .iter()
-                .map(|s| (s.signer.as_str(), s.keyid.as_str()))
-                .collect::<Vec<_>>(),
-            [("forge", "SHA256:f0rge"), ("box", "SHA256:b0x")]
-        );
-        assert_eq!(back.sole(), None);
-        round_trip(theirs);
-    }
-
-    #[test]
-    fn a_key_id_left_empty_is_not_written() {
-        let json = serde_json::to_value(sealed(&claim(None), "host")).unwrap();
-        let [written] =
-            <[Value; 1]>::try_from(json["signatures"].as_array().unwrap().clone()).unwrap();
-        assert!(written.get("keyid").is_none(), "{written}");
-        let back: Signature = serde_json::from_value(written).unwrap();
-        assert_eq!(back.keyid, "");
-    }
-
-    #[test]
-    fn a_workflow_identitys_signature_reads_back_with_its_material() {
-        let material = json!({
-            "certificate": {"rawBytes": "MIIC…"},
-            "tlogEntries": [{"logIndex": "25", "inclusionProof": {"checkpoint": {"envelope": "log\n25\n"}}}],
-        });
-        let signed = Envelope::signed(
-            IN_TOTO,
-            claim(None).payload(),
-            Signature {
-                material: Some(material.clone()),
-                ..signature("main", "", &[1, 2, 3])
-            },
-        );
-        let back: Envelope = serde_json::from_slice(&canonical(&signed)).unwrap();
-        assert_eq!(back, signed);
-        assert_eq!(back.sole().unwrap().material, Some(material));
-        assert_eq!(back.digest(), signed.digest());
-        round_trip(signed);
-    }
-
-    #[test]
-    fn a_signature_with_no_material_is_written_as_before() {
-        let e = Envelope::signed("t", b"p".to_vec(), signature("host", "", &[1, 2]));
-        assert_eq!(
-            String::from_utf8(canonical(&e)).unwrap(),
-            r#"{"payload_type":"t","payload":[112],"signatures":[{"signer":"host","sig":[1,2]}]}"#
-        );
-        let written = serde_json::to_value(e.sole().unwrap()).unwrap();
-        assert!(written.get("material").is_none(), "{written}");
-        let back: Signature = serde_json::from_value(written).unwrap();
-        assert_eq!(back.material, None);
-    }
-
-    #[test]
-    fn timbers_form_with_two_signatures_or_none_is_no_claim() {
-        let c = claim(Some("b7e1"));
-        let one = sealed(&c, "host");
-        assert_eq!(one.sole(), Some(&signature("host", "", &[1, 2, 3])));
-        assert_eq!(Claim::from_envelope(&one), Some(c.clone()));
-
-        let two = Envelope {
-            signatures: vec![
-                signature("host", "", &[1, 2, 3]),
-                signature("main", "", &[4]),
-            ],
-            ..one.clone()
-        };
-        assert_eq!(two.sole(), None);
-        assert_eq!(Claim::from_envelope(&two), None);
-
-        let none = Envelope {
-            signatures: vec![],
-            ..one
-        };
-        assert_eq!(none.sole(), None);
-        assert_eq!(Claim::from_envelope(&none), None);
     }
 }

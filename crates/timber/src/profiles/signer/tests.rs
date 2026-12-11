@@ -58,36 +58,32 @@ fn binding_of(
     )
 }
 
+/// Each profile's `[signing]` reads as that profile, signing as the
+/// identity it names: a KMS key as its ARN, a workflow identity and a
+/// host key as their signer.
 #[test]
-fn kms_alone_reads_as_the_key_service_signer_named_by_its_arn() {
-    let read = signing(&format!("kms = \"{ARN}\"")).unwrap();
-    assert_eq!(read, Signing::Kms(key()));
-    assert_eq!(read.signer(), SignerId::new(ARN));
-}
-
-#[test]
-fn a_workflow_identity_reads_as_its_signer_with_no_key() {
-    let read = signing("signer = \"main\"\nworkflow = \"github-actions\"").unwrap();
-    assert_eq!(
-        read,
-        Signing::Workflow {
-            signer: SignerId::new("main"),
-        }
-    );
-    assert_eq!(read.signer(), SignerId::new("main"));
-}
-
-#[test]
-fn a_host_key_reads_as_before() {
-    let read = signing("signer = \"laptop\"\nkey = \"~/.config/timber/signing\"").unwrap();
-    assert_eq!(
-        read,
-        Signing::HostKey {
-            signer: SignerId::new("laptop"),
-            key: PathBuf::from("/home/a/.config/timber/signing"),
-        }
-    );
-    assert_eq!(read.signer(), SignerId::new("laptop"));
+fn each_profiles_signing_reads_as_it_and_signs_as_its_identity() {
+    for (text, read, signer) in [
+        (format!("kms = \"{ARN}\""), Signing::Kms(key()), ARN),
+        (
+            "signer = \"main\"\nworkflow = \"github-actions\"".into(),
+            Signing::Workflow {
+                signer: SignerId::new("main"),
+            },
+            "main",
+        ),
+        (
+            "signer = \"laptop\"\nkey = \"~/.config/timber/signing\"".into(),
+            Signing::HostKey {
+                signer: SignerId::new("laptop"),
+                key: PathBuf::from("/home/a/.config/timber/signing"),
+            },
+            "laptop",
+        ),
+    ] {
+        assert_eq!(signing(&text), Ok(read.clone()), "{text}");
+        assert_eq!(read.signer(), SignerId::new(signer), "{text}");
+    }
 }
 
 #[test]
@@ -502,12 +498,8 @@ mod own {
     }
 
     #[test]
-    fn a_host_naming_no_signing_has_no_own_signer_to_trust() {
+    fn a_host_naming_no_signing_or_signing_with_the_given_key_has_no_own_signer_to_trust() {
         assert_eq!(own(None), Ok(None));
-    }
-
-    #[test]
-    fn a_host_signing_with_the_given_key_has_no_own_signer_to_trust() {
         let dir = TempDir::new().unwrap();
         let (key, _) = key_and_public_half(dir.path());
         let given = Signing::Given {

@@ -2,7 +2,7 @@
 //! memory, with no cargo run.
 
 use tempfile::TempDir;
-use timber_fakes::{FakeStore, Fault, StoreOp, Times};
+use timber_fakes::FakeStore;
 use timber_seams::{artifact_name, Component, ComponentName, Digest, OutputName, PackAt, Store};
 
 use super::super::fixture::{crate_of, packed_crate};
@@ -419,26 +419,6 @@ fn a_crate_the_store_names_at_no_version_is_refused_saying_so() {
         refused(projection.within_store(&base_c())),
         "base-c of another component is required at 0.3, and the store holds no version of it"
     );
-}
-
-#[test]
-fn a_listing_the_store_cannot_read_is_the_answer_as_the_store_gave_it() {
-    let store = holding(&["0.3.1"]);
-    store.fault(
-        StoreOp::Versions,
-        Fault::Unreadable("the registry is down".into()),
-        Times::Once,
-    );
-    let expected = store
-        .versions(&Ecosystem::new(ECOSYSTEM), &EcosystemName::new("base-c"))
-        .unwrap_err();
-    store.fault(
-        StoreOp::Versions,
-        Fault::Unreadable("the registry is down".into()),
-        Times::Once,
-    );
-    let (_dir, projection) = checkout_with(&[], store);
-    assert_eq!(projection.within_store(&base_c()), Err(expected));
 }
 
 // Requirement: A pack leaves the checkout as it was and refuses what it

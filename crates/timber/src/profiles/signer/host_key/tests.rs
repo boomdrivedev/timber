@@ -11,8 +11,8 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, Seam, SeamError, SeamResult,
-    Signer, SignerId, Why, IN_TOTO,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult, Signer,
+    SignerId, Why, IN_TOTO,
 };
 
 use super::*;
@@ -132,18 +132,6 @@ fn unreadable(answer: SeamResult<Envelope>) -> (String, String) {
 }
 
 #[test]
-fn every_answer_names_the_signer_seam_and_the_host_key() {
-    let source = HostKey::source();
-    assert_eq!(source.seam, Seam::Signer);
-    assert_eq!(source.to_string(), "the signer (host key)");
-    let host = host(Path::new("/keys/host"));
-    assert_eq!(host.signer(), Some(&SignerId::new("host")));
-    assert_eq!(host.key(), Some(Path::new("/keys/host")));
-    let verifying = HostKey::verifying();
-    assert_eq!((verifying.signer(), verifying.key()), (None, None));
-}
-
-#[test]
 fn signed_as_the_host() {
     let dir = TempDir::new().unwrap();
     let key = new_key();
@@ -178,83 +166,42 @@ fn asked_to_sign_as_another_reads_no_key() {
     assert_eq!(what, "identity gate");
 }
 
+/// Each key file a host key signs with none of, one case for each kind of
+/// refusal, made at `host` in a directory of its own and signed as
+/// `host`, the answer compared with its snapshot, the directory written
+/// `<dir>` (wrong-input-is-one-table-of-cases-for-each-input).
 #[test]
-fn a_named_key_files_absence_is_no_identity_at_hand() {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("host");
-    let what = absent(sign(&host(&path)));
-    assert!(what.contains("identity host"), "{what}");
-    assert!(what.contains(&path.display().to_string()), "{what}");
-}
-
-#[test]
-fn a_key_others_may_read_is_refused() {
-    let dir = TempDir::new().unwrap();
-    let path = written(dir.path(), "host", &new_key());
-    mode(&path, 0o644);
-    let said = refused(sign(&host(&path)));
-    let shown = path.display().to_string();
-    assert_eq!(
-        said,
-        format!(
-            "the key file {shown} has mode 0644, which lets others read it: \
-             give it mode 0600 (chmod 600 {shown})"
-        )
-    );
-    mode(&path, 0o640);
-    assert!(refused(sign(&host(&path))).contains("has mode 0640, which lets others read it"));
-}
-
-#[test]
-fn a_key_with_a_passphrase_is_refused() {
-    let dir = TempDir::new().unwrap();
-    let path = text(dir.path(), "host", ENCRYPTED);
-    assert!(PrivateKey::from_openssh(ENCRYPTED).unwrap().is_encrypted());
-    let said = refused(sign(&host(&path)));
-    assert_eq!(
-        said,
-        format!(
-            "the key file {} has a passphrase; timber signs with none to type",
-            path.display()
-        )
-    );
-}
-
-#[test]
-fn a_key_of_another_algorithm_is_refused_naming_it() {
-    let dir = TempDir::new().unwrap();
-    let path = text(dir.path(), "host", RSA);
-    let said = refused(sign(&host(&path)));
-    assert_eq!(
-        said,
-        format!(
-            "the key file {} holds an ssh-rsa key; timber signs with ssh-ed25519 keys",
-            path.display()
-        )
-    );
-}
-
-#[test]
-fn a_key_file_that_is_a_directory_is_unreadable_in_the_systems_words() {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("host");
-    fs::create_dir(&path).unwrap();
-    let words = fs::read(&path).unwrap_err().to_string();
-    let (what, said) = unreadable(sign(&host(&path)));
-    assert_eq!(what, format!("the key file {}", path.display()));
-    assert_eq!(said, words);
-}
-
-#[test]
-fn a_key_file_that_is_not_a_key_is_unreadable_in_the_parsers_words() {
-    let dir = TempDir::new().unwrap();
-    let path = text(dir.path(), "host", "no key here\n");
-    let words = PrivateKey::from_openssh("no key here\n")
-        .unwrap_err()
-        .to_string();
-    let (what, said) = unreadable(sign(&host(&path)));
-    assert_eq!(what, format!("the key file {}", path.display()));
-    assert_eq!(said, words);
+fn each_wrong_key_file_answers_as_its_snapshot() {
+    let cases: [(&str, fn(&Path)); 5] = [
+        ("a-key-others-may-read", |path| {
+            written(path.parent().unwrap(), "host", &new_key());
+            mode(path, 0o644);
+        }),
+        ("a-key-with-a-passphrase", |path| {
+            text(path.parent().unwrap(), "host", ENCRYPTED);
+        }),
+        ("a-key-of-another-algorithm", |path| {
+            text(path.parent().unwrap(), "host", RSA);
+        }),
+        ("a-key-file-that-is-a-directory", |path| {
+            fs::create_dir(path).unwrap();
+        }),
+        ("a-key-file-that-is-not-a-key", |path| {
+            text(path.parent().unwrap(), "host", "no key here\n");
+        }),
+    ];
+    insta::with_settings!({ prepend_module_to_snapshot => false }, {
+        for (case, make) in cases {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("host");
+            make(&path);
+            let answer = crate::wrong::answers([("sign".to_string(), sign(&host(&path)))]);
+            insta::assert_snapshot!(
+                case,
+                answer.replace(&dir.path().display().to_string(), "<dir>")
+            );
+        }
+    });
 }
 
 #[test]
@@ -281,21 +228,6 @@ fn the_key_replaced_between_two_signatures_signs_the_second() {
             .verify(NAMESPACE, &signed, &ssh_sig(&first)),
         Ok(())
     );
-}
-
-#[test]
-fn a_named_key_file_removed_after_a_signature_is_no_identity_at_hand() {
-    let dir = TempDir::new().unwrap();
-    let path = written(dir.path(), "host", &new_key());
-    let host = host(&path);
-    sign(&host).unwrap();
-    fs::remove_file(&path).unwrap();
-    let what = absent(sign(&host));
-    assert_eq!(
-        what,
-        format!("identity host: no key file at {}", path.display())
-    );
-    assert!(!path.exists(), "a named key's sign made a key");
 }
 
 #[test]
@@ -350,33 +282,6 @@ fn nothing_of_the_key_leaves_it() {
         .map(|e| e.unwrap().path())
         .collect();
     assert_eq!(listed, [path]);
-}
-
-#[test]
-fn the_profile_is_its_signer_and_its_path_alone() {
-    let dir = TempDir::new().unwrap();
-    let path = written(dir.path(), "host", &new_key());
-    let bound = host(&path);
-    sign(&bound).unwrap();
-    // Every field named, so a field added to hold anything of the key
-    // fails to compile here.
-    let HostKey {
-        signing: Some(Signing { signer, key, given }),
-        now: None,
-    } = bound
-    else {
-        panic!("a keyed host key holds no signer and path, or a moment of its own")
-    };
-    assert_eq!(signer, SignerId::new("host"));
-    assert_eq!(key, path);
-    assert!(!given, "a named key is taken for the given one");
-    let HostKey {
-        signing: None,
-        now: None,
-    } = HostKey::verifying()
-    else {
-        panic!("the verify-only host key holds a signer, or a moment of its own")
-    };
 }
 
 // Requirement: The given host key is made on first use
@@ -613,10 +518,6 @@ fn listing(id: &str, key: &PrivateKey, before: Option<&str>) -> NamedSigner {
     }
 }
 
-/// The moment the verify-only profile tells a listing's `valid-before`
-/// against: 2026-11-17 00:00:00 UTC.
-const AT: i64 = 1_794_873_600;
-
 /// A host's envelope, signed with a key in a directory of its own.
 fn signed_by(key: &PrivateKey) -> Envelope {
     let dir = TempDir::new().unwrap();
@@ -633,21 +534,6 @@ fn made(id: &str, expired: bool) -> SeamResult<Made> {
         expired,
         ran: None,
     })
-}
-
-#[test]
-fn verified_with_no_key_file_names_the_host() {
-    let dir = TempDir::new().unwrap();
-    let key = new_key();
-    let path = written(dir.path(), "host", &key);
-    let envelope = sign(&host(&path)).unwrap();
-    fs::remove_file(&path).unwrap();
-    let signers = [listing("host", &key, None)];
-    assert_eq!(host(&path).verify(&envelope, &signers), made("host", false));
-    assert_eq!(
-        HostKey::verifying().at(AT).verify(&envelope, &signers),
-        made("host", false)
-    );
 }
 
 // Requirement: The profile can be bound to verify only

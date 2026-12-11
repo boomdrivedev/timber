@@ -1,27 +1,32 @@
-//! Consumer layouts rendered under a policy, over the fakes.
+//! Consumer layouts rendered under a policy, over the fakes. The layouts'
+//! main paths and the stack of policies a version is judged under are
+//! the conformance suite's layouts scenarios; these tests hold the two
+//! rules of who a claim counts through as property tests, and what the
+//! scenarios leave: a name the store points at no artifact of it, two
+//! publishers' policies that differ, the record's form and place, a
+//! layout left as it was where its render or its policy fails, a sync
+//! refused at a revision not landed, a closure that holds no second
+//! version or writes nothing it cannot read, and two misses at once.
 
 use crate::common;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Barrier};
+use std::sync::{Arc, Barrier};
 use std::thread;
-use std::time::Duration;
 
+use proptest::prelude::*;
 use serde_json::json;
 use tempfile::TempDir;
-use timber_core::render::Kept;
 use timber_core::{
-    artifact_name, judge, layout_policy_body, locate, miss, own_policy, place, policy_for, readers,
-    refresh, render, sync_checkout, Carried, CheckoutAsk, HeldEntry, HeldPin, Landed, Layouts,
-    Located, MissAsk, Own, PinAnswer, PolicyOf, Provenance, Refresh, RenderAsk, RepositoryName,
-    Under, ARTIFACT, CACHE,
+    artifact_name, judge, layout_policy_body, locate, miss, place, policy_for, readers, refresh,
+    render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, Provenance,
+    Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
 use timber_fakes::{FakeProjection, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times};
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
     ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest,
-    Moved, Name, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Range, Required,
+    Moved, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Range, Required,
     RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer, SignerId, Store,
     Verdict, Version, Why,
 };
@@ -95,49 +100,6 @@ fn published(store: &dyn Store, name: &str, version: &str) -> Located {
 }
 
 #[test]
-fn a_pins_name_is_its_ecosystem_name_and_version_under_artifact() {
-    assert_eq!(ARTIFACT, "artifact/");
-    assert_eq!(
-        artifact_name(
-            &eco(),
-            &EcosystemName::new("@scope/pkg"),
-            &Version::new("1.2.0-rc.1")
-        ),
-        Name::new("artifact/eco/@scope/pkg@1.2.0-rc.1")
-    );
-}
-
-#[test]
-fn a_pin_resolves_through_its_index_to_the_artifact_of_its_ecosystem_and_name() {
-    let fakes = Fakes::new();
-    let found = published(&fakes.store, "pkg", "1.1.0");
-    assert_eq!(
-        locate(&fakes.store, &eco(), &pin("pkg", "1.1.0")),
-        Ok(Ok(found.clone()))
-    );
-    assert_eq!(found.artifact.meta, meta(ECO, "pkg", "1.1.0"));
-    let ops: Vec<StoreOp> = fakes.store.calls().into_iter().map(|c| c.op).collect();
-    assert_eq!(
-        ops[ops.len() - 2..],
-        [StoreOp::Resolve, StoreOp::Read],
-        "a pin was found by other means"
-    );
-}
-
-#[test]
-fn a_name_the_store_does_not_hold_is_absent_naming_it() {
-    let fakes = Fakes::new();
-    published(&fakes.store, "pkg", "1.1.0");
-    match locate(&fakes.store, &eco(), &pin("left-pad", "1.3.0")) {
-        Ok(Err(SeamError::Absent(a))) => {
-            assert_eq!(a.source.seam, Seam::Store);
-            assert_eq!(a.what, "name artifact/eco/left-pad@1.3.0");
-        }
-        other => panic!("a third-party pin answered {other:?}"),
-    }
-}
-
-#[test]
 fn a_name_at_no_such_index_is_unreadable_naming_the_name_and_the_digest() {
     let fakes = Fakes::new();
     let store = &fakes.store;
@@ -179,28 +141,6 @@ fn a_name_at_no_such_index_is_unreadable_naming_the_name_and_the_digest() {
     unreadable(&at_nothing, &gone, "is not held");
 }
 
-#[test]
-fn a_store_that_cannot_be_read_is_the_outer_answer() {
-    let fakes = Fakes::new();
-    published(&fakes.store, "pkg", "1.1.0");
-    fakes.store.fault(
-        StoreOp::Resolve,
-        Fault::Unreadable("connection refused".into()),
-        Times::Once,
-    );
-    match locate(&fakes.store, &eco(), &pin("pkg", "1.1.0")) {
-        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
-        other => panic!("an unreachable store answered {other:?}"),
-    }
-    fakes
-        .store
-        .fault(StoreOp::Read, Fault::Refused("denied".into()), Times::Once);
-    assert!(matches!(
-        locate(&fakes.store, &eco(), &pin("pkg", "1.1.0")),
-        Err(SeamError::Refused(r)) if r.said.as_deref() == Some("denied")
-    ));
-}
-
 const CI: &str = "ci";
 const HOST: &str = "host";
 
@@ -233,13 +173,6 @@ fn provenance() -> RequiredClaim {
         signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
         asked_of: AskedOf::Every,
     }
-}
-
-/// `revision` landed on `main` in `fakes`.
-fn landed(fakes: &Fakes, revision: &str) -> Landed {
-    let (main, revision) = (Branch::new("main"), Revision::new(revision));
-    fakes.landing.land(&main, &revision);
-    Landed::check(&fakes.landing, &main, &revision).unwrap()
 }
 
 /// A claim of `kind` about `subject` with `body`, signed as `signer`.
@@ -300,82 +233,6 @@ fn publishers(index: &Digest, claims: &[RequiredClaim], signer: &str) -> Envelop
     )
 }
 
-#[test]
-fn the_consumers_policy_is_read_at_the_landed_revision() {
-    let fakes = Fakes::new();
-    let at = landed(&fakes, "4f2a9c1");
-    fakes.policy.require(
-        Audience::Layout,
-        Required::Layout {
-            claims: vec![provenance()],
-            given: false,
-            signers: vec![],
-        },
-    );
-    let files = vec![
-        named(CI, &[ClaimKind::Promotion], &[]),
-        named(HOST, &[ClaimKind::Provenance], &[]),
-    ];
-    fakes.policy.require_at(
-        at.revision(),
-        Audience::Layout,
-        Required::Layout {
-            claims: vec![promotion(), provenance()],
-            given: false,
-            signers: files.clone(),
-        },
-    );
-    assert_eq!(
-        own_policy(&fakes.policy, &at),
-        Ok(Some(Own {
-            revision: Revision::new("4f2a9c1"),
-            claims: vec![promotion(), provenance()],
-            given: false,
-            signers: files.clone(),
-        }))
-    );
-    let [asked] = <[_; 1]>::try_from(fakes.policy.calls()).unwrap();
-    assert_eq!(asked.op, PolicyOp::PolicyFor);
-    assert_eq!(asked.given["revision"], "4f2a9c1");
-    assert_eq!(asked.given["audience"], "layout");
-
-    fakes.policy.require_at(
-        at.revision(),
-        Audience::Layout,
-        Required::Layout {
-            claims: vec![promotion()],
-            given: true,
-            signers: files.clone(),
-        },
-    );
-    assert_eq!(
-        own_policy(&fakes.policy, &at),
-        Ok(Some(Own {
-            revision: Revision::new("4f2a9c1"),
-            claims: vec![promotion()],
-            given: true,
-            signers: files,
-        })),
-        "the file's given was read as a layout line it writes, or without its signers"
-    );
-}
-
-#[test]
-fn a_consumer_with_no_policy_file_has_none_and_one_unread_answers_its_words() {
-    let fakes = Fakes::new();
-    let at = landed(&fakes, "4f2a9c1");
-    assert_eq!(own_policy(&fakes.policy, &at), Ok(None));
-    fakes.policy.fault(
-        PolicyOp::PolicyFor,
-        Fault::Unreadable("the policy file does not parse".into()),
-        Times::Once,
-    );
-    assert!(matches!(
-        own_policy(&fakes.policy, &at),
-        Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the policy file does not parse")
-    ));
-}
-
 /// The signers the host trusts, its own among them, each by the host's
 /// own key for it, with no claim of its own to make.
 fn trusts(ids: &[&str]) -> Vec<NamedSigner> {
@@ -387,23 +244,6 @@ fn trusts(ids: &[&str]) -> Vec<NamedSigner> {
             checks: vec![],
         })
         .collect()
-}
-
-/// `claim` as the host counts it: its signers that the host trusts, each
-/// verified by the host's key for it.
-fn as_trusted(claim: RequiredClaim, ids: &[&str]) -> RequiredClaim {
-    RequiredClaim {
-        signers: claim
-            .signers
-            .into_iter()
-            .filter(|s| ids.contains(&s.id.as_str()))
-            .map(|s| NamedSigner {
-                verified_by: format!("the host's key for {}", s.id),
-                ..s
-            })
-            .collect(),
-        ..claim
-    }
 }
 
 /// The consumer's policy for layouts at the landed revision requiring
@@ -424,459 +264,90 @@ fn naming(claims: Vec<RequiredClaim>, given: bool, signers: Vec<NamedSigner>) ->
     }
 }
 
-/// The given for a consumer with no policy file: a promotion by the
-/// signers the host trusts, `ids`, each by the host's key for it and
-/// allowed a promotion alone.
-fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
-    let signers = ids
-        .iter()
-        .map(|id| NamedSigner {
-            id: SignerId::new(*id),
-            verified_by: format!("the host's key for {id}"),
-            kinds: vec![ClaimKind::Promotion],
-            checks: vec![],
-        })
-        .collect();
-    let promotion = RequiredClaim {
-        kind: ClaimKind::Promotion,
-        check: None,
-        environment: None,
-        signers,
-        asked_of: AskedOf::Every,
-    };
-    (PolicyOf::Given { revision: None }, vec![promotion])
-}
-
-#[test]
-fn the_consumers_written_line_judges_over_a_publishers_claim() {
-    let fakes = Fakes::new();
-    let index = Digest::of(b"index");
-    let own = consumers(vec![provenance()], false);
-    let on_index = [publishers(&index, &[promotion()], CI)];
-    assert_eq!(
-        policy_for(
-            &fakes.seams(),
-            Some(&own),
-            &trusts(&[CI]),
-            &index,
-            &on_index
-        ),
-        Ok(Ok((
-            PolicyOf::Own {
-                revision: Revision::new("4f2a9c1")
-            },
-            vec![provenance()]
-        )))
-    );
-    assert_eq!(fakes.signer.calls(), [], "the publisher's claim was told");
-}
-
-#[test]
-fn with_no_line_of_its_own_a_version_is_judged_under_its_publishers_through_a_trusted_signer() {
-    let index = Digest::of(b"index");
-    let on_index = [
-        promoted_as(&index, Some(Asker::Ci), CI),
-        publishers(&index, &[promotion(), provenance()], HOST),
-        publishers(&index, &[promotion(), provenance()], CI),
-        publishers(&Digest::of(b"another index"), &[provenance()], CI),
-    ];
-    let files_given = consumers(vec![promotion()], true);
-    for own in [None, Some(&files_given)] {
-        let fakes = Fakes::new();
-        let (policy, claims) =
-            policy_for(&fakes.seams(), own, &trusts(&[CI, HOST]), &index, &on_index)
-                .unwrap()
-                .unwrap();
-        assert_eq!(
-            policy,
-            PolicyOf::Publisher {
-                revision: Revision::new("p1b11s4")
-            },
-            "under {own:?}"
-        );
-        assert_eq!(
-            claims,
-            [
-                as_trusted(promotion(), &[CI]),
-                as_trusted(provenance(), &[HOST])
-            ]
-        );
-        assert_eq!(
-            claims[0].signers[0].verified_by, "the host's key for ci",
-            "the publisher's signer is verified by a key the host does not hold"
-        );
-        assert_eq!(
-            serde_json::to_value(&policy).unwrap(),
-            json!({ "publisher": { "revision": "p1b11s4" } })
-        );
+/// The claim kinds a consumer's file may name a signer for, each with the
+/// check a verdict is read for.
+fn claim_of(kind: usize, check: bool) -> (ClaimKind, Option<Check>) {
+    let check = Check::new(if check { "test" } else { "lint" });
+    match kind {
+        0 => (ClaimKind::Promotion, None),
+        1 => (ClaimKind::Provenance, None),
+        2 => (ClaimKind::LayoutPolicy, None),
+        _ => (ClaimKind::Verdict, Some(check)),
     }
 }
 
-#[test]
-fn a_publishers_policy_by_a_signer_the_host_does_not_trust_falls_to_the_given() {
-    let fakes = Fakes::new();
-    let index = Digest::of(b"index");
-    let strangers = publishers(&index, &[provenance()], "stranger");
-    let answer = policy_for(
-        &fakes.seams(),
-        None,
-        &trusts(&[CI]),
-        &index,
-        std::slice::from_ref(&strangers),
-    );
-    assert_eq!(answer, Ok(Ok(given_by_trusted(&[CI]))));
-
-    let moves = publishers(&index, &[promotion()], CI);
-    let (policy, claims) = policy_for(
-        &fakes.seams(),
-        None,
-        &trusts(&[CI]),
-        &index,
-        &[strangers, moves],
-    )
-    .unwrap()
-    .unwrap();
-    assert!(
-        matches!(policy, PolicyOf::Publisher { .. }),
-        "the untrusted claim was counted beside the trusted one: {policy:?}"
-    );
-    assert_eq!(claims, [as_trusted(promotion(), &[CI])]);
-}
-
-#[test]
-fn a_required_claim_through_a_signer_the_host_does_not_trust_is_found_wanting() {
-    let (fakes, located, _) = promoted_by_ci();
-    let ci_or_box = RequiredClaim {
-        kind: ClaimKind::Promotion,
-        check: None,
-        environment: None,
-        signers: vec![
-            named(CI, &[ClaimKind::Promotion], &[]),
-            named("box", &[ClaimKind::Promotion], &[]),
-        ],
-        asked_of: AskedOf::Every,
-    };
-    let on_index = [
-        publishers(&located.index, std::slice::from_ref(&ci_or_box), CI),
-        promoted_as(&located.index, Some(Asker::Ci), "box"),
+/// A signer the consumer's file names, by its id among a few, and by the
+/// bits of `kinds` and `checks`, which kinds and checks it may make.
+fn file_signer(id: usize, kinds: u8, checks: u8) -> NamedSigner {
+    let all = [
+        ClaimKind::Promotion,
+        ClaimKind::Provenance,
+        ClaimKind::LayoutPolicy,
+        ClaimKind::Verdict,
     ];
-    let seams = fakes.seams();
-    let (_, claims) = policy_for(&seams, None, &trusts(&[CI]), &located.index, &on_index)
-        .unwrap()
-        .unwrap();
-    assert_eq!(claims, [as_trusted(ci_or_box, &[CI])]);
-    let (wanted, checked) = wanting(judge(&seams, &claims, &located, &on_index, &[]).unwrap());
-    assert_eq!(wanted.kind, ClaimKind::Promotion);
-    assert_eq!(checked, [SignerId::new(CI)]);
-}
-
-#[test]
-fn the_files_given_judges_where_no_publishers_policy_counts_its_promoters_not_narrowed() {
-    let (fakes, located, moves) = promoted_by_ci();
-    let seams = fakes.seams();
-    let own = consumers(vec![promotion()], true);
-    let on_index = [
-        moves,
-        publishers(&located.index, &[provenance()], "stranger"),
-    ];
-    let (policy, claims) = policy_for(
-        &seams,
-        Some(&own),
-        &trusts(&[HOST]),
-        &located.index,
-        &on_index,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(
-        policy,
-        PolicyOf::Given {
-            revision: Some(Revision::new("4f2a9c1"))
-        }
-    );
-    assert_eq!(
-        claims,
-        [promotion()],
-        "the file's promoters were narrowed to the host's trusted signers"
-    );
-    assert_eq!(
-        serde_json::to_value(&policy).unwrap(),
-        json!({ "given": { "revision": "4f2a9c1" } })
-    );
-    assert_eq!(
-        judge(&seams, &claims, &located, &on_index, &[]),
-        Ok(Ok(vec![]))
-    );
-    assert_eq!(
-        wanting(judge(&seams, &claims, &located, &on_index[1..], &[]).unwrap()).0,
-        promotion(),
-        "a version the file's promoters did not move was held"
-    );
-}
-
-#[test]
-fn with_no_policy_file_the_given_is_a_promotion_by_a_signer_the_host_trusts() {
-    let (fakes, located, _) = promoted_by_ci();
-    let seams = fakes.seams();
-    let on_index = [promoted_as(&located.index, Some(Asker::Ci), CI)];
-    let (policy, claims) = policy_for(&seams, None, &trusts(&[CI]), &located.index, &on_index)
-        .unwrap()
-        .unwrap();
-    assert_eq!((policy.clone(), claims.clone()), given_by_trusted(&[CI]));
-    assert_eq!(
-        serde_json::to_value(&policy).unwrap(),
-        json!({ "given": { "revision": null } })
-    );
-    assert_eq!(
-        judge(&seams, &claims, &located, &on_index, &[]),
-        Ok(Ok(vec![]))
-    );
-}
-
-#[test]
-fn an_acceptance_and_no_promotion_is_refused_under_the_given_and_counts_for_nothing() {
-    let (fakes, located, _) = promoted_by_ci();
-    let seams = fakes.seams();
-    let on_index = [signed(
-        &located.index,
-        ClaimKind::Acceptance,
-        json!(null),
-        CI,
-    )];
-    let (_, claims) = policy_for(&seams, None, &trusts(&[CI]), &located.index, &on_index)
-        .unwrap()
-        .unwrap();
-    let (wanting, _) = wanting(judge(&seams, &claims, &located, &on_index, &[]).unwrap());
-    assert_eq!(wanting.kind, ClaimKind::Promotion);
-}
-
-#[test]
-fn a_host_trusting_none_refuses_naming_the_promotion_with_no_signer_checked() {
-    let (fakes, located, moves) = promoted_by_ci();
-    let seams = fakes.seams();
-    let on_index = [moves, publishers(&located.index, &[promotion()], CI)];
-    let (policy, claims) = policy_for(&seams, None, &[], &located.index, &on_index)
-        .unwrap()
-        .unwrap();
-    assert_eq!((policy, claims.clone()), given_by_trusted(&[]));
-    match judge(&seams, &claims, &located, &on_index, &[]) {
-        Ok(Err(SeamError::Refused(r))) => assert_eq!(
-            r.why,
-            Why::VersionWanting {
-                version: located.artifact.meta.clone(),
-                index: located.index.clone(),
-                wanting: RequiredClaim {
-                    kind: ClaimKind::Promotion,
-                    check: None,
-                    environment: None,
-                    signers: vec![],
-                    asked_of: AskedOf::Every,
-                },
-                checked: vec![],
-            }
-        ),
-        other => panic!("a host trusting none judged {other:?}"),
-    }
-}
-
-#[test]
-fn a_claim_is_read_through_the_files_signers_for_it_else_the_hosts_trust() {
-    let files = naming(
-        vec![],
-        true,
-        vec![
-            named(CI, &[ClaimKind::Promotion], &[]),
-            named("box", &[ClaimKind::Verdict], &["test"]),
-        ],
-    );
-    let trusted = trusts(&[HOST, "laptop"]);
-    let ids = |signers: Vec<NamedSigner>| -> Vec<String> {
-        signers
+    NamedSigner {
+        id: SignerId::new(format!("file-{id}")),
+        verified_by: format!("the consumer's key for file-{id}"),
+        kinds: (0..4)
+            .filter(|bit| kinds & (1 << bit) != 0)
+            .map(|bit| all[bit])
+            .collect(),
+        checks: [("test", 1), ("lint", 2)]
             .into_iter()
-            .map(|s| s.id.as_str().to_string())
-            .collect()
-    };
-    assert_eq!(
-        ids(readers(Some(&files), &trusted, ClaimKind::Promotion, None)),
-        [CI],
-        "the host's trust was read for a claim the file names a signer for"
-    );
-    let test = Check::new("test");
-    assert_eq!(
-        ids(readers(
-            Some(&files),
-            &trusted,
-            ClaimKind::Verdict,
-            Some(&test)
-        )),
-        ["box"]
-    );
-    let lint = Check::new("lint");
-    let through_trust = readers(Some(&files), &trusted, ClaimKind::Verdict, Some(&lint));
-    assert_eq!(
-        through_trust,
-        [
-            named(HOST, &[ClaimKind::Verdict], &["lint"]),
-            named("laptop", &[ClaimKind::Verdict], &["lint"]),
-        ]
-        .map(|n| NamedSigner {
-            verified_by: format!("the host's key for {}", n.id),
-            ..n
-        }),
-        "a verdict of a check the file names no signer for was not read through the host's trust, \
-         allowed that claim alone"
-    );
-    assert_eq!(
-        ids(readers(
-            Some(&files),
-            &trusted,
-            ClaimKind::LayoutPolicy,
-            None
-        )),
-        [HOST, "laptop"]
-    );
-    assert_eq!(
-        ids(readers(None, &trusted, ClaimKind::Promotion, None)),
-        [HOST, "laptop"],
-        "a consumer with no policy file read the promotion through another than the host's trust"
-    );
+            .filter(|(_, bit)| checks & bit != 0)
+            .map(|(check, _)| Check::new(check))
+            .collect(),
+    }
 }
 
-#[test]
-fn a_file_naming_signers_counts_a_publishers_policy_through_them_alone() {
-    let index = Digest::of(b"index");
-    let ci_or_box = RequiredClaim {
-        kind: ClaimKind::Promotion,
-        check: None,
-        environment: None,
-        signers: vec![
-            named(CI, &[ClaimKind::Promotion], &[]),
-            named("box", &[ClaimKind::Promotion], &[]),
-        ],
-        asked_of: AskedOf::Every,
-    };
-    let files = naming(
-        vec![promotion()],
-        true,
-        vec![
-            NamedSigner {
-                verified_by: "the consumer's key for ci".into(),
-                ..named(CI, &[ClaimKind::Promotion], &[])
-            },
-            named("curator", &[ClaimKind::LayoutPolicy], &[]),
-        ],
-    );
-    let fakes = Fakes::new();
-    let by_trusted = [publishers(&index, &[provenance()], HOST)];
-    let (policy, _) = policy_for(
-        &fakes.seams(),
-        Some(&files),
-        &trusts(&[HOST, "box"]),
-        &index,
-        &by_trusted,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(
-        policy,
-        PolicyOf::Given {
-            revision: Some(Revision::new("4f2a9c1"))
-        },
-        "a layout policy by a signer the host trusts counted where the file names its own"
-    );
+proptest! {
+    /// A consumer reads a claim through the signers its file names that
+    /// may make it, and where its file names none, through the signers
+    /// the host trusts, each allowed that claim alone: the host's trust
+    /// never widens a file, and no reader may make another claim
+    /// (a-claim-counts-only-through-a-signer-the-policy-names,
+    /// the-host-binds-its-seams-in-one-file). For every file, or none,
+    /// every host's trust and every claim.
+    #[test]
+    fn a_claim_is_read_through_the_files_signers_that_may_make_it_else_the_hosts_trust(
+        file in prop::option::of(prop::collection::vec((0..4usize, 0..16u8, 0..4u8), 0..4)),
+        trusted in prop::collection::vec(0..4usize, 0..3),
+        kind in 0..4usize,
+        check in any::<bool>(),
+    ) {
+        let own = file.map(|signers| {
+            naming(
+                vec![],
+                true,
+                signers.into_iter().map(|(id, kinds, checks)| file_signer(id, kinds, checks)).collect(),
+            )
+        });
+        let trusted = trusts(&trusted.iter().map(|t| ["ci", "host", "laptop", "box"][*t]).collect::<Vec<_>>());
+        let (kind, check) = claim_of(kind, check);
+        let read = readers(own.as_ref(), &trusted, kind, check.as_ref());
 
-    let curated = [publishers(
-        &index,
-        std::slice::from_ref(&ci_or_box),
-        "curator",
-    )];
-    let (policy, claims) = policy_for(
-        &fakes.seams(),
-        Some(&files),
-        &trusts(&[HOST, "box"]),
-        &index,
-        &curated,
-    )
-    .unwrap()
-    .unwrap();
-    assert!(matches!(policy, PolicyOf::Publisher { .. }), "{policy:?}");
-    assert_eq!(
-        claims,
-        [RequiredClaim {
-            signers: vec![NamedSigner {
-                verified_by: "the consumer's key for ci".into(),
-                ..named(CI, &[ClaimKind::Promotion], &[])
-            }],
-            ..ci_or_box
-        }],
-        "the promotion counted through another than the promoter the file names, by its key"
-    );
-}
-
-#[test]
-fn a_claim_its_file_names_no_signer_for_is_read_through_the_hosts_trust() {
-    let (fakes, located, _) = promoted_by_ci();
-    let seams = fakes.seams();
-    let nobody = RequiredClaim {
-        kind: ClaimKind::Promotion,
-        check: None,
-        environment: None,
-        signers: vec![],
-        asked_of: AskedOf::Every,
-    };
-    let ones = naming(
-        vec![nobody.clone()],
-        true,
-        vec![named("laptop", &[ClaimKind::Provenance], &[])],
-    );
-    let on_index = [promoted_as(&located.index, Some(Asker::Ci), "laptop")];
-    let (policy, claims) = policy_for(
-        &seams,
-        Some(&ones),
-        &trusts(&[HOST]),
-        &located.index,
-        &on_index,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(
-        (policy, claims.clone()),
-        (
-            PolicyOf::Given {
-                revision: Some(Revision::new("4f2a9c1"))
-            },
-            given_by_trusted(&[HOST]).1
-        ),
-        "the file's one publisher, which may claim provenance alone, read the promotion"
-    );
-    let (wanted, checked) = wanting(judge(&seams, &claims, &located, &on_index, &[]).unwrap());
-    assert_eq!(
-        (wanted.kind, checked),
-        (ClaimKind::Promotion, vec![SignerId::new(HOST)])
-    );
-    let by_host = [promoted_as(&located.index, Some(Asker::Ci), HOST)];
-    assert_eq!(
-        judge(&seams, &claims, &located, &by_host, &[]),
-        Ok(Ok(vec![])),
-        "the version the host moved itself was not held"
-    );
-
-    let written = consumers(vec![nobody], false);
-    let (policy, claims) = policy_for(
-        &seams,
-        Some(&written),
-        &trusts(&[HOST]),
-        &located.index,
-        &on_index,
-    )
-    .unwrap()
-    .unwrap();
-    assert!(matches!(policy, PolicyOf::Own { .. }), "{policy:?}");
-    assert_eq!(
-        claims,
-        given_by_trusted(&[HOST]).1,
-        "a written line's claim naming no signer was not read through the host's trust"
-    );
+        let may = |s: &NamedSigner| {
+            s.kinds.contains(&kind) && check.as_ref().is_none_or(|c| s.checks.contains(c))
+        };
+        let files: Vec<NamedSigner> = own
+            .iter()
+            .flat_map(|own| own.signers.iter().filter(|s| may(s)).cloned())
+            .collect();
+        if files.is_empty() {
+            let alone: Vec<NamedSigner> = trusted
+                .iter()
+                .map(|t| NamedSigner {
+                    kinds: vec![kind],
+                    checks: check.iter().cloned().collect(),
+                    ..t.clone()
+                })
+                .collect();
+            prop_assert_eq!(&read, &alone);
+        } else {
+            prop_assert_eq!(&read, &files);
+        }
+        prop_assert!(read.iter().all(may), "a reader may not make {:?}: {:?}", kind, read);
+    }
 }
 
 #[test]
@@ -899,27 +370,6 @@ fn two_publishers_policies_of_different_content_are_unreadable_naming_both() {
         }
         other => panic!("two policies answered {other:?}"),
     }
-}
-
-#[test]
-fn a_signer_that_cannot_tell_the_publishers_policy_is_the_outer_answer() {
-    let fakes = Fakes::new();
-    let index = Digest::of(b"index");
-    fakes.signer.fault(
-        timber_fakes::SignerOp::Verify,
-        Fault::Unreadable("key service down".into()),
-        Times::Once,
-    );
-    assert!(matches!(
-        policy_for(
-            &fakes.seams(),
-            None,
-            &trusts(&[CI]),
-            &index,
-            &[publishers(&index, &[promotion()], CI)],
-        ),
-        Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("key service down")
-    ));
 }
 
 const LANDING: &str = "landing";
@@ -1005,187 +455,110 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
     let hosts = provenance_of(&located, &["test"]);
     let required = [promotion(), provenance(), verdict("test")];
     assert_eq!(
-        judge(&fakes.seams(), &required, &located, &[moves], &[hosts]),
+        judge(
+            &fakes.seams(),
+            &required,
+            &located,
+            std::slice::from_ref(&moves),
+            &[hosts]
+        ),
         Ok(Ok(vec![]))
     );
-}
-
-// Requirement: A promotion that names no asker's kind admits no version
-
-#[test]
-fn a_promotion_that_names_no_askers_kind_leaves_the_version_refused_naming_it() {
-    let (fakes, located, _) = promoted_by_ci();
-    let kindless = promoted_as(&located.index, None, CI);
-    let answer = judge(
-        &fakes.seams(),
-        &[promotion()],
-        &located,
-        std::slice::from_ref(&kindless),
-        &[],
-    )
-    .unwrap();
-    let Err(SeamError::Refused(not)) = &answer else {
-        panic!("judged {answer:?}")
-    };
-    let words = not.said.clone().unwrap_or_default();
-    assert!(
-        words.contains(kindless.digest().as_str())
-            && words.contains(CI)
-            && words.contains("names no asker's kind"),
-        "{words}"
-    );
-    let (wanted, checked) = wanting(answer);
-    assert_eq!(wanted, promotion());
-    assert_eq!(checked, [SignerId::new(CI)]);
-    assert_eq!(
-        fakes.signer.calls(),
-        [],
-        "a promotion that names no kind was told"
-    );
-}
-
-#[test]
-fn a_claim_of_the_promotions_kind_whose_body_is_no_promotions_leaves_the_version_refused() {
-    let (fakes, located, _) = promoted_by_ci();
-    let bodiless = signed(&located.index, ClaimKind::Promotion, json!(null), CI);
-    let answer = judge(
-        &fakes.seams(),
-        &[promotion()],
-        &located,
-        std::slice::from_ref(&bodiless),
-        &[],
-    )
-    .unwrap();
-    let Err(SeamError::Refused(not)) = &answer else {
-        panic!("judged {answer:?}")
-    };
-    assert_eq!(not.said, None, "{not:?}");
-    let (wanted, checked) = wanting(answer);
-    assert_eq!(wanted, promotion());
-    assert_eq!(checked, [SignerId::new(CI)]);
-    assert_eq!(
-        fakes.signer.calls(),
-        [],
-        "a claim that is no promotion was told"
-    );
-}
-
-#[test]
-fn a_claim_by_a_signer_the_policy_does_not_name_does_not_count() {
-    let (fakes, located, _) = promoted_by_ci();
-    let before = fakes.store.calls().len();
-    let strangers = promoted_as(&located.index, Some(Asker::Ci), "stranger");
-    let answer = judge(
-        &fakes.seams(),
-        &[promotion()],
-        &located,
-        std::slice::from_ref(&strangers),
-        &[],
-    );
-    let (wanted, checked) = wanting(answer.unwrap());
-    assert_eq!(wanted, promotion());
-    assert_eq!(checked, [SignerId::new(CI)]);
-    assert_eq!(
-        fakes.store.calls().len(),
-        before,
-        "the judgment asked the store something"
-    );
-}
-
-#[test]
-fn a_claim_of_a_kind_its_signer_may_not_make_does_not_count() {
-    let (fakes, located, _) = promoted_by_ci();
-    let by_ci = signed(
-        &located.artifact.digest,
-        ClaimKind::Provenance,
-        json!({}),
-        CI,
-    );
-    let ci_for_provenance = RequiredClaim {
-        kind: ClaimKind::Provenance,
-        check: None,
-        environment: None,
-        signers: vec![named(CI, &[ClaimKind::Promotion], &[])],
-        asked_of: AskedOf::Every,
-    };
-    let answer = judge(
-        &fakes.seams(),
-        std::slice::from_ref(&ci_for_provenance),
-        &located,
-        &[],
-        &[by_ci],
-    );
-    assert_eq!(wanting(answer.unwrap()).0, ci_for_provenance);
-
+    // A verdict counts only carried with the check the policy names.
     let other_check = provenance_of(&located, &["lint"]);
     let answer = judge(
         &fakes.seams(),
-        &[verdict("test")],
+        &required,
         &located,
-        &[],
+        &[moves],
         &[other_check],
     );
     assert_eq!(wanting(answer.unwrap()).0, verdict("test"));
 }
 
-#[test]
-fn a_claim_by_an_expired_signer_counts_and_is_reported() {
-    let (fakes, located, moves) = promoted_by_ci();
-    fakes.signer.expire(&SignerId::new(CI));
-    assert_eq!(
-        judge(&fakes.seams(), &[promotion()], &located, &[moves], &[]),
-        Ok(Ok(vec![SignerId::new(CI)]))
-    );
+/// The signers a property draws from; a claim by the fourth is a
+/// stranger's, whom no policy names.
+const SIGNERS: [&str; 4] = ["a", "b", "c", "stranger"];
+
+/// The kinds a signer may make, by the bits of `mask`: provenance, then a
+/// promotion.
+fn kinds(mask: u8) -> Vec<ClaimKind> {
+    [ClaimKind::Provenance, ClaimKind::Promotion]
+        .into_iter()
+        .enumerate()
+        .filter(|(bit, _)| mask & (1 << bit) != 0)
+        .map(|(_, kind)| kind)
+        .collect()
 }
 
-#[test]
-fn of_two_claims_wanting_the_first_in_the_policys_order_is_named() {
-    let (fakes, located, _) = promoted_by_ci();
-    let answer = judge(
-        &fakes.seams(),
-        &[promotion(), provenance()],
-        &located,
-        &[],
-        &[],
-    );
-    match answer {
-        Ok(Err(SeamError::Refused(r))) => {
-            assert_eq!(r.source.seam, Seam::Policy);
-            assert_eq!(
-                r.why,
-                Why::VersionWanting {
-                    version: located.artifact.meta.clone(),
-                    index: located.index.clone(),
-                    wanting: promotion(),
-                    checked: vec![SignerId::new(CI)],
-                }
-            );
+proptest! {
+    /// A claim counts only through a signer the policy names, and only for
+    /// a kind that signer may make; an expired signer's claim still
+    /// counts, and the answer names its signer
+    /// (a-claim-counts-only-through-a-signer-the-policy-names,
+    /// a-lapsed-signers-signature-is-made-and-expired). For every
+    /// provenance a layout requires, by signers each allowed some kinds,
+    /// and every list of provenance claims on the artifact by those
+    /// signers, others and a stranger, some expired, the version is held
+    /// through the first claim by a named signer that may make it, and
+    /// refused naming the claim and the signers checked where there is
+    /// none.
+    #[test]
+    fn a_claim_counts_only_through_a_named_signer_that_may_make_it(
+        named in prop::collection::btree_map(0..3usize, 0..4u8, 0..=3),
+        claims in prop::collection::vec(0..4usize, 0..5),
+        expired in prop::collection::btree_set(0..3usize, 0..=3),
+    ) {
+        let fakes = Fakes::new();
+        let located = published(&fakes.store, "pkg", "1.1.0");
+        for signer in &expired {
+            fakes.signer.expire(&SignerId::new(SIGNERS[*signer]));
         }
-        other => panic!("judged {other:?}"),
-    }
-    let hosts = provenance_of(&located, &[]);
-    let answer = judge(
-        &fakes.seams(),
-        &[provenance(), promotion()],
-        &located,
-        &[],
-        &[hosts],
-    );
-    assert_eq!(wanting(answer.unwrap()).0, promotion());
-}
+        let required = RequiredClaim {
+            kind: ClaimKind::Provenance,
+            check: None,
+            environment: None,
+            signers: named
+                .iter()
+                .map(|(signer, mask)| NamedSigner {
+                    id: SignerId::new(SIGNERS[*signer]),
+                    verified_by: format!("{}'s key", SIGNERS[*signer]),
+                    kinds: kinds(*mask),
+                    checks: vec![],
+                })
+                .collect(),
+            asked_of: AskedOf::Every,
+        };
+        let on_artifact: Vec<Envelope> = claims
+            .iter()
+            .map(|signer| {
+                signed(&located.artifact.digest, ClaimKind::Provenance, json!({}), SIGNERS[*signer])
+            })
+            .collect();
+        let answer = judge(
+            &fakes.seams(),
+            std::slice::from_ref(&required),
+            &located,
+            &[],
+            &on_artifact,
+        )
+        .unwrap();
 
-#[test]
-fn a_signer_that_cannot_say_is_the_outer_answer() {
-    let (fakes, located, moves) = promoted_by_ci();
-    fakes.signer.fault(
-        timber_fakes::SignerOp::Verify,
-        Fault::Unreadable("key service down".into()),
-        Times::Once,
-    );
-    assert!(matches!(
-        judge(&fakes.seams(), &[promotion()], &located, &[moves], &[]),
-        Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("key service down")
-    ));
+        let may = |signer: &usize| named.get(signer).is_some_and(|mask| mask & 1 != 0);
+        match claims.iter().find(|signer| may(signer)) {
+            Some(signer) => {
+                let reported = match expired.contains(signer) {
+                    true => vec![SignerId::new(SIGNERS[*signer])],
+                    false => vec![],
+                };
+                prop_assert_eq!(answer, Ok(reported));
+            }
+            None => {
+                let checked: Vec<SignerId> = required.signers.iter().map(|s| s.id.clone()).collect();
+                prop_assert_eq!(wanting(answer), (required, checked));
+            }
+        }
+    }
 }
 
 /// A checkout's working tree and its record, each in a temporary
@@ -1260,222 +633,6 @@ impl Checkout {
             })
             .collect()
     }
-}
-
-fn own() -> Option<PolicyOf> {
-    Some(PolicyOf::Own {
-        revision: Revision::new("4f2a9c1"),
-    })
-}
-
-#[test]
-fn a_layout_holds_what_the_policy_admits_at_its_place_ignored_by_git() {
-    let checkout = Checkout::new();
-    let pins = [pin("pkg", "1.1.0")];
-    let refreshed = render(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.ask(&pins, vec![promotion()], 1_767_225_600),
-    )
-    .unwrap();
-    assert_eq!(
-        refreshed.at,
-        checkout
-            .tree
-            .join(".timber/layouts/eco")
-            .display()
-            .to_string()
-    );
-    assert_eq!(refreshed.rendered_at, 1_767_225_600);
-    assert_eq!(
-        refreshed.policy,
-        Under::Own {
-            revision: Revision::new("4f2a9c1")
-        }
-    );
-    assert_eq!(
-        refreshed.pins,
-        [PinAnswer {
-            pin: pin("pkg", "1.1.0"),
-            policy: own(),
-            answer: Ok(HeldPin {
-                index: checkout.pkg.index.clone(),
-                artifact: checkout.pkg.artifact.digest.clone(),
-                expired: vec![],
-            }),
-        }]
-    );
-    assert_eq!(checkout.renders(), [vec!["pkg 1.1.0".to_string()]]);
-    assert_eq!(
-        fs::read_to_string(checkout.tree.join(".timber/.gitignore")).unwrap(),
-        "*\n"
-    );
-}
-
-#[test]
-fn a_third_party_pin_is_absent_and_the_rest_is_rendered() {
-    let checkout = Checkout::new();
-    let pins = [pin("left-pad", "1.3.0"), pin("pkg", "1.1.0")];
-    let refreshed = render(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.ask(&pins, vec![promotion()], 1),
-    )
-    .unwrap();
-    match &refreshed.pins[0].answer {
-        Err(SeamError::Absent(a)) => assert_eq!(a.what, "name artifact/eco/left-pad@1.3.0"),
-        other => panic!("the third-party pin answered {other:?}"),
-    }
-    assert_eq!(refreshed.pins[0].policy, None);
-    assert!(refreshed.pins[1].answer.is_ok(), "{refreshed:?}");
-    assert_eq!(checkout.renders(), [vec!["pkg 1.1.0".to_string()]]);
-    let asked: Vec<String> = checkout
-        .fakes
-        .store
-        .calls()
-        .into_iter()
-        .filter(|c| c.op == StoreOp::Resolve)
-        .map(|c| c.given["name"].as_str().unwrap().to_string())
-        .collect();
-    assert_eq!(
-        asked,
-        ["artifact/eco/left-pad@1.3.0", "artifact/eco/pkg@1.1.0"]
-    );
-}
-
-#[test]
-fn a_version_refused_now_leaves_the_layout() {
-    let checkout = Checkout::new();
-    let seams = checkout.fakes.seams();
-    let pins = [pin("pkg", "1.1.0")];
-    render(
-        &seams,
-        &checkout.layouts,
-        &checkout.ask(&pins, vec![promotion()], 1),
-    )
-    .unwrap();
-    let again = render(
-        &seams,
-        &checkout.layouts,
-        &checkout.ask(&pins, vec![promotion(), provenance()], 2),
-    )
-    .unwrap();
-    match &again.pins[0].answer {
-        Err(SeamError::Refused(r)) => assert_eq!(
-            r.why,
-            Why::VersionWanting {
-                version: checkout.pkg.artifact.meta.clone(),
-                index: checkout.pkg.index.clone(),
-                wanting: provenance(),
-                checked: vec![SignerId::new(HOST)],
-            }
-        ),
-        other => panic!("the version answered {other:?}"),
-    }
-    assert_eq!(again.pins[0].policy, own());
-    assert_eq!(
-        checkout.renders(),
-        [vec!["pkg 1.1.0".to_string()], vec![]],
-        "the refused version stayed in the layout"
-    );
-}
-
-#[test]
-fn a_store_that_cannot_be_reached_leaves_the_layout_as_it_was() {
-    let checkout = Checkout::new();
-    let seams = checkout.fakes.seams();
-    let pins = [pin("pkg", "1.1.0")];
-    let first = refresh(
-        &seams,
-        &checkout.layouts,
-        &checkout.ask(&pins, vec![promotion()], 1_767_225_600),
-    );
-    assert!(matches!(first, Ok(Refresh::Refreshed(_))), "{first:?}");
-    let record = fs::read(checkout.layouts.path(&eco())).unwrap();
-
-    checkout.fakes.store.fault(
-        StoreOp::Resolve,
-        Fault::Unreadable("connection refused".into()),
-        Times::UntilHealed,
-    );
-    let second = refresh(
-        &seams,
-        &checkout.layouts,
-        &checkout.ask(&pins, vec![promotion()], 1_767_312_000),
-    )
-    .unwrap();
-    let Refresh::Kept(Kept {
-        at,
-        holds,
-        rendered_at,
-        policy,
-        because,
-    }) = second
-    else {
-        panic!("an unreachable store refreshed the layout: {second:?}")
-    };
-    assert_eq!(at, checkout.at());
-    assert_eq!(
-        holds,
-        [HeldEntry {
-            name: EcosystemName::new("pkg"),
-            version: Version::new("1.1.0"),
-            index: checkout.pkg.index.clone(),
-            artifact: checkout.pkg.artifact.digest.clone(),
-            policy: own().unwrap(),
-        }]
-    );
-    assert_eq!(rendered_at, Some(1_767_225_600));
-    assert_eq!(
-        policy,
-        Some(Under::Own {
-            revision: Revision::new("4f2a9c1")
-        })
-    );
-    assert!(
-        matches!(&because, SeamError::Unreadable(u) if u.said.as_deref() == Some("connection refused")),
-        "{because:?}"
-    );
-    assert_eq!(checkout.renders().len(), 1, "the projection rendered again");
-    assert_eq!(
-        fs::read(checkout.layouts.path(&eco())).unwrap(),
-        record,
-        "the record was written again"
-    );
-}
-
-#[test]
-fn a_layout_never_rendered_and_unreachable_holds_nothing() {
-    let checkout = Checkout::new();
-    checkout.fakes.store.fault(
-        StoreOp::Resolve,
-        Fault::Unreadable("connection refused".into()),
-        Times::UntilHealed,
-    );
-    let answer = refresh(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.ask(&[pin("pkg", "1.1.0")], vec![promotion()], 1),
-    )
-    .unwrap();
-    let Refresh::Kept(kept) = answer else {
-        panic!("an unreachable store refreshed the layout: {answer:?}")
-    };
-    assert_eq!(
-        (kept.holds, kept.rendered_at, kept.policy),
-        (vec![], None, None)
-    );
-    assert!(matches!(kept.because, SeamError::Unreadable(_)));
-    assert!(
-        checkout
-            .projection
-            .calls()
-            .iter()
-            .all(|c| c.op != ProjectionOp::Render),
-        "the projection was asked to render"
-    );
-    assert!(!checkout.layouts.path(&eco()).exists());
-    assert!(!checkout.tree.join(".timber").exists(), "a write was made");
 }
 
 #[test]
@@ -1566,22 +723,6 @@ fn a_layouts_record_is_json_naming_every_version_held_and_refused() {
         ["eco.json", "eco.lock"],
         "the record left a file beside it and its lock"
     );
-}
-
-#[test]
-fn a_deleted_record_is_written_again_the_same_but_for_when() {
-    let checkout = Checkout::new();
-    published(&checkout.fakes.store, "lib", "2.0.0");
-    let mut first = rendered_with_one_of_each(&checkout, 1);
-    fs::remove_file(checkout.layouts.path(&eco())).unwrap();
-    let mut again = rendered_with_one_of_each(&checkout, 2);
-    assert_eq!(
-        (first["rendered_at"].take(), again["rendered_at"].take()),
-        (json!(1), json!(2))
-    );
-    assert_eq!(again, first);
-    let renders = checkout.renders();
-    assert_eq!(renders[0], renders[1], "the layout holds other versions");
 }
 
 #[test]
@@ -1766,44 +907,6 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
 }
 
 #[test]
-fn with_nothing_pinned_the_policy_is_not_asked() {
-    let checkout = Checkout::new();
-    checkout.landed(vec![promotion()], None);
-    let synced = sync_checkout(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.checkout_ask(1, vec![]),
-    )
-    .unwrap();
-    assert_eq!(
-        synced.layouts,
-        [],
-        "a projection with no lockfile has a layout"
-    );
-    assert_eq!(checkout.fakes.policy.calls(), [], "the policy was asked");
-    assert!(
-        !checkout.layouts.path(&eco()).exists(),
-        "a layout was recorded"
-    );
-    assert!(!checkout.tree.join(".timber").exists(), "a layout was made");
-
-    checkout
-        .projection
-        .lockfile(&checkout.tree.display().to_string(), &[]);
-    let synced = sync_checkout(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.checkout_ask(2, vec![]),
-    )
-    .unwrap();
-    let [(_, Ok(Refresh::Refreshed(refreshed)))] = synced.layouts.as_slice() else {
-        panic!("an empty lockfile answered {:?}", synced.layouts)
-    };
-    assert_eq!(refreshed.pins, []);
-    assert_eq!(checkout.fakes.policy.calls(), [], "the policy was asked");
-}
-
-#[test]
 fn a_policy_that_cannot_be_read_leaves_every_layout_as_it_was() {
     let checkout = Checkout::new();
     checkout.landed(vec![promotion()], Some(&[pin("pkg", "1.1.0")]));
@@ -1899,176 +1002,6 @@ fn range(name: &str, range: &str) -> Requirement {
     }
 }
 
-/// Whether `answer` is refused naming a promotion as the claim wanting.
-fn wanting_promotion(answer: &Result<HeldPin, SeamError>) -> bool {
-    matches!(answer, Err(SeamError::Refused(r))
-        if matches!(&r.why, Why::VersionWanting { wanting, .. } if *wanting == promotion()))
-}
-
-#[test]
-fn s4_a_lockfiles_versions_and_no_other_and_the_store_asked_nothing_of_a_third() {
-    let checkout = Checkout::new();
-    checkout.publish("lib", "1.0.0", true);
-    checkout.publish("lib", "1.2.0", true);
-    let since = checkout.fakes.store.calls().len();
-    let refreshed = checkout
-        .render(&[
-            Pin::Version(pin("pkg", "1.1.0")),
-            Pin::Version(pin("lib", "1.0.0")),
-        ])
-        .unwrap();
-    assert_eq!(
-        checkout.renders(),
-        [vec!["pkg 1.1.0".to_string(), "lib 1.0.0".to_string()]]
-    );
-    assert_eq!((refreshed.asked, refreshed.ranges), (vec![], vec![]));
-    let asked = checkout.store_asked();
-    assert!(
-        checkout.fakes.store.calls()[since..].iter().all(|c| !c
-            .given
-            .to_string()
-            .contains("1.2.0")
-            && c.op != StoreOp::Versions),
-        "the store was asked of the third version: {asked:?}"
-    );
-    assert_eq!(
-        refreshed.at,
-        checkout
-            .tree
-            .join(".timber/layouts/eco")
-            .display()
-            .to_string()
-    );
-}
-
-#[test]
-fn a_range_is_held_at_the_newest_version_within_it_the_policy_admits() {
-    let checkout = Checkout::new();
-    checkout.publish("site", "1.0.0", true);
-    let held = checkout.publish("site", "1.1.0", true);
-    checkout.publish("site", "1.2.0", false);
-    checkout.publish("site", "2.0.0", true);
-    let refreshed = checkout.render(&[Pin::Range(range("site", "1"))]).unwrap();
-
-    assert_eq!(checkout.renders(), [vec!["site 1.1.0".to_string()]]);
-    assert_eq!(
-        refreshed.ranges,
-        [timber_core::RangeAnswer {
-            range: range("site", "1"),
-            by: None,
-            answer: Ok(Some(Version::new("1.1.0"))),
-        }]
-    );
-    let asked: Vec<(String, bool)> = refreshed
-        .asked
-        .iter()
-        .map(|a| (a.pin.version.to_string(), a.answer.is_ok()))
-        .collect();
-    assert_eq!(asked, [("1.2.0".into(), false), ("1.1.0".into(), true)]);
-    assert!(
-        wanting_promotion(&refreshed.asked[0].answer),
-        "{refreshed:?}"
-    );
-    assert_eq!(
-        refreshed.asked[1].answer.as_ref().unwrap().artifact,
-        held.artifact.digest
-    );
-    assert!(
-        checkout
-            .store_asked()
-            .iter()
-            .all(|asked| !asked.contains("site@2.0.0") && !asked.contains("site@1.0.0")),
-        "a version newer than the one held, or outside the range, was judged: {:?}",
-        checkout.store_asked()
-    );
-
-    let record = checkout.layouts.read(&eco()).unwrap();
-    let held: Vec<String> = record
-        .held
-        .iter()
-        .map(|h| format!("{} {}", h.name, h.version))
-        .collect();
-    let refused: Vec<String> = record
-        .refused
-        .iter()
-        .map(|r| format!("{} {}", r.name, r.version))
-        .collect();
-    assert_eq!(
-        (held, refused),
-        (
-            vec!["site 1.1.0".to_string()],
-            vec!["site 1.2.0".to_string()]
-        )
-    );
-}
-
-#[test]
-fn a_range_the_store_names_nothing_within_is_held_at_none() {
-    let checkout = Checkout::new();
-    let refreshed = checkout.render(&[Pin::Range(range("ghost", "1"))]).unwrap();
-    assert_eq!(checkout.renders(), [Vec::<String>::new()]);
-    assert_eq!(
-        refreshed.ranges,
-        [timber_core::RangeAnswer {
-            range: range("ghost", "1"),
-            by: None,
-            answer: Ok(None),
-        }]
-    );
-    assert_eq!(refreshed.asked, []);
-    assert!(
-        checkout
-            .projection
-            .calls()
-            .iter()
-            .all(|c| c.op != ProjectionOp::Satisfying),
-        "the projection was asked to read a range of an empty listing"
-    );
-}
-
-#[test]
-fn a_pinned_versions_dependencies_are_held_two_levels_down() {
-    let checkout = Checkout::new();
-    let app = checkout.publish("app", "1.0.0", true);
-    checkout.publish("lib", "1.0.0", true);
-    let lib = checkout.publish("lib", "1.1.0", true);
-    checkout.publish("base", "0.3.0", true);
-    checkout
-        .projection
-        .manifest(&app.artifact.digest, &[range("lib", "^1")]);
-    checkout
-        .projection
-        .manifest(&lib.artifact.digest, &[range("base", "0.3")]);
-    let refreshed = checkout
-        .render(&[Pin::Version(pin("app", "1.0.0"))])
-        .unwrap();
-    assert_eq!(
-        checkout.renders(),
-        [vec![
-            "app 1.0.0".to_string(),
-            "lib 1.1.0".to_string(),
-            "base 0.3.0".to_string()
-        ]]
-    );
-    assert_eq!(
-        refreshed.ranges,
-        [
-            timber_core::RangeAnswer {
-                range: range("lib", "^1"),
-                by: Some(pin("app", "1.0.0")),
-                answer: Ok(Some(Version::new("1.1.0"))),
-            },
-            timber_core::RangeAnswer {
-                range: range("base", "0.3"),
-                by: Some(pin("lib", "1.1.0")),
-                answer: Ok(Some(Version::new("0.3.0"))),
-            },
-        ]
-    );
-    let record = checkout.layouts.read(&eco()).unwrap();
-    assert_eq!(record.held.len(), 3, "{record:?}");
-}
-
 #[test]
 fn a_range_met_by_what_the_layout_holds_lists_nothing() {
     let checkout = Checkout::new();
@@ -2108,26 +1041,6 @@ fn a_range_met_by_what_the_layout_holds_lists_nothing() {
 }
 
 #[test]
-fn a_range_the_projection_refuses_to_read_is_its_own_answer_and_the_rest_is_rendered() {
-    let checkout = Checkout::new();
-    checkout.publish("site", "1.0.0", true);
-    let refreshed = checkout
-        .render(&[
-            Pin::Version(pin("pkg", "1.1.0")),
-            Pin::Range(range("site", "not a range")),
-        ])
-        .unwrap();
-    assert_eq!(checkout.renders(), [vec!["pkg 1.1.0".to_string()]]);
-    let [answer] = refreshed.ranges.as_slice() else {
-        panic!("the ranges answered {:?}", refreshed.ranges)
-    };
-    assert!(
-        matches!(answer.answer, Err(SeamError::Refused(_))),
-        "{answer:?}"
-    );
-}
-
-#[test]
 fn a_held_version_whose_requires_cannot_be_read_writes_nothing() {
     let checkout = Checkout::new();
     checkout.projection.fault(
@@ -2147,58 +1060,6 @@ fn a_held_version_whose_requires_cannot_be_read_writes_nothing() {
     );
 }
 
-#[test]
-fn a_listing_the_store_cannot_read_writes_nothing() {
-    let checkout = Checkout::new();
-    checkout.fakes.store.fault(
-        StoreOp::Versions,
-        Fault::Unreadable("connection refused".into()),
-        Times::Once,
-    );
-    let answer = checkout.render(&[Pin::Range(range("site", "1"))]);
-    assert!(
-        matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("connection refused")),
-        "{answer:?}"
-    );
-    assert_eq!(checkout.renders(), Vec::<Vec<String>>::new());
-    assert!(
-        !checkout.layouts.path(&eco()).exists(),
-        "a record was written"
-    );
-}
-
-#[test]
-fn a_second_lock_of_one_layout_waits_until_the_first_is_dropped() {
-    let dir = TempDir::new().unwrap();
-    let layouts = Layouts::open(dir.path().join("git/timber/layouts"));
-    let first = layouts.lock(&eco()).unwrap();
-    assert!(layouts.dir().join("eco.lock").is_file());
-    let dropped = Arc::new(AtomicBool::new(false));
-    let (taken, waited) = mpsc::channel();
-    let second = {
-        let (layouts, dropped) = (layouts.clone(), Arc::clone(&dropped));
-        thread::spawn(move || {
-            let held = layouts.lock(&eco()).unwrap();
-            taken.send(dropped.load(Ordering::SeqCst)).unwrap();
-            drop(held);
-        })
-    };
-    assert!(
-        waited.recv_timeout(Duration::from_millis(300)).is_err(),
-        "a second lock was taken while the first was held"
-    );
-    let other = layouts.lock(&Ecosystem::new("other")).unwrap();
-    dropped.store(true, Ordering::SeqCst);
-    drop(first);
-    assert_eq!(
-        waited.recv_timeout(Duration::from_secs(10)),
-        Ok(true),
-        "the second lock was not taken once the first was dropped"
-    );
-    second.join().unwrap();
-    drop(other);
-}
-
 impl Checkout {
     /// What a miss in this checkout asks for `pin`, at `when`, on a host
     /// trusting `trusted`.
@@ -2213,237 +1074,6 @@ impl Checkout {
             when,
         }
     }
-
-    /// The layout rendered holding `pkg 1.2.0` under the consumer's own
-    /// policy requiring a promotion, its record's bytes, and how many
-    /// store operations had been asked.
-    fn holding_one(&self) -> (Vec<u8>, usize) {
-        self.publish("pkg", "1.2.0", true);
-        self.landed(vec![promotion()], None);
-        render(
-            &self.fakes.seams(),
-            &self.layouts,
-            &self.ask(&[pin("pkg", "1.2.0")], vec![promotion()], 1),
-        )
-        .unwrap();
-        let record = fs::read(self.layouts.path(&eco())).unwrap();
-        (record, self.fakes.store.calls().len())
-    }
-
-    /// The layout and its record as `holding_one` left them.
-    fn unchanged(&self, record: &[u8]) {
-        assert_eq!(
-            fs::read(self.layouts.path(&eco())).unwrap(),
-            record,
-            "the record was written"
-        );
-        assert_eq!(
-            self.renders(),
-            [vec!["pkg 1.2.0".to_string()]],
-            "the layout was rendered"
-        );
-    }
-}
-
-#[test]
-fn a_miss_the_policy_admits_is_rendered_beside_what_the_layout_holds_reading_it_alone() {
-    let checkout = Checkout::new();
-    let (_, since) = checkout.holding_one();
-    let held = miss(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.miss_ask(pin("pkg", "1.1.0"), 2, vec![]),
-    )
-    .unwrap();
-    assert_eq!(
-        held,
-        HeldPin {
-            index: checkout.pkg.index.clone(),
-            artifact: checkout.pkg.artifact.digest.clone(),
-            expired: vec![],
-        }
-    );
-    assert_eq!(
-        checkout.renders(),
-        [
-            vec!["pkg 1.2.0".to_string()],
-            vec!["pkg 1.2.0".to_string(), "pkg 1.1.0".to_string()]
-        ]
-    );
-    let record = checkout.layouts.read(&eco()).unwrap();
-    let versions: Vec<&str> = record.held.iter().map(|h| h.version.as_str()).collect();
-    assert_eq!(versions, ["1.2.0", "1.1.0"]);
-    assert_eq!(
-        record.held[1].policy,
-        own().unwrap(),
-        "judged under another"
-    );
-    assert_eq!(record.rendered_at, 2);
-
-    let asked = checkout.fakes.store.calls().split_off(since);
-    assert!(!asked.is_empty(), "the store was asked nothing");
-    let ours = [
-        "artifact/eco/pkg@1.1.0".to_string(),
-        checkout.pkg.index.to_string(),
-        checkout.pkg.artifact.digest.to_string(),
-    ];
-    for call in asked {
-        let given = call.given.to_string();
-        assert!(
-            ours.iter().any(|o| given.contains(o)),
-            "the store was asked about another version: {:?} {given}",
-            call.op
-        );
-    }
-}
-
-#[test]
-fn a_version_the_record_holds_is_answered_held_and_nothing_is_read() {
-    let checkout = Checkout::new();
-    let (record, since) = checkout.holding_one();
-    let landing = checkout.fakes.landing.calls().len();
-    let held = miss(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.miss_ask(pin("pkg", "1.2.0"), 2, vec![]),
-    )
-    .unwrap();
-    assert_eq!(
-        held.index,
-        checkout.layouts.read(&eco()).unwrap().held[0].index
-    );
-    assert_eq!(
-        checkout.fakes.store.calls().len(),
-        since,
-        "the store was asked"
-    );
-    assert_eq!(
-        checkout.fakes.landing.calls().len(),
-        landing,
-        "the landing was asked"
-    );
-    checkout.unchanged(&record);
-}
-
-#[test]
-fn a_miss_the_policy_refuses_names_the_claim_and_changes_nothing() {
-    let checkout = Checkout::new();
-    let (record, _) = checkout.holding_one();
-    checkout.publish("pkg", "1.3.0", false);
-    match miss(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.miss_ask(pin("pkg", "1.3.0"), 2, vec![]),
-    ) {
-        Err(SeamError::Refused(r)) => match r.why {
-            Why::VersionWanting {
-                version, wanting, ..
-            } => {
-                assert_eq!(version, meta(ECO, "pkg", "1.3.0"));
-                assert_eq!(wanting, promotion());
-            }
-            why => panic!("refused for {why:?}"),
-        },
-        other => panic!("a version wanting a promotion answered {other:?}"),
-    }
-    checkout.unchanged(&record);
-}
-
-#[test]
-fn a_miss_the_store_does_not_name_is_absent_naming_it_and_changes_nothing() {
-    let checkout = Checkout::new();
-    let (record, _) = checkout.holding_one();
-    match miss(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.miss_ask(pin("pkg", "9.9.9"), 2, vec![]),
-    ) {
-        Err(SeamError::Absent(a)) => assert_eq!(a.what, "name artifact/eco/pkg@9.9.9"),
-        other => panic!("a version the store does not name answered {other:?}"),
-    }
-    checkout.unchanged(&record);
-}
-
-#[test]
-fn a_miss_while_the_store_is_unreachable_is_unreadable_in_its_words() {
-    let checkout = Checkout::new();
-    let (record, _) = checkout.holding_one();
-    checkout.fakes.store.fault(
-        StoreOp::Resolve,
-        Fault::Unreadable("connection refused".into()),
-        Times::UntilHealed,
-    );
-    match miss(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.miss_ask(pin("pkg", "1.1.0"), 2, vec![]),
-    ) {
-        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("connection refused")),
-        other => panic!("an unreachable store answered {other:?}"),
-    }
-    checkout.unchanged(&record);
-}
-
-#[test]
-fn a_miss_is_judged_under_the_publishers_policy_through_a_trusted_signer() {
-    let checkout = Checkout::new();
-    let revision = Revision::new(LANDED);
-    checkout.fakes.landing.land(&Branch::new("main"), &revision);
-    checkout.fakes.policy.require_at(
-        &revision,
-        Audience::Layout,
-        Required::Layout {
-            claims: vec![promotion()],
-            given: true,
-            signers: vec![],
-        },
-    );
-    let located = checkout.publish("pkg", "1.3.0", true);
-    let policy = publishers(&located.index, &[promotion(), provenance()], CI);
-    checkout
-        .fakes
-        .store
-        .attach(&located.index, &policy)
-        .unwrap();
-    let trusted = trusts(&[CI, HOST]);
-    let ask = checkout.miss_ask(pin("pkg", "1.3.0"), 1, trusted.clone());
-
-    match miss(&checkout.fakes.seams(), &checkout.layouts, &ask) {
-        Err(SeamError::Refused(r)) => match r.why {
-            Why::VersionWanting { wanting, .. } => {
-                assert_eq!(wanting, as_trusted(provenance(), &[HOST]));
-            }
-            why => panic!("refused for {why:?}"),
-        },
-        other => panic!("a version wanting the publisher's provenance answered {other:?}"),
-    }
-    assert!(
-        !checkout.layouts.path(&eco()).exists(),
-        "a record was written"
-    );
-
-    let made = signed(
-        &located.artifact.digest,
-        ClaimKind::Provenance,
-        json!(null),
-        HOST,
-    );
-    checkout
-        .fakes
-        .store
-        .attach(&located.artifact.digest, &made)
-        .unwrap();
-    miss(&checkout.fakes.seams(), &checkout.layouts, &ask).unwrap();
-    let record = checkout.layouts.read(&eco()).unwrap();
-    assert_eq!(record.held.len(), 1);
-    assert_eq!(
-        record.held[0].policy,
-        PolicyOf::Publisher {
-            revision: Revision::new("p1b11s4")
-        }
-    );
-    assert_eq!(record.policy, Under::Publisher);
-    assert_eq!(checkout.renders(), [vec!["pkg 1.3.0".to_string()]]);
 }
 
 #[test]
@@ -2588,123 +1218,4 @@ fn a_miss_that_requires_a_name_the_layout_lacks_holds_the_newest_admitted_within
             call.op
         );
     }
-}
-
-#[test]
-fn a_miss_requiring_a_name_none_of_whose_versions_is_admitted_is_held_as_a_sync_holds_it() {
-    let checkout = Checkout::new();
-    checkout.widget_requiring_base();
-    checkout.publish("@family/base", "2.0.0", false);
-    let held = miss(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.miss_ask(pin("@family/widget", "1.3.0"), 2, vec![]),
-    )
-    .unwrap();
-
-    let record = checkout.layouts.read(&eco()).unwrap();
-    assert_eq!(held.artifact, record.held[1].artifact);
-    let widgets = vec![
-        "@family/widget 1.4.0".to_string(),
-        "@family/widget 1.3.0".to_string(),
-    ];
-    assert_eq!(checkout.renders().last(), Some(&widgets));
-    assert_eq!(
-        checkout.recorded(),
-        (widgets, vec!["@family/base 2.0.0".to_string()]),
-        "the record does not keep the refused version as a sync keeps it"
-    );
-    assert_eq!(record.refused[0].wanting, promotion());
-
-    // A sync of the same pin and range answers the range as held at none,
-    // the version it refused named so.
-    let synced = checkout
-        .render(&[Pin::Version(pin("@family/widget", "1.3.0"))])
-        .unwrap();
-    assert_eq!(
-        synced.ranges,
-        [timber_core::RangeAnswer {
-            range: range("@family/base", "^2.0.0"),
-            by: Some(pin("@family/widget", "1.3.0")),
-            answer: Ok(None),
-        }]
-    );
-    assert_eq!(
-        checkout.recorded().1,
-        ["@family/base 2.0.0"],
-        "the sync keeps another"
-    );
-}
-
-#[test]
-fn a_layout_whose_projection_serves_none_names_no_address() {
-    let checkout = Checkout::new();
-    checkout.projection.serves_none();
-    checkout.landed(vec![promotion()], Some(&[pin("pkg", "1.1.0")]));
-    let synced = sync_checkout(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.checkout_ask(1, vec![]),
-    )
-    .unwrap();
-    assert!(matches!(
-        synced.layouts.as_slice(),
-        [(_, Ok(Refresh::Refreshed(_)))]
-    ));
-    assert_eq!(synced.served(&eco()), None);
-    let value = serde_json::to_value(&synced).unwrap();
-    assert_eq!(value["layouts"][0]["served"], json!(null));
-    assert_eq!(checkout.projection.misses(), [], "the probe asked the core");
-}
-
-#[test]
-fn a_served_layout_names_its_address_asking_its_projection_once() {
-    let checkout = Checkout::new();
-    checkout.landed(vec![promotion()], Some(&[pin("pkg", "1.1.0")]));
-    let synced = sync_checkout(
-        &checkout.fakes.seams(),
-        &checkout.layouts,
-        &checkout.checkout_ask(1, vec![]),
-    )
-    .unwrap();
-    assert_eq!(
-        synced.served(&eco()),
-        Some(&Ok(
-            "http://127.0.0.1:7420/agentplot/consumer/eco/".to_string()
-        ))
-    );
-    let requests = checkout.projection.requests();
-    assert_eq!(requests.len(), 1, "{requests:?}");
-    assert_eq!(requests[0].path, "");
-    assert_eq!(
-        requests[0].base,
-        "http://127.0.0.1:7420/agentplot/consumer/eco"
-    );
-    assert_eq!(checkout.projection.misses(), [], "the probe asked the core");
-    let value = serde_json::to_value(&synced).unwrap();
-    assert_eq!(
-        value["layouts"][0]["served"],
-        json!({ "answer": "ok", "value": "http://127.0.0.1:7420/agentplot/consumer/eco/" })
-    );
-}
-
-#[test]
-fn a_served_layout_of_a_repository_its_remote_names_none_for_answers_why() {
-    let checkout = Checkout::new();
-    checkout.landed(vec![promotion()], Some(&[pin("pkg", "1.1.0")]));
-    let unnamed = SeamError::unreadable(
-        &timber_seams::Source::history("origin"),
-        "an owner and a name in the address of the remote origin, /srv/consumer.git",
-        None,
-    );
-    let ask = CheckoutAsk {
-        repository: Err(unnamed.clone()),
-        ..checkout.checkout_ask(1, vec![])
-    };
-    let synced = sync_checkout(&checkout.fakes.seams(), &checkout.layouts, &ask).unwrap();
-    assert!(matches!(
-        synced.layouts.as_slice(),
-        [(_, Ok(Refresh::Refreshed(_)))]
-    ));
-    assert_eq!(synced.served(&eco()), Some(&Err(unnamed)));
 }
