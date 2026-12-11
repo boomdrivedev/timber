@@ -536,6 +536,7 @@ mod tests {
                     name: EcosystemName::new("site"),
                     range: Range::new("1"),
                 })],
+                branch: Branch::new("main"),
                 own: Some(Own {
                     revision: Revision::new(LANDED),
                     claims: vec![promotion()],

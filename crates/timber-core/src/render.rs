@@ -115,13 +115,16 @@ pub use timber_seams::{artifact_name, ARTIFACT};
 /// all the same.
 pub type Pinning<T> = SeamResult<SeamResult<T>>;
 
-/// A pin found: the index its name resolved to, and the one artifact of
-/// the pin's ecosystem, name and version the index names
-/// (an-artifacts-name-points-at-its-versions-index).
+/// A pin found: the index its name resolved to, the one artifact of the
+/// pin's ecosystem, name and version the index names
+/// (an-artifacts-name-points-at-its-versions-index), and every artifact
+/// the index names, in its order, whose build record a `ci` move counts
+/// on (a-given-layout-admits-what-a-counted-move-reached).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     pub index: Digest,
     pub artifact: Artifact,
+    pub artifacts: Vec<Artifact>,
 }
 
 /// `pin` of `ecosystem` resolved to its index and the artifact in it
@@ -166,6 +169,7 @@ pub fn locate(store: &dyn Store, ecosystem: &Ecosystem, pin: &Pinned) -> Pinning
         [artifact] => Ok(Ok(Located {
             index,
             artifact: (*artifact).clone(),
+            artifacts: meta.artifacts().to_vec(),
         })),
         none_or_several => Ok(Err(not_found(format!(
             "{index} names {} artifacts of {ecosystem} {} {}, and a pin takes one",
@@ -627,8 +631,12 @@ impl Under {
 }
 
 /// What render is asked: the layout's ecosystem; the pins and ranges its
-/// projection read in the checkout; the consumer's own policy for layouts, its
-/// layout line or its file's given, none where it has no policy file;
+/// projection read in the checkout; the layout's governed branch, the
+/// branch that landed the revision its sync, or its render on a miss,
+/// runs for, on which a `ci` move counts
+/// (a-given-layout-admits-what-a-counted-move-reached); the consumer's own
+/// policy for layouts, its layout line or its file's given, none where it
+/// has no policy file;
 /// the signers the host trusts, its own and those its bindings name,
 /// through whom the consumer reads every claim its file names no signer for,
 /// and every claim where it has no policy file
@@ -639,6 +647,7 @@ impl Under {
 pub struct RenderAsk {
     pub ecosystem: Ecosystem,
     pub pins: Vec<Pin>,
+    pub branch: Branch,
     pub own: Option<Own>,
     pub trusted: Vec<NamedSigner>,
     pub tree: PathBuf,
@@ -1347,6 +1356,7 @@ pub fn miss(seams: &Seams, layouts: &Layouts, ask: &MissAsk) -> SeamResult<HeldP
     let render_ask = RenderAsk {
         ecosystem: ask.ecosystem.clone(),
         pins: vec![Pin::Version(ask.pin.clone())],
+        branch: ask.branch.clone(),
         own,
         trusted: ask.trusted.clone(),
         tree: ask.tree.clone(),
@@ -1537,6 +1547,7 @@ pub fn layouts(
                     &RenderAsk {
                         ecosystem: ecosystem.clone(),
                         pins: pins.to_vec(),
+                        branch: ask.branch.clone(),
                         own: own.clone(),
                         trusted: ask.trusted.clone(),
                         tree: ask.tree.clone(),

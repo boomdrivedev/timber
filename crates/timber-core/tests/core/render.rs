@@ -80,7 +80,8 @@ fn index(store: &dyn Store, component: &str, version: &str, artifacts: Vec<Artif
 fn published(store: &dyn Store, name: &str, version: &str) -> Located {
     let ours = artifact(store, meta(ECO, name, version));
     let other = artifact(store, meta("other", name, version));
-    let index = index(store, name, version, vec![other, ours.clone()]);
+    let artifacts = vec![other, ours.clone()];
+    let index = index(store, name, version, artifacts.clone());
     store
         .name(
             &artifact_name(&eco(), &EcosystemName::new(name), &Version::new(version)),
@@ -91,6 +92,7 @@ fn published(store: &dyn Store, name: &str, version: &str) -> Located {
     Located {
         index,
         artifact: ours,
+        artifacts,
     }
 }
 
@@ -1237,6 +1239,7 @@ impl Checkout {
         RenderAsk {
             ecosystem: eco(),
             pins: pins.to_vec(),
+            branch: Branch::new("main"),
             own: Some(consumers(claims, false)),
             trusted: vec![],
             tree: self.tree.clone(),
