@@ -1152,6 +1152,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
                     definition: None,
                 }),
                 applied_by: None,
+                address: None,
             },
         );
     }
@@ -1766,6 +1767,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
             approvers: vec![],
             target: None,
             applied_by: None,
+            address: None,
         },
     );
     host.fakes.policy.require(
@@ -1920,6 +1922,7 @@ fn what_runs_an_installations_apply_prints_on_its_line_and_in_its_json() {
                 approvers: vec![],
                 target: None,
                 applied_by,
+                address: None,
             },
         );
     }

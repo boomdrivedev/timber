@@ -168,6 +168,7 @@ fn declares(world: &World, name: &str) {
             approvers: vec![],
             target: None,
             applied_by: None,
+            address: None,
         },
     );
 }

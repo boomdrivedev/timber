@@ -1180,6 +1180,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 approvers,
                 target,
                 applied_by,
+                address: None,
             });
         }
     }

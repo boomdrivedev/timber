@@ -288,14 +288,25 @@ pub enum AppliedBy {
     Schedule(String),
 }
 
+text! {
+    /// The one https URL where an installation answers, as the policy
+    /// writes `address` and as the policy profile checked it, the text
+    /// itself and never another form of it
+    /// (an-installations-address-is-declared-in-its-policy).
+    InstallationAddress
+}
+
 /// An installation the policy declares: the channel it follows, with its
 /// component (a-channel-is-its-component-and-its-name), the one made for
 /// it where it waits or comes after another
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
 /// waits, and whom it waits on where it does; its target where it names
-/// one; and what runs its apply where it names one, which the policy
-/// carries and acts on none of
-/// (an-apply-runs-wherever-the-operator-binds-it).
+/// one; what runs its apply where it names one
+/// (an-apply-runs-wherever-the-operator-binds-it); and its address
+/// where it names one (an-installations-address-is-declared-in-its-policy).
+/// The policy carries what runs its apply and its address, and acts on
+/// neither. An answer with no address writes no `address` key, and one
+/// written with none reads as none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredInstallation {
     pub name: InstallationName,
@@ -305,6 +316,8 @@ pub struct DeclaredInstallation {
     pub target: Option<TargetTable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<InstallationAddress>,
 }
 
 /// How long a repository keeps its cache entries from their push, in
@@ -825,6 +838,7 @@ mod tests {
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         };
         let json = serde_json::to_value(&prod).unwrap();
         assert_eq!(json["target"].get("definition"), None, "{json}");
@@ -858,6 +872,7 @@ mod tests {
                 })),
             }),
             applied_by: None,
+            address: None,
         };
         assert_eq!(
             serde_json::to_value(&defined).unwrap()["target"]["definition"]["apply"],
@@ -872,6 +887,7 @@ mod tests {
             approvers: vec![],
             target: None,
             applied_by: None,
+            address: None,
         };
         let json = serde_json::to_value(&beta).unwrap();
         assert_eq!(json["target"], Value::Null, "{json}");
@@ -892,6 +908,7 @@ mod tests {
             approvers: vec![],
             target: None,
             applied_by: Some(AppliedBy::Ci("github-actions".into())),
+            address: None,
         };
         let json = serde_json::to_value(&production).unwrap();
         assert_eq!(
@@ -943,6 +960,48 @@ mod tests {
         assert!(serde_json::to_value(&before)
             .unwrap()
             .get("applied_by")
+            .is_none());
+    }
+
+    #[test]
+    fn an_installations_address_is_written_as_the_file_writes_it() {
+        let staging = DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("beta")),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+            address: Some(InstallationAddress::new("https://staging.acme.example")),
+        };
+        let json = serde_json::to_value(&staging).unwrap();
+        assert_eq!(
+            json["address"],
+            json!("https://staging.acme.example"),
+            "{json}"
+        );
+        round_trip(staging.clone());
+
+        let none = DeclaredInstallation {
+            address: None,
+            ..staging.clone()
+        };
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("address").is_none(), "{json}");
+        round_trip(none.clone());
+
+        let before: DeclaredInstallation = serde_json::from_value(json!({
+            "name": "staging",
+            "channel": { "component": "web", "name": "beta" },
+            "waits": false,
+            "approvers": [],
+            "target": null,
+        }))
+        .unwrap();
+        assert_eq!(before, none);
+        assert!(serde_json::to_value(&before)
+            .unwrap()
+            .get("address")
             .is_none());
     }
 }

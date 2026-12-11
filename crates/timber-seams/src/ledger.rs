@@ -818,6 +818,7 @@ mod tests {
             approvers: vec![],
             target: None,
             applied_by,
+            address: None,
         }
     }
 

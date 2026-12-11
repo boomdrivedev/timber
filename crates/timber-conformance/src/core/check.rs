@@ -936,6 +936,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         },
     );
     let target =
@@ -1106,6 +1107,7 @@ fn applied_on(world: &FakeWorld, channel: &ChannelId) -> (SeamResult<timber_core
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         },
     );
     let target =

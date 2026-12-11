@@ -2043,6 +2043,7 @@ fn a_publish_applies_no_installation_whatever_runs_it() {
                 definition: None,
             }),
             applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+            address: None,
         },
     );
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
@@ -3122,6 +3123,7 @@ fn installation(
         approvers: vec![],
         target: None,
         applied_by,
+        address: None,
     }
 }
 

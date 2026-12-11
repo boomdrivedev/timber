@@ -1078,6 +1078,7 @@ fn installation(
             definition: None,
         }),
         applied_by: None,
+        address: None,
     }
 }
 
