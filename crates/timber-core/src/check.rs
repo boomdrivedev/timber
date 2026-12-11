@@ -353,16 +353,7 @@ pub fn signed(
     )?;
     match made {
         Some(made) if told.counts => {
-            if asker == Asker::Person && made.member.is_none() {
-                return Err(SeamError::refused(
-                    &Source::new(Seam::Policy, BOUND),
-                    Why::NotAMember {
-                        channel: channel.channel.clone(),
-                        signer: made.signer,
-                    },
-                    said,
-                ));
-            }
+            member(&channel.channel, asker, &made).map_err(beside)?;
             Ok((asker, made))
         }
         made => {
@@ -370,6 +361,31 @@ pub fn signed(
             Err(not_on(channel, &signer, asker, &signers, said))
         }
     }
+}
+
+/// `made`, a move of `channel` of `asker`'s kind as the signer seam told
+/// it, was made by a member where it is a person's: a person's move the
+/// seam tells as made by no member, a host key's, a key service's or a
+/// workflow identity's, is refused [`Why::NotAMember`] naming the channel
+/// and its signer, since a person's move counts only through a member's
+/// signature; the policy's move, `ci`, asks no member
+/// (only-the-gate-accepts-or-promotes,
+/// a-yes-that-moves-a-channel-is-the-members-signed-ask,
+/// offering-is-never-trusting). [`signed`] asks it of each move, and a
+/// layout of each promotion it counts
+/// (a-given-layout-admits-what-a-counted-move-reached).
+pub fn member(channel: &ChannelId, asker: Asker, made: &timber_seams::Made) -> SeamResult<()> {
+    if asker == Asker::Person && made.member.is_none() {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::NotAMember {
+                channel: channel.clone(),
+                signer: made.signer.clone(),
+            },
+            None,
+        ));
+    }
+    Ok(())
 }
 
 /// The run `made`, a move of `asker`'s kind as the signer seam told it

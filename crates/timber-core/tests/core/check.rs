@@ -1665,3 +1665,79 @@ fn a_channel_bound_to_none_counts_with_no_chain_read() {
         "a chain was read for a channel bound to none: {asked:?}"
     );
 }
+
+// Requirement: A layout's admission counts a promotion through the checks
+// of a move
+
+/// A person's move of `beta` signed by `signer` as the fake signer signs,
+/// and what the fake signer tells of it through `listing`.
+fn person_made_through(world: &World, signer: &str, listing: NamedSigner) -> timber_seams::Made {
+    let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        asked_by: None,
+        asker: Some(Asker::Person),
+        cause: None,
+        ..a_move(None, "0.2.0")
+    };
+    world.fakes.signer.hold(&SignerId::new(signer));
+    let envelope = world
+        .fakes
+        .signer
+        .sign(
+            &promotion.claim(Revision::new("4f2a9c1")),
+            &SignerId::new(signer),
+        )
+        .unwrap();
+    world.fakes.signer.verify(&envelope, &[listing]).unwrap()
+}
+
+#[test]
+fn the_member_test_refuses_a_persons_move_by_a_host_key_and_passes_a_members_and_the_policys() {
+    let world = World::new();
+    let channel = beta().0.channel;
+    let by_key = person_made_through(
+        &world,
+        "desk",
+        NamedSigner {
+            verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv desk@laptop".into(),
+            root: None,
+            ..named("desk", &[ClaimKind::Promotion], &[])
+        },
+    );
+    assert_eq!(by_key.member, None);
+    let Err(SeamError::Refused(not)) = check::member(&channel, Asker::Person, &by_key) else {
+        panic!("a person's move by a host key passed the member test")
+    };
+    assert_eq!(
+        not.why,
+        Why::NotAMember {
+            channel: channel.clone(),
+            signer: SignerId::new("desk"),
+        }
+    );
+    assert_eq!(not.source.seam, Seam::Policy);
+    let words = SeamError::Refused(not).to_string();
+    assert!(
+        words.contains("lib/beta")
+            && words.contains("desk")
+            && words.contains("a person's move is signed by a member"),
+        "{words}"
+    );
+    assert_eq!(
+        check::member(&channel, Asker::Ci, &by_key),
+        Ok(()),
+        "the policy's move asks no member"
+    );
+
+    desk_a_member(&world);
+    let by_member = person_made_through(
+        &world,
+        "desk",
+        NamedSigner {
+            root: Some(acme()),
+            ..named("desk", &[ClaimKind::Promotion], &[])
+        },
+    );
+    assert_eq!(by_member.member, Some(MemberId::new("mbr_7Q2")));
+    assert_eq!(check::member(&channel, Asker::Person, &by_member), Ok(()));
+}
