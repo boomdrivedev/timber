@@ -408,7 +408,7 @@ signing = "~/sigstore/signing_config.json"
         )
         .unwrap();
         let trust = trust(&file, Some(dir.path())).unwrap();
-        assert_eq!(trust.profiles.len(), 3);
+        assert_eq!(trust.profiles.len(), 4);
         assert!(trust.profiles.iter().any(|p| p.reads(&trust.signers[0])));
         assert!(trust.profiles.iter().any(|p| p.reads(&trust.signers[1])));
         // A [sigstore] that names a file not there is unreadable.

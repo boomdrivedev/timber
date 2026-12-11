@@ -1,23 +1,33 @@
-//! A promotion's main path, and a channel read from the drive's store
-//! alone, over real profiles in two checkouts on one drive: a bare
+//! A person's move's main path, and a channel read from the drive's
+//! store alone, over real profiles in two checkouts on one drive: a bare
 //! remote, and two clones of it in a scratch directory, each with a
 //! bindings file of its own and one state directory between them, which
-//! holds the drive's store. Checkout A lands on a plain branch, holds an
-//! OCI layout and a host key the policy file lets claim a promotion, a
-//! person's, and promotes, promotes from a version and moves back through
-//! `timber::run`; checkout B, bound to an empty layout, reads the channel
-//! from the drive's store alone. Who may ask for a move, and a move the
-//! policy finds wanting, are the core's tests' and the conformance
-//! suite's; the given key a promote signs with where nothing names one,
-//! the bindings' unit tests'. Runs git, so it is in the binary tier.
+//! holds the drive's store. The repository commits the stand-in
+//! instance's trusted root under `.config/timber/roots/`, and its policy
+//! lists `chuck` as a member under it. Checkout A lands on a plain
+//! branch, holds an OCI layout and the desk's host key, which signs each
+//! version's provenance; through `timber::run` it asks a promote, a
+//! promote from a version and a move back, the stand-in member's device
+//! signs each answered statement as `mbr_7Q2` in the test, and `timber
+//! promote --signed` records it. Checkout B, bound to an empty layout,
+//! reads the channel from the drive's store alone. Who may ask for or
+//! sign a move, a key's person's move refused, a member's move naming no
+//! one who asked, and a move the policy finds wanting, are the core's
+//! tests' and the conformance suite's; that a promote binds no signer to
+//! sign, the bindings' unit tests'. Runs git, so it is in the binary
+//! tier.
 
+use std::cell::RefCell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::keyless::member::Device;
+use crate::keyless::StandIn;
 use crate::scratch;
 use crate::scratch::{Repo, Scratch, MAIN, POLICY_FILE};
 use clap::Parser;
+use serde_json::Value;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber::bindings::{self, For};
@@ -31,8 +41,15 @@ use timber_seams::{
 
 const DESK: &str = "desk";
 
-/// A channel declared by hand, moving by a promotion alone, which the
-/// person at the desk promotes as its `require` lets it.
+/// The member id the stand-in's authority certifies `chuck`'s device as,
+/// which a recorded move names as its signer.
+const CHUCK: &str = "mbr_7Q2";
+
+/// Where the repository commits the stand-in's trusted root.
+const ROOT: &str = ".config/timber/roots/acme.json";
+
+/// A channel declared by hand, moving by a promotion alone, whose
+/// `require` asks the desk's provenance.
 fn rc() -> ChannelId {
     ChannelId::new(None, ChannelName::new("rc"))
 }
@@ -117,6 +134,67 @@ impl Machine {
         let code = run(&cli, binding, &self.repo.path, &mut out);
         (code, String::from_utf8(out).unwrap())
     }
+
+    /// The statement of the move `args` asks over `binding`, as the ask
+    /// prints it with `--json`; a panic where the ask answers no move.
+    fn asked(&self, binding: &SeamResult<Binding>, args: &[&str]) -> String {
+        let ask: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
+        let (code, printed) = self.run(binding, &ask);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        let answer: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(answer["value"]["asked"], "move", "{answer}");
+        answer["value"]["statement"]["payload"]
+            .as_str()
+            .expect("the statement to sign")
+            .to_string()
+    }
+
+    /// `bundle` written into the machine's directory and recorded over
+    /// `binding` with `timber promote --signed`: the exit and what it
+    /// printed.
+    fn record(&self, binding: &SeamResult<Binding>, bundle: &Value) -> (i32, String) {
+        let digest = Digest::of(bundle.to_string().as_bytes());
+        let path = self.dir.join(format!("yes-{}.sigstore.json", digest.hex()));
+        fs::write(&path, bundle.to_string()).unwrap();
+        self.run(binding, &["promote", "--signed", path.to_str().unwrap()])
+    }
+}
+
+/// A member's device beside the stand-in instance whose root the
+/// repository commits.
+struct Member {
+    stand_in: StandIn,
+    device: RefCell<Device>,
+}
+
+impl Member {
+    /// The stand-in instance started, and `chuck`'s device made on it.
+    fn new() -> Member {
+        let stand_in = StandIn::start();
+        let device = RefCell::new(stand_in.device(CHUCK));
+        Member { stand_in, device }
+    }
+
+    /// The trusted root's text, as the repository commits it.
+    fn root(&self) -> String {
+        String::from_utf8(self.stand_in.root_bytes()).unwrap()
+    }
+
+    /// The move `args` asks on `machine` over `binding`, signed on the
+    /// member's device in the test, and recorded with `--signed`: the
+    /// record's exit and what it printed.
+    fn moves(
+        &self,
+        machine: &Machine,
+        binding: &SeamResult<Binding>,
+        args: &[&str],
+    ) -> (i32, String) {
+        let statement = machine.asked(binding, args);
+        let bundle = self
+            .stand_in
+            .yes(&mut self.device.borrow_mut(), statement.as_bytes());
+        machine.record(binding, &bundle)
+    }
 }
 
 /// Every file under `dir` with its contents, to tell a layout untouched.
@@ -141,28 +219,34 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 /// one component landed, tagged and put in its layout, each index
 /// carrying the desk's provenance, and machine B, a second clone with an
 /// empty layout and no key; the policy file naming the desk for
-/// provenance and promotion and holding `rc`.
+/// provenance, the stand-in's root and `chuck`, a member under it that
+/// may claim a promotion, and holding `rc`; and the member's device.
 struct Two {
     scratch: Scratch,
     a: Machine,
     b: Machine,
+    member: Member,
     indexes: [Digest; 2],
 }
 
 fn two() -> Two {
     let scratch = Scratch::new();
     scratch.named("agentplot/promote");
+    let member = Member::new();
     let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
     let repo = scratch.repo.clone();
     repo.write(
         POLICY_FILE,
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-             [signers.{DESK}]\nssh = \"{}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
+             [roots.acme]\ntrusted_root = \"{ROOT}\"\n\n\
+             [signers.chuck]\npasskey = \"{CHUCK}@acme\"\nkinds = [\"promotion\"]\n\n\
+             [signers.{DESK}]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n\
              [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n",
             key.public_key().to_openssh().unwrap()
         ),
     );
+    repo.write(ROOT, &member.root());
     repo.write("site/index.html", "<p>hello</p>");
     let first = Revision::new(repo.commit("feat: the site"));
     repo.write("site/index.html", "<p>hello again</p>");
@@ -173,7 +257,7 @@ fn two() -> Two {
 
     let state = scratch.path().join("state");
     let a = Machine::new(repo, scratch.path().join("a"), Some(&key), state.clone());
-    let binding = a.bind(For::Promote).expect("machine A binds");
+    let binding = a.bind(For::Publish).expect("machine A binds to sign");
     let mut indexes = Vec::new();
     for (version, revision) in [("0.1.0", &first), ("0.2.0", &second)] {
         let meta = IndexMeta::new(
@@ -208,6 +292,7 @@ fn two() -> Two {
         scratch,
         a,
         b,
+        member,
         indexes: indexes.try_into().unwrap(),
     }
 }
@@ -227,6 +312,7 @@ fn a_promotion_in_one_checkout_is_read_in_another_from_the_drives_store_alone() 
         scratch,
         a,
         b,
+        member,
         indexes: [first, second],
     } = two();
     let binding = a.bind(For::Promote);
@@ -235,9 +321,10 @@ fn a_promotion_in_one_checkout_is_read_in_another_from_the_drives_store_alone() 
         &["promote", "0.2.0", "--to", "rc", "--from", "0.1.0"][..],
         &["promote", "--back", "--to", "rc"][..],
     ] {
-        let (code, printed) = a.run(&binding, args);
+        let (code, printed) = member.moves(&a, &binding, args);
         assert_eq!(code, 0, "{args:?}: {printed}");
         assert!(printed.contains("the store followed"), "{printed}");
+        assert!(printed.contains(&format!("signed by {CHUCK}")), "{printed}");
     }
     let layout = Layout::open(a.layout()).unwrap();
     assert_eq!(layout.resolve(&channel_name(&rc())), Ok(first.clone()));

@@ -10,9 +10,10 @@
 //! file's reader of `[sigstore]` are this module's, so the three read one
 //! form.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use timber_seams::{ClaimKind, NamedSigner, SeamError, SeamResult, SignerId, Source};
+use timber_seams::{ClaimKind, NamedSigner, Root, SeamError, SeamResult, SignerId, Source};
 
 use crate::export::HeadKey;
 
@@ -105,7 +106,10 @@ pub fn trust(text: &str, named: &str, home: Option<&Path>) -> SeamResult<Trust> 
             let listing = listing
                 .as_table()
                 .ok_or_else(|| unreadable(named, Some(&at), format!("{at} is not a table")))?;
-            signers.push(signer(id, listing).map_err(|e| unreadable(named, Some(&at), e))?);
+            signers.push(
+                signer(id, listing, &BTreeMap::new())
+                    .map_err(|e| unreadable(named, Some(&at), e))?,
+            );
         }
     }
     let sigstore = match table.get("sigstore") {
@@ -153,11 +157,20 @@ fn head_keys(named: &str, heads: &toml::Value) -> SeamResult<Vec<HeadKey>> {
         .collect()
 }
 
+/// The key of a `[signers.<name>]` table that lists a member under a
+/// root, as `<member id>@<root>` (143).
+pub const PASSKEY: &str = "passkey";
+
 /// `[signers.<name>]` read as the signer a policy names: its one
-/// verifier, and what it may claim. The policy file and an export's
-/// trusted root each read their `[signers.<name>]` with it, in the same
-/// form.
-pub fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
+/// verifier, and what it may claim; for a member, listed by `passkey`,
+/// the root of `roots` it is listed under (143). The policy file and an
+/// export's trusted root each read their `[signers.<name>]` with it, in
+/// the same form; a trusted root names no roots, so it lists no member.
+pub fn signer(
+    name: &str,
+    table: &toml::Table,
+    roots: &BTreeMap<String, Root>,
+) -> Result<NamedSigner, String> {
     let verifiers: Vec<(&String, &toml::Value)> = table
         .iter()
         .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks"))
@@ -181,6 +194,11 @@ pub fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
     let verified_by = value
         .as_str()
         .ok_or_else(|| format!("[signers.{name}] {key} is not a string"))?;
+    let root = if key == PASSKEY {
+        Some(member_root(name, verified_by, roots)?)
+    } else {
+        None
+    };
     let kinds: Vec<ClaimKind> = list(name, table, "kinds")?;
     if kinds.contains(&ClaimKind::Acceptance) {
         return Err(format!(
@@ -192,6 +210,27 @@ pub fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
         verified_by: verified_by.to_string(),
         kinds,
         checks: list(name, table, "checks")?,
+        root,
+    })
+}
+
+/// The root of `roots` the member `listed`, `<member id>@<root>`, is
+/// listed under, or why `[signers.<name>]` cannot be read: a listing with
+/// no `@`, no member id or no root, or naming a root no `[roots]` table
+/// holds (143).
+fn member_root(name: &str, listed: &str, roots: &BTreeMap<String, Root>) -> Result<Root, String> {
+    let (member, root) = listed
+        .split_once('@')
+        .filter(|(member, root)| !member.is_empty() && !root.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "[signers.{name}] names {PASSKEY} = {listed:?}, and a member is listed as <member id>@<root>"
+            )
+        })?;
+    roots.get(root).cloned().ok_or_else(|| {
+        format!(
+            "[signers.{name}] lists {member} under the root {root}, which no [roots] table holds; name it as [roots.{root}]"
+        )
     })
 }
 

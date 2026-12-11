@@ -122,6 +122,7 @@ mod tests {
             verified_by: verified_by.into(),
             kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         }
     }
 

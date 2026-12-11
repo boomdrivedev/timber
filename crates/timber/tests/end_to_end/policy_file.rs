@@ -13,8 +13,36 @@ use timber_conformance::seams::policy::{self, Declares, PolicyRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
     AppliedBy, Approvers, Audience, ChannelId, ChannelName, ComponentName, DeclaredChannel,
-    HeldChannel, Moves, NamedSigner, Policy, Required, Revision, Seam, SeamError, Source,
+    HeldChannel, Moves, NamedSigner, Policy, Required, Revision, Root, Seam, SeamError, Source,
 };
+
+/// The root an installation's approvers are listed under, as the rig
+/// writes them.
+const ROOT: &str = "acme";
+
+/// Where the repository commits the root named `name`.
+fn root_path(name: &str) -> String {
+    format!(".config/timber/roots/{name}.json")
+}
+
+/// The `[roots.<name>]` table naming the root at [`root_path`].
+fn root_table(name: &str) -> String {
+    format!(
+        "[roots.{name}]\ntrusted_root = {}\n\n",
+        quoted(&root_path(name))
+    )
+}
+
+/// A trusted root the policy file reads: Sigstore's public-good one,
+/// naming a certificate authority and a log.
+fn trusted_root(name: &str) -> Root {
+    Root {
+        name: name.into(),
+        bytes: sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT
+            .as_bytes()
+            .to_vec(),
+    }
+}
 
 /// The given channels as timber ships them, beside the profile.
 const GIVENS: &str = include_str!("../../src/profiles/policy/file/givens.toml");
@@ -45,14 +73,17 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 
 /// The policy file declaring what each of `policies` requires: every
 /// signer they name, as a claim's signer or as one that may sign a
-/// person's move, under `[signers]`, verified by the text and claiming
-/// the kinds each is named with; each audience's table, a channel's
-/// naming its approvers where it names any; and a channel one of them is
-/// bound to and `policies` names no policy for, requiring nothing, since
-/// the file binds a channel only to one it declares
+/// person's move, under `[signers]`, verified by the text, a member by
+/// `passkey` under its root's `[roots]` table, and claiming the kinds
+/// each is named with; each audience's table, a channel's naming its
+/// approvers where it names any; and a channel one of them is bound to
+/// and `policies` names no policy for, requiring nothing, since the file
+/// binds a channel only to one it declares
 /// (a-channel-is-its-component-and-its-name). The file names no
 /// promoters: it answers them from the signers and the channel's origin.
-fn policy_file(policies: &[(Audience, Required)]) -> String {
+/// Beside the text, each root a member is listed under, whose file the
+/// repository commits.
+fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
     let mut signers: BTreeMap<String, &NamedSigner> = BTreeMap::new();
     for named in policies
         .iter()
@@ -72,9 +103,23 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
         );
     }
     let mut text = String::new();
+    let mut roots: Vec<Root> = Vec::new();
+    for named in signers.values() {
+        if let Some(root) = &named.root {
+            if !roots.iter().any(|r| r.name == root.name) {
+                text.push_str(&root_table(&root.name));
+                roots.push(root.clone());
+            }
+        }
+    }
     for (id, named) in &signers {
+        let verifier = if named.root.is_some() {
+            "passkey"
+        } else {
+            "key"
+        };
         text.push_str(&format!(
-            "[signers.{id}]\nkey = {}\nkinds = {}\nchecks = {}\n\n",
+            "[signers.{id}]\n{verifier} = {}\nkinds = {}\nchecks = {}\n\n",
             quoted(&named.verified_by),
             list(named.kinds.iter().map(|k| k.name())),
             list(named.checks.iter().map(|c| c.as_str())),
@@ -129,7 +174,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
     for channel in bound {
         text.push_str(&format!("[channels.{channel}]\nrequire = []\n\n"));
     }
-    text
+    (text, roots)
 }
 
 /// The policy file declaring `components`, each with every key the core
@@ -171,8 +216,8 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
 /// The policy file declaring `installations`, no component declared:
 /// each installation's table naming its channel, and where it waits
 /// `policy = "manual"` and its signers as approvers, each under
-/// `[signers]` as one that may claim a promotion, since an approver signs
-/// a person's move; its target under its profile's one key, the target's
+/// `[signers]` as a member under [`ROOT`] that may claim a promotion,
+/// since a member signs a person's move; its target under its profile's one key, the target's
 /// settings as an inline table; what runs its apply as `runs`, one key
 /// naming it, and no `runs` where it names none; its address as
 /// `address`, and no `address` where it names none; and each channel one of
@@ -187,10 +232,13 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
         .collect();
     approvers.sort_unstable();
     approvers.dedup();
+    if !approvers.is_empty() {
+        text.push_str(&root_table(ROOT));
+    }
     for id in approvers {
         text.push_str(&format!(
-            "[signers.{id}]\nkey = {}\nkinds = [\"promotion\"]\n\n",
-            quoted(&format!("{id}'s key"))
+            "[signers.{id}]\npasskey = {}\nkinds = [\"promotion\"]\n\n",
+            quoted(&format!("{id}@{ROOT}"))
         ));
     }
     let mut named: Vec<&ChannelName> = installations
@@ -301,10 +349,18 @@ impl PolicyRig for PolicyFileRig {
         &self.policy
     }
 
-    /// The policy file declaring `policies`, committed.
+    /// The policy file declaring `policies`, committed with the file of
+    /// each root it names.
     fn at(&self, policies: &[(Audience, Required)]) -> Revision {
         let repo = &self.scratch.repo;
-        repo.write(POLICY_FILE, &policy_file(policies));
+        let (text, roots) = policy_file(policies);
+        repo.write(POLICY_FILE, &text);
+        for root in roots {
+            repo.write(
+                &root_path(&root.name),
+                std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
+            );
+        }
         Revision::new(repo.commit("chore: the policy"))
     }
 
@@ -335,12 +391,18 @@ impl PolicyRig for PolicyFileRig {
             .collect()
     }
 
-    /// The policy file declaring `installations`, committed.
+    /// The policy file declaring `installations`, committed with the root
+    /// their approvers are listed under.
     fn installations(&self, installations: &[Declares]) -> Revision {
         let repo = &self.scratch.repo;
         repo.write(
             POLICY_FILE,
             &installations_file(installations, &self.given(&[])),
+        );
+        let root = trusted_root(ROOT);
+        repo.write(
+            &root_path(ROOT),
+            std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
         );
         Revision::new(repo.commit("chore: the installations"))
     }
@@ -350,6 +412,12 @@ impl PolicyRig for PolicyFileRig {
         let repo = &self.scratch.repo;
         repo.write(POLICY_FILE, &declarations_file(declarations));
         Revision::new(repo.commit("chore: the declarations"))
+    }
+
+    /// Sigstore's public-good trusted root under `name`, which the policy
+    /// file reads as a root naming an authority and a log.
+    fn root(&self, name: &str) -> Root {
+        trusted_root(name)
     }
 
     /// The repository removed, and git's words for reading it.

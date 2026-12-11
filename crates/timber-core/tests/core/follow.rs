@@ -7,7 +7,7 @@ use crate::world;
 use crate::world::{version_of, World};
 use serde_json::{json, Value};
 use timber_core::after::{follow, After, FollowAsk, Follows};
-use timber_core::{promote, Newest, PromoteAsk, Promoted, Published, Reported, To};
+use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     Act, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
@@ -22,9 +22,6 @@ const GATE: &str = "gate";
 /// The signer each channel an `after` makes lets claim a report.
 const DEPLOYER: &str = "deployer";
 
-/// A person, `stable`'s approver, whose key signs in no CI job's run.
-const DESK: &str = "desk";
-
 /// 2026-01-01T00:00:00Z, the moment the first promotion is asked at.
 const AT: u64 = 1_767_225_600;
 
@@ -36,6 +33,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     }
 }
 
@@ -146,7 +144,7 @@ fn two_built(second_by: &str) -> Two {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![gate()],
-            approvers: Approvers::Named(vec![named(DESK, &[ClaimKind::Promotion])]),
+            approvers: Approvers::Named(vec![world::chuck()]),
         },
     );
     declares(&world, "srv");
@@ -212,25 +210,63 @@ fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Va
     world.fakes.store.attach(index, &envelope).unwrap();
 }
 
-/// `stable` moved to `to` at `at` by a person's move, `desk` asking and
-/// signing; the host then holds the gate's identity again.
+/// `stable` moved to `to` at `at` by a person's move, `chuck` asking and
+/// signing on their own device.
 fn move_to(world: &World, to: To, at: u64) {
-    world.fakes.signer.hold(&SignerId::new(DESK));
-    let promoted = promote(
-        &world.fakes.seams(),
-        &world.history(),
-        &PromoteAsk {
-            branch: Branch::new("main"),
-            component: Some(lib()),
-            channel: ChannelName::new("stable"),
-            to,
-            from: None,
-            signer: SignerId::new(DESK),
-            at,
-        },
-    );
-    world.fakes.signer.hold(&SignerId::new(GATE));
+    let promoted = world.chuck_moves(&PromoteAsk {
+        branch: Branch::new("main"),
+        component: Some(lib()),
+        channel: ChannelName::new("stable"),
+        to,
+        from: None,
+        at,
+    });
     assert!(promoted.is_ok(), "{promoted:?}");
+}
+
+/// `stable` moved to `version` at `index` at `at` by a person's move
+/// `chuck` signed, appended at the head of its chain as a host holding the
+/// keeper's credential appends it, with no check: a person's move of a
+/// channel bound to no other counts at no check where the version was
+/// built away from main's runs, and a channel bound to `stable` reads its
+/// chain for the versions it held.
+fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64) {
+    let chain = world.fakes.ledger.chain(&of("stable")).unwrap().claims;
+    let last = chain.last();
+    let before = last.map(|e| Promotion::of(&Claim::from_envelope(e).unwrap()).unwrap());
+    let promotion = Promotion {
+        channel: ChannelName::new("stable"),
+        component: lib(),
+        to: timber_seams::Moved {
+            version: Version::new(version),
+            index: index.clone(),
+        },
+        from: before.map(|p| p.to),
+        predecessor: last.map(timber_seams::Envelope::digest),
+        asked_by: None,
+        asker: Some(timber_seams::Asker::Person),
+        cause: None,
+        policy: timber_seams::Satisfied {
+            revision: world.head.clone(),
+            claims: vec![],
+        },
+        at,
+    };
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(world::CHUCK));
+    let envelope = device
+        .sign(
+            &promotion.claim(world.head.clone()),
+            &SignerId::new(world::CHUCK),
+        )
+        .unwrap();
+    Ledger::append(
+        &world.fakes.ledger,
+        &of("stable"),
+        &envelope,
+        promotion.predecessor.as_ref(),
+    )
+    .unwrap();
 }
 
 fn to(version: &str) -> To {
@@ -372,7 +408,7 @@ fn a_move_on_reports_to_a_version_built_elsewhere_is_refused_naming_its_build_re
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     moved_to(&only(followed(&world, AT + HOUR), "second"));
 
-    move_to(&world, to("0.2.0"), AT + 2 * HOUR);
+    appended_unchecked(&world, ("0.2.0", &second), AT + 2 * HOUR);
     report(&world, DEPLOYER, "srv", ("0.2.0", &second), AT + 3 * HOUR);
     let before = counts(&world);
     let Why::BuildRecord {
@@ -697,6 +733,7 @@ mod on_publish {
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
+            root: None,
         }
     }
 
@@ -1140,7 +1177,7 @@ mod on_publish {
         let chain = fakes.ledger.chain(&edge).unwrap().claims;
         let [made] = <[_; 1]>::try_from(chain).unwrap();
         let made = Promotion::of(&Claim::from_envelope(&made).unwrap()).unwrap();
-        assert_eq!(made.asked_by, SignerId::new(HOST));
+        assert_eq!(made.asked_by, Some(SignerId::new(HOST)));
         assert_eq!(made.asker, Some(Asker::Ci));
         assert!(
             fakes
@@ -1182,7 +1219,7 @@ mod on_publish {
             },
             from: None,
             predecessor: None,
-            asked_by: SignerId::new(signer),
+            asked_by: Some(SignerId::new(signer)),
             asker,
             cause,
             policy: timber_seams::Satisfied {
@@ -1479,7 +1516,7 @@ mod ledger_first {
             },
             from: None,
             predecessor: None,
-            asked_by: SignerId::new("rival"),
+            asked_by: Some(SignerId::new("rival")),
             asker: Some(Asker::Person),
             cause: None,
             policy: Satisfied {

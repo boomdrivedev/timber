@@ -21,14 +21,14 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredInstallation, Digest, Head, Installation, InstallationName, NamedSigner, Required,
-    RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target, TargetProfile,
-    TargetTable, Verified, Version, Why,
+    AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
+    ComponentName, DeclaredInstallation, Digest, Head, Installation, InstallationName, MemberId,
+    NamedSigner, Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target,
+    TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, GATE, HOST, REBUILDER, STABLE, TARGET, WHEN};
+use crate::world::{FakeWorld, Write, CHUCK, GATE, HOST, MEMBER, REBUILDER, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "apply";
@@ -102,6 +102,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[88, 136],
             run: an_installation_applied_by_ci,
         },
+        Scenario {
+            name: "a key's person's move at an apply",
+            plays: None,
+            cites: &[9, 32],
+            run: a_keys_persons_move_at_an_apply,
+        },
     ]
 }
 
@@ -154,7 +160,7 @@ fn target(world: &FakeWorld) -> FakeTarget {
 /// The world's one component published at `start` as 0.1.0 and at
 /// `head` as 0.2.0, each index carrying the rebuild signer's matching
 /// rebuild; `stable`'s policy requiring it, and `stable` moved to 0.2.0 by
-/// a person's key the policy lets claim a promotion; `cache` declared at the
+/// `chuck`, the member the policy lets claim a promotion; `cache` declared at the
 /// head following `stable` on the fake target, which runs 0.1.0. The two
 /// indexes.
 fn applying(world: &FakeWorld) -> (Digest, Digest) {
@@ -277,6 +283,9 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             channel: ChannelName::new(STABLE),
             version: Version::new("0.2.0"),
             index: second.clone(),
+            asker: Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(MemberId::new(MEMBER)),
             applied: true,
             current: Ok(first),
             running: Ok(Running {
@@ -340,6 +349,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     };
     let wanted = |kind: ClaimKind, signer: NamedSigner| RequiredClaim {
         kind,
@@ -372,8 +382,8 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
                 named("box", &[ClaimKind::Rebuild]),
             )],
             bound_to: None,
-            promoted_by: vec![gate.clone()],
-            approvers: Approvers::NoneNamed(vec![gate]),
+            promoted_by: vec![gate, crate::world::builder()],
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     refused_for(
@@ -441,7 +451,7 @@ fn head_moved(
             index: index.clone(),
         }),
         predecessor: predecessor.clone(),
-        asked_by: SignerId::new(signer),
+        asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
         policy: timber_seams::Satisfied {
@@ -509,7 +519,7 @@ fn a_stolen_build_keys_move_stops_the_apply(world: &FakeWorld) {
         Why::NotPromoter {
             channel: channel(STABLE),
             signer: SignerId::new("box"),
-            promoters: vec![SignerId::new(GATE)],
+            promoters: vec![SignerId::new(GATE), SignerId::new(crate::world::HOST)],
         },
     );
 }
@@ -518,7 +528,7 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
     let (first, second) = applying(world);
     head_moved(
         world,
-        GATE,
+        crate::world::CHUCK,
         (Some(timber_seams::Asker::Person), None),
         Some(&first),
         &first,
@@ -534,8 +544,8 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
 }
 
 /// `stable` bound to `beta`, which a person's move took to 0.2.0 alone,
-/// and the head of `stable`'s chain, a person's move signed by the gate
-/// from where its predecessor moved it, moving it to 0.1.0, which `beta`
+/// and the head of `stable`'s chain, a person's move chuck signed from
+/// where its predecessor moved it, moving it to 0.1.0, which `beta`
 /// never held (a-channel-is-its-component-and-its-name).
 fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
     let (first, second) = applying(world);
@@ -548,7 +558,7 @@ fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
     world.channel_policy(STABLE, true, Some("beta"));
     head_moved(
         world,
-        GATE,
+        crate::world::CHUCK,
         (Some(timber_seams::Asker::Person), None),
         Some(&second),
         &first,
@@ -732,6 +742,9 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
             channel: ChannelName::new(STABLE),
             version: Version::new("0.2.0"),
             index: second.clone(),
+            asker: Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(MemberId::new(MEMBER)),
             applied: true,
             current: Ok(first),
             running: Ok(Running {
@@ -756,5 +769,24 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         target.calls()[2].given["version"],
         json!(Verified::new(second, Version::new("0.2.0"), "v0.2.0")),
         "the target was handed another version than the head's"
+    );
+}
+
+fn a_keys_persons_move_at_an_apply(world: &FakeWorld) {
+    let (first, second) = applying(world);
+    crate::core::promotion::desk_approves_stable(world);
+    head_moved(
+        world,
+        "desk",
+        (Some(timber_seams::Asker::Person), None),
+        Some(&second),
+        &first,
+    );
+    stopped(
+        world,
+        Why::NotAMember {
+            channel: channel(STABLE),
+            signer: SignerId::new("desk"),
+        },
     );
 }

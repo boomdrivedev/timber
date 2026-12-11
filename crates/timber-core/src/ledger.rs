@@ -1,9 +1,11 @@
-//! `timber promote`: a channel moved to an accepted version of its
-//! component by a promotion claim the host's signer makes, judged under
-//! the channel's policy and its binding, held by the ledger before
-//! anything is written to the store, and undone by a promotion back; the
-//! store rewritten from the ledger; and a channel read from the ledger
-//! alone (a-claim-counts-only-through-a-signer-the-policy-names,
+//! `timber promote`: a person's move of a channel to a version of its
+//! component, or back, asked and judged under the channel's policy and its
+//! binding, and answered for a member to sign; the move a member signed
+//! recorded as made, checked as every check checks it, held by the ledger
+//! before anything is written to the store; the policy's move, which
+//! main's CI job signs; the store rewritten from the ledger; and a channel
+//! read from the ledger alone
+//! (a-yes-that-moves-a-channel-is-the-members-signed-ask, (a-claim-counts-only-through-a-signer-the-policy-names,
 //! offering-is-never-trusting,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-channel-moves-only-from-the-version-it-is-at,
@@ -28,7 +30,8 @@ use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     Component, ComponentName, DeclaredChannel, Digest, Envelope, Ledger, Moved, Read, Required,
-    Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
+    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version, Why,
+    IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
@@ -51,15 +54,13 @@ pub enum To {
     Back,
 }
 
-/// What a promotion is asked: the channel and where it moves it, of the
-/// one component named or the only one declared, the branch whose landed
-/// head holds the policy, the version the asker expects the channel at
-/// where it expects one (a-channel-moves-only-from-the-version-it-is-at),
-/// the identity of the party running it, which signs and is recorded as
-/// who asked
-/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved), and
-/// the moment of the act, in seconds since the Unix epoch, so the core
-/// reads no clock.
+/// What a person's move is asked: the channel and where it moves it, of
+/// the one component named or the only one declared, the branch whose
+/// landed head holds the policy, the version the asker expects the channel
+/// at where it expects one (a-channel-moves-only-from-the-version-it-is-at),
+/// and the moment of the act, in seconds since the Unix epoch, so the core
+/// reads no clock. It names no signer: a member signs the move it answers
+/// on their own device (a-yes-that-moves-a-channel-is-the-members-signed-ask).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PromoteAsk {
     pub branch: Branch,
@@ -67,7 +68,57 @@ pub struct PromoteAsk {
     pub channel: ChannelName,
     pub to: To,
     pub from: Option<Version>,
-    pub signer: SignerId,
+    pub at: u64,
+}
+
+/// What a person's move asked answers
+/// (a-yes-that-moves-a-channel-is-the-members-signed-ask): the move for a
+/// member to sign, or the channel at the version asked already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "asked", rename_all = "snake_case")]
+pub enum Asked {
+    /// The move of `channel` `from` the version its head is at, none for
+    /// its first, `to` the version asked, after `predecessor`, under
+    /// `policy`: the promotion claim, naming `person`, no cause and no one
+    /// who asked, and the statement a member signs.
+    Move {
+        channel: ChannelName,
+        component: ComponentName,
+        to: Moved,
+        from: Option<Moved>,
+        predecessor: Option<Digest>,
+        policy: Satisfied,
+        promotion: Promotion,
+        statement: Statement,
+    },
+    /// The channel's head is at `at` already, and there is nothing to
+    /// sign: the chain the store's claims project brought, and the store
+    /// brought to the ledger, its answer beside.
+    There {
+        channel: ChannelName,
+        component: ComponentName,
+        at: Moved,
+        #[serde(serialize_with = "one_answer")]
+        store: SeamResult<Mirrored>,
+    },
+}
+
+/// The statement a member signs: the promotion claim's in-toto statement,
+/// its payload type and its payload's text, exactly the bytes a signature
+/// over it covers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Statement {
+    pub payload_type: String,
+    pub payload: String,
+}
+
+/// What the record of a signed move is given: the branch whose landed
+/// head holds the policy, the envelope a member signed, as made, and the
+/// moment of the act.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RecordAsk {
+    pub branch: Branch,
+    pub envelope: Envelope,
     pub at: u64,
 }
 
@@ -204,21 +255,22 @@ pub(crate) fn promotion_of(channel: &ChannelId, envelope: &Envelope) -> SeamResu
         })
 }
 
-/// The promotion `ask` names, in this order: the channel found among
-/// those the policy lists for the component
+/// A person's move asked, in this order: the channel found among those
+/// the policy lists for the component
 /// (a-channel-is-its-component-and-its-name) and its policy read at the
-/// branch's landed head, then the move an asker asks of it ([`moved`])
-/// (offering-is-never-trusting,
-/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
-/// a-channel-moves-only-from-the-version-it-is-at,
-/// a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
-/// refusal at any step is the answer, nothing after it is done, and
-/// nothing is retried
-/// (a-name-moves-only-from-the-digest-it-is-expected-at). A refusal is
-/// recorded through the keeper as a refusal of the act `promote`, the
-/// ledger's refusal of an append as not after the head among them, after
-/// the answer is made ([`recorded`]).
-pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Promoted> {
+/// branch's landed head, then the move checked as every check checks it
+/// but for its signature ([`prepare`]), and answered for a member to sign
+/// (a-yes-that-moves-a-channel-is-the-members-signed-ask): nothing is
+/// signed, appended, attached or named for it. A channel at the version
+/// asked already is answered as there, with nothing to sign, the chain the
+/// store's claims project brought and the store brought to the ledger, as
+/// a move to where its channel is brings them
+/// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
+/// A refusal at any
+/// step is the answer, nothing after it is done, and it is recorded
+/// through the keeper as a refusal of the act `promote`, the one write an
+/// ask makes ([`recorded`]).
+pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Asked> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
         revision: history.head(&ask.branch).ok(),
@@ -230,72 +282,317 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
         channel: Some(ask.channel.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = promoting(seams, history, ask, &mut refusing);
+    let answer = asking(seams, history, ask, &mut refusing);
     recorded(seams.ledger.as_ref(), answer, refusing)
 }
 
-/// The promotion `ask` names, unrecorded, `refusing` naming the
-/// component it resolved.
-fn promoting(
+/// The move `ask` names, unrecorded, `refusing` naming the component it
+/// resolved.
+fn asking(
     seams: &Seams,
     history: &History,
     ask: &PromoteAsk,
     refusing: &mut Refusing,
-) -> SeamResult<Promoted> {
-    // The branch's head, landed
-    // (the-policy-is-read-from-a-landed-revision), and the component it
-    // declares.
-    let head = history.head(&ask.branch)?;
-    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
-    let declared = declared(seams, &at_head)?;
-    let component = chosen(&declared, ask.component.as_ref(), &head)?;
-    refusing.component = Some(component.name.clone());
+) -> SeamResult<Asked> {
+    let found = found(
+        seams,
+        history,
+        &ask.branch,
+        ask.component.as_ref(),
+        &ask.channel,
+    )?;
+    refusing.component = Some(found.component.name.clone());
+    let m = Move {
+        branch: &ask.branch,
+        at_head: &found.at_head,
+        component: &found.component,
+        listed: &found.listed,
+        required: &found.required,
+        asked: Asking::Person {
+            to: &ask.to,
+            from: ask.from.as_ref(),
+        },
+        at: ask.at,
+    };
 
-    // The channel among those the policy lists for the component, absent
-    // naming both where it lists none
-    // (a-channel-is-its-component-and-its-name), and its policy at the
-    // head; absent where none is declared for it.
-    let listed = listed(seams, &at_head, &ask.channel, &component.name)?;
+    // No member may sign a person's move of a channel whose policy names
+    // no approver and lets no member claim a promotion, so the move is
+    // refused before anything of the version is read; and a channel an
+    // `after` makes moves by the policy's move alone
+    // (a-yes-that-moves-a-channel-is-the-members-signed-ask,
+    // an-after-channel-moves-only-to-what-every-environment-last-reported).
+    check::members_for(m.listed, m.required)?;
+
+    let prepared = match prepare(seams, history, &m, refusing)? {
+        // The channel there already: nothing to sign, and nothing appended
+        // but the chain the store's claims project, the store brought to
+        // the ledger, as a move to where its channel is brings them.
+        Ready::There { kept, at } => {
+            let channel = &m.listed.channel;
+            kept.bring(seams.ledger.as_ref(), channel)?;
+            return Ok(Asked::There {
+                channel: channel.name.clone(),
+                component: m.component.name.clone(),
+                at,
+                store: mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel),
+            });
+        }
+        Ready::Judged(prepared) => prepared,
+    };
+
+    // The claim a member signs: a person's, naming no cause and no one who
+    // asked, since its asker is the member its signature names
+    // (the-asker-of-a-promotion-is-a-signer-the-gate-verified), the head
+    // its predecessor, and the statement it is signed as.
+    let promotion = Promotion {
+        channel: m.listed.channel.name.clone(),
+        component: m.component.name.clone(),
+        to: prepared.to.clone(),
+        from: prepared.at.clone(),
+        predecessor: prepared.last.as_ref().map(|(digest, _)| digest.clone()),
+        asked_by: None,
+        asker: Some(Asker::Person),
+        cause: None,
+        policy: Satisfied {
+            revision: m.at_head.revision().clone(),
+            claims: prepared.claims,
+        },
+        at: m.at,
+    };
+    let payload = promotion.claim(prepared.revision).payload();
+    Ok(Asked::Move {
+        channel: promotion.channel.clone(),
+        component: promotion.component.clone(),
+        to: promotion.to.clone(),
+        from: promotion.from.clone(),
+        predecessor: promotion.predecessor.clone(),
+        policy: promotion.policy.clone(),
+        statement: Statement {
+            payload_type: IN_TOTO.into(),
+            payload: String::from_utf8(payload).expect("a statement is UTF-8 JSON"),
+        },
+        promotion,
+    })
+}
+
+/// A move a member signed recorded, in this order: its promotion read
+/// from the envelope, refused unless it names `person` as its asker's
+/// kind, and refused where it names a cause or one who asked
+/// ([`Why::PersonsMoveFilled`]); the channel it names found among those
+/// the policy lists at the
+/// branch's landed head for its component, and its policy read there;
+/// the channel's chain read; and the move checked as every check checks
+/// it, as an apply does: its signature told through the channel's
+/// approvers, a member's made in no CI job's run ([`check::signed`],
+/// [`check::ran`]); the predecessor it names the chain's head, refused
+/// [`Why::NotHead`] naming the head otherwise and never retried, the
+/// member signing a move asked again; the move from where the head moved
+/// the channel ([`check::moves_from`]); for a bound channel a version its
+/// bound channel held ([`check::held_by`]), and for one bound to no other
+/// the version's build record ([`Judging::built_for`]); and the index the
+/// move names judged under the policy at the landed head, no name
+/// resolved. The chain the store's claims project brought, the envelope
+/// appended as the member made it, never signed again or countersigned,
+/// before the store is written, and the store brought to the ledger last
+/// (a-yes-that-moves-a-channel-is-the-members-signed-ask,
+/// timber-signs-only-what-its-own-party-observed,
+/// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+/// a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
+/// refusal at any step is the answer, nothing after it is done, and it is
+/// recorded through the keeper as a refusal of the act `promote`.
+pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamResult<Promoted> {
+    let promotion = Claim::from_envelope(&ask.envelope)
+        .as_ref()
+        .and_then(Promotion::of);
+    let refusing = Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: history.head(&ask.branch).ok(),
+        component: promotion.as_ref().map(|p| p.component.clone()),
+        version: promotion.as_ref().map(|p| p.to.version.clone()),
+        channel: promotion.as_ref().map(|p| p.channel.clone()),
+        index: promotion.as_ref().map(|p| p.to.index.clone()),
+        ..Refusing::of(Act::Promote, ask.at)
+    };
+    let answer = recording(seams, history, ask, promotion);
+    recorded(seams.ledger.as_ref(), answer, refusing)
+}
+
+/// The signed move `ask` gives, holding `promotion`, recorded and
+/// unrecorded as a refusal.
+fn recording(
+    seams: &Seams,
+    history: &History,
+    ask: &RecordAsk,
+    promotion: Option<Promotion>,
+) -> SeamResult<Promoted> {
+    let envelope = &ask.envelope;
+    let Some(promotion) = promotion else {
+        let digest = envelope.digest();
+        return Err(SeamError::unreadable(
+            &ledger_source(),
+            format!("the signed move {digest}"),
+            Some(format!(
+                "{digest} holds no promotion claim of timber's form"
+            )),
+        ));
+    };
+    if promotion.asker != Some(Asker::Person) {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::NotAPersonsMove {
+                asker: promotion.asker,
+            },
+            None,
+        ));
+    }
+    // No field of a person's move is a name its asker fills: its asker is
+    // the member its signature names
+    // (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+    if promotion.cause.is_some() || promotion.asked_by.is_some() {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::PersonsMoveFilled {
+                cause: promotion.cause,
+                asked_by: promotion.asked_by,
+            },
+            None,
+        ));
+    }
+    let found = found(
+        seams,
+        history,
+        &ask.branch,
+        Some(&promotion.component),
+        &promotion.channel,
+    )?;
+    let channel = &found.listed.channel;
+    carry::hand_roots(seams, history, &found.at_head)?;
+    let kept = kept(seams, &ask.branch, &found.listed, &found.required)?;
+    let last = match kept.chain.last() {
+        Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
+        None => None,
+    };
+
+    // The signature, a member's through the approvers, made in no run.
+    let (asker, made) = check::signed(
+        seams,
+        &found.listed,
+        &found.required,
+        envelope,
+        &promotion,
+        None,
+    )?;
+    check::ran(&ask.branch, asker, &made)?;
+
+    // The predecessor it names the chain's head, and the move from where
+    // the head moved the channel.
+    let head = last.as_ref().map(|(digest, _)| digest.clone());
+    if promotion.predecessor != head {
+        return Err(SeamError::refused(
+            &ledger_source(),
+            Why::NotHead { head },
+            Some(format!(
+                "the signed move of {channel} follows {}; a member signs a move asked again",
+                promotion
+                    .predecessor
+                    .as_ref()
+                    .map_or("nothing".to_string(), Digest::to_string)
+            )),
+        ));
+    }
+    check::moves_from(channel, last.as_ref().map(|(_, p)| p), &promotion)?;
+
+    // The version: for a bound channel one its bound channel held, for one
+    // bound to no other its build record, and the index the move names
+    // judged at the landed head, no name resolved.
+    check::held_by(seams.ledger.as_ref(), &found.listed, &promotion.to.index)?;
+    let judging = Judging::read(
+        seams,
+        history,
+        &check::Asked {
+            branch: &ask.branch,
+            at_head: &found.at_head,
+            component: &found.component,
+            subject: &Subject::At(promotion.to.clone()),
+            counted: &[],
+        },
+    )?;
+    judging.built_for(
+        seams,
+        &ask.branch,
+        &found.listed,
+        &found.required,
+        Asker::Person,
+    )?;
+    judging.judge(seams, &found.required)?.counted()?;
+
+    // Held by the ledger as made, before the store is written, after the
+    // chain the store's claims project where the keeper held none of it.
+    kept.bring(seams.ledger.as_ref(), channel)?;
+    let claim = seams
+        .ledger
+        .append(channel, envelope, promotion.predecessor.as_ref())?;
+    let store = mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel);
+    Ok(Promoted::Moved {
+        channel: promotion.channel,
+        component: promotion.component,
+        to: promotion.to,
+        from: promotion.from,
+        claim,
+        predecessor: promotion.predecessor,
+        policy: promotion.policy,
+        store,
+    })
+}
+
+/// A channel found for a move: the branch's head, landed
+/// (the-policy-is-read-from-a-landed-revision), the component it declares
+/// named or the only one, the channel among those the policy lists for
+/// the component, absent naming both where it lists none
+/// (a-channel-is-its-component-and-its-name), and its policy at the
+/// head, absent where none is declared for it.
+struct Found {
+    at_head: Landed,
+    component: Component,
+    listed: DeclaredChannel,
+    required: Required,
+}
+
+fn found(
+    seams: &Seams,
+    history: &History,
+    branch: &Branch,
+    component: Option<&ComponentName>,
+    channel: &ChannelName,
+) -> SeamResult<Found> {
+    let head = history.head(branch)?;
+    let at_head = Landed::check(seams.landing.as_ref(), branch, &head)?;
+    let declared = declared(seams, &at_head)?;
+    let component = chosen(&declared, component, &head)?.clone();
+    let listed = listed(seams, &at_head, channel, &component.name)?;
     let audience = Audience::Channel(listed.channel.clone());
     let required =
         policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-
-    // 3 to 11: the move, as the asker asks it.
-    moved(
-        seams,
-        history,
-        &Move {
-            branch: &ask.branch,
-            at_head: &at_head,
-            component,
-            listed: &listed,
-            required: &required,
-            asked: Asked::By {
-                to: &ask.to,
-                from: ask.from.as_ref(),
-                asker: &ask.signer,
-            },
-            at: ask.at,
-        },
-        refusing,
-    )
+    Ok(Found {
+        at_head,
+        component,
+        listed,
+        required,
+    })
 }
 
 /// Who asks a move of a channel, and how the asking is judged.
-pub(crate) enum Asked<'a> {
-    /// A promotion `to` a version or back, the channel expected at `from`
-    /// where given, asked by `asker`, which must be one the channel's
-    /// approvers admit and is recorded as who asked
-    /// (offering-is-never-trusting,
-    /// a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+pub(crate) enum Asking<'a> {
+    /// A person's move `to` a version or back, the channel expected at
+    /// `from` where given, which a member signs once it is asked
+    /// (a-yes-that-moves-a-channel-is-the-members-signed-ask,
     /// a-channel-moves-only-from-the-version-it-is-at).
-    By {
+    Person {
         to: &'a To,
         from: Option<&'a Version>,
-        asker: &'a SignerId,
     },
     /// The policy's move, which main's CI job makes, `to` the version and
     /// index a publish resolved or the installations' reports named, read
@@ -321,66 +618,56 @@ pub(crate) struct Move<'a> {
     pub component: &'a Component,
     pub listed: &'a DeclaredChannel,
     pub required: &'a Required,
-    pub asked: Asked<'a>,
+    pub asked: Asking<'a>,
     pub at: u64,
 }
 
-/// The one move of a channel a promotion and the policy's move share: an
-/// asked move of a channel an `after` makes refused, since the policy's
-/// move alone moves it, and the policy's move's signer checked for its
-/// kind before the chain is read ([`check::may_sign`]); then
-/// (an-after-channel-moves-only-to-what-every-environment-last-reported),
-/// the chain's head read from the ledger itself, the version's name
-/// resolved in the store before anything of it is read
+/// A move checked but for its signature, ready to sign or to answer: the
+/// chain as the move acts on it and its head, where the channel is, the
+/// version moved to, its tag's revision, and the claims that counted.
+struct Prepared {
+    kept: Kept,
+    last: Option<(Digest, Promotion)>,
+    at: Option<Moved>,
+    to: Moved,
+    revision: Revision,
+    claims: Vec<Digest>,
+}
+
+/// What [`prepare`] answers: the channel at the version asked already,
+/// with the chain as the move acts on it, or the move judged.
+enum Ready {
+    There { kept: Kept, at: Moved },
+    Judged(Prepared),
+}
+
+/// The one move of a channel a person's ask and the policy's move share,
+/// once its signer's list is asked: the chain's head read from the ledger
+/// itself, the version's name resolved in the store before anything of it
+/// is read where an asker names it
 /// (every-act-resolves-a-name-to-a-digest-first), the channel moved only
-/// from where it is (a-channel-moves-only-from-the-version-it-is-at)
-/// and, where bound, only to a version its bound channel held
-/// (a-channel-is-its-component-and-its-name), the asker one the
-/// channel's approvers admit where an asker asks
-/// (offering-is-never-trusting), for the policy's move its build record
-/// counted, judged, the host's signer one of the channel's promoters,
-/// signed, told as every check tells it, and appended naming the head as
-/// predecessor before anything is written to the store
-/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved), the
-/// store brought to the ledger last
-/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
-/// refusal at any step is the answer, nothing after it is done, and
-/// nothing is retried
-/// (a-name-moves-only-from-the-digest-it-is-expected-at). `refusing`
-/// names the version once it is known, a move back's as the chain names
-/// it among them, so a refusal after is recorded naming it.
-pub(crate) fn moved(
+/// from where it is (a-channel-moves-only-from-the-version-it-is-at) and,
+/// where bound, only to a version its bound channel held
+/// (a-channel-is-its-component-and-its-name), the version's build record
+/// where the move's kind asks it ([`Judging::built_for`]), and the
+/// version judged. A refusal at any step is the answer, and nothing after
+/// it is done. `refusing` names the version once it is known, a move
+/// back's as the chain names it among them, so a refusal after is
+/// recorded naming it.
+fn prepare(
     seams: &Seams,
     history: &History,
     m: &Move<'_>,
     refusing: &mut Refusing,
-) -> SeamResult<Promoted> {
+) -> SeamResult<Ready> {
     let channel = &m.listed.channel;
     let component = m.component;
-    let head = m.at_head.revision();
-
-    // The move's signer one the channel's policy names for its kind,
-    // before anything of the channel is read: the policy's move one of its
-    // promoters, its cause fitting how the channel moves; a person's one of
-    // its approvers, or with none named a signer the policy lets claim a
-    // promotion, and never of a channel an `after` makes, which the
-    // policy's move alone moves, on its installations' reports
-    // (a-channel-move-is-signed-by-whoever-makes-it,
-    // an-after-channel-moves-only-to-what-every-environment-last-reported).
-    match &m.asked {
-        Asked::Policy { cause, signer, .. } => {
-            check::may_sign(m.listed, m.required, signer, Asker::Ci, Some(cause))?;
-        }
-        Asked::By { asker, .. } => {
-            check::may_sign(m.listed, m.required, asker, Asker::Person, None)?;
-        }
-    }
 
     // The chain, read from the ledger itself, and its head
     // (a-promotion-is-appended-only-after-its-predecessor-is-the-head);
     // where the keeper holds none of it while the channel's name in the
     // store names an index, the chain the claims attached there project,
-    // brought into the keeper first
+    // brought into the keeper with the move
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
     carry::hand_roots(seams, history, m.at_head)?;
     let kept = kept(seams, m.branch, m.listed, m.required)?;
@@ -395,11 +682,11 @@ pub(crate) fn moved(
     // policy's move was given read with no name resolved, and its tag's
     // revision, landed (publish-refuses-a-revision-that-has-not-landed).
     let subject = match &m.asked {
-        Asked::By {
+        Asking::Person {
             to: To::Version(version),
             ..
         } => Subject::Named(version.clone()),
-        Asked::By { to: To::Back, .. } => Subject::Named(
+        Asking::Person { to: To::Back, .. } => Subject::Named(
             last.as_ref()
                 .and_then(|(_, p)| p.from.as_ref())
                 .map(|from| from.version.clone())
@@ -407,7 +694,7 @@ pub(crate) fn moved(
                     SeamError::absent(&ledger_source(), format!("a version {channel} moved from"))
                 })?,
         ),
-        Asked::Policy { to, .. } => Subject::At((*to).clone()),
+        Asking::Policy { to, .. } => Subject::At((*to).clone()),
     };
     refusing.version = Some(match &subject {
         Subject::Named(version) | Subject::At(Moved { version, .. }) => version.clone(),
@@ -431,7 +718,7 @@ pub(crate) fn moved(
 
     // The version the asker expects the channel at
     // (a-channel-moves-only-from-the-version-it-is-at).
-    if let Asked::By {
+    if let Asking::Person {
         from: Some(from), ..
     } = &m.asked
     {
@@ -447,15 +734,11 @@ pub(crate) fn moved(
         }
     }
 
-    // The channel there already: nothing appended but the chain the
-    // store's claims project, the store brought to the ledger.
-    if at.as_ref().is_some_and(|a| a.index == to.index) {
-        kept.bring(seams.ledger.as_ref(), channel)?;
-        return Ok(Promoted::There {
-            channel: channel.name.clone(),
-            component: component.name.clone(),
-            at: to,
-            store: mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel),
+    // The channel there already.
+    if let Some(at) = at.as_ref().filter(|a| a.index == to.index) {
+        return Ok(Ready::There {
+            kept,
+            at: at.clone(),
         });
     }
 
@@ -464,25 +747,89 @@ pub(crate) fn moved(
     // ([`check::held_by`]; a-channel-is-its-component-and-its-name).
     check::held_by(seams.ledger.as_ref(), m.listed, &to.index)?;
 
-    // For the policy's move, the version's build record: each artifact
-    // built by one of the channel's promoters in a run on the governed
-    // branch at the version's revision ([`Judging::built`])
+    // For the policy's move, and a person's of a channel bound to no
+    // other, the version's build record: each artifact built by one of the
+    // channel's promoters in a run on the governed branch at the version's
+    // revision ([`Judging::built_for`])
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // offering-is-never-trusting).
-    if let Asked::Policy { .. } = &m.asked {
-        judging.built(seams, m.branch, m.required.promoted_by())?;
-    }
+    let kind = match &m.asked {
+        Asking::Person { .. } => Asker::Person,
+        Asking::Policy { .. } => Asker::Ci,
+    };
+    judging.built_for(seams, m.branch, m.listed, m.required, kind)?;
 
     // The version judged artifact by artifact against the claims each
     // version requires and then the channel's own, as every check judges
-    // it ([`check::judge`]); the claim names the kind of move and, for the
-    // policy's, its cause
-    // (a-claim-counts-only-through-a-signer-the-policy-names,
-    // a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+    // it ([`check::judge`])
+    // (a-claim-counts-only-through-a-signer-the-policy-names).
     let claims = judging.judge(seams, m.required)?.counted()?;
-    let (asked_by, asker, cause) = match &m.asked {
-        Asked::By { asker, .. } => (*asker, Asker::Person, None),
-        Asked::Policy { cause, signer, .. } => (*signer, Asker::Ci, Some((*cause).clone())),
+    Ok(Ready::Judged(Prepared {
+        kept,
+        last,
+        at,
+        to,
+        revision,
+        claims,
+    }))
+}
+
+/// The policy's move of a channel, which main's CI job makes: its signer
+/// one of the channel's promoters, its cause fitting how the channel
+/// moves, checked before the chain is read ([`check::may_sign`]); then the
+/// move checked ([`prepare`]), the claim naming `ci` and its cause,
+/// signed by the host's signer, told as every check tells it, and
+/// appended naming the head as predecessor before anything is written to
+/// the store
+/// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved), the
+/// store brought to the ledger last
+/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
+/// channel at the version already has the chain the store's claims
+/// project brought and the store brought to it, and nothing appended. A
+/// refusal at any step is the answer, nothing after it is done, and
+/// nothing is retried
+/// (a-name-moves-only-from-the-digest-it-is-expected-at).
+pub(crate) fn moved(
+    seams: &Seams,
+    history: &History,
+    m: &Move<'_>,
+    refusing: &mut Refusing,
+) -> SeamResult<Promoted> {
+    let channel = &m.listed.channel;
+    let component = m.component;
+    let head = m.at_head.revision();
+    let Asking::Policy {
+        cause,
+        signer: asked_by,
+        ..
+    } = &m.asked
+    else {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::Said,
+            Some("a person's move is asked and recorded, never signed by a host".into()),
+        ));
+    };
+
+    // The move's signer one of the channel's promoters, its cause fitting
+    // how the channel moves, before anything of the channel is read
+    // (a-channel-move-is-signed-by-whoever-makes-it,
+    // an-after-channel-moves-only-to-what-every-environment-last-reported).
+    check::may_sign(m.listed, m.required, asked_by, Asker::Ci, Some(cause))?;
+
+    let prepared = match prepare(seams, history, m, refusing)? {
+        // The channel there already: nothing appended but the chain the
+        // store's claims project, the store brought to the ledger.
+        Ready::There { kept, at } => {
+            kept.bring(seams.ledger.as_ref(), channel)?;
+            return Ok(Promoted::There {
+                channel: channel.name.clone(),
+                component: component.name.clone(),
+                at,
+                store: mirror(seams.store.as_ref(), seams.ledger.as_ref(), channel),
+            });
+        }
+        Ready::Judged(prepared) => prepared,
     };
 
     // The claim, naming the head as its predecessor
@@ -492,15 +839,15 @@ pub(crate) fn moved(
     let promotion = Promotion {
         channel: channel.name.clone(),
         component: component.name.clone(),
-        to: to.clone(),
-        from: at.clone(),
-        predecessor: last.map(|(digest, _)| digest),
-        asked_by: asked_by.clone(),
-        asker: Some(asker),
-        cause,
+        to: prepared.to.clone(),
+        from: prepared.at.clone(),
+        predecessor: prepared.last.map(|(digest, _)| digest),
+        asked_by: Some((*asked_by).clone()),
+        asker: Some(Asker::Ci),
+        cause: Some((*cause).clone()),
         policy: Satisfied {
             revision: head.clone(),
-            claims,
+            claims: prepared.claims,
         },
         at: m.at,
     };
@@ -508,7 +855,7 @@ pub(crate) fn moved(
         .signers
         .first()
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
-    let envelope = signer.sign(&promotion.claim(revision), asked_by)?;
+    let envelope = signer.sign(&promotion.claim(prepared.revision), asked_by)?;
 
     // The move told as every check of it tells it, before the ledger is
     // asked to append it: its signature by one the list its kind names
@@ -527,7 +874,7 @@ pub(crate) fn moved(
     // a-name-moves-only-from-the-digest-it-is-expected-at,
     // a-promotion-is-appended-only-after-its-predecessor-is-the-head,
     // timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
-    kept.bring(seams.ledger.as_ref(), channel)?;
+    prepared.kept.bring(seams.ledger.as_ref(), channel)?;
     let claim = seams
         .ledger
         .append(channel, &envelope, promotion.predecessor.as_ref())?;
@@ -667,7 +1014,10 @@ pub fn mirror(store: &dyn Store, ledger: &dyn Ledger, channel: &ChannelId) -> Se
 /// and with its words, an empty one among them, and one the ledger
 /// answers absent is empty as the source holds it; a claim of it
 /// holding no promotion of timber's form is unreadable naming its
-/// digest.
+/// digest. A person's move whose body names no one who asked is read as
+/// asked by the signer its one signature names, the member its
+/// certificate named when its bundle was read, and no signer is reached
+/// to tell it (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
 pub fn channel(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Channel> {
     let chain = match ledger.chain(channel) {
         Ok(chain) => chain,
@@ -676,7 +1026,14 @@ pub fn channel(ledger: &dyn Ledger, channel: &ChannelId) -> SeamResult<Channel> 
     };
     let mut read = Vec::new();
     for envelope in &chain.claims {
-        read.push((envelope.digest(), promotion_of(channel, envelope)?));
+        let mut promotion = promotion_of(channel, envelope)?;
+        if promotion.asked_by.is_none() && promotion.asker == Some(Asker::Person) {
+            promotion.asked_by = envelope
+                .sole()
+                .map(|s| s.signer.clone())
+                .filter(|signer| !signer.as_str().is_empty());
+        }
+        read.push((envelope.digest(), promotion));
     }
     Ok(match read.last() {
         None => Channel::Empty { read: chain.read },

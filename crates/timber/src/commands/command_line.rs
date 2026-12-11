@@ -197,6 +197,11 @@ fn fakes_at(head: &Revision) -> Fakes {
     let mut fakes = Fakes::new();
     fakes.landing.land(&Branch::new("main"), head);
     fakes.signer.hold(&SignerId::new("host"));
+    fakes.signer.member(
+        &SignerId::new(CHUCK),
+        &timber_seams::MemberId::new("mbr_7Q2"),
+        &acme(),
+    );
     fakes.projection(&Ecosystem::new("eco"));
     fakes.build.made(
         head,
@@ -457,7 +462,9 @@ fn sync_on_a_branch_the_repository_lacks_is_absent_and_one_that_did_not_land_it_
 /// `version` of `name` in `eco` put in the host's store with its index,
 /// the name a pin resolves through moved to it, and, where `promoted`,
 /// a promotion by `ci` attached to the index, as a counted move leaves
-/// one: the policy's move about the index naming its asker's kind, `ci`.
+/// one: the policy's move about the index naming its asker's kind, `ci`,
+/// made in a run on `main` at the version's revision, and its artifact
+/// `ci`'s provenance made in the same run.
 fn published(host: &Host, name: &str, version: &str, promoted: bool) {
     let store = &host.fakes.store;
     let meta = ArtifactMeta::new(
@@ -481,7 +488,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
         ComponentName::new(name),
         Version::new(version),
         vec![Artifact {
-            digest: artifact,
+            digest: artifact.clone(),
             meta,
         }],
     )
@@ -506,7 +513,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             },
             from: None,
             predecessor: None,
-            asked_by: ci.clone(),
+            asked_by: Some(ci.clone()),
             asker: Some(timber_seams::Asker::Ci),
             cause: Some(timber_seams::Cause::Publish {
                 revision: Revision::new("p1b11s4"),
@@ -519,8 +526,26 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             at: 1_793_000_000,
         }
         .claim(Revision::new("p1b11s4"));
+        // A move each apply counts: made in a run of main's workflow on
+        // `main` at the version's revision, each artifact of the index
+        // carrying its provenance of that revision made in the same run
+        // (a-given-layout-admits-what-a-counted-move-reached).
+        let ran = timber_seams::Ran {
+            branch: Some(timber_seams::Branch::new("main")),
+            revision: Revision::new("p1b11s4"),
+        };
+        let forged = |envelope| timber_fakes::FakeSigner::forge_run(&envelope, Some(&ran));
+        let moves = forged(theirs.sign(&claim, &ci).unwrap());
+        store.attach(&index, &moves).unwrap();
+        let built = Claim {
+            subject: artifact.clone(),
+            kind: ClaimKind::Provenance,
+            revision: Revision::new("p1b11s4"),
+            build: None,
+            body: Value::Null,
+        };
         store
-            .attach(&index, &theirs.sign(&claim, &ci).unwrap())
+            .attach(&artifact, &forged(theirs.sign(&built, &ci).unwrap()))
             .unwrap();
     }
 }
@@ -567,6 +592,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     verified_by: "ci's key".into(),
                     kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
+                    root: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1003,6 +1029,7 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
                     verified_by: "the host's key".into(),
                     kinds: vec![ClaimKind::Report],
                     checks: vec![],
+                    root: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1052,11 +1079,79 @@ fn host_signer() -> NamedSigner {
             ClaimKind::Report,
         ],
         checks: vec![],
+        root: None,
     }
 }
 
+/// The person who signs each person's move here on their own device: a
+/// member under `acme`, whom every binding's fake signer tells as
+/// `mbr_7Q2`.
+const CHUCK: &str = "chuck";
+
+/// The root `acme`, as a policy over the fakes holds it.
+fn acme() -> timber_seams::Root {
+    timber_seams::Root {
+        name: "acme".into(),
+        bytes: b"acme's trusted root".to_vec(),
+    }
+}
+
+/// [`CHUCK`] as a policy lists it, `mbr_7Q2` under `acme`, who may claim
+/// a promotion.
+fn chuck() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(CHUCK),
+        verified_by: "mbr_7Q2@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(acme()),
+    }
+}
+
+/// The statement of the move `asked` answered, signed by `signer` on a
+/// device of its own, as a member signs on theirs.
+fn signed_move(asked: &timber_core::Asked, signer: &str) -> timber_seams::Envelope {
+    let timber_core::Asked::Move { statement, .. } = asked else {
+        panic!("the ask answered no move to sign: {asked:?}")
+    };
+    let unsigned = timber_seams::Envelope::signed(
+        &statement.payload_type,
+        statement.payload.as_bytes().to_vec(),
+        timber_seams::Signature {
+            signer: SignerId::new(signer),
+            keyid: String::new(),
+            sig: vec![],
+            material: None,
+        },
+    );
+    let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
+    let device = timber_fakes::FakeSigner::new();
+    device.hold(&SignerId::new(signer));
+    device.sign(&claim, &SignerId::new(signer)).unwrap()
+}
+
+/// The person's move `ask` asks over `fakes`, signed by [`CHUCK`] on a
+/// device of their own and recorded.
+fn chuck_moves(
+    host: &Host,
+    fakes: &Fakes,
+    ask: &PromoteAsk,
+) -> timber_seams::SeamResult<timber_core::Promoted> {
+    let asked = promote(&fakes.seams(), &host.history(), ask)?;
+    timber_core::record_signed(
+        &fakes.seams(),
+        &host.history(),
+        &timber_core::RecordAsk {
+            branch: ask.branch.clone(),
+            envelope: signed_move(&asked, CHUCK),
+            at: ask.at,
+        },
+    )
+}
+
 /// A channel's policy requiring the host's provenance, which its publish
-/// signs, and promoted by the host, bound to `bound_to` where given.
+/// signs, promoted by the host, and moved by a person through [`CHUCK`],
+/// bound to `bound_to` where given.
 fn by_the_host(bound_to: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![RequiredClaim {
@@ -1068,7 +1163,7 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
         }],
         bound_to: bound_to.map(ChannelName::new),
         promoted_by: vec![host_signer()],
-        approvers: Approvers::NoneNamed(vec![host_signer()]),
+        approvers: Approvers::NoneNamed(vec![chuck()]),
     }
 }
 
@@ -1124,16 +1219,15 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
         .policy
         .require(Audience::Channel(stable()), by_the_host(None));
     in_no_job(host);
-    let promoted = promote(
-        &host.fakes.seams(),
-        &host.history(),
+    let promoted = chuck_moves(
+        host,
+        &host.fakes,
         &PromoteAsk {
             branch: Branch::new("main"),
             component: None,
             channel: ChannelName::new("stable"),
             to: To::Version(Version::new("0.1.0")),
             from: None,
-            signer: SignerId::new("host"),
             at: 1_793_000_000,
         },
     );
@@ -1301,7 +1395,7 @@ fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0
     let chain = promotions(&host.fakes, &ChannelId::new(None, ChannelName::new("beta")));
     assert_eq!(chain.len(), 1);
     assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
-    assert_eq!(chain[0].asked_by, SignerId::new("host"));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new("host")));
 
     // Again: beta is there, nothing is appended, and the exit is 0.
     let (code, printed) = host.run(&["follow", "0.1.0"]);
@@ -1492,7 +1586,7 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             to: moved(version),
             from: i.checked_sub(1).map(|j| moved(versions[j])),
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new("host"),
+            asked_by: Some(SignerId::new("host")),
             asker: None,
             cause: None,
             policy: timber_seams::Satisfied {
@@ -1756,6 +1850,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
                 verified_by: "the host's key".into(),
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
+                root: None,
             }],
         },
     );
@@ -2001,9 +2096,9 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
     let host = Host::new();
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
-    for version in ["0.1.0", "0.2.0"] {
-        let (code, printed) = host.run(&["promote", version, "--to", "stable"]);
-        assert_eq!(code, 0, "{printed}");
+    for (version, at) in [("0.1.0", 1_793_000_000), ("0.2.0", 1_793_000_060)] {
+        let moved = chuck_moves(&host, &host.fakes, &stable_to(version, at));
+        assert!(moved.is_ok(), "{moved:?}");
     }
 
     let (code, json) = host.run(&["status", "--json"]);
@@ -2040,7 +2135,7 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
     let mut at = stable + 1;
     for (version, text) in [("0.2.0", &texts[1]), ("0.1.0", &texts[0])] {
         assert!(
-            lines[at].trim_start().starts_with(version) && lines[at].contains("asked by host"),
+            lines[at].trim_start().starts_with(version) && lines[at].contains("asked by chuck"),
             "{printed}"
         );
         let indent = " ".repeat(lines[at].len() - lines[at].trim_start().len() + 2);
@@ -2163,13 +2258,14 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
 /// own, bound to `bound_to` where it names a channel, promoted by
-/// `promoters`, and a person's move of it signed by `approvers`, or by
-/// the promoters where it names none.
+/// `promoters`, and a person's move of it signed by `approvers`, each a
+/// member `mbr_<name>` under `acme`, or by no member where it names none.
 fn channel_policy(
     host: &Host,
     channel: &str,
@@ -2179,6 +2275,14 @@ fn channel_policy(
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
+    let member = |m: &&str| NamedSigner {
+        verified_by: format!("mbr_{m}@acme"),
+        root: Some(timber_seams::Root {
+            name: "acme".into(),
+            bytes: b"acme's trusted root".to_vec(),
+        }),
+        ..promoting(m)
+    };
     host.fakes.policy.require(
         Audience::Channel(id.clone()),
         Required::Channel {
@@ -2186,9 +2290,9 @@ fn channel_policy(
             bound_to: bound_to.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
             approvers: if approvers.is_empty() {
-                Approvers::NoneNamed(promoters.iter().map(promoting).collect())
+                Approvers::NoneNamed(vec![])
             } else {
-                Approvers::Named(approvers.iter().map(promoting).collect())
+                Approvers::Named(approvers.iter().map(member).collect())
             },
         },
     );
@@ -2324,7 +2428,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     host.fakes.policy.follows(&alpha, true);
     let beta = channel_policy(&host, "beta", None, &["main", "desk"], &[]);
     host.fakes.policy.follows(&beta, false);
-    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["ci"]);
+    channel_policy(&host, "stable", Some("beta"), &["ci", "main"], &["chuck"]);
 
     let (lines, json) = policy_lines(&host);
     let printed = lines.join("\n");
@@ -2337,7 +2441,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     let alpha = at("  alpha, each publish, prereleases too");
     assert_eq!(
         lines[alpha + 3],
-        "    signed for a person by any signer that may claim a promotion",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     let stable = at("  stable, bound to beta");
@@ -2349,7 +2453,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
     );
     assert_eq!(
         lines[stable + 3],
-        "    signed for a person by ci",
+        "    signed for a person by chuck (member mbr_chuck under acme)",
         "{printed}"
     );
 
@@ -2364,9 +2468,10 @@ fn policy_shows_alpha_taking_prereleases_and_stables_approvers_value_for_value()
         .iter()
         .find(|c| c["channel"]["name"] == "stable")
         .expect("stable");
+    let chuck = &stable["policy"]["value"]["channel"]["approvers"]["named"][0];
     assert_eq!(
-        stable["policy"]["value"]["channel"]["approvers"]["named"][0]["id"],
-        "ci"
+        (&chuck["id"], &chuck["root"]["name"]),
+        (&"chuck".into(), &"acme".into())
     );
 }
 
@@ -2393,11 +2498,15 @@ fn grown(host: &Host) -> Revision {
 }
 
 /// Over `fakes`, the host's head published as 0.1.0 and `second`, landed
-/// and built, as 0.2.0, each artifact carrying the provenance the host's
-/// publish signs, and the policy for `stable` requiring it of the host,
-/// which it names for provenance and promotion.
+/// and built, as 0.2.0, by the host as main's CI job in a run on `main`,
+/// each artifact carrying the provenance its publish signs; and the policy
+/// for `stable` requiring it of the host, which it names for provenance
+/// and promotion, and moved by a person through [`CHUCK`].
 fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes.landing.land(&Branch::new("main"), second);
+    fakes
+        .signer
+        .in_run(&SignerId::new("host"), Some(&Branch::new("main")));
     fakes.build.made(
         second,
         &OutputName::new("site"),
@@ -2432,6 +2541,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         verified_by: "the host's key".into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     };
     fakes.policy.require(
         Audience::Channel(stable()),
@@ -2444,14 +2554,79 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 asked_of: AskedOf::Every,
             }],
             bound_to: None,
-            promoted_by: vec![host_signer.clone()],
-            approvers: Approvers::NoneNamed(vec![host_signer]),
+            promoted_by: vec![host_signer],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
         },
     );
 }
 
+/// What `stable`'s person's move to `version` is asked, at `at`.
+fn stable_to(version: &str, at: u64) -> PromoteAsk {
+    PromoteAsk {
+        branch: Branch::new("main"),
+        component: None,
+        channel: stable().name,
+        to: To::Version(Version::new(version)),
+        from: None,
+        at,
+    }
+}
+
+/// `envelope`, a member's signed move, written into the host's scratch
+/// directory as `name`, a Sigstore bundle v0.3 holding it as a DSSE
+/// envelope, its verification material naming the member's key by its
+/// hint, as the fakes take it; its path.
+fn bundled(host: &Host, envelope: &timber_seams::Envelope, name: &str) -> PathBuf {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    let signature = envelope.sole().expect("one signature");
+    let bundle = json!({
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "verificationMaterial": {
+            "publicKey": { "hint": signature.signer.as_str() },
+            "tlogEntries": [],
+        },
+        "dsseEnvelope": {
+            "payloadType": envelope.payload_type,
+            "payload": STANDARD.encode(&envelope.payload),
+            "signatures": [{ "sig": STANDARD.encode(&signature.sig), "keyid": "" }],
+        },
+    });
+    let path = host.root().join(name);
+    fs::write(&path, bundle.to_string()).unwrap();
+    path
+}
+
 #[test]
-fn promote_through_the_command_line_prints_the_cores_answer_value_for_value() {
+fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+    let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
+        panic!("stable to 0.1.0 answered {first:?}")
+    };
+    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
+    assert_eq!(code, 0, "{printed}");
+    for named in [
+        "stable asked from 0.1.0 (",
+        &at.index.to_string(),
+        "to 0.2.0 (sha256:",
+        &format!("after {claim}"),
+        &format!("under the policy at {second}"),
+    ] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
+    assert_eq!(
+        timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap(),
+        chain,
+        "the ask appended to stable's chain"
+    );
+}
+
+#[test]
+fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
     let host = Host::new();
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
@@ -2459,31 +2634,116 @@ fn promote_through_the_command_line_prints_the_cores_answer_value_for_value() {
     assert_eq!(code, 0, "{printed}");
     let mut printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
-
-    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
-    let head = chain.claims.last().unwrap();
-    let asked = Promotion::of(&Claim::from_envelope(head).unwrap()).unwrap();
-    assert_eq!(printed["value"]["claim"], head.digest().as_str());
+    assert_eq!(printed["value"]["asked"], "move", "{printed}");
+    assert_eq!(
+        printed["value"]["statement"]["payload_type"],
+        timber_seams::IN_TOTO
+    );
+    assert!(
+        matches!(
+            timber_seams::Ledger::chain(&host.fakes.ledger, &stable()),
+            Err(timber_seams::SeamError::Absent(_))
+        ),
+        "the ask appended to stable's chain"
+    );
 
     // The same question over an identical binding, at the moment the
     // command asked it.
+    let at = printed["value"]["promotion"]["at"]
+        .as_u64()
+        .expect("the moment asked");
     let other = fakes_at(&host.head);
     promotable(&host, &other, &second);
-    let core = promote(
-        &other.seams(),
-        &host.history(),
-        &PromoteAsk {
-            branch: Branch::new("main"),
-            component: None,
-            channel: stable().name,
-            to: To::Version(Version::new("0.2.0")),
-            from: None,
-            signer: SignerId::new("host"),
-            at: asked.at,
-        },
-    );
+    let core = promote(&other.seams(), &host.history(), &stable_to("0.2.0", at));
     assert_eq!(printed, answer_json(&core));
     assert_eq!(printed["value"]["to"]["version"], "0.2.0");
+}
+
+#[test]
+fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let asked = promote(
+        &host.fakes.seams(),
+        &host.history(),
+        &stable_to("0.2.0", 1_793_000_000),
+    )
+    .unwrap();
+    let signed = signed_move(&asked, CHUCK);
+    let path = bundled(&host, &signed, "yes.sigstore.json");
+    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    assert_eq!(
+        (&read.payload, read.sole().map(|s| (&s.signer, &s.sig))),
+        (&signed.payload, signed.sole().map(|s| (&s.signer, &s.sig))),
+        "the bundle was not read back into the move chuck signed"
+    );
+    let path = path.to_str().unwrap();
+    let (code, printed) = host.run(&["promote", "--signed", path, "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let mut printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
+    assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
+    assert_eq!(printed["value"]["claim"], read.digest().as_str());
+    let chain = timber_seams::Ledger::chain(&host.fakes.ledger, &stable()).unwrap();
+    assert_eq!(
+        chain.claims.last(),
+        Some(&read),
+        "the head is not chuck's move as given"
+    );
+}
+
+#[test]
+fn promote_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
+    let host = Host::new();
+    let path = host.root().join("notes.txt");
+    fs::write(&path, "a release's notes, and no bundle").unwrap();
+    let before = host.fakes.ledger.calls().len();
+    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 3, "{printed}");
+    assert!(printed.contains("notes.txt"), "{printed}");
+    assert_eq!(
+        host.fakes.ledger.calls().len(),
+        before,
+        "the core was asked"
+    );
+}
+
+#[test]
+fn promote_signed_prints_the_move_its_member_and_the_stores_answer_where_it_did_not_follow() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+    let Ok(timber_core::Promoted::Moved { claim: before, .. }) = first else {
+        panic!("stable to 0.1.0 answered {first:?}")
+    };
+    let asked = promote(
+        &host.fakes.seams(),
+        &host.history(),
+        &stable_to("0.2.0", 1_793_000_060),
+    )
+    .unwrap();
+    let signed = signed_move(&asked, CHUCK);
+    let path = bundled(&host, &signed, "yes.sigstore.json");
+    let read = crate::commands::promote::read_bundle(&path).unwrap();
+    host.fakes.store.fault(
+        StoreOp::Attach,
+        Fault::Unreadable("503 Service Unavailable".into()),
+        Times::Once,
+    );
+    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{printed}");
+    for named in [
+        "stable moved from 0.1.0 (",
+        "to 0.2.0 (sha256:",
+        &format!("claim {} after {before}", read.digest()),
+        "signed by chuck",
+        "the store did not follow",
+        "503 Service Unavailable",
+    ] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
 }
 
 #[test]
@@ -2491,13 +2751,8 @@ fn promote_from_a_version_the_channel_has_left_exits_1_naming_where_it_is() {
     let host = Host::new();
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
-    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
-    assert_eq!(code, 0, "{printed}");
-    assert!(
-        printed.starts_with("stable moved to 0.2.0 (sha256:")
-            && printed.contains("its first promotion"),
-        "{printed}"
-    );
+    let moved = chuck_moves(&host, &host.fakes, &stable_to("0.2.0", 1_793_000_000));
+    assert!(moved.is_ok(), "{moved:?}");
     let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable", "--from", "0.1.0"]);
     assert_eq!(code, 1, "{printed}");
     assert!(printed.contains("stable is at 0.2.0"), "{printed}");
@@ -2569,7 +2824,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
     );
     assert_eq!(
         lines[channels + 8],
-        "    signed for a person by any signer that may claim a promotion",
+        "    signed for a person by any member that may claim a promotion",
         "{printed}"
     );
     assert!(

@@ -26,9 +26,10 @@ into a registry you own: ECR, GHCR, Harbor, zot, or a file-based OCI layout
 on disk. To each artifact's digest it attaches attestations as OCI
 referrers: the build's provenance, sluice's signed check verdicts for the
 landed commit, and the test results. Main's CI job moves `beta` by
-`timber follow`, a person's key moves `stable`, and every apply checks the
-move it runs: the bytes each move was checked against are the bytes that
-run. Your artifacts, in your account.
+`timber follow`, a member's passkey signs the move of `stable` that
+`timber promote` asks, and every apply checks the move it runs: the
+bytes each move was checked against are the bytes that run. Your
+artifacts, in your account.
 
 [The roadmap](/roadmap/) orders the work of building it.
 
@@ -90,8 +91,8 @@ every installation runs.
   </Card>
   <Card title="herdr" icon="list-format">
     A sidebar row per repository, a popup with channels, installations and
-    the last refusals, a toast when a channel moves, and one key to
-    promote as the approver. [The plugin](/guides/herdr/).
+    the last refusals, a toast when a channel moves, and one key to ask
+    a promotion for the approver to sign. [The plugin](/guides/herdr/).
   </Card>
   <Card title="Boomdrive" icon="random">
     An adapter that prints a capture for each publish and each refusal,

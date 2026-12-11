@@ -560,6 +560,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             verified_by: format!("{signer}'s key"),
             kinds: vec![kind],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Every,
     }

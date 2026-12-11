@@ -302,6 +302,7 @@ fn listed_as(id: &str, public: &Path) -> NamedSigner {
         verified_by: fs::read_to_string(public).unwrap().trim().to_string(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -515,6 +516,7 @@ fn listing(id: &str, key: &PrivateKey, before: Option<&str>) -> NamedSigner {
         },
         kinds: vec![ClaimKind::Provenance, ClaimKind::Verdict],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -533,6 +535,7 @@ fn made(id: &str, expired: bool) -> SeamResult<Made> {
         signer: SignerId::new(id),
         expired,
         ran: None,
+        member: None,
     })
 }
 
@@ -587,6 +590,7 @@ fn listed_x(verified_by: &str) -> NamedSigner {
         verified_by: verified_by.into(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+        root: None,
     }
 }
 

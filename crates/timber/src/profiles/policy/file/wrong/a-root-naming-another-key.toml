@@ -1,0 +1,4 @@
+# A root's table that names a key besides trusted_root.
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"
+url = "https://example.test/acme.json"

@@ -28,6 +28,13 @@ text! {
 }
 
 text! {
+    /// A member of an account, by the member id the root's certificate
+    /// authority names in a member's certificate
+    /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    MemberId
+}
+
+text! {
     /// A check, by the name the landing gives it
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     Check
@@ -340,15 +347,33 @@ impl Envelope {
 }
 
 /// A signer as a policy names it: its identity, what verifies it (a text
-/// its signer profile reads, a public key or a key's name), and the
-/// kinds of claim, and for a verdict the checks, it may claim
-/// (a-claim-counts-only-through-a-signer-the-policy-names).
+/// its signer profile reads, a public key or a key's name), the kinds of
+/// claim, and for a verdict the checks, it may claim
+/// (a-claim-counts-only-through-a-signer-the-policy-names), and, for a
+/// member, the root the member is certified under (143).
+///
+/// A listing with no root writes no `root`, so a key's or a workflow
+/// identity's listing keeps the bytes it had before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSigner {
     pub id: SignerId,
     pub verified_by: String,
     pub kinds: Vec<ClaimKind>,
     pub checks: Vec<Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<Root>,
+}
+
+/// A trusted root a policy names, by the name the policy gives it and its
+/// bytes as the repository holds them, Sigstore's trusted root JSON
+/// naming a certificate authority and a log
+/// (another-systems-root-counts-only-where-the-policy-names-it). The
+/// core reads none of it: the signer profile that verifies under it does,
+/// so no profile reads a file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Root {
+    pub name: String,
+    pub bytes: Vec<u8>,
 }
 
 #[cfg(test)]
@@ -501,6 +526,18 @@ mod tests {
             let found: Envelope = serde_json::from_value(carried.body["envelope"].clone()).unwrap();
             prop_assert_eq!(found.digest(), envelope.digest());
             prop_assert_eq!(found, envelope);
+        }
+
+        /// A listing reads back with its root byte for byte, and one with
+        /// no root, a key's or a workflow identity's, writes no `root`, so
+        /// it keeps the bytes it had before members were listed (143).
+        #[test]
+        fn a_listing_reads_back_and_one_with_no_root_writes_none(
+            listing in arbitrary::named_signer(),
+        ) {
+            let written = serde_json::to_value(&listing).unwrap();
+            prop_assert_eq!(written.get("root").is_none(), listing.root.is_none());
+            crate::round_trip(listing);
         }
     }
 

@@ -48,7 +48,7 @@ use timber_seams::{
     Source, Why,
 };
 
-use crate::ledger::{moved, Asked, Move};
+use crate::ledger::{moved, Asking, Move};
 use crate::{
     answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History, Landed,
     Promoted, Refusing, Reported, BOUND,
@@ -594,7 +594,7 @@ fn one(
             component: f.component,
             listed,
             required: &required,
-            asked: Asked::Policy {
+            asked: Asking::Policy {
                 to: &one,
                 cause: &cause,
                 signer: &f.ask.signer,

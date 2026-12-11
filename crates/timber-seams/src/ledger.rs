@@ -91,8 +91,12 @@ pub enum Cause {
 /// A body that names no asker's kind, such as one made before the kinds
 /// were named, reads with none and no cause and is written back as it
 /// was, so its claim keeps its digest; it is no host's move and counts
-/// for no move (offering-is-never-trusting). It is defined with the seam
-/// because a ledger profile walks by it.
+/// for no move (offering-is-never-trusting). A person's move names no one
+/// who asked: its asker is the member its signature's certificate names,
+/// and no field of the body is a name its asker fills
+/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified); a body made
+/// before that names who asked reads and writes as it did. It is defined
+/// with the seam because a ledger profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -100,7 +104,8 @@ pub struct Promotion {
     pub to: Moved,
     pub from: Option<Moved>,
     pub predecessor: Option<Digest>,
-    pub asked_by: SignerId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<SignerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asker: Option<Asker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -572,7 +577,7 @@ mod tests {
                 index: Digest::of(b"0.1.0's index"),
             }),
             predecessor: Some(Digest::of(b"the claim before")),
-            asked_by: SignerId::new("main"),
+            asked_by: Some(SignerId::new("main")),
             asker: Some(Asker::Person),
             cause: None,
             policy: Satisfied {
@@ -603,6 +608,10 @@ mod tests {
         /// kind, or about another digest, reads as one
         /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
         /// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+        /// A person's move names no one who asked and writes no
+        /// `asked_by`, and a body made before that names who asked reads
+        /// and writes as it did
+        /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
         #[test]
         fn every_promotion_reads_back_from_its_claim_and_no_other_claim_reads_as_one(
             made in arbitrary::promotion(),
@@ -614,6 +623,7 @@ mod tests {
             prop_assert_eq!(&claim.subject, &made.to.index);
             prop_assert_eq!(claim.kind, ClaimKind::Promotion);
             prop_assert_eq!(&claim.build, &None);
+            prop_assert_eq!(claim.body.get("asked_by").is_none(), made.asked_by.is_none());
             let back = Claim::from_envelope(&sealed(&claim)).unwrap();
             prop_assert_eq!(&back.revision, &revision);
             prop_assert_eq!(Promotion::of(&back), Some(made.clone()));

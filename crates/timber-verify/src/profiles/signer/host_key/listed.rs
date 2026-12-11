@@ -161,6 +161,7 @@ mod tests {
             verified_by: verified_by.into(),
             kinds: vec![],
             checks: vec![],
+            root: None,
         }
     }
 

@@ -142,7 +142,7 @@ fn promoted(
         },
         from: from.clone(),
         predecessor: predecessor.clone(),
-        asked_by: SignerId::new("gate"),
+        asked_by: Some(SignerId::new("gate")),
         asker: None,
         cause: None,
         policy: Satisfied {

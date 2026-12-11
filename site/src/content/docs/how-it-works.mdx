@@ -218,17 +218,26 @@ identity. The policy's move counts only where main's workflow signed it
 in a run on the governed branch, and built each artifact of the version
 there, at the version's revision: a key's move, or a version built on a
 laptop or another branch, moves no channel.
-`timber promote <version> --to stable` is a person's move: it moves
-`stable` to a version `beta` has held, signed by the person's key, one
-the channel's approvers name, and never by a CI job. No gate accepts anything: each check of a move
+A person's move of `stable` to a version `beta` has held is asked, then
+signed by the person, then recorded. `timber promote <version> --to
+stable` asks it: it checks the move but for its signature and answers
+the move for a member to sign, signing and appending nothing. A member
+of your account signs it with their passkey on their own device, a
+short-lived key certified to their member id. `timber promote --signed
+<bundle>` records the Sigstore bundle they signed, as they made it.
+Each apply verifies that signature under the trusted root the policy
+names for the member, one of the channel's approvers, and reaches no
+service to do so. No host key, no key service and no CI job stands for
+the person, and nothing countersigns the move. No gate accepts anything: each check of a move
 works out from the version's claims whether it carries what the policy
 requires, and every apply checks the move again, its signer for its
 kind, the run it was made in, where it moves from, for a bound channel
 that the channel it is bound to held the version, for the policy's move
 the version's build record, and the claims its version carries. Each
-move is told so before it is appended: `timber follow` and
-`timber promote` verify their own signed move as an apply would, and a
-move no apply would count is refused, with nothing appended. Every promotion is
+move is told so before it is appended: `timber follow` verifies its own
+signed move, and `timber promote --signed` the member's move it is
+given, as an apply would, and a move no apply would count is refused,
+with nothing appended. Every promotion is
 a signed record that names the
 one before it: the version and its digest, the channel, who moved it and
 the kind of move, the policy's with its cause or a person's, when, and

@@ -29,6 +29,11 @@ const EXPIRED: &str = "a workflow identity has no standing that lapses: its cert
 const UNREACHABLE: &str = "a workflow identity's verify reaches no service; a service that \
                            cannot be reached at sign is the profile's own test";
 
+/// Why the scenario of a root that rotated is not one a workflow
+/// identity plays.
+const NO_ROOT: &str = "a workflow identity verifies under the root of the Sigstore instance the \
+                       host binds, read once when it is bound, and under no root a policy names";
+
 /// A setting GitHub Actions gives the job; a panic naming it, and what
 /// the run needs, where the job gives none.
 fn given(name: &str) -> String {
@@ -96,6 +101,7 @@ impl JobRig {
             verified_by: identity.into(),
             kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         }
     }
 }
@@ -146,6 +152,10 @@ impl SignerRig for JobRig {
     /// The public-good instance is no one's to stop, and verify reaches
     /// none of it.
     fn offline(&self) {}
+
+    fn rotate(&self) {
+        not_applicable(NO_ROOT)
+    }
 }
 
 #[test]
@@ -167,6 +177,7 @@ fn the_workflow_identity_keeps_the_signers_contract_in_a_job() {
         [
             ("an expired identity", EXPIRED),
             ("a signer that cannot be reached", UNREACHABLE),
+            ("a root that rotated", NO_ROOT),
         ],
         "{report}"
     );

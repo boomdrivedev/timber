@@ -45,8 +45,8 @@ use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
     Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
     ComponentName, Digest, Envelope, Held, Installation, InstallationName, InstallationReport,
-    Manifest, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Target, Verified, Version, Why,
+    Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Target, Verified, Version, Why,
 };
 
 use crate::check::{self, Subject};
@@ -75,7 +75,10 @@ pub struct ApplyAsk {
 }
 
 /// What an apply answers: the installation, its component, the channel it
-/// follows, and the version and index its chain's head names; whether the
+/// follows, and the version and index its chain's head names; who moved
+/// the channel there, the head's asker's kind, the signer the signer seam
+/// told its signature by and, for a person's move, the member that signer
+/// is (a-reconciler-verifies-before-every-apply); whether the
 /// target was asked to apply it, which it is not where the installation
 /// ran it already; what `current` answered before, and what the target's
 /// report says it `running` after, each its digest or its own answer, an
@@ -88,6 +91,10 @@ pub struct Applied {
     pub channel: ChannelName,
     pub version: Version,
     pub index: Digest,
+    pub asker: Asker,
+    pub signer: SignerId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member: Option<MemberId>,
     pub applied: bool,
     #[serde(serialize_with = "one_answer")]
     pub current: SeamResult<Digest>,
@@ -318,7 +325,8 @@ fn applying(
     // policy's in a run on the governed branch and a person's in none, the
     // move from where the claim before it moved the channel to, for a
     // bound channel the version one its bound channel's chain held, for
-    // the policy's move its version's build record, and the version judged
+    // the policy's move and a person's of a channel bound to no other its
+    // version's build record, and the version judged
     // against the claims each version requires and the channel's own, a
     // claim the move counted counting though its signer has since expired
     // (a-channel-move-is-signed-by-whoever-makes-it,
@@ -363,9 +371,7 @@ fn applying(
             counted: &head_move.promotion.policy.claims,
         },
     )?;
-    if asker == Asker::Ci {
-        judging.built(seams, &ask.branch, required.promoted_by())?;
-    }
+    judging.built_for(seams, &ask.branch, &listed, &required, asker)?;
     judging.judge(seams, &required)?.counted()?;
 
     // 5: what the target says the installation should run, handed the
@@ -419,6 +425,9 @@ fn applying(
         channel: installation.channel.name.clone(),
         version,
         index,
+        asker,
+        signer: made.signer,
+        member: made.member,
         applied: !already,
         current,
         running,

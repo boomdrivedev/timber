@@ -378,7 +378,7 @@ fn promoted(claim: &Digest, promotion: &Promotion) -> String {
         "{} <code>{}</code>, {from}, asked by {}, under the policy at <code>{}</code> satisfied by {satisfied}, {}; claim <code>{}</code>{after}",
         escape(promotion.to.version.as_str()),
         escape(promotion.to.index.as_str()),
-        escape(promotion.asked_by.as_str()),
+        escape(promotion.asked_by.as_ref().map_or("no one", timber_seams::SignerId::as_str)),
         escape(promotion.policy.revision.as_str()),
         utc(promotion.at),
         escape(claim.as_str())
@@ -479,7 +479,7 @@ fn installation_html(body: &mut String, installation: &InstallationStatus) {
     let moves_on = match &installation.moves_on {
         Some(MovesOn::Asking { bound_to, at }) => {
             let whom = if installation.approvers.is_empty() {
-                "any signer that may claim a promotion".to_string()
+                "any member that may claim a promotion".to_string()
             } else {
                 installation
                     .approvers

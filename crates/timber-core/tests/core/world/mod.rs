@@ -8,14 +8,17 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::json;
-use timber_core::{cache_name, publish, Ask, History, Publish, Published, NOTES};
+use timber_core::{
+    cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
+    Publish, Published, RecordAsk, NOTES,
+};
 use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, Branch, BuildId, Check, Claim, ClaimKind, Component, ComponentName, Contents,
-    Declarations, Digest, Ecosystem, Envelope, Held, IndexMeta, Layout, Manifest, Miss, Name,
-    Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range, Rendered, Report,
-    Request, Requirement, Response, Revision, Seam, SeamResult, SignerId, Source, Store, Verdict,
-    Version,
+    Declarations, Digest, Ecosystem, Envelope, Held, IndexMeta, Layout, Manifest, MemberId, Miss,
+    Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Projection, Put, Range,
+    Rendered, Report, Request, Requirement, Response, Revision, Root, Seam, SeamResult, Seams,
+    Signature, Signer, SignerId, Source, Store, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -140,7 +143,95 @@ pub fn build_of(output: &str, revision: &Revision) -> BuildId {
     BuildId::new(format!("{output}@{}", &revision.as_str()[..7]))
 }
 
+/// The person every world's person's moves are signed by: a member under
+/// `acme`, whom the fake signer tells as [`MEMBER`].
+pub const CHUCK: &str = "chuck";
+
+/// The member id the account certifies `chuck` as.
+pub const MEMBER: &str = "mbr_7Q2";
+
+/// The root `acme`, as a policy over the fakes holds it.
+pub fn acme() -> Root {
+    Root {
+        name: "acme".into(),
+        bytes: b"acme's trusted root".to_vec(),
+    }
+}
+
+/// `chuck`, listed as [`MEMBER`] under `acme`, who may claim a promotion.
+pub fn chuck() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(CHUCK),
+        verified_by: format!("{MEMBER}@acme"),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(acme()),
+    }
+}
+
+/// The statement of the move `asked` answered, signed by `signer` as the
+/// fake signer signs on the member's own device; a panic where the ask
+/// answered no move.
+pub fn signed_move(asked: &Asked, signer: &str) -> Envelope {
+    let device = FakeSigner::new();
+    device.hold(&SignerId::new(signer));
+    signed_on(asked, &device, signer)
+}
+
+/// The statement of the move `asked` answered, signed by `signer` on
+/// `device`, which holds it and signs as its test scripts.
+pub fn signed_on(asked: &Asked, device: &FakeSigner, signer: &str) -> Envelope {
+    let Asked::Move { statement, .. } = asked else {
+        panic!("the ask answered no move to sign: {asked:?}")
+    };
+    let unsigned = Envelope::signed(
+        &statement.payload_type,
+        statement.payload.as_bytes().to_vec(),
+        Signature {
+            signer: SignerId::new(signer),
+            keyid: String::new(),
+            sig: vec![],
+            material: None,
+        },
+    );
+    let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
+    let envelope = device.sign(&claim, &SignerId::new(signer)).unwrap();
+    assert_eq!(
+        envelope.payload,
+        statement.payload.as_bytes(),
+        "the statement signed is not the one asked"
+    );
+    envelope
+}
+
+/// A person's move `ask` asks over `seams`, signed by `signer` and
+/// recorded on `history`'s branch at the ask's moment; the ask's refusal
+/// where it refused, and a panic where it answered no move.
+pub fn person_moves(
+    seams: &Seams,
+    history: &History,
+    ask: &PromoteAsk,
+    signer: &str,
+) -> SeamResult<Promoted> {
+    let asked = promote(seams, history, ask)?;
+    record_signed(
+        seams,
+        history,
+        &RecordAsk {
+            branch: ask.branch.clone(),
+            envelope: signed_move(&asked, signer),
+            at: ask.at,
+        },
+    )
+}
+
 impl World {
+    /// A person's move `ask` asks over the world's fakes, signed by
+    /// `chuck` and recorded ([`person_moves`]).
+    pub fn chuck_moves(&self, ask: &PromoteAsk) -> SeamResult<Promoted> {
+        person_moves(&self.fakes.seams(), &self.history(), ask, CHUCK)
+    }
+
     /// The repository, its shared history and the fakes: the policy and
     /// the notes' template, `lib` and `web` tagged at `start`, one feature on `lib` since, landed on `main`,
     /// every output built and passing, the host's identity at hand, and
@@ -211,6 +302,9 @@ impl World {
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));
         fakes.signer.in_run(&SignerId::new(HOST), Some(&self.main));
+        fakes
+            .signer
+            .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &acme());
         fakes.projection(&eco("eco-a"));
         fakes.projection(&eco("eco-b"));
         for o in ["lib-pack", "lib-docs", "site"] {

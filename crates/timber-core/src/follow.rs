@@ -25,7 +25,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Judging, Subject};
-use crate::ledger::{moved, Asked, Move};
+use crate::ledger::{moved, Asking, Move};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
     Landed, Refusing,
@@ -215,7 +215,7 @@ fn publish_followed(
                         component,
                         listed: &listed,
                         required: &required,
-                        asked: Asked::Policy {
+                        asked: Asking::Policy {
                             to: &to,
                             cause: &cause,
                             signer: &ask.signer,

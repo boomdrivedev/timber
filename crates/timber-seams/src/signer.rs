@@ -6,19 +6,24 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Branch, Claim, Envelope, NamedSigner, Revision, SeamResult, SignerId};
+use crate::{Branch, Claim, Envelope, MemberId, NamedSigner, Revision, SeamResult, SignerId};
 
 /// Which of the signers given made an attestation, whether its identity
 /// has expired since (a-lapsed-signers-signature-is-made-and-expired),
-/// and the run of a CI job it was made in where its profile tells one
-/// (13, a-channel-move-is-signed-by-whoever-makes-it): none for a
-/// signature made in no run, as a key's is.
+/// the run of a CI job it was made in where its profile tells one (13,
+/// a-channel-move-is-signed-by-whoever-makes-it): none for a signature
+/// made in no run, as a key's is; and the member it was made by where its
+/// profile tells one, the member id its certificate names: none for a
+/// key's or a workflow identity's
+/// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
     pub signer: SignerId,
     pub expired: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<Ran>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<MemberId>,
 }
 
 /// The run of a CI job a signature was made in, as the forge signed it:

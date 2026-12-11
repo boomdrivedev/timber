@@ -2131,6 +2131,7 @@ mod tests {
             verified_by: format!("the key of {id}"),
             kinds: kinds.to_vec(),
             checks: Vec::new(),
+            root: None,
         }
     }
 

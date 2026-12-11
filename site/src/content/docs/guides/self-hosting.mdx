@@ -34,9 +34,11 @@ names the profiles a host binds.
 - **Moves signed by whoever makes them.** There is no gate: main's CI
   job runs `timber follow` as a step of its own after `timber publish`,
   moving `beta` signed by main's workflow identity, which the policy
-  names among its promoters, only for a version main's workflow built,
-  and a person moves `stable` with their own key, one its approvers
-  name.
+  names among its promoters, only for a version main's workflow built;
+  and a member of your account signs the move of `stable` that
+  `timber promote` asks with their passkey, one its approvers name under
+  the root the policy names, and `timber promote --signed` records it.
+  No key on a host stands for a person.
   Every apply checks the move it runs. A machine an agent runs on writes
   the cache and quarantine, and moves no channel.
 - **sluice beside it.** timber reads sluice's refs for the landed
@@ -49,9 +51,8 @@ names the profiles a host binds.
 A solo user needs the binary and the policy file in the repository, and
 writes nothing else: the first publish makes the store, an OCI image
 layout in the user's data directory, and a host key beside it (118).
-sluice lands, timber pushes into the layout on disk, the same laptop
-moves its channels by hand, a person's move, and `timber sync` fills the
-laptop's own npm
+sluice lands, timber pushes into the layout on disk, and `timber sync`
+fills the laptop's own npm
 cache, Cargo registry or Python index from the store. The layout syncs
 to a registry later, or never.
 
@@ -116,13 +117,13 @@ to the given ones (118):
   checkout of the same repository on the drive reads the same chain with
   nothing written, and a drive an account's `host.toml` names syncs
   through Boomdrive Cloud.
-- **The signer**: for a publish, a follow, a promote or an apply, the
+- **The signer**: for a publish, a follow or an apply, the
   host key at
   `timber/host/signing.key` under the same data directory, made by the
   first claim it signs, its public half beside it as `signing.key.pub`,
   signing as the host's short name, which that public half fixes (C.8;
   see [signers](/guides/integrations/signers/)). Every other
-  command signs nothing.
+  command signs nothing, `timber promote` among them.
 - **The credentials**: none, so an installation whose target names a
   credential is unreadable, naming it and the file.
 
@@ -182,9 +183,8 @@ the repository's own refs. An empty file is no file.
   for the job's ID token, asked at that signature, and the table names
   no key (C.9). `workflow` reads `github-actions` alone, needs a
   `signer`, and stands beside no `key` and no `kms`; each other form is
-  refused, naming `[signing]`. Such a host promotes nothing: a person's
-  move is never signed by a CI job, and `timber promote` is refused
-  naming `[signing]` before anything is read. For a sync it trusts no
+  refused, naming `[signing]`. A person's move is never signed by a CI
+  job: `timber promote` signs nothing on any host. For a sync it trusts no
   signer of its own, since its identity is learned only at a signature;
   `[trust.<name>] workflow = "…"` names it.
 - `[sigstore]` names the Sigstore instance the workflow identity signs
@@ -198,15 +198,21 @@ the repository's own refs. An empty file is no file.
 - A machine that only verifies signs nothing: verify reads the keys the
   policy lists, makes no key, and needs only a copy of the layout and a
   clone of the repository. Every host binds every signer profile, the
-  one its `[signing]` names signing and the others verify-only, so it
-  tells a host key's, a KMS key's and a workflow identity's claims
-  alike; a workflow identity's reaching no service.
-- `timber follow` and `timber promote` sign with the host's
-  `[signing]`, or the given key where the file names none, and append to
-  the chain in timber's store for the drive; neither makes the layout.
-  Main's CI job runs `timber follow <version>` after `timber publish`, as
-  a step of its own, and `timber follow` with no version where a channel
-  an `after` makes is to move; a person runs `timber promote`. No ref under
+  one its `[signing]` names signing and the others verify-only, the
+  passkey profile last, so it tells a host key's, a KMS key's, a
+  workflow identity's and a member's claims alike; a workflow identity's
+  and a member's reaching no service. No `[signing]` names a member: a
+  `passkey` key in it is refused, naming the file and `[signing]`, since
+  a member signs on their own device.
+- `timber follow` signs with the host's `[signing]`, or the given key
+  where the file names none, and appends to the chain in timber's store
+  for the drive; `timber promote` signs nothing, neither `[signing]` nor
+  the given key read for it, and appends only the move a member signed;
+  neither makes the layout. Main's CI job runs `timber follow <version>`
+  after `timber publish`, as a step of its own, and `timber follow` with
+  no version where a channel an `after` makes is to move; a person asks
+  with `timber promote`, signs with their passkey, and records with
+  `timber promote --signed`. No ref under
   `refs/timber/ledger/`, which held a chain before the store did, is
   read or written.
 - `[credentials]` names each credential a target's own tool reads, by
@@ -491,8 +497,11 @@ checks = ["cli:test", "core:test"]       # by the landing's names (116)
 workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
-[signers.desk]                   # a person's key
-ssh = "ssh-ed25519 DDDD…"
+[roots.acme]                     # the account's trusted root, committed
+trusted_root = ".config/timber/roots/acme.json"
+
+[signers.chuck]                  # a person: a member under acme, by passkey
+passkey = "mbr_7Q2@acme"
 kinds = ["promotion"]
 
 [acceptance]                     # the claims each version requires
@@ -512,7 +521,9 @@ require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 
 A signer's one key besides `kinds` and `checks` is what its signer
 profile verifies it by: for a host key, its public key as ssh-keygen
-lists one; for a key in AWS KMS, `kms = "<key ARN>"`. No signer claims
+lists one; for a key in AWS KMS, `kms = "<key ARN>"`; for main's CI job,
+`workflow = "<its workflow identity>"`; for a person, `passkey`, a member
+under a root, below. No signer claims
 `acceptance`, and no `require` names it: timber signs no acceptance, and
 each check of a move works out from a version's claims whether it
 carries what `[acceptance]` requires, so `acceptance` written in a
@@ -520,6 +531,53 @@ carries what `[acceptance]` requires, so `acceptance` written in a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
 a checkout (65).
+
+### Roots and members
+
+A person is a member of an account, and signs with a passkey on their
+own device; no key on a host stands for them. The policy names the
+account's trusted root, and lists each person as a member under it
+(143):
+
+```toml
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"
+
+[signers.chuck]
+passkey = "mbr_7Q2@acme"
+kinds = ["promotion"]
+
+[channels.stable]
+approvers = ["chuck"]
+```
+
+`[roots.<name>]` names one trusted root by `trusted_root`, the path,
+from the repository's top, of a file in Sigstore's trusted root form
+that names the account's certificate authority and its log. Commit the
+file under `.config/timber/roots/`, beside the policy: timber reads it
+with git from the same landed revision as the policy, never from a
+checkout, so a root changed in a checkout alone changes nothing (65).
+The table names `trusted_root` alone. One naming no `trusted_root`,
+another key, a path that leaves the repository, a file the revision
+does not hold, or one that is no trusted root naming an authority and a
+log, makes the policy unreadable naming the table.
+
+`passkey = "<member id>@<root>"` lists one member: the member id the
+root's authority certifies, then the name of a `[roots]` table. Each
+check of a person's move verifies the member's signature under that
+root, as the landed revision holds it, and reaches no service (142).
+A value with no `@`, or naming a root no `[roots]` table holds, is
+unreadable naming the signer's table. When the account rotates its
+authority, its root keeps the old one with an end to its validity, so a
+move signed before the rotation keeps counting: commit the new root,
+and each check tells a signature under the root as it stood when it
+was signed (143).
+
+A member signs a person's move alone. A member is never a promoter, so
+no member signs the policy's move of any channel, whatever its line
+names; and only a member signs a person's move, so `approvers` names
+members. timber never signs as a
+member: a member's yes is their own passkey's signature over the move.
 
 ### The channels
 
@@ -542,9 +600,9 @@ each branch and for each line, never a single `alpha` or `lts`, and they
 come with pattern channels.
 Each given channel in force requires no claim of its own beyond the
 claims each version requires, and its promoters, who may sign the
-policy's move of it, are the signers `[signers]` lets claim a
-`promotion`; with no `approvers` named, those same signers may sign a
-person's move of it (32).
+policy's move of it, are the signers but members `[signers]` lets claim
+a `promotion`; with no `approvers` named, every member `[signers]` lets
+claim a `promotion` may sign a person's move of it (32).
 
 Writing a held given's table, empty or with lines, is the one switch,
 since its keys are already written beneath. No key turns a channel on or off, nothing turns `beta`
@@ -575,25 +633,31 @@ where its line says `prereleases = true`; `prereleases` under a channel
 that does not follow each publish is unreadable naming it. A line never
 widens who signs a given channel's move: a signer it names for a
 promotion is a claim the version must carry, and the promoters stay the
-signers `[signers]` lets claim one. Bindings that come round to where they began are unreadable
+signers but members `[signers]` lets claim one. Bindings that come round to where they began are unreadable
 naming a table, since no version could reach the channel.
 
 `approvers` under a channel names who may sign a person's move of it,
-signers `[signers]` holds that may claim a `promotion`; with none named,
-any signer that may claim one may (129). An approver that may not claim
-a promotion is unreadable naming the table and the name. You write it
-on the channel you mean, or on a manual installation for the channel that
-installation makes, never under a channel an installation makes. It
-narrows who signs a person's move and never widens it, and an empty
-list is unreadable, since it would read as naming no one:
+members `[signers]` lists by `passkey` that may claim a `promotion`;
+with none named, any member that may claim one may (129). An approver
+that may not claim a promotion is unreadable naming the table and the
+name, and so is one that is no member, a host key's or a key service's,
+since a person's move counts only through a member's signature. You
+write it on the channel you mean, or on a manual installation for the
+channel that installation makes, never under a channel an installation
+makes. It narrows who signs a person's move and never widens it, and an
+empty list is unreadable, since it would read as naming no one:
 
 ```toml
-[signers.desk]
-ssh = "ssh-ed25519 DDDD… person@desk"
+[signers.chuck]
+passkey = "mbr_7Q2@acme"
 kinds = ["promotion"]
 
-[channels.stable]           # only desk may move stable by hand
-approvers = ["desk"]
+[signers.dana]
+passkey = "mbr_9D4@acme"
+kinds = ["promotion"]
+
+[channels.stable]           # only chuck may move stable by hand
+approvers = ["chuck"]
 ```
 
 A channel of your own is a table under a name the fragment does not
@@ -607,15 +671,16 @@ on_each_publish = true      # moves on each release, at timber follow
 bound_to = "beta"           # takes only what beta has held
 
 [channels.rc]               # moves by a person's move alone
-require = [{ kind = "promotion", signers = ["desk"] }]
+require = [{ kind = "promotion", signers = ["main"] }]
 
 [channels.nightly]
 on_each_publish = true      # moves on each version,
 prereleases = true          # prereleases too
 ```
 
-A channel declared by hand is promoted by the signers its `require`
-names that may claim `promotion`, as `desk` may above. A table naming
+A channel declared by hand is promoted by the signers but members its
+`require` names that may claim `promotion`, as `main` may above. A
+table naming
 both `on_each_publish` and `bound_to` is unreadable, since a bound
 channel takes no version from a publish (37).
 
@@ -648,7 +713,7 @@ to the channel the installations it names follow:
 [installations.us]
 channel = "stable"
 policy = "manual"           # makes us, bound to stable
-approvers = ["ci"]          # only ci may say yes to us
+approvers = ["chuck"]       # only chuck may say yes to us
 
 [installations.eu]
 channel = "stable"
@@ -656,7 +721,8 @@ after = ["us"]              # makes eu, bound to us
 ```
 
 These are listed like a channel of your own and are promoted by the
-signers `[signers]` lets claim a promotion, as a given channel is. Who
+signers but members `[signers]` lets claim a promotion, as a given
+channel is. Who
 may say yes to a manual installation is its own `approvers`, which the
 channel it makes takes as who may sign a person's move of it. A line under a made channel adds claims; one that
 changes how it moves, or names `approvers`, is unreadable naming its
@@ -688,7 +754,8 @@ two never disagree (131).
 head, the givens beside your own lines: what acceptance and a layout
 require, then every channel in force, with how it moves, whether it
 takes prereleases, the claims its versions must carry, its promoters
-and who may sign a person's move of it. Beneath them, under `held off`, it shows each
+and who may sign a person's move of it, each member with its member id
+and its root. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
 switches it on, so a channel left off is seen one line away (C.10). The
 fragment timber ships holds none off, so it shows no `held off` part. The
@@ -710,12 +777,12 @@ layout
 channels
   beta, each publish
     requires no claim
-    promoted by main, desk
-    signed for a person by any signer that may claim a promotion
+    promoted by main
+    signed for a person by any member that may claim a promotion
   stable, bound to beta
     requires verdict of core:test by box, of built artifacts alone
-    promoted by main, desk
-    signed for a person by desk
+    promoted by main
+    signed for a person by chuck (member mbr_7Q2 under acme)
 ```
 
 `--branch` names another governed branch, and `--json` prints the
@@ -780,13 +847,15 @@ appends nothing.
 
 A laptop offers and moves no channel by `timber follow`: its key's move
 is made in no run, so it is refused naming the first artifact's build
-record. The laptop lists its key for provenance, and a person on it
-moves a channel by hand with `timber promote`:
+record. A person's move of a channel bound to no other asks the same
+build record, so a version built on the laptop moves no channel at all;
+its channels move once main's CI job builds and publishes. The laptop
+lists its key for provenance, so what it publishes reads as its own:
 
 ```toml
 [signers.laptop]
 ssh = "ssh-ed25519 AAAA… laptop"
-kinds = ["provenance", "promotion"]
+kinds = ["provenance"]
 
 [acceptance]
 require = [{ kind = "provenance", signers = ["laptop"] }]
@@ -799,9 +868,8 @@ On a fresh laptop the first publish makes the key. To list it:
    `$XDG_DATA_HOME/timber/host/signing.key.pub` where that is set.
 2. Copy the line as it stands into the policy under
    `[signers.<name>]`, the name the line ends with, as `ssh = "<line>"`
-   with `kinds = ["provenance", "promotion"]`.
-3. Land the policy; from the next landing on, its provenance counts,
-   and `timber promote <version> --to beta` moves `beta` by hand.
+   with `kinds = ["provenance"]`.
+3. Land the policy; from the next landing on, its provenance counts.
 
 A policy that lets no signer claim a promotion moves no channel: each
 following channel is refused naming the host's signer and that it has
@@ -809,28 +877,51 @@ no promoter.
 
 ### Promoting
 
-`timber promote 0.2.0 --to stable` moves `stable` to 0.2.0 of the one
-component, or of the one `--component` names, under the policy for that
-component's `stable` as it stands at the branch's landed head; a channel
-the policy does not list for the component is absent, naming both (125,
-131). It is a person's move: its claim names `person` as its asker's
-kind, and it is signed by the host's `[signing]` signer, which stands
-for the person and must be one of the channel's approvers, or, where it
-names none, a signer `[signers]` lets claim a promotion; otherwise it is
-refused naming the signer and who may sign, before anything is signed
-(9, 32, C.10). A channel an `after` makes takes no person's move. The
-version is judged as every move is, against the claims each version
-requires and then every claim the channel requires; the first found
-wanting is named with the signers that may make it (31, 58).
-A channel bound to another, as `stable` is to `beta`, takes only a
-version `beta` has held, now or before (37).
+A person's move is asked, signed by a member, and recorded.
 
-The promotion is held in the ledger before `stable`'s name moves in the
-store (33). `--from 0.1.0` says where you expect `stable`, and a channel
-that has moved since is refused naming where it is (35); a promotion
-another host made between your read and your append is refused naming
-it, never retried. `timber promote --back --to stable` moves `stable`
-back to the version it moved from, one more promotion (34).
+`timber promote 0.2.0 --to stable` asks the move of `stable` to 0.2.0
+of the one component, or of the one `--component` names, under the
+policy for that component's `stable` as it stands at the branch's
+landed head; a channel the policy does not list for the component is
+absent, naming both (125, 131). The ask checks the move as every check
+does but for its signature: the version is judged against the claims
+each version requires and then every claim the channel requires, the
+first found wanting named with the signers that may make it (31, 58);
+a channel bound to another, as `stable` is to `beta`, takes only a
+version `beta` has held, now or before (37); and for a channel bound to
+no other, the version must carry main's CI job's build record, as for
+the policy's move. A channel an `after` makes takes no person's move,
+and a channel whose policy names no approver and lets no member claim a
+promotion is refused naming it, before the version is read (C.10). The
+answer is the move: where `stable` moves from and to, the move it
+follows, the policy's revision with the claims that satisfied it, and,
+with `--json`, the statement a member signs. It signs nothing and
+appends nothing, and asked again it answers the same move but for its
+moment.
+
+A member signs the statement with their passkey on their own device,
+one of the channel's approvers, or, where it names none, a member the
+policy lets claim a promotion, under the root the policy names (see
+Roots and members above). Their signature is a Sigstore bundle.
+
+`timber promote --signed yes.sigstore.json` records it. It checks the
+signed move as each apply would, its signature through the channel's
+approvers under the root at the landed head, a member's alone, made in
+no CI job's run, and judges the version at the landed head, so a policy
+that landed after the ask binds it; a move a key signed for a person is
+refused naming the signer, saying a person's move is signed by a member
+(9, 32). It then appends the bundle's move to the chain as the member
+made it, before `stable`'s name moves in the store (33), and prints the
+move with the member who signed it. Nothing countersigns it, and the
+host's own key signs nothing.
+
+`--from 0.1.0` says where you expect `stable` when you ask, and a
+channel that has moved since is refused naming where it is (35); a
+signed move whose predecessor is no longer the chain's head, as when
+another move was recorded between the ask and the record, is refused
+naming the head, never retried, and the member signs a move asked
+again. `timber promote --back --to stable` asks the move back to the
+version `stable` moved from, one more promotion (34).
 
 ## After a landing
 

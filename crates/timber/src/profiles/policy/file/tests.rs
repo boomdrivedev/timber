@@ -27,10 +27,14 @@ const HELD: &str =
                     [channels.extended]\nheld = true\nbound_to = \"stable\"\n";
 
 /// The policy file's text at each revision made, as git answers it, and
-/// the text written and not yet committed.
+/// the text written and not yet committed; and every other file of each
+/// revision, by its path, and those written and not yet committed, `acme`'s
+/// root at [`ACME`] among them from the first.
 struct Repo {
     revisions: RefCell<Vec<Option<String>>>,
     written: RefCell<Option<String>>,
+    trees: RefCell<Vec<BTreeMap<String, Vec<u8>>>>,
+    checkout: RefCell<BTreeMap<String, Vec<u8>>>,
 }
 
 impl Repo {
@@ -38,7 +42,22 @@ impl Repo {
         Repo {
             revisions: RefCell::new(Vec::new()),
             written: RefCell::new(None),
+            trees: RefCell::new(Vec::new()),
+            checkout: RefCell::new(BTreeMap::from([(ACME.to_string(), trusted_root())])),
         }
+    }
+
+    /// `bytes` written at `path`, nothing committed.
+    fn put(&self, path: &str, bytes: &[u8]) {
+        self.checkout
+            .borrow_mut()
+            .insert(path.to_string(), bytes.to_vec());
+    }
+
+    /// The file at `path` in `revision`'s tree, as git answers it.
+    fn file(&self, revision: &Revision, path: &str) -> Option<Vec<u8>> {
+        let made = usize::from_str_radix(revision.as_str(), 16).unwrap() - 0xc0_0001;
+        self.trees.borrow()[made].get(path).cloned()
     }
 
     /// The policy file written, nothing committed.
@@ -50,6 +69,7 @@ impl Repo {
     fn commit(&self) -> Revision {
         let mut revisions = self.revisions.borrow_mut();
         revisions.push(self.written.borrow().clone());
+        self.trees.borrow_mut().push(self.checkout.borrow().clone());
         Revision::new(format!("{:040x}", 0xc0_0000 + revisions.len()))
     }
 
@@ -103,6 +123,7 @@ impl Judged<'_> {
             revision.clone(),
             givens,
             text,
+            &|path| Ok(self.repo.file(revision, path)),
         )
     }
 }
@@ -135,6 +156,7 @@ fn laptop() -> NamedSigner {
         verified_by: LAPTOP_KEY.into(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -153,6 +175,7 @@ fn the_box() -> NamedSigner {
         verified_by: "ssh-ed25519 BBBB".into(),
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("cli:test"), Check::new("core:test")],
+        root: None,
     }
 }
 
@@ -185,6 +208,7 @@ fn ci() -> NamedSigner {
         verified_by: "ssh-ed25519 CCCC".into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -259,7 +283,8 @@ const REQUIRED: [ClaimKind; 4] = [
 ];
 
 /// A generated `[signers.<name>]`: its name, the one key that verifies
-/// it, and the kinds it may claim.
+/// it, and the kinds it may claim; a member where its key is `passkey`,
+/// listed under `acme`, whose root the repository holds at [`ACME`].
 #[derive(Clone, Debug)]
 struct GeneratedSigner {
     name: String,
@@ -268,18 +293,32 @@ struct GeneratedSigner {
 }
 
 impl GeneratedSigner {
-    /// The text its key holds, which the policy hands on whole.
+    /// The text its key holds, which the policy hands on whole: a
+    /// member's `<member id>@acme`.
     fn verifier(&self) -> String {
-        format!("{} of {}", self.key, self.name)
+        if self.member() {
+            format!("mbr_{}@acme", self.name)
+        } else {
+            format!("{} of {}", self.key, self.name)
+        }
     }
 
-    /// The signer as the policy answers it.
+    /// Whether it is a member, listed by `passkey`.
+    fn member(&self) -> bool {
+        self.key == PASSKEY
+    }
+
+    /// The signer as the policy answers it, a member with `acme`'s root.
     fn named(&self) -> NamedSigner {
         NamedSigner {
             id: SignerId::new(&self.name),
             verified_by: self.verifier(),
             kinds: self.kinds.clone(),
             checks: vec![],
+            root: self.member().then(|| Root {
+                name: "acme".into(),
+                bytes: trusted_root(),
+            }),
         }
     }
 
@@ -301,11 +340,12 @@ fn quoted<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 /// One to four signers, `s0` and on, each verified by a key of its own
-/// name and let claim any of [`KINDS`], written in any order.
+/// name, a member's passkey among them, and let claim any of [`KINDS`],
+/// written in any order.
 fn generated_signers() -> impl Strategy<Value = Vec<GeneratedSigner>> {
     prop::collection::vec(
         (
-            prop::sample::select(vec!["ssh", "workflow", "kms"]),
+            prop::sample::select(vec!["ssh", "workflow", "kms", PASSKEY]),
             prop::sample::subsequence(KINDS.to_vec(), 0..=KINDS.len()),
         ),
         1..=4,
@@ -420,6 +460,21 @@ impl Generated {
         named
     }
 
+    /// Every signer but a member the file lets claim a promotion, by
+    /// name: a member promotes nothing.
+    fn promoters(&self) -> Vec<NamedSigner> {
+        let mut promoters = self.may_claim(ClaimKind::Promotion);
+        promoters.retain(|s| s.root.is_none());
+        promoters
+    }
+
+    /// Every member the file lets claim a promotion, by name.
+    fn members(&self) -> Vec<NamedSigner> {
+        let mut members = self.may_claim(ClaimKind::Promotion);
+        members.retain(|s| s.root.is_some());
+        members
+    }
+
     /// The claims the line requires as the policy answers them, each
     /// asked of the artifacts its kind is asked of: a build's claims of a
     /// built artifact alone, since a rendered artifact has no build.
@@ -446,6 +501,9 @@ impl Generated {
         if self.components {
             text.push_str(&component("lib"));
             text.push_str(&component("web"));
+        }
+        if self.signers.iter().any(GeneratedSigner::member) {
+            text.push_str(&format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n\n"));
         }
         for signer in &self.signers {
             text.push_str(&signer.table());
@@ -499,10 +557,13 @@ proptest! {
     /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs,
     /// a-channel-move-is-signed-by-whoever-makes-it), whatever signers
     /// the file holds and whatever the line names: a given or made
-    /// channel is promoted by every signer the file lets claim a
-    /// promotion, as with no line; one declared by hand by those of them
-    /// its line names; its approvers are signers that may claim a
-    /// promotion, and a line naming one that may not is unreadable; the
+    /// channel is promoted by every signer but a member the file lets
+    /// claim a promotion, as with no line; one declared by hand by those
+    /// of them its line names; its approvers are members that may claim a
+    /// promotion, every such member where it names none, and a line
+    /// naming one that may not, or that is no member, is unreadable, since
+    /// a person's move counts only through a member's signature and a
+    /// member promotes nothing (only-the-gate-accepts-or-promotes); the
     /// line's claims are the channel's, beside a report of each
     /// installation an `after` names, by every signer that may claim one
     /// (a-claim-counts-only-through-a-signer-the-policy-names); and no
@@ -516,16 +577,15 @@ proptest! {
         let policy = repo.policy();
         let channel = file.channel();
         let answer = channel_policy(&policy, &with, &channel);
-        let promoters = file.may_claim(ClaimKind::Promotion);
-        let refused = file
-            .approvers
-            .iter()
-            .flatten()
-            .any(|name| !file.signer(name).kinds.contains(&ClaimKind::Promotion));
+        let promoters = file.promoters();
+        let refused = file.approvers.iter().flatten().any(|name| {
+            let signer = file.signer(name);
+            !signer.kinds.contains(&ClaimKind::Promotion) || !signer.member()
+        });
         if refused {
             prop_assert!(
                 matches!(answer, Err(SeamError::Unreadable(_))),
-                "an approver that may not claim a promotion was answered: {answer:?}"
+                "an approver that may not claim a promotion or is no member was answered: {answer:?}"
             );
             prop_assert!(policy.channels(&with).is_err());
             return Ok(());
@@ -539,19 +599,24 @@ proptest! {
                 signer.id
             );
         }
+        prop_assert!(answer.promoted_by().iter().all(|s| s.root.is_none()), "a member promotes {channel}");
+        prop_assert!(approvers.signers().iter().all(|s| s.root.is_some()), "an approver of {channel} is no member");
         match &file.approvers {
             Some(names) => prop_assert_eq!(
                 approvers,
                 &Approvers::Named(names.iter().map(|n| file.signer(n).named()).collect())
             ),
-            None => prop_assert_eq!(approvers, &Approvers::NoneNamed(promoters.clone())),
+            None => prop_assert_eq!(approvers, &Approvers::NoneNamed(file.members())),
         }
         let mut claims = file.claims();
         if let Under::Declared = file.under {
             let named: Vec<&NamedSigner> = answer.claims().iter().flat_map(|c| &c.signers).collect();
             let mut by: Vec<NamedSigner> = Vec::new();
             for signer in named {
-                if signer.kinds.contains(&ClaimKind::Promotion) && !by.contains(signer) {
+                if signer.kinds.contains(&ClaimKind::Promotion)
+                    && signer.root.is_none()
+                    && !by.contains(signer)
+                {
                     by.push(signer.clone());
                 }
             }
@@ -599,7 +664,8 @@ proptest! {
     #[test]
     fn the_given_layout_counts_a_promotion_by_each_signer_that_may_claim_one(signers in generated_signers()) {
         let repo = Repo::new();
-        let text: String = signers.iter().map(GeneratedSigner::table).collect();
+        let text: String = format!("[roots.acme]\ntrusted_root = \"{ACME}\"\n\n")
+            + &signers.iter().map(GeneratedSigner::table).collect::<String>();
         let at = repo.at(&text);
         let written: Vec<NamedSigner> = signers.iter().map(GeneratedSigner::named).collect();
         prop_assert_eq!(
@@ -792,7 +858,7 @@ fn a_held_given_is_in_force_only_where_its_table_is_written() {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
     absent(
@@ -836,18 +902,19 @@ fn installation(
 fn installations_of_components_are_answered_by_component_then_name() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}{}[installations.web.staging]\nchannel = \"beta\"\n\n\
-         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n\n\
+        "{}{}{}{}[installations.web.staging]\nchannel = \"beta\"\n\n\
+         [installations.web.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n\n\
          [installations.lib.docs]\nchannel = \"stable\"\n",
         component("web"),
         component("lib"),
-        ci_table()
+        ci_table(),
+        chuck_under_acme()
     ));
     assert_eq!(
         repo.policy().installations(&at),
         Ok(vec![
             installation(Some("lib"), "docs", "stable", false, &[], None),
-            installation(Some("web"), "prod", "prod", true, &["ci"], None),
+            installation(Some("web"), "prod", "prod", true, &["chuck"], None),
             installation(Some("web"), "staging", "beta", false, &[], None),
         ])
     );
@@ -895,6 +962,7 @@ fn a_channel_an_after_makes_requires_a_report_of_each_installation_in_order() {
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Report],
         checks: vec![],
+        root: None,
     };
     let report = |installation: &str| RequiredClaim {
         kind: ClaimKind::Report,
@@ -1272,11 +1340,12 @@ task = "web:build"
 const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 
 /// Every question the seam is asked of the policy file `text` at
-/// [`JUDGED_AT`], with the fragment `givens` beneath it, and its answer:
+/// [`JUDGED_AT`], with the fragment `givens` beneath it and `held`, where
+/// given, as every other file the revision holds, and its answer:
 /// acceptance, a layout, the channels and the policy of each channel in
 /// force, or of the given beta where the channels cannot be read, the
 /// installations, the keeping time and the declarations.
-fn asked(text: &[u8], givens: &str) -> String {
+fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
     let at = || -> SeamResult<AtRevision> {
@@ -1285,6 +1354,7 @@ fn asked(text: &[u8], givens: &str) -> String {
             revision.clone(),
             profile.givens()?.clone(),
             Some(text.to_vec()),
+            &|_| Ok(held.map(<[u8]>::to_vec)),
         )
     };
     let mut asked: Vec<(String, SeamResult<()>)> = Vec::new();
@@ -1326,7 +1396,8 @@ fn asked(text: &[u8], givens: &str) -> String {
 /// question asked of it and the answers compared with its snapshot
 /// (wrong-input-is-one-table-of-cases-for-each-input): beneath it the
 /// shipped fragment and [`HELD`]'s two givens held off, or in their
-/// place the fragment `<case>.givens` beside it.
+/// place the fragment `<case>.givens` beside it; and `<case>.json`
+/// beside it, where there is one, as every other file the revision holds.
 #[test]
 fn each_wrong_policy_file_answers_as_its_snapshot() {
     insta::with_settings!({ prepend_module_to_snapshot => false }, {
@@ -1334,7 +1405,64 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             let text = std::fs::read(case).unwrap();
             let givens = std::fs::read_to_string(case.with_extension("givens"))
                 .unwrap_or_else(|_| format!("{GIVENS}{HELD}"));
-            insta::assert_snapshot!(asked(&text, &givens));
+            let held = std::fs::read(case.with_extension("json")).ok();
+            insta::assert_snapshot!(asked(&text, &givens, held.as_deref()));
         });
     });
+}
+
+// Requirement: A root is named by a file the repository holds
+
+/// The path of `acme`'s root in the tests' repository.
+const ACME: &str = ".config/timber/roots/acme.json";
+
+/// A trusted root naming a certificate authority and a log: Sigstore's
+/// public-good root, as the pinned crates carry it.
+fn trusted_root() -> Vec<u8> {
+    sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT
+        .as_bytes()
+        .to_vec()
+}
+
+/// `[roots.acme]` naming [`ACME`], and `[signers.chuck]` listing the
+/// member `mbr_7Q2` under it, who may claim a promotion.
+fn chuck_under_acme() -> String {
+    format!(
+        "[roots.acme]\ntrusted_root = \"{ACME}\"\n\n\
+         [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n\n"
+    )
+}
+
+/// `chuck`, the member `mbr_7Q2` under `acme`, whose root's bytes are
+/// `root`, as the policy answers him.
+fn chuck(root: Vec<u8>) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("chuck"),
+        verified_by: "mbr_7Q2@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(Root {
+            name: "acme".into(),
+            bytes: root,
+        }),
+    }
+}
+
+#[test]
+fn a_root_is_read_at_the_revision_the_policy_is_read_at() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&chuck_under_acme());
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    assert_eq!(read.signers["chuck"], chuck(trusted_root()));
+}
+
+#[test]
+fn a_root_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&chuck_under_acme().replace(ACME, &format!("./{ACME}")));
+    repo.put(ACME, b"{ \"hello\": \"world\" }");
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    assert_eq!(read.signers["chuck"].root, chuck(trusted_root()).root);
 }

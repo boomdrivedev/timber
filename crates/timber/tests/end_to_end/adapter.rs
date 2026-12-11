@@ -5,9 +5,11 @@
 //! and whose read runs `sh read.sh`, two scripts the repository holds, and
 //! an installation `production` following `beta` through `scripted`, with
 //! a state file of the test's own and a credential the host's bindings
-//! file names, handed by its path. One `timber publish` offers the
-//! version and moves nothing, a person's `timber promote` moves `beta` to
-//! it, and `timber apply production` runs `deploy.sh`, which writes the version's
+//! file names, handed by its path. The host is a stand-in GitHub Actions
+//! job of main's workflow, signing by its workflow identity through a
+//! stand-in Sigstore instance. One `timber publish` offers the version and
+//! moves nothing, `timber follow`, the policy's move, moves `beta` to it,
+//! and `timber apply production` runs `deploy.sh`, which writes the version's
 //! `TIMBER_INDEX`, `TIMBER_AT` and the credential's path to the state
 //! file, and reads it back through `read.sh`; a second apply finds the
 //! installation running that version and runs no `deploy.sh`. The scripts
@@ -16,21 +18,20 @@
 //! binary runs with its home, its configuration and its state in the
 //! scratch directory, the state holding the drive's store. Needs moon.
 
+use crate::keyless::StandIn;
 use crate::scratch;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 
 use scratch::{git_command, moon_workspace, policy_file, Repo, Scratch, Task};
 use serde_json::Value;
-use ssh_key::rand_core::OsRng;
-use ssh_key::{Algorithm, LineEnding, PrivateKey};
 
-/// The identity the host signs as, a person's, which may claim a
-/// promotion.
-const LAPTOP: &str = "laptop";
+/// The identity main's CI job signs as by its workflow identity, which
+/// may claim each version's provenance, `beta`'s promotion and
+/// `production`'s report.
+const MAIN: &str = "main";
 
 /// The definition's apply: the version, its moment and the credential's
 /// path written to the state file it is handed, and each run counted
@@ -48,13 +49,15 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
 
 /// The host: a scratch repository on a plain branch with moon's task and
 /// the scripts, its remote naming `agentplot/adapter`, a policy naming
-/// the host's key among the given `beta`'s promoters, the adapter and the
-/// installation; a home and a configuration binding a layout, the branch,
-/// the key and the credential, and a state directory of its own, which
+/// main's workflow identity among the given `beta`'s promoters, the
+/// adapter and the installation; a home and a configuration binding a
+/// layout, the branch, the workflow identity through the stand-in
+/// instance and the credential, and a state directory of its own, which
 /// holds the drive's store; and the state file and the credential's file,
 /// in the test's own folder.
 struct Host {
     scratch: Scratch,
+    stand_in: StandIn,
     home: PathBuf,
     config: PathBuf,
     drive: PathBuf,
@@ -78,24 +81,20 @@ impl Host {
         let state = scratch.path().join("production.state");
         let credential = scratch.path().join("deploy-credential");
         fs::write(&credential, "a credential the script never reads\n").unwrap();
-        let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
-        let file = home.join(".config/timber/signing");
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        key.write_openssh_file(&file, LineEnding::LF).unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let stand_in = StandIn::start();
 
         moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
         repo.write("deploy.sh", DEPLOY);
         repo.write("read.sh", READ);
-        let laptop = key.public_key().to_openssh().unwrap();
+        let main = StandIn::identity_on("refs/heads/main");
         policy_file(
             repo,
             &[("site", "web:build")],
             &format!(
                 "\n[projections]\nsite = \"file\"\n\n\
-                 [signers.{LAPTOP}]\nssh = \"{laptop}\"\n\
+                 [signers.{MAIN}]\nworkflow = \"{main}\"\n\
                  kinds = [\"provenance\", \"promotion\", \"report\"]\n\n\
-                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n\n\
+                 [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{MAIN}\"] }}]\n\n\
                  [adapters.scripted]\ncredentials = \"path\"\n\
                  apply = [[\"sh\", \"deploy.sh\", \"{{{{state}}}}\"]]\n\n\
                  [adapters.scripted.settings]\nstate = {{}}\n\n\
@@ -115,14 +114,18 @@ impl Host {
             format!(
                 "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
                  [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
-                 [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n\n\
+                 [signing]\nsigner = \"{MAIN}\"\nworkflow = \"github-actions\"\n\n\
+                 [sigstore]\nroot = \"{}\"\nsigning = \"{}\"\n\n\
                  [credentials]\ndeploy = \"{}\"\n",
+                stand_in.root.display(),
+                stand_in.signing.display(),
                 credential.display()
             ),
         )
         .unwrap();
         Host {
             scratch,
+            stand_in,
             home,
             config,
             drive,
@@ -152,6 +155,9 @@ impl Host {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
             };
+        }
+        for (name, value) in self.stand_in.settings() {
+            command.env(name, value);
         }
         let out = command
             .args(args)
@@ -183,6 +189,8 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     let host = Host::new();
     let revision = host.repo().commit("feat: the site and its adapter");
     host.repo().push();
+    // The job's run is a run of main's workflow at the landing.
+    host.stand_in.run_on("refs/heads/main", &revision);
     let (code, published) = host.timber(&["publish", &revision, "--json"]);
     assert_eq!(code, Some(0), "{published}");
     let component = &published["value"]["components"][0];
@@ -190,13 +198,21 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     let version = component["value"]["version"].as_str().unwrap().to_string();
     assert!(component.get("gate").is_none(), "{published}");
 
-    let (code, promoted) = host.timber(&["promote", &version, "--to", "beta", "--json"]);
-    assert_eq!(code, Some(0), "{promoted}");
+    let (code, followed) = host.timber(&["follow", &version, "--json"]);
+    assert_eq!(code, Some(0), "{followed}");
+    assert_eq!(
+        followed["value"]["channels"][0]["value"]["promoted"], "moved",
+        "{followed}"
+    );
 
     let (code, applied) = host.timber(&["apply", "production", "--json"]);
     assert_eq!(code, Some(0), "{applied}");
     let value = &applied["value"];
     assert_eq!(value["applied"], true, "{applied}");
+    // beta's head is the policy's move main signed, naming no member.
+    assert_eq!(value["asker"], "ci", "{applied}");
+    assert_eq!(value["signer"], MAIN, "{applied}");
+    assert!(value.get("member").is_none(), "{applied}");
     assert_eq!(value["version"], version.as_str(), "{applied}");
     assert_eq!(value["index"], index.as_str(), "{applied}");
     assert_eq!(value["current"]["answer"], "unreadable", "{applied}");

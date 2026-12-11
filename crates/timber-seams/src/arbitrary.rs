@@ -208,18 +208,28 @@ pub(crate) fn envelope() -> impl Strategy<Value = Envelope> {
         })
 }
 
+/// A trusted root a policy names, its bytes any bytes, since the seams
+/// read none of them.
+pub(crate) fn root() -> impl Strategy<Value = Root> {
+    (word(), prop::collection::vec(any::<u8>(), 0..16))
+        .prop_map(|(name, bytes)| Root { name, bytes })
+}
+
+/// A listing of a key, a workflow identity or a member under a root.
 pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
     (
         signer(),
         words(),
         prop::collection::vec(kind(), 0..3),
         prop::collection::vec(check(), 0..2),
+        proptest::option::of(root()),
     )
-        .prop_map(|(id, verified_by, kinds, checks)| NamedSigner {
+        .prop_map(|(id, verified_by, kinds, checks, root)| NamedSigner {
             id,
             verified_by,
             kinds,
             checks,
+            root,
         })
 }
 
@@ -438,9 +448,15 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             }
         ),
         (signer(), ran()).prop_map(|(signer, ran)| Why::PersonInRun { signer, ran }),
+        (channel(), signer()).prop_map(|(channel, signer)| Why::NotAMember { channel, signer }),
+        of(prop_oneof![Just(Asker::Ci), Just(Asker::Person)])
+            .prop_map(|asker| Why::NotAPersonsMove { asker }),
+        (of(cause()), of(signer()))
+            .prop_map(|(cause, asked_by)| Why::PersonsMoveFilled { cause, asked_by }),
+        channel().prop_map(|channel| Why::NoMember { channel }),
     ]
     .boxed();
-    prop_oneof![10 => of_names, 10 => of_outputs, 10 => of_moves, 4 => of_signers]
+    prop_oneof![10 => of_names, 10 => of_outputs, 10 => of_moves, 8 => of_signers]
 }
 
 /// Each of the three answers that are not one, from any source, with
@@ -475,7 +491,7 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
         moved(),
         of(moved()),
         of(digest()),
-        signer(),
+        of(signer()),
         asker,
         of(cause()),
         satisfied,

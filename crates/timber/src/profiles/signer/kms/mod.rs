@@ -324,6 +324,7 @@ impl Signer for Kms {
                 signer: named.id.clone(),
                 expired,
                 ran: None,
+                member: None,
             });
         }
         Err(half::refused(signers, half::not_made(attestation, &sigs)))

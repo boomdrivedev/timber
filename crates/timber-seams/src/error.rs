@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
-    InstallationName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName, RequiredClaim,
-    Revision, SignerId,
+    ArtifactMeta, Asker, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName,
+    Digest, InstallationName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName,
+    RequiredClaim, Revision, SignerId,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -489,6 +489,31 @@ pub enum Why {
         claim: Digest,
         signer: Option<SignerId>,
     },
+    /// `signer` signed a person's move of `channel`, and the signer seam
+    /// tells its signature as made by no member: a person's move counts
+    /// only through a member's signature under a root the policy names
+    /// (only-the-gate-accepts-or-promotes,
+    /// a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    NotAMember {
+        channel: ChannelId,
+        signer: SignerId,
+    },
+    /// A signed move given to be recorded names `asker` as its asker's
+    /// kind, none where it names none, and a signed move recorded is a
+    /// person's (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    NotAPersonsMove { asker: Option<Asker> },
+    /// A signed person's move given to be recorded names `cause`, or
+    /// `asked_by` as who asked, or both, and a person's move names
+    /// neither: its asker is the member its signature names
+    /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+    PersonsMoveFilled {
+        cause: Option<Cause>,
+        asked_by: Option<SignerId>,
+    },
+    /// No member may sign a person's move of `channel`: its policy names
+    /// no approver and lets no member claim a promotion
+    /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    NoMember { channel: ChannelId },
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -703,7 +728,7 @@ impl fmt::Display for Why {
                 approvers,
             } => write!(
                 f,
-                "{asker} may not ask for {channel}; ask one of {}",
+                "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
                 list(approvers)
             ),
             Why::NotPromoter {
@@ -836,6 +861,42 @@ impl fmt::Display for Why {
                 }
                 write!(f, ", names no asker's kind and counts for no move")
             }
+            Why::NotAMember { channel, signer } => write!(
+                f,
+                "{signer} signed a person's move of {channel} and is no member; a person's move is signed by a member"
+            ),
+            Why::NotAPersonsMove { asker: Some(asker) } => write!(
+                f,
+                "the signed move names {asker} as its asker's kind; a signed move recorded is a person's"
+            ),
+            Why::NotAPersonsMove { asker: None } => write!(
+                f,
+                "the signed move names no asker's kind; a signed move recorded is a person's"
+            ),
+            Why::PersonsMoveFilled { cause, asked_by } => {
+                let mut names = Vec::new();
+                match cause {
+                    Some(Cause::Publish { revision, index }) => {
+                        names.push(format!("the publish of {index} at {revision} as its cause"));
+                    }
+                    Some(Cause::Reports(reports)) => {
+                        names.push(format!("the reports {} as its cause", list(reports)));
+                    }
+                    None => {}
+                }
+                if let Some(asked_by) = asked_by {
+                    names.push(format!("{asked_by} as who asked"));
+                }
+                write!(
+                    f,
+                    "the signed move names {}; a person's move names no cause and no one who asked, its asker the member its signature names",
+                    names.join(" and ")
+                )
+            }
+            Why::NoMember { channel } => write!(
+                f,
+                "no member may sign a person's move of {channel}; its policy names no member as an approver or as a signer that may claim a promotion"
+            ),
             Why::Said => write!(f, "it refused"),
         }
     }

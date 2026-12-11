@@ -110,16 +110,18 @@ fn is_false(given: &bool) -> bool {
 
 /// Who may sign a person's move of a channel
 /// (a-channel-move-is-signed-by-whoever-makes-it): the approvers the
-/// channel's policy names, or, where it names none, each signer the policy
-/// lets claim a promotion, which are no approvers it names. A line narrows
-/// them and never widens them
+/// channel's policy names, members each, or, where it names none, each
+/// member the policy lets claim a promotion, which are no approvers it
+/// names, since a person's move counts only through a member's signature
+/// (only-the-gate-accepts-or-promotes). A line narrows them and never
+/// widens them
 /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Approvers {
     /// The approvers the channel's policy names.
     Named(Vec<NamedSigner>),
-    /// The channel names no approvers: each signer the policy lets claim a
+    /// The channel names no approvers: each member the policy lets claim a
     /// promotion may sign a person's move of it.
     NoneNamed(Vec<NamedSigner>),
 }

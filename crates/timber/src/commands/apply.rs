@@ -23,7 +23,7 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{answer_json, apply, Applied, ApplyAsk};
-use timber_seams::{Branch, ComponentName, InstallationName, SeamError, SeamResult};
+use timber_seams::{Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult};
 
 use crate::commands::now;
 use crate::{render, unsigned, Binding};
@@ -107,7 +107,9 @@ fn part<T>(
 }
 
 /// The installation, its component and channel, the version and index
-/// its chain's head names and whether it was applied; then what the
+/// its chain's head names and whether it was applied; then the head's
+/// move, its asker's kind, the signer it was told by and, for a person's
+/// move, the member that signer is; then what the
 /// installation ran before and what the target's report says it runs
 /// after, each its digest or its unread answer; and the report claim's
 /// digest, or the answer given in its place.
@@ -126,6 +128,14 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
         "{} of {} follows {}: {} ({}) {done}",
         applied.installation, applied.component, applied.channel, applied.version, applied.index
     )?;
+    let kind = match applied.asker {
+        Asker::Person => "a person's move",
+        Asker::Ci => "the policy's move",
+    };
+    match &applied.member {
+        Some(member) => writeln!(out, "  {kind} by {}, the member {member}", applied.signer)?,
+        None => writeln!(out, "  {kind} by {}", applied.signer)?,
+    }
     part(out, "before", &applied.current, ToString::to_string)?;
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
@@ -236,11 +246,26 @@ mod tests {
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
             checks: vec![],
+            root: None,
+        }
+    }
+
+    /// `chuck`, the member `mbr_7Q2` under `acme`, who signs a person's
+    /// move on their own device.
+    const CHUCK: &str = "chuck";
+
+    /// The root `acme`, as a policy over the fakes holds it.
+    fn acme() -> timber_seams::Root {
+        timber_seams::Root {
+            name: "acme".into(),
+            bytes: b"acme's trusted root".to_vec(),
         }
     }
 
     /// A channel's policy requiring a claim of each `(kind, signer)`,
-    /// promoted by the host, which signs a person's move of it too.
+    /// promoted by the host and the builder, main's CI job, which builds
+    /// each version in a run on `main`, and moved by a person through
+    /// `chuck`, the one member it lets claim a promotion.
     fn requiring(claims: &[(ClaimKind, &str)]) -> Required {
         Required::Channel {
             claims: claims
@@ -254,8 +279,15 @@ mod tests {
                 })
                 .collect(),
             bound_to: None,
-            promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
-            approvers: Approvers::NoneNamed(vec![named(HOST, &[ClaimKind::Promotion])]),
+            promoted_by: vec![
+                named(HOST, &[ClaimKind::Promotion]),
+                named(BUILDER, &[ClaimKind::Provenance, ClaimKind::Promotion]),
+            ],
+            approvers: Approvers::NoneNamed(vec![NamedSigner {
+                verified_by: "mbr_7Q2@acme".into(),
+                root: Some(acme()),
+                ..named(CHUCK, &[ClaimKind::Promotion])
+            }]),
         }
     }
 
@@ -300,6 +332,11 @@ mod tests {
             fakes.policy.declares(declared());
             fakes.landing.land(&Branch::new("main"), &head);
             fakes.signer.hold(&SignerId::new(HOST));
+            fakes.signer.member(
+                &SignerId::new(CHUCK),
+                &timber_seams::MemberId::new("mbr_7Q2"),
+                &acme(),
+            );
             let target = fakes.target(&TargetProfile::new("fake"));
             let mut scratch = Scratch {
                 dir,
@@ -369,6 +406,7 @@ mod tests {
             let builder = SignerId::new(BUILDER);
             let signer = FakeSigner::new();
             signer.hold(&builder);
+            signer.in_run(&builder, Some(&Branch::new("main")));
             let claim = Claim {
                 subject: digest.clone(),
                 kind: ClaimKind::Provenance,
@@ -382,10 +420,11 @@ mod tests {
             index
         }
 
-        /// `channel` promoted by the host to 0.4.0, its first promotion, a
-        /// person's move made in no run, its policy requiring the builder's
-        /// provenance and naming no approvers, so the host, which the policy
-        /// lets claim a promotion, counts for a person's move.
+        /// `channel` moved to 0.4.0, its first promotion, by a person's
+        /// move `chuck` signed on their own device, in no run, its policy
+        /// requiring the builder's provenance and naming no approvers, so
+        /// chuck, the member the policy lets claim a promotion, counts for
+        /// a person's move.
         fn promoted(&self, channel: &str) {
             let promotion = Promotion {
                 channel: ChannelName::new(channel),
@@ -396,7 +435,7 @@ mod tests {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: SignerId::new(HOST),
+                asked_by: None,
                 asker: Some(timber_seams::Asker::Person),
                 cause: None,
                 policy: Satisfied {
@@ -405,10 +444,10 @@ mod tests {
                 },
                 at: 1_793_000_000,
             };
-            let envelope = self
-                .fakes
-                .signer
-                .sign(&promotion.claim(self.head.clone()), &SignerId::new(HOST))
+            let device = FakeSigner::new();
+            device.hold(&SignerId::new(CHUCK));
+            let envelope = device
+                .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
                 .unwrap();
             self.fakes
                 .ledger
@@ -510,6 +549,7 @@ mod tests {
                     "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
+                "  a person's move by chuck, the member mbr_7Q2".into(),
                 format!("  before: {}", s.first),
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
@@ -549,6 +589,9 @@ mod tests {
             channel: ChannelName::new("beta"),
             version: Version::new("0.4.0"),
             index: s.second.clone(),
+            asker: Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(timber_seams::MemberId::new("mbr_7Q2")),
             applied: true,
             current: Ok(s.first.clone()),
             running: Ok(Running {
@@ -575,6 +618,7 @@ mod tests {
                     "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
+                "  a person's move by chuck, the member mbr_7Q2".into(),
                 "  before:".to_string(),
                 "    the target (fake) could not read what cache runs".to_string(),
                 NO_MARKER.to_string(),

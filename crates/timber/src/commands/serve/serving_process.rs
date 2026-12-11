@@ -271,7 +271,7 @@ impl World {
                 to: to.clone(),
                 from,
                 predecessor: predecessor.clone(),
-                asked_by: SignerId::new("gate"),
+                asked_by: Some(SignerId::new("gate")),
                 asker: None,
                 cause: None,
                 policy: Satisfied {
@@ -777,6 +777,7 @@ fn srv_behind(world: &World) -> Revision {
                 verified_by: "the deployer's key".into(),
                 kinds: vec![ClaimKind::Report],
                 checks: vec![],
+                root: None,
             }],
         },
     );
@@ -1019,6 +1020,7 @@ fn promoted_by_ci() -> RequiredClaim {
             verified_by: "ci's key".into(),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1026,7 +1028,9 @@ fn promoted_by_ci() -> RequiredClaim {
 
 /// `version` of `pkg` published to `store` with its index named where a
 /// pin resolves, carrying a promotion by `ci` where `promoted`, the
-/// policy's move about the index naming its asker's kind, `ci`.
+/// policy's move about the index naming its asker's kind, `ci`, made in a
+/// run on `main` at the version's revision, and its artifact `ci`'s
+/// provenance made in the same run: a move each apply counts.
 fn publish(store: &FakeStore, version: &str, promoted: bool) {
     let meta = ArtifactMeta::new(eco(), EcosystemName::new("pkg"), Version::new(version)).unwrap();
     let layer = store
@@ -1042,6 +1046,7 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
             .digest,
         meta,
     };
+    let built_on = artifact.digest.clone();
     let index = IndexMeta::new(
         ComponentName::new("pkg"),
         Version::new(version),
@@ -1064,7 +1069,7 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
             },
             from: None,
             predecessor: None,
-            asked_by: ci.clone(),
+            asked_by: Some(ci.clone()),
             asker: Some(timber_seams::Asker::Ci),
             cause: Some(timber_seams::Cause::Publish {
                 revision: Revision::new("p1b11s4"),
@@ -1077,9 +1082,25 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
             at: 1_793_000_000,
         }
         .claim(Revision::new("p1b11s4"));
-        store
-            .attach(&index, &signer.sign(&claim, &ci).unwrap())
-            .unwrap();
+        // A move each apply counts: made in a run of main's workflow on
+        // `main` at the version's revision, each artifact of the index
+        // carrying its provenance of that revision made in the same run
+        // (a-given-layout-admits-what-a-counted-move-reached).
+        let ran = timber_seams::Ran {
+            branch: Some(timber_seams::Branch::new("main")),
+            revision: Revision::new("p1b11s4"),
+        };
+        let moves = FakeSigner::forge_run(&signer.sign(&claim, &ci).unwrap(), Some(&ran));
+        store.attach(&index, &moves).unwrap();
+        let built = timber_seams::Claim {
+            subject: built_on.clone(),
+            kind: ClaimKind::Provenance,
+            revision: Revision::new("p1b11s4"),
+            build: None,
+            body: serde_json::Value::Null,
+        };
+        let built = FakeSigner::forge_run(&signer.sign(&built, &ci).unwrap(), Some(&ran));
+        store.attach(&built_on, &built).unwrap();
     }
 }
 

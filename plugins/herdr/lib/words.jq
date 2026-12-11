@@ -223,7 +223,7 @@ def installation_lines:
      end)
   + ($e.moves_on | if . == null then []
      elif .by == "asking" then
-       "  waits on \(if ($e.approvers | length) == 0 then "any signer that may claim a promotion" else $e.approvers | map(clean) | join(" or ") end) for \(.bound_to | clean)" as $lead
+       "  waits on \(if ($e.approvers | length) == 0 then "any member that may claim a promotion" else $e.approvers | map(clean) | join(" or ") end) for \(.bound_to | clean)" as $lead
        | (.at | if .answer == "ok" then [{text: "\($lead) at \(.value | head_words)"}] else not_lines("\($lead): "; "  ") end)
      elif .by == "reports" then [{text: "  after \(.after | map(clean) | join(", "))"}]
      else [{text: "  moves on \(tojson | clean)"}] end)

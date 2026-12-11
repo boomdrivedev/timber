@@ -1,6 +1,6 @@
 ---
 title: Signers
-description: The signer seam, and the key in a key service, the host key and a CI job's workflow identity through Sigstore that fill it.
+description: The signer seam, and the key in a key service, the host key, a CI job's workflow identity through Sigstore and a member's passkey that fill it.
 sidebar:
   order: 4
 ---
@@ -20,7 +20,8 @@ signers a policy names and answers which signer made it, or that none
 of them did. **reads** takes a signer as a policy lists it and answers
 whether its listing is of the profile's own form: a host key's names an
 SSH key type, a KMS key's is a key ARN, a workflow identity's is a
-GitHub workflow's URL on a ref. It reads the listing's text
+GitHub workflow's URL on a ref, and a member's is handed with the root
+the policy lists it under. It reads the listing's text
 alone, and a listing of the profile's form that does not parse is still
 the profile's, so verify answers it unreadable, naming the signer. A
 claim counts for a verdict only through a signer the policy names and a
@@ -41,12 +42,15 @@ passes over it.
 | a key in AWS KMS | C.7, a key in a key service | a key the host's cloud identity may use and never export, through the host's role; the signer's name is the key's, and verification uses its public half | built |
 | a host key | C.8 | a key file on the host, as sluice's signers hold theirs, read at each signature and kept nowhere; verification uses the public key the policy lists | built |
 | keyless with Sigstore | C.9, a CI job's workflow identity | a short-lived certificate Sigstore's certificate authority issues for a GitHub Actions job's ID token at each signature, logged in Sigstore's transparency log, the public-good instance or another; verification uses a trusted root timber is given and reaches no service | built |
+| a member's passkey | a member under a root the policy names | a short-lived key on the member's own device, certified to their member id on a passkey assertion over it by the account's certificate authority and logged in the account's log; verification uses the trusted root the policy names and reaches no service; timber never signs with it | built |
 
 The operator binds the signers for a host (92). A machine an agent runs
 on holds an offering signer; main's CI job signs the policy's move by
-its own workflow identity, which no person keeps; a person holds the key
-that signs their own move. There is no gate and no accepting signer:
-timber signs no acceptance.
+its own workflow identity, which no person keeps; a member signs their
+own move with their passkey, on their own device, and no key on a host
+stands for them. Every host binds the passkey profile, verify-only and
+last, and no `[signing]` names a member. There is no gate and no
+accepting signer: timber signs no acceptance.
 
 ## What a signer may claim
 
@@ -69,24 +73,28 @@ A channel's **promoters** sign the policy's move of it, `timber follow`,
 which main's CI job runs after its publish: for a given channel, or one
 an installation's words make, every signer `[signers]` lets claim a
 `promotion`; for a channel declared by hand, the signers its `require`
-names that may claim one. A channel's **approvers** sign a person's
-move of it, `timber promote`: the signers its `approvers` names, each
-one that may claim a `promotion`, or, where it names none, every signer
-that may claim one. A line under a channel narrows who signs a move of
-it and never widens it. A move's claim names its kind, `ci` or `person`,
-and every apply checks its signer against the list that kind names:
+names that may claim one; a member is never a promoter. A channel's
+**approvers** sign a person's move of it, which `timber promote` asks:
+the members its `approvers` names, each one that may claim a
+`promotion`, or, where it names none, every member that may claim one.
+A line under a channel narrows who signs a move of it and never widens
+it. A move's claim names its kind, `ci` or `person`, and every apply
+checks its signer against the list that kind names:
 
 ```toml
 [signers.main]                   # main's CI job, by its workflow identity
 workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
-[signers.desk]                   # a person's key
-ssh = "ssh-ed25519 DDDD… person@desk"
+[roots.acme]                     # the account's trusted root, committed
+trusted_root = ".config/timber/roots/acme.json"
+
+[signers.chuck]                  # a member under acme, by their passkey
+passkey = "mbr_7Q2@acme"
 kinds = ["promotion"]
 
-[channels.stable]                # only desk moves stable by hand
-approvers = ["desk"]
+[channels.stable]                # only chuck moves stable by hand
+approvers = ["chuck"]
 ```
 
 A move the policy makes counts only where main's workflow signed it in a
@@ -94,11 +102,83 @@ run on the governed branch, and where each artifact of the version
 carries a provenance one of the channel's promoters made in a run on
 that branch at the version's revision: a key's move, or a version built
 on a laptop or another branch, moves no channel. A person's move is
-never made in a CI job's run, whatever list its signer is on. Each move
-is told so before it is appended: `timber follow` and `timber promote`
-verify their own signed move as an apply would, and a move no apply
-would count appends nothing. Until a person signs by their passkey, a
-key the policy names stands for the person.
+never made in a CI job's run, whatever list its signer is on, and counts
+only through a member's signature: a host key's, a key service's or a
+workflow identity's person's move counts for no move. For a channel
+bound to no other, a person's move asks the version's build record, as
+the policy's move does. Each move is told so before it is appended:
+`timber follow` verifies its own signed move, and `timber promote
+--signed` the member's move it is given, as an apply would, and a move
+no apply would count appends nothing.
+
+### A member's passkey
+
+A person is a member of an account, and signs a move on their own
+device; timber never signs as a member, and no key on a host stands for
+one. The policy names the account's trusted root by a file the
+repository holds, `[roots.<name>] trusted_root`, in Sigstore's trusted
+root form, read with git at the revision the policy is read at. It
+lists each member under it as `passkey = "<member id>@<root>"`: one
+member id, under one root, never moving.
+
+A member's yes is timber's promotion statement, the in-toto statement
+`timber promote` answers, in a DSSE envelope, signed with a short-lived
+P-256 key and carried as a Sigstore bundle v0.3:
+
+- `verificationMaterial.certificate`: the key's certificate, issued by
+  an authority the root names;
+- `verificationMaterial.tlogEntries`: the root's log entry for the
+  envelope, of Rekor's `dsse` kind, with its inclusion proof and a
+  checkpoint signed by a log key the root names;
+- `dsseEnvelope`: the statement and the one signature.
+
+The certificate carries one extension of timber's, the passkey
+extension, under the OID `1.3.6.1.4.1.68056.1`: the first arc under
+68056, the private enterprise number
+[IANA assigned Boomdrive](https://www.iana.org/assignments/enterprise-numbers/).
+The extension's value is an OCTET STRING holding UTF-8 JSON:
+
+```json
+{
+  "member": "mbr_7Q2",
+  "rp_id": "<the relying party's id>",
+  "credential": { "id": "<base64url>", "public_key": "<base64url COSE_Key>" },
+  "assertion": {
+    "authenticator_data": "<base64url>",
+    "client_data_json": "<base64url>",
+    "signature": "<base64url>"
+  }
+}
+```
+
+The assertion's challenge is the SHA-256 of the certificate's own
+SubjectPublicKeyInfo, so the passkey was asked over this key. The
+account's authority checks the assertion before it issues the
+certificate, and timber checks it again under the authority's
+signature.
+
+verify rebuilds the bundle from the envelope and the material its
+signature carries, and checks it under the root each member's listing
+is handed with: the certificate chains to an authority the root names,
+valid at the time the root's log gives the entry; the entry is included
+under a log key the root names; and the signature verifies over the
+envelope. It then reads the passkey extension and checks the client
+data's type, `webauthn.get`, its challenge, the relying party the
+authenticator data names, the user present and verified, and the
+assertion's signature with the member's public key, ES256 alone. The
+first listing that names the member the certificate names is the
+answer, never expired. It reaches no service: no authority, no log and
+no relying party. A root that rotates its authority keeps the old one
+with an end to its validity, and a move signed before the rotation
+keeps counting. A root that does not parse, or names no authority or no
+log, is unreadable, naming the signer and the root.
+
+`timber promote --signed <bundle>` reads the bundle into timber's
+envelope with no verifying, its signature carrying the bundle's
+verification material and named for the member the extension names,
+and the core checks it as every check does before it appends it as
+made. The passkey profile's sign answers that no identity is at hand
+for every identity: a member signs on their own device.
 
 ### A CI job's workflow identity
 

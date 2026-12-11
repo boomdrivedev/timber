@@ -94,6 +94,7 @@ impl Signer for HostKey {
                 signer: named.id.clone(),
                 expired: listed.valid_before.is_some_and(|before| self.at >= before),
                 ran: None,
+                member: None,
             });
         }
         let said: Vec<_> = attestation

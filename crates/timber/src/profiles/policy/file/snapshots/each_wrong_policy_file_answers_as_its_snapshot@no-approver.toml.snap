@@ -1,8 +1,8 @@
 ---
 source: crates/timber/src/profiles/policy/file/tests.rs
-expression: "asked(&text, &givens)"
+expression: "asked(&text, &givens, held.as_deref())"
 input_file: crates/timber/src/profiles/policy/file/wrong/no-approver.toml
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
 layout, cache, declarations: answered
-channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.stable] names no approver, and an empty approvers would read as naming no one; leave it out for any signer that may claim a promotion (C.10)
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.stable] names no approver, and an empty approvers would read as naming no one; leave it out for any member that may claim a promotion (C.10)

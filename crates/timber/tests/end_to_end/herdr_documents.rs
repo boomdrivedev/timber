@@ -131,7 +131,7 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
             to: to.clone(),
             from,
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new("ci"),
+            asked_by: Some(SignerId::new("ci")),
             asker: Some(Asker::Ci),
             cause: None,
             policy: Satisfied {
@@ -476,7 +476,9 @@ fn reported(
 }
 
 /// A scratch host knowing `agentplot/gizmo` alone, whose policy declares
-/// `beta` and `stable`, a deployer it lets claim a report and `ops`, and
+/// `beta` and `stable`, a deployer it lets claim a report and `ops`, a
+/// member under the root `acme`, whose trusted root the repository
+/// commits, and
 /// three installations: `srv` on `beta`, behind, running 0.1.0 while
 /// `beta` is at 0.2.0, whose commit holds a feature of its own; `desk`,
 /// which waits on `ops`, its own channel at 0.1.0 and running it while
@@ -489,20 +491,23 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
     scratch.named("agentplot/gizmo");
     let host = host_in(&scratch.path());
     let (deployer, deployer_key) = key_in(&scratch.path(), "deployer.key");
-    let (ops, _) = key_in(&scratch.path(), "ops.key");
     let repo = &scratch.repo;
+    repo.write(
+        ".config/timber/roots/acme.json",
+        sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
+    );
     repo.write(
         POLICY_FILE,
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
              [signers.deployer]\nssh = \"{}\"\nkinds = [\"report\"]\n\n\
-             [signers.ops]\nssh = \"{}\"\nkinds = [\"promotion\"]\n\n\
+             [roots.acme]\ntrusted_root = \".config/timber/roots/acme.json\"\n\n\
+             [signers.ops]\npasskey = \"mbr_ops@acme\"\nkinds = [\"promotion\"]\n\n\
              [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n\n\
              [installations.srv]\nchannel = \"beta\"\n\n\
              [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"ops\"]\n\n\
              [installations.db]\nchannel = \"beta\"\n",
             deployer.public_key().to_openssh().unwrap(),
-            ops.public_key().to_openssh().unwrap()
         ),
     );
     let policy = Revision::new(repo.commit("feat: the installations"));

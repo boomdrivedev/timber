@@ -82,8 +82,9 @@ In a repository with a `.config/timber.toml`, Claude:
 - asks `timber status --json` before it reasons about what is released
   or running where, and `timber verify <ref> --policy <audience>
   --json` before it tells a person a version is good.
-- never promotes. A promotion is an approver's act, made from the herdr
-  pane or the command line by a person, or by a rule the policy names.
+- never promotes. A promotion is an approver's act, asked from the herdr
+  pane or the command line and signed by a member with their passkey on
+  their own device, or the policy's move main's CI job makes.
 
 ## What a session sees
 

@@ -3,9 +3,9 @@
 // history, packs and signs it, and offers it into the store, in the user's
 // own account, where its attestations hang off its digest as referrers. Each
 // move is checked against the policy, in the repo, and signed by whoever
-// makes it: main's CI job moves beta by timber follow, a person's key moves
-// stable, each written to the ledger, in timber's store, first, and each
-// apply checks the move again. Two paths leave the store:
+// makes it: main's CI job moves beta by timber follow, a member's passkey
+// signs stable's move, each written to the ledger, in timber's store,
+// first, and each apply checks the move again. Two paths leave the store:
 // consumers read, through sync and serve, into a laptop's and a build's
 // layouts under the policy; installations converge, each following a
 // channel through a reconciler, pushed to or pulling, now or after an
@@ -91,7 +91,7 @@ const style = `
 
 const title = "timber: from a landing, through a checked move, to the installations";
 const desc =
-  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. Each move is checked against the policy, which lives in the repo, and counts the version only where it carries every claim the policy requires. Two channels point at versions so counted, beta at 1.4.2 and stable at 1.4.1; only a signed move moves a channel, signed by whoever makes it, and every move is written first to the ledger, an event of timber's store for your drive: stable 1.4.0 to 1.4.1 by a person's key, beta 1.4.1 to 1.4.2 by main's CI job running timber follow. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Installations converge: from each channel, reconcilers carry the version to the installations that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and checks the move before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes each move was checked against are the bytes that run; your hands are on the policy and the moves.";
+  "sluice lands commit 9f3e21c on main. timber publish derives the version from history, packs and signs what the build left, and offers it into the store, in your own account. There the artifact app 1.4.2 holds its attestations as referrers of its digest: the build provenance, sluice’s verdict and the tests. Each move is checked against the policy, which lives in the repo, and counts the version only where it carries every claim the policy requires. Two channels point at versions so counted, beta at 1.4.2 and stable at 1.4.1; only a signed move moves a channel, signed by whoever makes it, and every move is written first to the ledger, an event of timber's store for your drive: stable 1.4.0 to 1.4.1 by a member's yes, signed with their passkey and verified under the policy's root, no key standing for the person, beta 1.4.1 to 1.4.2 by main's CI job running timber follow. Two paths leave the store. Consumers read: timber sync and timber serve fill npm, Maven and pip layouts for a laptop and a build, under the policy, which is where a developer’s or an agent’s install reads from. Installations converge: from each channel, reconcilers carry the version to the installations that follow it, and sync and serve are not on that path. A laptop follows beta, pushed to, on its own, and runs 1.4.2; staging follows beta, pulling with Flux, on its own, and runs 1.4.2; production follows stable, pushed to once an approver says so, and runs 1.4.1. A reconciler converges each, pushed to or pulling, now or after an approval, and checks the move before it applies; each reports what it runs, and timber status shows what it should run, what it runs, and where the two differ. The bytes each move was checked against are the bytes that run; your hands are on the policy and the moves.";
 
 const installations: Array<{
   name: string;
@@ -110,7 +110,7 @@ const installations: Array<{
     should: "1.4.1",
   },
 ];
-const ledger = ["stable 1.4.0 → 1.4.1 · a person's key", "beta 1.4.1 → 1.4.2 · main's CI job"];
+const ledger = ["stable 1.4.0 → 1.4.1 · a member's yes", "beta 1.4.1 → 1.4.2 · main's CI job"];
 const reconciler =
   "a reconciler converges each: pushed to, or pulling; now, or after an approval; it checks the move before it applies";
 const reads = "consumers read; installations converge.";

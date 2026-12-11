@@ -59,8 +59,10 @@ herdr plugin action invoke agentplot.timber.setup
   claims that were attached and the signers the policy names.
 - `p` on a version: promote. The plugin asks which channel and shows what
   the policy requires and which claims satisfy it, then runs
-  `timber promote <version> --to <channel>` as you, the approver; the
-  promotion is recorded in the ledger before the pane shows the move.
+  `timber promote <version> --to <channel>` to ask the move; you, the
+  approver, sign it with your passkey on your own device, and
+  `timber promote --signed` records it in the ledger before the pane
+  shows the move. No key on the host signs it for you.
 - `s` on an installation: the sync command for its target and whether the
   reconciler's last report differs from the channel's head.
 
@@ -68,6 +70,6 @@ herdr plugin action invoke agentplot.timber.setup
 
 The plugin never publishes, never changes a policy, and never moves a
 channel on its own. A channel that follows each publish is moved by main's
-CI job running `timber follow`; one that moves at an asking, by a person's
-key. It reads no store itself and derives nothing from a tag
+CI job running `timber follow`; one that moves at an asking, by a
+member's passkey. It reads no store itself and derives nothing from a tag
 listing: everything it shows is timber's answer.
