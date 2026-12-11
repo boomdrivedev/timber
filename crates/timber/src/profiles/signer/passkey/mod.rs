@@ -64,19 +64,14 @@ use super::workflow::{rebuilt, subject, words};
 /// The OID of timber's passkey extension, the one extension of timber's
 /// a member's certificate carries: its value an OCTET STRING holding UTF-8
 /// JSON that names the member, the relying party, the credential and the
-/// assertion over the certificate's key. It is the first arc under a
-/// private enterprise number, `1.3.6.1.4.1.<number>.1`, and the one place
-/// that number is written: the profile, the stand-in authority and every
-/// test read it from here.
-///
-/// The number is 32473, the enterprise number IANA sets aside for
-/// documentation and examples (RFC 5612), which is no party's own and
-/// which `const-oid` parses, standing in for the number IANA assigns
-/// Boomdrive. Tests, the bolt and beta releases carry it; no stable
-/// release does, since production would then keep signatures under it.
-/// Boomdrive's number replaces this value in one change, and no verifier
-/// reads both.
-pub const EXTENSION: &str = "1.3.6.1.4.1.32473.1";
+/// assertion over the certificate's key. It is `1.3.6.1.4.1.68056.1`, the
+/// first arc under 68056, the private enterprise number IANA assigned
+/// Boomdrive, as IANA's registry of private enterprise numbers holds it
+/// (https://www.iana.org/assignments/enterprise-numbers/). This is the one
+/// place that number is written: the profile, the stand-in authority and
+/// every test read it from here, and the account's certificate authority
+/// writes the same OID.
+pub const EXTENSION: &str = "1.3.6.1.4.1.68056.1";
 
 /// The passkey extension's JSON, as the account's certificate authority
 /// writes it.

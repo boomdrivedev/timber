@@ -105,19 +105,12 @@ Sigstore bundle v0.3:
 - `dsseEnvelope`: the statement and the one signature.
 
 The certificate carries one extension of timber's, the passkey
-extension, under the OID `1.3.6.1.4.1.<number>.1`: the first arc under
-the private enterprise number IANA assigns Boomdrive, which the user
-registers. The OID is one named constant of the profile, `EXTENSION`,
-which the stand-in authority shares, so its number is written once and
-parses wherever a signature is checked. While IANA assigns Boomdrive's
-number, the constant holds `1.3.6.1.4.1.32473.1`, the first arc under
-32473, the enterprise number IANA sets aside for documentation and
-examples (RFC 5612): it is no party's own, and `const-oid` parses it.
-Tests, the bolt and beta releases carry it. No stable release carries
-it, since production would then keep signatures under it: the stable
-promotion waits for Boomdrive's number, which replaces the constant's
-value in one change, and no verifier reads both. Its value is an OCTET
-STRING holding UTF-8 JSON:
+extension, under the OID `1.3.6.1.4.1.68056.1`: the first arc under
+68056, the private enterprise number IANA assigned Boomdrive, as IANA's
+registry of private enterprise numbers holds it. The OID is one named
+constant of the profile, `EXTENSION`, which the stand-in authority
+shares, so its number is written once and parses wherever a signature
+is checked. Its value is an OCTET STRING holding UTF-8 JSON:
 
 ```json
 {
@@ -321,11 +314,6 @@ Tasks propose, with this change's design as their provenance:
 
 ## Risks / Trade-offs
 
-- [IANA has not yet assigned Boomdrive's number] The passkey extension's
-  OID stands under the documentation number 32473 meanwhile. → The
-  number is written once, in `EXTENSION`; no stable release carries the
-  stand-in, and the stable promotion waits for Boomdrive's number, which
-  replaces the constant's value in one change with no reading of both.
 - [No member can sign yet] Until the account's authority and log exist,
   no channel that waits on a person moves, since a host key no longer
   stands for the person. → Any authority and log in this form under a
