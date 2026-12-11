@@ -483,6 +483,7 @@ mod tests {
                 installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                address: None,
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),

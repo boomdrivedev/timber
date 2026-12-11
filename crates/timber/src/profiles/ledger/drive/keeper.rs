@@ -851,6 +851,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                 installation: InstallationName::new(e.installation.0.as_str()),
                 channel: ChannelName::new(e.channel.0.as_str()),
                 applied_by: e.applied_by.as_ref().map(applied_by_read),
+                address: None,
             })
             .collect(),
         channels: channels
@@ -1019,6 +1020,7 @@ mod tests {
                 installation: InstallationName::new(installation),
                 channel: ChannelName::new("beta"),
                 applied_by,
+                address: None,
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),

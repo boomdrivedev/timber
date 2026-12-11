@@ -590,6 +590,7 @@ mod tests {
                 installation: InstallationName::new(installation),
                 channel: ChannelName::new("beta"),
                 applied_by: None,
+                address: None,
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
