@@ -42,12 +42,14 @@ identity SHALL be answered with no member
 
 A move's refusal SHALL name, besides those a promotion gives: a
 person's move signed by no member, naming its signer and the channel; a
-signed move that is no person's, naming its asker's kind; and a channel
-no member may sign a person's move of, naming the channel (58).
+signed move that is no person's, naming its asker's kind; a signed
+person's move whose body names a cause or one who asked, naming each it
+names; and a channel no member may sign a person's move of, naming the
+channel (58).
 
 #### Scenario: Each refusal read back
 
-- **WHEN** each of the three refusals is written in its machine-readable form and read back
+- **WHEN** each of the four refusals is written in its machine-readable form and read back
 - **THEN** it is the same refusal, naming what it names
 
 ## MODIFIED Requirements

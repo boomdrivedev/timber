@@ -184,7 +184,16 @@ beside the unit ahead's refusal of a run, so a host key, a key service
 and main's CI job all fail it. The policy file makes an approver that is
 no member unreadable, answers a channel's approvers where it names none
 as the members that may claim a promotion, and leaves members out of
-every promoters list, so a member signs a person's move alone.
+every promoters list, so a member signs a person's move alone. Over the
+policy file, then, a key's person's move matches no approver and is
+refused `Why::NotApprover`, naming its signer and the members who may
+sign; that refusal's words say a person's move is signed by a member,
+so a host key's move is told why whichever check refuses it.
+
+An apply names who moved the channel to what it hands over: `Applied`
+carries the head's asker's kind, the signer the signer seam told it by,
+and for a member's move the member, which `timber apply` prints beneath
+its first line and in its JSON.
 
 A person's move of a channel bound to no other calls the unit ahead's
 build-record check, through the channel's promoters, as a `ci` move
@@ -215,7 +224,9 @@ channel, its chain and its version:
   verification material and its `signer` the member the passkey
   extension names, read with no verifying (it decides nothing at any
   check). The core reads the promotion from the envelope, refuses one
-  whose asker is not `person` (`Why::NotAPersonsMove`), finds the
+  whose asker is not `person` (`Why::NotAPersonsMove`) and one whose
+  body names a cause or one who asked (`Why::PersonsMoveFilled`), since
+  its asker is the member its signature names, finds the
   channel at the landed head, reads its chain, and checks the move as
   apply does: `signed` through the approvers with a member,
   `moves_from` with the predecessor the chain's head, `held_by` for a

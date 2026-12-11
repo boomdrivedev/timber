@@ -78,8 +78,8 @@ anything is read.
 
 #### Scenario: A host with no bindings file follows a publish
 
-- **WHEN** `timber follow <version>` runs on a host with no bindings file, `beta` following each publish and the policy letting the host's name claim a promotion
-- **THEN** `beta`'s move is signed by the given host key as the host's name and appended to its chain in the drive's store, and no layout is made
+- **WHEN** `timber follow <version>` runs on a host with no bindings file, `beta` following each publish, the policy letting the host's name claim a promotion, and the version's artifacts carrying the provenance the given host key made in no CI job's run
+- **THEN** the given host key is bound to sign `beta`'s move as the host's name, no layout is made, and the move is refused naming the first artifact's build record, since only a promoter's provenance made in a run on the governed branch counts, and nothing is appended to `beta`'s chain
 
 #### Scenario: A key service signs the moves
 
@@ -135,3 +135,70 @@ verify-only for every other command.
 
 - **WHEN** a host whose `[signing]` names a KMS key ARN is bound for status
 - **THEN** every signer profile is bound verify-only, the key service profile reaching no service, and the binding names no signer
+
+### Requirement: A table the file leaves out is bound to its given profile
+
+Each of `[store]`, `[landing]` and `[signing]` the file names SHALL bind
+what it names, exactly as written; each it leaves out SHALL bind its
+given binding (118): the store the given layout (C.2); the signer the
+given host key at `timber/host/signing.key` under that layout's data
+directory (C.8).
+
+#### Scenario: A registry and nothing else
+
+- **WHEN** the file names `[store] registry` and no other table
+- **THEN** publish writes into that registry, reads the landing the repository is set up for and signs with the given host key, and `timber follow`'s promotions are appended to the chains in the drive's store
+
+#### Scenario: A key service and nothing else
+
+- **WHEN** the file names `[signing] kms` and no other table
+- **THEN** publish signs through that key and writes into the given layout, and no host key is made
+
+#### Scenario: The data directory set
+
+- **WHEN** `XDG_DATA_HOME` names a directory and the file names no `[store]` and no `[signing]`
+- **THEN** the store is the layout at `timber/layout` under that directory, and a publish's given host key is `timber/host/signing.key` under it
+
+#### Scenario: A promote with no ledger table
+
+- **WHEN** the file names no `[ledger]` and `timber promote --signed` records a move a member signed, in a checkout whose one remote is `origin`
+- **THEN** the move is appended to the channel's chain in the drive's store, and nothing is fetched from or pushed to `origin` for it
+
+#### Scenario: A checkout with no remote and no ledger table
+
+- **WHEN** the file names no `[ledger]` and `timber promote` runs in a checkout with no remote
+- **THEN** the promotion is unreadable naming the landing's remote, since every event of the drive's store names its repository by it, and nothing is appended or pushed
+
+#### Scenario: A written landing with no remote
+
+- **WHEN** the file names `[landing] branch = {}` and no `[ledger]`, in a checkout whose remote is `origin`
+- **THEN** the landing reads the repository's own branches, `origin` is not read, and the keeper answers each operation unreadable naming the landing's remote, which names no repository
+
+#### Scenario: A written landing's remote carries the given ledger
+
+- **WHEN** the file names a `[landing]` whose `remote` is `upstream`, and no `[ledger]`
+- **THEN** each channel's chain is read from and appended to the drive's store, and no ref is fetched from or pushed to `upstream` or `origin` for it
+
+### Requirement: Apply binds the host's signer to sign its report
+
+`timber apply` SHALL bind the host's signer to sign, the one `[signing]`
+names or the given host key where the file names none, as publish and
+follow bind it (118, C.8). It SHALL sign only the report of an apply
+that converged, and never a move of a channel (11, 64,
+an-after-channel-moves-only-to-what-every-environment-last-reported).
+Every other signer profile SHALL be bound verify-only.
+
+#### Scenario: A host with no bindings file applies
+
+- **WHEN** a host with no bindings file applies an environment that converges
+- **THEN** its report is signed by the given host key, made on first use, and named as given in the answer
+
+#### Scenario: Nothing converged
+
+- **WHEN** apply is refused before the target is asked
+- **THEN** nothing is signed
+
+#### Scenario: A channel that comes after the environment
+
+- **WHEN** a host applies `first`, which converges, and `second` comes after `first`
+- **THEN** the report alone is signed, and `second`'s chain holds no new promotion

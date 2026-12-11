@@ -127,19 +127,24 @@ its promoters and who may sign a person's move of it (C.10, 131, 82).
 - **WHEN** `timber policy --json` runs in a repository whose landed head holds a policy file with `[acceptance]` and `[channels.stable]` requiring a rebuild
 - **THEN** the printed JSON is the core's answer value for value, listing `beta` moving on each publish with releases alone and `stable` bound to `beta` requiring the rebuild, and the exit is 0
 
-#### Scenario: The givens held off, beneath the table
+#### Scenario: No given held off
 
 - **WHEN** `timber policy` runs at a head whose file writes no channel and declares no component
-- **THEN** beneath `beta` and `stable` it shows `alpha`, each publish with prereleases too, switched on by `[channels.alpha]`, and `lts`, bound to `stable`, switched on by `[channels.lts]`, and with `--json` the same channels answer, held givens and all, value for value with the core's
+- **THEN** it shows `beta` and `stable` and nothing held off, since the shipped givens hold no channel off, and with `--json` the same channels answer, value for value with the core's
+
+#### Scenario: The givens held off, beneath the table
+
+- **WHEN** the policy's channels answer holds two givens held off, `canary`, which would move on each publish with prereleases and which `[channels.canary]` switches on, and `extended`, which would be bound to `stable` and which `[channels.extended]` switches on
+- **THEN** beneath the channels in force it shows `canary`, each publish with prereleases too, switched on by `[channels.canary]`, and `extended`, bound to `stable`, switched on by `[channels.extended]`, and with `--json` the same channels answer, held givens and all, value for value with the core's
 
 #### Scenario: A given switched on leaves the held part
 
-- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]`
-- **THEN** `alpha` is shown among the channels in force and not beneath them, and `lts` alone is shown held off
+- **WHEN** the policy's channels answer lists `canary` among the channels in force and holds `extended` alone off
+- **THEN** `canary` is shown among the channels in force and not beneath them, and `extended` alone is shown held off
 
 #### Scenario: alpha and its approvers shown
 
-- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` and `[channels.stable]` naming `approvers = ["chuck"]`, a member listed as `mbr_7Q2@acme`
+- **WHEN** `timber policy` runs at a head whose file holds `[channels.alpha]` following each publish with `prereleases = true`, and `[channels.stable]` naming `approvers = ["chuck"]`, a member listed as `mbr_7Q2@acme`
 - **THEN** it shows `alpha` moving on each publish with prereleases, and `stable` with `chuck`, the member `mbr_7Q2` under `acme`, as who may ask
 
 #### Scenario: A channel that names no approvers shown

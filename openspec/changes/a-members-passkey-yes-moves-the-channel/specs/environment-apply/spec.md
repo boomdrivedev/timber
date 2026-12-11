@@ -26,6 +26,23 @@ the signer (143, `a-reconciler-verifies-before-every-apply`).
 - **WHEN** the head of `stable`'s chain is a person's move a host key signed before this change
 - **THEN** the apply is refused naming its signer, saying a person's move is signed by a member, and the target is asked nothing
 
+### Requirement: Apply's answer names who moved the channel
+
+Apply's answer SHALL name the head's asker's kind, the signer the signer
+seam told its signature by and, for a person's move, the member that
+signer is, in the one form every surface renders
+(`a-reconciler-verifies-before-every-apply`).
+
+#### Scenario: A member's move applied names who asked
+
+- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `mbr_7Q2` under `acme`, signed, and the apply hands the target its version
+- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `mbr_7Q2` as its member, in its text and its JSON
+
+#### Scenario: The policy's move applied names its signer
+
+- **WHEN** the head of `beta`'s chain is the policy's move `main` signed, and the apply hands the target its version
+- **THEN** the answer names `ci` as the head's asker's kind and `main` as its signer, and no member
+
 ## MODIFIED Requirements
 
 ### Requirement: Apply checks the head's signer for its kind

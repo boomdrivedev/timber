@@ -117,7 +117,7 @@ checked and the member the certificate names (9, 80).
 #### Scenario: The same member under another root
 
 - **WHEN** an envelope `mbr_7Q2` signed under the root `other` is verified against `chuck`, listed by `mbr_7Q2@acme`
-- **THEN** verify is refused naming `chuck` as checked, with the verifier's words on the chain
+- **THEN** verify is refused naming `chuck` as checked, its words naming the root `acme` and the verifier's words on the signature under it
 
 #### Scenario: The envelope names another signer
 

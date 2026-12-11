@@ -8,7 +8,8 @@
 the move as every check does, but for its signature, and SHALL answer
 the move for a member to sign: the promotion claim, naming `person`, no
 cause and no one who asked, and the statement a member signs. It SHALL
-sign, append and write nothing but a refusal's record
+sign nothing, and SHALL append and write nothing but a refusal's record
+or, asked to where the channel is, the chain it walked
 (`a-yes-that-moves-a-channel-is-the-members-signed-ask`).
 
 #### Scenario: stable asked
@@ -20,6 +21,18 @@ sign, append and write nothing but a refusal's record
 
 - **WHEN** `timber promote 0.2.0 --to stable` runs twice with nothing between
 - **THEN** both answers name the same move, but for the moment each was asked, and the chain holds nothing new
+
+### Requirement: A person's move asked to where the channel is brings its chain
+
+The ask of a person's move to the version its channel is at SHALL sign
+nothing and SHALL answer that the channel is there, bringing the chain
+the store's claims project to the ledger and the store after it, as a
+move to where its channel is brings them.
+
+#### Scenario: Asked to where the channel is
+
+- **WHEN** `stable`'s name in the store names `0.1.0`'s index, whose attached claim the keeper lacks, and `timber promote 0.1.0 --to stable` runs
+- **THEN** the answer is that `stable` is at `0.1.0`, nothing is signed, and the keeper holds the attached claim
 
 ### Requirement: A channel no member may move is refused when asked
 
@@ -76,6 +89,24 @@ wanting (65, `the-policy-is-read-from-a-landed-revision`).
 
 - **WHEN** `chuck` signs a move of `stable` to `0.2.0` asked at one revision, and the branch then lands a revision whose policy for `stable` requires a review `0.2.0` does not carry
 - **THEN** `timber promote --signed` is refused naming the review, and nothing is appended
+
+### Requirement: A signed move whose body names its asker is refused
+
+The record of a signed move whose body names a cause or one who asked
+SHALL be refused naming each it names, before its channel is found, and
+nothing SHALL be appended, since a person's move's asker is the member
+its signature names
+(`the-asker-of-a-promotion-is-a-signer-the-gate-verified`).
+
+#### Scenario: A member's move that names who asked
+
+- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, its approver, signed, whose body names `chuck` as who asked
+- **THEN** it is refused naming `chuck` as the one the body says asked, saying a person's move names no cause and no one who asked, and nothing is appended
+
+#### Scenario: A member's move that names a cause
+
+- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, its approver, signed, whose body names a publish as its cause
+- **THEN** it is refused naming the cause, saying a person's move names no cause and no one who asked, and nothing is appended
 
 ## MODIFIED Requirements
 
