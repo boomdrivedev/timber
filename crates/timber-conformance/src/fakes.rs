@@ -533,6 +533,12 @@ impl PolicyRig for FakePolicyRig {
         &self.policy
     }
 
+    /// A root whose bytes say whose it is: the fake policy reads none of
+    /// them.
+    fn root(&self, name: &str) -> Root {
+        root(name)
+    }
+
     fn at(&self, policies: &[(Audience, Required)]) -> Revision {
         let at = revision(&self.revisions);
         for (audience, required) in policies {
