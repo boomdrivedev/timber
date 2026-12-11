@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 31,
+  "branch": "bolt/timber-names-each-installation-and-its-address",
+  "head": "c74de13b29604163998acc3ee1eace40280c2607",
+  "from": {
+    "agent": "fix/timber-names-each-installation-and-its-address-1",
+    "worktree": "fix/timber-names-each-installation-and-its-address-1",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/fix--timber-names-each-installation-and-its-address-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T03:25:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "16fe3d24e2fffc60860818f19df5e01f14e2185c",
+    "on": "aacb95200be0f64fa3730648117d9f6cc75aa43c",
+    "submissions": [
+      31
+    ]
+  },
+  "result": "passed",
+  "landed_as": "d7be20adb30e522b69d5941e1f4b602669908af6",
+  "drive": "local",
+  "under_test_ms": 218000
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 11,
+  "branch": "bolt/timber-names-each-installation-and-its-address",
+  "head": "53e987009ffb96652de32946a7585aaa0698ea70",
+  "from": {
+    "agent": "change/timber-calls-what-follows-a-channel-an-installation",
+    "worktree": "change/timber-calls-what-follows-a-channel-an-installation",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timber-calls-what-follows-a-channel-an-installation",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-10T23:35:20Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "9a5253a8680c3b703cc6bdf5c19003e1b0ddf547",
+    "on": "34dc46ceb08d169df8f65e0ba9cd3a98b9d28eb4",
+    "submissions": [
+      11
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7ec64b05cce23fbd73e55e555edfc2c281ccff64",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 141000
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timber-names-each-installation-and-its-address",
+  "log": "sluice/log@1",
+  "base": "d7be20adb30e522b69d5941e1f4b602669908af6",
+  "verified": true,
+  "covered_by": {
+    "at": "d7be20adb30e522b69d5941e1f4b602669908af6",
+    "result": "passed",
+    "ran": 19,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 4,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "d7be20adb30e522b69d5941e1f4b602669908af6",
+  "kept": "2026-12-11T03:29:43Z"
+}

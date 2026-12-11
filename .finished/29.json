@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 29,
+  "branch": "bolt/timber-names-each-installation-and-its-address",
+  "head": "14fab33ef0233e55a2a49903330d279198a966b5",
+  "from": {
+    "agent": "change/a-policy-gives-each-installation-its-address",
+    "worktree": "change/a-policy-gives-each-installation-its-address",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-policy-gives-each-installation-its-address",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T02:19:28Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ccde42991ca9a747fcdc3720a182fdb5de8dca26",
+    "on": "7ec64b05cce23fbd73e55e555edfc2c281ccff64",
+    "submissions": [
+      29
+    ]
+  },
+  "result": "passed",
+  "landed_as": "aacb95200be0f64fa3730648117d9f6cc75aa43c",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 215000
+}
