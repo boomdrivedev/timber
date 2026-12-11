@@ -7,8 +7,8 @@ event written before addresses reads as written and an installation with
 no address is written with none. An `address` that is there SHALL be
 text that starts `https://` and holds no space, a limit both ends check
 (`a-stores-schema-gives-only-limits-both-ends-check`). Version 1 SHALL
-take it in place, as only beta releases carry it
-(`a-released-schema-version-never-changes`).
+take it in place, on the user's answer for this bolt, as no store holds
+an event of version 1.
 
 #### Scenario: An event written before addresses
 

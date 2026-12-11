@@ -23,8 +23,12 @@ See proposal.md, Why. What stands today:
   keeper writes `v1::Declared` in `declared()` and reads a row of
   `policies` back in `policy_of()`; the row keeps the installations as
   the event's JSON.
-- Only beta releases carry version 1, so it may change in place
-  (`a-released-schema-version-never-changes`). A store's schema gives no
+- Version 1 changes in place this once, for this bolt, on the user's
+  answer (signal
+  2026-12-11-boomdrive-design-33bcf680/01-timber-store-version-1-renamed-in-place-once):
+  production speaks version 1, and no store holds an event of it. The
+  answer departs from `a-released-schema-version-never-changes` this
+  once, since no event of version 1 is there to break. A store's schema gives no
   format but `date-time`, and a `pattern` may limit a text in place of a
   format both ends do not check
   (`a-stores-schema-gives-only-limits-both-ends-check`).
@@ -123,14 +127,15 @@ never a panic.
 - The pattern is weaker than decision 1, so every address the profile
   carries passes it, and both ends check it.
 - Not taken: `address` required and `null` where none, as `applied_by`
-  is. Every `Declared` event a store holds now, written after the rename,
-  would fail version 1's check, and each store would be cleaned up by
-  hand a second time for nothing.
+  is. An installation the policy gives no address would carry a `null`
+  that says nothing, and a `Declared` event written before addresses
+  would fail version 1's check.
 - Not taken: `format: "uri"`. Both ends do not check it, and a store's
   schema gives none
   (`a-stores-schema-gives-only-limits-both-ends-check`).
-- Not taken: a version 2 of `Declared`. Version 1 is beta's, and an
-  optional property leaves every event it holds readable.
+- Not taken: a version 2 of `Declared`. The user's answer changes
+  version 1 in place for this bolt, as no store holds an event of it,
+  and an optional property leaves every event of version 1 readable.
 
 ### 4. An address counts in what a policy declares
 
