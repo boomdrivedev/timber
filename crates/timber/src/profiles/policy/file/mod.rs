@@ -587,7 +587,7 @@ impl AtRevision {
         file.before = top.remove(TABLE_OF_BEFORE);
         let mut written = Vec::new();
         for (name, table) in &file.signers {
-            let named = signer(name.as_ref(), table).map_err(unreadable)?;
+            let named = timber_verify::trust::signer(name.as_ref(), table).map_err(unreadable)?;
             written.push((name.span().start, named));
         }
         written.sort_by_key(|(at, _)| *at);
@@ -1817,61 +1817,6 @@ fn channel_policy(
             Approvers::Named(approvers)
         },
     })
-}
-
-/// `[signers.<name>]` read as the signer a policy names: its one
-/// verifier, and what it may claim.
-fn signer(name: &str, table: &toml::Table) -> Result<NamedSigner, String> {
-    let verifiers: Vec<(&String, &toml::Value)> = table
-        .iter()
-        .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks"))
-        .collect();
-    let (key, value) = match verifiers.as_slice() {
-        [one] => *one,
-        [] => {
-            return Err(format!(
-                "[signers.{name}] names no key that verifies it besides kinds and checks"
-            ))
-        }
-        several => {
-            let mut keys: Vec<&str> = several.iter().map(|(k, _)| k.as_str()).collect();
-            keys.sort_unstable();
-            return Err(format!(
-                "[signers.{name}] names {}, and a signer is verified by one key",
-                keys.join(", ")
-            ));
-        }
-    };
-    let verified_by = value
-        .as_str()
-        .ok_or_else(|| format!("[signers.{name}] {key} is not a string"))?;
-    let kinds: Vec<ClaimKind> = list(name, table, "kinds")?;
-    if kinds.contains(&ClaimKind::Acceptance) {
-        return Err(format!(
-            "[signers.{name}] names acceptance among its kinds, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
-        ));
-    }
-    Ok(NamedSigner {
-        id: SignerId::new(name),
-        verified_by: verified_by.to_string(),
-        kinds,
-        checks: list(name, table, "checks")?,
-    })
-}
-
-/// A signer's `field`, a list, empty where the table names none.
-fn list<T: serde::de::DeserializeOwned>(
-    name: &str,
-    table: &toml::Table,
-    field: &str,
-) -> Result<Vec<T>, String> {
-    match table.get(field) {
-        Some(value) => value
-            .clone()
-            .try_into()
-            .map_err(|e: toml::de::Error| format!("[signers.{name}] {field}: {e}")),
-        None => Ok(Vec::new()),
-    }
 }
 
 /// The given policy for a layout, standing in for a `[layout]` the file

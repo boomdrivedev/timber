@@ -119,22 +119,76 @@ impl Sluice {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+    use serde_json::json;
+
     use super::*;
 
-    fn landed(ids: &[u64], from: &str, to: &str) -> Landed {
-        Landed {
-            ids: ids.to_vec(),
-            from: from.into(),
-            to: to.into(),
-        }
+    /// Up to five landings, each of ids of its own, as sluice numbers each
+    /// bolt once, and whether sluice logged it done.
+    fn logged() -> impl Strategy<Value = Vec<(Landed, bool)>> {
+        prop::collection::vec(
+            (
+                prop::collection::vec(0u64..100, 1..3),
+                "[0-9a-f]{2,8}",
+                "[0-9a-f]{2,8}",
+                any::<bool>(),
+            ),
+            0..6,
+        )
+        .prop_map(|landings| {
+            landings
+                .into_iter()
+                .zip(1u64..)
+                .map(|((ids, from, to, done), n)| {
+                    let ids = ids.into_iter().map(|id| n * 1_000 + id).collect();
+                    (Landed { ids, from, to }, done)
+                })
+                .collect()
+        })
     }
 
-    #[test]
-    fn a_landing_done() {
-        let log = br#"{"schema":"sluice/log@1","at":"2026-10-19T12:00:00Z","event":"landing","ids":[12],"from":"a0","to":"b1"}
-{"schema":"sluice/log@1","at":"2026-10-19T12:00:01Z","event":"landed","ids":[12],"to":"b1"}
-"#;
-        assert_eq!(landings(log), Ok(vec![landed(&[12], "a0", "b1")]));
+    proptest! {
+        /// Every landing a log records is done exactly where a `landed`
+        /// line names its ids and its `to`, whatever other events, other
+        /// fields and blank lines sluice writes beside it, and a landing
+        /// whose bolts landed elsewhere is none, so nothing is published
+        /// from a revision that did not land
+        /// (the-version-is-derived-from-history-after-the-landing).
+        #[test]
+        fn every_landing_is_done_exactly_where_its_landed_line_names_it(
+            logged in logged()
+        ) {
+            let mut log = String::new();
+            for (n, (landing, done)) in logged.iter().enumerate() {
+                let to = if *done {
+                    landing.to.clone()
+                } else {
+                    format!("{}0", landing.to)
+                };
+                for event in [
+                    json!({"schema": "sluice/log@1", "event": "submitted", "id": n, "head": "f00"}),
+                    json!({
+                        "schema": "sluice/log@1",
+                        "event": "landing",
+                        "ids": landing.ids,
+                        "from": landing.from,
+                        "to": landing.to,
+                        "by": "a later field",
+                    }),
+                    json!({"schema": "sluice/log@1", "event": "landed", "ids": landing.ids, "to": to}),
+                ] {
+                    log.push_str(&format!("{event}\n"));
+                }
+                log.push('\n');
+            }
+            let done: Vec<Landed> = logged
+                .into_iter()
+                .filter(|(_, done)| *done)
+                .map(|(landing, _)| landing)
+                .collect();
+            prop_assert_eq!(landings(log.as_bytes()), Ok(done));
+        }
     }
 
     #[test]
@@ -145,34 +199,6 @@ mod tests {
 {"schema":"sluice/log@1","at":"2026-10-19T12:00:03Z","event":"landed","ids":[12],"to":"c2"}
 "#;
         assert_eq!(landings(log), Ok(vec![]));
-    }
-
-    #[test]
-    fn two_landings() {
-        let log = br#"{"schema":"sluice/log@1","at":"2026-10-19T12:00:00Z","event":"landing","ids":[12,13],"from":"a0","to":"b1"}
-{"schema":"sluice/log@1","at":"2026-10-19T12:00:01Z","event":"landed","ids":[12,13],"to":"b1"}
-{"schema":"sluice/log@1","at":"2026-10-19T12:01:00Z","event":"landing","ids":[14],"from":"b1","to":"d3"}
-
-{"schema":"sluice/log@1","at":"2026-10-19T12:01:01Z","event":"landed","ids":[14],"to":"d3"}
-"#;
-        assert_eq!(
-            landings(log),
-            Ok(vec![
-                landed(&[12, 13], "a0", "b1"),
-                landed(&[14], "b1", "d3")
-            ])
-        );
-    }
-
-    #[test]
-    fn lines_of_other_events_and_fields_are_ignored() {
-        let log = br#"{"schema":"sluice/log@1","at":"2026-10-19T11:59:00Z","event":"submitted","id":12,"head":"f00"}
-{"schema":"sluice/log@1","at":"2026-10-19T11:59:30Z","event":"ran","combination":"c0","task":"app:test","hash":"4863a9af","outcome":"pass","host":"box"}
-{"schema":"sluice/log@1","at":"2026-10-19T12:00:00Z","event":"landing","ids":[12],"from":"a0","to":"b1","by":"a later field"}
-{"schema":"sluice/log@1","at":"2026-10-19T12:00:01Z","event":"landed","ids":[12],"to":"b1","took_ms":4}
-{"schema":"sluice/log@1","at":"2026-10-19T12:00:02Z","event":"told","id":12,"notification":"landed"}
-"#;
-        assert_eq!(landings(log), Ok(vec![landed(&[12], "a0", "b1")]));
     }
 
     #[test]

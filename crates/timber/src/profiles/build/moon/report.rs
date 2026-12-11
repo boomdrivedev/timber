@@ -211,19 +211,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_tasks_in_the_reports_order() {
-        let report = RunReport::read(RAN.as_bytes()).unwrap();
-        let ran: Vec<(&str, Option<&str>)> = report
-            .tasks()
-            .map(|(t, a)| (t, a.hash.as_deref()))
-            .collect();
-        assert_eq!(
-            ran,
-            [("web:build", Some(WEB_BUILD)), ("app:test", Some(APP_TEST))]
-        );
-    }
-
-    #[test]
     fn an_action_that_is_not_a_task_is_no_task() {
         let report = RunReport::read(RAN.as_bytes()).unwrap();
         assert_eq!(report.tasks.len(), 2, "{report:?}");

@@ -1,0 +1,2 @@
+# An export with no trusted root, which verify checks it under.
+verify --export /srv/export

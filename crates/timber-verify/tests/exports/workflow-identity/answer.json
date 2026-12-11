@@ -1,0 +1,42 @@
+{
+  "answer": "ok",
+  "value": {
+    "stores": [
+      {
+        "answer": "ok",
+        "value": {
+          "file": "timber_d1.json",
+          "store": "timber_d1",
+          "class": "TimberStore",
+          "chain": {
+            "before": 0,
+            "last": 3,
+            "answer": "holds"
+          },
+          "heads": [
+            {
+              "size": 3,
+              "root": "fa63621576b1c0f7849b77fd9aa4d503b5536b2e4d29358b0ba96eb01e4155b6",
+              "answer": "holds"
+            }
+          ],
+          "included": [],
+          "steps": {
+            "checked": [
+              {
+                "event": 2,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:fd55a77de1b69dc4e811051d367303902aac02ece8d9c31a8ed960020b0974dd",
+                "answer": "fails",
+                "why": "its envelope holds no claim of timber's form"
+              }
+            ]
+          },
+          "holds": false
+        }
+      }
+    ],
+    "holds": false
+  }
+}

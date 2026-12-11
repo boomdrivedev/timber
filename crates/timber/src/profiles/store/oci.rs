@@ -624,6 +624,7 @@ fn annotation(annotations: &BTreeMap<String, String>, key: &str) -> Result<Strin
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use serde_json::{json, Value};
     use timber_seams::{Seam, Source};
 
@@ -692,22 +693,130 @@ mod tests {
         )
     }
 
+    /// A text of one to twelve characters, none a control.
+    fn text() -> impl Strategy<Value = String> {
+        "\\PC{1,12}"
+    }
+
+    /// An ecosystem a media type can carry.
+    fn ecosystem() -> impl Strategy<Value = String> {
+        "[A-Za-z0-9!#$&^_.+-]{1,8}"
+    }
+
+    fn digest() -> impl Strategy<Value = Digest> {
+        prop::collection::vec(any::<u8>(), 0..8).prop_map(|bytes| Digest::of(&bytes))
+    }
+
+    /// An artifact over up to three layers, or an index of up to three
+    /// artifacts naming, or not, the revision and repository it was
+    /// published from.
+    fn manifest() -> impl Strategy<Value = Manifest> {
+        let artifact = (
+            ecosystem(),
+            text(),
+            text(),
+            prop::collection::vec(digest(), 0..4),
+        )
+            .prop_map(|(ecosystem, name, version, layers)| Manifest::Artifact {
+                meta: ArtifactMeta::new(
+                    Ecosystem::new(ecosystem),
+                    EcosystemName::new(name),
+                    Version::new(version),
+                )
+                .unwrap(),
+                layers,
+            });
+        let published = prop::option::of((
+            text(),
+            prop::option::of(("[A-Za-z0-9-]{1,8}", "[A-Za-z0-9._-]{1,8}")),
+        ));
+        let index = (
+            text(),
+            text(),
+            prop::collection::vec((ecosystem(), text(), digest()), 0..4),
+            published,
+        )
+            .prop_map(|(component, version, artifacts, published)| {
+                let artifacts = artifacts
+                    .into_iter()
+                    .map(|(ecosystem, name, digest)| Artifact {
+                        digest,
+                        meta: ArtifactMeta::new(
+                            Ecosystem::new(ecosystem),
+                            EcosystemName::new(name),
+                            Version::new(&version),
+                        )
+                        .unwrap(),
+                    })
+                    .collect();
+                let index = IndexMeta::new(
+                    ComponentName::new(component),
+                    Version::new(&version),
+                    artifacts,
+                )
+                .unwrap();
+                Manifest::Index(match published {
+                    Some((revision, repository)) => index.published_from(
+                        Revision::new(revision),
+                        repository.map(|(owner, name)| RepositoryName { owner, name }),
+                    ),
+                    None => index,
+                })
+            });
+        prop_oneof![artifact, index]
+    }
+
+    /// What `manifest` names, as a registry copies it: an artifact its
+    /// config and then its layers, an index its artifacts.
+    fn names(manifest: &Manifest, written: &Written) -> Vec<(bool, Digest)> {
+        match manifest {
+            Manifest::Artifact { layers, .. } => {
+                let config = Digest::of(written.config.as_ref().unwrap());
+                std::iter::once(config)
+                    .chain(layers.iter().cloned())
+                    .map(|digest| (false, digest))
+                    .collect()
+            }
+            Manifest::Index(index) => index
+                .artifacts()
+                .iter()
+                .map(|a| (true, a.digest.clone()))
+                .collect(),
+        }
+    }
+
+    proptest! {
+        /// Every manifest, an artifact or an index, reads back as the
+        /// manifest it was written from and names what a registry copies
+        /// with it, and is written in the same bytes each time, so it has
+        /// the same digest on every host and in every store
+        /// (bytes-are-written-only-under-their-own-digest).
+        #[test]
+        fn every_manifest_reads_back_as_written_in_the_same_bytes_each_time(
+            manifest in manifest()
+        ) {
+            let (written, back) = round_trip(&manifest);
+            prop_assert_eq!(&back, &manifest);
+            prop_assert_eq!(named(&written.bytes).unwrap(), names(&manifest, &written));
+            let again = write(&manifest, &source(), &size).unwrap();
+            prop_assert_eq!(again.bytes, written.bytes);
+            prop_assert_eq!(again.config, written.config);
+        }
+    }
+
     #[test]
-    fn an_artifact_round_trips_to_the_manifest_it_came_from() {
-        let (written, back) = round_trip(&artifact());
-        assert_eq!(back, artifact());
+    fn a_manifest_is_written_in_the_form_a_registry_reads() {
+        let (written, _) = round_trip(&artifact());
         assert_eq!(written.media_type, IMAGE_MANIFEST);
-        assert_eq!(
-            written.artifact_type,
-            "application/vnd.agentplot.timber.artifact.npm"
-        );
         let json: Value = serde_json::from_slice(&written.bytes).unwrap();
         assert_eq!(json["schemaVersion"], 2);
         assert_eq!(json["mediaType"], IMAGE_MANIFEST);
-        assert_eq!(json["artifactType"], written.artifact_type);
+        assert_eq!(
+            json["artifactType"],
+            "application/vnd.agentplot.timber.artifact.npm"
+        );
         assert_eq!(json["config"]["mediaType"], META);
-        let config = written.config.unwrap();
-        assert_eq!(json["config"]["size"], config.len());
+        assert_eq!(json["config"]["size"], written.config.unwrap().len());
         assert_eq!(
             json["layers"][1],
             json!({
@@ -716,28 +825,7 @@ mod tests {
                 "size": size(&Digest::of(b"two")).unwrap(),
             })
         );
-    }
 
-    #[test]
-    fn an_index_round_trips_to_the_manifest_it_came_from() {
-        let (written, back) = round_trip(&index());
-        assert_eq!(back, index());
-        assert_eq!(written.media_type, IMAGE_INDEX);
-        assert_eq!(written.artifact_type, INDEX_TYPE);
-        assert_eq!(written.config, None);
-        let json: Value = serde_json::from_slice(&written.bytes).unwrap();
-        assert_eq!(json["annotations"][COMPONENT], "web");
-        assert_eq!(json["annotations"][VERSION], "1.3.0");
-        assert_eq!(json["manifests"][1]["mediaType"], IMAGE_MANIFEST);
-        assert_eq!(
-            json["manifests"][1]["artifactType"],
-            "application/vnd.agentplot.timber.artifact.oci"
-        );
-        assert_eq!(json["manifests"][1]["annotations"][NAME], "acme/site");
-    }
-
-    #[test]
-    fn an_index_round_trips_naming_its_revision_and_repository() {
         let Manifest::Index(meta) = index() else {
             unreachable!()
         };
@@ -748,11 +836,25 @@ mod tests {
                 name: "site".into(),
             }),
         ));
-        let (written, back) = round_trip(&published);
-        assert_eq!(back, published);
+        let (written, _) = round_trip(&published);
+        assert_eq!(written.media_type, IMAGE_INDEX);
+        assert_eq!(written.artifact_type, INDEX_TYPE);
         let json: Value = serde_json::from_slice(&written.bytes).unwrap();
-        assert_eq!(json["annotations"][REVISION], "4f2a9c1");
-        assert_eq!(json["annotations"][REPOSITORY], "acme/site");
+        assert_eq!(
+            json["annotations"],
+            json!({
+                COMPONENT: "web",
+                VERSION: "1.3.0",
+                REVISION: "4f2a9c1",
+                REPOSITORY: "acme/site",
+            })
+        );
+        assert_eq!(json["manifests"][1]["mediaType"], IMAGE_MANIFEST);
+        assert_eq!(
+            json["manifests"][1]["artifactType"],
+            "application/vnd.agentplot.timber.artifact.oci"
+        );
+        assert_eq!(json["manifests"][1]["annotations"][NAME], "acme/site");
         let plain = write(&index(), &source(), &size).unwrap();
         let json: Value = serde_json::from_slice(&plain.bytes).unwrap();
         assert!(json["annotations"].get(REVISION).is_none());
@@ -771,16 +873,6 @@ mod tests {
     }
 
     #[test]
-    fn the_same_manifest_writes_the_same_bytes() {
-        for manifest in [artifact(), index()] {
-            let first = write(&manifest, &source(), &size).unwrap();
-            let second = write(&manifest, &source(), &size).unwrap();
-            assert_eq!(first.bytes, second.bytes);
-            assert_eq!(first.config, second.config);
-        }
-    }
-
-    #[test]
     fn an_ecosystem_no_media_type_carries_is_refused_naming_it() {
         let manifest = Manifest::Artifact {
             meta: meta("my eco", "site"),
@@ -793,22 +885,6 @@ mod tests {
             }
             other => panic!("a space in an ecosystem answered {other:?}"),
         }
-    }
-
-    #[test]
-    fn a_digest_not_held_is_absent_naming_it() {
-        let missing = Digest::of(b"two");
-        let size = |d: &Digest| {
-            if d == &missing {
-                Err(SeamError::absent(&source(), d.to_string()))
-            } else {
-                Ok(1)
-            }
-        };
-        assert_eq!(
-            write(&artifact(), &source(), &size).unwrap_err(),
-            SeamError::absent(&source(), missing.to_string())
-        );
     }
 
     #[test]
@@ -854,14 +930,46 @@ mod tests {
 
     const VERDICT: &str = "https://agentplot.github.io/timber/claim/verdict/v1";
 
-    #[test]
-    fn the_same_envelope_and_subject_write_the_same_referrer() {
-        let envelope = statement(VERDICT);
-        let first = referrer(subject(), &envelope);
-        let second = referrer(subject(), &envelope);
-        assert_eq!(first.bytes, second.bytes);
-        assert_eq!(first.layer, second.layer);
-        assert_eq!(first.descriptor(), second.descriptor());
+    /// An envelope holding an in-toto statement of a generated predicate
+    /// type, or any payload of another type.
+    fn envelope() -> impl Strategy<Value = Envelope> {
+        let held = text().prop_map(|predicate_type| statement(&predicate_type));
+        let other = (text(), prop::collection::vec(any::<u8>(), 0..32)).prop_map(
+            |(payload_type, payload)| Envelope {
+                payload_type,
+                payload,
+                ..statement(VERDICT)
+            },
+        );
+        prop_oneof![held, other]
+    }
+
+    proptest! {
+        /// Every envelope is held as a referrer of its subject whose one
+        /// layer is the envelope under its own digest, read back as that
+        /// digest, and written in the same bytes each time, so attaching it
+        /// again is held already
+        /// (an-attestation-is-kept-only-beside-its-digest).
+        #[test]
+        fn every_referrer_holds_its_envelope_in_the_same_bytes_each_time(
+            envelope in envelope(),
+            subject in digest(),
+            size in 0u64..1 << 20,
+        ) {
+            let subject = Descriptor {
+                digest: subject,
+                size,
+                ..self::subject()
+            };
+            let written = referrer(subject.clone(), &envelope);
+            prop_assert_eq!(Digest::of(&written.layer), envelope.digest());
+            prop_assert_eq!(referred(&written.bytes).unwrap().digest, envelope.digest());
+            let json: Value = serde_json::from_slice(&written.bytes).unwrap();
+            prop_assert_eq!(&json["subject"]["digest"], &json!(subject.digest));
+            let again = referrer(subject, &envelope);
+            prop_assert_eq!(again.descriptor(), written.descriptor());
+            prop_assert_eq!(again.bytes, written.bytes);
+        }
     }
 
     #[test]
@@ -898,24 +1006,6 @@ mod tests {
     }
 
     #[test]
-    fn an_envelope_holding_no_in_toto_statement_carries_no_annotation() {
-        let theirs = Envelope {
-            payload_type: "application/vnd.their-own+json".into(),
-            ..statement(VERDICT)
-        };
-        let not_json = Envelope {
-            payload: b"not a statement".to_vec(),
-            ..statement(VERDICT)
-        };
-        for envelope in [theirs, not_json] {
-            let written = referrer(subject(), &envelope);
-            let json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            assert!(json.get("annotations").is_none(), "{json}");
-            assert_eq!(written.descriptor().annotations, BTreeMap::new());
-        }
-    }
-
-    #[test]
     fn a_manifest_of_another_form_is_no_referrer() {
         let (written, _) = round_trip(&artifact());
         let words = referred(&written.bytes).unwrap_err();
@@ -927,26 +1017,6 @@ mod tests {
         assert!(words.contains("cosign"), "{words}");
     }
 
-    #[test]
-    fn a_manifest_names_its_manifests_or_its_config_and_layers() {
-        let written = write(&index(), &source(), &size).unwrap();
-        assert_eq!(
-            named(&written.bytes).unwrap(),
-            [(true, Digest::of(b"site")), (true, Digest::of(b"image"))]
-        );
-        let written = write(&artifact(), &source(), &size).unwrap();
-        let config = Digest::of(&written.config.unwrap());
-        assert_eq!(
-            named(&written.bytes).unwrap(),
-            [
-                (false, config),
-                (false, Digest::of(b"one")),
-                (false, Digest::of(b"two"))
-            ]
-        );
-        assert!(named(b"not json").is_err());
-    }
-
     /// The moment a cache manifest is put at in these tests.
     const AT: u64 = 1_793_000_000;
 
@@ -954,19 +1024,38 @@ mod tests {
         Name::new("cache/b7e1")
     }
 
-    #[test]
-    fn each_name_and_moment_writes_a_cache_manifest_of_its_own() {
-        let digest = Digest::of(b"a cache entry");
-        assert_eq!(
-            cache(&digest, 13, &entry(), AT),
-            cache(&digest, 13, &entry(), AT)
-        );
-        for other in [
-            cache(&Digest::of(b"other bytes"), 11, &entry(), AT),
-            cache(&digest, 13, &Name::new("cache/c9d2"), AT),
-            cache(&digest, 13, &entry(), AT + 1),
-        ] {
-            assert_ne!(cache(&digest, 13, &entry(), AT), other);
+    /// A cache entry as a store puts it: its bytes, their size, its name
+    /// and a moment before 2100.
+    fn put() -> impl Strategy<Value = (Digest, u64, Name, u64)> {
+        (
+            digest(),
+            0u64..1 << 32,
+            text().prop_map(|build| Name::new(format!("cache/{build}"))),
+            0u64..4_102_444_800,
+        )
+    }
+
+    proptest! {
+        /// Every cache manifest reads back as the bytes and the moment it
+        /// was put with, and two entries differing in their bytes, their
+        /// name or their moment never share one, so removing one entry
+        /// leaves every other
+        /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+        #[test]
+        fn every_cache_manifest_reads_back_its_bytes_and_moment_and_is_its_entrys_own(
+            (digest, size, name, at) in put(),
+            (other_digest, _, other_name, other_at) in put(),
+            differs in 0usize..3,
+        ) {
+            let bytes = cache(&digest, size, &name, at);
+            prop_assert_eq!(cached(&bytes), Ok(Some(digest.clone())));
+            prop_assert_eq!(cache_pushed(&bytes), Ok(Some(at)));
+            let (other, same) = match differs {
+                0 => (cache(&other_digest, size, &name, at), other_digest == digest),
+                1 => (cache(&digest, size, &other_name, at), other_name == name),
+                _ => (cache(&digest, size, &name, other_at), other_at == at),
+            };
+            prop_assert_eq!(other == bytes, same);
         }
     }
 

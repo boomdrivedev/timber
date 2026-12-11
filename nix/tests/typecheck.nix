@@ -1,5 +1,7 @@
-# nix:typecheck: everything the flake gives evaluates, each module in a
-# system of its platform
+# nix:typecheck: everything the flake gives evaluates, each system's
+# package and its WebAssembly module
+# (booms-flake-gives-booms-webassembly-judge-as-a-package), each module
+# in a system of its platform
 # (timbers-flake-gives-a-module-for-the-bindings-file), and each git
 # crate the package fetches is fetched by its tree's hash
 # (a-tools-flake-takes-each-git-dependency-from-its-lock).
@@ -7,17 +9,17 @@ t:
 let
   inherit (t) lib outputs systems;
 
-  # A system's `default`: a derivation whose path evaluates.
+  # A system's package `name`: a derivation whose path evaluates.
   evaluates =
-    system:
+    name: system:
     let
-      package = outputs.packages.${system}.default or null;
+      package = outputs.packages.${system}.${name} or null;
       drvPath = builtins.tryEval (builtins.seq package.drvPath true);
     in
     if !lib.isDerivation package then
-      [ "packages.${system}.default is not a derivation" ]
+      [ "packages.${system}.${name} is not a derivation" ]
     else
-      t.expect drvPath.success "packages.${system}.default does not evaluate to a derivation";
+      t.expect drvPath.success "packages.${system}.${name} does not evaluate to a derivation";
 in
 {
   "Every system's package" =
@@ -25,7 +27,11 @@ in
       builtins.attrNames outputs.packages == lib.sort lib.lessThan systems
     ) "packages gives ${toString (builtins.attrNames outputs.packages)}, not ${toString systems}"
     ++ lib.concatMap (
-      system: if outputs.packages ? ${system} then evaluates system else [ "packages gives no ${system}" ]
+      system:
+      if outputs.packages ? ${system} then
+        evaluates "default" system ++ evaluates "timber-verify-wasm" system
+      else
+        [ "packages gives no ${system}" ]
     ) systems;
 
   # sluice's check: each git package of Cargo.lock has the hash

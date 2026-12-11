@@ -225,6 +225,10 @@ impl fmt::Display for Report {
     }
 }
 
+/// What every profile's suite relies on of the runner: a failing scenario
+/// fails the profile's test, every scenario runs after one fails, and one
+/// that does not apply fails nothing and is named
+/// (every-profile-passes-the-one-conformance-suite).
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -327,138 +331,45 @@ mod tests {
         assert_eq!(said(asserted.as_ref()), text);
     }
 
-    #[test]
-    fn a_group_that_passes_reports_nothing_and_asserts() {
-        let ran = Rc::new(RefCell::new(Vec::new()));
-        let passing: Vec<Scenario<Probe>> = group()
-            .into_iter()
-            .filter(|s| s.name == "the second")
-            .collect();
-        let report = run("probe", &passing, &probe(&ran));
-        assert!(report.passed());
-        assert_eq!(report.failures, []);
-        assert_eq!(report.ran, 1);
-        report.assert();
-        assert_eq!(
-            report.to_string(),
-            "the probe group over the profile `a probe`: 1 scenario passed"
-        );
-    }
-
-    #[test]
-    fn each_scenario_runs_on_a_rig_of_its_own() {
-        let made = Rc::new(RefCell::new(0));
-        let ran = Rc::new(RefCell::new(Vec::new()));
-        let make = || {
-            *made.borrow_mut() += 1;
-            Box::new(Probe { ran: ran.clone() })
-        };
-        run("probe", &group(), &make);
-        assert_eq!(*made.borrow(), 3);
-    }
-
     fn does_not_apply(rig: &Probe) {
         rig.ran.borrow_mut().push("does not apply");
         not_applicable("the probe records no verdicts");
     }
 
-    fn fails_to_stage(rig: &Probe) {
-        rig.ran.borrow_mut().push("fails to stage");
-        panic!("the probe could not land a revision");
-    }
-
-    fn inapplicable() -> Scenario<Probe> {
-        Scenario {
-            name: "not for a probe",
-            plays: Some("S13"),
-            cites: &[78],
-            run: does_not_apply,
-        }
-    }
-
     #[test]
     fn a_scenario_not_applicable_is_named_and_fails_nothing() {
         let ran = Rc::new(RefCell::new(Vec::new()));
-        let mut three: Vec<Scenario<Probe>> = group()
-            .into_iter()
-            .filter(|s| s.name == "the second")
-            .collect();
-        three.push(inapplicable());
-        three.push(Scenario {
-            name: "the second again",
-            plays: None,
-            cites: &[67],
-            run: second,
-        });
+        let three = vec![
+            Scenario {
+                name: "the second",
+                plays: None,
+                cites: &[66],
+                run: second,
+            },
+            Scenario {
+                name: "not for a probe",
+                plays: Some("S13"),
+                cites: &[78],
+                run: does_not_apply,
+            },
+            Scenario {
+                name: "the second again",
+                plays: None,
+                cites: &[67],
+                run: second,
+            },
+        ];
         let report = run("probe", &three, &probe(&ran));
         assert_eq!(*ran.borrow(), ["second", "does not apply", "second"]);
         assert!(report.passed(), "{report}");
         assert_eq!(report.failures, []);
         assert_eq!(report.ran, 3);
-        assert_eq!(
-            report.not_applicable,
-            [Inapplicable {
-                scenario: "not for a probe",
-                plays: Some("S13"),
-                cites: &[78],
-                why: "the probe records no verdicts".into(),
-            }]
-        );
         report.assert();
         assert_eq!(
             report.to_string(),
             "the probe group over the profile `a probe`: 2 passed, 1 not applicable\n\
              - `not for a probe`, playing S13 (clause 78): not applicable: \
              the probe records no verdicts"
-        );
-    }
-
-    #[test]
-    fn a_rig_that_fails_to_stage_what_it_does_fails_the_scenario() {
-        let ran = Rc::new(RefCell::new(Vec::new()));
-        let two = vec![
-            Scenario {
-                name: "stages a landing",
-                plays: None,
-                cites: &[77],
-                run: fails_to_stage,
-            },
-            inapplicable(),
-        ];
-        let report = run("probe", &two, &probe(&ran));
-        assert_eq!(*ran.borrow(), ["fails to stage", "does not apply"]);
-        assert!(!report.passed());
-        assert_eq!(report.failures.len(), 1);
-        assert_eq!(report.failures[0].scenario, "stages a landing");
-        assert_eq!(report.not_applicable.len(), 1);
-        let text = report.to_string();
-        for words in [
-            "the probe group over the profile `a probe`: 1 of 2 scenarios failed, 1 not applicable",
-            "\n- `stages a landing` (clause 77): the probe could not land a revision",
-            "\n- `not for a probe`, playing S13 (clause 78): not applicable: the probe records no verdicts",
-        ] {
-            assert!(text.contains(words), "{text}\ndoes not say: {words}");
-        }
-        assert!(catch_unwind(AssertUnwindSafe(|| report.assert())).is_err());
-    }
-
-    #[test]
-    fn a_rig_that_cannot_be_made_fails_its_scenario_and_not_the_next() {
-        let made = Rc::new(RefCell::new(0));
-        let ran = Rc::new(RefCell::new(Vec::new()));
-        let make = || {
-            *made.borrow_mut() += 1;
-            if *made.borrow() == 2 {
-                panic!("no store answers at that address");
-            }
-            Box::new(Probe { ran: ran.clone() })
-        };
-        let report = run("probe", &group(), &make);
-        assert_eq!(*ran.borrow(), ["first", "third"]);
-        assert_eq!(report.failures[1].scenario, "the second");
-        assert_eq!(
-            report.failures[1].why,
-            "the rig could not be made: no store answers at that address"
         );
     }
 }

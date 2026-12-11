@@ -521,6 +521,11 @@ impl Ledger for FakeLedger {
     }
 }
 
+/// What the fake keeper does that the keeper's group does not play: the
+/// faults core tests script on a kind of record, and its policies once
+/// it is cut off having never read from its source. Everything else it
+/// answers is proved by the group alone, over the fake
+/// (a-fake-is-proved-by-its-seams-suite-alone).
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,36 +563,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_publishs_record_scripted_unreadable_holds_no_publish_and_a_refusal_goes_through() {
-        let keeper = FakeLedger::new();
-        keeper.fault_recording(
-            Recording::Publish,
-            Fault::Unreadable("disk full".into()),
-            Times::UntilHealed,
-        );
-        match keeper.record(&Record::Publish(publish())) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
-            }
-            other => panic!("a faulted publish's record answered {other:?}"),
-        }
-        assert_eq!(keeper.publishes_recorded(), []);
-        keeper.record(&Record::Refusal(refusal())).unwrap();
-        assert_eq!(keeper.refusals_recorded(), [refusal()]);
-
-        keeper.heal_recording(Recording::Publish);
-        keeper.record(&Record::Publish(publish())).unwrap();
-        assert_eq!(keeper.publishes_recorded(), [publish()]);
-    }
-
-    fn policy(revision: &str, installation: &str) -> DeclaredPolicy {
+    fn policy(revision: &str) -> DeclaredPolicy {
         DeclaredPolicy {
             branch: Branch::new("main"),
             revision: Revision::new(revision),
             installations: vec![PolicyInstallation {
                 component: ComponentName::new("lib"),
-                installation: InstallationName::new(installation),
+                installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: None,
                 address: None,
@@ -601,113 +583,33 @@ mod tests {
         }
     }
 
-    fn nothing(revision: &str) -> DeclaredPolicy {
-        DeclaredPolicy {
-            branch: Branch::new("main"),
-            revision: Revision::new(revision),
-            installations: vec![],
-            channels: vec![],
+    #[test]
+    fn a_kind_of_record_scripted_unreadable_holds_none_of_it_and_another_kind_goes_through() {
+        let keeper = FakeLedger::new();
+        for kind in [Recording::Publish, Recording::Policy] {
+            keeper.fault_recording(
+                kind,
+                Fault::Unreadable("disk full".into()),
+                Times::UntilHealed,
+            );
         }
-    }
-
-    #[test]
-    fn a_policy_is_kept_once_where_the_last_kept_declares_the_same() {
-        let keeper = FakeLedger::new();
-        keeper
-            .record(&Record::Policy(policy("4f2a9c1", "srv")))
-            .unwrap();
-        keeper
-            .record(&Record::Policy(policy("7b0e3d9", "srv")))
-            .unwrap();
-        assert_eq!(keeper.policies(), Ok(vec![policy("4f2a9c1", "srv")]));
-        assert_eq!(keeper.policies_recorded(), [policy("4f2a9c1", "srv")]);
-        let records: Vec<_> = keeper
-            .calls()
-            .into_iter()
-            .filter(|c| c.op == LedgerOp::Record)
-            .collect();
-        assert_eq!(records.len(), 2, "{records:?}");
-    }
-
-    #[test]
-    fn a_policy_back_as_it_was_is_kept_again() {
-        let keeper = FakeLedger::new();
-        for (revision, installation) in [("a1", "srv"), ("b2", "web"), ("c3", "srv")] {
-            keeper
-                .record(&Record::Policy(policy(revision, installation)))
-                .unwrap();
-        }
-        assert_eq!(
-            keeper.policies(),
-            Ok(vec![
-                policy("a1", "srv"),
-                policy("b2", "web"),
-                policy("c3", "srv")
-            ])
-        );
-    }
-
-    #[test]
-    fn a_first_policy_that_declares_nothing_is_kept_as_none() {
-        let keeper = FakeLedger::new();
-        keeper.record(&Record::Policy(nothing("4f2a9c1"))).unwrap();
-        assert!(matches!(keeper.policies(), Err(SeamError::Absent(_))));
-        assert_eq!(keeper.policies_recorded(), []);
-
-        keeper
-            .record(&Record::Policy(policy("7b0e3d9", "srv")))
-            .unwrap();
-        keeper.record(&Record::Policy(nothing("9c8d7e6"))).unwrap();
-        assert_eq!(
-            keeper.policies(),
-            Ok(vec![policy("7b0e3d9", "srv"), nothing("9c8d7e6")])
-        );
-    }
-
-    #[test]
-    fn an_unreachable_fake_keeps_a_policy_whatever_it_holds() {
-        let keeper = FakeLedger::new();
-        keeper
-            .record(&Record::Policy(policy("4f2a9c1", "srv")))
-            .unwrap();
-        assert_eq!(keeper.policies(), Ok(vec![policy("4f2a9c1", "srv")]));
-        assert_eq!(keeper.read(), Ok(Read::Source));
-        keeper.unreachable("connection refused");
-        keeper
-            .record(&Record::Policy(policy("7b0e3d9", "srv")))
-            .unwrap();
-        assert_eq!(
-            keeper.policies(),
-            Ok(vec![policy("4f2a9c1", "srv"), policy("7b0e3d9", "srv")])
-        );
-
-        let never = FakeLedger::new();
-        never.unreachable("connection refused");
-        never.record(&Record::Policy(nothing("4f2a9c1"))).unwrap();
-        match never.policies() {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.said.as_deref(), Some("connection refused"), "{u:?}")
+        for faulted in [
+            Record::Publish(publish()),
+            Record::Policy(policy("4f2a9c1")),
+        ] {
+            match keeper.record(&faulted) {
+                Err(SeamError::Unreadable(u)) => {
+                    assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
+                }
+                other => panic!("a faulted record answered {other:?}"),
             }
-            other => panic!("a keeper never read answered its policies {other:?}"),
         }
-        assert_eq!(never.policies_recorded(), [nothing("4f2a9c1")]);
-    }
-
-    #[test]
-    fn a_policys_record_scripted_unreadable_holds_no_policy_and_a_publish_goes_through() {
-        let keeper = FakeLedger::new();
-        keeper.fault_recording(
-            Recording::Policy,
-            Fault::Unreadable("disk full".into()),
-            Times::UntilHealed,
-        );
-        match keeper.record(&Record::Policy(policy("4f2a9c1", "srv"))) {
-            Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.said.as_deref(), Some("disk full"), "{u:?}");
-            }
-            other => panic!("a faulted policy's record answered {other:?}"),
-        }
+        assert_eq!(keeper.publishes_recorded(), []);
         assert_eq!(keeper.policies_recorded(), []);
+        keeper.record(&Record::Refusal(refusal())).unwrap();
+        assert_eq!(keeper.refusals_recorded(), [refusal()]);
+
+        keeper.heal_recording(Recording::Publish);
         keeper.record(&Record::Publish(publish())).unwrap();
         assert_eq!(keeper.publishes_recorded(), [publish()]);
     }
@@ -730,25 +632,16 @@ mod tests {
     }
 
     #[test]
-    fn its_read_is_from_the_source_then_as_last_read_once_unreachable() {
-        let keeper = FakeLedger::new();
-        assert_eq!(keeper.read(), Ok(Read::Source));
-        keeper.unreachable("connection refused");
-        assert_eq!(
-            keeper.read(),
-            Ok(Read::Kept {
-                at: NOW,
-                said: "connection refused".into()
-            })
-        );
-
+    fn a_keeper_never_read_from_its_source_answers_its_policies_unreadable() {
         let never = FakeLedger::new();
         never.unreachable("connection refused");
-        match never.read() {
+        never.record(&Record::Policy(policy("4f2a9c1"))).unwrap();
+        match never.policies() {
             Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.said.as_deref(), Some("connection refused"))
+                assert_eq!(u.said.as_deref(), Some("connection refused"), "{u:?}")
             }
-            other => panic!("a keeper never read answered {other:?}"),
+            other => panic!("a keeper never read answered its policies {other:?}"),
         }
+        assert_eq!(never.policies_recorded(), [policy("4f2a9c1")]);
     }
 }

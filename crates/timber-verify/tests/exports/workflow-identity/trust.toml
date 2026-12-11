@@ -1,0 +1,10 @@
+[heads]
+keys = ["oRgqzmUFNRcSrvrpD3qf0ENrjvPAGykm+3pzUQN86O8="]
+
+[signers.ops]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEvNM1dZQNSTHxnzNtED0qYaEdrTP8iSiaVGQmlKvpSI ops"
+kinds = ["promotion", "report"]
+
+[signers.ci]
+workflow = "https://github.com/prefix-dev/sigstore-example/.github/workflows/action.yaml@refs/heads/main"
+kinds = ["promotion"]

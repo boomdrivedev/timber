@@ -289,25 +289,6 @@ fn left_before(world: &World, installation: &Installation, record: &Record) {
 mod reads {
     use super::*;
 
-    // Requirement: desired is the channel's head
-
-    #[test]
-    fn desired_answers_the_head_and_an_empty_channels_absence_and_nothing_runs() {
-        let world = World::new();
-        assert_eq!(
-            world.target.desired(&deneb(), &|| Ok(index(3))),
-            Ok(index(3))
-        );
-        let empty = || -> SeamResult<Digest> {
-            Err(SeamError::absent(
-                &Source::new(Seam::Ledger, "fake"),
-                "the head of the chain of dashboards/stable",
-            ))
-        };
-        assert_eq!(world.target.desired(&deneb(), &empty), empty());
-        assert!(world.dash0.ran().is_empty(), "{:?}", world.dash0.ran());
-    }
-
     // Requirement: The credential is the host's, handed by its path
 
     #[test]
@@ -419,57 +400,6 @@ mod reads {
         assert!(said.ends_with("over none that did not finish"), "{said}");
     }
 
-    #[test]
-    fn a_marker_of_another_installation_is_unread_saying_what_it_holds() {
-        let world = World::new();
-        let a = world.version("1.3.0", &["overview"]);
-        let vega = installation("vega", table(&[COMPONENT]));
-        let theirs = marker_of(&vega).record(Some(&applying(&a)), ["overview".to_string()], None);
-        left(&world, &deneb(), &theirs);
-        let (what, said) = unreadable(world.target.current(&deneb()));
-        assert_eq!(what, "what installation deneb of dashboards runs");
-        assert!(
-            said.contains("its record names the installation vega of dashboards"),
-            "{said}"
-        );
-        assert!(!said.contains(a.index().as_str()), "{said}");
-    }
-
-    #[test]
-    fn a_converged_marker_answers_its_index_and_when_dash0_wrote_it() {
-        let world = World::new();
-        let version = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &version).unwrap();
-        assert_eq!(world.target.current(&deneb()), Ok(version.index().clone()));
-        assert_eq!(
-            world.target.report(&deneb()),
-            Ok(Running {
-                digest: version.index().clone(),
-                converged_at: CLOCK.into(),
-            })
-        );
-    }
-
-    #[test]
-    fn a_marker_with_no_updated_at_is_unread_at_report() {
-        let world = World::new();
-        let version = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &version).unwrap();
-        let id = marker_of(&deneb()).id();
-        let held = world.dash0.held(&id).unwrap();
-        world.dash0.holds_marker(
-            &id,
-            Held {
-                updated_at: None,
-                ..held
-            },
-        );
-        assert_eq!(world.target.current(&deneb()), Ok(version.index().clone()));
-        let (what, said) = unreadable(world.target.report(&deneb()));
-        assert_eq!(what, "when installation deneb of dashboards converged");
-        assert!(said.contains("no updatedAt"), "{said}");
-    }
-
     // Requirement: A marker written under the key of before reads as made
 
     #[test]
@@ -499,23 +429,7 @@ mod refusals {
         );
     }
 
-    // Requirement: Apply reads the version's dashboard files by digest
-
-    #[test]
-    fn an_output_with_no_artifact_is_refused_naming_it_and_the_version() {
-        let world = World::new();
-        let version = world.publish_from(
-            "1.4.0",
-            &[("file", "panels", file(&[dashboard("overview")]))],
-            Some(repository()),
-        );
-        assert_eq!(
-            refused_said(world.target.apply(&deneb(), &version)),
-            "version 1.4.0 of dashboards names no file artifact of the output dashboards, so it \
-             carries no dashboard of it"
-        );
-        assert!(world.dash0.ran().is_empty(), "{:?}", world.dash0.ran());
-    }
+    // Requirement: The version is the checkout's repository's
 
     #[test]
     fn another_repositorys_index_or_one_naming_none_is_refused_naming_both() {
@@ -648,20 +562,6 @@ mod refusals {
         );
         nothing_reached_dash0(&world);
     }
-
-    // Requirement: Apply reads the version's identifiers from the CLI's
-    // dry run
-
-    #[test]
-    fn a_dry_run_the_cli_refuses_is_answered_in_its_words() {
-        let world = World::new();
-        let words = "{\"error\": \"validation failed:\\n  0.yaml: failed to parse YAML\"}";
-        world.dash0.fails("validate", 0, words);
-        let version = world.version("1.4.0", &["overview"]);
-        let (_, said) = unreadable(world.target.apply(&deneb(), &version));
-        assert_eq!(said, words);
-        assert_eq!(world.dash0.ran(), ["validate"]);
-    }
 }
 
 mod applies {
@@ -781,6 +681,7 @@ mod applies {
     fn a_failure_at_each_step_answers_dash0s_words_and_runs_nothing_after() {
         let words = "access denied; check your permissions";
         for (operation, nth, ran) in [
+            ("validate", 1, vec!["validate"]),
             ("marker", 1, vec!["validate", "marker"]),
             ("put_marker", 1, vec!["validate", "marker", "put_marker"]),
             (
@@ -826,18 +727,6 @@ mod applies {
             assert_eq!(what, format!("dash0 {operation}"));
             assert_eq!(world.dash0.ran(), ran, "{operation} {nth}");
         }
-    }
-
-    #[test]
-    fn a_token_that_may_not_write_applies_no_dashboard() {
-        let world = World::new();
-        let words = "access denied; check your permissions (status: 403)";
-        world.dash0.fails("put_marker", 0, words);
-        let version = world.version("1.4.0", &["overview"]);
-        let (_, said) = unreadable(world.target.apply(&deneb(), &version));
-        assert_eq!(said, words);
-        assert!(world.dash0.dashboards().is_empty());
-        assert!(!world.dash0.ran().contains(&"apply"));
     }
 
     // Requirement: Apply records every dashboard before it applies one

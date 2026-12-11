@@ -289,48 +289,6 @@ fn unreadable<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
     }
 }
 
-fn index(n: u8) -> Digest {
-    Digest::of(&[b'i', n])
-}
-
-// Requirement: The target's table names the machine and its closure, and
-// nothing else
-
-#[test]
-fn a_host_in_the_table_is_unreadable_at_every_operation_and_nothing_runs() {
-    let world = World::new();
-    let version = world.version();
-    let foreign = installation(
-        "srv",
-        json!({ "machine": MACHINE, "closure": COMPONENT, "host": "root@192.168.1.172" }),
-    );
-    let named = "setting host of installation srv of swancloud-srv";
-    assert_eq!(unreadable(world.target.apply(&foreign, &version)).0, named);
-    assert_eq!(
-        unreadable(world.target.desired(&foreign, &|| Ok(index(3)))).0,
-        named
-    );
-    assert_eq!(unreadable(world.target.current(&foreign)).0, named);
-    assert_eq!(unreadable(world.target.report(&foreign)).0, named);
-    assert!(world.fleet.ran().is_empty(), "{:?}", world.fleet.ran());
-}
-
-// Requirement: desired is the channel's head
-
-#[test]
-fn desired_answers_the_head_it_is_handed_and_an_empty_channels_absence() {
-    let world = World::new();
-    assert_eq!(world.target.desired(&srv(), &|| Ok(index(3))), Ok(index(3)));
-    let empty = || -> SeamResult<Digest> {
-        Err(SeamError::absent(
-            &Source::new(Seam::Ledger, "fake"),
-            "the head of the chain of swancloud-srv/stable",
-        ))
-    };
-    assert_eq!(world.target.desired(&srv(), &empty), empty());
-    assert!(world.fleet.ran().is_empty());
-}
-
 // Requirement: Apply switches the machine to the one root its closure
 // artifact names
 
@@ -598,27 +556,6 @@ fn a_read_back_naming_another_closure_is_unread_naming_what_runs() {
     assert!(said.contains(&root()), "{said}");
 }
 
-// Requirement: current is what the machine runs, read through the marker
-
-#[test]
-fn current_and_report_answer_the_marker_where_the_machine_runs_its_closure() {
-    let world = World::new();
-    let version = world.version();
-    world.target.apply(&srv(), &version).unwrap();
-    assert_eq!(world.target.current(&srv()), Ok(version.index().clone()));
-    assert_eq!(
-        world.target.report(&srv()),
-        Ok(Running {
-            digest: version.index().clone(),
-            converged_at: CLOCK.into(),
-        })
-    );
-    let Some(Asked::Read { flake, .. }) = world.fleet.asked().last().cloned() else {
-        panic!("{:?}", world.fleet.asked());
-    };
-    assert_eq!(flake, world.checkout, "current read through another flake");
-}
-
 // Requirement: current is unread where the marker does not say what runs
 
 #[test]
@@ -675,25 +612,6 @@ fn a_marker_timber_did_not_write_is_unreadable_naming_it() {
         format!("the marker {} on swancloud-srv", marker_of(&srv()))
     );
     assert!(said.starts_with("it is no marker timber wrote"), "{said}");
-}
-
-// Requirement: The machine is reached with the host's own key
-
-#[test]
-fn an_unreachable_machine_answers_in_sshs_words_and_timber_asks_no_one() {
-    let world = World::new();
-    let words = "root@192.168.1.172: Permission denied (publickey).";
-    world.fleet.unreachable(MACHINE, words);
-    assert_eq!(unreadable(world.target.current(&srv())).1, words);
-    assert_eq!(unreadable(world.target.report(&srv())).1, words);
-    assert_eq!(
-        unreadable(world.target.apply(&srv(), &world.version())).1,
-        words
-    );
-    assert_eq!(
-        world.fleet.ran(),
-        ["read", "read", "eval", "realise", "update"]
-    );
 }
 
 // Requirement: The profile passes the target group

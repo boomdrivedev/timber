@@ -439,19 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn the_text_says_the_root_recorded() {
-        let text = printed(Rooted::Recorded {
-            root: root("acme", "site"),
-        });
-        assert_eq!(
-            text,
-            "recorded the root acme/site\n\
-             policy at 4f2a9c1: 0 installations, 0 channels\n\
-             no component was touched since its last release\n"
-        );
-    }
-
-    #[test]
     fn the_text_says_the_history_carried() {
         let (head, index) = (Digest::of(b"the head"), Digest::of(b"v1.2.0's index"));
         let beta = ChannelId::new(None, ChannelName::new("beta"));

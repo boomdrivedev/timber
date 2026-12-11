@@ -35,6 +35,8 @@ pub(super) fn satisfying(range: &Range, versions: &[Version]) -> SeamResult<Vec<
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn versions(texts: &[&str]) -> Vec<Version> {
@@ -54,19 +56,56 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_newer_of_two_versions_is_cargos() {
-        assert_eq!(
-            satisfying(&Range::new("1"), &versions(&["1.9.0", "1.10.0"])),
-            Ok(versions(&["1.10.0", "1.9.0"]))
-        );
-        assert_eq!(
-            satisfying(
-                &Range::new(">=1.0.0-rc.1"),
-                &versions(&["1.0.0-rc.1", "1.0.0"])
-            ),
-            Ok(versions(&["1.0.0", "1.0.0-rc.1"]))
-        );
+    proptest! {
+        /// A caret range, or a bare version Cargo reads as one, admits
+        /// exactly the versions at or above it of its major, of its minor
+        /// too under 1, and itself alone under 0.1, and no prerelease,
+        /// newest first by their numbers,
+        /// never by their spelling, and nothing that is no version
+        /// (the-core-closes-a-layout-through-the-projection-and-the-store).
+        #[test]
+        fn a_caret_range_admits_exactly_its_versions_newest_first(
+            at in (0u64..3, 0u64..12, 0u64..12),
+            caret in any::<bool>(),
+            listed in prop::collection::btree_set(
+                ((0u64..3, 0u64..12, 0u64..12), prop::option::of("rc\\.[0-9]")),
+                0..12,
+            )
+            .prop_map(Vec::from_iter)
+            .prop_shuffle(),
+        ) {
+            let (major, minor, patch) = at;
+            let range = Range::new(format!(
+                "{}{major}.{minor}.{patch}",
+                if caret { "^" } else { "" }
+            ));
+            let spelled = |(major, minor, patch): (u64, u64, u64), pre: &Option<String>| {
+                let mut text = format!("{major}.{minor}.{patch}");
+                if let Some(pre) = pre {
+                    text.push('-');
+                    text.push_str(pre);
+                }
+                Version::new(text)
+            };
+            let mut given: Vec<Version> = listed.iter().map(|(v, pre)| spelled(*v, pre)).collect();
+            given.push(Version::new("latest"));
+            let mut admitted: Vec<(u64, u64, u64)> = listed
+                .iter()
+                .filter(|(_, pre)| pre.is_none())
+                .map(|(v, _)| *v)
+                .filter(|v| {
+                    let compatible = match (major, minor) {
+                        (0, 0) => *v == at,
+                        (0, _) => v.0 == 0 && v.1 == minor,
+                        _ => v.0 == major,
+                    };
+                    compatible && *v >= at
+                })
+                .collect();
+            admitted.sort_by(|a, b| b.cmp(a));
+            let admitted: Vec<Version> = admitted.into_iter().map(|v| spelled(v, &None)).collect();
+            prop_assert_eq!(satisfying(&range, &given), Ok(admitted));
+        }
     }
 
     #[test]

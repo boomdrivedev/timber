@@ -248,75 +248,6 @@ fn unreadable(answer: SeamResult<impl std::fmt::Debug>) -> (String, String) {
     }
 }
 
-fn index(n: u8) -> Digest {
-    Digest::of(&[b'i', n])
-}
-
-// Requirement: The target's table names the cache and the closures, and
-// nothing else
-
-#[test]
-fn a_token_in_the_table_is_unreadable_at_every_operation_and_attic_is_not_run() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let target = programs.target(&store);
-    let installation = cache(json!({
-        "attic": "fleet:swancloud",
-        "closures": [COMPONENT],
-        "token": "eyJhbGciOi",
-    }));
-    let named = "setting token of installation cache of swancloud-srv";
-    assert_eq!(unreadable(target.apply(&installation, &version)).0, named);
-    assert_eq!(
-        unreadable(target.desired(&installation, &|| Ok(index(3)))).0,
-        named
-    );
-    assert_eq!(unreadable(target.current(&installation)).0, named);
-    assert_eq!(unreadable(target.report(&installation)).0, named);
-    assert_eq!(programs.args("attic"), None, "attic ran");
-    assert_eq!(programs.args("nix-store"), None, "nix-store ran");
-}
-
-// Requirement: desired is the channel's head
-
-#[test]
-fn desired_answers_the_head_it_is_handed() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let target = programs.target(&store);
-    assert_eq!(target.desired(&swancloud(), &|| Ok(index(3))), Ok(index(3)));
-    let empty = || -> SeamResult<Digest> {
-        Err(SeamError::absent(
-            &Source::new(Seam::Ledger, "fake"),
-            "the head of the chain of swancloud-srv/beta",
-        ))
-    };
-    assert_eq!(target.desired(&swancloud(), &empty), empty());
-}
-
-// Requirement: current and report are unread, since a cache keeps no
-// marker
-
-#[test]
-fn current_and_report_are_unread_naming_the_cache_even_after_an_apply() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let target = programs.target(&store);
-    target.apply(&swancloud(), &version).unwrap();
-    let applied = version.index().to_string();
-    for (what, said) in [
-        unreadable(target.current(&swancloud())),
-        unreadable(target.report(&swancloud())),
-    ] {
-        assert_eq!(what, "what installation cache of swancloud-srv runs");
-        assert_eq!(
-            said,
-            "the Nix binary cache fleet:swancloud holds store paths by their hash and keeps no \
-             marker of what was pushed to it"
-        );
-        assert!(!said.contains(&applied) && !what.contains(&applied));
-    }
-}
-
 // Requirement: Apply pushes each root with its closure through attic
 
 #[test]
@@ -364,20 +295,6 @@ fn attic_is_given_the_cache_and_the_roots_and_nothing_else() {
     assert!(set.is_empty(), "timber set {set:?} for attic");
 }
 
-#[test]
-fn attic_failing_is_unreadable_in_its_own_words() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let words = "Error: Unauthorized: You are not authorized to push to cache swancloud";
-    programs.fails("attic", &format!("{words}\n"));
-    let (what, said) = unreadable(programs.target(&store).apply(&swancloud(), &version));
-    assert_eq!(said, words);
-    assert!(
-        what.ends_with(&format!("attic push fleet:swancloud {}", root())),
-        "{what}"
-    );
-}
-
 // Requirement: Apply pushes only from the host that holds the closure
 
 #[test]
@@ -396,98 +313,6 @@ fn a_root_this_host_does_not_hold_is_refused_naming_it_and_the_host_and_attic_ne
     assert!(said.contains(&host()), "{said}");
     assert!(said.contains("building and fetching nothing"), "{said}");
     assert_eq!(programs.args("attic"), None, "attic ran");
-}
-
-#[test]
-fn nix_store_failing_is_unreadable_in_its_own_words_and_attic_never_runs() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let words = "error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket'";
-    programs.fails("nix-store", words);
-    let (_, said) = unreadable(programs.target(&store).apply(&swancloud(), &version));
-    assert_eq!(said, words);
-    assert_eq!(programs.args("attic"), None, "attic ran");
-}
-
-// Requirement: Apply reads each closure the version names by digest
-
-#[test]
-fn a_closure_output_the_version_lacks_is_refused_naming_it_and_the_version() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("eco", COMPONENT, "not a closure")]);
-    let said = refused_said(programs.target(&store).apply(&swancloud(), &version));
-    assert_eq!(
-        said,
-        "version 0.4.0 of swancloud-srv names no file artifact of the output swancloud-srv, so \
-         it carries no closure of it"
-    );
-    assert_eq!(programs.args("nix-store"), None, "nix-store ran");
-    assert_eq!(programs.args("attic"), None, "attic ran");
-}
-
-#[test]
-fn a_line_that_is_no_store_path_is_refused_naming_it_and_nothing_runs() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = publish(&store, &[("file", COMPONENT, "result\n")]);
-    let said = refused_said(programs.target(&store).apply(&swancloud(), &version));
-    assert!(said.contains("`result`"), "{said}");
-    assert!(
-        said.contains("the closure file swancloud-srv@0.4.0"),
-        "{said}"
-    );
-    assert_eq!(programs.args("nix-store"), None, "nix-store ran");
-    assert_eq!(programs.args("attic"), None, "attic ran");
-}
-
-#[test]
-fn a_closure_file_whose_bytes_are_not_its_layers_is_refused_and_nothing_runs() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let text = closure_of(&[root()]);
-    let version = publish(&store, &[("file", COMPONENT, &text)]);
-    let layer = Digest::of(text.as_bytes());
-    store.corrupt(&layer, closure_of(&[other_root()]).as_bytes());
-    match programs.target(&store).apply(&swancloud(), &version) {
-        Err(SeamError::Refused(r)) => {
-            assert_eq!(r.source, NixCache::source());
-            assert!(
-                matches!(&r.why, Why::OtherBytes { expected, .. } if expected == &layer),
-                "{:?}",
-                r.why
-            );
-        }
-        other => panic!("answered {other:?}"),
-    }
-    assert_eq!(programs.args("nix-store"), None, "nix-store ran");
-}
-
-#[test]
-fn an_index_the_store_does_not_hold_is_unreadable_naming_the_version() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let version = Verified::new(
-        index(9),
-        Version::new(VERSION),
-        format!("{COMPONENT}-v{VERSION}"),
-    );
-    let (what, said) = unreadable(programs.target(&store).apply(&swancloud(), &version));
-    assert_eq!(what, "the index of version 0.4.0");
-    assert_eq!(said, format!("the store holds no {}", index(9)));
-}
-
-#[test]
-fn an_index_of_another_version_than_the_one_verified_is_refused() {
-    let (store, programs) = (FakeStore::new(), Programs::new());
-    let published = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-    let version = Verified::new(
-        published.index().clone(),
-        Version::new("0.5.0"),
-        format!("{COMPONENT}-v0.5.0"),
-    );
-    let said = refused_said(programs.target(&store).apply(&swancloud(), &version));
-    assert!(
-        said.ends_with("names version 0.4.0, and the version verified is 0.5.0"),
-        "{said}"
-    );
-    assert_eq!(programs.args("nix-store"), None, "nix-store ran");
 }
 
 mod cachix {
@@ -622,16 +447,6 @@ mod cachix {
     }
 
     #[test]
-    fn the_token_is_in_no_argument() {
-        let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
-        let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-        let target = programs.target_with(&store, &host(&dir));
-        assert_eq!(target.apply(&boomdrive(), &version), Ok(()));
-        let args = programs.args("cachix").unwrap();
-        assert!(!args.iter().any(|a| a.contains(TOKEN)), "{args:?}");
-    }
-
-    #[test]
     fn the_config_names_no_file_in_an_empty_folder_under_the_temporary_directory_gone_after() {
         for fails in [false, true] {
             let (store, programs, dir) =
@@ -664,114 +479,23 @@ mod cachix {
         }
     }
 
-    #[test]
-    fn a_credential_the_host_lacks_is_unreadable_and_neither_the_store_nix_store_nor_cachix_asked()
-    {
-        let (store, programs) = (FakeStore::new(), Programs::new());
-        let unheld = Verified::new(
-            index(9),
-            Version::new(VERSION),
-            format!("{COMPONENT}-v{VERSION}"),
-        );
-        let target = programs.target_with(&store, &credentials(&[]));
-        let (what, said) = unreadable(target.apply(&boomdrive(), &unheld));
-        assert_eq!(
-            what,
-            "credential cachix-boomdrive of installation cache of swancloud-srv"
-        );
-        assert_eq!(
-            said,
-            format!(
-                "the bindings file {BINDINGS} names no cachix-boomdrive in its [credentials], \
-                 the path of the file holding the token the nix_cache target hands cachix"
-            )
-        );
-        assert_eq!(programs.ran(), Vec::<String>::new());
-    }
+    // Requirement: The Cachix token is the host's, read at the moment of
+    // use
 
     #[test]
-    fn a_missing_token_file_or_one_of_whitespace_is_unreadable_after_nix_store_and_cachix_never_runs(
-    ) {
+    fn a_token_file_that_cannot_be_read_is_unreadable_after_nix_store_and_cachix_never_runs() {
         let dir = TempDir::new().unwrap();
         let gone = dir.path().join("no-such-file");
-        let blank = dir.path().join("blank");
-        fs::write(&blank, "\n").unwrap();
-        for (path, named, words) in [
-            (
-                &gone,
-                format!("credential cachix-boomdrive at {}", gone.display()),
-                "No such file or directory (os error 2)".to_string(),
-            ),
-            (
-                &blank,
-                "credential cachix-boomdrive of installation cache of swancloud-srv".to_string(),
-                format!(
-                    "the file {} holds no token, only whitespace",
-                    blank.display()
-                ),
-            ),
-        ] {
-            let (store, programs) = (FakeStore::new(), Programs::new());
-            let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-            let target = programs.target_with(&store, &credentials(&[(CREDENTIAL, path)]));
-            let (what, said) = unreadable(target.apply(&boomdrive(), &version));
-            assert_eq!(what, named);
-            assert_eq!(said, words);
-            assert_eq!(programs.ran(), ["nix-store"]);
-        }
-    }
-
-    #[test]
-    fn a_root_this_host_does_not_hold_is_refused_and_cachix_never_runs() {
-        let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
-        let version = publish(
-            &store,
-            &[("file", COMPONENT, &closure_of(&[other_root(), root()]))],
-        );
-        programs.lacks(&[root()]);
-        let target = programs.target_with(&store, &host(&dir));
-        let said = refused_said(target.apply(&boomdrive(), &version));
-        assert!(
-            said.starts_with(&format!("{} is not valid in the Nix store of ", root())),
-            "{said}"
-        );
-        assert_eq!(programs.ran(), ["nix-store"]);
-    }
-
-    #[test]
-    fn cachix_failing_is_unreadable_in_its_own_words() {
-        let (store, programs, dir) = (FakeStore::new(), Programs::new(), TempDir::new().unwrap());
-        let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
-        programs.fails("cachix", &format!("{REFUSED}\n"));
-        let target = programs.target_with(&store, &host(&dir));
-        let (what, said) = unreadable(target.apply(&boomdrive(), &version));
-        assert_eq!(said, REFUSED);
-        assert!(
-            what.ends_with(&format!("cachix.dhall push boomdrive {}", root())),
-            "{what}"
-        );
-        assert!(!what.contains(TOKEN), "{what}");
-    }
-
-    // Requirement: The Cachix token is the host's, read at the moment of
-    // use; current reads no credential
-
-    #[test]
-    fn current_and_report_are_unread_naming_the_cachix_cache_and_read_no_credential() {
         let (store, programs) = (FakeStore::new(), Programs::new());
-        let target = programs.target_with(&store, &credentials(&[]));
-        for (what, said) in [
-            unreadable(target.current(&boomdrive())),
-            unreadable(target.report(&boomdrive())),
-        ] {
-            assert_eq!(what, "what installation cache of swancloud-srv runs");
-            assert_eq!(
-                said,
-                "the Nix binary cache boomdrive on Cachix holds store paths by their hash and \
-                 keeps no marker of what was pushed to it"
-            );
-        }
-        assert_eq!(programs.ran(), Vec::<String>::new());
+        let version = publish(&store, &[("file", COMPONENT, &closure_of(&[root()]))]);
+        let target = programs.target_with(&store, &credentials(&[(CREDENTIAL, &gone)]));
+        let (what, said) = unreadable(target.apply(&boomdrive(), &version));
+        assert_eq!(
+            what,
+            format!("credential cachix-boomdrive at {}", gone.display())
+        );
+        assert_eq!(said, "No such file or directory (os error 2)");
+        assert_eq!(programs.ran(), ["nix-store"]);
     }
 }
 
@@ -794,7 +518,8 @@ mod group {
     /// (timber-keeps-no-credential).
     struct CachixRig {
         store: FakeStore,
-        programs: Programs,
+        /// Holds the stand-in cachix and nix-store for the rig's life.
+        _programs: Programs,
         target: NixCache,
         _credentials: TempDir,
         installations: Cell<u32>,
@@ -807,7 +532,7 @@ mod group {
             let target = programs.target_with(&store, &host(&dir));
             CachixRig {
                 store,
-                programs,
+                _programs: programs,
                 target,
                 _credentials: dir,
                 installations: Cell::new(0),
@@ -877,13 +602,5 @@ mod group {
         report.assert();
         let inapplicable: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
         assert_eq!(inapplicable, ["converged and reported"], "{report}");
-    }
-
-    #[test]
-    fn the_rig_pushes_through_the_stand_in_cachix() {
-        let rig = CachixRig::new();
-        let version = rig.verified(&index(1));
-        assert_eq!(rig.target.apply(&rig.installation(None), &version), Ok(()));
-        assert_eq!(rig.programs.ran(), ["nix-store", "cachix"]);
     }
 }

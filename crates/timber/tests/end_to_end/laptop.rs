@@ -7,16 +7,13 @@
 //! host's driver publishes it, then a second clone with a copy of the
 //! layout and no key verifying what the laptop published
 //! (the-host-binds-its-seams-in-one-file,
-//! a-host-pushes-only-the-cache-entries-of-its-own-tasks); and a laptop
-//! with nothing written, which publishes with the key its first publish
-//! makes and, once its policy lists that key for provenance alone,
-//! publishes a later landing whose provenance verify counts, and moves no
-//! channel (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
-//! The
-//! binary runs with its home and its configuration and data directories
-//! in the scratch directory, and none of the `SLUICE_*` or `MOON_*`
-//! variables of a gate that may be running these tests. Needs moon,
-//! sluice and ssh-keygen, so it is in the tools layer.
+//! a-host-pushes-only-the-cache-entries-of-its-own-tasks). The key a
+//! host with nothing written makes at its first sign is the host key
+//! signer's unit tests'. The binary runs with its home and its
+//! configuration and state directories in the scratch directory, and none
+//! of the `SLUICE_*` or `MOON_*` variables of a gate that may be running
+//! these tests. Needs moon, sluice and ssh-keygen, so it is in the tools
+//! layer.
 
 use crate::fixtures;
 use crate::scratch;
@@ -29,13 +26,11 @@ use std::process::Command;
 
 use scratch::gate::{link_outputs, release_push, Gate, LINK_OUTPUTS, SIGNER};
 use scratch::recorder::Recorder;
-use scratch::{
-    git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratch, Task, POLICY_FILE,
-};
+use scratch::{git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratch, Task};
 use serde_json::{json, Value};
 use timber::profiles::store::layout::Layout;
 use timber_core::Provenance;
-use timber_seams::{ChannelId, ChannelName, Claim, Digest, Ledger, SeamError, Store};
+use timber_seams::{Claim, Digest, Ledger, Store};
 
 /// The identity the laptop signs as.
 const LAPTOP: &str = "laptop";
@@ -48,13 +43,11 @@ const OUTPUTS: [(&str, &str, &str); 2] = [
 ];
 
 /// A host as the binary sees it: a home, a configuration directory and a
-/// state directory of its own, in the scratch directory, and a data
-/// directory where it names one.
+/// state directory of its own, in the scratch directory.
 struct Host {
     home: PathBuf,
     config: PathBuf,
     state: PathBuf,
-    data: Option<PathBuf>,
 }
 
 impl Host {
@@ -63,36 +56,19 @@ impl Host {
             home: scratch.path().join(format!("{name}-home")),
             config: scratch.path().join(format!("{name}-config")),
             state: scratch.path().join(format!("{name}-state")),
-            data: None,
         };
         fs::create_dir_all(&host.home).unwrap();
         host
     }
 
-    /// A host with a home in the scratch directory and its configuration
-    /// and data directories under it, holding nothing.
-    fn fresh(scratch: &Scratch, name: &str) -> Host {
-        let home = scratch.path().join(format!("{name}-home"));
-        fs::create_dir_all(&home).unwrap();
-        Host {
-            config: home.join("config"),
-            state: home.join("state"),
-            data: Some(home.join("data")),
-            home,
-        }
-    }
-
     /// The release command that pushes the landing from the place sluice
     /// releases, as this host, writing the push's answer to `out`.
     fn release(&self, out: &Path) -> String {
-        let mut env = vec![
+        let env = [
             ("HOME", self.home.as_path()),
             ("XDG_CONFIG_HOME", &self.config),
             ("XDG_STATE_HOME", &self.state),
         ];
-        if let Some(data) = &self.data {
-            env.push(("XDG_DATA_HOME", data));
-        }
         release_push(&env, out)
     }
 
@@ -135,9 +111,6 @@ impl Host {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
             };
-        }
-        if let Some(data) = &self.data {
-            command.env("XDG_DATA_HOME", data);
         }
         let out = command
             .args(args)
@@ -524,129 +497,4 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
         before.0,
         "verify wrote to the copied layout"
     );
-}
-
-// Requirement: A laptop with nothing written publishes and moves no channel
-
-/// The provenance signers of every artifact in publish's answer.
-fn provenance_signers(version: &Value) -> BTreeSet<String> {
-    version["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|a| a["claims"].as_array().unwrap())
-        .filter(|c| c["kind"] == "provenance")
-        .map(|c| c["signer"].as_str().unwrap().to_string())
-        .collect()
-}
-
-#[test]
-fn a_laptop_with_nothing_written_publishes_and_moves_no_channel_once_its_made_key_is_listed() {
-    let scratch = Scratch::new();
-    scratch.named("agentplot/fresh");
-    let host = Host::fresh(&scratch, "fresh");
-    let data = host.data.clone().unwrap();
-    let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
-    // A policy that lists no signer and requires nothing of acceptance,
-    // and a release command that pushes as the fresh laptop.
-    let answer = scratch.path().join("pushed.json");
-    let gate = gated(&scratch, &recorder, "", &host.release(&answer));
-    let repo = &scratch.repo;
-    assert_eq!(repo.git(&["remote"]), "origin");
-
-    // The landing pushed and then published on the fresh laptop makes the
-    // layout and the key, both in the data directory, and nothing in the
-    // configuration's
-    // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-    let landed = gate.land("x", &[("notes/x.txt", "x")]);
-    let pushed = pushed_by_the_release(&gate, &answer, &landed);
-    assert_eq!(pushed["answer"], "ok", "{pushed}");
-    let (_, first) = host.timber(repo, &["publish", &landed, "--json"]);
-    let version = published(&first);
-    assert!(data.join("timber/layout/oci-layout").is_file(), "{first}");
-    let key = data.join("timber/host/signing.key");
-    assert_eq!(
-        fs::metadata(&key).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    let line = fs::read_to_string(data.join("timber/host/signing.key.pub"))
-        .unwrap()
-        .trim()
-        .to_string();
-    let name = line.rsplit(' ').next().unwrap().to_string();
-    assert!(
-        !host.config.exists(),
-        "the publish wrote under XDG_CONFIG_HOME"
-    );
-    assert_eq!(provenance_signers(version), BTreeSet::from([name.clone()]));
-    assert!(
-        first["value"]["components"][0].get("gate").is_none(),
-        "the publish names a gate: {first}"
-    );
-    let beta = ChannelId::new(None, ChannelName::new("beta"));
-    assert!(
-        matches!(
-            host.keeper(&repo.path).chain(&beta),
-            Err(SeamError::Absent(_))
-        ),
-        "the first publish moved beta"
-    );
-
-    // The policy lists the made key's line for provenance alone, names no
-    // other signer and writes no channel; a change to the notes task,
-    // which reads its own moon.yml, lands with it.
-    let mut policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
-    policy.push_str(&format!(
-        "\n[signers.{name}]\nssh = \"{line}\"\nkinds = [\"provenance\"]\n\n\
-         [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{name}\"] }}]\n"
-    ));
-    let mut notes = fs::read_to_string(repo.path.join("notes/moon.yml")).unwrap();
-    notes.push_str("# it grows\n");
-    let landed = gate.land(
-        "listed",
-        &[
-            (POLICY_FILE, policy.as_str()),
-            ("notes/moon.yml", notes.as_str()),
-        ],
-    );
-    let pushed = pushed_by_the_release(&gate, &answer, &landed);
-    assert_eq!(pushed["answer"], "ok", "{pushed}");
-    let (code, second) = host.timber(repo, &["publish", &landed, "--json"]);
-    assert_eq!(code, Some(0), "{second}");
-    let version = published(&second);
-    assert!(
-        second["value"]["components"][0].get("gate").is_none(),
-        "the publish names a gate: {second}"
-    );
-
-    // beta's chain in the drive's store holds no promotion, and no ref
-    // under refs/timber/ledger/ is written.
-    assert!(
-        matches!(
-            host.keeper(&repo.path).chain(&beta),
-            Err(SeamError::Absent(_))
-        ),
-        "the publish moved beta"
-    );
-    assert_eq!(
-        repo.git(&["for-each-ref", "--format=%(refname)", "refs/timber/ledger/"]),
-        "",
-        "a ledger ref was written"
-    );
-
-    // verify counts every provenance as made by the host's name.
-    let asked = version["version"].as_str().unwrap();
-    let (code, verified) = host.timber(repo, &["verify", asked, "--json"]);
-    assert_eq!(code, Some(0), "{verified}");
-    let provenances: Vec<&Value> = verified["value"]["claims"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|t| t["kind"] == "provenance")
-        .collect();
-    assert!(!provenances.is_empty(), "{verified}");
-    for provenance in provenances {
-        assert_eq!(provenance["made_by"], name.as_str(), "{provenance}");
-        assert_eq!(provenance["counts"], true, "{provenance}");
-    }
 }

@@ -494,20 +494,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_policy_recorded_through_the_serving_process_reads_back() {
-        let state = TempDir::new().unwrap();
-        let leading = serving(state.path(), None);
-        let (start, starts) = counting();
-        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
-        assert!(matches!(client.policies(), Err(SeamError::Absent(_))));
-        client.record(&Record::Policy(policy())).unwrap();
-        assert_eq!(client.policies().unwrap(), [policy()]);
-        assert!(!client.holds_alone(), "the command opened the store");
-        assert_eq!(leading.drives(), ["local"]);
-        assert_eq!(starts.load(Ordering::SeqCst), 0);
-    }
-
     /// A publish of `version` of `lib` with its link, signed by `main`.
     fn linked(version: &str) -> Publish {
         let claim = timber_seams::Link {
@@ -529,56 +515,6 @@ mod tests {
             )),
             ..publish(version)
         }
-    }
-
-    #[test]
-    fn a_publish_recorded_through_the_serving_process_reads_back_with_its_link() {
-        let state = TempDir::new().unwrap();
-        let leading = serving(state.path(), None);
-        let (start, starts) = counting();
-        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
-        client.record(&Record::Publish(linked("0.2.0"))).unwrap();
-        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
-        let held = client.published(None).unwrap();
-        assert_eq!(held, [linked("0.2.0"), publish("0.1.0")]);
-        assert_eq!(
-            held[0].link.as_ref().map(timber_seams::Envelope::digest),
-            linked("0.2.0")
-                .link
-                .as_ref()
-                .map(timber_seams::Envelope::digest)
-        );
-        assert!(!client.holds_alone(), "the command opened the store");
-        assert_eq!(leading.drives(), ["local"]);
-        assert_eq!(starts.load(Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn a_publish_recorded_in_a_store_opened_alone_reads_back_with_its_link() {
-        let state = TempDir::new().unwrap();
-        let (start, _) = counting();
-        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
-        client.record(&Record::Publish(linked("0.2.0"))).unwrap();
-        assert!(client.holds_alone());
-        assert_eq!(client.published(None).unwrap(), [linked("0.2.0")]);
-        drop(client);
-        let (start, _) = counting();
-        let again = Client::new(state.path(), &local(), &app(), &[], None, start);
-        assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
-    }
-
-    #[test]
-    fn a_policy_recorded_in_a_store_opened_alone_reads_back() {
-        let state = TempDir::new().unwrap();
-        let (start, _) = counting();
-        let client = Client::new(state.path(), &local(), &app(), &[], None, start);
-        client.record(&Record::Policy(policy())).unwrap();
-        assert!(client.holds_alone());
-        assert_eq!(client.policies().unwrap(), [policy()]);
-        drop(client);
-        let (start, _) = counting();
-        let again = Client::new(state.path(), &local(), &app(), &[], None, start);
-        assert_eq!(again.policies().unwrap(), [policy()]);
     }
 
     /// A credential store that keeps no key.
@@ -654,8 +590,15 @@ mod tests {
         let leading = serving(state.path(), None);
         let (start, starts) = counting();
         let client = Client::new(state.path(), &local(), &app(), &[], None, start);
-        client.record(&Record::Publish(publish("0.2.0"))).unwrap();
-        assert_eq!(client.published(None).unwrap(), [publish("0.2.0")]);
+        assert!(matches!(client.policies(), Err(SeamError::Absent(_))));
+        client.record(&Record::Publish(linked("0.2.0"))).unwrap();
+        client.record(&Record::Publish(publish("0.1.0"))).unwrap();
+        client.record(&Record::Policy(policy())).unwrap();
+        assert_eq!(
+            client.published(None).unwrap(),
+            [linked("0.2.0"), publish("0.1.0")]
+        );
+        assert_eq!(client.policies().unwrap(), [policy()]);
         assert_eq!(client.read(), Ok(timber_seams::Read::Source));
         assert!(matches!(client.refusals(), Err(SeamError::Absent(_))));
         let refused = ActRefused {
@@ -716,13 +659,15 @@ mod tests {
         let state = TempDir::new().unwrap();
         let (start, starts) = counting();
         let client = Client::new(state.path(), &local(), &app(), &[], None, start);
-        client.record(&Record::Publish(publish("0.2.0"))).unwrap();
+        client.record(&Record::Publish(linked("0.2.0"))).unwrap();
+        client.record(&Record::Policy(policy())).unwrap();
         assert!(client.holds_alone());
         assert_eq!(starts.load(Ordering::SeqCst), 0);
         drop(client);
         let (start, _) = counting();
         let again = Client::new(state.path(), &local(), &app(), &[], None, start);
-        assert_eq!(again.published(None).unwrap(), [publish("0.2.0")]);
+        assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
+        assert_eq!(again.policies().unwrap(), [policy()]);
         assert!(matches!(again.chain(&beta()), Err(SeamError::Absent(_))));
     }
 

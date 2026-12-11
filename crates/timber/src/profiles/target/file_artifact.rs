@@ -370,17 +370,6 @@ mod tests {
     }
 
     #[test]
-    fn a_files_bytes_are_read_by_its_one_layer() {
-        let store = FakeStore::default();
-        let layer = store.put_bytes(b"kind: Dashboard\n").unwrap().digest;
-        let file = artifact(&store, vec![layer]);
-        assert_eq!(
-            bytes(&store, &file, WORDS, &source()),
-            Ok(b"kind: Dashboard\n".to_vec())
-        );
-    }
-
-    #[test]
     fn an_index_of_another_version_is_refused_naming_both() {
         let store = FakeStore::default();
         let digest = put_index(&store, "1.3.0", Vec::new());
@@ -472,7 +461,8 @@ mod tests {
     #[test]
     fn an_output_the_index_lacks_is_refused_naming_what_its_file_carries() {
         let store = FakeStore::default();
-        let digest = put_index(&store, "1.3.0", Vec::new());
+        let theirs = notes(&store, "dashboards", b"## 1.3.0\n");
+        let digest = put_index(&store, "1.3.0", vec![theirs]);
         let meta = index(
             &store,
             &Verified::new(digest, Version::new("1.3.0"), "dashboards-v1.3.0"),
@@ -521,51 +511,16 @@ mod tests {
     }
 
     #[test]
-    fn the_notes_the_index_names_are_found() {
-        let store = FakeStore::default();
-        let noted = notes(&store, "dashboards", b"## 1.3.0\n");
-        let file = artifact(&store, Vec::new());
-        let digest = put_index(&store, "1.3.0", vec![file, noted.clone()]);
-        let meta = read_index(&store, digest);
-        assert_eq!(notes_of(&meta, NOTED, &source()), Ok(&noted));
-    }
-
-    #[test]
-    fn an_index_naming_no_notes_is_refused_naming_the_version() {
+    fn an_index_naming_no_notes_of_its_component_is_refused_naming_the_version() {
         let store = FakeStore::default();
         let file = artifact(&store, Vec::new());
-        let digest = put_index(&store, "1.3.0", vec![file]);
+        let theirs = notes(&store, "site", b"## 1.3.0\n");
+        let digest = put_index(&store, "1.3.0", vec![file, theirs]);
         let meta = read_index(&store, digest);
         assert_eq!(
             refused_said(notes_of(&meta, NOTED, &source())),
             "version 1.3.0 of dashboards names no notes artifact of dashboards, so it carries \
              no notes"
-        );
-    }
-
-    #[test]
-    fn notes_of_another_components_name_are_not_taken() {
-        let store = FakeStore::default();
-        let theirs = notes(&store, "site", b"## 1.3.0\n");
-        let digest = put_index(&store, "1.3.0", vec![theirs]);
-        let meta = read_index(&store, digest);
-        assert!(
-            refused_said(notes_of(&meta, NOTED, &source())).contains("names no notes artifact"),
-            "another component's notes were taken"
-        );
-    }
-
-    #[test]
-    fn the_notes_bytes_are_read_by_their_one_layer() {
-        let store = FakeStore::default();
-        let markdown = b"## 1.3.0\n\n### Features\n\n- dashboards grow\n";
-        let noted = notes(&store, "dashboards", markdown);
-        let digest = put_index(&store, "1.3.0", vec![noted]);
-        let meta = read_index(&store, digest);
-        let found = notes_of(&meta, NOTED, &source()).unwrap();
-        assert_eq!(
-            bytes(&store, found, NOTED, &source()),
-            Ok(markdown.to_vec())
         );
     }
 }

@@ -75,9 +75,51 @@ pub(super) fn write(envelope: &Envelope) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use timber_seams::IN_TOTO;
 
     use super::*;
+
+    /// An envelope of a payload type and a payload, with up to three
+    /// signatures, each with a key id or none, all found under `forge`.
+    fn envelopes() -> impl Strategy<Value = Envelope> {
+        let signature = (
+            prop::option::of("[A-Za-z0-9:+/=]{1,16}"),
+            prop::collection::vec(any::<u8>(), 0..24),
+        )
+            .prop_map(|(keyid, sig)| Signature {
+                signer: SignerId::new("forge"),
+                keyid: keyid.unwrap_or_default(),
+                sig,
+                material: None,
+            });
+        (
+            "\\PC{0,24}",
+            prop::collection::vec(any::<u8>(), 0..48),
+            prop::collection::vec(signature, 0..4),
+        )
+            .prop_map(|(payload_type, payload, signatures)| Envelope {
+                payload_type,
+                payload,
+                signatures,
+            })
+    }
+
+    proptest! {
+        /// Every envelope in DSSE's form reads back whole, each signature
+        /// with its key id or none, and writes back byte for byte, so the
+        /// record sluice wrote is the one carried
+        /// (timber-reads-sluice-and-moon-and-neither-knows-timber).
+        #[test]
+        fn every_envelope_reads_back_whole_and_writes_back_byte_for_byte(
+            envelope in envelopes()
+        ) {
+            let written = write(&envelope);
+            let read = read(&written, &SignerId::new("forge")).unwrap();
+            prop_assert_eq!(&read, &envelope);
+            prop_assert_eq!(write(&read), written);
+        }
+    }
 
     /// A run record in sluice v0.37.0's shape: an in-toto statement of one
     /// result, signed by `ssh-keygen -Y sign -n sluice-run` over DSSE's
@@ -103,22 +145,6 @@ mod tests {
             .sig
             .starts_with(b"-----BEGIN SSH SIGNATURE-----\n"));
         assert_eq!(write(&envelope), RECORD.as_bytes());
-    }
-
-    #[test]
-    fn two_signatures_and_a_key_id_left_unnamed_write_back_as_read() {
-        let two = r#"{"payload":"e30=","payloadType":"application/vnd.in-toto+json","signatures":[{"keyid":"SHA256:a","sig":"AQI="},{"sig":"AwQ="}]}"#;
-        let envelope = read(two.as_bytes(), &SignerId::new("forge")).unwrap();
-        assert_eq!(envelope.payload, b"{}");
-        assert_eq!(
-            envelope
-                .signatures
-                .iter()
-                .map(|s| (s.keyid.as_str(), s.sig.as_slice()))
-                .collect::<Vec<_>>(),
-            [("SHA256:a", [1, 2].as_slice()), ("", [3, 4].as_slice())]
-        );
-        assert_eq!(write(&envelope), two.as_bytes());
     }
 
     #[test]

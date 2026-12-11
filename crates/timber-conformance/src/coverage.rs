@@ -283,12 +283,12 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_without_its_unit_or_reason_is_named() {
+    fn an_entry_or_a_part_without_its_unit_or_reason_is_named() {
         let coverage = check(
             PARTS,
-            &[cited("one", &[1, 2, 3])],
-            &[pending(7, UNIT, " "), pending(8, "", WHY)],
-            &[],
+            &[cited("one", &[1, 2, 3, 8])],
+            &[pending(7, UNIT, " ")],
+            &[part(8, "its counts", "", WHY)],
         );
         assert_eq!(
             coverage.findings,
@@ -446,34 +446,6 @@ mod tests {
                 .to_string()
                 .contains("part of uncited 7: the register names a part of it, and no scenario cites it, so it waits whole"),
             "{coverage}"
-        );
-    }
-
-    #[test]
-    fn a_part_without_its_unit_or_reason_is_named() {
-        let coverage = check(
-            PARTS,
-            &[cited("one", &[1, 2, 3, 7, 8])],
-            &[],
-            &[
-                part(7, "its notes", "", WHY),
-                part(8, "its counts", UNIT, ""),
-            ],
-        );
-        assert_eq!(
-            coverage.findings,
-            [
-                Finding::Unexplained {
-                    clause: 7,
-                    unit: true,
-                    why: false
-                },
-                Finding::Unexplained {
-                    clause: 8,
-                    unit: false,
-                    why: true
-                },
-            ]
         );
     }
 }
