@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 36,
+  "branch": "main",
+  "head": "fc11baa92462e6140815cdb29869f09b31b2bd74",
+  "from": {
+    "agent": "bolt/a-members-passkey-yes-moves-a-channel",
+    "worktree": "pull/96",
+    "head": "bolt/a-members-passkey-yes-moves-a-channel"
+  },
+  "submitted": "2026-12-11T12:16:39Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "305b62a3908de91c5dbdff675bd05a34768ae279",
+    "on": "0d1f00eeea81d560ab7787af980b8dda7419afa6",
+    "submissions": [
+      36
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8fd95c4b4e9f4cfd7ee2fab6412ec53b79a503c9",
+  "subject": "bolt/a-members-passkey-yes-moves-a-channel",
+  "under_test_ms": 102000
+}

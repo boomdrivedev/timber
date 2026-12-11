@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 12,
+  "branch": "main",
+  "head": "e746f9264717a9ec2d400b6bd97b24c54b0a59c7",
+  "from": {
+    "agent": "bolt/timber-meets-each-system-through-an-adapter",
+    "worktree": "pull/87",
+    "head": "bolt/timber-meets-each-system-through-an-adapter"
+  },
+  "submitted": "2026-12-08T17:36:07Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3f9d62f812c2851755ffe00d9d9350b6e605c61f",
+    "on": "e89c90deb47e15d6ac0001c498f06288e4b8820c",
+    "submissions": [
+      12
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ac4e319d9c164790e31845694065ae6d52fcfc02",
+  "subject": "bolt/timber-meets-each-system-through-an-adapter",
+  "under_test_ms": 31000
+}

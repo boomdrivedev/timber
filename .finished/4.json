@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 4,
+  "branch": "main",
+  "head": "af67d17e67aea6a35bc2074a3cfe86c3efedd620",
+  "from": {
+    "agent": "fix/main--the-compile-server-check-accepts-the-places-server-in-a-session",
+    "worktree": "pull/85",
+    "head": "fix/main--the-compile-server-check-accepts-the-places-server-in-a-session"
+  },
+  "submitted": "2026-12-08T02:19:59Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "063daeb5dec13dd1b2dd1e36ae23c35dfa4d93f4",
+    "on": "af8d57b018af2d9a85fb1e7bfe855e6e9528934b",
+    "submissions": [
+      4
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4674af749129252dd0253b62d6efd854c42b8c82",
+  "subject": "fix/main--the-compile-server-check-accepts-the-places-server-in-a-session",
+  "under_test_ms": 101000
+}
