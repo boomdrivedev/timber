@@ -5,8 +5,11 @@
 //! from the remote; and status on a host with nothing written; over real
 //! profiles: a bare remote, its address naming `agentplot/site`; machine
 //! A, a clone bound by a file of its own to a plain branch landing, an
-//! OCI layout and a host key the policy lets claim a promotion, which
-//! promotes through `timber::run` as a person's move; and machine B, a
+//! OCI layout and a host key, which signs each version's provenance, and
+//! which asks each person's move through `timber::run`, the stand-in
+//! member's device signing the answered statement as `chuck` in the test
+//! and `timber promote --signed` recording it, the repository committing
+//! the stand-in's trusted root; and machine B, a
 //! second clone on a host with no bindings file, bound to the givens
 //! (a-host-with-no-bindings-file-is-bound-to-the-givens); both keeping
 //! their records in the one drive's store of a state directory between
@@ -15,12 +18,15 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Runs
 //! git, so it is in the binary tier.
 
+use std::cell::RefCell;
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::keyless::member::Device;
+use crate::keyless::StandIn;
 use crate::scratch;
 use crate::scratch::{Repo, Scratch, MAIN, POLICY_FILE};
 use clap::Parser;
@@ -39,8 +45,14 @@ use timber_seams::{
     Name, Revision, SeamResult, SignerId, Version,
 };
 
-/// The identity machine A signs as: a person's key at the desk.
+/// The identity machine A signs as: a host key at the desk.
 const DESK: &str = "desk";
+
+/// The member id the stand-in's authority certifies `chuck`'s device as.
+const CHUCK: &str = "mbr_7Q2";
+
+/// Where the repository commits the stand-in's trusted root.
+const ROOT: &str = ".config/timber/roots/acme.json";
 
 /// `args` asked through `timber::run` in the repository at `at` over
 /// `binding`: the exit and what it printed.
@@ -101,13 +113,15 @@ fn files(dir: &Path, git: bool) -> Vec<(PathBuf, Vec<u8>)> {
 
 /// The scratch remote; machine A, which put two versions of the one
 /// component in its layout, each index carrying the desk's provenance,
-/// and promoted `rc`, which moves by a promotion alone, to the first,
-/// then the second, each a person's move, `beta` and `stable` left
-/// empty; and machine B, a clone of the remote with no bindings file and
-/// an empty home; and the state directory whose drive's store both keep
-/// their records in.
+/// and moved `rc`, which moves by a promotion alone, to the first, then
+/// the second, each a person's move `chuck` signed, `beta` and `stable`
+/// left empty; and machine B, a clone of the remote with no bindings file
+/// and an empty home; the state directory whose drive's store both keep
+/// their records in; and the stand-in instance with `chuck`'s device.
 struct Two {
     scratch: Scratch,
+    stand_in: StandIn,
+    device: RefCell<Device>,
     a: Repo,
     a_binding: PathBuf,
     a_home: PathBuf,
@@ -122,18 +136,24 @@ impl Two {
         Two::with("\"provenance\", \"promotion\"", "")
     }
 
-    /// The same, the desk's `kinds` the policy's `kinds`, each channel
-    /// requiring the desk's provenance, and the policy declaring
+    /// The same, the desk's `kinds` the policy's `kinds`, `chuck` a
+    /// member under the stand-in's root that may claim a promotion, each
+    /// channel requiring the desk's provenance, and the policy declaring
     /// `environments` after its channels.
     fn with(kinds: &str, environments: &str) -> Two {
         let scratch = Scratch::new();
         scratch.named("agentplot/site");
+        let stand_in = StandIn::start();
+        let device = RefCell::new(stand_in.device(CHUCK));
         let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
         let a = scratch.repo.clone();
+        a.write(ROOT, &String::from_utf8(stand_in.root_bytes()).unwrap());
         a.write(
             POLICY_FILE,
             &format!(
                 "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
+                 [roots.acme]\ntrusted_root = \"{ROOT}\"\n\n\
+                 [signers.chuck]\npasskey = \"{CHUCK}@acme\"\nkinds = [\"promotion\"]\n\n\
                  [signers.{DESK}]\nssh = \"{}\"\nkinds = [{kinds}]\n\n\
                  [channels.beta]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.stable]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
@@ -172,6 +192,8 @@ impl Two {
         let b = scratch.clone_as("b");
         scratch::named_origin(&b, &scratch.remote, "agentplot/site");
         let two = Two {
+            stand_in,
+            device,
             b,
             b_home: scratch.path().join("b-host/home"),
             nowhere: scratch.path().join("b-host/config/timber/config.toml"),
@@ -183,7 +205,7 @@ impl Two {
         };
         fs::create_dir_all(&two.b_home).unwrap();
 
-        let binding = two.bind_a(For::Promote).expect("machine A binds");
+        let binding = two.bind_a(For::Publish).expect("machine A binds to sign");
         for (version, revision) in [("0.1.0", &first), ("0.2.0", &second)] {
             let meta = IndexMeta::new(
                 ComponentName::new("repository"),
@@ -208,15 +230,43 @@ impl Two {
                 .expect("the desk's key signs");
             store.attach(&index, &envelope).unwrap();
         }
-        let promote = Ok(binding);
+        drop(binding);
         for args in [
             &["promote", "0.1.0", "--to", "rc"][..],
             &["promote", "0.2.0", "--to", "rc", "--from", "0.1.0"][..],
         ] {
-            let (code, printed) = ask(&promote, &two.a.path, args);
+            let (code, printed) = two.moves(args);
             assert_eq!(code, 0, "{args:?}: {printed}");
         }
         two
+    }
+
+    /// The person's move `args` asks on machine A, signed on `chuck`'s
+    /// device in the test, and recorded with `timber promote --signed`:
+    /// the record's exit and what it printed.
+    fn moves(&self, args: &[&str]) -> (i32, String) {
+        let binding = self.bind_a(For::Promote);
+        let asked: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
+        let (code, printed) = ask(&binding, &self.a.path, &asked);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        let answer: Value = serde_json::from_str(&printed).unwrap();
+        let statement = answer["value"]["statement"]["payload"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{args:?} asked no move to sign: {answer}"));
+        let bundle = self
+            .stand_in
+            .yes(&mut self.device.borrow_mut(), statement.as_bytes());
+        let text = bundle.to_string();
+        let path = self.scratch.path().join(format!(
+            "yes-{}.sigstore.json",
+            Digest::of(text.as_bytes()).hex()
+        ));
+        fs::write(&path, text).unwrap();
+        ask(
+            &binding,
+            &self.a.path,
+            &["promote", "--signed", path.to_str().unwrap()],
+        )
     }
 
     /// The keeper's place: the drive's store in the state directory
@@ -452,13 +502,9 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
     assert_eq!(rebuilt["value"]["published"], ours["value"]["published"]);
     assert_eq!(channel(&rebuilt, "rc")["at"]["value"]["state"], "empty");
 
-    // The next move of rc, a person's promote, brings back its chain from
-    // the claims attached in the store, then appends after it.
-    let (code, printed) = ask(
-        &two.bind_a(For::Promote),
-        &two.a.path,
-        &["promote", "0.1.0", "--to", "rc", "--from", "0.2.0"],
-    );
+    // The next move of rc, a person's move chuck signed, brings back its
+    // chain from the claims attached in the store, then appends after it.
+    let (code, printed) = two.moves(&["promote", "0.1.0", "--to", "rc", "--from", "0.2.0"]);
     assert_eq!(code, 0, "{printed}");
     let after = status(&two.bind_b(), &two.b.path);
     let chain = channel(&after, "rc")["at"]["value"]["chain"]
@@ -479,11 +525,7 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
 #[test]
 fn a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when() {
     let two = Two::new();
-    let (code, printed) = ask(
-        &two.bind_a(For::Promote),
-        &two.a.path,
-        &["promote", "0.1.0", "--to", "beta"],
-    );
+    let (code, printed) = two.moves(&["promote", "0.1.0", "--to", "beta"]);
     assert_eq!(code, 0, "{printed}");
     let before = now();
     let ours = status(&two.bind_b(), &two.b.path);
@@ -574,7 +616,7 @@ fn a_machine_that_never_published_reads_the_same_environments_from_one_store() {
         at: now(),
     };
     let revision = Revision::new(two.a.git(&["rev-parse", "v0.1.0^{commit}"]));
-    let a = two.bind_a(For::Promote).expect("machine A binds");
+    let a = two.bind_a(For::Apply).expect("machine A binds to sign");
     let envelope = a.seams.signers[0]
         .sign(&report.claim(revision), &SignerId::new(DESK))
         .expect("the desk's key signs");
