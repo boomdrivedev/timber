@@ -313,6 +313,11 @@ impl FakeWorld {
         let host = SignerId::new(HOST);
         fakes.signer.hold(&host);
         fakes.signer.in_run(&host, Some(&Branch::new(MAIN)));
+        fakes.signer.member(
+            &SignerId::new(CHUCK),
+            &timber_seams::MemberId::new(MEMBER),
+            &crate::fakes::root(ACME),
+        );
         fakes.projection(&Ecosystem::new(FILE));
         fakes.projection(&Ecosystem::new(IMAGE));
         let environment = Environment {
@@ -877,7 +882,7 @@ impl FakeWorld {
             },
             from: None,
             predecessor: None,
-            asked_by: SignerId::new(signer),
+            asked_by: Some(SignerId::new(signer)),
             asker,
             cause: (asker == Some(timber_seams::Asker::Ci)).then(|| timber_seams::Cause::Publish {
                 revision: self.start.clone(),
@@ -991,6 +996,40 @@ impl Projection for Watched {
 /// the host's.
 pub const GATE: &str = "gate";
 
+/// The person who signs each person's move of the world's channels on
+/// their own device: a member under [`ACME`], whom the fake signer tells
+/// as [`MEMBER`] (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+pub const CHUCK: &str = "chuck";
+
+/// The member id the account certifies [`CHUCK`] as.
+pub const MEMBER: &str = "mbr_7Q2";
+
+/// The root every member of the world is certified under.
+pub const ACME: &str = "acme";
+
+/// [`CHUCK`] as a policy lists it: [`MEMBER`] under [`ACME`], who may
+/// claim a promotion.
+pub fn chuck() -> timber_seams::NamedSigner {
+    crate::fakes::member(
+        &SignerId::new(CHUCK),
+        &timber_seams::MemberId::new(MEMBER),
+        &crate::fakes::root(ACME),
+    )
+}
+
+/// The host as a policy lists it, main's CI job, which builds each version
+/// in a run on `main`: one of a channel's promoters, so a person's move of
+/// a channel bound to no other finds the version's build record.
+pub fn builder() -> timber_seams::NamedSigner {
+    timber_seams::NamedSigner {
+        id: SignerId::new(HOST),
+        verified_by: format!("{HOST}'s key"),
+        kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
+        checks: vec![],
+        root: None,
+    }
+}
+
 /// The moment the world's moves are made at, in seconds since the Unix
 /// epoch.
 pub const WHEN: u64 = 1_767_225_600;
@@ -1075,15 +1114,18 @@ impl FakeWorld {
     /// The fake policy for `channel`, of the one component: where
     /// `rebuild`, a rebuild by [`REBUILDER`] required, the rebuild signer
     /// named for rebuilds; bound to `bound_to` where it names a channel;
-    /// and the signer [`GATE`] names, which the policy lets claim a
-    /// promotion, its one promoter and, naming no approvers, who may sign a
-    /// person's move of it (a-channel-move-is-signed-by-whoever-makes-it).
+    /// promoted by the signer [`GATE`] names and the host, main's CI job,
+    /// which builds each version; and, naming no approvers, [`CHUCK`], the
+    /// one member it lets claim a promotion, who may sign a person's move
+    /// of it (a-channel-move-is-signed-by-whoever-makes-it,
+    /// a-yes-that-moves-a-channel-is-the-members-signed-ask).
     pub fn channel_policy(&self, channel: &str, rebuild: bool, bound_to: Option<&str>) {
         let named = |id: &str, kinds: &[ClaimKind]| timber_seams::NamedSigner {
             id: SignerId::new(id),
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
             checks: vec![],
+            root: None,
         };
         let gate = named(GATE, &[ClaimKind::Promotion]);
         let mut claims = Vec::new();
@@ -1101,14 +1143,14 @@ impl FakeWorld {
             timber_seams::Required::Channel {
                 claims,
                 bound_to: bound_to.map(ChannelName::new),
-                promoted_by: vec![gate.clone()],
-                approvers: Approvers::NoneNamed(vec![gate]),
+                promoted_by: vec![gate, builder()],
+                approvers: Approvers::NoneNamed(vec![chuck()]),
             },
         );
     }
 
-    /// What a promotion of `channel` to `to` on `main` is asked, the gate
-    /// asking and signing at [`WHEN`].
+    /// What a person's move of `channel` to `to` on `main` is asked at
+    /// [`WHEN`].
     pub fn promote_ask(&self, channel: &str, to: timber_core::To) -> timber_core::PromoteAsk {
         timber_core::PromoteAsk {
             branch: self.main.clone(),
@@ -1116,9 +1158,56 @@ impl FakeWorld {
             channel: ChannelName::new(channel),
             to,
             from: None,
-            signer: SignerId::new(GATE),
             at: WHEN,
         }
+    }
+
+    /// The person's move `ask` names, asked over the world's seams: the
+    /// move for a member to sign, nothing signed or appended.
+    pub fn ask_move(&self, ask: &timber_core::PromoteAsk) -> SeamResult<timber_core::Asked> {
+        timber_core::promote(&self.seams(), &self.history(), ask)
+    }
+
+    /// The statement of the move `asked` answered, signed as `signer` on a
+    /// device of its own, as a member signs on theirs: no signer the world
+    /// bound is asked to sign it. A panic where the ask answered no move.
+    pub fn signed_as(&self, asked: &timber_core::Asked, signer: &str) -> timber_seams::Envelope {
+        let timber_core::Asked::Move { statement, .. } = asked else {
+            panic!("the ask answered no move to sign: {asked:?}")
+        };
+        let unsigned = timber_seams::Envelope::signed(
+            &statement.payload_type,
+            statement.payload.as_bytes().to_vec(),
+            timber_seams::Signature {
+                signer: SignerId::new(signer),
+                keyid: String::new(),
+                sig: vec![],
+                material: None,
+            },
+        );
+        let claim = Claim::from_envelope(&unsigned).expect("the statement holds a claim");
+        let device = FakeSigner::new();
+        device.hold(&SignerId::new(signer));
+        device
+            .sign(&claim, &SignerId::new(signer))
+            .expect("the device holds its member")
+    }
+
+    /// The move `envelope`, a member's signed move, recorded on `main` over
+    /// the world's seams at [`WHEN`].
+    pub fn record_move(
+        &self,
+        envelope: &timber_seams::Envelope,
+    ) -> SeamResult<timber_core::Promoted> {
+        timber_core::record_signed(
+            &self.seams(),
+            &self.history(),
+            &timber_core::RecordAsk {
+                branch: self.main.clone(),
+                envelope: envelope.clone(),
+                at: WHEN,
+            },
+        )
     }
 
     /// The fakes as the one binding with a signer holding `id` bound
@@ -1147,9 +1236,21 @@ impl FakeWorld {
             .count()
     }
 
-    /// The promotion `ask` names, over [`FakeWorld::seams_as_gate`].
+    /// The person's move `ask` names, asked, signed by `signer` on a device
+    /// of its own and recorded; the ask's answer where it refused.
+    pub fn moved_by(
+        &self,
+        ask: &timber_core::PromoteAsk,
+        signer: &str,
+    ) -> SeamResult<timber_core::Promoted> {
+        let asked = self.ask_move(ask)?;
+        self.record_move(&self.signed_as(&asked, signer))
+    }
+
+    /// The person's move `ask` names, asked, signed by [`CHUCK`] and
+    /// recorded ([`FakeWorld::moved_by`]).
     pub fn promote(&self, ask: &timber_core::PromoteAsk) -> SeamResult<timber_core::Promoted> {
-        timber_core::promote(&self.seams_as_gate(), &self.history(), ask)
+        self.moved_by(ask, CHUCK)
     }
 }
 
@@ -1193,23 +1294,26 @@ impl FakeWorld {
         self.promote_fake_naming(channel, version, None)
     }
 
-    /// What [`FakeWorld::promote_fake`] appends, naming a person's move:
-    /// for a world that applies or moves from the head, of a channel whose
-    /// policy names the gate among who may sign a person's move, as
-    /// [`FakeWorld::channel_policy`] does, and that no `after` makes
-    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    /// What [`FakeWorld::promote_fake`] appends, naming a person's move
+    /// [`CHUCK`] signed and no one who asked: for a world that applies or
+    /// moves from the head, of a channel whose policy names chuck among who
+    /// may sign a person's move, as [`FakeWorld::channel_policy`] does, and
+    /// that no `after` makes (a-channel-move-is-signed-by-whoever-makes-it,
+    /// a-yes-that-moves-a-channel-is-the-members-signed-ask).
     pub fn promote_fake_by_person(&self, channel: &str, version: &str) -> Digest {
         self.promote_fake_naming(channel, version, Some(timber_seams::Asker::Person))
     }
 
     /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
-    /// or none.
+    /// or none: a person's move chuck signs, and any other the gate.
     fn promote_fake_naming(
         &self,
         channel: &str,
         version: &str,
         asker: Option<timber_seams::Asker>,
     ) -> Digest {
+        let person = asker == Some(timber_seams::Asker::Person);
+        let signer = if person { CHUCK } else { GATE };
         let channel = ChannelId::new(None, ChannelName::new(channel));
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
@@ -1232,7 +1336,7 @@ impl FakeWorld {
             },
             from,
             predecessor: predecessor.clone(),
-            asked_by: SignerId::new(GATE),
+            asked_by: (!person).then(|| SignerId::new(GATE)),
             asker,
             cause: None,
             policy: timber_seams::Satisfied {
@@ -1241,11 +1345,11 @@ impl FakeWorld {
             },
             at: PROMOTED + made,
         };
-        let gate = FakeSigner::new();
-        gate.hold(&SignerId::new(GATE));
-        let envelope = gate
-            .sign(&promotion.claim(self.head.clone()), &SignerId::new(GATE))
-            .expect("the gate's signer holds its identity");
+        let theirs = FakeSigner::new();
+        theirs.hold(&SignerId::new(signer));
+        let envelope = theirs
+            .sign(&promotion.claim(self.head.clone()), &SignerId::new(signer))
+            .expect("their signer holds their identity");
         timber_seams::Ledger::append(
             &self.fakes.ledger,
             &channel,

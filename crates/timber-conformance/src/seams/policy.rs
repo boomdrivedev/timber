@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, BuildTask, ChannelId, ChannelName, Check, ClaimKind,
     Component, ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, Ecosystem,
-    EnvironmentName, HeldChannel, Moves, NamedSigner, OutputName, Policy, Required, RequiredClaim,
-    Revision, Seam, SignerId, TargetProfile, TargetTable,
+    EnvironmentName, HeldChannel, MemberId, Moves, NamedSigner, OutputName, Policy, Required,
+    RequiredClaim, Revision, Root, Seam, SignerId, TargetProfile, TargetTable,
 };
 
 use crate::seams::{absent, unreadable};
@@ -65,6 +65,11 @@ pub trait PolicyRig: Rig {
     /// The policy made unreachable, every operation answering unreadable,
     /// and the words it answers with.
     fn unreachable(&self) -> String;
+
+    /// The trusted root named `name` as the rig's profile reads one, so a
+    /// member listed under it is read as a member
+    /// (another-systems-root-counts-only-where-the-policy-names-it).
+    fn root(&self, name: &str) -> Root;
 }
 
 /// An environment as a repository declares it: its name, the channel it
@@ -219,6 +224,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
@@ -696,12 +702,18 @@ fn ids(signers: &[NamedSigner]) -> Vec<&str> {
 
 /// The policy for a channel declared by hand names its promoters, who
 /// may sign the policy's move of it, and who may sign a person's move:
-/// the approvers it names, or, where it names none, each signer the
-/// policy lets claim a promotion, which it answers as no approvers named
-/// (a-channel-move-is-signed-by-whoever-makes-it).
+/// the approvers it names, each a member, or, where it names none, each
+/// member the policy lets claim a promotion, which it answers as no
+/// approvers named; and no member is among the promoters
+/// (a-channel-move-is-signed-by-whoever-makes-it,
+/// a-yes-that-moves-a-channel-is-the-members-signed-ask).
 fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     let main = named("main", &[ClaimKind::Promotion], &[]);
-    let desk = named("desk", &[ClaimKind::Promotion], &[]);
+    let desk = crate::fakes::member(
+        &SignerId::new("desk"),
+        &MemberId::new("mbr_desk"),
+        &rig.root("acme"),
+    );
     let promotion = RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
@@ -729,7 +741,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
                 claims: vec![promotion],
                 bound_to: None,
                 promoted_by: vec![main.clone()],
-                approvers: Approvers::NoneNamed(vec![desk, main]),
+                approvers: Approvers::NoneNamed(vec![desk]),
             },
         ),
     ]);
@@ -761,7 +773,12 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     );
     assert_eq!(
         ids(approvers.signers()),
-        ["desk", "main"],
-        "a channel naming no approvers is signed for a person by each signer the policy lets claim a promotion"
+        ["desk"],
+        "a channel naming no approvers is signed for a person by each member the policy lets claim a promotion"
+    );
+    assert_eq!(
+        ids(edge.promoted_by()),
+        ["main"],
+        "a member is among edge's promoters, or a promoter is missing"
     );
 }

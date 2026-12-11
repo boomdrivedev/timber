@@ -94,6 +94,7 @@ fn named(id: &str, kind: ClaimKind, checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: vec![kind],
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 

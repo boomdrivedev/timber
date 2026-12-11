@@ -29,11 +29,20 @@ A move is signed by whoever makes it, and there is no gate:
   claim names its asker's kind, `ci`, and its cause: the publish it
   follows, by the version's revision and the index its name resolved to,
   or the environments' reports it moved on, by their digests.
-- **A person's move**, `timber promote`, is signed by the person's key,
-  one the channel's approvers name, or, where the channel names none, one
-  the policy lets claim a promotion, and never in a CI job's run. Its
-  claim names its asker's kind, `person`, and no cause. A channel an
-  `after` makes takes no person's move.
+- **A person's move** is asked by `timber promote`, which checks it but
+  for its signature and signs nothing, and is signed by a member of your
+  account with their passkey on their own device: one of the channel's
+  approvers, or, where the channel names none, a member the policy lets
+  claim a promotion, listed under the trusted root the policy names.
+  `timber promote --signed` records the member's move as they made it,
+  and nothing countersigns it. It counts only through a member's
+  signature told under that root: a host key's, a key service's or a
+  workflow identity's person's move counts for no move, and so does one
+  made in a CI job's run. Its claim names its asker's kind, `person`,
+  no cause and no one who asked: who asked is the member its signature
+  names. For a channel bound to no other, the version's build record is
+  asked as for the policy's move. A channel an `after` makes takes no
+  person's move.
 - **A move whose claim names no asker's kind**, such as one made before
   the kinds were named, names no one who made it, so it counts for no
   move, whoever signed it. Its claim still reads, and the channel is read
@@ -51,13 +60,17 @@ the move before it left the channel, for a bound channel that the chain
 of the channel it is bound to held the version, for the policy's move
 the version's build record, and the claims its version carries.
 
-Each move is told before it is appended. `timber follow` and
-`timber promote` sign their move, then verify their own signature through the
-list its kind names, with the run it was made in, and only then ask the
-keeper to append it. A move no apply would count, such as one a host
-signs as a name whose key or identity it does not hold, or one made in a
-run on another branch, is refused and recorded as a refusal of
-`promote`, and nothing is appended, attached or moved.
+Each move is told before it is appended. `timber follow` signs its move,
+then verifies its own signature through the list its kind names, with
+the run it was made in, and only then asks the keeper to append it.
+`timber promote --signed` tells the member's move it is given in the
+same way, through the channel's approvers, with its predecessor the
+chain's head, and judges the version at the landed head. A move no
+apply would count, such as one a host signs as a name whose key or
+identity it does not hold, one made in a run on another branch, one a
+key signed for a person, or a member's move asked before another move
+landed, is refused and recorded as a refusal of `promote`, and nothing
+is appended, attached or moved; the member signs a move asked again.
 
 ## The chain a move brings
 

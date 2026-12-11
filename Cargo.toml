@@ -67,6 +67,14 @@ sigstore-verify = "0.18"
 # The tests' stand-in Sigstore instance writes its certificates, the
 # workflow identity signer's certificate authority's, in X.509's DER.
 x509-cert = "0.2"
+# The passkey signer (143): passkey-rs's types for a recorded assertion's
+# client data and authenticator data, and coset for the credential's COSE
+# key, at exact versions; the tests' stand-in member's device makes its
+# passkey in software with passkey-rs's authenticator.
+coset = "=0.4.2"
+passkey-types = "=0.6.1"
+passkey-authenticator = "=0.6.1"
+passkey-crypto = "=0.1.2"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
 tar = "0.4"
 tempfile = "3"

@@ -1,0 +1,11 @@
+---
+source: crates/timber/src/commands/command_line.rs
+expression: parsed(&case)
+input_file: crates/timber/src/commands/wrong/a-signed-move-and-a-channel-to-promote.args
+---
+timber promote --signed yes.sigstore.json --to stable: exit 2
+error: the argument '--signed <SIGNED>' cannot be used with '--to <TO>'
+
+Usage: timber promote <VERSION|--back|--signed <SIGNED>>
+
+For more information, try '--help'.

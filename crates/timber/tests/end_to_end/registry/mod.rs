@@ -846,7 +846,7 @@ pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix:
             },
             from: None,
             predecessor: None,
-            asked_by: SignerId::new("gate"),
+            asked_by: Some(SignerId::new("gate")),
             asker: None,
             cause: None,
             policy: Satisfied {

@@ -22,7 +22,7 @@ use timber_seams::{
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, HOST, STABLE, TARGET, WHEN};
+use crate::world::{FakeWorld, Write, CHUCK, HOST, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "after";
@@ -95,6 +95,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     }
 }
 
@@ -127,7 +128,15 @@ fn bound(
                     .collect(),
             )
         } else {
-            Approvers::Named(approvers.iter().map(|a| named(a, &[])).collect())
+            Approvers::Named(
+                approvers
+                    .iter()
+                    .map(|a| match *a {
+                        CHUCK => crate::world::chuck(),
+                        a => named(a, &[]),
+                    })
+                    .collect(),
+            )
         },
     }
 }
@@ -358,16 +367,10 @@ fn the_newest_report_across_a_rollback(world: &FakeWorld) {
     );
 }
 
-/// `first`'s channel moved `to`, asked by `desk`.
-fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
-    let ask = timber_core::PromoteAsk {
-        signer: SignerId::new(DESK),
-        ..world.promote_ask(FIRST, to)
-    };
-    moved(
-        timber_core::promote(&world.seams_signing_as(DESK), &world.history(), &ask),
-        step,
-    );
+/// `first`'s channel moved `to` by `chuck`'s person's move: asked,
+/// signed on chuck's device and recorded.
+fn chuck_moves_first(world: &FakeWorld, to: To, step: &str) {
+    moved(world.promote(&world.promote_ask(FIRST, to)), step);
 }
 
 /// The policy's move on the environments' reports, the host asking at
@@ -421,7 +424,7 @@ fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
     let indexes = published(world);
     world.fakes.policy.require(
         Audience::Channel(channel(FIRST)),
-        bound(vec![], STABLE, &[DESK], &[DESK]),
+        bound(vec![], STABLE, &[DESK], &[CHUCK]),
     );
     world.fakes.policy.after(
         &channel(SECOND),
@@ -429,14 +432,14 @@ fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
         &[reporter()],
         bound(vec![], FIRST, &[HOST], &[]),
     );
-    declared(world, FIRST, channel(FIRST), true, &[DESK]);
+    declared(world, FIRST, channel(FIRST), true, &[CHUCK]);
     declares(world, SECOND, channel(SECOND));
     indexes
 }
 
 fn s16(world: &FakeWorld) {
     let (first, second) = s16_world(world);
-    desk_moves_first(
+    chuck_moves_first(
         world,
         to("0.1.0"),
         "first to 0.1.0, which it holds before S16",
@@ -444,7 +447,7 @@ fn s16(world: &FakeWorld) {
     never_ahead(world, "before step 1");
 
     // 1: desk asks for first to move to 0.2.0, and second stays empty.
-    desk_moves_first(world, to("0.2.0"), "step 1, desk's asking");
+    chuck_moves_first(world, to("0.2.0"), "step 1, desk's asking");
     assert_eq!(
         head_of(world, FIRST),
         Some(second.clone()),
@@ -481,7 +484,7 @@ fn s16(world: &FakeWorld) {
     };
     assert_eq!(
         head.asked_by,
-        SignerId::new(HOST),
+        Some(SignerId::new(HOST)),
         "step 2: second's move is signed by another than its promoter"
     );
     assert_eq!(
@@ -510,7 +513,7 @@ fn s16(world: &FakeWorld) {
 
     // 3: first is moved back, applied and reports 0.1.0, and second
     // follows back.
-    desk_moves_first(world, To::Back, "step 3, desk's asking back");
+    chuck_moves_first(world, To::Back, "step 3, desk's asking back");
     never_ahead(world, "step 3, first moved back");
     ok(
         applied(world, FIRST, WHEN + 120),
@@ -542,11 +545,7 @@ fn s16(world: &FakeWorld) {
     // (an-after-channel-moves-only-to-what-every-environment-last-reported).
     let writes = world.writes().len();
     let signs = sign_calls(world);
-    let ask = timber_core::PromoteAsk {
-        signer: SignerId::new(HOST),
-        ..world.promote_ask(SECOND, To::Version(Version::new("0.2.0")))
-    };
-    let answer = timber_core::promote(&world.seams(), &world.history(), &ask);
+    let answer = world.ask_move(&world.promote_ask(SECOND, To::Version(Version::new("0.2.0"))));
     let Err(SeamError::Refused(refusal)) = &answer else {
         panic!("step 4: asking second to 0.2.0 answered {answer:?}, not refused")
     };
@@ -584,7 +583,7 @@ mod tests {
     fn a_move_ahead_of_firsts_report_fails_naming_the_step_and_the_two_indexes() {
         let world = FakeWorld::new();
         let (first, second) = s16_world(&world);
-        desk_moves_first(&world, to("0.1.0"), "first to 0.1.0");
+        chuck_moves_first(&world, to("0.1.0"), "first to 0.1.0");
         ok(applied(&world, FIRST, WHEN), "the apply of first");
         world.promote_fake(SECOND, "0.2.0");
         let failed = catch_unwind(AssertUnwindSafe(|| never_ahead(&world, "step 2")))

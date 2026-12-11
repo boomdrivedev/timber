@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber/src/profiles/policy/file/wrong/a-manual-environments-approver-by-a-key-service.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, cache, declarations: answered
+channels, the channel beta, environments: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [environments.prod] names the approver ops, which [signers.ops] lists by no passkey, and an approver is a member listed by passkey: a person's move counts only through a member's signature

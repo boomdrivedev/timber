@@ -6,6 +6,6 @@ input_file: crates/timber/src/commands/wrong/a-version-and-back-to-promote.args
 timber promote 0.2.0 --back --to stable: exit 2
 error: the argument '[VERSION]' cannot be used with '--back'
 
-Usage: timber promote --to <TO> <VERSION|--back>
+Usage: timber promote --to <TO> <VERSION|--back|--signed <SIGNED>>
 
 For more information, try '--help'.

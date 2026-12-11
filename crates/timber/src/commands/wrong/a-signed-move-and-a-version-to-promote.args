@@ -1,0 +1,2 @@
+# A signed move and a version together, which promote takes one at a time.
+promote 0.2.0 --signed yes.sigstore.json

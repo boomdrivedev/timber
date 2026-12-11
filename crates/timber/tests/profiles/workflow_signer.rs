@@ -215,6 +215,7 @@ fn listed(id: &str, identity: &str) -> timber_seams::NamedSigner {
         verified_by: identity.into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -268,6 +269,7 @@ fn verified_with_every_service_gone_names_main_and_its_run_on_main() {
             signer: main(),
             expired: false,
             ran: on_main(),
+            member: None,
         }
     );
     assert_eq!(
@@ -551,6 +553,7 @@ fn an_envelope_a_job_signed_under_the_public_good_instance_is_refused_under_the_
                 branch: Some(timber_seams::Branch::new("main")),
                 revision: Revision::new(revision),
             }),
+            member: None,
         }
     );
     let stand_in = StandIn::start();
@@ -572,6 +575,11 @@ const EXPIRED: &str = "a workflow identity has no standing that lapses: its cert
 /// workflow identity plays.
 const UNREACHABLE: &str = "a workflow identity's verify reaches no service; a service that \
                            cannot be reached at sign is the profile's own test";
+
+/// Why the scenario of a root that rotated is not one a workflow
+/// identity plays.
+const NO_ROOT: &str = "a workflow identity verifies under the root of the Sigstore instance the \
+                       host binds, read once when it is bound, and under no root a policy names";
 
 /// The signer group's rig over a fresh stand-in instance, the profile
 /// bound to sign as `main` in a run of `ci.yml` on `main`.
@@ -637,6 +645,10 @@ impl timber_conformance::seams::signer::SignerRig for StandInRig {
     fn offline(&self) {
         self.stand_in.stop();
     }
+
+    fn rotate(&self) {
+        timber_conformance::not_applicable(NO_ROOT)
+    }
 }
 
 #[test]
@@ -658,6 +670,7 @@ fn the_workflow_identity_keeps_the_signers_contract() {
         [
             ("an expired identity", EXPIRED),
             ("a signer that cannot be reached", UNREACHABLE),
+            ("a root that rotated", NO_ROOT),
         ],
         "{report}"
     );

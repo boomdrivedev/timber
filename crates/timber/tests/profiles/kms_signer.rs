@@ -144,6 +144,10 @@ impl SignerRig for StandInRig {
     fn offline(&self) {
         timber_conformance::not_applicable(kms::OFFLINE)
     }
+
+    fn rotate(&self) {
+        timber_conformance::not_applicable(kms::NO_ROOT)
+    }
 }
 
 #[test]
@@ -161,7 +165,10 @@ fn the_kms_key_keeps_the_signers_contract() {
         .collect();
     assert_eq!(
         not_applicable,
-        [("verified with no service reached", kms::OFFLINE)],
+        [
+            ("verified with no service reached", kms::OFFLINE),
+            ("a root that rotated", kms::NO_ROOT),
+        ],
         "{report}"
     );
 }
@@ -463,6 +470,7 @@ fn verified_on_a_host_bound_to_no_key() {
             signer: SignerId::new("fleet"),
             expired: false,
             ran: None,
+            member: None,
         })
     );
 }
@@ -480,6 +488,7 @@ fn the_name_the_envelope_gives_decides_nothing() {
             signer: SignerId::new("fleet"),
             expired: false,
             ran: None,
+            member: None,
         })
     );
 }
@@ -586,6 +595,7 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
             signer: SignerId::new("fleet"),
             expired: true,
             ran: None,
+            member: None,
         })
     );
     world.stand_in.set_state(&world.key, "Enabled");
@@ -595,6 +605,7 @@ fn a_disabled_key_is_told_expired_and_enabled_again_not() {
             signer: SignerId::new("fleet"),
             expired: false,
             ran: None,
+            member: None,
         })
     );
 }

@@ -452,6 +452,7 @@ mod tests {
                 verified_by: format!("{CI}'s key"),
                 kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
+                root: None,
             }],
             asked_of: AskedOf::Every,
         }
@@ -496,7 +497,7 @@ mod tests {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: ci.clone(),
+                asked_by: Some(ci.clone()),
                 asker: Some(timber_seams::Asker::Ci),
                 cause: Some(timber_seams::Cause::Publish {
                     revision: Revision::new("p1b11s4"),

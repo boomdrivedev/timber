@@ -210,6 +210,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
@@ -270,7 +271,7 @@ fn promoted_as(index: &Digest, asker: Option<Asker>, signer: &str) -> Envelope {
         },
         from: None,
         predecessor: None,
-        asked_by: SignerId::new(signer),
+        asked_by: Some(SignerId::new(signer)),
         asker,
         cause: (asker == Some(Asker::Ci)).then(|| Cause::Publish {
             revision: Revision::new("p1b11s4"),
@@ -385,6 +386,7 @@ fn trusts(ids: &[&str]) -> Vec<NamedSigner> {
             verified_by: format!("the host's key for {id}"),
             kinds: vec![],
             checks: vec![],
+            root: None,
         })
         .collect()
 }
@@ -435,6 +437,7 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
             verified_by: format!("the host's key for {id}"),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         })
         .collect();
     let promotion = RequiredClaim {

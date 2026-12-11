@@ -182,6 +182,7 @@ fn the_modules_files_are_read_as_written() {
             verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGt host-b".into(),
             kinds: vec![],
             checks: vec![],
+            root: None,
         }]
     );
 
@@ -568,7 +569,7 @@ fn with_no_signing_the_host_only_verifies() {
     profiles::store::layout::Layout::create(&layout).unwrap();
     let binding = bound(&host, &layout, false, For::Verify).unwrap();
     assert_eq!(binding.signer, None);
-    assert_eq!(binding.seams.signers.len(), 3);
+    assert_eq!(binding.seams.signers.len(), 4);
     for signer in &binding.seams.signers {
         match signer.sign(&claim(), &SignerId::new("laptop")) {
             Err(SeamError::Absent(a)) => {
@@ -727,11 +728,11 @@ fn an_apply_signs_as_the_signer_signing_names_and_binds_every_other_verify_only(
     profiles::store::layout::Layout::create(&layout).unwrap();
     let binding = bound(&host, &layout, true, For::Apply).unwrap();
     assert_eq!(binding.signer, Some(SignerId::new("laptop")));
-    let promote = bound(&host, &layout, true, For::Promote).unwrap();
+    let follow = bound(&host, &layout, true, For::Follow).unwrap();
     assert_eq!(
         binding.seams.signers.len(),
-        promote.seams.signers.len(),
-        "an apply binds other signers than a promote"
+        follow.seams.signers.len(),
+        "an apply binds other signers than a follow"
     );
     for signer in &binding.seams.signers[1..] {
         match signer.sign(&claim(), &SignerId::new("laptop")) {
@@ -744,17 +745,17 @@ fn an_apply_signs_as_the_signer_signing_names_and_binds_every_other_verify_only(
     }
 }
 
-// Requirement: `timber follow` binds as promote does
+// Requirement: `timber follow` binds the host's signer to sign each move
 
 #[test]
-fn follow_binds_as_promote_does_its_signer_the_one_signing_names_every_other_verify_only() {
+fn follow_binds_the_signer_signing_names_to_sign_and_every_other_verify_only() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
     profiles::store::layout::Layout::create(&layout).unwrap();
     let promote = bound(&host, &layout, true, For::Promote).unwrap();
     let follow = bound(&host, &layout, true, For::Follow).unwrap();
     assert_eq!(follow.signer, Some(SignerId::new("laptop")));
-    assert_eq!(follow.signer, promote.signer);
+    assert_eq!(promote.signer, None, "a promote bound a signer to sign");
     assert_eq!(follow.store, promote.store);
     assert_eq!(follow.drive, promote.drive);
     assert_eq!(
@@ -863,7 +864,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         .bind(&repo, For::Status)
         .unwrap_or_else(|not| panic!("status bound nothing: {not}"));
     assert_eq!(binding.signer, None, "status names a signer");
-    assert_eq!(binding.seams.signers.len(), 3);
+    assert_eq!(binding.seams.signers.len(), 4);
     for signer in &binding.seams.signers {
         for identity in [ARN, "laptop"] {
             match signer.sign(&claim(), &SignerId::new(identity)) {
@@ -881,6 +882,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         verified_by: ARN.into(),
         kinds: Vec::new(),
         checks: Vec::new(),
+        root: None,
     };
     let host_key = binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet));
     assert!(
@@ -1086,6 +1088,7 @@ fn a_signer_trusted_is_named_with_its_key_and_no_claim_of_its_own() {
         verified_by: GATE_KEY.into(),
         kinds: vec![],
         checks: vec![],
+        root: None,
     };
     assert_eq!(host.read().unwrap().trust, std::slice::from_ref(&gate));
     let binding = host.bind(host.dir.path(), For::Sync).unwrap();
@@ -1841,7 +1844,7 @@ fn given_signer(host: &Host) -> SignerId {
 /// of the landing's own, at `head`, is bound to the given profiles: the
 /// given layout, a plain branch reading the repository's own refs, the
 /// keeper the drive's store, which keeps no records for a checkout whose
-/// remote names no repository, both signers, and the host's own publish
+/// remote names no repository, every signer profile, and the host's own publish
 /// telling its gate.
 fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams::Revision) {
     assert_eq!(binding.store, given_store(host));
@@ -1854,7 +1857,7 @@ fn assert_given(host: &Host, binding: &Binding, repo: &Path, head: &timber_seams
         branch()
     );
     unnamed_keeper(binding);
-    assert_eq!(binding.seams.signers.len(), 3);
+    assert_eq!(binding.seams.signers.len(), 4);
 }
 
 /// That `binding`'s keeper, in a checkout whose remote names no
@@ -1889,7 +1892,7 @@ fn no_file_and_an_empty_file_bind_the_given_profiles() {
         }
         let promote = host.bind(&repo, For::Promote).unwrap();
         assert_given(&host, &promote, &repo, &head);
-        assert_eq!(promote.signer, Some(given_signer(&host)));
+        assert_eq!(promote.signer, None, "a promote bound a signer to sign");
         assert_eq!(host.file().exists(), text.is_some(), "a file was written");
         assert!(
             !host.data().join(profiles::signer::HOST_KEY).exists(),
@@ -1916,7 +1919,7 @@ fn status_with_no_file_binds_the_given_landing_and_the_drives_store_and_makes_no
     // every operation with the opening's words, and none is made.
     answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
     assert_eq!(binding.signer, None);
-    assert_eq!(binding.seams.signers.len(), 3);
+    assert_eq!(binding.seams.signers.len(), 4);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
     assert_eq!(files(host.dir.path()), before, "binding status made a file");
 }
@@ -2306,7 +2309,7 @@ fn each_wrong_bindings_file_answers_as_its_snapshot() {
     });
 }
 
-// Requirement: promote binds no workflow identity; A host signing as a
+// Requirement: Promote binds no signer to sign; A host signing as a
 // workflow identity trusts it only through `[trust]`
 
 /// main's workflow identity, as `[trust.main]` and a policy list it.
@@ -2331,25 +2334,115 @@ fn a_ci_jobs_host(host: &Host, layout: &Path, trusted: bool) {
     ));
 }
 
+/// That each signer `binding` binds answers absent asked to sign as
+/// `identity`, so none signs a move, and the profiles it binds, in order.
+fn none_signs_as(binding: &Binding, identity: &str) -> Vec<String> {
+    binding
+        .seams
+        .signers
+        .iter()
+        .map(
+            |signer| match signer.sign(&claim(), &SignerId::new(identity)) {
+                Err(SeamError::Absent(a)) => {
+                    assert_eq!(a.source.seam, Seam::Signer, "{a:?}");
+                    a.source.profile
+                }
+                other => panic!("a signer bound for promote answered {other:?}"),
+            },
+        )
+        .collect()
+}
+
+/// Every signer profile, verify-only, as a binding that signs nothing
+/// orders them: the passkey profile last.
+const VERIFY_ONLY: [&str; 4] = ["host key", "KMS key", "workflow identity", "passkey"];
+
 #[test]
-fn a_ci_jobs_host_is_refused_a_promote_naming_signing_before_anything_is_read() {
+fn a_ci_jobs_promote_binds_no_signer_to_sign_and_its_follow_signs_as_main() {
     let host = Host::new();
     let layout = host.dir.path().join("layout");
     a_ci_jobs_host(&host, &layout, false);
-    match host.bind(host.dir.path(), For::Promote) {
-        Err(SeamError::Refused(r)) => {
-            let said = r.said.unwrap_or_default();
-            assert!(said.contains("[signing]"), "{said}");
-            assert!(
-                said.contains("a person's move is never signed by a CI job's identity"),
-                "{said}"
-            );
-        }
-        other => panic!("a CI job's promote was bound: {:?}", other.err()),
-    }
+    let promote = host.bind(host.dir.path(), For::Promote).unwrap();
+    assert_eq!(promote.signer, None, "a CI job's promote bound a signer");
+    assert_eq!(none_signs_as(&promote, "main"), VERIFY_ONLY);
     let follow = host.bind(host.dir.path(), For::Follow).unwrap();
     assert_eq!(follow.signer, Some(SignerId::new("main")));
-    assert_eq!(follow.seams.signers.len(), 3);
+    assert_eq!(follow.seams.signers.len(), 4);
+}
+
+#[test]
+fn a_promote_on_a_host_key_host_binds_every_signer_verify_only() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let promote = bound(&host, &layout, true, For::Promote).unwrap();
+    assert_eq!(promote.signer, None);
+    assert_eq!(none_signs_as(&promote, "laptop"), VERIFY_ONLY);
+}
+
+#[test]
+fn a_promote_with_no_file_reads_and_makes_no_host_key() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    // A public half no read could parse, so a binding that read it would
+    // say so.
+    let public = host
+        .data()
+        .join(format!("{}.pub", profiles::signer::HOST_KEY));
+    fs::create_dir_all(public.parent().unwrap()).unwrap();
+    fs::write(&public, "no key here\n").unwrap();
+    let promote = host
+        .bind(&repo, For::Promote)
+        .unwrap_or_else(|not| panic!("promote bound nothing: {not}"));
+    assert_eq!(promote.signer, None);
+    assert_eq!(none_signs_as(&promote, "laptop"), VERIFY_ONLY);
+    assert!(
+        matches!(
+            host.bind(&repo, For::Publish),
+            Err(SeamError::Unreadable(_))
+        ),
+        "a publish read no host key's public half"
+    );
+    assert!(
+        !host.data().join(profiles::signer::HOST_KEY).exists(),
+        "binding made a key"
+    );
+}
+
+// Requirement: Every host binds the passkey profile for verify
+
+#[test]
+fn every_host_binds_the_passkey_profile_last_and_verify_only() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    for (signing, command) in [
+        (true, For::Verify),
+        (true, For::Publish),
+        (true, For::Follow),
+        (true, For::Apply),
+        (true, For::Status),
+        (false, For::Sync),
+        (false, For::Rebuild),
+    ] {
+        let binding = bound(&host, &layout, signing, command).unwrap();
+        let last = binding.seams.signers.last().expect("a signer is bound");
+        match last.sign(&claim(), &SignerId::new("laptop")) {
+            Err(SeamError::Absent(a)) => {
+                assert_eq!(
+                    a.source,
+                    profiles::signer::passkey::Passkeys::source(),
+                    "{command:?}"
+                );
+                assert!(a.what.contains("on their own device"), "{a:?}");
+            }
+            other => panic!("{command:?}'s last signer answered {other:?}"),
+        }
+        assert_eq!(binding.seams.signers.len(), 4, "{command:?}");
+    }
+    let status = bound(&host, &layout, true, For::Status).unwrap();
+    assert_eq!(status.signer, None, "status names a signer");
 }
 
 #[test]
@@ -2368,9 +2461,10 @@ fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
             verified_by: MAIN_WORKFLOW.into(),
             kinds: vec![],
             checks: vec![],
+            root: None,
         }]
     );
     let status = host.bind(host.dir.path(), For::Status).unwrap();
     assert_eq!(status.signer, None);
-    assert_eq!(status.seams.signers.len(), 3);
+    assert_eq!(status.seams.signers.len(), 4);
 }

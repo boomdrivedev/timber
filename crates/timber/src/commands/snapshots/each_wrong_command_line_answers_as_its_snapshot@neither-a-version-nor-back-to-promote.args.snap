@@ -5,8 +5,8 @@ input_file: crates/timber/src/commands/wrong/neither-a-version-nor-back-to-promo
 ---
 timber promote --to stable: exit 2
 error: the following required arguments were not provided:
-  <VERSION|--back>
+  <VERSION|--back|--signed <SIGNED>>
 
-Usage: timber promote --to <TO> <VERSION|--back>
+Usage: timber promote --to <TO> <VERSION|--back|--signed <SIGNED>>
 
 For more information, try '--help'.

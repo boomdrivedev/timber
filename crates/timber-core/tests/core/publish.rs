@@ -2071,6 +2071,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             verified_by: format!("{signer}'s key"),
             kinds: vec![kind],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -2522,6 +2523,7 @@ fn the_keepers_publish_holds_the_link_byte_for_byte() {
         verified_by: format!("{HOST}'s key"),
         kinds: vec![ClaimKind::Link],
         checks: vec![],
+        root: None,
     };
     let made = timber_seams::Signer::verify(&world.fakes.signer, &kept, &[host]).unwrap();
     assert_eq!(made.signer, SignerId::new(HOST));

@@ -1,0 +1,11 @@
+---
+source: crates/timber/src/commands/command_line.rs
+expression: parsed(&case)
+input_file: crates/timber/src/commands/wrong/a-signed-move-and-a-version-to-promote.args
+---
+timber promote 0.2.0 --signed yes.sigstore.json: exit 2
+error: the argument '[VERSION]' cannot be used with '--signed <SIGNED>'
+
+Usage: timber promote <VERSION|--back|--signed <SIGNED>>
+
+For more information, try '--help'.

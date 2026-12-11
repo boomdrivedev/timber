@@ -20,10 +20,14 @@ const HELD: &str =
                     [channels.extended]\nheld = true\nbound_to = \"stable\"\n";
 
 /// The policy file's text at each revision made, as git answers it, and
-/// the text written and not yet committed.
+/// the text written and not yet committed; and every other file of each
+/// revision, by its path, and those written and not yet committed, `acme`'s
+/// root at [`ACME`] among them from the first.
 struct Repo {
     revisions: RefCell<Vec<Option<String>>>,
     written: RefCell<Option<String>>,
+    trees: RefCell<Vec<BTreeMap<String, Vec<u8>>>>,
+    checkout: RefCell<BTreeMap<String, Vec<u8>>>,
 }
 
 impl Repo {
@@ -31,7 +35,22 @@ impl Repo {
         Repo {
             revisions: RefCell::new(Vec::new()),
             written: RefCell::new(None),
+            trees: RefCell::new(Vec::new()),
+            checkout: RefCell::new(BTreeMap::from([(ACME.to_string(), trusted_root())])),
         }
+    }
+
+    /// `bytes` written at `path`, nothing committed.
+    fn put(&self, path: &str, bytes: &[u8]) {
+        self.checkout
+            .borrow_mut()
+            .insert(path.to_string(), bytes.to_vec());
+    }
+
+    /// The file at `path` in `revision`'s tree, as git answers it.
+    fn file(&self, revision: &Revision, path: &str) -> Option<Vec<u8>> {
+        let made = usize::from_str_radix(revision.as_str(), 16).unwrap() - 0xc0_0001;
+        self.trees.borrow()[made].get(path).cloned()
     }
 
     /// The policy file written, nothing committed.
@@ -48,6 +67,7 @@ impl Repo {
     fn commit(&self) -> Revision {
         let mut revisions = self.revisions.borrow_mut();
         revisions.push(self.written.borrow().clone());
+        self.trees.borrow_mut().push(self.checkout.borrow().clone());
         Revision::new(format!("{:040x}", 0xc0_0000 + revisions.len()))
     }
 
@@ -101,6 +121,7 @@ impl Judged<'_> {
             revision.clone(),
             givens,
             text,
+            &|path| Ok(self.repo.file(revision, path)),
         )
     }
 }
@@ -133,6 +154,7 @@ fn laptop() -> NamedSigner {
         verified_by: LAPTOP_KEY.into(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -210,6 +232,7 @@ fn acceptance_requires_its_claims_in_the_order_written() {
             verified_by: "ssh-ed25519 BBBB".into(),
             kinds: vec![ClaimKind::Verdict],
             checks: vec![Check::new("cli:test"), Check::new("core:test")],
+            root: None,
         }]
     );
 }
@@ -230,6 +253,7 @@ fn a_signer_may_claim_a_link_and_a_require_names_one() {
         verified_by: LAPTOP_KEY.into(),
         kinds: vec![ClaimKind::Link],
         checks: vec![],
+        root: None,
     };
     assert_eq!(
         required,
@@ -312,6 +336,7 @@ fn named_signer(name: &str, kinds: Vec<ClaimKind>) -> NamedSigner {
         verified_by: format!("ssh-ed25519 {name}"),
         kinds,
         checks: vec![],
+        root: None,
     }
 }
 
@@ -416,6 +441,7 @@ fn a_layout_line_written_is_answered_with_nothing_of_the_given_beneath_it() {
                     verified_by: "ssh-ed25519 BBBB".into(),
                     kinds: vec![ClaimKind::Verdict],
                     checks: vec![Check::new("cli:test"), Check::new("core:test")],
+                    root: None,
                 },
                 named_signer("ci", vec![ClaimKind::Promotion]),
             ],
@@ -445,6 +471,7 @@ fn promoter(name: &str, key: &str) -> NamedSigner {
         verified_by: format!("ssh-ed25519 {key}"),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     }
 }
 
@@ -527,7 +554,7 @@ fn a_given_channel_with_no_line_requires_no_claim_and_is_promoted_by_the_signers
             claims: vec![],
             bound_to: Some(ChannelName::new("beta")),
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -740,6 +767,7 @@ fn a_rebuild() -> RequiredClaim {
             verified_by: "ssh-ed25519 VVVV".into(),
             kinds: vec![ClaimKind::Rebuild],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Built,
     }
@@ -753,7 +781,7 @@ fn given_policy(line: Vec<RequiredClaim>, to: Option<&str>) -> Required {
         claims: line,
         bound_to: to.map(ChannelName::new),
         promoted_by: vec![ci()],
-        approvers: Approvers::NoneNamed(vec![ci()]),
+        approvers: Approvers::NoneNamed(vec![]),
     }
 }
 
@@ -903,7 +931,7 @@ fn beta_with_no_line_requires_no_claim_and_names_its_one_promoter() {
             claims: vec![],
             bound_to: None,
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -922,8 +950,8 @@ fn a_made_channel_requires_no_claim_and_is_promoted_by_every_signer_that_may_pro
         Ok(Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new("stable")),
-            promoted_by: promoters.clone(),
-            approvers: Approvers::NoneNamed(promoters),
+            promoted_by: promoters,
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -953,32 +981,78 @@ fn promoters_table() -> String {
     format!("{}{}", ci_table(), promoter_table("desk", "DDDD"))
 }
 
+/// `[roots.acme]` naming [`ACME`], and the members `chuck` and `dana`
+/// under it, each of whom may claim a promotion.
+fn members_table() -> String {
+    format!(
+        "{}[signers.dana]\npasskey = \"mbr_9D4@acme\"\nkinds = [\"promotion\"]\n\n",
+        chuck_under_acme()
+    )
+}
+
+/// `dana`, the member `mbr_9D4` under `acme`, as the policy answers her.
+fn dana() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("dana"),
+        verified_by: "mbr_9D4@acme".into(),
+        ..chuck(trusted_root())
+    }
+}
+
 #[test]
 fn approvers_under_a_given_name_who_may_sign_a_persons_move_and_never_who_promotes() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[channels.stable]\napprovers = [\"desk\"]\n",
-        promoters_table()
+        "{}{}[channels.stable]\napprovers = [\"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
     assert_eq!(
         stable.approvers(),
-        Some(&Approvers::Named(vec![promoter("desk", "DDDD")]))
+        Some(&Approvers::Named(vec![chuck(trusted_root())]))
     );
     assert_eq!(
         stable.promoted_by(),
         [ci(), promoter("desk", "DDDD")],
-        "the promoters are every signer that may claim a promotion"
+        "the promoters are every signer but a member that may claim a promotion"
     );
     assert_eq!(repo.policy().listed(&at), Ok(givens(None)));
 }
 
 #[test]
-fn a_channel_naming_no_approvers_lets_every_promoter_sign_a_persons_move_and_names_none() {
+fn a_member_is_no_promoter_of_a_given_channel_and_may_sign_a_persons_move() {
+    let repo = Repo::new();
+    let at = repo.at(&format!("{}{}", ci_table(), chuck_under_acme()));
+    let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
+    assert_eq!(beta.promoted_by(), [ci()]);
+    let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
+    assert_eq!(stable.promoted_by(), [ci()]);
+    assert_eq!(
+        stable.approvers(),
+        Some(&Approvers::NoneNamed(vec![chuck(trusted_root())]))
+    );
+}
+
+#[test]
+fn a_member_is_no_promoter_of_a_hand_declared_channel_its_require_names() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}{}[channels.stable]\nrequire = []\n",
+        "{}{}[channels.edge]\nrequire = [{{ kind = \"promotion\", signers = [\"chuck\", \"release\"] }}]\n",
+        promoter_table("release", "RRRR"),
+        chuck_under_acme()
+    ));
+    let edge = channel_policy(&repo, &at, &id(None, "edge")).unwrap();
+    assert_eq!(edge.promoted_by(), [promoter("release", "RRRR")]);
+}
+
+#[test]
+fn a_channel_naming_no_approvers_lets_every_member_that_may_promote_sign_a_persons_move() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "{}{}{}[channels.stable]\nrequire = []\n",
         promoters_table(),
+        members_table(),
         signers()
     ));
     let stable = channel_policy(&repo, &at, &id(None, "stable")).unwrap();
@@ -987,8 +1061,10 @@ fn a_channel_naming_no_approvers_lets_every_promoter_sign_a_persons_move_and_nam
         .expect("a channel's policy answers who may sign a person's move");
     assert_eq!(
         approvers,
-        &Approvers::NoneNamed(vec![ci(), promoter("desk", "DDDD")])
+        &Approvers::NoneNamed(vec![chuck(trusted_root()), dana()]),
+        "the members that may claim a promotion, never ci or desk"
     );
+    assert_eq!(stable.promoted_by(), [ci(), promoter("desk", "DDDD")]);
     assert_eq!(
         approvers.named(),
         None,
@@ -1000,15 +1076,13 @@ fn a_channel_naming_no_approvers_lets_every_promoter_sign_a_persons_move_and_nam
 fn approvers_under_a_hand_declared_channel_are_read() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[channels.rc]\nrequire = []\napprovers = [\"desk\", \"ci\"]\n",
-        promoters_table()
+        "{}{}[channels.rc]\nrequire = []\napprovers = [\"dana\", \"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     assert_eq!(
         channel_policy(&repo, &at, &id(None, "rc")).map(|r| r.approvers().cloned()),
-        Ok(Some(Approvers::Named(vec![
-            promoter("desk", "DDDD"),
-            promoter("ci", "CCCC")
-        ])))
+        Ok(Some(Approvers::Named(vec![dana(), chuck(trusted_root())])))
     );
 }
 
@@ -1016,18 +1090,22 @@ fn approvers_under_a_hand_declared_channel_are_read() {
 fn a_manual_environments_approvers_are_who_may_sign_a_persons_move_of_the_channel_it_makes() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
-        promoters_table()
+        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     let mut all = givens(None);
     all.push(declared(id(None, "prod"), bound("stable")));
     assert_eq!(repo.policy().listed(&at), Ok(sorted(all)));
     let prod = channel_policy(&repo, &at, &id(None, "prod")).unwrap();
-    assert_eq!(prod.approvers(), Some(&Approvers::Named(vec![ci()])));
+    assert_eq!(
+        prod.approvers(),
+        Some(&Approvers::Named(vec![chuck(trusted_root())]))
+    );
     assert_eq!(
         prod.promoted_by(),
         [ci(), promoter("desk", "DDDD")],
-        "the promoters are every signer that may claim a promotion"
+        "the promoters are every signer but a member that may claim a promotion"
     );
 }
 
@@ -1109,12 +1187,20 @@ fn a_cache_environment_in_a_component_is_answered_with_its_target_as_written() {
 fn a_manual_environment_follows_its_made_channel_and_waits_on_its_approvers() {
     let repo = Repo::new();
     let at = repo.at(&format!(
-        "{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"ci\"]\n",
-        promoters_table()
+        "{}{}[environments.prod]\nchannel = \"stable\"\npolicy = \"manual\"\napprovers = [\"chuck\"]\n",
+        promoters_table(),
+        members_table()
     ));
     assert_eq!(
         repo.policy().environments(&at),
-        Ok(vec![environment(None, "prod", "prod", true, &["ci"], None)])
+        Ok(vec![environment(
+            None,
+            "prod",
+            "prod",
+            true,
+            &["chuck"],
+            None
+        )])
     );
 }
 
@@ -1409,7 +1495,7 @@ fn prod_waits_on_stable_with_a_channel_of_its_own() {
             claims: vec![],
             bound_to: Some(ChannelName::new("stable")),
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -1486,6 +1572,7 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Promotion, ClaimKind::Report],
         checks: vec![],
+        root: None,
     };
     assert_eq!(
         channel_policy(&repo, &at, &id(None, "eu")),
@@ -1502,7 +1589,7 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
             ],
             bound_to: Some(ChannelName::new("us")),
             promoted_by: vec![deployer.clone()],
-            approvers: Approvers::NoneNamed(vec![deployer.clone()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
     // us, which a manual environment makes, comes after none and
@@ -1512,8 +1599,8 @@ fn eus_policy_requires_its_lines_claims_then_a_report_of_us_and_names_its_promot
         Ok(Required::Channel {
             claims: vec![],
             bound_to: Some(ChannelName::new("stable")),
-            promoted_by: vec![deployer.clone()],
-            approvers: Approvers::NoneNamed(vec![deployer]),
+            promoted_by: vec![deployer],
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -1532,6 +1619,7 @@ fn a_channel_after_two_environments_requires_a_report_of_each_in_the_order_writt
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Report],
         checks: vec![],
+        root: None,
     };
     let required = channel_policy(&repo, &at, &id(None, "eu")).unwrap();
     assert_eq!(
@@ -1554,7 +1642,7 @@ fn nobody_may_report_so_eus_report_of_us_names_no_signer() {
             claims: vec![report_of("us", vec![])],
             bound_to: Some(ChannelName::new("us")),
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![ci()]),
+            approvers: Approvers::NoneNamed(vec![]),
         })
     );
 }
@@ -1573,6 +1661,7 @@ fn the_deployer_may_report() {
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Report],
         checks: vec![],
+        root: None,
     };
     let required = channel_policy(&repo, &at, &id(None, "eu")).unwrap();
     assert_eq!(required.claims(), [report_of("us", vec![deployer])]);
@@ -1876,6 +1965,7 @@ fn two_publishers_and_no_promoter_are_answered_as_written_and_no_channel_names_a
         verified_by: "ssh-ed25519 DDDD".into(),
         kinds: vec![ClaimKind::Provenance],
         checks: vec![],
+        root: None,
     };
     assert_eq!(
         repo.policy().policy_for(&at, &Audience::Acceptance),
@@ -2060,6 +2150,7 @@ fn the_box() -> NamedSigner {
         verified_by: "ssh-ed25519 BBBB".into(),
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("cli:test"), Check::new("core:test")],
+        root: None,
     }
 }
 
@@ -2454,11 +2545,12 @@ fn a_prefix_that_only_begins_like_a_space_is_read() {
 const JUDGED_AT: &str = "c0ffee0000000000000000000000000000000000";
 
 /// Every question the seam is asked of the policy file `text` at
-/// [`JUDGED_AT`], with the fragment `givens` beneath it, and its answer:
+/// [`JUDGED_AT`], with the fragment `givens` beneath it and `held`, where
+/// given, as every other file the revision holds, and its answer:
 /// acceptance, a layout, the channels and the policy of each channel in
 /// force, or of the given beta where the channels cannot be read, the
 /// environments, the keeping time and the declarations.
-fn asked(text: &[u8], givens: &str) -> String {
+fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     let profile = PolicyFile::with_givens("/nowhere", givens);
     let revision = Revision::new(JUDGED_AT);
     let at = || -> SeamResult<AtRevision> {
@@ -2467,6 +2559,7 @@ fn asked(text: &[u8], givens: &str) -> String {
             revision.clone(),
             profile.givens()?.clone(),
             Some(text.to_vec()),
+            &|_| Ok(held.map(<[u8]>::to_vec)),
         )
     };
     let mut asked: Vec<(String, SeamResult<()>)> = Vec::new();
@@ -2508,7 +2601,8 @@ fn asked(text: &[u8], givens: &str) -> String {
 /// question asked of it and the answers compared with its snapshot
 /// (wrong-input-is-one-table-of-cases-for-each-input): beneath it the
 /// shipped fragment and [`HELD`]'s two givens held off, or in their
-/// place the fragment `<case>.givens` beside it.
+/// place the fragment `<case>.givens` beside it; and `<case>.json`
+/// beside it, where there is one, as every other file the revision holds.
 #[test]
 fn each_wrong_policy_file_answers_as_its_snapshot() {
     insta::with_settings!({ prepend_module_to_snapshot => false }, {
@@ -2516,9 +2610,90 @@ fn each_wrong_policy_file_answers_as_its_snapshot() {
             let text = std::fs::read(case).unwrap();
             let givens = std::fs::read_to_string(case.with_extension("givens"))
                 .unwrap_or_else(|_| format!("{GIVENS}{HELD}"));
-            insta::assert_snapshot!(asked(&text, &givens));
+            let held = std::fs::read(case.with_extension("json")).ok();
+            insta::assert_snapshot!(asked(&text, &givens, held.as_deref()));
         });
     });
+}
+
+// Requirement: A root is named by a file the repository holds
+
+/// The path of `acme`'s root in the tests' repository.
+const ACME: &str = ".config/timber/roots/acme.json";
+
+/// A trusted root naming a certificate authority and a log: Sigstore's
+/// public-good root, as the pinned crates carry it.
+fn trusted_root() -> Vec<u8> {
+    sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT
+        .as_bytes()
+        .to_vec()
+}
+
+/// `[roots.acme]` naming [`ACME`], and `[signers.chuck]` listing the
+/// member `mbr_7Q2` under it, who may claim a promotion.
+fn chuck_under_acme() -> String {
+    format!(
+        "[roots.acme]\ntrusted_root = \"{ACME}\"\n\n\
+         [signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n\n"
+    )
+}
+
+/// `chuck`, the member `mbr_7Q2` under `acme`, whose root's bytes are
+/// `root`, as the policy answers him.
+fn chuck(root: Vec<u8>) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("chuck"),
+        verified_by: "mbr_7Q2@acme".into(),
+        kinds: vec![ClaimKind::Promotion],
+        checks: vec![],
+        root: Some(Root {
+            name: "acme".into(),
+            bytes: root,
+        }),
+    }
+}
+
+#[test]
+fn a_root_is_read_at_the_revision_the_policy_is_read_at() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&chuck_under_acme());
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    assert_eq!(read.signers["chuck"], chuck(trusted_root()));
+}
+
+#[test]
+fn a_root_changed_in_the_checkout_alone_is_read_as_the_revision_holds_it() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&chuck_under_acme().replace(ACME, &format!("./{ACME}")));
+    repo.put(ACME, b"{ \"hello\": \"world\" }");
+    let read = repo.policy().at(&at).unwrap().read.unwrap();
+    assert_eq!(read.signers["chuck"].root, chuck(trusted_root()).root);
+}
+
+// Requirement: A member is listed under a root
+
+#[test]
+fn a_member_listed_is_handed_with_its_roots_bytes_and_carried_for_a_layout() {
+    let repo = Repo::new();
+    repo.put(ACME, &trusted_root());
+    let at = repo.at(&format!(
+        "{}{}",
+        chuck_under_acme(),
+        signer_table("laptop", "[\"provenance\"]")
+    ));
+    let Ok(Required::Layout { signers, .. }) = repo.policy().policy_for(&at, &Audience::Layout)
+    else {
+        panic!("the policy for a layout was not answered")
+    };
+    assert_eq!(
+        signers,
+        [
+            chuck(trusted_root()),
+            named_signer("laptop", vec![ClaimKind::Provenance])
+        ]
+    );
 }
 
 // Requirement: Signers are named with their verifier and their reach
@@ -2535,6 +2710,7 @@ fn a_workflow_identity_listed_promotes_beta_verified_by_that_identity() {
         verified_by: identity.into(),
         kinds: vec![ClaimKind::Provenance, ClaimKind::Promotion],
         checks: vec![],
+        root: None,
     };
     let beta = channel_policy(&repo, &at, &id(None, "beta")).unwrap();
     assert_eq!(beta.promoted_by(), [main]);

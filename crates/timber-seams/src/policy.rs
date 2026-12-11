@@ -110,16 +110,18 @@ fn is_false(given: &bool) -> bool {
 
 /// Who may sign a person's move of a channel
 /// (a-channel-move-is-signed-by-whoever-makes-it): the approvers the
-/// channel's policy names, or, where it names none, each signer the policy
-/// lets claim a promotion, which are no approvers it names. A line narrows
-/// them and never widens them
+/// channel's policy names, members each, or, where it names none, each
+/// member the policy lets claim a promotion, which are no approvers it
+/// names, since a person's move counts only through a member's signature
+/// (only-the-gate-accepts-or-promotes). A line narrows them and never
+/// widens them
 /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Approvers {
     /// The approvers the channel's policy names.
     Named(Vec<NamedSigner>),
-    /// The channel names no approvers: each signer the policy lets claim a
+    /// The channel names no approvers: each member the policy lets claim a
     /// promotion may sign a person's move of it.
     NoneNamed(Vec<NamedSigner>),
 }
@@ -375,6 +377,7 @@ mod tests {
             verified_by: "a public key".into(),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
+            root: None,
         }
     }
 
@@ -384,6 +387,7 @@ mod tests {
             verified_by: "another public key".into(),
             kinds: vec![],
             checks: vec![],
+            root: None,
         }
     }
 
@@ -397,6 +401,7 @@ mod tests {
                 verified_by: "a public key".into(),
                 kinds: vec![ClaimKind::Verdict],
                 checks: vec![Check::new("test")],
+                root: None,
             }],
             asked_of: AskedOf::Every,
         }]
@@ -436,20 +441,29 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_that_names_no_approvers_answers_the_signers_that_may_claim_a_promotion() {
-        let desk = NamedSigner {
-            id: SignerId::new("desk"),
+    fn a_channel_that_names_no_approvers_answers_the_members_that_may_claim_a_promotion() {
+        let member = |id: &str, listed: &str| NamedSigner {
+            id: SignerId::new(id),
+            verified_by: listed.into(),
+            root: Some(crate::Root {
+                name: "acme".into(),
+                bytes: b"acme's trusted root".to_vec(),
+            }),
             ..main()
         };
+        let (chuck, desk) = (
+            member("chuck", "mbr_7Q2@acme"),
+            member("desk", "mbr_9D4@acme"),
+        );
         let stable = Required::Channel {
             claims: claims(),
             bound_to: Some(ChannelName::new("beta")),
-            promoted_by: vec![main(), desk.clone()],
-            approvers: Approvers::NoneNamed(vec![main(), desk.clone()]),
+            promoted_by: vec![main()],
+            approvers: Approvers::NoneNamed(vec![chuck.clone(), desk.clone()]),
         };
         let approvers = stable.approvers().unwrap();
         assert_eq!(approvers.named(), None);
-        assert_eq!(approvers.signers(), &[main(), desk.clone()]);
+        assert_eq!(approvers.signers(), &[chuck, desk.clone()]);
         round_trip(stable.clone());
         let json = serde_json::to_value(&stable).unwrap();
         assert_eq!(
@@ -673,6 +687,7 @@ mod tests {
             verified_by: "a public key".into(),
             kinds: vec![ClaimKind::Provenance, ClaimKind::Report],
             checks: vec![],
+            root: None,
         };
         let report = RequiredClaim {
             kind: ClaimKind::Report,

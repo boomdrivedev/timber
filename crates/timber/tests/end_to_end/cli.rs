@@ -340,7 +340,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             },
             from: None,
             predecessor: None,
-            asked_by: promoter.clone(),
+            asked_by: Some(promoter.clone()),
             asker: Some(Asker::Ci),
             cause: None,
             policy: timber_seams::Satisfied {
@@ -398,6 +398,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     verified_by: "ci's key".into(),
                     kinds: vec![ClaimKind::Promotion],
                     checks: vec![],
+                    root: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -745,7 +746,7 @@ fn the_built_binary_on_a_host_with_no_bindings_file_shows_status_from_the_record
         },
         from: None,
         predecessor: None,
-        asked_by: SignerId::new("host"),
+        asked_by: Some(SignerId::new("host")),
         asker: None,
         cause: None,
         policy: timber_seams::Satisfied {

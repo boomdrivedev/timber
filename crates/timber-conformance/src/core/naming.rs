@@ -37,6 +37,7 @@ fn provenance(world: &FakeWorld) -> RequiredClaim {
             verified_by: "the host's key".into(),
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -74,6 +75,7 @@ fn a_pin_found_through_what_a_publish_wrote(world: &FakeWorld) {
         verified_by: "the host's key".into(),
         kinds: vec![],
         checks: vec![],
+        root: None,
     }];
     let synced = ok(
         world.sync_checkout(&consumer, 1, &trusted),

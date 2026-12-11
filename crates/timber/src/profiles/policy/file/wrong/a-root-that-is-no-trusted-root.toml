@@ -1,0 +1,4 @@
+# A root's file that does not parse as a trusted root: the revision holds
+# a-root-that-is-no-trusted-root.json beside this case at the path named.
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"

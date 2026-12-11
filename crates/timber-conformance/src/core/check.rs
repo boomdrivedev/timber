@@ -111,6 +111,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_persons_move_by_mains_ci_job,
         },
         Scenario {
+            name: "a member's person's move made in a run",
+            plays: None,
+            cites: &[9, 32],
+            run: a_members_person_move_made_in_a_run,
+        },
+        Scenario {
             name: "told before it is appended",
             plays: None,
             cites: &[32, 35],
@@ -137,6 +143,7 @@ pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSign
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
+        root: None,
     }
 }
 
@@ -781,7 +788,7 @@ fn where_a_move_moves_from(_: &FakeWorld) {
         to: moved(to),
         from: from.map(moved),
         predecessor: None,
-        asked_by: SignerId::new("desk"),
+        asked_by: Some(SignerId::new("desk")),
         asker: Some(Asker::Person),
         cause: None,
         policy: Satisfied {
@@ -868,18 +875,9 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         "the policy's move was refused for another claim"
     );
 
-    // A person's move, signed by beta's one approver.
-    let seams = world.seams_signing_as("desk");
+    // A person's move of beta, asked for its approver to sign.
     let (why, by_promote) = refusal_of(
-        timber_core::promote(
-            &seams,
-            &world.history(),
-            &timber_core::PromoteAsk {
-                channel: ChannelName::new(BETA),
-                signer: SignerId::new("desk"),
-                ..world.promote_ask(BETA, timber_core::To::Version(Version::new(VERSION)))
-            },
-        ),
+        world.ask_move(&world.promote_ask(BETA, timber_core::To::Version(Version::new(VERSION)))),
         "a person's move of beta",
     );
     assert_eq!(
@@ -899,7 +897,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         },
         from: None,
         predecessor: None,
-        asked_by: SignerId::new(HOST),
+        asked_by: Some(SignerId::new(HOST)),
         asker: Some(Asker::Ci),
         cause: Some(Cause::Publish {
             revision: revision.clone(),
@@ -1043,6 +1041,18 @@ fn ci_head(
     asker: Asker,
     predecessor: Option<(&Envelope, &Promotion)>,
 ) -> (Envelope, Promotion) {
+    head_signed_as(world, CI, channel, published, asker, predecessor)
+}
+
+/// [`ci_head`], signed by the host's signer holding `signer`.
+fn head_signed_as(
+    world: &FakeWorld,
+    signer: &str,
+    channel: &ChannelId,
+    published: &Published,
+    asker: Asker,
+    predecessor: Option<(&Envelope, &Promotion)>,
+) -> (Envelope, Promotion) {
     let (version, index) = version_of(published);
     let revision = revision_of(published);
     let to = Moved {
@@ -1055,7 +1065,7 @@ fn ci_head(
         to: to.clone(),
         from: predecessor.map(|(_, p)| p.to.clone()),
         predecessor: predecessor.map(|(e, _)| e.digest()),
-        asked_by: SignerId::new(CI),
+        asked_by: (asker == Asker::Ci).then(|| SignerId::new(signer)),
         asker: Some(asker),
         cause: (asker == Asker::Ci).then(|| Cause::Publish {
             revision: revision.clone(),
@@ -1067,12 +1077,12 @@ fn ci_head(
         },
         at: crate::world::WHEN,
     };
-    world.fakes.signer.hold(&SignerId::new(CI));
+    world.fakes.signer.hold(&SignerId::new(signer));
     let envelope = ok(
         world
             .fakes
             .signer
-            .sign(&promotion.claim(revision), &SignerId::new(CI)),
+            .sign(&promotion.claim(revision), &SignerId::new(signer)),
         "the head's sign",
     );
     world.fakes.signer.hold(&world.host);
@@ -1271,18 +1281,66 @@ fn a_version_built_elsewhere(world: &FakeWorld) {
     );
 }
 
+/// `stable`'s policy as [`offered_for_ci`] writes it, naming no
+/// approvers and letting `chuck`, a member, alone claim a person's move.
+fn stable_moved_by_chuck(world: &FakeWorld, stable: &ChannelId) {
+    world.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+        },
+    );
+}
+
 fn a_persons_move_by_mains_ci_job(world: &FakeWorld) {
     let stable = ChannelId::new(None, ChannelName::new("stable"));
     let published = offered_for_ci(world, CI, &stable, false);
+    stable_moved_by_chuck(world, &stable);
     ci_head(world, &stable, &published, Asker::Person, None);
     let (answer, asked) = applied_on(world, &stable);
     let (why, _) = refusal_of(answer, "the apply of a person's head main's CI job signed");
+    assert_eq!(
+        why,
+        Why::NotApprover {
+            channel: stable.clone(),
+            asker: SignerId::new(CI),
+            approvers: vec![SignerId::new(crate::world::CHUCK)],
+        },
+        "a person's move main's CI job signed was refused for another reason"
+    );
+    assert!(
+        !asked,
+        "the target was asked of a person's head main's CI job signed"
+    );
+}
+
+fn a_members_person_move_made_in_a_run(world: &FakeWorld) {
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    let published = offered_for_ci(world, CI, &stable, false);
+    stable_moved_by_chuck(world, &stable);
+    world.in_run(crate::world::CHUCK);
+    head_signed_as(
+        world,
+        crate::world::CHUCK,
+        &stable,
+        &published,
+        Asker::Person,
+        None,
+    );
+    let (answer, asked) = applied_on(world, &stable);
+    let (why, _) = refusal_of(
+        answer,
+        "the apply of a member's person's head made in a run",
+    );
     let Why::PersonInRun { signer, ran } = why else {
-        panic!("a person's move main's CI job signed was refused as {why:?}")
+        panic!("a member's person's move made in a run was refused as {why:?}")
     };
     assert_eq!(
         (signer, ran.branch),
-        (SignerId::new(CI), Some(world.main.clone()))
+        (SignerId::new(crate::world::CHUCK), Some(world.main.clone()))
     );
     assert!(
         !asked,
@@ -1357,7 +1415,7 @@ fn kindless(
         to,
         from: None,
         predecessor: None,
-        asked_by: SignerId::new(signer),
+        asked_by: Some(SignerId::new(signer)),
         asker: None,
         cause: None,
         policy: Satisfied {
@@ -1443,17 +1501,10 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     let (version, _) = version_of(&published);
     let attached = attached_kindless(&promoting, &stable, &published);
     let (signs, calls) = (promoting.signs(), promoting.ledger_calls().len());
-    let answer = timber_core::promote(
-        &promoting.seams_signing_as(CI),
-        &promoting.history(),
-        &timber_core::PromoteAsk {
-            signer: SignerId::new(CI),
-            ..promoting.promote_ask(
-                crate::world::STABLE,
-                timber_core::To::Version(version.clone()),
-            )
-        },
-    );
+    let answer = promoting.ask_move(&promoting.promote_ask(
+        crate::world::STABLE,
+        timber_core::To::Version(version.clone()),
+    ));
     assert_eq!(
         refusal_of(
             answer,

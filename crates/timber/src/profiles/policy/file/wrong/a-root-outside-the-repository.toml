@@ -1,0 +1,3 @@
+# A root's path that leaves the repository.
+[roots.acme]
+trusted_root = "../acme.json"

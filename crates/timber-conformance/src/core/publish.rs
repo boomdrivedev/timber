@@ -330,6 +330,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
             verified_by: "the host's key".into(),
             kinds: vec![ClaimKind::Provenance],
             checks: vec![],
+            root: None,
         }],
         asked_of: AskedOf::Every,
     }];

@@ -443,7 +443,10 @@ fn promoted(
         "{indent}{}{from}, asked by {}, under the policy at {} satisfied by {}, {}, claim \
          {claim}{after}",
         promotion.to.version,
-        promotion.asked_by,
+        promotion
+            .asked_by
+            .as_ref()
+            .map_or_else(|| "no one".to_string(), ToString::to_string),
         promotion.policy.revision,
         satisfied(promotion.policy.claims.iter().map(Digest::to_string)),
         render::utc(promotion.at)
@@ -572,7 +575,7 @@ fn environment(
         Some(MovesOn::Asking { bound_to, at }) => {
             let approvers: Vec<&str> = environment.approvers.iter().map(|a| a.as_str()).collect();
             let whom = if approvers.is_empty() {
-                "any signer that may claim a promotion".to_string()
+                "any member that may claim a promotion".to_string()
             } else {
                 approvers.join(" or ")
             };

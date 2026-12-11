@@ -1,0 +1,2 @@
+# A signed move and --to together: the signed move names its channel.
+promote --signed yes.sigstore.json --to stable

@@ -489,7 +489,7 @@ fn sealed_to(
         to: to.clone(),
         from: from.cloned(),
         predecessor: predecessor.cloned(),
-        asked_by: SignerId::new("gate"),
+        asked_by: Some(SignerId::new("gate")),
         asker: None,
         cause: None,
         policy: Satisfied {
@@ -618,6 +618,50 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     assert_eq!(listed[1]["at"]["value"]["state"], "at", "{json}");
     assert_eq!(listed[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
     assert_eq!(json["published"]["answer"], "absent", "{json}");
+}
+
+/// A member's move: a person's move whose body names no one who asked,
+/// signed by `mbr_7Q2`, the member its bundle's certificate named.
+#[test]
+fn a_members_move_is_shown_asked_by_its_signatures_signer_and_no_signer_is_reached() {
+    let world = World::new();
+    declare(&world, &stable(), None);
+    let promotion = Promotion {
+        asked_by: None,
+        asker: Some(timber_seams::Asker::Person),
+        ..sealed(&world, &stable(), "0.1.0", None, None, AT).0
+    };
+    let member = FakeSigner::new();
+    member.hold(&SignerId::new("mbr_7Q2"));
+    let envelope = member
+        .sign(
+            &promotion.claim(world.start.clone()),
+            &SignerId::new("mbr_7Q2"),
+        )
+        .unwrap();
+    world
+        .fakes
+        .ledger
+        .append(&stable(), &envelope, None)
+        .unwrap();
+    let before = world.fakes.signer.calls().len();
+
+    let answer = asked(&world, &ask(&world));
+    let Ok(Channel::At { head, chain, .. }) = &channels_of(&answer)[0].at else {
+        panic!("stable answered {:?}", channels_of(&answer)[0].at)
+    };
+    assert_eq!(head.asked_by, Some(SignerId::new("mbr_7Q2")));
+    assert_eq!(chain[0].1.asked_by, Some(SignerId::new("mbr_7Q2")));
+    let json = serde_json::to_value(&answer).unwrap();
+    assert_eq!(
+        json["channels"]["value"]["channels"][0]["at"]["value"]["head"]["asked_by"], "mbr_7Q2",
+        "{json}"
+    );
+    assert_eq!(
+        world.fakes.signer.calls().len(),
+        before,
+        "status reached a signer"
+    );
 }
 
 #[test]
@@ -973,7 +1017,7 @@ fn a_channel_promoted_to_two_versions_answers_each_versions_notes_as_its_index_h
         })
     );
     for (_, promotion) in &chain {
-        assert_eq!(promotion.asked_by, SignerId::new("gate"));
+        assert_eq!(promotion.asked_by, Some(SignerId::new("gate")));
     }
     assert_eq!(
         stable.notes,
@@ -1205,6 +1249,7 @@ fn deployer() -> timber_seams::NamedSigner {
         verified_by: format!("{DEPLOYER}'s key"),
         kinds: vec![timber_seams::ClaimKind::Report],
         checks: vec![],
+        root: None,
     }
 }
 

@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::world::{build_of, version_of, World};
 use serde_json::{json, Value};
-use timber_core::{newest, promote, Newest, PromoteAsk, Published, Reported, To};
+use timber_core::{newest, Newest, PromoteAsk, Published, Reported, To};
 use timber_fakes::{FakeSigner, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
@@ -51,6 +51,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     }
 }
 
@@ -135,8 +136,14 @@ fn two() -> Two {
                 vec![named(REBUILD, &[ClaimKind::Rebuild])],
             )],
             bound_to: None,
-            promoted_by: vec![gate()],
-            approvers: Approvers::NoneNamed(vec![gate()]),
+            promoted_by: vec![
+                gate(),
+                named(
+                    crate::world::HOST,
+                    &[ClaimKind::Provenance, ClaimKind::Promotion],
+                ),
+            ],
+            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
     );
     Two {
@@ -175,21 +182,17 @@ fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Va
     world.fakes.store.attach(index, &envelope).unwrap();
 }
 
-/// `stable` moved to `to` at `at`.
+/// `stable` moved to `to` at `at` by `chuck`'s person's move: asked,
+/// signed on chuck's device and recorded.
 fn move_to(world: &World, to: To, at: u64) {
-    let promoted = promote(
-        &world.fakes.seams(),
-        &world.history(),
-        &PromoteAsk {
-            branch: Branch::new("main"),
-            component: Some(lib()),
-            channel: stable().name,
-            to,
-            from: None,
-            signer: SignerId::new(GATE),
-            at,
-        },
-    );
+    let promoted = world.chuck_moves(&PromoteAsk {
+        branch: Branch::new("main"),
+        component: Some(lib()),
+        channel: stable().name,
+        to,
+        from: None,
+        at,
+    });
     assert!(promoted.is_ok(), "{promoted:?}");
 }
 

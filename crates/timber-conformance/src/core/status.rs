@@ -830,6 +830,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         verified_by: format!("{id}'s key"),
         kinds: kinds.to_vec(),
         checks: vec![],
+        root: None,
     }
 }
 
@@ -1573,12 +1574,15 @@ fn s12_the_environments_answered_again_from_the_keepers_reports(world: &FakeWorl
         }
     }
 
-    // The gate's next act on stable, a promotion to the version it was
+    // The next act on stable, a person's move asked to the version it was
     // at, brings its chain back from the claims attached in the store:
     // the channels and the environments answer as before.
-    let there = promote(VERSION);
+    let there = ok(
+        world.ask_move(&world.promote_ask(STABLE, timber_core::To::Version(Version::new(VERSION)))),
+        "stable asked to the version it was at",
+    );
     assert!(
-        matches!(there, timber_core::Promoted::There { .. }),
+        matches!(there, timber_core::Asked::There { .. }),
         "{there:?}"
     );
     let again = asked(world);

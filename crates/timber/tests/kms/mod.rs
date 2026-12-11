@@ -40,6 +40,11 @@ use timber_seams::{Claim, ClaimKind, Envelope, Made, NamedSigner, SeamResult, Si
 pub const OFFLINE: &str =
     "a key service's verify asks KMS for the public half of the key a listing names";
 
+/// Why the signer group's scenario of a root that rotated is not one a
+/// key service plays.
+pub const NO_ROOT: &str =
+    "a key service verifies under no root: a listing names the key whose public half KMS gives";
+
 /// The account and region every key of the stand-in is in.
 pub const ACCOUNT: &str = "111122223333";
 pub const REGION: &str = "us-west-2";
@@ -448,6 +453,7 @@ pub fn listed(id: &str, verified_by: &str) -> NamedSigner {
             ClaimKind::Carried,
         ],
         checks: vec![],
+        root: None,
     }
 }
 

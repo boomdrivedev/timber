@@ -209,6 +209,43 @@ pub fn signers_for<'a>(
     }
 }
 
+/// The members who may sign a person's move of `channel` under its policy,
+/// `required`: its approvers, or where it names none each member the
+/// policy lets claim a promotion, as the policy seam answers them; refused
+/// [`Why::NoMember`] naming the channel where there is none, since no
+/// signature of the move would count, and [`Why::MovesOnReports`] for a
+/// channel an `after` makes, which the policy's move alone moves
+/// (a-yes-that-moves-a-channel-is-the-members-signed-ask,
+/// an-after-channel-moves-only-to-what-every-environment-last-reported).
+pub fn members_for<'a>(
+    channel: &DeclaredChannel,
+    required: &'a Required,
+) -> SeamResult<&'a [NamedSigner]> {
+    if let Moves::Bound { after, .. } = &channel.moves {
+        if !after.is_empty() {
+            return Err(SeamError::refused(
+                &Source::new(Seam::Policy, BOUND),
+                Why::MovesOnReports {
+                    channel: channel.channel.clone(),
+                    after: after.clone(),
+                },
+                Some("a person's move of it was asked".into()),
+            ));
+        }
+    }
+    let members = required.approvers().map_or(&[][..], Approvers::signers);
+    if members.is_empty() {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::NoMember {
+                channel: channel.channel.clone(),
+            },
+            None,
+        ));
+    }
+    Ok(members)
+}
+
 /// `signer` is one the policy for `channel`, `required`, names for a move
 /// of `asker`'s kind naming `cause` ([`signers_for`]); refused naming the
 /// signer and who may sign otherwise: [`Why::NotApprover`] for a person's
@@ -262,8 +299,14 @@ pub fn not_on(
 /// `required`, names for that kind ([`signers_for`]), as the signer seam
 /// verifies it: the signer named for the kind counts whatever else it may
 /// claim, and the kind and what the seam told of the signature are the
-/// answer, the run it was made in among it. Refused naming the signer the
-/// envelope names and who may sign otherwise ([`not_on`]), `said` beside
+/// answer, the run it was made in and the member it was made by among it.
+/// Refused naming the signer the envelope names and who may sign otherwise
+/// ([`not_on`]); and a person's move the seam tells as made by no member,
+/// a host key's, a key service's or a workflow identity's, refused
+/// [`Why::NotAMember`] naming the channel and its signer, whatever list it
+/// is on, since a person's move counts only through a member's signature
+/// (only-the-gate-accepts-or-promotes,
+/// a-yes-that-moves-a-channel-is-the-members-signed-ask). `said` is beside
 /// every refusal (a-channel-move-is-signed-by-whoever-makes-it,
 /// a-claim-counts-only-through-a-signer-the-policy-names,
 /// offering-is-never-trusting). Every caller asks [`ran`] of what it
@@ -299,7 +342,7 @@ pub fn signed(
             signer
         })
         .collect();
-    let (told, ran) = tell_run(
+    let (told, made) = tell_run(
         seams,
         &signers,
         &promotion.to.index,
@@ -308,18 +351,25 @@ pub fn signed(
         None,
         None,
     )?;
-    if let (true, Some(signer)) = (told.counts, &told.made_by) {
-        return Ok((
-            asker,
-            timber_seams::Made {
-                signer: signer.clone(),
-                expired: told.expired,
-                ran,
-            },
-        ));
+    match made {
+        Some(made) if told.counts => {
+            if asker == Asker::Person && made.member.is_none() {
+                return Err(SeamError::refused(
+                    &Source::new(Seam::Policy, BOUND),
+                    Why::NotAMember {
+                        channel: channel.channel.clone(),
+                        signer: made.signer,
+                    },
+                    said,
+                ));
+            }
+            Ok((asker, made))
+        }
+        made => {
+            let signer = made.map_or(claimed, |m| m.signer);
+            Err(not_on(channel, &signer, asker, &signers, said))
+        }
     }
-    let signer = told.made_by.unwrap_or(claimed);
-    Err(not_on(channel, &signer, asker, &signers, said))
 }
 
 /// The run `made`, a move of `asker`'s kind as the signer seam told it
@@ -602,6 +652,29 @@ impl Judging {
         Ok(())
     }
 
+    /// The version's build record ([`Judging::built`]) where a move of
+    /// `asker`'s kind of `channel` asks it, through the promoters of
+    /// `required`, the channel's policy: the policy's move always, and a
+    /// person's move of a channel bound to no other, since a version built
+    /// anywhere but the governed branch's runs moves no channel; a bound
+    /// channel's person's move asks none, its version asked it at its bound
+    /// channel's move (a-channel-move-is-signed-by-whoever-makes-it,
+    /// only-the-gate-accepts-or-promotes).
+    pub fn built_for(
+        &self,
+        seams: &Seams,
+        branch: &Branch,
+        channel: &DeclaredChannel,
+        required: &Required,
+        asker: Asker,
+    ) -> SeamResult<()> {
+        let bound = matches!(channel.moves, Moves::Bound { .. });
+        match asker {
+            Asker::Person if bound => Ok(()),
+            Asker::Ci | Asker::Person => self.built(seams, branch, required.promoted_by()),
+        }
+    }
+
     /// Why `artifact`, carrying `own`, has no build record on `branch`
     /// ([`Judging::built`]), none where it has one.
     fn unbuilt(
@@ -620,7 +693,7 @@ impl Judging {
             if claim.kind != ClaimKind::Provenance || claim.revision != self.revision {
                 continue;
             }
-            let (told, ran) = tell_run(
+            let (told, made) = tell_run(
                 seams,
                 promoters,
                 artifact,
@@ -632,6 +705,7 @@ impl Judging {
             let (true, Some(signer)) = (told.counts, told.made_by) else {
                 continue;
             };
+            let ran = made.and_then(|m| m.ran);
             let why = match ran {
                 None => Unbuilt::NoRun { signer },
                 Some(ran) if ran.branch.as_ref() != Some(branch) => {

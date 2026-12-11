@@ -44,7 +44,9 @@
 //! `[signing]` names the host's signer and its key file, in the
 //! landing's own `[signing]` shape, a key in a key service by the
 //! key's own name, or the host's signer and `workflow = "github-actions"`,
-//! a GitHub Actions job's workflow identity, which signs with no key.
+//! a GitHub Actions job's workflow identity, which signs with no key. It
+//! never names a member's passkey: a member signs on their own device,
+//! and the policy file lists each member under a root.
 //! `[sigstore]` names the Sigstore instance the workflow identity signs
 //! through and verifies under, by the paths of its trusted root and its
 //! signing configuration; with none, it is Sigstore's public-good
@@ -95,9 +97,12 @@
 //! gives in its place (the-host-binds-its-seams-in-one-file): the store a
 //! layout at `timber/layout` under the user's data directory; the landing
 //! the repository's `HEAD` commit is set up for, over the checkout's
-//! `origin` or its one remote; for a publish, a promote, a follow or an
-//! apply, the host key at `timber/host/signing.key` under the same data
-//! directory, made on its first sign and signing as the host's name. A
+//! `origin` or its one remote; for a publish, a follow or an apply, the
+//! host key at `timber/host/signing.key` under the same data directory,
+//! made on its first sign and signing as the host's name. A promote binds
+//! no signer to sign on any host: it asks a person's move and records the
+//! one a member signed on their own device, every signer profile
+//! verify-only (only-the-gate-accepts-or-promotes). A
 //! laptop with nothing written publishes and moves no channel. A file that is
 //! there is never guessed past: a broken one is unreadable naming the
 //! file and the table or key, with the parser's words where it has them
@@ -140,7 +145,8 @@
 //! reading through a store binding of its own, opened and never made, the
 //! repository's environments picking among them; no other command binds a
 //! target. An apply binds the host's signer to sign its report, as a
-//! promote and a follow bind it to sign their moves, and every other signer profile verify-only
+//! follow binds it to sign its moves, and every other signer profile verify-only,
+//! the passkey profile last
 //! (timber-signs-only-what-its-own-party-observed). Only a publish and
 //! the two pushes make the layout, the given one with its parents, at the
 //! first operation asked of the store and never in binding it, so a
@@ -157,7 +163,7 @@
 //! signer
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! status-reads-what-an-environment-runs-from-its-reports): it is bound
-//! by the same path with no signer, both signer profiles verify-only and
+//! by the same path with no signer, every signer profile verify-only and
 //! the key service profile reaching no service, whatever `[signing]`
 //! names, and the store `[store]` names, or the given layout, opened and
 //! never made. A store that cannot be opened, as a host that never
@@ -603,6 +609,7 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
         verified_by: verified_by.to_string(),
         kinds: Vec::new(),
         checks: Vec::new(),
+        root: None,
     })
 }
 
@@ -644,12 +651,13 @@ fn credential(
 
 /// The command a binding is made for: publish, push or a push before a
 /// landing, which make the layout the first time; verify, sync or
-/// rebuild, which never make or write one; promote, which signs and never
-/// makes the layout; status, which asks the landing, the policy and the
+/// rebuild, which never make or write one; promote, which asks a person's
+/// move and records the one a member signed, signing nothing and never
+/// making the layout; status, which asks the landing, the policy and the
 /// keeper, binds the store opened and never made, and reaches no signer;
 /// policy, which asks the landing, the policy and the keeper, with no
 /// store; apply, bound with the store opened and the targets beside, and
-/// signing its report as promote signs
+/// signing its report as follow signs its moves
 /// (timber-signs-only-what-its-own-party-observed); or prune, which asks
 /// the landing, the policy and the store's cache alone: the store bound
 /// for the build profile's cache repository as a push's is, a layout
@@ -669,8 +677,8 @@ pub enum For {
     Left,
     Rebuild,
     Promote,
-    /// `follow`, the policy's move, bound as `promote` is
-    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    /// `follow`, the policy's move, binding the host's signer to sign
+    /// each move (a-channel-move-is-signed-by-whoever-makes-it).
     Follow,
     Status,
     Policy,
@@ -867,13 +875,15 @@ impl Ledger for NoLedger {
 /// it names, and each it leaves out, or every table where there is no file,
 /// binds what its seam's profile family gives: the layout under the data
 /// directory, the landing the repository is set up for over the checkout's
-/// remote, and for a publish, a promote or
+/// remote, and for a publish, a follow or
 /// an apply the given host key under the same data directory, signing as the
-/// name its public half gives, made at its first sign; a push before a landing
-/// binds none where the file names no `[landing]`, every operation of it
-/// absent, since it asks the landing nothing
-/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); status binds both
-/// signers verify-only, the key service profile reaching no service, whatever
+/// name its public half gives, made at its first sign; a promote binds no
+/// signer to sign, every signer profile verify-only and neither `[signing]`
+/// nor the given host key bound for it (only-the-gate-accepts-or-promotes);
+/// a push before a landing binds none where the file names no `[landing]`,
+/// every operation of it absent, since it asks the landing nothing
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks); status binds
+/// every signer profile verify-only, the key service profile reaching no service, whatever
 /// `[signing]` names, and the store opened, one that cannot be opened answering
 /// every operation with the opening's words
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); prune binds
@@ -882,7 +892,7 @@ impl Ledger for NoLedger {
 /// answering every operation with the opening's words, and no keeper,
 /// projection or target, the keeper absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); every
-/// other command binds both signers verify-only. A sync trusts the host's own
+/// other command binds every signer profile verify-only. A sync trusts the host's own
 /// signer, the one `[signing]` names, before the signers `[trust]` names, what
 /// verifies it read before the store is bound. An apply binds every target
 /// profile built beside the store, each through a store binding of its own, and
@@ -980,26 +990,16 @@ pub fn bind_in(
     place: &KeeperPlace,
 ) -> SeamResult<Binding> {
     let bindings = read(file, home)?;
-    // A CI job's workflow identity never signs a move that waits on a
-    // person, so promote binds none, before anything is read
-    // (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
-    if let (Some(Signing::Workflow { signer }), For::Promote) = (&bindings.signing, command) {
-        return Err(SeamError::refused(
-            &source(file),
-            timber_seams::Why::Said,
-            Some(format!(
-                "{}, [signing] names {signer} by a workflow identity, and a person's move is \
-                 never signed by a CI job's identity; promote on a host whose [signing] names \
-                 a person's key",
-                file.display()
-            )),
-        ));
-    }
+    // Promote binds no signer to sign: it asks a person's move and records
+    // the one a member signed on their own device, so neither `[signing]`
+    // nor the given host key is bound for it, and no host's key stands for
+    // the person (only-the-gate-accepts-or-promotes,
+    // a-member-signs-with-a-short-lived-key-on-their-device).
     let given_signing;
     let signing = match (&bindings.signing, command) {
-        (_, For::Status | For::Policy | For::Prune) => None,
+        (_, For::Status | For::Policy | For::Prune | For::Promote) => None,
         (Some(signing), _) => Some(signing),
-        (None, For::Publish | For::Promote | For::Follow | For::Apply) => {
+        (None, For::Publish | For::Follow | For::Apply) => {
             let data = data(xdg_data_home, home).ok_or_else(|| {
                 SeamError::absent(
                     &source(file),
