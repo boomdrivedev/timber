@@ -1,58 +1,31 @@
 # Verify: a-policy-gives-each-installation-its-address
 
 Verified on `change/a-policy-gives-each-installation-its-address` at
-`2220028b`, cut from `bolt/timber-names-each-installation-and-its-address`
+`adde199a`, cut from `bolt/timber-names-each-installation-and-its-address`
 at `7ec64b05`.
 
-**Verdict: the whole checks fail, so the change is not archived.**
-`check-tools` fails one test, `pool_run_publish::an_archive_gone_before_the_push_refuses_its_output`.
-`check-static` and `check-fast` pass. Every task is done, the change
-validates strictly, and the work holds each requirement and scenario of
-its specs.
+**Verdict: the whole checks pass and the work holds, so the change is
+archived.** `check-static`, `check-fast` and `check-tools` pass. Every
+task is done, the change validates strictly, and the work holds each
+requirement and scenario of its specs.
 
 ## The whole checks
 
 Each layer ran once, as the repository's CLAUDE.md names them, each
 through `devenv shell -- moon run ':#<layer>'`, on the branch as it
-stood with a clean tree. Nothing was fixed and nothing ran a second time.
+stood with a clean tree.
 
 | layer | exit | outcome |
 |---|---|---|
 | `check-static` | 0 | passes: 17 tasks (1 cached), the format, lints and typechecks of every project, `cli:schema-generated` among them |
-| `check-fast` | 0 | passes: 46 tasks (2 cached). `root:specs` 55 passed. `root:changes` says "changes: 1 open, each valid under openspec validate --strict and archiving to specs that are" valid. `root:targets` 16 tasks, `root:targets-cases` 12 cases hold, `root:changes-cases` every case holds. `site:build` (cached) and `site:test` 20 pass. `plugin-herdr` 29 and 29 passed. Tests, none failed: `seams:test` 123, `fakes:test` 8, `core:test` 26 and 606, `conformance:test` 37 and 38, `cli:test` 973 and 54. `conformance:coverage` passed |
-| `check-tools` | 1 | **fails**: `cli:tools`, 184 passed, 1 failed, 14 filtered out |
-
-### What fails
-
-`cli:tools` fails `pool_run_publish::an_archive_gone_before_the_push_refuses_its_output`
-in `crates/timber/tests/end_to_end/pool_run_publish.rs`, in its own
-words:
-
-```
-thread 'pool_run_publish::an_archive_gone_before_the_push_refuses_its_output' panicked at crates/timber/tests/end_to_end/pool_run_publish.rs:336:5:
-assertion `left == right` failed: {"answer":"ok","value":{"policy":{"answer":"unreadable","unreadable":{"source":{"seam":"ledger","profile":"drive, timber_local"},"what":"the store timber_local","said":"another process holds the store at /Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-policy-gives-each-installation-its-address/target/tools/tmp/.tmpthRDba/state/timber/stores/timber_local, and timber waited 30 seconds for it"}},"components":[{"answer":"refused","refused":{"source":{"seam":"store","profile":"bound"},"why":{"not_in_store":{"output":"site","build":"dab3007935e7d9f9b9256f549a99c49ac373e335b5b2af7513391fdfe2fc731f"}},"said":null},"component":"repository"}]},"drive":"local"}
-  left: Some(3)
- right: Some(1)
-
-test result: FAILED. 184 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 304.15s
-  × Task cli:tools failed to run.
-  ╰─▶ Process cargo failed: exit code 101
-```
-
-The publish exits 3 where the test expects 1. Its component is refused
-`not_in_store` for `site`, as the test expects, but its policy answers
-unreadable: the drive keeper could not open the test's own store
-`timber_local` because another process held it for 30 seconds. This
-change does not touch the test or the store's lock. The publish reaches
-this change's code only through `DeclaredPolicy::of` and the keeper's
-`declared()`. Whether the failure is this change's or a race of the
-test's rig is the apply stage's to find.
+| `check-fast` | 0 | passes: 46 tasks (2 cached). `root:specs` 55 passed. `root:changes` says "changes: 1 open, each valid under openspec validate --strict and archiving to specs that are" valid. `root:targets-cases` 12 cases hold, `root:compile-server-cases` all 9 cases hold, `root:changes-cases` every case holds. `site:build` (cached) and `site:test` 20 pass. `plugin-herdr` 29 and 29 passed. Tests, none failed: `seams:test` 123, `fakes:test` 8, `core:test` 26 and 606, `conformance:test` 37 and 38, `cli:test` 973 and 54. `conformance:coverage`: 145 clauses, 125 cited, 20 pending |
+| `check-tools` | 0 | passes: `cli:tools`, 185 passed, 0 failed, 14 filtered out. `pool_run_publish::an_archive_gone_before_the_push_refuses_its_output`, `pool_run_publish::a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone` and `push_after_landing::a_landing_pushed_on_its_host_replays_on_another_host` pass, each scratch host with a state directory of its own (task 4.2) |
 
 ## OpenSpec
 
 - `openspec instructions apply --change a-policy-gives-each-installation-its-address --json`
   answers `state: all_done`, "All tracked tasks are complete.", with all
-  12 tasks ticked (1.1, 1.2, 2.1 to 2.4, 3.1 to 3.5 and 4.1).
+  13 tasks ticked (1.1, 1.2, 2.1 to 2.4, 3.1 to 3.5, 4.1 and 4.2).
 - `openspec validate a-policy-gives-each-installation-its-address --strict`
   answers "Change 'a-policy-gives-each-installation-its-address' is
   valid" and exits 0.
@@ -131,9 +104,6 @@ reads as written. `site:build` and `site:test` passed in `check-fast`.
 
 ## What waits
 
-- The apply stage: `check-tools`'s failure above.
-- After the checks pass: the archive,
-  `devenv shell -- openspec archive a-policy-gives-each-installation-its-address --yes`.
 - The person accepts
   `timber-reads-an-installations-address-as-one-https-url-carried-as-written`
   in Boom.
