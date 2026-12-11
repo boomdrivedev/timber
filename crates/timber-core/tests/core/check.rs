@@ -1741,3 +1741,84 @@ fn the_member_test_refuses_a_persons_move_by_a_host_key_and_passes_a_members_and
     assert_eq!(by_member.member, Some(MemberId::new("mbr_7Q2")));
     assert_eq!(check::member(&channel, Asker::Person, &by_member), Ok(()));
 }
+
+/// `main`'s provenance of `artifact` at `revision`, signed as the fake
+/// signer signs and forged as made in a run on `branch` at `revision`.
+fn provenance_in_run(
+    world: &World,
+    artifact: &Digest,
+    revision: &Revision,
+    branch: &str,
+) -> timber_seams::Envelope {
+    let main = SignerId::new("main");
+    world.fakes.signer.hold(&main);
+    let claim = Claim {
+        subject: artifact.clone(),
+        kind: ClaimKind::Provenance,
+        revision: revision.clone(),
+        build: None,
+        body: json!(null),
+    };
+    let envelope = world.fakes.signer.sign(&claim, &main).unwrap();
+    FakeSigner::forge_run(
+        &envelope,
+        Some(&Ran {
+            branch: Some(Branch::new(branch)),
+            revision: revision.clone(),
+        }),
+    )
+}
+
+#[test]
+fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_another_branch() {
+    let world = World::new();
+    let revision = Revision::new("4f2a9c1");
+    let (first, second) = (Digest::of(b"lib-pack"), Digest::of(b"notes"));
+    let on_first = vec![provenance_in_run(&world, &first, &revision, "main")];
+    let on_second = vec![provenance_in_run(&world, &second, &revision, "dev")];
+    let promoters = [named("main", &[ClaimKind::Promotion], &[])];
+    let artifacts = [
+        (&first, on_first.as_slice()),
+        (&second, on_second.as_slice()),
+    ];
+    let Err(SeamError::Refused(not)) = check::build_record(
+        &world.fakes.seams(),
+        &world.main,
+        &revision,
+        &promoters,
+        &artifacts,
+    ) else {
+        panic!("a version whose second artifact was built on dev has its build record")
+    };
+    assert_eq!(
+        not.why,
+        Why::BuildRecord {
+            artifact: second.clone(),
+            branch: Branch::new("main"),
+            revision: revision.clone(),
+            why: Unbuilt::OtherBranch {
+                signer: SignerId::new("main"),
+                ran: Ran {
+                    branch: Some(Branch::new("dev")),
+                    revision: revision.clone(),
+                },
+            },
+        }
+    );
+    let words = SeamError::Refused(not).to_string();
+    assert!(
+        words.contains(second.as_str()) && words.contains("a run on dev"),
+        "{words}"
+    );
+    assert_eq!(
+        check::build_record(
+            &world.fakes.seams(),
+            &world.main,
+            &revision,
+            &promoters,
+            &artifacts[..1],
+        ),
+        Ok(()),
+        "the first artifact, built in a run on main, has no build record"
+    );
+}
