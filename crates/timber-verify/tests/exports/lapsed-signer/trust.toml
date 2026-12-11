@@ -1,0 +1,6 @@
+[heads]
+keys = ["a39cWFoPWEWtVvhUGMIr7TwdLyGpHYtqsym3fPhewkI="]
+
+[signers.ops]
+ssh = "valid-before=\"20260101Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLBCNlGbFQAgjsn+HAjCDDUYI3d6BUSCl3dkhdrcW/O ops"
+kinds = ["promotion", "report"]

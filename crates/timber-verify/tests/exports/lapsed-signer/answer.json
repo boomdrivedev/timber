@@ -1,0 +1,57 @@
+{
+  "answer": "ok",
+  "value": {
+    "stores": [
+      {
+        "answer": "ok",
+        "value": {
+          "file": "timber_d1.json",
+          "store": "timber_d1",
+          "class": "TimberStore",
+          "chain": {
+            "before": 0,
+            "last": 4,
+            "answer": "holds"
+          },
+          "heads": [
+            {
+              "size": 2,
+              "root": "4c087c4417725cc6bd50150c8f7f4b367a40c0e17f3d43c326b37adcd918bf21",
+              "answer": "holds"
+            },
+            {
+              "size": 4,
+              "root": "42fb3b1b5c0993f19031406bfbcb5403a85e436f30ca5c7e88b3715ab5af0ef2",
+              "answer": "holds"
+            }
+          ],
+          "included": [],
+          "steps": {
+            "checked": [
+              {
+                "event": 2,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:1f04ff39a96b3ef5b37f3f801e42a20eb7cdbf2fcc708cc547a2aa9f3d2c0da5",
+                "made_by": "ops",
+                "expired": true,
+                "answer": "holds"
+              },
+              {
+                "event": 3,
+                "name": "v1.Reported",
+                "kind": "report",
+                "digest": "sha256:2a34a802a43a3e6a48bf84b58fd4c99244e2dfc6954aa81b238938d9cfb622a5",
+                "made_by": "ops",
+                "expired": true,
+                "answer": "holds"
+              }
+            ]
+          },
+          "holds": true
+        }
+      }
+    ],
+    "holds": true
+  }
+}

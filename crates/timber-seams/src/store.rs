@@ -91,29 +91,3 @@ pub trait Store {
     /// No other name, and no bytes another name reaches, are removed.
     fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()>;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::round_trip;
-
-    #[test]
-    fn a_put_round_trips_through_json() {
-        round_trip(Put {
-            digest: Digest::of(b"bytes"),
-            held_already: true,
-        });
-    }
-
-    #[test]
-    fn a_pushed_round_trips_through_json() {
-        round_trip(Pushed {
-            digest: Digest::of(b"bytes"),
-            at: Some(1_793_000_000),
-        });
-        round_trip(Pushed {
-            digest: Digest::of(b"bytes"),
-            at: None,
-        });
-    }
-}

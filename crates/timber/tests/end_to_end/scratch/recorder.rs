@@ -17,7 +17,7 @@ use base64::Engine;
 use serde::Serialize;
 use timber_seams::{Digest, IN_TOTO};
 
-use super::{git, git_command, ssh_keygen, Repo, MAIN};
+use super::{git_command, ssh_keygen, Repo, MAIN};
 
 /// One result of a run, as the recorder records it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +26,6 @@ pub struct Ran {
     pub key: String,
     /// `pass` or `fail`, as sluice writes an outcome.
     pub outcome: String,
-    pub replayed: bool,
 }
 
 impl Ran {
@@ -35,14 +34,6 @@ impl Ran {
             check: check.into(),
             key: key.into(),
             outcome: outcome.into(),
-            replayed: false,
-        }
-    }
-
-    pub fn replayed(check: &str, key: &str) -> Ran {
-        Ran {
-            replayed: true,
-            ..Ran::new(check, key, "pass")
         }
     }
 }
@@ -88,8 +79,6 @@ struct RunResult<'a> {
     check: &'a str,
     key: &'a str,
     outcome: &'a str,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    replayed: bool,
 }
 
 #[derive(Serialize)]
@@ -302,7 +291,6 @@ impl Recorder {
                         check: &r.check,
                         key: &r.key,
                         outcome: &r.outcome,
-                        replayed: r.replayed,
                     })
                     .collect(),
                 claims: Claims {
@@ -417,12 +405,4 @@ pub fn remote_file(remote: &Path, reference: &str, path: &str) -> Vec<u8> {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     out.stdout
-}
-
-/// Every file of the tree `reference` names in `remote`.
-pub fn remote_files(remote: &Path, reference: &str) -> Vec<String> {
-    git(remote, &["ls-tree", "-r", "--name-only", reference])
-        .lines()
-        .map(str::to_string)
-        .collect()
 }

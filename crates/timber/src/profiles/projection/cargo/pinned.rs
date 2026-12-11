@@ -298,6 +298,7 @@ fn refused(path: &Path, said: String) -> SeamError {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{Pin, Projection};
@@ -305,6 +306,119 @@ mod tests {
     use super::*;
 
     const SERVED: &str = "sparse+http://127.0.0.1:7420/agentplot/family/cargo/";
+
+    /// A crate's name as Cargo takes one, which TOML takes as a bare key.
+    const NAME: &str = "[a-z][a-z0-9_-]{0,10}";
+
+    /// A version as a lockfile spells one: three numbers, and a
+    /// prerelease and build metadata where it has them.
+    const VERSION: &str =
+        "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}(-[a-z0-9.]{1,6})?(\\+[a-z0-9]{1,4})?";
+
+    /// A requirement as a manifest spells one.
+    fn requirement() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just("*".to_string()),
+            (
+                prop::sample::select(vec!["", "^", "~", "=", ">=", "<", ">"]),
+                "[0-9]{1,2}(\\.[0-9]{1,2}){0,2}",
+            )
+                .prop_map(|(op, version)| format!("{op}{version}")),
+            ("[0-9]{1,2}", "[0-9]{1,2}").prop_map(|(from, to)| format!(">={from}, <{to}")),
+        ]
+    }
+
+    proptest! {
+        /// A lockfile answers each package it takes from a registry, the
+        /// family's served one or another, as its name and version are
+        /// written, in the order it lists them, and no package of a
+        /// member or a git source
+        /// (the-core-closes-a-layout-through-the-projection-and-the-store).
+        #[test]
+        fn a_lockfile_pins_each_registry_package_as_written(
+            packages in prop::collection::vec(
+                (
+                    NAME,
+                    VERSION,
+                    prop::sample::select(vec![
+                        Some(SERVED),
+                        Some("registry+https://github.com/rust-lang/crates.io-index"),
+                        Some("git+https://example.invalid/vendored#0123456789abcdef"),
+                        None,
+                    ]),
+                ),
+                0..6,
+            ),
+        ) {
+            let mut lockfile = "version = 4\n".to_string();
+            for (name, version, source) in &packages {
+                lockfile.push_str(&format!(
+                    "\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n"
+                ));
+                if let Some(source) = source {
+                    lockfile.push_str(&format!("source = \"{source}\"\n"));
+                }
+            }
+            let (dir, projection) = checkout(&[("Cargo.lock", &lockfile)]);
+            let pins: Vec<Pin> = packages
+                .iter()
+                .filter(|(_, _, source)| source.is_some_and(|s| !s.starts_with("git+")))
+                .map(|(name, version, _)| pin(name, version))
+                .collect();
+            prop_assert_eq!(pinned_at(&projection, &dir).unwrap(), pins);
+        }
+
+        /// A manifest and no lockfile answers each dependency it declares
+        /// in the registry `timber`, with no path, as its name and range
+        /// are written, `*` where it writes none, and none it declares
+        /// otherwise; one that declares none there is absent naming the
+        /// lockfile, so a first install needs no lockfile written by hand
+        /// (the-core-closes-a-layout-through-the-projection-and-the-store).
+        #[test]
+        fn a_manifest_answers_each_range_it_declares_in_timber_as_written(
+            declared in prop::collection::btree_map(
+                NAME,
+                (requirement(), 0..5usize),
+                0..6,
+            ),
+        ) {
+            let mut manifest =
+                "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\n\n[dependencies]\n"
+                    .to_string();
+            let mut ranges = Vec::new();
+            for (name, (written, how)) in &declared {
+                let spec = match how {
+                    0 => {
+                        ranges.push(range(name, written));
+                        format!("{{ version = \"{written}\", registry = \"timber\" }}")
+                    }
+                    1 => {
+                        ranges.push(range(name, "*"));
+                        "{ registry = \"timber\" }".to_string()
+                    }
+                    2 => format!("{{ version = \"{written}\", registry = \"elsewhere\" }}"),
+                    3 => format!(
+                        "{{ version = \"{written}\", path = \"../{name}\", registry = \"timber\" }}"
+                    ),
+                    _ => format!("\"{written}\""),
+                };
+                manifest.push_str(&format!("{name} = {spec}\n"));
+            }
+            let (dir, projection) = checkout(&[("Cargo.toml", &manifest)]);
+            let answered = pinned_at(&projection, &dir);
+            if ranges.is_empty() {
+                match answered {
+                    Err(SeamError::Absent(a)) => prop_assert_eq!(
+                        a.what,
+                        format!("lockfile {}", dir.path().join(LOCKFILE).display())
+                    ),
+                    other => prop_assert!(false, "answered {:?}", other),
+                }
+            } else {
+                prop_assert_eq!(answered.unwrap(), ranges);
+            }
+        }
+    }
 
     fn range(name: &str, range: &str) -> Pin {
         Pin::Range(Requirement {
@@ -475,17 +589,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_lockfile_pinning_nothing_answers_no_pins() {
-        let (dir, projection) = checkout(&[("Cargo.lock", "version = 4\n")]);
-        assert_eq!(
-            projection
-                .pinned(&dir.path().display().to_string())
-                .unwrap(),
-            []
-        );
-    }
-
     /// A workspace of three members and the root's own package: `a`
     /// declares `fam-b` and a dev `fam-dev`, `b` inherits `fam-c` and
     /// renames `fam-d`, `c` declares `fam-e` with a path, a target's
@@ -580,18 +683,6 @@ mod tests {
             other => panic!("answered {other:?}"),
         }
         assert_eq!(tree(dir.path()), before, "pinned wrote");
-    }
-
-    #[test]
-    fn a_lockfile_and_a_manifest_declaring_nothing_answers_the_pins_alone() {
-        let (dir, projection) = checkout(&[
-            (
-                "Cargo.toml",
-                "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\n",
-            ),
-            ("Cargo.lock", "version = 4\n"),
-        ]);
-        assert_eq!(pinned_at(&projection, &dir).unwrap(), []);
     }
 
     #[test]

@@ -1,6 +1,0 @@
----
-source: crates/timber/src/profiles/signer/workflow/listing.rs
-expression: "crate::wrong::answers([(\"verify\".to_string(), listed(&listing))])"
-input_file: crates/timber/src/profiles/signer/workflow/wrong/a-workflow-with-no-file.txt
----
-verify: the signer (workflow identity) could not read the workflow identity the policy lists for the signer main; it said: https://github.com/acme/shop/.github/workflows/@refs/heads/main names no workflow file; a workflow identity is https://github.com/<owner>/<repo>/.github/workflows/<file>@<ref>

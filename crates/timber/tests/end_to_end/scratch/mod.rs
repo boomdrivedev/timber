@@ -5,8 +5,6 @@
 //! moon workspace in it whose shell tasks write their declared outputs,
 //! or declare none, and exit as they are told.
 
-#![allow(dead_code)]
-
 pub mod gate;
 pub mod recorder;
 
@@ -225,7 +223,7 @@ impl Repo {
 /// A scratch directory holding a bare remote, the repository a publisher
 /// works in, a clone of it, and whatever else a test keeps there.
 pub struct Scratch {
-    dir: TempDir,
+    _dir: TempDir,
     pub remote: PathBuf,
     pub repo: Repo,
 }
@@ -247,7 +245,11 @@ impl Scratch {
         repo.commit("chore: the repository");
         repo.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
         repo.push();
-        Scratch { dir, remote, repo }
+        Scratch {
+            _dir: dir,
+            remote,
+            repo,
+        }
     }
 
     /// The repository's `origin` named by an address that names

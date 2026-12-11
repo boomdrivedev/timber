@@ -1,0 +1,2 @@
+# A version beside an export, which verify checks in place of a version.
+verify 1.2.0 --export /srv/export --trust /srv/trust.toml

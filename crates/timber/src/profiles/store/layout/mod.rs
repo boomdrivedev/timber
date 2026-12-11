@@ -458,33 +458,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_layout_made_holds_what_the_specification_names() {
-        let (_dir, layout) = fresh();
-        let marker: serde_json::Value =
-            serde_json::from_slice(&fs::read(layout.root().join("oci-layout")).unwrap()).unwrap();
-        assert_eq!(marker["imageLayoutVersion"], "1.0.0");
-        let index: serde_json::Value =
-            serde_json::from_slice(&fs::read(layout.root().join("index.json")).unwrap()).unwrap();
-        assert_eq!(index["schemaVersion"], 2);
-        assert_eq!(
-            index["mediaType"],
-            "application/vnd.oci.image.index.v1+json"
-        );
-        assert_eq!(index["manifests"], serde_json::json!([]));
-        let blobs = layout.root().join("blobs/sha256");
-        assert!(blobs.is_dir());
-        assert_eq!(fs::read_dir(blobs).unwrap().count(), 0);
-        assert_eq!(
-            layout.source(),
-            &Source::new(
-                Seam::Store,
-                format!("OCI layout {}", layout.root().display())
-            )
-        );
-        Layout::open(layout.root()).expect("the layout made opens");
-    }
-
-    #[test]
     fn a_layout_is_made_in_an_empty_directory_only() {
         let dir = TempDir::new().unwrap();
         Layout::create(dir.path()).expect("made in an empty directory");
@@ -501,19 +474,6 @@ pub(super) mod tests {
             other => panic!("a directory holding a file answered {other:?}"),
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn a_layout_removed_is_unreadable_in_the_operating_systems_words() {
-        let (_dir, layout) = fresh();
-        fs::remove_dir_all(layout.root()).unwrap();
-        let marker = layout.root().join("oci-layout");
-        let words = File::open(&marker).unwrap_err().to_string();
-        let u = unreadable(Layout::open(layout.root()));
-        assert_eq!(u.source, *layout.source());
-        assert_eq!(u.what, marker.display().to_string());
-        assert_eq!(u.said.as_deref(), Some(words.as_str()));
-        assert!(!layout.root().exists(), "opening made the layout");
     }
 
     #[test]
@@ -553,53 +513,6 @@ pub(super) mod tests {
         (blobs, index["manifests"].clone())
     }
 
-    #[test]
-    fn an_artifact_reads_back_as_its_metadata_and_layers_in_order() {
-        let (_dir, layout) = fresh();
-        let layers = vec![
-            layout.put_bytes(b"two").unwrap().digest,
-            layout.put_bytes(b"one").unwrap().digest,
-        ];
-        let manifest = Manifest::Artifact {
-            meta: meta("@acme/site"),
-            layers,
-        };
-        let put = layout.put_artifact(&manifest).unwrap();
-        assert!(!put.held_already);
-        assert_eq!(
-            layout.read(&put.digest),
-            Ok(Held::Manifest(manifest.clone()))
-        );
-        let again = layout.put_artifact(&manifest).unwrap();
-        assert_eq!(again.digest, put.digest);
-        assert!(again.held_already);
-        assert_eq!(held(&layout).1.as_array().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn an_index_reads_back_as_its_component_version_and_artifacts_in_order() {
-        let (_dir, layout) = fresh();
-        let artifacts: Vec<Artifact> = ["web", "cli"]
-            .into_iter()
-            .map(|name| {
-                let layer = layout.put_bytes(name.as_bytes()).unwrap().digest;
-                let manifest = Manifest::Artifact {
-                    meta: meta(name),
-                    layers: vec![layer],
-                };
-                Artifact {
-                    digest: layout.put_artifact(&manifest).unwrap().digest,
-                    meta: meta(name),
-                }
-            })
-            .collect();
-        let index = Manifest::Index(
-            IndexMeta::new(ComponentName::new("acme"), Version::new("1.3.0"), artifacts).unwrap(),
-        );
-        let put = layout.put_artifact(&index).unwrap();
-        assert_eq!(layout.read(&put.digest), Ok(Held::Manifest(index)));
-    }
-
     /// An index of one artifact, `site`, put into `layout`.
     fn site_index(layout: &Layout) -> IndexMeta {
         let layer = layout.put_bytes(b"site").unwrap().digest;
@@ -626,26 +539,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn an_index_reads_back_naming_its_revision_and_repository() {
-        let (_dir, layout) = fresh();
-        let index = Manifest::Index(site_index(&layout).published_from(
-            timber_seams::Revision::new("4f2a9c1"),
-            Some(timber_seams::RepositoryName {
-                owner: "acme".into(),
-                name: "site".into(),
-            }),
-        ));
-        let put = layout.put_artifact(&index).unwrap();
-        assert_eq!(layout.read(&put.digest), Ok(Held::Manifest(index)));
-        let annotations = annotations_of(&layout, &put.digest);
-        assert_eq!(annotations["org.opencontainers.image.revision"], "4f2a9c1");
-        assert_eq!(
-            annotations["io.github.agentplot.timber.repository"],
-            "acme/site"
-        );
-    }
-
-    #[test]
     fn an_index_naming_neither_keeps_the_digest_it_had_before_indexes_named_them() {
         let (_dir, layout) = fresh();
         let index = Manifest::Index(site_index(&layout));
@@ -668,111 +561,6 @@ pub(super) mod tests {
         assert_eq!(layout.read(&put.digest), Ok(Held::Manifest(index)));
     }
 
-    #[test]
-    fn a_manifest_naming_a_digest_not_held_is_absent_and_writes_nothing() {
-        let (_dir, layout) = fresh();
-        let held_layer = layout.put_bytes(b"one").unwrap().digest;
-        let missing = Digest::of(b"never put");
-        let before = held(&layout);
-        let artifact = Manifest::Artifact {
-            meta: meta("site"),
-            layers: vec![held_layer, missing.clone()],
-        };
-        let index = Manifest::Index(
-            IndexMeta::new(
-                ComponentName::new("acme"),
-                Version::new("1.3.0"),
-                vec![Artifact {
-                    digest: missing.clone(),
-                    meta: meta("site"),
-                }],
-            )
-            .unwrap(),
-        );
-        for manifest in [artifact, index] {
-            assert_eq!(
-                layout.put_artifact(&manifest),
-                Err(SeamError::absent(layout.source(), missing.to_string()))
-            );
-            assert_eq!(held(&layout), before);
-        }
-    }
-
-    #[test]
-    fn an_artifacts_config_reads_back_as_bytes() {
-        let (_dir, layout) = fresh();
-        let manifest = Manifest::Artifact {
-            meta: meta("site"),
-            layers: vec![],
-        };
-        layout.put_artifact(&manifest).unwrap();
-        let config = timber_seams::canonical(&meta("site"));
-        assert_eq!(layout.read(&Digest::of(&config)), Ok(Held::Bytes(config)));
-    }
-
-    fn envelope(says: &str) -> Envelope {
-        Envelope::signed(
-            timber_seams::IN_TOTO,
-            says.as_bytes().to_vec(),
-            timber_seams::Signature {
-                signer: timber_seams::SignerId::new("a tester"),
-                keyid: String::new(),
-                sig: vec![7, 7],
-                material: None,
-            },
-        )
-    }
-
-    #[test]
-    fn two_attestations_answer_in_the_order_attached_byte_for_byte() {
-        let (_dir, layout) = fresh();
-        let subject = layout.put_bytes(b"site").unwrap().digest;
-        let (first, second) = (envelope("it passed"), envelope("it passed again"));
-        for attestation in [&first, &second] {
-            let put = layout.attach(&subject, attestation).unwrap();
-            assert_eq!(put.digest, attestation.digest());
-            assert!(!put.held_already);
-        }
-        let claims = layout.claims_of(&subject).unwrap();
-        assert_eq!(claims, [first.clone(), second.clone()]);
-        assert_eq!(canonical(&claims[0]), canonical(&first));
-        let entries = held(&layout).1;
-        assert_eq!(entries.as_array().unwrap().len(), 2);
-        for (i, attestation) in [&first, &second].into_iter().enumerate() {
-            assert_eq!(entries[i]["digest"], attestation.digest().as_str());
-            assert_eq!(entries[i]["mediaType"], ENVELOPE);
-            assert_eq!(entries[i]["annotations"][SUBJECT], subject.as_str());
-        }
-    }
-
-    #[test]
-    fn the_same_attestation_attached_twice_is_held_once() {
-        let (_dir, layout) = fresh();
-        let subject = layout.put_bytes(b"site").unwrap().digest;
-        let attestation = envelope("it passed");
-        layout.attach(&subject, &attestation).unwrap();
-        let before = held(&layout);
-        let again = layout.attach(&subject, &attestation).unwrap();
-        assert_eq!(again.digest, attestation.digest());
-        assert!(again.held_already);
-        assert_eq!(layout.claims_of(&subject), Ok(vec![attestation]));
-        assert_eq!(held(&layout), before);
-    }
-
-    #[test]
-    fn a_digest_not_held_takes_no_attestation_and_has_no_claims() {
-        let (_dir, layout) = fresh();
-        let missing = Digest::of(b"never put");
-        let before = held(&layout);
-        let absent = SeamError::absent(layout.source(), missing.to_string());
-        assert_eq!(
-            layout.attach(&missing, &envelope("nothing")),
-            Err(absent.clone())
-        );
-        assert_eq!(layout.claims_of(&missing), Err(absent));
-        assert_eq!(held(&layout), before);
-    }
-
     /// The entries of `index.json` with `name` as their ref name.
     fn entries_named(layout: &Layout, name: &str) -> Vec<serde_json::Value> {
         held(layout)
@@ -783,16 +571,6 @@ pub(super) mod tests {
             .filter(|e| e["annotations"][REF_NAME] == name)
             .cloned()
             .collect()
-    }
-
-    fn refused_at(answer: SeamResult<()>) -> Option<Digest> {
-        match answer {
-            Err(SeamError::Refused(r)) => match r.why {
-                Why::NameAt { at } => at,
-                why => panic!("refused for {why:?}"),
-            },
-            other => panic!("answered {other:?}, not refused"),
-        }
     }
 
     #[test]
@@ -823,82 +601,6 @@ pub(super) mod tests {
         assert_eq!(
             entries[0]["artifactType"],
             "application/vnd.agentplot.timber.artifact.npm"
-        );
-    }
-
-    #[test]
-    fn a_name_moved_from_where_it_is_not_is_refused_naming_where_it_is() {
-        let (_dir, layout) = fresh();
-        let name = Name::new("site-v1");
-        let [at, to, elsewhere] =
-            [b"at" as &[u8], b"to", b"elsewhere"].map(|b| layout.put_bytes(b).unwrap().digest);
-        layout.name(&name, &at, None).unwrap();
-        let before = held(&layout);
-        assert_eq!(
-            refused_at(layout.name(&name, &to, Some(&elsewhere))),
-            Some(at.clone())
-        );
-        assert_eq!(refused_at(layout.name(&name, &to, None)), Some(at.clone()));
-        assert_eq!(
-            refused_at(layout.name(&Name::new("never-made"), &to, Some(&at))),
-            None
-        );
-        assert_eq!(held(&layout), before);
-        assert_eq!(layout.resolve(&name), Ok(at));
-    }
-
-    #[test]
-    fn a_name_moved_to_a_digest_not_held_is_absent_and_stays() {
-        let (_dir, layout) = fresh();
-        let name = Name::new("site-v1");
-        let at = layout.put_bytes(b"at").unwrap().digest;
-        layout.name(&name, &at, None).unwrap();
-        let missing = Digest::of(b"never put");
-        assert_eq!(
-            layout.name(&name, &missing, Some(&at)),
-            Err(SeamError::absent(layout.source(), missing.to_string()))
-        );
-        assert_eq!(layout.resolve(&name), Ok(at));
-    }
-
-    #[test]
-    fn a_names_versions_are_listed_from_the_index_names() {
-        let (_dir, layout) = fresh();
-        let index = layout.put_bytes(b"an index").unwrap().digest;
-        let npm = Ecosystem::new("npm");
-        for (name, version) in [
-            ("@acme/site", "1.0.0"),
-            ("@acme/site", "1.1.0+b.1"),
-            ("@acme/site-cli", "1.0.0"),
-        ] {
-            let name = timber_seams::artifact_name(
-                &npm,
-                &EcosystemName::new(name),
-                &Version::new(version),
-            );
-            layout.name(&name, &index, None).unwrap();
-        }
-        layout
-            .name(&Name::new("site-v1.0.0"), &index, None)
-            .unwrap();
-        let before = held(&layout);
-        assert_eq!(
-            layout.versions(&npm, &EcosystemName::new("@acme/site")),
-            Ok(vec![Version::new("1.0.0"), Version::new("1.1.0+b.1")])
-        );
-        assert_eq!(
-            layout.versions(&npm, &EcosystemName::new("@acme/web")),
-            Ok(vec![])
-        );
-        assert_eq!(held(&layout), before, "the listing wrote");
-    }
-
-    #[test]
-    fn a_name_never_made_is_absent_naming_it() {
-        let (_dir, layout) = fresh();
-        assert_eq!(
-            layout.resolve(&Name::new("never-made")),
-            Err(SeamError::absent(layout.source(), "name never-made"))
         );
     }
 
@@ -941,43 +643,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_layout_lists_its_cache_entries_with_their_moments() {
-        let (_dir, layout) = at(AT);
-        let first = layout.put_bytes(b"a cache entry").unwrap().digest;
-        let second = layout.put_bytes(b"another entry").unwrap().digest;
-        layout.name(&Name::new("cache/b7e1"), &first, None).unwrap();
-        layout
-            .clone()
-            .with_clock(|| AT + 60)
-            .name(&Name::new("cache/c9d2"), &second, None)
-            .unwrap();
-        layout
-            .name(&Name::new("channel/stable"), &first, None)
-            .unwrap();
-        let before = held(&layout);
-        assert_eq!(
-            layout.cache_entries(),
-            Ok(vec![
-                (
-                    BuildId::new("b7e1"),
-                    Ok(Pushed {
-                        digest: first,
-                        at: Some(AT)
-                    })
-                ),
-                (
-                    BuildId::new("c9d2"),
-                    Ok(Pushed {
-                        digest: second,
-                        at: Some(AT + 60)
-                    })
-                ),
-            ])
-        );
-        assert_eq!(held(&layout), before, "the listing wrote");
-    }
-
-    #[test]
     fn an_entry_from_before_lists_no_moment() {
         let (_dir, layout) = at(AT);
         let bytes = layout.put_bytes(b"a cache entry").unwrap().digest;
@@ -1000,70 +665,5 @@ pub(super) mod tests {
                 })
             )])
         );
-    }
-
-    #[test]
-    fn a_removed_entry_leaves_its_blob() {
-        let (_dir, layout) = at(AT);
-        let bytes = layout.put_bytes(b"an empty output").unwrap().digest;
-        for name in ["cache/b7e1", "cache/c9d2"] {
-            layout.name(&Name::new(name), &bytes, None).unwrap();
-        }
-        let artifact = Manifest::Artifact {
-            meta: meta("@acme/site"),
-            layers: vec![bytes.clone()],
-        };
-        let index = layout.put_artifact(&artifact).unwrap().digest;
-        assert_eq!(
-            layout.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
-            Ok(())
-        );
-        assert!(entry_of(&layout, "cache/b7e1").is_none());
-        assert!(layout.blob_path(&bytes).exists(), "the blob went");
-        assert_eq!(layout.resolve(&Name::new("cache/c9d2")), Ok(bytes.clone()));
-        assert_eq!(layout.read(&index), Ok(Held::Manifest(artifact)));
-        assert_eq!(
-            layout.read(&bytes),
-            Ok(Held::Bytes(b"an empty output".to_vec()))
-        );
-        assert_eq!(
-            layout
-                .cache_entries()
-                .unwrap()
-                .into_iter()
-                .map(|(b, _)| b)
-                .collect::<Vec<_>>(),
-            [BuildId::new("c9d2")]
-        );
-    }
-
-    #[test]
-    fn a_removal_at_another_digest_is_refused_naming_where_it_is() {
-        let (_dir, layout) = at(AT);
-        let bytes = layout.put_bytes(b"a cache entry").unwrap().digest;
-        layout.name(&Name::new("cache/b7e1"), &bytes, None).unwrap();
-        let before = held(&layout);
-        assert_eq!(
-            layout.remove_cache_entry(&BuildId::new("b7e1"), &Digest::of(b"other bytes")),
-            Err(SeamError::refused(
-                layout.source(),
-                Why::NameAt { at: Some(bytes) },
-                None
-            ))
-        );
-        assert_eq!(held(&layout), before);
-    }
-
-    #[test]
-    fn a_removal_of_no_entry_is_absent() {
-        let (_dir, layout) = at(AT);
-        let bytes = layout.put_bytes(b"a cache entry").unwrap().digest;
-        layout.name(&Name::new("b7e1"), &bytes, None).unwrap();
-        let before = held(&layout);
-        assert_eq!(
-            layout.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
-            Err(SeamError::absent(layout.source(), "cache entry b7e1"))
-        );
-        assert_eq!(held(&layout), before, "a name outside cache/ is no entry");
     }
 }

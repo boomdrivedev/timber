@@ -1,11 +1,14 @@
 //! The version a landed revision takes per component, from the history
-//! alone.
+//! alone: one property test of the rule over generated histories, one
+//! example of it, and the tags another publisher claimed in the shared
+//! history. Which components a landing touches, and that the build never
+//! learns the version, are the conformance suite's version scenarios.
 
-use crate::common::{landed, Fixture, Repo, POLICY_FILE};
+use crate::common::{author, landed, Fixture, Repo};
+use proptest::prelude::*;
 use semver::Version;
-use timber_core::{claim, derive, touched, Derived, Kind, Landed, Versioned};
-use timber_fakes::Fakes;
-use timber_seams::{Branch, Component, ComponentName, Declarations, Revision, VersionRule};
+use timber_core::{derive, Derived, Kind, Versioned};
+use timber_seams::{Component, ComponentName, Revision, VersionRule};
 
 fn component(name: &str, paths: &[&str], prefix: &str) -> Component {
     Component {
@@ -37,6 +40,12 @@ fn versioned(derived: Derived) -> Versioned {
     }
 }
 
+/// The revisions of the commits `v` was derived from, in the order it
+/// keeps them.
+fn since(v: &Versioned) -> Vec<Revision> {
+    v.since.iter().map(|c| c.revision.clone()).collect()
+}
+
 /// A repository whose `lib` was released at 1.2.3.
 fn released(fixture: &Fixture) -> Repo {
     let repo = fixture.repo("repo");
@@ -46,23 +55,17 @@ fn released(fixture: &Fixture) -> Repo {
 }
 
 #[test]
-fn the_same_revision_twice_derives_the_same_version() {
+fn a_release_keeps_the_commits_since_the_last_release_touching_its_paths() {
     let fixture = Fixture::new();
     let repo = released(&fixture);
-    repo.touch("chore: tidy", &["crates/lib"]);
-    repo.touch("feat: more", &["crates/lib"]);
-    assert_eq!(at_head(&repo, &lib()), at_head(&repo, &lib()));
-}
-
-#[test]
-fn a_version_names_its_component_and_carries_its_prefix() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    repo.touch("fix: lib", &["crates/lib"]);
+    let feat = repo.touch("feat: a call", &["crates/lib"]);
+    repo.touch("docs: the site", &["site"]);
+    let fix = repo.touch("fix: a bug", &["crates/lib"]);
     let v = versioned(at_head(&repo, &lib()));
-    assert_eq!(v.component, ComponentName::new("lib"));
-    assert_eq!(v.name, format!("lib-v{}", v.version));
-    assert_eq!(v.last.unwrap().name, "lib-v1.2.3");
+    assert_eq!((v.version.as_str(), v.kind), ("1.3.0", Kind::Release));
+    assert_eq!(v.name, "lib-v1.3.0");
+    assert_eq!(since(&v), [fix, feat]);
+    assert_eq!(v.since[0].message.trim_end(), "fix: a bug");
 }
 
 #[test]
@@ -83,269 +86,274 @@ fn a_tag_another_publisher_claimed_is_the_last_release() {
     assert_eq!(v.last.unwrap().revision, rev);
 }
 
-#[test]
-fn a_commit_elsewhere_in_the_repository_gives_no_new_version() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    repo.touch("feat: site", &["site"]);
-    let Derived::Unchanged { component, last } = at_head(&repo, &lib()) else {
-        panic!("lib was versioned by a commit under site")
-    };
-    assert_eq!(component.as_str(), "lib");
-    assert_eq!(last.unwrap().name, "lib-v1.2.3");
+/// A commit's subject, by what the rule reads of it.
+#[derive(Clone, Copy, Debug)]
+enum Subject {
+    Feature,
+    Fix,
+    Breaking,
+    Housekeeping,
+    Unconventional,
 }
 
-#[test]
-fn another_components_tags_are_not_read() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    let rev = repo.touch("feat: web", &["site"]);
-    repo.tag("web-v4.0.0", &rev);
-    repo.tag("v9.0.0", &rev);
-    repo.touch("fix: lib", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!(v.version.as_str(), "1.2.4");
-    assert_eq!(v.last.unwrap().name, "lib-v1.2.3");
-}
+impl Subject {
+    fn spelled(self, n: usize) -> String {
+        match self {
+            Subject::Feature => format!("feat(lib): change {n}"),
+            Subject::Fix => format!("fix: change {n}"),
+            Subject::Breaking => format!("refactor!: change {n}"),
+            Subject::Housekeeping => format!("chore: change {n}"),
+            Subject::Unconventional => format!("change {n}, not conventional"),
+        }
+    }
 
-#[test]
-fn a_feature_since_the_last_release_makes_a_minor_release() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    repo.touch("chore: tidy", &["crates/lib"]);
-    repo.touch("feat(lib): a new call", &["crates/lib"]);
-    repo.touch("fix: lib", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!((v.version.as_str(), v.kind), ("1.3.0", Kind::Release));
-    assert_eq!(v.name, "lib-v1.3.0");
-}
-
-#[test]
-fn a_fix_since_the_last_release_makes_a_patch_release() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    repo.touch("fix: lib", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!((v.version.as_str(), v.kind), ("1.2.4", Kind::Release));
-}
-
-#[test]
-fn a_breaking_change_makes_a_major_release() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    repo.touch("refactor!: lib", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!((v.version.as_str(), v.kind), ("2.0.0", Kind::Release));
-}
-
-#[test]
-fn only_housekeeping_makes_a_prerelease_of_the_next_patch() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    repo.touch("chore: one", &["crates/lib"]);
-    repo.touch("docs: two", &["crates/lib"]);
-    repo.touch("not conventional at all", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!(
-        (v.version.as_str(), v.kind),
-        ("1.2.4-pre.3", Kind::Prerelease)
-    );
-    let version = Version::parse(v.version.as_str()).unwrap();
-    assert!(Version::new(1, 2, 3) < version && version < Version::new(1, 2, 4));
-}
-
-#[test]
-fn a_component_never_released_takes_the_initial_version() {
-    let fixture = Fixture::new();
-    let repo = fixture.repo("repo");
-    repo.touch("feat: lib", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!((v.version.as_str(), v.kind), ("0.1.0", Kind::Release));
-    assert_eq!(v.last, None);
-
-    repo.touch("chore: tidy", &["crates/lib"]);
-    let rule = VersionRule {
-        initial: Version::new(1, 0, 0),
-        ..VersionRule::default()
-    };
-    let rev = repo.head();
-    let unreleased = derive(&repo.history(), &landed(&rev), &rule, &lib()).unwrap();
-    // No release tag yet, so both commits since the start count.
-    assert_eq!(versioned(unreleased).version.as_str(), "1.0.0");
-
-    let docs = fixture.repo("docs");
-    docs.touch("docs: one", &["crates/lib"]);
-    docs.touch("docs: two", &["crates/lib"]);
-    let v = versioned(derive(&docs.history(), &landed(&docs.head()), &rule, &lib()).unwrap());
-    assert_eq!(
-        (v.version.as_str(), v.kind),
-        ("1.0.0-pre.2", Kind::Prerelease)
-    );
-}
-
-#[test]
-fn a_later_tag_of_a_lower_version_is_not_the_last_release() {
-    let fixture = Fixture::new();
-    let repo = fixture.repo("repo");
-    let ten = repo.touch("feat: ten", &["crates/lib"]);
-    repo.tag("lib-v1.10.0", &ten);
-    let nine = repo.touch("feat: nine", &["crates/lib"]);
-    repo.tag("lib-v1.9.0", &nine);
-    repo.touch("fix: lib", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!(v.last.unwrap().name, "lib-v1.10.0");
-    assert_eq!(v.version.as_str(), "1.11.0");
-}
-
-#[test]
-fn a_revision_already_claimed_keeps_its_version() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    let rev = repo.touch("chore: tidy", &["crates/lib"]);
-    repo.tag("lib-v1.3.0", &rev);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!((v.version.as_str(), v.claimed), ("1.3.0", true));
-    assert_eq!(v.name, "lib-v1.3.0");
-    assert_eq!(v.last.unwrap().name, "lib-v1.2.3");
-}
-
-const TWO: &str = r#"
-[[component]]
-name = "lib"
-outputs = ["lib-pack"]
-paths = ["crates/lib/**", "shared/**"]
-prefix = "lib-v"
-
-[[component]]
-name = "web"
-outputs = ["site"]
-paths = ["site/**", "shared/**"]
-prefix = "web-v"
-"#;
-
-/// What [`TWO`] declares, as the policy seam answers it.
-fn two() -> Declarations {
-    Declarations {
-        components: vec![
-            Component {
-                name: ComponentName::new("lib"),
-                outputs: vec![timber_seams::OutputName::new("lib-pack")],
-                paths: vec!["crates/lib/**".into(), "shared/**".into()],
-                prefix: "lib-v".into(),
-            },
-            Component {
-                name: ComponentName::new("web"),
-                outputs: vec![timber_seams::OutputName::new("site")],
-                paths: vec!["site/**".into(), "shared/**".into()],
-                prefix: "web-v".into(),
-            },
-        ],
-        ..Declarations::one_component()
+    fn releases(self) -> bool {
+        matches!(self, Subject::Feature | Subject::Fix | Subject::Breaking)
     }
 }
 
-fn two_released(fixture: &Fixture) -> Repo {
-    let repo = fixture.repo("repo");
-    let rev = repo.commit("chore: policy", &[(POLICY_FILE, TWO)]);
-    repo.tag("lib-v1.0.0", &rev);
-    repo.tag("web-v2.0.0", &rev);
-    repo
+/// A tag a step puts on its commit: a release or a prerelease of `lib`,
+/// or another component's, which `lib` never reads.
+#[derive(Clone, Debug)]
+enum Tagged {
+    Lib(Version),
+    Other(String),
 }
 
-fn touched_at_head(repo: &Repo) -> Vec<Versioned> {
-    let history = repo.history();
-    let at = landed(&repo.head());
-    touched(&history, &at, &two()).unwrap()
+/// One commit of a generated history: its subject, whether it touches
+/// `lib`'s paths or another place, and the tag put on it.
+#[derive(Clone, Debug)]
+struct Step {
+    subject: Subject,
+    lib: bool,
+    tag: Option<Tagged>,
 }
 
-#[test]
-fn a_landing_that_touches_one_component_versions_that_one() {
-    let fixture = Fixture::new();
-    let repo = two_released(&fixture);
-    repo.touch("feat: lib", &["crates/lib"]);
-    let touched = touched_at_head(&repo);
-    assert_eq!(touched.len(), 1);
-    assert_eq!(touched[0].component.as_str(), "lib");
-    assert_eq!(touched[0].name, "lib-v1.1.0");
+fn subject() -> impl Strategy<Value = Subject> {
+    prop_oneof![
+        Just(Subject::Feature),
+        Just(Subject::Fix),
+        Just(Subject::Breaking),
+        Just(Subject::Housekeeping),
+        Just(Subject::Unconventional),
+    ]
 }
 
-#[test]
-fn a_path_two_components_name_versions_both() {
-    let fixture = Fixture::new();
-    let repo = two_released(&fixture);
-    repo.touch("fix: shared", &["shared"]);
-    let names: Vec<_> = touched_at_head(&repo).into_iter().map(|v| v.name).collect();
-    assert_eq!(names, ["lib-v1.0.1", "web-v2.0.1"]);
+fn version() -> impl Strategy<Value = Version> {
+    (0..3u64, 0..12u64, 0..3u64, prop::option::of(1..4u64)).prop_map(
+        |(major, minor, patch, pre)| {
+            let mut v = Version::new(major, minor, patch);
+            if let Some(pre) = pre {
+                v.pre = semver::Prerelease::new(&format!("pre.{pre}")).unwrap();
+            }
+            v
+        },
+    )
 }
 
-#[test]
-fn deriving_and_claiming_ask_nothing_of_the_build() {
-    let fixture = Fixture::new();
-    let repo = two_released(&fixture);
-    repo.touch("feat: shared", &["shared"]);
-    let fakes = Fakes::new();
-    let seams = fakes.seams();
-    let (main, rev) = (Branch::new("main"), repo.head());
-    fakes.landing.land(&main, &rev);
+fn tagged() -> impl Strategy<Value = Option<Tagged>> {
+    prop_oneof![
+        3 => Just(None),
+        2 => version().prop_map(|v| Some(Tagged::Lib(v))),
+        1 => (prop_oneof![Just("web-v"), Just("v")], version())
+            .prop_map(|(prefix, v)| Some(Tagged::Other(format!("{prefix}{v}")))),
+    ]
+}
 
-    let history = repo.history();
-    let at = Landed::check(seams.landing.as_ref(), &main, &rev).unwrap();
-    let touched = touched(&history, &at, &two()).unwrap();
-    assert_eq!(touched.len(), 2);
-    for v in &touched {
-        claim(&history, &at, v).unwrap();
+fn step() -> impl Strategy<Value = Step> {
+    (subject(), any::<bool>(), tagged()).prop_map(|(subject, lib, tag)| Step { subject, lib, tag })
+}
+
+/// What the rule gives `lib` at a revision, read from the steps alone.
+#[derive(Debug)]
+struct Expected {
+    /// The version, none where the component gets no new one.
+    version: Option<(Version, Kind)>,
+    /// The last release tag's name.
+    last: Option<String>,
+    /// The revisions of the commits the version is derived from.
+    since: Vec<Revision>,
+    /// Whether a tag of `lib` at the revision gives the version.
+    claimed: bool,
+}
+
+/// What the rule derives for `lib` at the head of `steps`, by reading the
+/// steps alone: the highest release tag below the head is the last
+/// release, and the commits since it under `lib`'s paths are what the
+/// version is derived from; a tag of `lib` at the head is the version
+/// itself, a release over a prerelease; else no such commit is no
+/// version, a feature, a fix or a breaking change bumps the last release
+/// (or takes the initial version), and anything else is a prerelease of
+/// the next patch numbered by how many commits there are.
+fn expected(
+    steps: &[Step],
+    revisions: &[Revision],
+    tags: &[(String, Version, usize)],
+    rule: &VersionRule,
+) -> Expected {
+    let head = steps.len();
+    let highest = |tags: &mut dyn Iterator<Item = &(String, Version, usize)>| {
+        tags.max_by(|a, b| a.1.cmp_precedence(&b.1)).cloned()
+    };
+    let last = highest(&mut tags.iter().filter(|t| t.2 < head && t.1.pre.is_empty()));
+    let from = last.as_ref().map_or(1, |t| t.2 + 1);
+    let since: Vec<usize> = (from..=head).filter(|i| steps[*i - 1].lib).collect();
+    let subjects: Vec<Subject> = since.iter().map(|i| steps[*i - 1].subject).collect();
+    let here = || tags.iter().filter(|t| t.2 == head);
+    let held = highest(&mut here().filter(|t| t.1.pre.is_empty())).or(highest(&mut here()));
+
+    let version = match (&held, &last) {
+        (Some((_, v, _)), _) if v.pre.is_empty() => Some((v.clone(), Kind::Release)),
+        (Some((_, v, _)), _) => Some((v.clone(), Kind::Prerelease)),
+        _ if subjects.is_empty() => None,
+        (None, None) if subjects.iter().any(|s| s.releases()) => {
+            Some((rule.initial.clone(), Kind::Release))
+        }
+        (None, Some((_, l, _))) if subjects.iter().any(|s| s.releases()) => {
+            let bumped = if subjects.iter().any(|s| matches!(s, Subject::Breaking)) {
+                Version::new(l.major + 1, 0, 0)
+            } else if subjects.iter().any(|s| matches!(s, Subject::Feature)) {
+                Version::new(l.major, l.minor + 1, 0)
+            } else {
+                Version::new(l.major, l.minor, l.patch + 1)
+            };
+            Some((bumped, Kind::Release))
+        }
+        (None, last) => {
+            let mut next = match last {
+                Some((_, l, _)) => Version::new(l.major, l.minor, l.patch + 1),
+                None => rule.initial.clone(),
+            };
+            let pre = format!("{}.{}", rule.prerelease, since.len());
+            next.pre = semver::Prerelease::new(&pre).unwrap();
+            Some((next, Kind::Prerelease))
+        }
+    };
+    Expected {
+        version,
+        last: last.map(|t| t.0),
+        since: since.iter().map(|i| revisions[*i].clone()).collect(),
+        claimed: held.is_some(),
     }
-    assert!(fakes.build.calls().is_empty(), "the build was asked");
 }
 
-/// The revisions of the commits `v` was derived from, in the order it
-/// keeps them.
-fn since(v: &Versioned) -> Vec<Revision> {
-    v.since.iter().map(|c| c.revision.clone()).collect()
+/// A commit on `repo`'s `main` with `message` changing one file under
+/// `place`, written straight into the object store with no working tree
+/// or index, so a case makes its history in a few milliseconds; its
+/// revision.
+fn quick_commit(repo: &git2::Repository, message: &str, place: &str) -> Revision {
+    let parent = repo.head().ok().map(|h| h.peel_to_commit().unwrap());
+    let base = match &parent {
+        Some(p) => p.tree().unwrap(),
+        None => repo
+            .find_tree(repo.treebuilder(None).unwrap().write().unwrap())
+            .unwrap(),
+    };
+    let blob = repo.blob(message.as_bytes()).unwrap();
+    let tree = git2::build::TreeUpdateBuilder::new()
+        .upsert(format!("{place}/touched"), blob, git2::FileMode::Blob)
+        .create_updated(repo, &base)
+        .unwrap();
+    let tree = repo.find_tree(tree).unwrap();
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    let sig = author();
+    let made = repo
+        .commit(
+            Some("HEAD"),
+            &sig,
+            &sig,
+            &format!("{message}\n"),
+            &tree,
+            &parents,
+        )
+        .unwrap();
+    Revision::new(made.to_string())
 }
 
-#[test]
-fn a_release_keeps_the_commits_since_the_last_release_touching_its_paths() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    let feat = repo.touch("feat: a call", &["crates/lib"]);
-    repo.touch("docs: the site", &["site"]);
-    let fix = repo.touch("fix: a bug", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!((v.version.as_str(), v.kind), ("1.3.0", Kind::Release));
-    assert_eq!(since(&v), [fix.clone(), feat.clone()]);
-    assert_eq!(v.since[0].message.trim_end(), "fix: a bug");
-    assert_eq!(v.since[1].message.trim_end(), "feat: a call");
-}
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
 
-#[test]
-fn a_prerelease_keeps_every_commit_since_the_last_release() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    let one = repo.touch("chore: one", &["crates/lib"]);
-    repo.touch("feat: site", &["site"]);
-    let two = repo.touch("chore: two", &["crates/lib"]);
-    let v = versioned(at_head(&repo, &lib()));
-    assert_eq!(
-        (v.version.as_str(), v.kind),
-        ("1.2.4-pre.2", Kind::Prerelease)
-    );
-    assert_eq!(since(&v), [two, one]);
-}
+    /// A version is a function of the landed history under the authors'
+    /// rule: for every history of conventional and other commits, some
+    /// under the component's paths, and tags of it and of others in any
+    /// order of versions, the rule derives, at each revision of the
+    /// history, the version, the last release and the commits since it as
+    /// read from the history, and the same again for the same history
+    /// (the-version-is-derived-from-history-after-the-landing,
+    /// a-version-is-derived-for-one-declared-component). Each case makes a
+    /// repository on disk, where git-cliff caches each commit's changed
+    /// files, so the cases are 16 and each checks every revision of its
+    /// history.
+    #[test]
+    fn the_version_is_the_rule_over_the_history_and_the_same_for_the_same(
+        steps in prop::collection::vec(step(), 0..8),
+        initial in (0..2u64, 0..3u64).prop_map(|(major, minor)| Version::new(major, minor, 0)),
+    ) {
+        let fixture = Fixture::new();
+        let repo = fixture.repo("repo");
+        let git = git2::Repository::open(&repo.path).unwrap();
+        let mut revisions = vec![quick_commit(&git, "chore: start", "site")];
+        let mut tags: Vec<(String, Version, usize)> = Vec::new();
+        let mut names = std::collections::BTreeSet::new();
+        for (i, step) in steps.iter().enumerate() {
+            let place = if step.lib { "crates/lib" } else { "site" };
+            let rev = quick_commit(&git, &step.subject.spelled(i), place);
+            let name = match &step.tag {
+                Some(Tagged::Lib(v)) => Some(format!("lib-v{v}")),
+                Some(Tagged::Other(name)) => Some(name.clone()),
+                None => None,
+            };
+            if let Some(name) = name.filter(|n| names.insert(n.clone())) {
+                let at = git.find_object(rev.as_str().parse().unwrap(), None).unwrap();
+                git.tag_lightweight(&name, &at, false).unwrap();
+                if let Some(Tagged::Lib(v)) = &step.tag {
+                    tags.push((name, v.clone(), i + 1));
+                }
+            }
+            revisions.push(rev);
+        }
+        let rule = VersionRule { initial, ..VersionRule::default() };
+        let history = repo.history();
 
-#[test]
-fn a_held_tag_keeps_the_commits_its_first_publish_had() {
-    let fixture = Fixture::new();
-    let repo = released(&fixture);
-    let feat = repo.touch("feat: a call", &["crates/lib"]);
-    repo.touch("docs: the site", &["site"]);
-    let first = versioned(at_head(&repo, &lib()));
-    assert!(!first.claimed);
-    repo.tag(&first.name, &repo.head());
+        for head in 0..=steps.len() {
+            let at = landed(&revisions[head]);
+            let derived = derive(&history, &at, &rule, &lib()).unwrap();
+            prop_assert_eq!(&derive(&history, &at, &rule, &lib()).unwrap(), &derived);
 
-    let held = versioned(at_head(&repo, &lib()));
-    assert!(held.claimed);
-    assert_eq!(held.name, first.name);
-    assert_eq!(held.since, first.since);
-    assert_eq!(since(&held), [feat]);
+            let reached: Vec<_> = tags.iter().filter(|t| t.2 <= head).cloned().collect();
+            let rule_gives = expected(&steps[..head], &revisions[..=head], &reached, &rule);
+            match (derived, rule_gives.version) {
+                (Derived::Unchanged { component, last }, None) => {
+                    prop_assert_eq!(component.as_str(), "lib");
+                    prop_assert_eq!(last.map(|t| t.name), rule_gives.last);
+                }
+                (Derived::Versioned(v), Some((version, kind))) => {
+                    prop_assert_eq!(v.component.as_str(), "lib");
+                    prop_assert_eq!(v.version.as_str(), version.to_string());
+                    prop_assert_eq!(&v.name, &format!("lib-v{version}"));
+                    prop_assert_eq!(v.kind, kind);
+                    prop_assert_eq!(v.last.map(|t| t.name), rule_gives.last);
+                    prop_assert_eq!(v.claimed, rule_gives.claimed);
+                    // Every commit of the fixture carries one moment, so
+                    // the history orders them by nothing a case can
+                    // foresee: the set is the rule's.
+                    let mut since: Vec<Revision> =
+                        v.since.iter().map(|c| c.revision.clone()).collect();
+                    since.sort();
+                    let mut rule_since = rule_gives.since;
+                    rule_since.sort();
+                    prop_assert_eq!(since, rule_since);
+                }
+                (derived, version) => {
+                    prop_assert!(
+                        false,
+                        "at {} derived {:?} where the rule gives {:?}",
+                        head,
+                        derived,
+                        version
+                    );
+                }
+            }
+        }
+    }
 }

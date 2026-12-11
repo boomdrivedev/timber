@@ -1,9 +1,13 @@
 //! A moved repository's history carried between two roots over the fakes,
-//! and a move read and carried at a publish's start
+//! one property over every history the root left holds, and the carry's
+//! refusals; and a move read and carried at a publish's start
 //! (the-version-is-derived-and-claimed-before-anything-is-packed,
-//! a-promotion-is-appended-only-after-its-predecessor-is-the-head).
+//! a-promotion-is-appended-only-after-its-predecessor-is-the-head). A
+//! moved repository's first publish carrying its history, and a publish
+//! under a root left refused, are the conformance suite's scenarios.
 
 use crate::world::World;
+use proptest::prelude::*;
 use serde_json::json;
 use timber_core::carry::{self, ChannelCarried, Marked, Root, Rooted, VersionCarried};
 use timber_core::{Landed, ROOT_REF};
@@ -170,7 +174,6 @@ struct Moving {
     left: FakeStore,
     bound: FakeStore,
     ledger: FakeLedger,
-    indexes: (Digest, Digest),
     heads: (Envelope, Envelope),
     sources: (Source, Source),
 }
@@ -186,7 +189,6 @@ impl Moving {
             left,
             bound: FakeStore::new(),
             ledger,
-            indexes: (one, two),
             heads: (beta_head, stable_head),
             sources: (
                 Source::new(Seam::Store, "fake acme/app"),
@@ -226,245 +228,180 @@ impl Moving {
     }
 }
 
-/// The bound keeper as the host's bindings bind it, with no roots: it
-/// reads `acme/site`'s chains alone, `bound`, until it is handed roots
-/// that hold `acme/app`, then each chain across them, `left`'s claims
-/// first, as the drive's keeper reads a moved repository's chains; and it
-/// appends under `acme/site` alone.
-struct BoundAlone<'a> {
-    left: &'a FakeLedger,
-    bound: FakeLedger,
-    roots: std::cell::RefCell<Vec<RepositoryName>>,
-}
-
-impl<'a> BoundAlone<'a> {
-    fn new(left: &'a FakeLedger) -> Self {
-        BoundAlone {
-            left,
-            bound: FakeLedger::new(),
-            roots: std::cell::RefCell::new(Vec::new()),
-        }
-    }
-}
-
-impl Ledger for BoundAlone<'_> {
-    fn append(
-        &self,
-        channel: &ChannelId,
-        promotion: &Envelope,
-        predecessor: Option<&Digest>,
-    ) -> SeamResult<Digest> {
-        self.bound.append(channel, promotion, predecessor)
-    }
-    fn chain(&self, channel: &ChannelId) -> SeamResult<timber_seams::Chain> {
-        if !self.roots.borrow().contains(&app()) {
-            return self.bound.chain(channel);
-        }
-        let mut claims = match self.left.chain(channel) {
-            Ok(chain) => chain.claims,
-            Err(SeamError::Absent(_)) => Vec::new(),
-            Err(not) => return Err(not),
-        };
-        match self.bound.chain(channel) {
-            Ok(chain) => claims.extend(chain.claims),
-            Err(SeamError::Absent(_)) => {}
-            Err(not) => return Err(not),
-        }
-        if claims.is_empty() {
-            return Err(SeamError::absent(
-                &Source::new(Seam::Ledger, "bound alone"),
-                format!("chain of {channel}"),
-            ));
-        }
-        Ok(timber_seams::Chain {
-            claims,
-            read: timber_seams::Read::Source,
-        })
-    }
-    fn record(&self, record: &timber_seams::Record) -> SeamResult<()> {
-        self.bound.record(record)
-    }
-    fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<timber_seams::Publish>> {
-        self.bound.published(c)
-    }
-    fn reports(
-        &self,
-        e: &EnvironmentName,
-        c: &ComponentName,
-    ) -> SeamResult<timber_seams::HeldReports> {
-        self.bound.reports(e, c)
-    }
-    fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
-        self.bound.refusals()
-    }
-    fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
-        self.bound.policies()
-    }
-    fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
-        self.bound.sync()
-    }
-    fn read(&self) -> SeamResult<timber_seams::Read> {
-        self.bound.read()
-    }
-    fn across(&self, roots: &[RepositoryName]) {
-        *self.roots.borrow_mut() = roots.to_vec();
-    }
-}
-
-#[test]
-fn a_carry_through_a_keeper_bound_with_no_roots_reads_the_head_left_and_appends_nothing() {
-    let moving = Moving::new();
-    let bound = BoundAlone::new(&moving.ledger);
-    let carried = moving
-        .carry_with(&bound, &["1.1.0", "1.2.0"])
-        .unwrap_or_else(|not| panic!("the carry answered {not:?}"));
-    assert_eq!(
-        carried
-            .channels
-            .iter()
-            .map(|c| (c.channel.clone(), c.name))
-            .collect::<Vec<_>>(),
-        [
-            (beta(), ChannelCarried::Made),
-            (stable(), ChannelCarried::Made)
-        ]
-    );
-    assert_eq!(*bound.roots.borrow(), [app(), site()]);
-    assert!(
-        bound.bound.calls().iter().all(|c| c.op != LedgerOp::Append),
-        "the carry appended to the ledger"
-    );
-    assert_eq!(
-        bound.chain(&beta()).unwrap().claims,
-        std::slice::from_ref(&moving.heads.0)
-    );
-}
-
 fn mark_digest() -> Digest {
     Digest::of(&MovedTo { to: site() }.to_bytes())
 }
 
-#[test]
-fn a_carry_marks_the_root_left_before_it_copies_anything() {
-    let moving = Moving::new();
-    let asked = moving.left.calls().len();
-    let carried = moving.carry().unwrap();
-    assert_eq!(carried.mark, Marked::Made);
-    let calls = moving.left.calls();
-    let ops: Vec<StoreOp> = calls[asked..].iter().map(|c| c.op).collect();
-    assert_eq!(
-        &ops[..3],
-        [StoreOp::PutBytes, StoreOp::Name, StoreOp::Resolve]
-    );
-    assert_eq!(calls[asked + 1].given["name"], "moved");
-    assert_eq!(
-        moving.left.contents().names.get(&moved_name()),
-        Some(&mark_digest())
-    );
-    assert_eq!(
-        moving.left.contents().held.get(&mark_digest()),
-        Some(&Held::Bytes(br#"{"moved_to":"acme/site"}"#.to_vec()))
-    );
-    assert!(
-        !moving.bound.contents().names.contains_key(&moved_name()),
-        "the bound root was marked"
-    );
-}
-
-#[test]
-fn a_carry_copies_each_version_with_every_claim_on_it() {
-    let moving = Moving::new();
-    let carried = moving.carry().unwrap();
-    assert_eq!(
-        carried
-            .versions
-            .iter()
-            .map(|v| (v.name.as_str(), v.carried))
-            .collect::<Vec<_>>(),
-        [
-            ("v1.1.0", VersionCarried::Copied),
-            ("v1.2.0", VersionCarried::Copied)
-        ]
-    );
-    let (left, bound) = (moving.left.contents(), moving.bound.contents());
-    for (version, index) in [("1.1.0", &moving.indexes.0), ("1.2.0", &moving.indexes.1)] {
-        assert_eq!(bound.names.get(&name(version)), Some(index));
-        assert_eq!(bound.attached.get(index), left.attached.get(index));
+/// Every digest `index` reaches in `store`: the index, each artifact it
+/// names and each artifact's layers.
+fn reached(store: &FakeStore, index: &Digest) -> Vec<Digest> {
+    let Ok(Held::Manifest(Manifest::Index(meta))) = store.read(index) else {
+        panic!("{index} is no index")
+    };
+    let mut digests = vec![index.clone()];
+    for artifact in meta.artifacts() {
+        digests.push(artifact.digest.clone());
+        if let Ok(Held::Manifest(Manifest::Artifact { layers, .. })) = store.read(&artifact.digest)
+        {
+            digests.extend(layers);
+        }
     }
-    let claims = bound.attached.get(&moving.indexes.1).unwrap();
-    assert!(claims.contains(&moving.heads.0), "the promotion was left");
-    assert_eq!(claims.len(), 2);
-    assert_eq!((carried.from, carried.to), (app(), site()));
+    digests
 }
 
-#[test]
-fn a_carry_passes_over_a_version_the_root_left_does_not_hold() {
-    let moving = Moving::new();
-    let carried = moving
-        .carry_with(&moving.ledger, &["1.0.0", "1.1.0", "1.2.0"])
-        .unwrap();
-    assert_eq!(carried.versions[0].name, name("1.0.0"));
-    assert_eq!(carried.versions[0].carried, VersionCarried::NotHeld);
-    assert_eq!(carried.versions[1].carried, VersionCarried::Copied);
-    assert!(!moving.bound.contents().names.contains_key(&name("1.0.0")));
-}
+proptest! {
+    /// Whatever versions and chains the root left holds, a carry marks the
+    /// root left with where it went before it writes anything else, copies
+    /// each version the record claims that the root left holds with every
+    /// object and claim it reaches and passes over one it does not, makes
+    /// each channel's name in the bound root at its chain's head's index
+    /// and passes over a channel with no chain, writes nothing else into
+    /// the bound root, reads nothing of the cache, appends nothing to the
+    /// ledger, and, carried again, writes nothing
+    /// (each-repository-keeps-its-own-root-in-the-store,
+    /// a-root-left-refuses-every-write-of-history,
+    /// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
+    /// a-name-moves-only-from-the-digest-it-is-expected-at).
+    #[test]
+    fn a_carry_copies_what_the_root_left_holds_names_each_chains_head_and_again_writes_nothing(
+        held in prop::collection::vec(any::<bool>(), 1..4),
+        chains in prop::collection::vec(prop::collection::vec(any::<usize>(), 0..3), 0..3),
+    ) {
+        let (left, ledger, bound) = (FakeStore::new(), FakeLedger::new(), FakeStore::new());
+        let versions: Vec<(Name, Option<Digest>)> = held
+            .iter()
+            .enumerate()
+            .map(|(n, held)| {
+                let version = format!("1.{n}.0");
+                (name(&version), held.then(|| published(&left, &version)))
+            })
+            .collect();
+        let at_left: Vec<(String, Digest)> = versions
+            .iter()
+            .filter_map(|(name, index)| {
+                index.clone().map(|i| (name.as_str().trim_start_matches('v').to_string(), i))
+            })
+            .collect();
+        let mut channels = Vec::new();
+        let mut heads = Vec::new();
+        for (n, picks) in chains.iter().enumerate() {
+            let channel = ChannelId::new(None, ChannelName::new(format!("c{n}")));
+            let mut head = None;
+            if !at_left.is_empty() {
+                for pick in picks {
+                    let (version, index) = &at_left[pick % at_left.len()];
+                    let envelope = promoted(&left, &ledger, &channel, version, index);
+                    head = Some((envelope.digest(), index.clone()));
+                }
+            }
+            heads.push(head);
+            channels.push(channel);
+        }
+        let entry = left.put_bytes(b"a cache entry").unwrap().digest;
+        left.name(&Name::new("cache/b7e1"), &entry, None).unwrap();
 
-#[test]
-fn a_carry_makes_each_channels_name_at_its_heads_index() {
-    let moving = Moving::new();
-    let carried = moving.carry().unwrap();
-    assert_eq!(carried.channels.len(), 2);
-    for (carried, (channel, head, index)) in carried.channels.iter().zip([
-        (beta(), &moving.heads.0, &moving.indexes.1),
-        (stable(), &moving.heads.1, &moving.indexes.0),
-    ]) {
-        assert_eq!(carried.channel, channel);
-        assert_eq!(carried.head, head.digest());
-        assert_eq!(&carried.index, index);
-        assert_eq!(carried.name, ChannelCarried::Made);
-        assert_eq!(
-            moving.bound.contents().names.get(&channel_name(&channel)),
-            Some(index)
+        let (app, site) = (app(), site());
+        let sources = (
+            Source::new(Seam::Store, "fake acme/app"),
+            Source::new(Seam::Store, "fake acme/site"),
         );
-    }
-}
+        let names: Vec<Name> = versions.iter().map(|(name, _)| name.clone()).collect();
+        let carry = || {
+            carry::history(
+                Root { repository: &app, store: &left, source: &sources.0, ledger: &ledger },
+                Root { repository: &site, store: &bound, source: &sources.1, ledger: &ledger },
+                &[app.clone(), site.clone()],
+                &names,
+                &channels,
+            )
+        };
+        let (asked_left, appended) = (left.calls().len(), ledger.calls().len());
+        let carried = carry().unwrap_or_else(|not| panic!("the carry answered {not:?}"));
+        let mut asked = left.calls().split_off(asked_left);
+        asked.extend(bound.calls());
 
-#[test]
-fn a_carry_passes_over_a_channel_with_no_chain() {
-    let moving = Moving::new();
-    let (app, site) = (app(), site());
-    let nightly = ChannelId::new(None, ChannelName::new("nightly"));
-    let carried = carry::history(
-        Root {
-            repository: &app,
-            store: &moving.left,
-            source: &moving.sources.0,
-            ledger: &moving.ledger,
-        },
-        Root {
-            repository: &site,
-            store: &moving.bound,
-            source: &moving.sources.1,
-            ledger: &moving.ledger,
-        },
-        &[app.clone(), site.clone()],
-        &[name("1.2.0")],
-        &[nightly.clone(), beta()],
-    )
-    .unwrap();
-    assert_eq!(
-        carried
-            .channels
+        prop_assert_eq!((&carried.from, &carried.to), (&app, &site));
+        prop_assert_eq!(carried.mark, Marked::Made);
+        let first: Vec<(StoreOp, serde_json::Value)> = asked
             .iter()
-            .map(|c| c.channel.clone())
-            .collect::<Vec<_>>(),
-        [beta()]
-    );
-    assert!(!moving
-        .bound
-        .contents()
-        .names
-        .contains_key(&channel_name(&nightly)));
+            .take(2)
+            .map(|c| (c.op, c.given["name"].clone()))
+            .collect();
+        prop_assert_eq!(
+            first,
+            [(StoreOp::PutBytes, serde_json::Value::Null), (StoreOp::Name, json!("moved"))],
+            "the root left was not marked first"
+        );
+        prop_assert_eq!(left.resolve(&moved_name()), Ok(mark_digest()));
+
+        prop_assert_eq!(carried.versions.len(), versions.len());
+        let mut named = vec![];
+        for (carried, (name, index)) in carried.versions.iter().zip(&versions) {
+            prop_assert_eq!(&carried.name, name);
+            match index {
+                None => {
+                    prop_assert_eq!(carried.carried, VersionCarried::NotHeld);
+                    prop_assert!(bound.resolve(name).is_err(), "{} was named", name);
+                }
+                Some(index) => {
+                    prop_assert_eq!(carried.carried, VersionCarried::Copied);
+                    prop_assert_eq!(bound.resolve(name), Ok(index.clone()));
+                    for digest in reached(&left, index) {
+                        prop_assert_eq!(bound.read(&digest), left.read(&digest));
+                        prop_assert_eq!(bound.claims_of(&digest), left.claims_of(&digest));
+                    }
+                    named.push(name.clone());
+                }
+            }
+        }
+
+        let made: Vec<(ChannelId, Digest, Digest)> = channels
+            .iter()
+            .zip(&heads)
+            .filter_map(|(c, head)| head.clone().map(|(h, i)| (c.clone(), h, i)))
+            .collect();
+        prop_assert_eq!(
+            carried
+                .channels
+                .iter()
+                .map(|c| (c.channel.clone(), c.head.clone(), c.index.clone(), c.name))
+                .collect::<Vec<_>>(),
+            made.iter()
+                .map(|(c, h, i)| (c.clone(), h.clone(), i.clone(), ChannelCarried::Made))
+                .collect::<Vec<_>>()
+        );
+        for (channel, _, index) in &made {
+            prop_assert_eq!(bound.resolve(&channel_name(channel)), Ok(index.clone()));
+            named.push(channel_name(channel));
+        }
+        named.sort();
+        prop_assert_eq!(bound.contents().names.into_keys().collect::<Vec<_>>(), named);
+
+        for call in &asked {
+            let (named, at) = (&call.given["name"], &call.given["digest"]);
+            prop_assert!(
+                named.as_str().is_none_or(|n| !n.starts_with("cache/")) && *at != json!(entry),
+                "the cache was asked of: {:?}", call.op
+            );
+        }
+        prop_assert!(
+            ledger.calls()[appended..].iter().all(|c| c.op != LedgerOp::Append),
+            "the carry appended to the ledger"
+        );
+
+        let (at_left, at_bound) = (left.contents(), bound.contents());
+        let again = carry().unwrap_or_else(|not| panic!("the carry again answered {not:?}"));
+        prop_assert_eq!(again.mark, Marked::HeldAlready);
+        for (carried, (_, index)) in again.versions.iter().zip(&versions) {
+            prop_assert_eq!(
+                carried.carried,
+                if index.is_some() { VersionCarried::HeldAlready } else { VersionCarried::NotHeld }
+            );
+        }
+        prop_assert!(again.channels.iter().all(|c| c.name == ChannelCarried::HeldAlready));
+        prop_assert_eq!(left.contents(), at_left);
+        prop_assert_eq!(bound.contents(), at_bound);
+    }
 }
 
 #[test]
@@ -485,25 +422,6 @@ fn a_carry_of_a_chain_as_last_read_is_unreadable() {
         .contents()
         .names
         .contains_key(&channel_name(&beta())));
-}
-
-#[test]
-fn a_carry_again_writes_nothing() {
-    let moving = Moving::new();
-    moving.carry().unwrap();
-    let (left, bound) = (moving.left.contents(), moving.bound.contents());
-    let again = moving.carry().unwrap();
-    assert_eq!(again.mark, Marked::HeldAlready);
-    assert!(again
-        .versions
-        .iter()
-        .all(|v| v.carried == VersionCarried::HeldAlready));
-    assert!(again
-        .channels
-        .iter()
-        .all(|c| c.name == ChannelCarried::HeldAlready));
-    assert_eq!(moving.left.contents(), left);
-    assert_eq!(moving.bound.contents(), bound);
 }
 
 #[test]
@@ -572,83 +490,6 @@ fn a_carry_finding_two_heads_is_refused_as_a_fork() {
         moving.bound.contents().names.get(&channel_name(&beta())),
         Some(&elsewhere)
     );
-}
-
-#[test]
-fn a_bound_chain_that_does_not_go_on_from_the_head_left_is_a_fork_where_the_name_is_made_now() {
-    // The bound ledger holds a chain of its own, and the bound store no
-    // name of the channel, as a ledger whose chain moves apart from the
-    // store leaves it.
-    let moving = Moving::new();
-    let (bound_ledger, apart) = (FakeLedger::new(), FakeStore::new());
-    let elsewhere = published(&apart, "1.3.0");
-    let theirs = promoted(&apart, &bound_ledger, &beta(), "1.3.0", &elsewhere);
-    match moving.carry_with(&bound_ledger, &["1.1.0", "1.2.0"]) {
-        Err(SeamError::Refused(r)) => {
-            assert_eq!(r.source, moving.sources.1);
-            assert_eq!(
-                r.why,
-                Why::Fork {
-                    predecessor: None,
-                    claims: vec![moving.heads.0.digest(), theirs.digest()],
-                }
-            );
-        }
-        other => panic!("a parted chain was carried: {other:?}"),
-    }
-}
-
-#[test]
-fn a_carry_finding_a_mark_naming_another_root_is_refused_naming_it() {
-    let moving = Moving::new();
-    let web = moving
-        .left
-        .put_bytes(
-            &MovedTo {
-                to: root("acme", "web"),
-            }
-            .to_bytes(),
-        )
-        .unwrap()
-        .digest;
-    moving.left.name(&moved_name(), &web, None).unwrap();
-    assert_eq!(
-        moving.carry().map(|_| ()),
-        Err(SeamError::refused(
-            &moving.sources.0,
-            Why::RootMoved {
-                from: app(),
-                to: root("acme", "web"),
-            },
-            None
-        ))
-    );
-    assert!(
-        moving.bound.calls().is_empty(),
-        "the bound root was written"
-    );
-}
-
-#[test]
-fn a_carry_reads_and_writes_nothing_of_the_cache() {
-    let moving = Moving::new();
-    let entry = moving.left.put_bytes(b"a cache entry").unwrap().digest;
-    let cache = Name::new("cache/b7e1");
-    moving.left.name(&cache, &entry, None).unwrap();
-    let asked = moving.left.calls().len();
-    moving.carry().unwrap();
-    for call in &moving.left.calls()[asked..] {
-        let given = call.given.to_string();
-        assert!(
-            !given.contains("cache/") && !given.contains(entry.as_str()),
-            "the cache was read: {given}"
-        );
-    }
-    for call in moving.bound.calls() {
-        assert!(!call.given.to_string().contains("cache/"));
-    }
-    assert!(!moving.bound.contents().names.contains_key(&cache));
-    assert!(!moving.bound.contents().held.contains_key(&entry));
 }
 
 /// The world's landed head and what its policy declares there.
@@ -740,70 +581,14 @@ fn no_root_bound_reads_nothing_and_writes_nothing() {
 }
 
 #[test]
-fn an_empty_record_records_the_bound_root() {
+fn an_empty_record_records_the_bound_root_and_the_same_root_in_another_case_carries_nothing() {
     let world = World::new();
     world.fakes.roots.bind(&root("Acme", "Site"));
     assert_eq!(rooted(&world), Ok(Some(Rooted::Recorded { root: site() })));
     assert_eq!(record(&world), [site()]);
-    assert_eq!(roots_ops(&world), [RootsOp::Bound]);
-    assert!(world
-        .fakes
-        .store
-        .calls()
-        .iter()
-        .all(|c| c.op == StoreOp::Resolve));
-}
-
-#[test]
-fn the_same_root_in_another_case_carries_nothing() {
-    let world = World::new();
-    recorded(&world, &site());
-    world.fakes.roots.bind(&root("Acme", "Site"));
     assert_eq!(rooted(&world), Ok(None));
     assert_eq!(record(&world), [site()]);
-    assert_eq!(roots_ops(&world), [RootsOp::Bound]);
-}
-
-#[test]
-fn a_moved_repository_is_carried_and_its_root_recorded_last() {
-    let world = World::new();
-    let (left, _) = moved(&world);
-    let answer = rooted(&world);
-    let Ok(Some(Rooted::Carried(carried))) = answer else {
-        panic!("the move was not carried: {answer:?}")
-    };
-    assert_eq!((carried.from.clone(), carried.to.clone()), (app(), site()));
-    assert_eq!(carried.mark, Marked::Made);
-    assert_eq!(
-        carried
-            .versions
-            .iter()
-            .map(|v| (v.name.as_str(), v.carried))
-            .collect::<Vec<_>>(),
-        [
-            ("lib:lib-v0.1.0", VersionCarried::Copied),
-            ("web:web-v0.1.0", VersionCarried::Copied)
-        ]
-    );
-    assert_eq!(carried.channels.len(), 1);
-    assert_eq!(carried.channels[0].channel, lib("beta"));
-    assert_eq!(carried.channels[0].name, ChannelCarried::Made);
-    assert_eq!(roots_ops(&world), [RootsOp::Bound, RootsOp::Left]);
-    assert_eq!(world.fakes.roots.calls()[1].given["from"]["name"], "app");
-    assert_eq!(record(&world), [app(), site()]);
-    assert_eq!(
-        left.contents().names.get(&moved_name()),
-        Some(&mark_digest())
-    );
-    let bound = world.fakes.store.contents();
-    assert!(bound.names.contains_key(&Name::new("lib:lib-v0.1.0")));
-    assert_eq!(
-        bound.names.get(&channel_name(&lib("beta"))),
-        bound.names.get(&Name::new("lib:lib-v0.1.0"))
-    );
-
-    // Carried and recorded, the next publish's read carries nothing.
-    assert_eq!(rooted(&world), Ok(None));
+    assert_eq!(roots_ops(&world), [RootsOp::Bound, RootsOp::Bound]);
 }
 
 #[test]
@@ -830,37 +615,6 @@ fn a_carry_refused_leaves_the_record_at_the_root_left() {
         ),
         other => panic!("a carry from a root marked elsewhere answered {other:?}"),
     }
-    assert_eq!(record(&world), [app()]);
-}
-
-#[test]
-fn a_bound_root_holding_a_mark_is_refused_naming_where_it_went() {
-    let world = World::new();
-    recorded(&world, &app());
-    world.fakes.roots.bind(&site());
-    let store = &world.fakes.store;
-    let web_mark = store
-        .put_bytes(
-            &MovedTo {
-                to: root("acme", "web"),
-            }
-            .to_bytes(),
-        )
-        .unwrap()
-        .digest;
-    store.name(&moved_name(), &web_mark, None).unwrap();
-    assert_eq!(
-        rooted(&world),
-        Err(SeamError::refused(
-            &Source::new(Seam::Store, "bound"),
-            Why::RootMoved {
-                from: site(),
-                to: root("acme", "web"),
-            },
-            None
-        ))
-    );
-    assert_eq!(roots_ops(&world), [RootsOp::Bound]);
     assert_eq!(record(&world), [app()]);
 }
 

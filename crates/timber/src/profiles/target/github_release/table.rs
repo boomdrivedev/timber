@@ -186,6 +186,7 @@ fn renamed(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use serde_json::json;
     use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
 
@@ -207,49 +208,37 @@ mod tests {
         }
     }
 
-    fn table() -> Value {
-        json!({
-            "credential": "flume-releases",
-            "assets": ["flume-x86_64-linux.tar.gz"],
-        })
-    }
-
-    /// The table with `key` set to `value`.
-    fn with(key: &str, value: Value) -> Value {
-        let mut settings = table();
-        settings[key] = value;
-        settings
-    }
-
     // Requirement: The table names the credential and the assets
 
-    #[test]
-    fn the_two_keys_are_read() {
-        let settings = with(
-            "assets",
-            json!([
-                "flume-aarch64-darwin.tar.gz",
-                "flume-aarch64-linux.tar.gz",
-                "flume_x86-64.linux.tar.gz"
-            ]),
-        );
-        assert_eq!(
-            Table::read(&github(settings), &source()),
-            Ok(Table {
-                credential: "flume-releases".into(),
-                assets: vec![
-                    OutputName::new("flume-aarch64-darwin.tar.gz"),
-                    OutputName::new("flume-aarch64-linux.tar.gz"),
-                    OutputName::new("flume_x86-64.linux.tar.gz"),
-                ],
-            })
-        );
+    /// Names GitHub keeps an asset under as they are given, each once, in
+    /// an order of their own, possibly none: letters, digits, `.`, `-`
+    /// and `_`, neither beginning nor ending with `.`.
+    fn kept_names() -> impl Strategy<Value = Vec<String>> {
+        prop::collection::btree_set("[A-Za-z0-9_-]([A-Za-z0-9._-]{0,20}[A-Za-z0-9_-])?", 0..4)
+            .prop_map(Vec::from_iter)
+            .prop_shuffle()
     }
 
-    #[test]
-    fn an_empty_assets_is_a_release_of_notes_alone() {
-        let read = Table::read(&github(with("assets", json!([]))), &source());
-        assert_eq!(read.map(|t| t.assets), Ok(vec![]));
+    proptest! {
+        /// A table naming a credential and assets GitHub keeps as they
+        /// are named, none among them for a release of notes alone, reads
+        /// as each name was written, so the release carries each asset
+        /// under its output's name and an apply finds it held again
+        /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
+        #[test]
+        fn a_table_reads_as_its_credential_and_assets_were_written(
+            credential in "[!-~]{1,24}",
+            assets in kept_names(),
+        ) {
+            let settings = json!({ "credential": credential, "assets": assets });
+            prop_assert_eq!(
+                Table::read(&github(settings), &source()),
+                Ok(Table {
+                    credential,
+                    assets: assets.iter().map(|a| OutputName::new(a.as_str())).collect(),
+                })
+            );
+        }
     }
 
     // Requirement: A table that breaks its form is unreadable, naming the

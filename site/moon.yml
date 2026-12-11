@@ -49,3 +49,13 @@ tasks:
     deps: ['~:build']
     inputs: ['@group(build)', 'scripts/pages.mjs', 'scripts/pages.test.mjs']
     tags: [check-fast]
+  # The live check: reads https://timber.dev/, its other addresses and the
+  # cloud's pricing and sign-up as a reader gets them. It reaches the
+  # network, so it is never replayed. No gate runs the live tier
+  # (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier):
+  # a person or an agent runs it by hand with `moon run site:live`.
+  live:
+    command: 'bun test live/'
+    inputs: ['live/**/*', 'scripts/pages.mjs', 'src/app.ts']
+    tags: [check-site-live]
+    options: {cache: false, runInCI: false}

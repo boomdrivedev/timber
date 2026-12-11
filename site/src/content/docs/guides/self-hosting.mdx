@@ -980,6 +980,10 @@ identity token, which sluice's pool keeps out of the job that runs
 checks, so the credential is an access key kept as repository secrets,
 not a role assumed by OIDC.
 
+The release's Linux binary is linked static against musl. It loads no
+library and needs no Nix, so the step installs nothing else for it on
+the pool's runner.
+
 ```yaml
 # In the run job's steps, after the one that runs `sluice job run`.
 - name: Push what the run left

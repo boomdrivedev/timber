@@ -6,7 +6,7 @@ language: 'rust'
 # bindings reader's tests read
 # (timbers-flake-gives-a-module-for-the-bindings-file); and the herdr
 # plugin, whose `documents` herdr_documents compares with the binary's.
-dependsOn: [seams, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}]
+dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}]
 
 # Each task that builds the binary builds it in a target folder of its
 # own: cargo writes `target/debug/timber` again at each build, one with
@@ -26,12 +26,12 @@ tasks:
   # they keep cargo's `target` (root:targets).
   typecheck:
     command: 'cargo check -p timber --all-targets --all-features'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber/**/*', '/crates/timber-seams/**/*', '/crates/timber-verify/**/*', '/crates/timber-core/**/*', '/crates/timber-fakes/**/*', '/crates/timber-conformance/**/*', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The drive profile's events, src/profiles/ledger/drive/events/, are

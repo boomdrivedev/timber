@@ -1,0 +1,42 @@
+{
+  "answer": "ok",
+  "value": {
+    "stores": [
+      {
+        "answer": "ok",
+        "value": {
+          "file": "boom_d1.json",
+          "store": "boom_d1",
+          "class": "BoomStore",
+          "chain": {
+            "before": 0,
+            "last": 3,
+            "answer": "holds"
+          },
+          "heads": [
+            {
+              "size": 3,
+              "root": "7f9b42c889b3e9442d28de6ba16ce8dc8799e51778c283afbf63110cc3a3908d",
+              "answer": "holds"
+            }
+          ],
+          "included": [],
+          "steps": "not_checked_here",
+          "holds": true
+        }
+      },
+      {
+        "answer": "unreadable",
+        "unreadable": {
+          "source": {
+            "seam": "host",
+            "profile": "timber_d1.json"
+          },
+          "what": "the export's document timber_d1.json",
+          "said": "expected ident at line 1 column 2"
+        }
+      }
+    ],
+    "holds": false
+  }
+}

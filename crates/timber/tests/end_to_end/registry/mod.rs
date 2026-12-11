@@ -5,15 +5,11 @@
 //! when dropped; stores bound for a repository under a root of one,
 //! `acme/site` where a test names no other; the store group's rig over a
 //! fresh root of one; a proxy in front of one that keeps every request
-//! it passes and alters a response body when told to; the cache
-//! manifest's scenarios a registry plays through the store alone; and
-//! the one live rig the runs by hand against a hosted registry, ECR's
-//! and GitHub's, share: a run's prefix, a store whose every name carries
-//! it, bound for the repository `timber-checks/store` under the root the
-//! host names, and the store group run there; and a moved repository's
-//! history carried between two roots of one registry.
-
-#![allow(dead_code)]
+//! it passes; the cache manifest's scenarios a registry plays through the
+//! store alone; and the one live rig the runs by hand against a hosted
+//! registry, ECR's and GitHub's, share: a run's prefix, a store whose
+//! every name carries it, bound for the repository `timber-checks/store`
+//! under the root the host names, and the store group run there.
 
 use crate::ports;
 
@@ -97,10 +93,9 @@ fn server_port() -> u16 {
 
 /// A registry started for a test, stopped when dropped.
 pub struct Server {
-    pub kind: Kind,
     pub port: u16,
     child: Child,
-    dir: TempDir,
+    _dir: TempDir,
 }
 
 impl Server {
@@ -126,10 +121,9 @@ impl Server {
             match Server::spawn(kind, asks, port, &dir) {
                 Ok(child) => {
                     return Server {
-                        kind,
                         port,
                         child,
-                        dir,
+                        _dir: dir,
                     }
                 }
                 Err(log) if log.contains("address already in use") => continue,
@@ -531,13 +525,11 @@ pub struct Passed {
 }
 
 /// A proxy on a loopback port in front of a registry: it passes each
-/// request on a connection of its own, keeps its method and path, and
-/// answers a `GET` of a path it is told to alter with the body's bytes
-/// each flipped.
+/// request on a connection of its own, and keeps its method, its path
+/// and the status the registry answered.
 pub struct Proxy {
     pub port: u16,
     passed: Arc<Mutex<Vec<Passed>>>,
-    alter: Arc<Mutex<Option<String>>>,
 }
 
 impl Proxy {
@@ -545,23 +537,18 @@ impl Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let passed = Arc::new(Mutex::new(Vec::new()));
-        let alter: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let upstream = server.port;
-        let (kept, altered) = (passed.clone(), alter.clone());
+        let kept = passed.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
-                let (kept, altered) = (kept.clone(), altered.clone());
+                let kept = kept.clone();
                 std::thread::spawn(move || {
-                    let _ = pass(stream, upstream, &kept, &altered);
+                    let _ = pass(stream, upstream, &kept);
                 });
             }
         });
-        Proxy {
-            port,
-            passed,
-            alter,
-        }
+        Proxy { port, passed }
     }
 
     /// A registry store under the root `repository`, reached through the
@@ -581,19 +568,9 @@ impl Proxy {
     pub fn passed(&self) -> Vec<Passed> {
         std::mem::take(&mut *self.passed.lock().unwrap())
     }
-
-    /// Every `GET` of a path ending in `suffix` answered with other bytes.
-    pub fn alter(&self, suffix: &str) {
-        *self.alter.lock().unwrap() = Some(suffix.to_string());
-    }
 }
 
-fn pass(
-    client: TcpStream,
-    upstream: u16,
-    passed: &Mutex<Vec<Passed>>,
-    alter: &Mutex<Option<String>>,
-) -> std::io::Result<()> {
+fn pass(client: TcpStream, upstream: u16, passed: &Mutex<Vec<Passed>>) -> std::io::Result<()> {
     let mut reader = BufReader::new(client.try_clone()?);
     let mut head = Vec::new();
     let mut length = 0usize;
@@ -637,25 +614,10 @@ fn pass(
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     passed.lock().unwrap().push(Passed {
-        method: method.clone(),
-        path: path.clone(),
+        method,
+        path,
         status,
     });
-    let altering = alter.lock().unwrap().as_ref().is_some_and(|suffix| {
-        method == "GET"
-            && path
-                .split('?')
-                .next()
-                .unwrap_or("")
-                .ends_with(suffix.as_str())
-    });
-    if altering {
-        if let Some(at) = answer.windows(4).position(|w| w == b"\r\n\r\n") {
-            for byte in &mut answer[at + 4..] {
-                *byte = !*byte;
-            }
-        }
-    }
     let mut client = client;
     client.write_all(&answer)?;
     client.flush()
@@ -739,199 +701,4 @@ pub fn cache_entries(store: &dyn Store, within: Duration, prefix: &str) {
         answer => panic!("a name at a digest not held answered {answer:?}"),
     }
     assert!(matches!(store.resolve(&three), Err(SeamError::Absent(_))));
-}
-
-/// A moved repository's history carried by `carry::history` from `from` to
-/// `to`, two roots under `root`, each read by the keeper of its records
-/// in one drive's store, every name carrying `prefix`
-/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head). Under
-/// `from`, through a store carrying to `to`, so a mark an earlier run left
-/// is read past, a version of `<prefix>web` is published, named by its
-/// artifact `<prefix>site`, accepted and promoted to `<prefix>web/beta`;
-/// carried, the version resolves under `to` with every claim and the chain
-/// walks to the same head there, and a store for `from` is refused naming
-/// `to` for the channel while it still reads the artifact's name and its
-/// claims.
-pub fn carried_between(root: &str, from: (&str, &str), to: (&str, &str), prefix: &str) {
-    use serde_json::json;
-    use timber::profiles::ledger::drive::{client::Client, open};
-    use timber_core::carry::{self, ChannelCarried, Root, VersionCarried};
-    use timber_seams::{
-        artifact_name, channel_name, Artifact, ArtifactMeta, ChannelId, ChannelName, Claim,
-        ClaimKind, ComponentName, Ecosystem, EcosystemName, IndexMeta, Ledger, Moved, Promotion,
-        Revision, Satisfied, Seam, Signature, SignerId, Source, Version, IN_TOTO,
-    };
-
-    let repository = |(owner, name): (&str, &str)| RepositoryName {
-        owner: owner.into(),
-        name: name.into(),
-    };
-    let (from, to) = (repository(from), repository(to));
-    let at = |r: &RepositoryName| store_under(root, &r.owner, &r.name);
-    let left = || at(&from).carrying_to(to.clone());
-    let kept = TempDir::new().unwrap();
-    let signed = |payload: Vec<u8>, sig: u8| {
-        Envelope::signed(
-            IN_TOTO,
-            payload,
-            Signature {
-                signer: SignerId::new("gate"),
-                keyid: String::new(),
-                sig: vec![sig],
-                material: None,
-            },
-        )
-    };
-
-    let (component, site) = (format!("{prefix}web"), format!("{prefix}site"));
-    let meta = ArtifactMeta::new(
-        Ecosystem::new("file"),
-        EcosystemName::new(&site),
-        Version::new("1.2.0"),
-    )
-    .unwrap();
-    let publisher = left();
-    let layer = publisher
-        .put_bytes(format!("{prefix} the site at 1.2.0").as_bytes())
-        .unwrap()
-        .digest;
-    let artifact = publisher
-        .put_artifact(&Manifest::Artifact {
-            meta: meta.clone(),
-            layers: vec![layer],
-        })
-        .unwrap()
-        .digest;
-    let index = publisher
-        .put_artifact(&Manifest::Index(
-            IndexMeta::new(
-                ComponentName::new(&component),
-                Version::new("1.2.0"),
-                vec![Artifact {
-                    digest: artifact,
-                    meta: meta.clone(),
-                }],
-            )
-            .unwrap(),
-        ))
-        .unwrap()
-        .digest;
-    let version = Name::new(format!("{component}:{component}-v1.2.0"));
-    let pin = artifact_name(meta.ecosystem(), meta.name(), meta.version());
-    publisher.name(&version, &index, None).unwrap();
-    publisher.name(&pin, &index, None).unwrap();
-    let acceptance = signed(
-        Claim {
-            subject: index.clone(),
-            kind: ClaimKind::Acceptance,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body: json!({}),
-        }
-        .payload(),
-        4,
-    );
-    publisher.attach(&index, &acceptance).unwrap();
-    let beta = ChannelId::new(
-        Some(ComponentName::new(&component)),
-        ChannelName::new("beta"),
-    );
-    let promotion = signed(
-        Promotion {
-            channel: ChannelName::new("beta"),
-            component: ComponentName::new(&component),
-            to: Moved {
-                version: Version::new("1.2.0"),
-                index: index.clone(),
-            },
-            from: None,
-            predecessor: None,
-            asked_by: Some(SignerId::new("gate")),
-            asker: None,
-            cause: None,
-            policy: Satisfied {
-                revision: Revision::new("4f2a9c1"),
-                claims: vec![acceptance.digest()],
-            },
-            at: 1_793_000_000,
-        }
-        .claim(Revision::new("4f2a9c1"))
-        .payload(),
-        5,
-    );
-    // The gate's promotion under `from`: appended in the drive's store,
-    // its claim attached beside the index and the channel named at it.
-    // The keeper is bound for `to` with no roots, as the host's bindings
-    // bind it; the carry hands it the roots before it reads a chain.
-    let keeper = Client::new(
-        kept.path(),
-        &open::local(),
-        &to,
-        &[],
-        None,
-        std::sync::Arc::new(|| panic!("the carry started a serving process")),
-    );
-    let left_ledger = keeper.for_root(&from);
-    left_ledger.append(&beta, &promotion, None).unwrap();
-    let publisher = left();
-    publisher.attach(&index, &promotion).unwrap();
-    publisher.name(&channel_name(&beta), &index, None).unwrap();
-
-    let (left_store, bound_store) = (left(), at(&to));
-    let bound_ledger = keeper;
-    let (left_source, bound_source) = (
-        Source::new(Seam::Store, format!("registry {root}, {from}")),
-        Source::new(Seam::Store, format!("registry {root}, {to}")),
-    );
-    let carried = carry::history(
-        Root {
-            repository: &from,
-            store: &left_store,
-            source: &left_source,
-            ledger: &left_ledger,
-        },
-        Root {
-            repository: &to,
-            store: &bound_store,
-            source: &bound_source,
-            ledger: &bound_ledger,
-        },
-        &[from.clone(), to.clone()],
-        std::slice::from_ref(&version),
-        std::slice::from_ref(&beta),
-    )
-    .unwrap();
-    assert_eq!(carried.versions[0].carried, VersionCarried::Copied);
-    assert_eq!(carried.channels[0].name, ChannelCarried::Made);
-    assert_eq!(carried.channels[0].head, promotion.digest());
-
-    let reader = at(&to);
-    assert_eq!(reader.resolve(&version), Ok(index.clone()));
-    let mut claims: Vec<Digest> = reader
-        .claims_of(&index)
-        .unwrap()
-        .iter()
-        .map(Envelope::digest)
-        .collect();
-    claims.sort();
-    let mut expected = vec![acceptance.digest(), promotion.digest()];
-    expected.sort();
-    assert_eq!(claims, expected, "the version's claims were not carried");
-    assert_eq!(reader.resolve(&channel_name(&beta)), Ok(index.clone()));
-    let walked = bound_ledger.chain(&beta).unwrap();
-    assert_eq!(walked.claims, vec![promotion]);
-
-    match at(&from).resolve(&channel_name(&beta)) {
-        Err(SeamError::Refused(r)) => assert_eq!(
-            r.why,
-            Why::RootMoved {
-                from: from.lowercased(),
-                to: to.lowercased(),
-            }
-        ),
-        other => panic!("the channel at the root left answered {other:?}"),
-    }
-    let stale = at(&from);
-    assert_eq!(stale.resolve(&pin), Ok(index.clone()));
-    assert_eq!(stale.claims_of(&index).map(|c| c.len()), Ok(2));
 }

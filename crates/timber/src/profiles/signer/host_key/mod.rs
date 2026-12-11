@@ -8,8 +8,10 @@
 //! The profile is a signer's name and a path, and whether the key is the
 //! host's given one, and nothing else of the key: the key is read at the
 //! moment it signs and dropped before sign answers, so no credential is
-//! kept (timber-keeps-no-credential). A listing's `valid-before` is told
-//! against the system's clock, or a moment a test sets. The given key, which a host whose
+//! kept (timber-keeps-no-credential). Its `verify` and `reads` are
+//! timber-verify's half, which the page runs too; a listing's
+//! `valid-before` is told against the system's clock, or a moment a test
+//! sets. The given key, which a host whose
 //! bindings file names no `[signing]` signs with, is made the first time
 //! it signs, with its public half beside it as a policy lists it
 //! (the-host-binds-its-seams-in-one-file). A host that only verifies
@@ -23,22 +25,19 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use ssh_key::rand_core::{OsRng, RngCore};
-use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, SshSig};
+use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_seams::{
-    Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
-    Source, Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
+    Why, IN_TOTO,
 };
+use timber_verify::profiles::signer::host_key as half;
 
 #[cfg(test)]
 mod conformance;
-mod listed;
 #[cfg(test)]
 mod tests;
 
-/// The SSH signature namespace every claim is signed in, so a signature
-/// made for anything else, a run of sluice's or a commit of git's, never
-/// verifies as a claim.
-pub const NAMESPACE: &str = "timber-claim";
+pub use half::{pae, NAMESPACE};
 
 /// A signer bound to the key file at a path, signing as one identity, or
 /// bound to no key on a host that only verifies; and the moment a
@@ -131,7 +130,13 @@ impl HostKey {
 
     /// The signer seam and this profile, which every answer names.
     pub fn source() -> Source {
-        Source::new(Seam::Signer, "host key")
+        half::HostKey::source()
+    }
+
+    /// The verify half at this profile's moment: the one a test set, or
+    /// the system clock's now.
+    fn half(&self) -> half::HostKey {
+        half::HostKey::at(self.now.unwrap_or_else(now))
     }
 }
 
@@ -348,117 +353,27 @@ impl Signer for HostKey {
     }
 
     /// The first of `signers`, in order, whose listed key made a valid
-    /// signature in timber's namespace over exactly this envelope,
-    /// whichever of the envelope's signatures that is
-    /// (timber-signs-only-what-its-own-party-observed), expired once its
-    /// listing's `valid-before` has passed
+    /// signature in timber's namespace over exactly this envelope, told
+    /// by timber-verify's half at this profile's moment
     /// (a-lapsed-signers-signature-is-made-and-expired). No key file is
-    /// read and nothing is reached, and the name the envelope gives a
-    /// signer decides nothing
-    /// (a-claim-counts-only-through-a-signer-the-policy-names). A
-    /// signature this profile cannot read is refused, never unreadable, so
-    /// the core asks the next signer bound.
+    /// read and nothing is reached.
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        let source = HostKey::source();
-        let mut keys = Vec::new();
-        for named in signers {
-            if let Some(key) = listed::read(named)? {
-                keys.push((named, key));
-            }
-        }
-        let refused = |said: String| {
-            SeamError::refused(
-                &source,
-                Why::NoNamedSigner {
-                    checked: signers.iter().map(|n| n.id.clone()).collect(),
-                },
-                Some(said),
-            )
-        };
-        let signed = pae(&attestation.payload_type, &attestation.payload);
-        let sigs: Vec<_> = attestation.signatures.iter().map(read_sig).collect();
-        let made = keys.iter().find(|(_, listed)| {
-            sigs.iter().flatten().any(|sig| {
-                listed.key.key_data() == sig.public_key()
-                    && listed.key.verify(NAMESPACE, &signed, sig).is_ok()
-            })
-        });
-        if let Some((named, listed)) = made {
-            return Ok(Made {
-                signer: named.id.clone(),
-                expired: listed
-                    .valid_before
-                    .is_some_and(|before| self.now.unwrap_or_else(now) >= before),
-                ran: None,
-                member: None,
-            });
-        }
-        let said: Vec<_> = attestation
-            .signatures
-            .iter()
-            .zip(sigs)
-            .map(|(held, sig)| match sig {
-                Ok(sig) => format!(
-                    "signed by the key {}, which the envelope names {}; no signer checked \
-                     lists that key with a signature over this envelope",
-                    sig.public_key().fingerprint(HashAlg::Sha256),
-                    held.signer
-                ),
-                Err(said) => said,
-            })
-            .collect();
-        Err(refused(if said.is_empty() {
-            "the envelope holds no signature".into()
-        } else {
-            said.join("; ")
-        }))
+        self.half().verify(attestation, signers)
     }
 
-    /// Whether `listing` is a host key's: a word of its verifier names an
-    /// SSH key type, whether or not the rest of it parses, so verify
-    /// answers a broken one unreadable naming its signer. The signing,
-    /// the verify-only and the given profile answer it alike: it reads
-    /// the listing's text alone, no key file, and reaches nothing
+    /// Whether `listing` is a host key's, as timber-verify's half reads
+    /// it. The signing, the verify-only and the given profile answer it
+    /// alike, reading no key file
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
     fn reads(&self, listing: &NamedSigner) -> bool {
-        listed::of_form(listing)
+        half::HostKey::at(0).reads(listing)
     }
-}
-
-/// One of an envelope's signatures, read as an SSH signature in
-/// timber's namespace, or the words saying why it is none.
-fn read_sig(held: &Signature) -> Result<SshSig, String> {
-    let sig = std::str::from_utf8(&held.sig)
-        .ok()
-        .and_then(|pem| SshSig::from_pem(pem).ok())
-        .ok_or_else(|| "the signature is not an SSH signature".to_string())?;
-    if sig.namespace() != NAMESPACE {
-        return Err(format!(
-            "the signature was made in the namespace {}, not {NAMESPACE}",
-            sig.namespace()
-        ));
-    }
-    Ok(sig)
 }
 
 /// Seconds since the epoch, now, by the system's clock.
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     match crate::clock::now().duration_since(UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_secs()).unwrap_or(i64::MAX),
         Err(before) => -i64::try_from(before.duration().as_secs()).unwrap_or(i64::MAX),
     }
-}
-
-/// DSSE's pre-authentication encoding of a payload and its type, the
-/// bytes a signature is made over: `DSSEv1 <len(type)> <type>
-/// <len(payload)> <payload>`.
-pub fn pae(payload_type: &str, payload: &[u8]) -> Vec<u8> {
-    let mut bytes = format!(
-        "DSSEv1 {} {payload_type} {} ",
-        payload_type.len(),
-        payload.len()
-    )
-    .into_bytes();
-    bytes.extend_from_slice(payload);
-    bytes
 }

@@ -1,0 +1,19 @@
+//! timber's check of a drive's export, and what the check needs and
+//! nothing else: the export's form and its checks, the reading of the
+//! trusted root, and the verify half of each signer that the root gives.
+//! `timber verify --export` runs it natively, through timber-core, and the
+//! page runs the same source built as WebAssembly to check each link of a
+//! history as it opens (the-page-checks-each-link-of-a-history-as-it-opens).
+//! It is a crate of its own, as Boom's judge is
+//! (booms-judge-is-one-crate-that-the-page-runs-as-webassembly), because
+//! timber-core takes git and the binary takes a runtime and a cloud SDK,
+//! none of which builds for WebAssembly, and a second checker in the
+//! page's own language would be a copy that drifts.
+
+pub mod crypto;
+pub mod export;
+pub mod module;
+pub mod profiles;
+pub mod trust;
+#[cfg(target_arch = "wasm32")]
+mod wasm;

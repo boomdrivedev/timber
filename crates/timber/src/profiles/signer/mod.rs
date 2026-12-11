@@ -19,9 +19,13 @@ use timber_seams::{NamedSigner, SeamError, SeamResult, Signer, SignerId};
 
 use crate::bindings::{path_of, unreadable};
 use host_key::{public_half, HostKey};
-use kms::{KeyArn, Kms, Reach};
+use kms::{KeyArn, Kms};
 use passkey::Passkeys;
 use workflow::{Instance, Workflow};
+
+/// The Sigstore instance `[sigstore]` names, as timber-verify reads it for
+/// the bindings file and a trusted root alike.
+pub use timber_verify::trust::Sigstore;
 
 /// What the host signs with: the identity `[signing]` names and its key,
 /// or the given host key where the file names no `[signing]`.
@@ -372,69 +376,15 @@ pub fn bind(signing: Option<&Signing>, instance: &Instance) -> Vec<Box<dyn Signe
 /// service could tell is unreadable naming the key
 /// (the-key-service-signer-takes-a-p-256-key-by-its-arn), and the workflow
 /// identity under `instance`'s root, which reaches no service to verify
-/// and asks no ID token (60), and the passkey profile under the root each
-/// member's listing carries, which reaches no service (142). Nothing is
-/// read or reached.
+/// and asks no ID token (60): timber-verify's halves, which the page binds
+/// too, the host key's at the clock's moment now; and the passkey profile
+/// last, under the root each member's listing carries, which reaches no
+/// service (142) and which the page binds none of yet. Nothing is read or
+/// reached.
 pub fn unreaching(instance: &Instance) -> Vec<Box<dyn Signer>> {
-    vec![
-        Box::new(HostKey::verifying()),
-        Box::new(Kms::verifying().reaching(Reach::None)),
-        Box::new(Workflow::verifying(instance.clone())),
-        Box::new(Passkeys),
-    ]
-}
-
-/// The Sigstore instance `[sigstore]` names: the paths of its trusted
-/// root and its signing configuration (118, 142, C.9).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Sigstore {
-    pub root: PathBuf,
-    pub signing: PathBuf,
-}
-
-/// The bindings file's `[sigstore]` table at `file`, its `~/` paths
-/// expanded against `home`: `root` and `signing`, both, each the path of a
-/// file in Sigstore's own JSON; unreadable naming the file and the table or
-/// its key where it names one without the other, a key besides them, or a
-/// value that is no path, absolute or beginning `~/` (58, 59, core.19).
-/// No file is read here.
-pub fn read_sigstore(
-    file: &Path,
-    home: Option<&Path>,
-    table: &toml::Table,
-) -> SeamResult<Sigstore> {
-    if let Some(other) = table
-        .keys()
-        .find(|k| !matches!(k.as_str(), "root" | "signing"))
-    {
-        return Err(unreadable(
-            file,
-            Some(&format!("[sigstore] {other}")),
-            format!("[sigstore] names {other}, and reads root and signing alone"),
-        ));
-    }
-    if let [one] = table.keys().collect::<Vec<_>>()[..] {
-        return Err(unreadable(
-            file,
-            Some("[sigstore]"),
-            format!(
-                "[sigstore] names {one} alone, and the table names both root, the instance's \
-                 trusted root, and signing, its signing configuration"
-            ),
-        ));
-    }
-    let path = |key: &str| -> SeamResult<PathBuf> {
-        let at = format!("[sigstore] {key}");
-        let text = table
-            .get(key)
-            .and_then(toml::Value::as_str)
-            .ok_or_else(|| unreadable(file, Some(&at), format!("{at} is not a string")))?;
-        path_of(file, home, &at, text)
-    };
-    Ok(Sigstore {
-        root: path("root")?,
-        signing: path("signing")?,
-    })
+    let mut signers = timber_verify::profiles::signer::unreaching(instance.root(), host_key::now());
+    signers.push(Box::new(Passkeys));
+    signers
 }
 
 /// The instance the workflow identity signs through and verifies under:

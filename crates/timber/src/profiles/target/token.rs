@@ -120,6 +120,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
+    use proptest::prelude::*;
     use tempfile::TempDir;
     use timber_seams::Seam;
 
@@ -185,51 +186,33 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_file_that_cannot_be_read_is_unreadable_naming_the_credential_and_the_path() {
-        let dir = TempDir::new().unwrap();
-        let gone = dir.path().join("no-such-file");
-        let (what, said) = unreadable(read(&gone, &credential(), &source()));
-        assert_eq!(
-            what,
-            format!("credential cachix-boomdrive at {}", gone.display())
-        );
-        assert_eq!(said, "No such file or directory (os error 2)");
-    }
-
-    #[test]
-    fn a_file_of_whitespace_alone_is_unreadable_naming_the_credential() {
-        let dir = TempDir::new().unwrap();
-        let file = dir.path().join("cachix-boomdrive");
-        for held in ["", "\n", " \t\n\n"] {
-            fs::write(&file, held).unwrap();
-            let (what, said) = unreadable(read(&file, &credential(), &source()));
-            assert_eq!(
-                what,
-                "credential cachix-boomdrive of environment cachix of boomdrive"
-            );
-            assert_eq!(
-                said,
-                format!(
-                    "the file {} holds no token, only whitespace",
-                    file.display()
-                )
-            );
-        }
-    }
-
-    #[test]
-    fn a_trailing_newline_is_trimmed() {
-        let dir = TempDir::new().unwrap();
-        let file = dir.path().join("cachix-boomdrive");
-        for held in [
-            format!("{TOKEN}\n"),
-            format!("{TOKEN} \t\r\n\n"),
-            TOKEN.into(),
-        ] {
-            fs::write(&file, held).unwrap();
-            let token = read(&file, &credential(), &source()).unwrap();
-            assert_eq!(token.secret(), TOKEN);
+    proptest! {
+        /// A token's file reads as its text less its trailing whitespace,
+        /// and a file of whitespace alone is refused naming the
+        /// credential, so no tool runs with no token
+        /// (timber-keeps-no-credential).
+        #[test]
+        fn a_file_reads_as_its_token_less_its_trailing_whitespace(
+            token in prop_oneof![Just(String::new()), "[!-~]([ -~]{0,24}[!-~])?"],
+            tail in "[ \t\r\n]{0,4}",
+        ) {
+            let dir = TempDir::new().unwrap();
+            let file = dir.path().join("cachix-boomdrive");
+            fs::write(&file, format!("{token}{tail}")).unwrap();
+            let read = read(&file, &credential(), &source());
+            if token.is_empty() {
+                let (what, said) = unreadable(read);
+                prop_assert_eq!(
+                    what,
+                    "credential cachix-boomdrive of environment cachix of boomdrive"
+                );
+                prop_assert_eq!(
+                    said,
+                    format!("the file {} holds no token, only whitespace", file.display())
+                );
+            } else {
+                prop_assert_eq!(read.map(|t| t.secret().to_string()), Ok(token));
+            }
         }
     }
 
