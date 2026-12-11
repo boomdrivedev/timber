@@ -484,6 +484,14 @@ pub enum Why {
     /// kind, none where it names none, and a signed move recorded is a
     /// person's (a-yes-that-moves-a-channel-is-the-members-signed-ask).
     NotAPersonsMove { asker: Option<Asker> },
+    /// A signed person's move given to be recorded names `cause`, or
+    /// `asked_by` as who asked, or both, and a person's move names
+    /// neither: its asker is the member its signature names
+    /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+    PersonsMoveFilled {
+        cause: Option<Cause>,
+        asked_by: Option<SignerId>,
+    },
     /// No member may sign a person's move of `channel`: its policy names
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
@@ -847,6 +855,26 @@ impl fmt::Display for Why {
                 f,
                 "the signed move names no asker's kind; a signed move recorded is a person's"
             ),
+            Why::PersonsMoveFilled { cause, asked_by } => {
+                let mut names = Vec::new();
+                match cause {
+                    Some(Cause::Publish { revision, index }) => {
+                        names.push(format!("the publish of {index} at {revision} as its cause"));
+                    }
+                    Some(Cause::Reports(reports)) => {
+                        names.push(format!("the reports {} as its cause", list(reports)));
+                    }
+                    None => {}
+                }
+                if let Some(asked_by) = asked_by {
+                    names.push(format!("{asked_by} as who asked"));
+                }
+                write!(
+                    f,
+                    "the signed move names {}; a person's move names no cause and no one who asked, its asker the member its signature names",
+                    names.join(" and ")
+                )
+            }
             Why::NoMember { channel } => write!(
                 f,
                 "no member may sign a person's move of {channel}; its policy names no member as an approver or as a signer that may claim a promotion"
@@ -1715,6 +1743,20 @@ mod tests {
             (
                 Why::NotAPersonsMove { asker: None },
                 "the signed move names no asker's kind; a signed move recorded is a person's",
+            ),
+            (
+                Why::PersonsMoveFilled {
+                    cause: None,
+                    asked_by: Some(SignerId::new("chuck")),
+                },
+                "the signed move names chuck as who asked; a person's move names no cause and no one who asked",
+            ),
+            (
+                Why::PersonsMoveFilled {
+                    cause: Some(Cause::Reports(vec![Digest::of(b"report")])),
+                    asked_by: None,
+                },
+                "as its cause; a person's move names no cause and no one who asked",
             ),
             (
                 Why::NoMember {

@@ -14,10 +14,10 @@ use timber_core::{
 };
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, Fault, LedgerOp, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Chain, ChannelId, ChannelName,
-    Claim, ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved, NamedSigner,
-    Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied, Seam,
-    SeamError, SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
+    channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Ledger, Moved,
+    NamedSigner, Outcome, OutputName, Promotion, Read, Report, Required, RequiredClaim, Satisfied,
+    Seam, SeamError, SeamResult, Seams, Signature, Signer, SignerId, Store, Version, Why,
 };
 
 /// The identity the host signs promotions as, which the policy names
@@ -719,6 +719,50 @@ fn a_signed_move_that_is_no_persons_is_refused_naming_its_kind() {
             "{words}"
         );
         assert_eq!(writes_since(&world, before), Vec::<String>::new());
+    }
+}
+
+// Requirement: A signed move whose body names its asker is refused
+
+#[test]
+fn a_members_move_whose_body_names_who_asked_or_a_cause_is_refused_naming_each() {
+    let Two { world, .. } = two();
+    let move_ = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let reports = Cause::Reports(vec![Digest::of(b"a report")]);
+    for (cause, asked_by) in [
+        (None, Some(SignerId::new(world::CHUCK))),
+        (Some(reports.clone()), None),
+        (Some(reports), Some(SignerId::new(world::CHUCK))),
+    ] {
+        let signed = signed_changed(&move_, |p| {
+            p.cause = cause.clone();
+            p.asked_by = asked_by.clone();
+        });
+        let before = counts(&world);
+        let answer = record(&world, &signed);
+        let words = answer.as_ref().unwrap_err().to_string();
+        assert_eq!(
+            refused(answer),
+            Why::PersonsMoveFilled {
+                cause: cause.clone(),
+                asked_by: asked_by.clone()
+            }
+        );
+        assert!(
+            words.contains("a person's move names no cause and no one who asked"),
+            "{words}"
+        );
+        if asked_by.is_some() {
+            assert!(words.contains("chuck as who asked"), "{words}");
+        }
+        if cause.is_some() {
+            assert!(words.contains("as its cause"), "{words}");
+        }
+        assert_eq!(writes_since(&world, before), Vec::<String>::new());
+        assert!(matches!(
+            world.fakes.ledger.chain(&stable()),
+            Err(SeamError::Absent(_))
+        ));
     }
 }
 

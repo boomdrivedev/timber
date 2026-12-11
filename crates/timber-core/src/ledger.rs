@@ -377,7 +377,9 @@ fn asking(
 
 /// A move a member signed recorded, in this order: its promotion read
 /// from the envelope, refused unless it names `person` as its asker's
-/// kind; the channel it names found among those the policy lists at the
+/// kind, and refused where it names a cause or one who asked
+/// ([`Why::PersonsMoveFilled`]); the channel it names found among those
+/// the policy lists at the
 /// branch's landed head for its component, and its policy read there;
 /// the channel's chain read; and the move checked as every check checks
 /// it, as an apply does: its signature told through the channel's
@@ -439,6 +441,19 @@ fn recording(
             &Source::new(Seam::Policy, BOUND),
             Why::NotAPersonsMove {
                 asker: promotion.asker,
+            },
+            None,
+        ));
+    }
+    // No field of a person's move is a name its asker fills: its asker is
+    // the member its signature names
+    // (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+    if promotion.cause.is_some() || promotion.asked_by.is_some() {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::PersonsMoveFilled {
+                cause: promotion.cause,
+                asked_by: promotion.asked_by,
             },
             None,
         ));
