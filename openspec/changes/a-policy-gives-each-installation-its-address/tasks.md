@@ -26,6 +26,7 @@ each task's check is its own.
 ## 4. The specs
 
 - [x] 4.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate a-policy-gives-each-installation-its-address --strict` and `devenv shell -- moon run root:changes`.
+- [x] 4.2 Give each scratch host of the binary tier's `pool_run_publish` and `push_after_landing` a state directory of its own, its `XDG_STATE_HOME` beside its home and configuration directory, host A's passed to the release command too, so each host's binary opens a drive's store of its own. The verify found `pool_run_publish::an_archive_gone_before_the_push_refuses_its_output`'s publish answering its policy unreadable, after 30 seconds waiting for `timber_local` in the state of the test process's scratch home, which every binary these tests ran shared and another test's binary held. Check: `devenv shell -- moon run cli:test-files -- --features tools --test end_to_end pool_run_publish::` and the same for `push_after_landing::`.
 
 ## Workflow follow-up
 
