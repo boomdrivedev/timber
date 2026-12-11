@@ -25,7 +25,7 @@ each task's check is its own.
 
 ## 4. The specs
 
-- [ ] 4.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate a-policy-gives-each-installation-its-address --strict` and `devenv shell -- moon run root:changes`.
+- [x] 4.1 Read each delta spec of this change against what was built, and amend any requirement or scenario the build showed wrong, each requirement 500 characters or fewer. Check: `devenv shell -- openspec validate a-policy-gives-each-installation-its-address --strict` and `devenv shell -- moon run root:changes`.
 
 ## Workflow follow-up
 
