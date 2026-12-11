@@ -837,13 +837,13 @@ starts a scheduler.
 
 ### Requirement: The installations' words are read
 
-An installation's keys SHALL be C.10's words and `runs`, and no others:
-its `channel`, `policy` (`auto` or `manual`, `auto` where unwritten),
-`after`, a list of installation names of the same component, `target`,
-`runs`, what runs its apply (`an-apply-runs-wherever-the-operator-binds-it`),
-and, where the installation is manual, `approvers`, the signers that may
-say yes, read as a channel's `approvers` is (C.10, as ruled at
-boomdrivedev/blueprints 088430c).
+An installation's keys SHALL be C.10's words, `runs` and `address`, and
+no others: its `channel`, `policy` (`auto` or `manual`, `auto` where
+unwritten), `after`, a list of installation names of the same component,
+`target`, `runs`, what runs its apply (`an-apply-runs-wherever-the-operator-binds-it`),
+`address`, and, where the installation is manual, `approvers`, the
+signers that may say yes, read as a channel's `approvers` is (C.10, as
+ruled at boomdrivedev/blueprints 088430c).
 
 #### Scenario: An installation naming its target
 
@@ -853,6 +853,11 @@ boomdrivedev/blueprints 088430c).
 #### Scenario: An installation naming what runs its apply
 
 - **WHEN** `[installations.site]` names `channel = "stable"`, `target.nix_cache = { attic = "fleet:site" }` and `runs = { kind = "timber/apply" }`
+- **THEN** the channels answer is read, and `site` makes no channel
+
+#### Scenario: An installation naming its address
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `address = "https://site.acme.example"`
 - **THEN** the channels answer is read, and `site` makes no channel
 
 #### Scenario: An installation with a target's own key
@@ -967,9 +972,9 @@ Any `policy` but `auto` or `manual`, or a `channel` the file does not
 declare, give or make, SHALL be unreadable naming the table.
 `approvers` on an installation that is not manual SHALL be unreadable
 naming the table and the key, since no one says yes to it. Any key but
-`channel`, `policy`, `after`, `target`, `runs` and `approvers` SHALL be
-unreadable naming the table and the key, since a target's own settings
-sit in the target's table and nowhere else (C.10).
+`channel`, `policy`, `after`, `target`, `runs`, `address` and `approvers`
+SHALL be unreadable naming the table and the key, since a target's own
+settings sit in the target's table and nowhere else (C.10).
 
 #### Scenario: A channel the file does not give
 
@@ -980,6 +985,11 @@ sit in the target's table and nowhere else (C.10).
 
 - **WHEN** `[installations.site]` names `channel = "stable"`, `runs = { ci = "github-actions" }` and `workflow = "deploy.yml"`
 - **THEN** the channels are unreadable naming `[installations.site]` and `workflow`
+
+#### Scenario: A domain named beside the installation's address
+
+- **WHEN** `[installations.site]` names `channel = "stable"`, `address = "https://site.acme.example"` and `domain = "site.acme.example"`
+- **THEN** the channels are unreadable naming `[installations.site]` and `domain`
 
 ### Requirement: An installation is declared under its component
 
@@ -1051,3 +1061,83 @@ timber no longer reads is
 
 - **WHEN** the file declares `lib` and holds `[environments.lib.site]` <!-- boom: allow environment -->
 - **THEN** the channels are unreadable, naming `[environments.lib.site]` and `[installations.lib.site]` as the form to use <!-- boom: allow environment -->
+
+### Requirement: An installation's `address` is one https URL, carried as written
+
+An installation's `address` SHALL be text naming one https URL where the
+installation answers, and the profile SHALL answer it with the
+installation exactly as written, never put into another form
+(`an-installations-address-is-declared-in-its-policy`). Each installation
+SHALL carry its own address, and the profile SHALL compare no
+installation's address with another's.
+
+#### Scenario: An address carried as written
+
+- **WHEN** the file declares `web`, and `[installations.web.staging]` names `channel = "beta"` and `address = "https://staging.acme.example"`
+- **THEN** the installations answer `staging` of `web` with the address `https://staging.acme.example`, as written, with no `/` added
+
+#### Scenario: An address with a port, a path and a query
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `address = "https://acme.example:8443/app?tenant=demo"`
+- **THEN** the installations answer `site` with the address `https://acme.example:8443/app?tenant=demo`, as written
+
+#### Scenario: Two installations of one component, each at its own address
+
+- **WHEN** the file declares `web`, `[installations.web.staging]` names `channel = "beta"` and `address = "https://staging.acme.example"`, and `[installations.web.demo]` names `channel = "stable"` and `address = "https://demo.acme.example"`
+- **THEN** the installations answer `demo` of `web` at `https://demo.acme.example` and `staging` of `web` at `https://staging.acme.example`
+
+### Requirement: An installation that writes no `address` has none
+
+An installation whose table writes no `address` SHALL be read as written,
+and the installations answer SHALL carry it with no address, never one
+the profile made from its name, its target or the repository.
+
+#### Scenario: A file from before `address`
+
+- **WHEN** `[installations.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`, and no `address`
+- **THEN** the installations answer `site` with its target and no address
+
+### Requirement: An `address` outside its form is unreadable
+
+An `address` that is no text, that does not start `https://`, that holds
+a space or a control character, that does not parse as a URL with a
+host, or that names a user or a password SHALL make the channels and the
+installations unreadable, naming the installation's table and `address`,
+saying that an address is one https URL with a host and no user or
+password, and never repeating the address as written
+(`no-credential-in-the-repository`).
+
+#### Scenario: Two addresses in a list
+
+- **WHEN** `[installations.site]` names `address = ["https://a.acme.example", "https://b.acme.example"]`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`, saying an address is one https URL with a host and no user or password
+
+#### Scenario: An address over http
+
+- **WHEN** `[installations.site]` names `address = "http://site.acme.example"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`
+
+#### Scenario: An address with no scheme
+
+- **WHEN** `[installations.site]` names `address = "site.acme.example"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`
+
+#### Scenario: An address holding a space
+
+- **WHEN** `[installations.site]` names `address = "https://site.acme.example/a b"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`
+
+#### Scenario: An address with no host
+
+- **WHEN** `[installations.site]` names `address = "https://"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`
+
+#### Scenario: An address that is no URL
+
+- **WHEN** `[installations.site]` names `address = "https://[::1"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`
+
+#### Scenario: An address holding a password
+
+- **WHEN** `[installations.site]` names `address = "https://deploy:hunter2@site.acme.example"`
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`, and the words hold no `hunter2`
