@@ -1552,6 +1552,98 @@ fn a_build_record_made_at_another_revision_is_refused_naming_the_first_artifact_
     );
 }
 
+// Requirement: A layout counts a `person` promotion only by a member's
+// signature (a-given-layout-admits-what-a-counted-move-reached,
+// offering-is-never-trusting)
+
+/// The root `acme`, as the consumer's file names it.
+fn acme() -> timber_seams::Root {
+    timber_seams::Root {
+        name: "acme".into(),
+        bytes: b"acme's trusted root".to_vec(),
+    }
+}
+
+/// `chuck`, listed with the root `acme` as the consumer's file lists a
+/// member by its passkey, and scripted in `fakes`' signer as the member
+/// `mbr_7Q2` under it.
+fn chuck_a_member(fakes: &Fakes) -> NamedSigner {
+    fakes.signer.member(
+        &SignerId::new("chuck"),
+        &timber_seams::MemberId::new("mbr_7Q2"),
+        &acme(),
+    );
+    NamedSigner {
+        root: Some(acme()),
+        ..promoter("chuck", "mbr_7Q2@acme")
+    }
+}
+
+/// `desk`, listed by a host key.
+fn desk_key() -> NamedSigner {
+    promoter(
+        "desk",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv desk@laptop",
+    )
+}
+
+#[test]
+fn a_members_person_promotion_holds_the_version_reading_no_other_artifacts_claims() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Person, "chuck", None);
+    let chuck = chuck_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![chuck]);
+    let on_index = fakes.store.claims_of(&located.index).unwrap();
+    let on_artifact = own_claims(&fakes, &located);
+    let before = fakes.store.calls().len();
+    assert_eq!(
+        judge(
+            &fakes.seams(),
+            &governed(),
+            &required,
+            &located,
+            &on_index,
+            &on_artifact
+        ),
+        Ok(Ok(vec![]))
+    );
+    assert_eq!(
+        fakes.store.calls()[before..].to_vec(),
+        [],
+        "the store was asked for another artifact's claims"
+    );
+}
+
+#[test]
+fn a_host_keys_person_promotion_is_refused_naming_it_and_that_a_member_signs() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Person, "desk", None);
+    let required = files_given(&fakes, &located, vec![desk_key()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["desk"]);
+    assert_eq!(
+        words,
+        "desk signed a person's move of pkg/beta and is no member; \
+         a person's move is signed by a member"
+    );
+}
+
+#[test]
+fn a_members_signature_told_as_made_in_a_run_is_refused_naming_it_and_the_run() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Person, "chuck", Some(&on_main()));
+    let chuck = chuck_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![chuck]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
+    assert_eq!(
+        words,
+        "chuck signed a person's move in a run on main at p1b11s4, \
+         and a CI job never signs a person's move"
+    );
+}
+
 /// A checkout's working tree and its record, each in a temporary
 /// directory, over fakes binding the ecosystem's projection, with
 /// `pkg 1.1.0` published and moved by main's CI job.
