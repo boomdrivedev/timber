@@ -1,158 +1,113 @@
 # Verify: a-members-passkey-yes-moves-the-channel
 
 Verified on `change/a-members-passkey-yes-moves-the-channel` at
-`aeec2af5`, 2026-12-10.
+`1870494c`, 2026-12-10, cut from
+`bolt/a-members-passkey-yes-moves-a-channel`.
 
-**Verdict: not archived.** The binary tier fails seven tests that this
-change breaks, two scenarios are not met by the code, and several of the
-change's deltas state scenarios or requirements the work does not hold.
-The change goes back to its code stage.
+**Verdict: the work holds, and the change is archived.** Each layer of
+the whole checks passes, every task is done, the change validates
+strictly, and the work meets each requirement and scenario of its twelve
+deltas.
 
 ## The whole checks
 
-Each layer ran once, `devenv shell -- moon run ':#<layer>'`.
+Each layer ran once, as the repository's CLAUDE.md names them, each
+through `devenv shell -- moon run ':#<layer>'`, on the branch as it
+stood with a clean tree.
 
-| layer | outcome |
-|---|---|
-| `check-static` | passed, 17 tasks |
-| `check-fast` | passed, 46 tasks |
-| `check-tools` | **failed**: `cli:tools`, 179 passed, 7 failed |
+| layer | exit | outcome |
+|---|---|---|
+| `check-static` | 0 | passes: 17 tasks, 1 replayed from moon's cache (`nix:lint`) |
+| `check-fast` | 0 | passes: 46 tasks, `nix:lint` replayed; `seams:test` 129, `fakes:test` 8, `core:test` 24 and 627, `conformance:test` 37 and 40, `cli:test` 970 and 73, `root:specs` 55, each with none failed; `plugin-herdr:test-sh` and `test-dash` 29 each; `conformance:coverage`, `site:build` and `root:changes` pass |
+| `check-tools` | 0 | passes: `cli:tools`, 186 passed; the 14 `live::` tests are skipped by the task, as the binary tier does |
 
-The seven failures are all in `crates/timber/tests/end_to_end`, in
-modules outside the five that task 8.2's check filters
-(`cli`, `laptop`, `promote`, `one_host`, `follow`). Each one fails on
-this change's rules: an approver is a member, and promote binds no
-signer.
+The seven binary-tier tests the earlier verify found failing pass: the
+`adapter::` test of the repository's definition, the `herdr_documents::`
+test of what the plugin renders,
+`policy_file::the_policy_group_over_the_policy_file` and the four
+`status_across_machines::` tests, with
+`promote::a_persons_move_the_desks_host_key_signed_is_refused_at_its_record`.
 
-- `adapter::an_environment_is_applied_through_the_repositorys_definition`
-  (`adapter.rs:194`): `timber promote <version> --to beta` is refused
-  `no_member` for `beta`, since the scratch policy lists no member; the
-  test expects exit 0 and then applies the move.
-- `herdr_documents::the_environments_the_plugin_renders_are_the_binarys_own`
-  (`herdr_documents.rs:565`): the fixture's policy is unreadable,
-  "[environments.desk] names the approver ops, which [signers.ops] lists
-  by no passkey" (`herdr_documents.rs:499-502` lists `ops` by `ssh`).
-- `policy_file::the_policy_group_over_the_policy_file`: 2 of 17 scenarios
-  fail, `environments declared` (136) and `a channel's promoters and
-  approvers` (82, 32, 33), each unreadable because an approver is listed
-  by `key` (the rig writes every signer as `key = …`,
-  `policy_file.rs:77` and `:191`). The scenario itself,
-  `crates/timber-conformance/src/seams/policy.rs:703-767`, still asserts
-  the old rule: a non-member `desk` as a named approver, and
-  `NoneNamed([desk, main])` where a channel names none, which holds a
-  promoter. It passes over the fake policy only.
-- `status_across_machines::` four tests
-  (`a_machine_cut_off_from_its_remote_shows_every_channel_and_says_when`,
-  `a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted`,
-  `a_machine_that_never_published_reads_the_same_environments_from_one_store`,
-  `everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_at_its_next_move`),
-  all at `status_across_machines.rs:208`: the test binds `For::Promote`
-  and signs provenance with `binding.seams.signers[0]` as `desk`, which
-  answers absent, "no identity is at hand, since this host binds no
-  key", since promote now binds no signer to sign.
+`conformance:coverage` reads the statement at `boomdrivedev/blueprints
+fecf4d9`: 145 clauses, 126 cited and 19 pending. 143 is cited and in no
+register entry (`register.rs:174-190`), and 41, 97 and 125 are cited and
+in none. `root:changes` answers the change open and valid under
+`--strict`, archiving to specs that are valid.
 
 ## OpenSpec
 
-- `openspec instructions apply --change a-members-passkey-yes-moves-the-channel --json`:
-  state `all_done`, 28 of 28 tasks ticked.
-- `openspec validate a-members-passkey-yes-moves-the-channel --strict`:
-  "Change 'a-members-passkey-yes-moves-the-channel' is valid".
-- Task 7.1's four claims are proposed in Boom (`boom show`):
+- `openspec instructions apply --change a-members-passkey-yes-moves-the-channel --json`
+  answers `state: all_done`, every task ticked, 9.1 to 9.7 among them.
+- `openspec validate a-members-passkey-yes-moves-the-channel --strict`
+  answers "Change 'a-members-passkey-yes-moves-the-channel' is valid"
+  and exits 0.
+- The claims of tasks 7.1 and 9.7 are proposed in Boom (`boom show`),
+  none accepted yet:
   `a-members-signature-is-a-sigstore-bundle-with-its-passkey-assertion`
-  (51c297af6362, naming the OID 1.3.6.1.4.1.68056.1),
+  (51c297af6362),
   `a-persons-move-counts-only-through-a-members-signature`
   (b5c2a6f9f1b1),
   `a-persons-move-is-asked-then-recorded-as-its-member-signed-it`
-  (289453ae89cb) and `a-signers-name-names-one-key-and-never-moves`
-  (64607c376edd); none is accepted yet.
+  (aae4b8f8b5a2, amending 289453ae89cb with the record's refusal of a
+  filled body and apply naming who asked) and
+  `a-signers-name-names-one-key-and-never-moves` (64607c376edd).
 
 ## Requirements and scenarios
 
 Every requirement and scenario of the twelve delta specs was read
-against the code and its tests. All but those below are met, among them
-every check of the passkey profile's `verify` (`EXTENSION` is
-`1.3.6.1.4.1.68056.1`, `passkey/mod.rs:74`; the client data's type, the
-challenge over the certificate's SubjectPublicKeyInfo, the relying
-party's hash, the user-present and user-verified flags and the ES256
-signature, `passkey/mod.rs:228-273`; `sign` absent, `:289-297`), and
-143 cited by the signer group's rotated root and out of the register.
+against the code and its tests. Each is met. What the earlier verify
+found short now holds:
 
-### Not met by the code
-
-1. **move-checks, "A member's move of stable".** The scenario says the
-   apply "names `chuck` and the member `mbr_7Q2` as who asked". It
-   names neither: `Applied` (`timber-core/src/apply.rs:84-97`) has no
-   asker or member, `apply.rs:336-344` passes the told `Made` only to
-   `check::ran` and drops it, `commands/apply.rs` prints neither, and
-   `tests/core/apply.rs:1974` asserts only the version handed over.
-2. **promotion, "A host the policy does not let promote".** The
-   scenario says a host key's signed person's move is refused "saying a
-   person's move is signed by a member". Over the policy file it is
-   not: the file never makes a key an approver, so the host key's
-   envelope matches no listing, `tell_run` tells no `Made`, and
-   `check::signed` answers `NotApprover` (`check.rs:367-370`), "desk may
-   not ask for rc; ask one of …", with no word of a member. Only the
-   fakes, whose policy puts the key among the approvers
-   (`tests/core/ledger.rs:907`), give `NotAMember`. The binary tier's
-   `promote.rs:485-520` asserts "desk may not ask for rc" alone, and its
-   `desk` claims `provenance` only, not a promotion as the scenario sets
-   up.
-3. **promotion, requirement "A promotion is a person's move".** It says
-   a recorded claim names `person`, no cause and no one who asked. The
-   record checks only the asker's kind (`ledger.rs:437`): a member's
-   signed body that carries a `cause` or an `asked_by` is recorded as
-   given, and status then shows that `asked_by`. No test covers it.
-
-### Delta text the work does not hold
-
-Each of these is in a MODIFIED or ADDED requirement of this change, so
-the archive would write it into `openspec/specs` as it stands.
-
-4. **conformance-suite, "Promotion over the fakes", scenario "The
-   register after this unit"**: says 41 and 97 are pending with the first
-   target and 125 with `the-policy-seam-lists-the-channels`. None of
-   them is in the register: S16 cites 41 and 97
-   (`register.rs:229` asserts it), and 125 is cited at
-   `core/promotion.rs:89` and elsewhere. The delta copies the main
-   spec's stale text (`openspec/specs/conformance-suite/spec.md:851-854`).
-5. **command-line, "Policy shows the policy in force"**: the scenarios
-   "The givens held off, beneath the table" and "A given switched on
-   leaves the held part", and the `alpha` half of "alpha and its
-   approvers shown", describe givens that hold `alpha` and `lts` off.
-   The shipped givens hold no channel off (`givens.toml:8-10`, asserted
-   at `profiles/policy/file/tests.rs:2077`), and a bare `[channels.alpha]`
-   moves by promotion alone (`file/mod.rs:976`); the command-line test
-   holds only because the fake scripts it (`command_line.rs:2431`).
-6. **host-bindings, "`timber follow` binds the host's signer to sign each
-   move", scenario "A host with no bindings file follows a publish"**:
-   says `beta`'s move, signed by the given host key, is appended. The
-   unit ahead's build-record rule refuses a host key's follow of any
-   version with artifacts (`check.rs:622-650`), as
-   `end_to_end/follow.rs:374-401` asserts.
-7. **promotion, "A person's move is asked before it is signed"**: says
-   the ask "SHALL sign, append and write nothing but a refusal's
-   record". The ask to the version the channel is at appends the walked
-   chain and mirrors the store (`ledger.rs:326-339`, asserted at
-   `tests/core/ledger.rs:2373`), as the unchanged "A walked chain is
-   appended only with the move's own promotion" and the proposed claim
-   `a-persons-move-is-asked-then-recorded-as-its-member-signed-it` say.
-   The delta's text needs that case.
-8. **passkey-signer, "The same member under another root"**: says the
-   refusal carries "the verifier's words on the chain". A second
-   stand-in has its own log key, so `sigstore-verify` refuses at the
-   log's entry ("unknown transparency log") before the chain; the test
-   (`passkey_signer.rs:257-266`) asserts only "under the root acme".
-
-### Main-spec requirements this change contradicts and leaves
-
-9. `openspec/specs/host-bindings/spec.md`: "Apply binds the host's signer
-   to sign its report" says "as publish and promote bind it"
-   (`:501-503`), and "A promote with no ledger table" says `timber
-   promote` appends (`:400-403`); this change makes promote bind no
-   signer and append only with `--signed`. The delta modifies neither.
+- **move-checks, "A member's move of stable"; the apply's delta, "Apply's
+  answer names who moved the channel".** `Applied` carries `asker`,
+  `signer` and `member` (`timber-core/src/apply.rs:94-97`, filled at
+  `:427-429`); `timber apply` prints "a person's move by chuck, the
+  member mbr_7Q2" beneath its first line (`commands/apply.rs:131-138`);
+  the JSON form is asserted at `tests/core/apply.rs:946-948`, the core's
+  answer at `:2008-2016`, and the suite's apply group at
+  `timber-conformance/src/core/apply.rs:285-287`.
+- **promotion, "A host the policy does not let promote".**
+  `Why::NotApprover`'s words end "a person's move is signed by a
+  member" (`timber-seams/src/error.rs:713`); the binary tier's desk, a
+  host key the policy lets claim a promotion, is refused at its record
+  in those words (`end_to_end/promote.rs:526-533`).
+- **promotion, "A promotion is a person's move" and "A signed move whose
+  body names its asker is refused".** `recording` refuses a body naming
+  a cause or an `asked_by`, `Why::PersonsMoveFilled`, before the channel
+  is found (`timber-core/src/ledger.rs:448-460`); each of the three
+  combinations is refused with nothing written
+  (`tests/core/ledger.rs:727-767`), and the refusal reads back
+  (`error.rs:1724`, `the_refusals_of_a_persons_move_and_its_member_read_back`).
+- **promotion, "A person's move asked to where the channel is brings its
+  chain".** The ask brings the kept chain and mirrors the store, signing
+  nothing (`ledger.rs:326-339`), asserted at `tests/core/ledger.rs:2417`.
+- **conformance-suite, "The register after this unit".** S16 cites 41
+  and 97 and neither is pending (`register.rs:229-245`); 125 is cited.
+- **command-line, "Policy shows the policy in force".** "No given held
+  off" (`command_line.rs:2800-2840`), "The givens held off, beneath the
+  table" with `canary` and `extended` (`:2368-2424`), and "alpha and its
+  approvers shown" with `alpha` following each publish with prereleases
+  (`:2426`).
+- **host-bindings.** "A host with no bindings file follows a publish" is
+  refused on the version's build record, as `end_to_end/follow.rs`
+  asserts; "A table the file leaves out is bound to its given profile"
+  records with `--signed`, and "Apply binds the host's signer to sign
+  its report" binds as publish and follow, so no main-spec requirement
+  says promote signs or appends unasked.
+- **passkey-signer, "The same member under another root".** The refusal
+  names `chuck` and the root `acme` (`tests/profiles/passkey_signer.rs:257-266`).
+- **policy-file and conformance-suite, the policy group over members.**
+  `desk` is a member under the rig's root, a channel naming no approvers
+  answers the members alone, and no member is among the promoters
+  (`timber-conformance/src/seams/policy.rs:711-783`), passing over the
+  fake policy and over the policy file in the binary tier.
 
 ### Thinner than the scenario, not counted as gaps
 
+- command-line, "A given switched on leaves the held part": no test
+  renders a channels answer with `canary` in force and `extended` alone
+  held; the in-force rows and the held part render from separate lists,
+  each tested.
 - A laptop-built version moved by a person is refused only at
   `Judging::built_for` (`tests/core/check.rs:1055`); no test drives a
   record of an unbound channel into `Why::BuildRecord`.
