@@ -1279,6 +1279,279 @@ fn a_signer_that_cannot_say_is_the_outer_answer() {
     ));
 }
 
+// Requirement: A layout counts a `ci` promotion only from a run on its
+// governed branch; A layout counts a `ci` promotion only on the version's
+// build record (a-given-layout-admits-what-a-counted-move-reached)
+
+/// `id` named for a promotion, verified by `verified_by`.
+fn promoter(id: &str, verified_by: &str) -> NamedSigner {
+    NamedSigner {
+        verified_by: verified_by.into(),
+        ..named(id, &[ClaimKind::Promotion], &[])
+    }
+}
+
+/// `main`, main's workflow's signer, named for a promotion by its
+/// workflow identity.
+fn main_workflow() -> NamedSigner {
+    promoter(
+        "main",
+        "https://github.com/acme/shop/.github/workflows/release.yml@refs/heads/main",
+    )
+}
+
+/// `laptop`, listed by a host key.
+fn laptop_key() -> NamedSigner {
+    promoter("laptop", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv laptop")
+}
+
+/// The claims of the given of a consumer whose file names `signers` and
+/// holds no layout line, where no publisher's policy counts: a promotion
+/// by those of them that may claim one.
+fn files_given(fakes: &Fakes, located: &Located, signers: Vec<NamedSigner>) -> Vec<RequiredClaim> {
+    let nobody = RequiredClaim {
+        kind: ClaimKind::Promotion,
+        check: None,
+        environment: None,
+        signers: vec![],
+        asked_of: AskedOf::Every,
+    };
+    let own = naming(vec![nobody], true, signers);
+    let (policy, claims) = policy_for(&fakes.seams(), Some(&own), &[], &located.index, &[])
+        .unwrap()
+        .unwrap();
+    assert!(matches!(policy, PolicyOf::Given { .. }), "{policy:?}");
+    claims
+}
+
+/// A run on `branch`, none for a run on no branch, at `revision`.
+fn run(branch: &str, revision: &str) -> Ran {
+    Ran {
+        branch: Some(Branch::new(branch)),
+        revision: Revision::new(revision),
+    }
+}
+
+/// A promotion of `located`'s index of `asker`'s kind by `signer`, forged
+/// as made in `ran`, none for no run, and attached to the index.
+fn moved_in(
+    fakes: &Fakes,
+    located: &Located,
+    asker: Asker,
+    signer: &str,
+    ran: Option<&Ran>,
+) -> Envelope {
+    let moves = promoted_as(&located.index, Some(asker), signer);
+    let moves = FakeSigner::forge_run(&moves, ran);
+    fakes.store.attach(&located.index, &moves).unwrap();
+    moves
+}
+
+/// `signer`'s provenance of `artifact` at the version's revision, forged
+/// as made in `ran`, none for no run, and attached to it.
+fn built_in(fakes: &Fakes, artifact: &Artifact, signer: &str, ran: Option<&Ran>) {
+    let built = signed(&artifact.digest, ClaimKind::Provenance, json!(null), signer);
+    let built = FakeSigner::forge_run(&built, ran);
+    fakes.store.attach(&artifact.digest, &built).unwrap();
+}
+
+/// The version at `located` judged under `required` for the governed
+/// branch `branch`, by the claims the store holds of its index and its
+/// pinned artifact.
+fn judged_for(
+    fakes: &Fakes,
+    branch: &str,
+    required: &[RequiredClaim],
+    located: &Located,
+) -> Result<Vec<SignerId>, SeamError> {
+    let on_index = fakes.store.claims_of(&located.index).unwrap();
+    let on_artifact = own_claims(fakes, located);
+    judge(
+        &fakes.seams(),
+        &Branch::new(branch),
+        required,
+        located,
+        &on_index,
+        &on_artifact,
+    )
+    .unwrap()
+}
+
+/// The words beside `answer`, a refusal naming the promotion as the claim
+/// found wanting, checked against `checked`.
+fn uncounted(answer: Result<Vec<SignerId>, SeamError>, checked: &[&str]) -> String {
+    let said = match &answer {
+        Err(SeamError::Refused(not)) => not.said.clone(),
+        other => panic!("judged {other:?}"),
+    };
+    let (wanted, ids) = wanting(answer);
+    assert_eq!(wanted.kind, ClaimKind::Promotion);
+    assert_eq!(
+        ids,
+        checked
+            .iter()
+            .map(|id| SignerId::new(*id))
+            .collect::<Vec<_>>()
+    );
+    said.unwrap_or_default()
+}
+
+#[test]
+fn a_ci_promotion_made_in_a_run_on_main_with_the_build_record_holds_the_version() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    counted(&fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
+}
+
+#[test]
+fn a_host_keys_ci_promotion_is_refused_its_move_made_in_no_run() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Ci, "laptop", None);
+    for artifact in &located.artifacts {
+        built_in(&fakes, artifact, "laptop", None);
+    }
+    let required = files_given(&fakes, &located, vec![laptop_key()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["laptop"]);
+    assert_eq!(
+        words,
+        "laptop's move was made in no run, and the policy's move counts only made in a run on main"
+    );
+}
+
+#[test]
+fn a_ci_promotion_made_in_a_run_on_dev_is_refused_naming_the_run_and_main() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(
+        &fakes,
+        &located,
+        Asker::Ci,
+        "main",
+        Some(&run("dev", "p1b11s4")),
+    );
+    for artifact in &located.artifacts {
+        built_in(&fakes, artifact, "main", Some(&on_main()));
+    }
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["main"]);
+    assert!(
+        words.contains("main's move was made in a run on dev at p1b11s4")
+            && words.contains("counts only made in a run on main"),
+        "{words}"
+    );
+}
+
+#[test]
+fn a_ci_promotion_on_main_is_refused_where_the_sync_runs_for_trunk() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    counted(&fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let words = uncounted(judged_for(&fakes, "trunk", &required, &located), &["main"]);
+    assert!(
+        words.contains("main's move was made in a run on main at p1b11s4")
+            && words.contains("counts only made in a run on trunk"),
+        "{words}"
+    );
+}
+
+#[test]
+fn a_version_built_on_a_laptop_is_refused_naming_its_first_artifact() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Ci, "main", Some(&on_main()));
+    for artifact in &located.artifacts {
+        built_in(&fakes, artifact, "laptop", None);
+    }
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let first = &located.artifacts[0].digest;
+    assert_ne!(
+        *first, located.artifact.digest,
+        "the first is the pinned one"
+    );
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["main"]);
+    assert_eq!(
+        words,
+        format!(
+            "the artifact {first} has no build record made in a run on main at p1b11s4: \
+             no promoter's provenance made in a run is found"
+        )
+    );
+}
+
+/// `pkg 1.1.0` published with its notes: an index naming its outputs,
+/// the ecosystem's and another's, and then its notes, the pin's name
+/// moved to it. The version and its notes.
+fn published_with_notes(store: &dyn Store) -> (Located, Artifact) {
+    let ours = artifact(store, meta(ECO, "pkg", "1.1.0"));
+    let other = artifact(store, meta("other", "pkg", "1.1.0"));
+    let notes = artifact(store, meta(timber_seams::NOTES, "pkg", "1.1.0"));
+    let artifacts = vec![ours.clone(), other, notes.clone()];
+    let index = index(store, "pkg", "1.1.0", artifacts.clone());
+    store
+        .name(
+            &artifact_name(&eco(), &EcosystemName::new("pkg"), &Version::new("1.1.0")),
+            &index,
+            None,
+        )
+        .unwrap();
+    let located = Located {
+        index,
+        artifact: ours,
+        artifacts,
+    };
+    (located, notes)
+}
+
+#[test]
+fn notes_without_the_build_record_are_refused_naming_the_notes() {
+    let fakes = Fakes::new();
+    let (located, notes) = published_with_notes(&fakes.store);
+    moved_in(&fakes, &located, Asker::Ci, "main", Some(&on_main()));
+    for artifact in &located.artifacts {
+        if *artifact == notes {
+            built_in(&fakes, artifact, "laptop", None);
+        } else {
+            built_in(&fakes, artifact, "main", Some(&on_main()));
+        }
+    }
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["main"]);
+    assert!(
+        words.starts_with(&format!(
+            "the artifact {} has no build record",
+            notes.digest
+        )),
+        "{words}"
+    );
+}
+
+#[test]
+fn a_build_record_made_at_another_revision_is_refused_naming_the_first_artifact_and_its_run() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Ci, "main", Some(&on_main()));
+    let elsewhere = run("main", "0a7c3e9");
+    let (first, rest) = located.artifacts.split_first().unwrap();
+    built_in(&fakes, first, "main", Some(&elsewhere));
+    for artifact in rest {
+        built_in(&fakes, artifact, "main", Some(&on_main()));
+    }
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["main"]);
+    assert_eq!(
+        words,
+        format!(
+            "the artifact {} has no build record made in a run on main at p1b11s4: \
+             main's provenance was made in a run on main at 0a7c3e9",
+            first.digest
+        )
+    );
+}
+
 /// A checkout's working tree and its record, each in a temporary
 /// directory, over fakes binding the ecosystem's projection, with
 /// `pkg 1.1.0` published and moved by main's CI job.
