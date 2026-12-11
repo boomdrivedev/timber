@@ -865,4 +865,31 @@ mod tests {
         let refused = Event::read("v1.Reported", before).expect_err("version 1 read it");
         assert!(refused.to_string().contains("v1.Reported"), "{refused}");
     }
+
+    // Requirement: A Declared installation's address may be left out
+
+    #[test]
+    fn address_over_http_is_refused_by_version_1() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/v1/Declared.schema.json");
+        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let declared = file["examples"][0].clone();
+        assert!(Event::read("v1.Declared", declared.clone()).is_ok());
+        let mut over_http = declared;
+        over_http["installations"][0]["address"] = json!("http://site.acme.example");
+        let refused = Event::read("v1.Declared", over_http.clone()).expect_err("version 1 read it");
+        assert!(refused.to_string().contains("v1.Declared"), "{refused}");
+
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            let good = Event::Published(published()).input().unwrap();
+            let bad = EventInput::from(serde_json::from_value::<v1::Declared>(over_http).unwrap());
+            let answer = store.commit(vec![good, bad]).await;
+            let words = answer.expect_err("the commit was taken").to_string();
+            assert!(words.contains("v1.Declared"), "{words}");
+            assert!(words.contains("address"), "{words}");
+            assert_eq!(rows(&store, "publishes").len(), 0);
+            assert_eq!(rows(&store, "policies").len(), 0);
+        });
+    }
 }

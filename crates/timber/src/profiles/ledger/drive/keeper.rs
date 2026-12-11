@@ -39,9 +39,9 @@ use serde_json::{Map, Value};
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
     Claim, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport, HeldReports,
-    InstallationName, NotesFrom, PolicyChannel, PolicyInstallation, Promotion, Publish,
-    PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Source,
-    StoreSync, SyncFailure, Version, Why,
+    InstallationAddress, InstallationName, NotesFrom, PolicyChannel, PolicyInstallation, Promotion,
+    Publish, PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult,
+    Source, StoreSync, SyncFailure, Version, Why,
 };
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -763,7 +763,9 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
 }
 
 /// The event of `policy`, recorded under the root `bound` now: what runs
-/// each installation's apply written as the binding `by` and its `name`.
+/// each installation's apply written as the binding `by` and its `name`,
+/// and its address as written, left out where it has none
+/// (an-installations-address-is-declared-in-its-policy).
 fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
     v1::Declared {
         repository: bound,
@@ -777,6 +779,7 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> v1::Declared {
                 installation: v1::Installation(e.installation.to_string()),
                 channel: v1::Channel(e.channel.to_string()),
                 applied_by: e.applied_by.as_ref().map(applied_by_written),
+                address: e.address.as_ref().map(ToString::to_string),
             })
             .collect(),
         channels: policy
@@ -837,7 +840,9 @@ fn json_column<T: serde::de::DeserializeOwned>(
     read.map_err(|e| format!("a policy's {column} do not read: {e}"))
 }
 
-/// The policy a row of `policies` holds.
+/// The policy a row of `policies` holds, each installation with its
+/// address as the event holds it, and none where the event holds none, as
+/// one written before addresses.
 fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
     let installations: Vec<v1::DeclaredInstallationsItem> = json_column(row, "installations")?;
     let channels: Vec<v1::DeclaredChannelsItem> = json_column(row, "channels")?;
@@ -851,7 +856,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                 installation: InstallationName::new(e.installation.0.as_str()),
                 channel: ChannelName::new(e.channel.0.as_str()),
                 applied_by: e.applied_by.as_ref().map(applied_by_read),
-                address: None,
+                address: e.address.as_deref().map(InstallationAddress::new),
             })
             .collect(),
         channels: channels
@@ -1318,6 +1323,150 @@ mod tests {
                 keeper.policies(),
                 Ok(made.iter().map(|(policy, _)| policy.clone()).collect())
             );
+        });
+    }
+
+    /// `policy`, its first installation at `address`.
+    fn at(policy: DeclaredPolicy, address: Option<&str>) -> DeclaredPolicy {
+        let mut policy = policy;
+        policy.installations[0].address = address.map(InstallationAddress::new);
+        policy
+    }
+
+    /// The keeper of `App` in `store`, recording each of `made` in order.
+    async fn recorded(kit: &Kit, store: &OpenStore, made: &[DeclaredPolicy]) {
+        let keeping = Keeping::new(&repository("App"), &[]);
+        let reading = Reading::new(kit.state(), &local(), false);
+        let keeper = Keeper::new(store, &keeping, &reading);
+        for policy in made {
+            keeper
+                .record(&Record::Policy(policy.clone()))
+                .await
+                .unwrap();
+        }
+    }
+
+    /// The policies `App` holds in `store`.
+    fn held(kit: &Kit, store: &OpenStore) -> SeamResult<Vec<DeclaredPolicy>> {
+        let keeping = Keeping::new(&repository("App"), &[]);
+        let reading = Reading::new(kit.state(), &local(), false);
+        Keeper::new(store, &keeping, &reading).policies()
+    }
+
+    #[test]
+    fn address_is_written_and_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let mut both = policy("4f2a9c1", "staging", None);
+            both.installations[0].address =
+                Some(InstallationAddress::new("https://staging.acme.example"));
+            both.installations.push(PolicyInstallation {
+                installation: InstallationName::new("prod"),
+                address: None,
+                ..both.installations[0].clone()
+            });
+            let event =
+                serde_json::to_value(declared(v1::Repository("acme/app".into()), &both)).unwrap();
+            assert_eq!(
+                event["installations"][0]["address"], "https://staging.acme.example",
+                "{event}"
+            );
+            assert!(
+                event["installations"][1].get("address").is_none(),
+                "{event}"
+            );
+            recorded(&kit, &store, std::slice::from_ref(&both)).await;
+            let written = rows(&store);
+            assert_eq!(written.len(), 1, "{written:?}");
+            let installations: Value = json_column(&written[0], "installations").unwrap();
+            assert_eq!(installations, event["installations"], "{written:?}");
+            assert_eq!(held(&kit, &store), Ok(vec![both]));
+        });
+    }
+
+    #[test]
+    fn address_moved_writes_the_policy_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = [
+                at(
+                    policy("4f2a9c1", "staging", None),
+                    Some("https://staging.acme.example"),
+                ),
+                at(
+                    policy("7b0e3d9", "staging", None),
+                    Some("https://stage.acme.example"),
+                ),
+            ];
+            recorded(&kit, &store, &made).await;
+            assert_eq!(held(&kit, &store), Ok(made.to_vec()));
+            assert_eq!(rows(&store).len(), 2);
+        });
+    }
+
+    #[test]
+    fn address_given_where_there_was_none_writes_the_policy_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = [
+                policy("4f2a9c1", "prod", None),
+                at(
+                    policy("7b0e3d9", "prod", None),
+                    Some("https://acme.example"),
+                ),
+            ];
+            recorded(&kit, &store, &made).await;
+            assert_eq!(held(&kit, &store), Ok(made.to_vec()));
+            assert_eq!(rows(&store).len(), 2);
+        });
+    }
+
+    #[test]
+    fn address_kept_by_a_later_landing_writes_nothing() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let first = at(
+                policy("4f2a9c1", "staging", None),
+                Some("https://staging.acme.example"),
+            );
+            let later = at(
+                policy("7b0e3d9", "staging", None),
+                Some("https://staging.acme.example"),
+            );
+            recorded(&kit, &store, &[first.clone(), later]).await;
+            assert_eq!(held(&kit, &store), Ok(vec![first]));
+            assert_eq!(rows(&store).len(), 1);
+        });
+    }
+
+    #[test]
+    fn address_left_out_of_an_event_written_before_reads_as_none() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let before: v1::Declared = serde_json::from_value(serde_json::json!({
+                "repository": "acme/app",
+                "branch": "main",
+                "revision": "77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+                "installations": [
+                    { "component": "lib", "installation": "site", "channel": "beta", "applied_by": null }
+                ],
+                "channels": [
+                    { "component": "lib", "channel": "beta", "bound_to": null, "after": [] }
+                ],
+                "at": "2026-12-07T09:31:40Z",
+            }))
+            .unwrap();
+            store
+                .commit(vec![Event::Declared(before).input().unwrap()])
+                .await
+                .unwrap();
+            let policies = held(&kit, &store).unwrap();
+            assert_eq!(policies.len(), 1, "{policies:?}");
+            assert_eq!(
+                policies[0].installations[0].installation,
+                InstallationName::new("site")
+            );
+            assert_eq!(policies[0].installations[0].address, None);
         });
     }
 }
