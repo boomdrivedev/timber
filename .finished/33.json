@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 33,
+  "branch": "bolt/a-members-passkey-yes-moves-a-channel",
+  "head": "b3224c232b40c1e114f711b358ad2b4f30045bb5",
+  "from": {
+    "agent": "change/a-layout-admits-a-version-only-by-a-counted-promotion",
+    "worktree": "change/a-layout-admits-a-version-only-by-a-counted-promotion",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-layout-admits-a-version-only-by-a-counted-promotion",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T04:02:44Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/timber-core/tests/core/render.rs",
+      "crates/timber/tests/end_to_end/cli.rs"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-11T05:02:57Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1"
+}

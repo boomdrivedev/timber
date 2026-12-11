@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-members-passkey-yes-moves-a-channel",
+  "log": "sluice/log@1",
+  "base": "fc11baa92462e6140815cdb29869f09b31b2bd74",
+  "verified": true,
+  "covered_by": {
+    "at": "fc11baa92462e6140815cdb29869f09b31b2bd74",
+    "result": "passed",
+    "ran": 17,
+    "replayed": 1
+  },
+  "window": 2,
+  "next_place": 5,
+  "next_candidate": 5,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "fc11baa92462e6140815cdb29869f09b31b2bd74",
+  "kept": "2026-12-11T05:34:13Z"
+}

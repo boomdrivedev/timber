@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 34,
+  "branch": "bolt/a-members-passkey-yes-moves-a-channel",
+  "head": "076e6c83a99fbd4728dcc4befe25813e1a682b10",
+  "from": {
+    "agent": "change/a-layout-admits-a-version-only-by-a-counted-promotion",
+    "worktree": "change/a-layout-admits-a-version-only-by-a-counted-promotion",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--a-layout-admits-a-version-only-by-a-counted-promotion",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T05:02:57Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "39f6da4ce04b15ee6ef7742e2b4a45537f7ac19d",
+    "on": "ed2c6c2afac2f639c8c3389acc7b274224270445",
+    "submissions": [
+      34
+    ]
+  },
+  "result": "passed",
+  "landed_as": "749cc42d3b8d14187079db852c81b37bbf94638f",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 155000
+}
