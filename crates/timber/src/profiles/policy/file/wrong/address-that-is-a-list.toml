@@ -1,0 +1,4 @@
+# Two addresses for one installation, written as a list.
+[installations.site]
+channel = "stable"
+address = ["https://a.acme.example", "https://b.acme.example"]
