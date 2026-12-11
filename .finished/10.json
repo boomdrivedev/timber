@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 10,
+  "branch": "bolt/timbers-verify-checks-a-drive-anywhere",
+  "head": "aea895c7b540205357626d966bed61f5373979b1",
+  "from": {
+    "agent": "change/timbers-verify-checks-a-drives-store-chains-and-signed-heads",
+    "worktree": "change/timbers-verify-checks-a-drives-store-chains-and-signed-heads",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-verify-checks-a-drives-store-chains-and-signed-heads",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-10T21:42:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "aaf23d59cfffc1f7c29e241ff6bb0e32e7f2e0ef",
+    "on": "90cfed7e91d8cf3f2b14fecfa7376463343ef696",
+    "submissions": [
+      10
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b9284f4e984e8bb072c6ed693970110deba6b45d",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 157000
+}

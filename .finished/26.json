@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 26,
+  "branch": "bolt/timbers-verify-checks-a-drive-anywhere",
+  "head": "fe6669d5d51dc80d4539a40ce1b4c1e15969e228",
+  "from": {
+    "agent": "change/timbers-verify-runs-in-the-page-as-webassembly",
+    "worktree": "change/timbers-verify-runs-in-the-page-as-webassembly",
+    "path": "/Users/chuck/.local/share/flume/places/c8f67e59c0b7/change--timbers-verify-runs-in-the-page-as-webassembly",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-11T00:18:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e670a704059258240b52cdbfbb23dad3507e14c2",
+    "on": "b9284f4e984e8bb072c6ed693970110deba6b45d",
+    "submissions": [
+      26
+    ]
+  },
+  "result": "passed",
+  "landed_as": "8aed89ebc27431dde414899b0e6487c0b2b159a6",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 250000
+}

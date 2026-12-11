@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/timbers-verify-checks-a-drive-anywhere",
+  "log": "sluice/log@1",
+  "base": "6b34cae4df15e22682d098f01fb50498fafac932",
+  "verified": true,
+  "covered_by": {
+    "at": "6b34cae4df15e22682d098f01fb50498fafac932",
+    "result": "passed",
+    "ran": 19,
+    "replayed": 0
+  },
+  "window": 2,
+  "next_place": 4,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "6b34cae4df15e22682d098f01fb50498fafac932",
+  "kept": "2026-12-11T01:07:18Z"
+}
