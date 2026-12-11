@@ -10,7 +10,7 @@
 //! machine cannot write is said, the switch made; a machine whose current
 //! system cannot be read is unread in its shell's words. The scripts are
 //! shell programs that only a shell proves, and the worktree is git's, so
-//! these run in the binary tier
+//! its one test, which walks each of these, runs in the binary tier
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 use std::fs;
@@ -246,7 +246,7 @@ fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_c
 
     // A second apply reuses the worktree.
     assert_eq!(fleet.target.apply(&srv(), &version), Ok(()));
-    assert_eq!(fleet.updates(), [worktree.clone(), worktree]);
+    assert_eq!(fleet.updates(), [worktree.clone(), worktree.clone()]);
     let worktrees = repo.git(&["worktree", "list", "--porcelain"]);
     assert_eq!(worktrees.matches("worktree ").count(), 2, "{worktrees}");
 
@@ -255,15 +255,12 @@ fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_c
     fs::remove_file(fleet.machine.join("current")).unwrap();
     let (_, said) = unreadable(fleet.target.current(&srv()));
     assert!(said.contains("current"), "{said}");
-}
 
-#[test]
-fn a_marker_the_machine_cannot_write_is_said_with_the_switch_made() {
-    let fleet = Fleet::new();
+    // A marker the machine cannot write is said, with the switch made.
     let state = fleet.machine.join("state");
-    fs::create_dir_all(&state).unwrap();
+    fs::remove_dir_all(state.join("timber")).unwrap();
     fs::write(state.join("timber"), "a file, not a directory").unwrap();
-    let (what, said) = unreadable(fleet.target.apply(&srv(), &fleet.version()));
+    let (what, said) = unreadable(fleet.target.apply(&srv(), &version));
     assert_eq!(
         what,
         "the marker ${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/afterthought/swancloud/\
@@ -277,5 +274,8 @@ fn a_marker_the_machine_cannot_write_is_said_with_the_switch_made() {
         .strip_prefix(&written)
         .unwrap_or_else(|| panic!("{said}"));
     assert!(!words.is_empty(), "the machine said nothing");
-    assert_eq!(fleet.updates().len(), 1);
+    assert_eq!(
+        fleet.updates(),
+        [worktree.clone(), worktree.clone(), worktree]
+    );
 }

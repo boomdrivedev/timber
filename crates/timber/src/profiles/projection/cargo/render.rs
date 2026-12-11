@@ -638,16 +638,4 @@ mod tests {
             "{said}"
         );
     }
-
-    #[test]
-    fn the_index_path_is_cargos() {
-        assert_eq!(index_path("a"), Path::new("index/1/a"));
-        assert_eq!(index_path("ab"), Path::new("index/2/ab"));
-        assert_eq!(index_path("Abc"), Path::new("index/3/a/abc"));
-        assert_eq!(
-            index_path("Serde_json"),
-            Path::new("index/se/rd/serde_json")
-        );
-        assert!(!is_crate_name("../escape") && !is_crate_name(""));
-    }
 }

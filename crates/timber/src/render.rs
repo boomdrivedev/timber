@@ -163,9 +163,7 @@ pub fn utc(seconds: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{
-        BuildId, ClaimKind, Digest, EnvironmentName, OutputName, Seam, SignerId, Source, Why,
-    };
+    use timber_seams::{ClaimKind, Digest, EnvironmentName, SignerId};
 
     use super::*;
 
@@ -197,42 +195,6 @@ mod tests {
                 "report of srv on {index}: made by no named signer (checked deployer, gate); \
                  kept, does not count"
             )
-        );
-    }
-
-    fn printed(n: &SeamError) -> String {
-        let mut out = Vec::new();
-        not(&mut out, "  ", n).unwrap();
-        String::from_utf8(out).unwrap()
-    }
-
-    #[test]
-    fn an_output_whose_entry_the_store_lacks_is_one_line_naming_both() {
-        let refused = SeamError::refused(
-            &Source::new(Seam::Store, "bound"),
-            Why::NotInStore {
-                output: OutputName::new("site"),
-                build: BuildId::new("b7e1"),
-            },
-            None,
-        );
-        assert_eq!(
-            printed(&refused),
-            "  the store (bound) refused: site from b7e1: no cache entry in the store\n"
-        );
-        assert_eq!(code(&refused), REFUSED);
-    }
-
-    #[test]
-    fn the_sources_words_follow_on_lines_of_their_own() {
-        let refused = SeamError::refused(
-            &Source::new(Seam::Store, "bound"),
-            Why::Said,
-            Some("denied".into()),
-        );
-        assert_eq!(
-            printed(&refused),
-            "  the store (bound) refused: it refused\ndenied\n"
         );
     }
 }

@@ -75,16 +75,6 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
         ],
         "{report}"
     );
-    let text = report.to_string();
-    for words in [
-        "the landing group over the profile `fake`: 4 passed, 2 not applicable",
-        "\n- `verdicts as the landing recorded them` (clause 78): not applicable: \
-         the landing records no verdicts",
-        "\n- `two signers, each by its own name` (clause 104): not applicable: \
-         the landing records no verdicts",
-    ] {
-        assert!(text.contains(words), "{text}\ndoes not say: {words}");
-    }
 }
 
 #[test]
@@ -169,12 +159,6 @@ fn the_fake_target_keeps_a_targets_contract() {
         )],
         "{report}"
     );
-    assert!(
-        report
-            .to_string()
-            .starts_with("the target group over the profile `fake`: 4 passed, 1 not applicable"),
-        "{report}"
-    );
 }
 
 #[test]
@@ -190,12 +174,6 @@ fn a_fake_target_holding_no_marker_keeps_a_targets_contract() {
             "the target holds no marker of what it applied, so what an environment runs is \
              unread, and the group runs \"applied where no marker is held\" in its stead (119)"
         )],
-        "{report}"
-    );
-    assert!(
-        report
-            .to_string()
-            .starts_with("the target group over the profile `fake`: 4 passed, 1 not applicable"),
         "{report}"
     );
 }

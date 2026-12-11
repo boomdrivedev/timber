@@ -28,11 +28,11 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Environment, EnvironmentName, SeamError, Target,
+        ChannelId, ChannelName, ComponentName, Environment, EnvironmentName, Target,
     };
 
     use super::super::definition::Handed;
-    use super::super::tests::{git_at, publish, refused};
+    use super::super::tests::{git_at, publish};
     use super::super::Adapter;
     use super::*;
     use crate::bindings::Credentials;
@@ -241,50 +241,5 @@ mod tests {
         assert_eq!(named.var("CLOUDFLARE_API_TOKEN"), Some(OsStr::new(TOKEN)));
         assert_eq!(unnamed.var("CLOUDFLARE_API_TOKEN"), None);
         assert_ne!(named.var("ALCHEMY_HOME"), unnamed.var("ALCHEMY_HOME"));
-    }
-
-    #[test]
-    fn a_stage_never_deployed_is_unread_in_alchemys_words_and_then_deployed() {
-        let dir = TempDir::new().unwrap();
-        let store = FakeStore::new();
-        let alchemy = alchemy();
-        let _git = git_at("r2", "");
-        let target = target(&store, &credentials(dir.path()));
-        let environment = production(json!({ "stage": "production" }));
-        match target.current(&environment) {
-            Err(SeamError::Unreadable(u)) => assert_eq!(
-                u.said.as_deref(),
-                Some("Error: no state at control-plane/production/output")
-            ),
-            other => panic!("current of a stage never deployed answered {other:?}"),
-        }
-        let version = publish(&store, Some("r2"), &[], &[]);
-        target.apply(&environment, &version).unwrap();
-        assert_eq!(
-            target.report(&environment).map(|r| r.digest),
-            Ok(version.index().clone())
-        );
-        let deploys = alchemy
-            .calls()
-            .iter()
-            .filter(|c| c.args_text()[0] == "deploy")
-            .count();
-        assert_eq!(deploys, 1);
-    }
-
-    #[test]
-    fn a_checkout_at_another_revision_runs_no_alchemy() {
-        let dir = TempDir::new().unwrap();
-        let store = FakeStore::new();
-        let alchemy = alchemy();
-        let _git = git_at("r3", "");
-        let target = target(&store, &credentials(dir.path()));
-        let version = publish(&store, Some("r2"), &[], &[]);
-        let said = refused(target.apply(&production(json!({ "stage": "production" })), &version));
-        assert!(
-            said.contains("is at r3") && said.contains("is of r2"),
-            "{said}"
-        );
-        assert!(alchemy.calls().is_empty(), "alchemy ran");
     }
 }

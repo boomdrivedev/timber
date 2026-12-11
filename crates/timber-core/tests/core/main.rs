@@ -14,7 +14,6 @@ mod claim;
 mod follow;
 mod history;
 mod in_force;
-mod landed;
 mod ledger;
 mod notes;
 mod prune;

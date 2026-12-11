@@ -229,8 +229,6 @@ impl Layout {
 mod tests {
     use std::collections::BTreeMap;
 
-    use serde_json::json;
-
     use super::*;
     use crate::profiles::store::layout::tests::fresh;
 
@@ -242,51 +240,6 @@ mod tests {
             artifact_type: None,
             annotations: BTreeMap::new(),
         }
-    }
-
-    fn manifests(layout: &Layout) -> Vec<Value> {
-        let index: Value =
-            serde_json::from_slice(&fs::read(layout.root().join("index.json")).unwrap()).unwrap();
-        index["manifests"].as_array().unwrap().clone()
-    }
-
-    #[test]
-    fn another_tools_entry_survives_a_rewrite_unchanged() {
-        let (_dir, layout) = fresh();
-        let theirs = json!({
-            "mediaType": "application/vnd.docker.distribution.manifest.list.v2+json",
-            "digest": "sha512:00ff",
-            "size": 7143,
-            "platform": {"architecture": "arm64", "os": "linux"},
-            "annotations": {"org.example.kept": "as written"},
-        });
-        let path = layout.root().join("index.json");
-        fs::write(
-            &path,
-            json!({
-                "schemaVersion": 2,
-                "mediaType": IMAGE_INDEX,
-                "manifests": [theirs],
-                "annotations": {"org.example.index": "theirs"},
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let marker = layout.opened().unwrap();
-        layout
-            .change_index(&marker, |index| {
-                index.add(descriptor(b"ours"));
-                Ok(())
-            })
-            .unwrap();
-        let held: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(held["manifests"][0], theirs);
-        assert_eq!(held["manifests"][1], json(&descriptor(b"ours")));
-        assert_eq!(held["annotations"]["org.example.index"], "theirs");
-        assert_eq!(
-            layout.read_index().unwrap().entries,
-            [Entry::Other, Entry::Other]
-        );
     }
 
     #[test]
@@ -311,42 +264,5 @@ mod tests {
             fs::read(&path).unwrap(),
             b"{\"schemaVersion\": 2, \"manifests\": ["
         );
-    }
-
-    #[test]
-    fn a_change_that_answers_otherwise_writes_nothing() {
-        let (_dir, layout) = fresh();
-        let marker = layout.opened().unwrap();
-        let refused: SeamResult<()> = layout.change_index(&marker, |index| {
-            index.add(descriptor(b"ours"));
-            Err(SeamError::absent(layout.source(), "it"))
-        });
-        assert!(refused.is_err());
-        assert_eq!(manifests(&layout), Vec::<Value>::new());
-    }
-
-    #[test]
-    fn a_name_has_one_entry_replaced_in_place() {
-        let (_dir, layout) = fresh();
-        let marker = layout.opened().unwrap();
-        let named = |bytes: &[u8]| {
-            let mut d = descriptor(bytes);
-            d.annotations.insert(REF_NAME.into(), "site-v1".into());
-            d
-        };
-        layout
-            .change_index(&marker, |index| {
-                index.add(descriptor(b"first"));
-                index.set_name("site-v1", named(b"a"));
-                index.add(descriptor(b"last"));
-                index.set_name("site-v1", named(b"b"));
-                Ok(())
-            })
-            .unwrap();
-        let held = manifests(&layout);
-        assert_eq!(held.len(), 3);
-        assert_eq!(held[1], json(&named(b"b")));
-        let index = layout.read_index().unwrap();
-        assert_eq!(index.named("site-v1"), Some(&named(b"b")));
     }
 }

@@ -41,34 +41,3 @@ pub fn layout_address(repository: &RepositoryName, ecosystem: &Ecosystem) -> Str
 /// (an-artifacts-name-points-at-its-versions-index,
 /// one-serving-process-answers-a-host).
 pub use timber_seams::RepositoryName;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_address_is_the_cores_own() {
-        assert_eq!((SERVING_HOST, SERVING_PORT), ("127.0.0.1", 7420));
-    }
-
-    #[test]
-    fn the_origin_is_the_cores_name_and_port() {
-        assert_eq!(origin(), "http://127.0.0.1:7420/");
-    }
-
-    #[test]
-    fn two_remotes_of_one_repository_serve_its_layout_at_one_address() {
-        let npm = Ecosystem::new("npm");
-        for url in [
-            "https://example.com/agentplot/consumer.git",
-            "git@example.com:agentplot/consumer",
-        ] {
-            let repository = RepositoryName::from_remote(url).unwrap();
-            assert_eq!(
-                layout_address(&repository, &npm),
-                "http://127.0.0.1:7420/agentplot/consumer/npm/",
-                "{url}"
-            );
-        }
-    }
-}

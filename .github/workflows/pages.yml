@@ -4,12 +4,14 @@
 # Source); after that every push to main that touches the site deploys.
 #
 # timber.dev is the Pages site's custom domain, and its HTTPS is enforced:
-# both are settings of the repository's Pages site, which the person sets
-# (Settings → Pages → Custom domain, then Enforce HTTPS) once the cloud's
-# records of timber.dev stand, and which GitHub keeps. No file of the
-# repository sets them: a deploy by actions/deploy-pages reads no CNAME
-# file, and this workflow publishes to whichever domain the settings hold
+# both are settings of the repository's Pages site, set once by calls of
+# GitHub's Pages API (PUT repos/boomdrivedev/timber/pages, cname then
+# https_enforced, by a login that holds the repository's admin) and kept
+# by GitHub. No file of the repository sets them: a deploy by
+# actions/deploy-pages reads no CNAME file, and this workflow publishes to
+# whichever domain the settings hold
 # (boomdrive-dev-serves-the-site-at-its-apex-and-production-at-app).
+# `moon run site:live` reads what a reader of timber.dev gets.
 name: pages
 
 on:

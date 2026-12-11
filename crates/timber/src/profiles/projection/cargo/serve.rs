@@ -220,6 +220,7 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
 
+    use proptest::prelude::*;
     use tempfile::TempDir;
     use timber_seams::{
         Artifact, ArtifactMeta, Contents, Ecosystem, Manifest, Projection, Seam, Source, Store, Why,
@@ -343,6 +344,54 @@ mod tests {
 
     fn text(response: &Response) -> String {
         String::from_utf8(response.body.clone()).unwrap()
+    }
+
+    proptest! {
+        /// Each path Cargo asks by reads back as the crate it names: the
+        /// index file of any crate name at the path Cargo's index puts it,
+        /// by its length and first letters, lower-cased, and the download
+        /// of any crate at any version as its name and version are
+        /// written; a name Cargo takes no crate by, `..` or `/` among
+        /// them, names no download
+        /// (an-address-a-client-records-names-no-host-and-no-owner).
+        #[test]
+        fn each_path_cargo_asks_reads_back_as_the_crate_it_names(
+            name in "[A-Za-z0-9_-]{1,20}",
+            version in "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}(-[a-z0-9.]{1,6})?(\\+[a-z0-9]{1,4})?",
+            other in prop_oneof![
+                Just(String::new()),
+                Just("..".to_string()),
+                "[a-z]{1,4}/[a-z]{1,4}",
+                "[a-z]{0,4}[^A-Za-z0-9_/-][a-z]{0,4}",
+            ],
+        ) {
+            let lower = name.to_ascii_lowercase();
+            let index = index_path(&lower);
+            let path = index.strip_prefix(INDEX).unwrap().display().to_string();
+            let parts: Vec<&str> = path.split('/').collect();
+            let expected: Vec<String> = match lower.len() {
+                1 => vec!["1".into(), lower.clone()],
+                2 => vec!["2".into(), lower.clone()],
+                3 => vec!["3".into(), lower[..1].into(), lower.clone()],
+                _ => vec![lower[..2].into(), lower[2..4].into(), lower.clone()],
+            };
+            prop_assert_eq!(parts, expected);
+            match super::asked(&path) {
+                super::Asked::Index(read) => prop_assert_eq!(read, path),
+                _ => prop_assert!(false, "{} read as no index file", path),
+            }
+            match super::asked(&format!("crates/{name}/{version}/download")) {
+                super::Asked::Download(pin) => {
+                    prop_assert_eq!(pin.name.as_str(), name.as_str());
+                    prop_assert_eq!(pin.version.as_str(), version.as_str());
+                }
+                _ => prop_assert!(false, "{} {} read as no download", name, version),
+            }
+            prop_assert!(
+                matches!(super::asked(&format!("crates/{other}/{version}/download")), super::Asked::Nothing),
+                "{:?} read as a download", other
+            );
+        }
     }
 
     #[test]
