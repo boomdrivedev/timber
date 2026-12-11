@@ -1,16 +1,16 @@
-//! The apply group: one environment converged on its channel's head over
+//! The apply group: one installation converged on its channel's head over
 //! the fakes, a scenario for each case of an apply: the head applied once
 //! its claims are judged, a wanting claim, a head whose signer its kind
 //! does not name, a head that moves from elsewhere, a head its bound
 //! channel never held, an empty channel, an unbound profile, and an
-//! environment already at the head
+//! installation already at the head
 //! (a-channel-moves-only-from-the-version-it-is-at,
 //! a-reconciler-verifies-before-every-apply,
 //! a-channel-is-its-component-and-its-name,
 //! the-host-binds-its-seams-in-one-file); below the marker, the target
-//! made from the repository's definition of the environment's adapter
+//! made from the repository's definition of the installation's adapter
 //! before any bound by its name, a definition the maker cannot read
-//! (timber-meets-each-system-through-an-adapter), and an environment
+//! (timber-meets-each-system-through-an-adapter), and an installation
 //! applied by CI, applied as one naming nothing that runs its apply
 //! (an-apply-runs-wherever-the-operator-binds-it).
 
@@ -22,7 +22,7 @@ use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
-    ComponentName, DeclaredEnvironment, Digest, Environment, EnvironmentName, Head, MemberId,
+    ComponentName, DeclaredInstallation, Digest, Head, Installation, InstallationName, MemberId,
     NamedSigner, Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target,
     TargetProfile, TargetTable, Verified, Version, Why,
 };
@@ -60,10 +60,10 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: an_unbound_profile,
         },
         Scenario {
-            name: "an environment already at the head",
+            name: "an installation already at the head",
             plays: None,
             cites: &[40, 89, 90],
-            run: an_environment_already_at_the_head,
+            run: an_installation_already_at_the_head,
         },
         // Below this line a later unit adds its scenarios; nothing above it changes.
         Scenario {
@@ -97,10 +97,10 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_definition_the_maker_cannot_read,
         },
         Scenario {
-            name: "an environment applied by CI",
+            name: "an installation applied by CI",
             plays: None,
             cites: &[88, 136],
-            run: an_environment_applied_by_ci,
+            run: an_installation_applied_by_ci,
         },
         Scenario {
             name: "a key's person's move at an apply",
@@ -114,21 +114,21 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
 /// The one component of the world, `repository`.
 const COMPONENT: &str = "repository";
 
-/// The environment the group applies.
+/// The installation the group applies.
 const CACHE: &str = "cache";
 
 /// When the fake target's apply converges.
 const CONVERGED: &str = "2026-11-05T09:00:00Z";
 
-fn cache() -> EnvironmentName {
-    EnvironmentName::new(CACHE)
+fn cache() -> InstallationName {
+    InstallationName::new(CACHE)
 }
 
 fn channel(name: &str) -> ChannelId {
     ChannelId::new(None, ChannelName::new(name))
 }
 
-/// The target's own settings, as the environment's table writes them
+/// The target's own settings, as the installation's table writes them
 /// (timber-keeps-no-credential).
 fn settings() -> serde_json::Value {
     json!({ "at": "a place of its own" })
@@ -136,8 +136,8 @@ fn settings() -> serde_json::Value {
 
 /// `cache` following `channel`, its target the profile `profile` names
 /// with the settings.
-fn cache_on(channel: ChannelId, profile: &str) -> DeclaredEnvironment {
-    DeclaredEnvironment {
+fn cache_on(channel: ChannelId, profile: &str) -> DeclaredInstallation {
+    DeclaredInstallation {
         name: cache(),
         channel,
         waits: false,
@@ -148,6 +148,7 @@ fn cache_on(channel: ChannelId, profile: &str) -> DeclaredEnvironment {
             definition: None,
         }),
         applied_by: None,
+        address: None,
     }
 }
 
@@ -205,7 +206,7 @@ fn ask(world: &FakeWorld) -> ApplyAsk {
     ApplyAsk {
         branch: world.main.clone(),
         component: None,
-        environment: cache(),
+        installation: cache(),
         signer: SignerId::new(HOST),
         at: WHEN,
     }
@@ -236,21 +237,21 @@ struct Watched {
 }
 
 impl Target for Watched {
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        self.inner.desired(environment, head)
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        self.inner.desired(installation, head)
     }
 
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        self.inner.current(environment)
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.inner.current(installation)
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
         self.at.set(Some(self.store.calls().len()));
-        self.inner.apply(environment, version)
+        self.inner.apply(installation, version)
     }
 
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        self.inner.report(environment)
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        self.inner.report(installation)
     }
 }
 
@@ -277,7 +278,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
     assert_eq!(
         answer,
         Ok(Applied {
-            environment: cache(),
+            installation: cache(),
             component: ComponentName::new(COMPONENT),
             channel: ChannelName::new(STABLE),
             version: Version::new("0.2.0"),
@@ -293,7 +294,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             }),
             report: Ok(report),
         }),
-        "the apply named another environment, channel, version or report"
+        "the apply named another installation, channel, version or report"
     );
     assert_eq!(
         ops(&target),
@@ -313,7 +314,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
     assert_eq!(
         calls[2].given,
         json!({
-            "environment": Environment {
+            "installation": Installation {
                 name: cache(),
                 channel: channel(STABLE),
                 waits: false,
@@ -321,7 +322,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             },
             "version": Verified::new(second.clone(), Version::new("0.2.0"), "v0.2.0"),
         }),
-        "the target was handed another environment or version"
+        "the target was handed another installation or version"
     );
     let at = at.get().expect("the target was asked to apply");
     let read = |range: &[timber_fakes::Call<StoreOp>]| {
@@ -353,7 +354,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
     let wanted = |kind: ClaimKind, signer: NamedSigner| RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     };
@@ -390,7 +391,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         Why::Wanting {
             kind: ClaimKind::Rebuild,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new("box")],
         },
         "the apply was refused for another claim than the rebuild by box",
@@ -413,7 +414,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
         Why::Wanting {
             kind: ClaimKind::Review,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new("reviewer")],
         },
         "the apply was refused for another claim than the review each version requires",
@@ -577,7 +578,7 @@ fn an_empty_channel(world: &FakeWorld) {
         .fakes
         .policy
         .declares_at(&world.head, cache_on(channel("beta"), TARGET));
-    let a = absent(applied(world), "an apply of an environment following beta");
+    let a = absent(applied(world), "an apply of an installation following beta");
     assert_eq!(a.source.seam, Seam::Ledger, "{a:?}");
     assert!(
         a.what.contains("beta"),
@@ -592,7 +593,7 @@ fn an_unbound_profile(world: &FakeWorld) {
         .fakes
         .policy
         .declares_at(&world.head, cache_on(channel(STABLE), "bucket"));
-    let a = absent(applied(world), "an apply of an environment on bucket");
+    let a = absent(applied(world), "an apply of an installation on bucket");
     assert_eq!(a.source.seam, Seam::Target, "{a:?}");
     assert!(
         a.what.contains("bucket"),
@@ -601,7 +602,7 @@ fn an_unbound_profile(world: &FakeWorld) {
     assert_eq!(world.target_calls(), [], "a target was asked");
 }
 
-fn an_environment_already_at_the_head(world: &FakeWorld) {
+fn an_installation_already_at_the_head(world: &FakeWorld) {
     let (_, second) = applying(world);
     let target = target(world);
     target.runs(
@@ -611,7 +612,7 @@ fn an_environment_already_at_the_head(world: &FakeWorld) {
             converged_at: "2026-02-01T00:00:00Z".into(),
         },
     );
-    let answer = ok(applied(world), "an apply of an environment at the head");
+    let answer = ok(applied(world), "an apply of an installation at the head");
     assert!(!answer.applied, "the answer says it applied: {answer:?}");
     assert_eq!(answer.current, Ok(second.clone()), "{answer:?}");
     assert_eq!(
@@ -628,8 +629,8 @@ fn an_environment_already_at_the_head(world: &FakeWorld) {
 
 /// `cache` following `stable`, its target the adapter `adapter` with the
 /// settings and the repository's definition of it.
-fn cache_defined(adapter: &str, definition: serde_json::Value) -> DeclaredEnvironment {
-    DeclaredEnvironment {
+fn cache_defined(adapter: &str, definition: serde_json::Value) -> DeclaredInstallation {
+    DeclaredInstallation {
         target: Some(TargetTable {
             profile: TargetProfile::new(adapter),
             settings: settings(),
@@ -652,7 +653,7 @@ fn the_repositorys_definition_first(world: &FakeWorld) {
         .declares_at(&world.head, cache_defined(TARGET, definition.clone()));
     let answer = ok(
         applied(world),
-        "an apply of an environment whose adapter the repository defines",
+        "an apply of an installation whose adapter the repository defines",
     );
     assert!(
         answer.applied,
@@ -716,11 +717,11 @@ fn a_definition_the_maker_cannot_read(world: &FakeWorld) {
 /// operations in the same order, applies the head's index once, and the
 /// answer names them; the apply reads nothing of what runs it
 /// (an-apply-runs-wherever-the-operator-binds-it).
-fn an_environment_applied_by_ci(world: &FakeWorld) {
+fn an_installation_applied_by_ci(world: &FakeWorld) {
     let (first, second) = applying(world);
     world.fakes.policy.declares_at(
         &world.head,
-        DeclaredEnvironment {
+        DeclaredInstallation {
             applied_by: Some(AppliedBy::Ci("github-actions".into())),
             ..cache_on(channel(STABLE), TARGET)
         },
@@ -736,7 +737,7 @@ fn an_environment_applied_by_ci(world: &FakeWorld) {
     assert_eq!(
         answer,
         Ok(Applied {
-            environment: cache(),
+            installation: cache(),
             component: ComponentName::new(COMPONENT),
             channel: ChannelName::new(STABLE),
             version: Version::new("0.2.0"),
@@ -752,7 +753,7 @@ fn an_environment_applied_by_ci(world: &FakeWorld) {
             }),
             report: Ok(report),
         }),
-        "an environment applied by CI was applied otherwise than one naming nothing"
+        "an installation applied by CI was applied otherwise than one naming nothing"
     );
     assert_eq!(
         ops(&target),
@@ -762,7 +763,7 @@ fn an_environment_applied_by_ci(world: &FakeWorld) {
             TargetOp::Apply,
             TargetOp::Report
         ],
-        "the target was asked otherwise than for an environment naming nothing"
+        "the target was asked otherwise than for an installation naming nothing"
     );
     assert_eq!(
         target.calls()[2].given["version"],

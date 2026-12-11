@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/nix_cache/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/nix_cache/wrong/closures-that-are-no-list.toml
 ---
-read: the target (nix_cache) could not read setting closures of environment cache of swancloud-srv; it said: closures is "swancloud-srv", and is a list of output names
+read: the target (nix_cache) could not read setting closures of installation cache of swancloud-srv; it said: closures is "swancloud-srv", and is a list of output names

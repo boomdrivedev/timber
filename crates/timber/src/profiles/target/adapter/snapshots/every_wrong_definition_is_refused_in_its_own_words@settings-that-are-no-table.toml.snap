@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/adapter/definition.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/settings-that-are-no-table.toml
 ---
-read: [adapters.fly] in the repository's .config/timber.toml names settings, which is no table: settings maps each setting's name to its table, {} where the environment gives it and { default = "…" } where it may not
+read: [adapters.fly] in the repository's .config/timber.toml names settings, which is no table: settings maps each setting's name to its table, {} where the installation gives it and { default = "…" } where it may not

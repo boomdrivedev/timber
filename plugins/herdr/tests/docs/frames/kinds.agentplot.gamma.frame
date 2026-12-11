@@ -8,7 +8,7 @@ drive local, store timber_local: not connected, 1 event waiting to go
   the cloud refuses the token
   the token has expired
 
-environments: unreadable — the target (kubernetes, prod) could not read the environments of agentplot/gamma
+installations: unreadable — the target (kubernetes, prod) could not read the installations of agentplot/gamma
   Unauthorized
 
 published on this host: none

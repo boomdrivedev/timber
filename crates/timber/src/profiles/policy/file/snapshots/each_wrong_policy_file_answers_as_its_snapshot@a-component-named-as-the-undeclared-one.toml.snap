@@ -4,5 +4,5 @@ expression: "asked(&text, &givens)"
 input_file: crates/timber/src/profiles/policy/file/wrong/a-component-named-as-the-undeclared-one.toml
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
-layout, channels, the channel Repository/beta, the channel lib/beta, the channel Repository/stable, the channel lib/stable, environments, cache: answered
+layout, channels, the channel Repository/beta, the channel lib/beta, the channel Repository/stable, the channel lib/stable, installations, cache: answered
 declarations: the policy (policy file) refused: the component Repository declares the name "Repository", which enters the undeclared component's repository, and no component's names may

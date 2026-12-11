@@ -25,13 +25,13 @@ drive local, store timber_local: connected, 2 events waiting to go
   the event is past the size the cloud takes
   for one event
 
-environments: 0 running what they should · 0 behind · 0 waiting on a person · 2 cannot be read
+installations: 0 running what they should · 0 behind · 0 waiting on a person · 2 cannot be read
 prod cannot be read · follows app stable
   runs and should run: refused — the ledger (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
     error: two claims name one predecessor
      see the ledger's [31mlog[0m
 web cannot be read · follows app beta
-  runs: absent — the store (bound) holds no a counted report of environment web of app
+  runs: absent — the store (bound) holds no a counted report of installation web of app
   should run 1.2.0 sha256:aaaaaaaaaaaa
 
 published on this host:

@@ -1,0 +1,4 @@
+# An address that does not parse as a URL: an IPv6 host left open.
+[installations.site]
+channel = "stable"
+address = "https://[::1"

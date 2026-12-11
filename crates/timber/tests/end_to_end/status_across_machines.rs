@@ -15,7 +15,7 @@
 //! their records in the one drive's store of a state directory between
 //! them (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 //! The landing read as last fetched is the landing group's and the
-//! branch landing's copy's, and each environment's line the core's and
+//! branch landing's copy's, and each installation's line the core's and
 //! the command line's unit tests'. Runs git, so it is in the binary tier.
 
 use std::cell::RefCell;
@@ -411,15 +411,15 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
         ours["value"]["channels"]["value"]["revision"]
     );
     assert_eq!(theirs["value"]["published"]["answer"], "absent", "{theirs}");
-    // The policy declares no environment: an empty list on both.
+    // The policy declares no installation: an empty list on both.
     assert_eq!(
-        theirs["value"]["environments"]["value"]["environments"],
+        theirs["value"]["installations"]["value"]["installations"],
         serde_json::json!([]),
         "{theirs}"
     );
     assert_eq!(
-        theirs["value"]["environments"],
-        ours["value"]["environments"]
+        theirs["value"]["installations"],
+        ours["value"]["installations"]
     );
     assert_eq!(files(&two.b_home, true), [], "B's home was written");
     assert!(!two.nowhere.exists(), "a bindings file was made");

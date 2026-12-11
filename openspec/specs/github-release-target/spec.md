@@ -9,20 +9,6 @@ GitHub marks latest.
 
 ## Requirements
 
-### Requirement: The GitHub release target is a target profile of its own
-
-The GitHub release target SHALL implement the target seam for the
-releases of one repository on GitHub, pushed to from the host that holds
-its credential (B.7, C.12). It SHALL be bound under the profile name
-`github_release`, among every target profile the binding holds, reached
-through the target seam alone, and SHALL name GitHub and `gh` only under
-`profiles/target/` (rules core.1, core.2).
-
-#### Scenario: An environment names the GitHub release target
-
-- **WHEN** the environment `github` writes `target.github_release = { credential = "flume-releases", assets = ["flume-x86_64-linux.tar.gz"] }`
-- **THEN** apply reaches the GitHub release target with `github`'s settings
-
 ### Requirement: The table names the credential and the assets
 
 The profile's table SHALL hold two required keys (C.10, C.12):
@@ -31,7 +17,7 @@ of the component's output names, each once, possibly empty. Each name
 SHALL be letters, digits, `.`, `-` and `_`, neither beginning nor ending
 with `.`, since GitHub renames any other. A missing key or one of
 another form SHALL make every operation unreadable naming the
-environment and the key, with nothing run.
+installation and the key, with nothing run.
 
 #### Scenario: An asset GitHub would rename
 
@@ -130,7 +116,7 @@ its table reads, and absent where the core's head is absent (31, 88).
 
 #### Scenario: An empty channel
 
-- **WHEN** desired is asked of an environment whose channel's head the core answers absent
+- **WHEN** desired is asked of an installation whose channel's head the core answers absent
 - **THEN** desired is absent, and `gh` is not run
 
 ### Requirement: Apply reads the notes and the assets by digest
@@ -226,7 +212,7 @@ published already SHALL be written so again.
 ### Requirement: current is the version of the release GitHub marks latest
 
 current SHALL read the release GitHub marks latest in the repository and
-SHALL answer the digest the store resolves the environment's component's
+SHALL answer the digest the store resolves the installation's component's
 version name of its tag to (89, rule core.4).
 
 #### Scenario: After a converged apply
@@ -300,3 +286,17 @@ token is a file a person makes (rule core.38).
 
 - **WHEN** `moon run cli:github-release` runs with `TIMBER_TOOLS_GITHUB_RELEASE` unset
 - **THEN** it fails naming `TIMBER_TOOLS_GITHUB_RELEASE`, and nothing reaches GitHub
+
+### Requirement: The GitHub release target is a target profile an installation names by `github_release`
+
+The GitHub release target SHALL implement the target seam for the
+releases of one repository on GitHub, pushed to from the host that holds
+its credential (B.7, C.12). It SHALL be bound under the profile name
+`github_release`, among every target profile the binding holds, reached
+through the target seam alone, and SHALL name GitHub and `gh` only under
+`profiles/target/` (rules core.1, core.2).
+
+#### Scenario: An installation names the GitHub release target
+
+- **WHEN** the installation `github` writes `target.github_release = { credential = "flume-releases", assets = ["flume-x86_64-linux.tar.gz"] }`
+- **THEN** apply reaches the GitHub release target with `github`'s settings

@@ -48,7 +48,7 @@ use timber_core::{publish, Ask, History, Published};
 use timber_fakes::{FakeStore, Fakes};
 use timber_seams::{
     version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Environment, EnvironmentName, Held, Manifest, Name, Outcome,
+    EcosystemName, Envelope, Held, Installation, InstallationName, Manifest, Name, Outcome,
     OutputName, Projection, Put, Report, RepositoryName, Revision, Seam, SeamResult, SignerId,
     Source, Store, Target, Verified, Version,
 };
@@ -64,11 +64,11 @@ const COMPONENT: &str = "timber-proof";
 const OUTPUT_A: &str = "timber-proof-a.txt";
 const OUTPUT_B: &str = "timber-proof-b.txt";
 
-/// The credential's name, as the environments' tables give it.
+/// The credential's name, as the installations' tables give it.
 const CREDENTIAL: &str = "timber-proof";
 
 /// A credential whose file is not there, which the unreadable
-/// environment names.
+/// installation names.
 const NO_TOKEN: &str = "timber-proof-no-token";
 
 /// The identity the publishes sign as.
@@ -515,11 +515,11 @@ impl Proof {
             .collect()
     }
 
-    /// The environment `name`, following the component's channel, its
+    /// The installation `name`, following the component's channel, its
     /// release carrying both outputs, with the token `credential` names.
-    fn environment(&self, name: &str, credential: &str) -> Environment {
-        Environment {
-            name: EnvironmentName::new(name),
+    fn installation(&self, name: &str, credential: &str) -> Installation {
+        Installation {
+            name: InstallationName::new(name),
             channel: ChannelId::new(
                 Some(ComponentName::new(COMPONENT)),
                 ChannelName::new("stable"),
@@ -541,7 +541,7 @@ impl Proof {
     /// its tag, its text the version's notes, holding each output under
     /// its name with its bytes' digest, and GitHub marks it latest;
     /// current and report answer its index.
-    fn released(&self, environment: &Environment, n: usize, after: &str) {
+    fn released(&self, installation: &Installation, n: usize, after: &str) {
         let version = &self.versions[n];
         let tag = version.verified.tag();
         let release = self.release(tag);
@@ -566,13 +566,13 @@ impl Proof {
         assert_eq!(self.latest().as_deref(), Some(tag), "{after}");
         let index = version.verified.index();
         assert_eq!(
-            self.target.current(environment),
+            self.target.current(installation),
             Ok(index.clone()),
             "{after}"
         );
         let running = self
             .target
-            .report(environment)
+            .report(installation)
             .unwrap_or_else(|not| panic!("report after {after}: {not:?}"));
         assert_eq!(&running.digest, index, "{after}");
         assert!(!running.converged_at.is_empty(), "{after}");
@@ -640,20 +640,20 @@ impl Proof {
 }
 
 /// The target group's rig over the profile and the repository: each
-/// environment is one of its own, the unreadable one names a credential
+/// installation is one of its own, the unreadable one names a credential
 /// whose file is not there, and the foreign settings add a `token`; each
 /// version handed is the next of A and B, so no scenario reads another's
 /// release as its own.
 struct GithubRig {
     proof: Rc<Proof>,
-    environments: Cell<u32>,
+    installations: Cell<u32>,
 }
 
 impl GithubRig {
-    fn next(&self, credential: &str) -> Environment {
-        self.environments.set(self.environments.get() + 1);
+    fn next(&self, credential: &str) -> Installation {
+        self.installations.set(self.installations.get() + 1);
         self.proof
-            .environment(&format!("group-{}", self.environments.get()), credential)
+            .installation(&format!("group-{}", self.installations.get()), credential)
     }
 }
 
@@ -684,20 +684,20 @@ impl TargetRig for GithubRig {
         Verified::new(digest.clone(), version.version().clone(), version.tag())
     }
 
-    fn environment(&self, _head: Option<&Digest>) -> Environment {
+    fn installation(&self, _head: Option<&Digest>) -> Installation {
         self.next(CREDENTIAL)
     }
 
-    fn unreadable_environment(&self) -> (Environment, String) {
+    fn unreadable_installation(&self) -> (Installation, String) {
         let missing = self.proof.dir.path().join("no-token");
         let words = fs::read_to_string(&missing).unwrap_err().to_string();
         (self.next(NO_TOKEN), words)
     }
 
-    fn foreign_settings(&self) -> (Environment, String) {
-        let mut environment = self.next(CREDENTIAL);
-        environment.settings["token"] = json!("ghp_not_a_token");
-        (environment, "token".into())
+    fn foreign_settings(&self) -> (Installation, String) {
+        let mut installation = self.next(CREDENTIAL);
+        installation.settings["token"] = json!("ghp_not_a_token");
+        (installation, "token".into())
     }
 }
 
@@ -708,7 +708,7 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
     let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
         Box::new(GithubRig {
             proof: Rc::clone(&proof),
-            environments: Cell::new(0),
+            installations: Cell::new(0),
         }) as Box<dyn TargetRig>
     });
     report.assert();
@@ -723,16 +723,16 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
         proof.named_at(n, &proof.versions[n].verified.index().clone());
     }
 
-    let environment = proof.environment("proof", CREDENTIAL);
+    let installation = proof.installation("proof", CREDENTIAL);
     let mut held = BTreeMap::new();
     for (step, n) in [0, 1, 0].into_iter().enumerate() {
         let version = &proof.versions[n].verified;
         let named = format!("apply {} of {}", step + 1, version.version());
         proof
             .target
-            .apply(&environment, version)
+            .apply(&installation, version)
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
-        proof.released(&environment, n, &named);
+        proof.released(&installation, n, &named);
         if step == 0 {
             held = proof.asset_ids(version.tag());
         }
@@ -767,9 +767,9 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
     );
     proof
         .target
-        .apply(&environment, c)
+        .apply(&installation, c)
         .unwrap_or_else(|not| panic!("the apply of C: {not:?}"));
-    proof.released(&environment, 2, "the apply of C over its draft");
+    proof.released(&installation, 2, "the apply of C over its draft");
     assert_eq!(
         proof.releases_of(c.tag()),
         Ok(1),

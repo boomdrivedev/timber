@@ -1,0 +1,4 @@
+# An installation after one the file does not declare.
+[installations.eu]
+channel = "stable"
+after = ["mars"]

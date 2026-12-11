@@ -167,7 +167,7 @@ fn promotion() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![named(CI, &[ClaimKind::Promotion], &[])],
         asked_of: AskedOf::Every,
     }
@@ -178,7 +178,7 @@ fn provenance() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
         asked_of: AskedOf::Every,
     }
@@ -427,7 +427,7 @@ fn verdict(check: &str) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Verdict,
         check: Some(Check::new(check)),
-        environment: None,
+        installation: None,
         signers: vec![named(LANDING, &[ClaimKind::Verdict], &[check])],
         asked_of: AskedOf::Every,
     }
@@ -570,7 +570,7 @@ proptest! {
         let required = RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: named
                 .iter()
                 .map(|(signer, mask)| NamedSigner {
@@ -649,7 +649,7 @@ fn files_given(fakes: &Fakes, located: &Located, signers: Vec<NamedSigner>) -> V
     let nobody = RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![],
         asked_of: AskedOf::Every,
     };
@@ -1075,7 +1075,7 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
     let promotion = RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: AskedOf::Every,
     };

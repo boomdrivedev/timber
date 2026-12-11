@@ -1,0 +1,12 @@
+# Approvers on an installation whose policy is auto.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.desk]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["promotion"]
+
+[installations.site]
+channel = "stable"
+approvers = ["ci"]

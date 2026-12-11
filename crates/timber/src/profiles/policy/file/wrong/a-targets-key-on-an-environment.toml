@@ -1,4 +1,0 @@
-# A target's own setting written on its environment.
-[environments.site]
-channel = "stable"
-bucket = "example-site"

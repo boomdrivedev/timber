@@ -18,6 +18,9 @@
 //! a first policy that declares nothing, which writes none; and a policy
 //! recorded as last read, written whatever the keeper holds
 //! (timbers-records-are-events-of-its-store-for-each-drive); and each
+//! installation's address: a policy's addresses recorded and read back,
+//! and an address moved by a later landing, written as a policy of its own
+//! (an-installations-address-is-declared-in-its-policy); and each
 //! publish's link: a publish's link read back byte for byte, and one
 //! recorded with none answered with none; and a publish recorded again
 //! with another link, held once with the first
@@ -26,9 +29,9 @@
 
 use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, ComponentName,
-    DeclaredPolicy, Digest, Envelope, EnvironmentName, EnvironmentReport, HeldReport, Ledger, Link,
-    NotesFrom, PolicyChannel, PolicyEnvironment, Publish, Read, Record, Revision, Seam, SeamError,
-    Signature, SignerId, Source, Version, Why, IN_TOTO,
+    DeclaredPolicy, Digest, Envelope, HeldReport, InstallationAddress, InstallationName,
+    InstallationReport, Ledger, Link, NotesFrom, PolicyChannel, PolicyInstallation, Publish, Read,
+    Record, Revision, Seam, SeamError, Signature, SignerId, Source, Version, Why, IN_TOTO,
 };
 
 use crate::seams::{absent, unreadable};
@@ -174,6 +177,18 @@ pub fn scenarios() -> Vec<Scenario<dyn LedgerRig>> {
             plays: None,
             cites: &[60, 61, 63],
             run: a_policy_recorded_as_last_read,
+        },
+        Scenario {
+            name: "a policy's addresses recorded and read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_policys_addresses_recorded_and_read_back,
+        },
+        Scenario {
+            name: "an address moved by a later landing",
+            plays: None,
+            cites: &[61, 63],
+            run: an_address_moved_by_a_later_landing,
         },
         Scenario {
             name: "a publish's link read back",
@@ -439,9 +454,9 @@ fn publish(component: &str, version: &str) -> Publish {
 
 /// A report of `srv` of `web` following `stable`, about `index`, its
 /// envelope `envelope`.
-fn report(index: &Digest, envelope: &Envelope) -> EnvironmentReport {
-    EnvironmentReport {
-        environment: EnvironmentName::new("srv"),
+fn report(index: &Digest, envelope: &Envelope) -> InstallationReport {
+    InstallationReport {
+        installation: InstallationName::new("srv"),
         component: ComponentName::new("web"),
         channel: ChannelName::new("stable"),
         index: index.clone(),
@@ -449,8 +464,8 @@ fn report(index: &Digest, envelope: &Envelope) -> EnvironmentReport {
     }
 }
 
-fn srv() -> (EnvironmentName, ComponentName) {
-    (EnvironmentName::new("srv"), ComponentName::new("web"))
+fn srv() -> (InstallationName, ComponentName) {
+    (InstallationName::new("srv"), ComponentName::new("web"))
 }
 
 fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
@@ -473,7 +488,7 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
         component: Some(ComponentName::new("lib")),
         version: Some(Version::new("0.2.0")),
         channel: Some(ChannelName::new("stable")),
-        environment: None,
+        installation: None,
         index: Some(Digest::of(b"0.2.0's index")),
         source: Source::new(Seam::Policy, "file"),
         words: "refused: the claim `acceptance` is wanting".into(),
@@ -496,8 +511,8 @@ fn a_publish_a_report_and_a_refusal_held_and_read_back(rig: &dyn LedgerRig) {
         [made],
         "lib's publishes read back are not the one recorded"
     );
-    let (environment, component) = srv();
-    let reports = ok(ledger.reports(&environment, &component), "srv's reports");
+    let (installation, component) = srv();
+    let reports = ok(ledger.reports(&installation, &component), "srv's reports");
     assert_eq!(
         reports.reports,
         [HeldReport { index, envelope }],
@@ -537,9 +552,9 @@ fn a_record_given_twice_held_once(rig: &dyn LedgerRig) {
             &format!("the {time} record of one report"),
         );
     }
-    let (environment, component) = srv();
+    let (installation, component) = srv();
     assert_eq!(
-        ok(ledger.reports(&environment, &component), "srv's reports").reports,
+        ok(ledger.reports(&installation, &component), "srv's reports").reports,
         [HeldReport { index, envelope }],
         "a report recorded twice is held twice"
     );
@@ -577,12 +592,12 @@ fn publishes_of_two_components_apart(rig: &dyn LedgerRig) {
 
 fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
     let ledger = rig.ledger();
-    let (environment, component) = srv();
+    let (installation, component) = srv();
     absent(
-        ledger.reports(&environment, &component),
+        ledger.reports(&installation, &component),
         Seam::Ledger,
         "srv",
-        "the reports of an environment never reported",
+        "the reports of an installation never reported",
     );
     let first = rig.promotion(&stable(), 1);
     let second = rig.promotion(&stable(), 2);
@@ -593,16 +608,16 @@ fn reports_with_their_indexes_and_envelopes(rig: &dyn LedgerRig) {
             "the record of a report",
         );
     }
-    let other = EnvironmentReport {
-        environment: EnvironmentName::new("ap"),
+    let other = InstallationReport {
+        installation: InstallationName::new("ap"),
         ..report(&newer, &rig.promotion(&stable(), 3))
     };
     ok(
         ledger.record(&Record::Report(other)),
-        "the record of another environment's report",
+        "the record of another installation's report",
     );
     assert_eq!(
-        ok(ledger.reports(&environment, &component), "srv's reports").reports,
+        ok(ledger.reports(&installation, &component), "srv's reports").reports,
         [
             HeldReport {
                 index: older,
@@ -697,7 +712,7 @@ fn refusal(rig: &dyn LedgerRig) -> ActRefused {
         component: Some(ComponentName::new("lib")),
         version: Some(Version::new("0.2.0")),
         channel: Some(ChannelName::new("stable")),
-        environment: None,
+        installation: None,
         index: Some(Digest::of(b"0.2.0's index")),
         source: Source::new(Seam::Policy, "file"),
         words: "refused: the claim `acceptance` is wanting".into(),
@@ -720,11 +735,12 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
     DeclaredPolicy {
         branch: Branch::new("main"),
         revision: Revision::new(revision),
-        environments: vec![PolicyEnvironment {
+        installations: vec![PolicyInstallation {
             component: lib,
-            environment: EnvironmentName::new("srv"),
+            installation: InstallationName::new("srv"),
             channel: ChannelName::new("beta"),
             applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+            address: None,
         }],
         channels: declared,
     }
@@ -736,7 +752,7 @@ fn eu() -> PolicyChannel {
         component: ComponentName::new("lib"),
         channel: ChannelName::new("eu"),
         bound_to: Some(ChannelName::new("us")),
-        after: vec![EnvironmentName::new("us")],
+        after: vec![InstallationName::new("us")],
     }
 }
 
@@ -784,12 +800,12 @@ fn a_policy_back_as_it_was(rig: &dyn LedgerRig) {
     );
 }
 
-/// A keeper holding no policy records one declaring no environment and no
+/// A keeper holding no policy records one declaring no installation and no
 /// channel: held, and its policies absent.
 fn a_first_policy_that_declares_nothing(rig: &dyn LedgerRig) {
     let ledger = rig.ledger();
     let nothing = DeclaredPolicy {
-        environments: vec![],
+        installations: vec![],
         channels: vec![],
         ..policy("4f2a9c1", &[])
     };
@@ -802,6 +818,60 @@ fn a_first_policy_that_declares_nothing(rig: &dyn LedgerRig) {
         Seam::Ledger,
         "policies",
         "the policies of a keeper given only a policy that declares nothing",
+    );
+}
+
+/// `policy`, its installation `srv` at `address`.
+fn srv_at(policy: DeclaredPolicy, address: &str) -> DeclaredPolicy {
+    let mut policy = policy;
+    policy.installations[0].address = Some(InstallationAddress::new(address));
+    policy
+}
+
+/// A policy declaring `srv` at `https://srv.acme.example` and `desk` with
+/// no address, recorded: the keeper answers it as given, each
+/// installation with its own address or none
+/// (an-installations-address-is-declared-in-its-policy).
+fn a_policys_addresses_recorded_and_read_back(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let mut made = srv_at(policy("4f2a9c1", &[]), "https://srv.acme.example");
+    made.installations.push(PolicyInstallation {
+        installation: InstallationName::new("desk"),
+        address: None,
+        ..made.installations[0].clone()
+    });
+    ok(
+        ledger.record(&Record::Policy(made.clone())),
+        "the record of a policy with an address",
+    );
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        [made],
+        "the keeper does not answer each installation's address, or none, as given"
+    );
+}
+
+/// A policy declaring `srv` at `https://srv.acme.example`, then the same
+/// policy for a later revision with `srv` at `https://srv2.acme.example`:
+/// the keeper answers both, in that order, each with its own address,
+/// since an address counts in what a policy declares
+/// (an-installations-address-is-declared-in-its-policy).
+fn an_address_moved_by_a_later_landing(rig: &dyn LedgerRig) {
+    let ledger = rig.ledger();
+    let made = [
+        srv_at(policy("4f2a9c1", &[]), "https://srv.acme.example"),
+        srv_at(policy("7b0e3d9", &[]), "https://srv2.acme.example"),
+    ];
+    for policy in &made {
+        ok(
+            ledger.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(ledger.policies(), "the policies"),
+        made,
+        "a policy that moves an installation's address alone is not written as a policy of its own"
     );
 }
 

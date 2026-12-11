@@ -1,13 +1,13 @@
-//! A target's group: what an environment should run and what it runs, an
+//! A target's group: what an installation should run and what it runs, an
 //! apply and its report, an empty channel answered as empty, and an
-//! environment handed a version only through its channel
+//! installation handed a version only through its channel
 //! (a-channel-moves-only-from-the-version-it-is-at), as far as a target
 //! keeps them; below the marker, a target that holds no marker of what it
 //! applied, and a table holding a key the target does not read
 //! (timber-keeps-no-credential,
 //! absent-refused-and-unreadable-are-three-answers).
 
-use timber_seams::{Digest, Environment, Seam, SeamError, SeamResult, Source, Target, Verified};
+use timber_seams::{Digest, Installation, Seam, SeamError, SeamResult, Source, Target, Verified};
 
 use crate::{not_applicable, ok, Rig, Scenario};
 
@@ -21,14 +21,14 @@ pub trait TargetRig: Rig {
     /// after its verify (a-reconciler-verifies-before-every-apply).
     fn verified(&self, digest: &Digest) -> Verified;
 
-    /// An environment whose channel names `head`, or nothing. A target
+    /// An installation whose channel names `head`, or nothing. A target
     /// that is pushed to is handed the head at desired, and its rig may
     /// leave `head` unread.
-    fn environment(&self, head: Option<&Digest>) -> Environment;
+    fn installation(&self, head: Option<&Digest>) -> Installation;
 
-    /// An environment whose state cannot be read, and the reason the
+    /// An installation whose state cannot be read, and the reason the
     /// target gives.
-    fn unreadable_environment(&self) -> (Environment, String);
+    fn unreadable_installation(&self) -> (Installation, String);
 
     /// Whether the target holds a marker of the digest it applied, as the
     /// profile declares; yes by default. A target that can hold none, a
@@ -39,25 +39,25 @@ pub trait TargetRig: Rig {
         true
     }
 
-    /// An environment whose settings hold the target's own table and one
+    /// An installation whose settings hold the target's own table and one
     /// key more, which the target does not read, and that key
     /// (timber-keeps-no-credential).
-    fn foreign_settings(&self) -> (Environment, String);
+    fn foreign_settings(&self) -> (Installation, String);
 }
 
 pub fn scenarios() -> Vec<Scenario<dyn TargetRig>> {
     vec![
         Scenario {
-            name: "what an environment should run",
+            name: "what an installation should run",
             plays: None,
             cites: &[31, 40, 88],
-            run: what_an_environment_should_run,
+            run: what_an_installation_should_run,
         },
         Scenario {
-            name: "an environment that cannot be read",
+            name: "an installation that cannot be read",
             plays: None,
             cites: &[58, 89],
-            run: an_environment_that_cannot_be_read,
+            run: an_installation_that_cannot_be_read,
         },
         Scenario {
             name: "converged and reported",
@@ -85,18 +85,18 @@ fn index(n: u8) -> Digest {
     Digest::of(&[b'i', n])
 }
 
-fn what_an_environment_should_run(rig: &dyn TargetRig) {
+fn what_an_installation_should_run(rig: &dyn TargetRig) {
     let target = rig.target();
     let head = index(1);
-    let following = rig.environment(Some(&head));
-    let empty = rig.environment(None);
+    let following = rig.installation(Some(&head));
+    let empty = rig.installation(None);
     assert_eq!(
         ok(
             target.desired(&following, &|| Ok(head.clone())),
             "desired of a channel with a head"
         ),
         head,
-        "the environment should run another digest than its channel's head"
+        "the installation should run another digest than its channel's head"
     );
     let none = || {
         Err(SeamError::absent(
@@ -110,9 +110,9 @@ fn what_an_environment_should_run(rig: &dyn TargetRig) {
     }
 }
 
-fn an_environment_that_cannot_be_read(rig: &dyn TargetRig) {
-    let (environment, reason) = rig.unreadable_environment();
-    match rig.target().current(&environment) {
+fn an_installation_that_cannot_be_read(rig: &dyn TargetRig) {
+    let (installation, reason) = rig.unreadable_installation();
+    match rig.target().current(&installation) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::Target, "{u:?}");
             assert_eq!(
@@ -121,27 +121,27 @@ fn an_environment_that_cannot_be_read(rig: &dyn TargetRig) {
                 "current did not carry the reason"
             );
         }
-        other => panic!("current of an environment that cannot be read answered {other:?}"),
+        other => panic!("current of an installation that cannot be read answered {other:?}"),
     }
 }
 
 fn converged_and_reported(rig: &dyn TargetRig) {
     if !rig.holds_marker() {
         not_applicable(
-            "the target holds no marker of what it applied, so what an environment runs is \
+            "the target holds no marker of what it applied, so what an installation runs is \
              unread, and the group runs \"applied where no marker is held\" in its stead (119)",
         );
     }
     let target = rig.target();
     let head = index(2);
-    let environment = rig.environment(Some(&head));
-    ok(target.apply(&environment, &rig.verified(&head)), "apply");
+    let installation = rig.installation(Some(&head));
+    ok(target.apply(&installation, &rig.verified(&head)), "apply");
     assert_eq!(
-        ok(target.current(&environment), "current"),
+        ok(target.current(&installation), "current"),
         head,
-        "the environment runs another digest than it converged on"
+        "the installation runs another digest than it converged on"
     );
-    let running = ok(target.report(&environment), "report");
+    let running = ok(target.report(&installation), "report");
     assert_eq!(
         running.digest, head,
         "the report names another digest: {running:?}"
@@ -184,10 +184,10 @@ fn applied_where_no_marker_is_held(rig: &dyn TargetRig) {
     let target = rig.target();
     let version = rig.verified(&index(3));
     let applied = version.index().clone();
-    let environment = rig.environment(Some(&applied));
-    ok(target.apply(&environment, &version), "apply");
-    unread(target.current(&environment), "current", &applied);
-    unread(target.report(&environment), "report", &applied);
+    let installation = rig.installation(Some(&applied));
+    ok(target.apply(&installation, &version), "apply");
+    unread(target.current(&installation), "current", &applied);
+    unread(target.report(&installation), "report", &applied);
 }
 
 fn a_table_with_a_key_the_target_does_not_read(rig: &dyn TargetRig) {
@@ -217,7 +217,7 @@ fn a_table_with_a_key_the_target_does_not_read(rig: &dyn TargetRig) {
         assert_ne!(
             target.current(&own),
             Ok(applied),
-            "the environment runs what an apply refused for {key}"
+            "the installation runs what an apply refused for {key}"
         );
     }
 }

@@ -91,8 +91,8 @@ holds beside that index made for the tag's revision, or none (61 to 63).
 
 #### Scenario: S12, everything kept is deleted and rebuilt
 
-- **WHEN** two components' versions are published and promoted, an environment reports, the drive's store `timber_local` is deleted, and the record is rebuilt
-- **THEN** the keeper holds the same publishes, the notes' commits and the links among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each environment following one saying its channel is empty; and once the next move of each channel, the policy's or a person's, moves it again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and environments as before
+- **WHEN** two components' versions are published and promoted, an installation reports, the drive's store `timber_local` is deleted, and the record is rebuilt
+- **THEN** the keeper holds the same publishes, the notes' commits and the links among them, and the same reports as before the deletion, and no promotion is appended; status answers the same record as before, each promoted channel empty and each installation following one saying its channel is empty; and once the next move of each channel, the policy's or a person's, moves it again to the version it was at, bringing its chain from the claims attached in the store, status answers the same channels and installations as before
 
 #### Scenario: A claimed version with no index
 
@@ -238,9 +238,9 @@ syncs, whichever published the version.
 - **WHEN** a version is published from one worktree of a repository and status is asked in another worktree of it on the same host, both with the drive `local`
 - **THEN** status answers that version
 
-### Requirement: A rebuild records the reports the store holds and appends no promotion
+### Requirement: A rebuild records each installation's reports the store holds and appends no promotion
 
-A rebuild SHALL, for each environment the policy declares at the landed
+A rebuild SHALL, for each installation the policy declares at the landed
 revision, record each report attached beside an index of its component
 in the bound store that the keeper lacks, as signed. It SHALL append no
 promotion, since only a move appends one, the policy's or a person's
@@ -256,7 +256,7 @@ promotion, since only a move appends one, the policy's or a person's
 - **WHEN** the keeper answers as last read and the record is rebuilt
 - **THEN** the rebuild is unreadable with the keeper's words, and nothing is recorded
 
-#### Scenario: A keeper as last read under a policy of no environment
+#### Scenario: A keeper as last read under a policy of no installation
 
-- **WHEN** the policy declares no environment, the keeper answers its read as last read, and the record is rebuilt
+- **WHEN** the policy declares no installation, the keeper answers its read as last read, and the record is rebuilt
 - **THEN** the rebuild is unreadable with the keeper's words, and no publish is recorded

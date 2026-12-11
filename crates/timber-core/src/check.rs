@@ -30,7 +30,7 @@ use crate::{merged, policy_at, tell, History, Landed, Provenance, BOUND, LOCAL};
 /// What a check judges: a version by its name, resolved in the store
 /// before anything of it is read
 /// (every-act-resolves-a-name-to-a-digest-first), or the index a chain's
-/// head or the environments' reports moved to, read with no name
+/// head or the installations' reports moved to, read with no name
 /// resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Subject {
@@ -94,8 +94,8 @@ pub fn wanting_words(wanting: &RequiredClaim, why: &WhyWanting) -> String {
     if let Some(check) = &wanting.check {
         claim.push_str(&format!(" of {check}"));
     }
-    if let Some(environment) = &wanting.environment {
-        claim.push_str(&format!(" of {environment}"));
+    if let Some(installation) = &wanting.installation {
+        claim.push_str(&format!(" of {installation}"));
     }
     let why = match why {
         WhyWanting::Missing => "no claim attached counts for it".to_string(),
@@ -117,7 +117,7 @@ pub fn refused(artifact: &Digest, wanting: &RequiredClaim, why: &WhyWanting) -> 
         Why::Wanting {
             kind: wanting.kind,
             check: wanting.check.clone(),
-            environment: wanting.environment.clone(),
+            installation: wanting.installation.clone(),
             signers: wanting.signers.iter().map(|s| s.id.clone()).collect(),
         },
         Some(format!(
@@ -719,7 +719,7 @@ impl Judging {
     /// (a-claim-counts-only-through-a-signer-the-policy-names), never from
     /// an identity that has expired unless a move counted it
     /// (a-lapsed-signers-signature-is-made-and-expired), and a report only
-    /// of the environment `wanted` names. A verdict counts carried in the
+    /// of the installation `wanted` names. A verdict counts carried in the
     /// provenance alone, for the check required and the provenance's
     /// build, passing; a rebuild only from a signer other than the
     /// provenance's maker, saying the digests matched.
@@ -789,7 +789,7 @@ impl Judging {
                     continue;
                 };
                 if wanted.kind == ClaimKind::Report
-                    && (wanted.environment.is_none() || told.environment != wanted.environment)
+                    && (wanted.installation.is_none() || told.installation != wanted.installation)
                 {
                     continue;
                 }

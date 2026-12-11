@@ -5,35 +5,35 @@ sidebar:
   order: 7
 ---
 
-A target is where an environment runs. An environment is a target, a
+A target is where an installation runs. An installation is a target, a
 channel it subscribes to, a policy, `auto` or `manual`, and a reconciler,
-push or pull; the target answers what the environment wants, what it
+push or pull; the target answers what the installation wants, what it
 runs, and converges the two. Any number of targets are bound at once, by
 the repository's authors (92).
 
-An environment names its target by its adapter: its `target` table
+An installation names its target by its adapter: its `target` table
 holds exactly one key, the adapter's name, and that key's table is the
 adapter's own settings, which the target reads and timber's core never
 does (C.10, 136). An adapter is a definition in TOML of the programs an
 apply runs, or a profile timber holds in code; every adapter is bound
-by its name, and each environment picks one by that key. An environment
+by its name, and each installation picks one by that key. An installation
 naming an adapter no one defines is answered absent, naming it. See
 [adapters](#adapters).
 
 ```toml
-[environments.example-srv.cache]
+[installations.example-srv.cache]
 channel = "beta"
 target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }
 ```
 
-## What runs an environment's apply
+## What runs an installation's apply
 
-An environment converges when something runs `timber apply` for it. Its
+An installation converges when something runs `timber apply` for it. Its
 table names what that is with `runs`, a table of exactly one key, `ci`,
 `kind` or `schedule`, whose value is a name:
 
 ```toml
-[environments.control-plane.production]
+[installations.control-plane.production]
 channel = "stable"
 runs = { ci = "github-actions" }    # or { kind = "timber/apply" } or { schedule = "dagu" }
 ```
@@ -54,8 +54,8 @@ for a person to read.
 A binding names no workflow, token or host: there is no key to write one
 under. A `runs` that is no table, that names no key or two, that names a
 key but `ci`, `kind` and `schedule`, or whose value is no name or is
-empty, makes the policy unreadable, naming the environment's table and
-the key; so does a `ci` that names another service. An environment that
+empty, makes the policy unreadable, naming the installation's table and
+the key; so does a `ci` that names another service. An installation that
 writes no `runs` names nothing that runs its apply, and converges when
 someone runs `timber apply`.
 
@@ -63,19 +63,53 @@ someone runs `timber apply`.
 `runs`: it checks the same claims, applies the same version and signs
 its report as the host that ran it. Each run closes the difference
 between the version the channel's head names and the one the
-environment last reported, and a run that finds none does nothing.
+installation last reported, and a run that finds none does nothing.
 timber itself starts no CI job, offers no launch and runs no scheduler.
+
+## An installation's address
+
+An installation may name the one https URL where it answers with
+`address`. Two installations of one component each name their own:
+
+```toml
+[installations.web.staging]
+channel = "beta"
+address = "https://staging.acme.example"
+
+[installations.web.demo]
+channel = "stable"
+address = "https://demo.acme.example"
+```
+
+The cloud links each installation that runs a version to its address.
+An installation that writes no `address` has none, and shows by its
+name alone.
+
+An address is text that starts `https://`, names a host, and names no
+user and no password; a port, a path and a query are carried with it. An
+address outside that form, such as one over `http://`, one with a space
+or one that holds `user:password@`, makes the policy unreadable, naming
+the installation's table and `address`. The refusal never repeats the
+address, so a password written there is never printed.
+
+An address is public: anyone who reads the repository reads it, so it
+holds no credential, in its query neither. timber carries it as written,
+with no `/` added and no letter's case changed, and records it with the
+policy in the `Declared` event. It checks only the address's form,
+never that something answers there, and no apply reads it. A deploy
+program that sets its own domain, such as an Alchemy stage's, still
+names it in its own files: the address says it a second time, here.
 
 ## The contract
 
-The seam is four operations (88 to 91). **desired** takes an environment
+The seam is four operations (88 to 91). **desired** takes an installation
 and answers the digest its channel names, or that the channel is empty.
-**current** answers the digest the environment runs, or that it cannot
-be read, with the reason. **apply** takes an environment and a version
-the reconciler has verified and leaves the environment converged, or
-says what stopped it. **report** records what the environment runs and
+**current** answers the digest the installation runs, or that it cannot
+be read, with the reason. **apply** takes an installation and a version
+the reconciler has verified and leaves the installation converged, or
+says what stopped it. **report** records what the installation runs and
 when it last converged, where every asker reads it. A reconciler checks
-the move at its channel's head before any apply, and an environment is
+the move at its channel's head before any apply, and an installation is
 never handed a version except through its channel.
 
 A target that can keep a marker of the digest it applied reports what
@@ -90,20 +124,20 @@ credential has nowhere in the repository's file to sit (45).
 |---|---|---|
 | a package registry: CodeArtifact, npmjs, PyPI, Maven Central | push: publish the version's projection with the target's own credential; current is what the registry lists | designed |
 | a static site: a bucket behind a distribution | push: sync the version's bundle; current is a marker the sync writes | designed |
-| a CloudFormation stack or StackSet | push: one stack operation on the version's template with the environment's parameters, which a StackSet carries to every stack instance it holds, a list kept outside timber; current is the stack's or the StackSet's recorded version | designed |
+| a CloudFormation stack or StackSet | push: one stack operation on the version's template with the installation's parameters, which a StackSet carries to every stack instance it holds, a list kept outside timber; current is the stack's or the StackSet's recorded version | designed |
 | a function | push: point the function at the version's image by digest | designed |
 | Kubernetes, via Flux or Argo | pull: the channel's tag, its move's signer checked by Flux or Argo against the policy; current reported by a watcher | designed |
 | a Nix fleet, via Clan, pushed | push: one machine switched with `clan machines update` to the one root its version's closure names, checked against the revision's flake and realised from substituters alone, from the host that holds the machine's key; a marker on the machine, and a report claim beside the version; see below | built, `clan` |
 | a Nix fleet, via Clan, pulled | pull: each machine verifies and applies the release assigned to it, realising store paths from the cache | designed |
 | a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
-| a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the environment names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
+| a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
 | a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; see below | built, `github_release` |
 
-A target's credential is the environment's, reached at the moment of
+A target's credential is the installation's, reached at the moment of
 use; timber keeps none. Where a target's own tool reads its credential
 from a file, the host's bindings file names that file's path in
-`[credentials]`, by the name the environment's table gives it, and
+`[credentials]`, by the name the installation's table gives it, and
 timber hands the path to the tool, which alone reads it (118; see
 [the host's bindings](/guides/self-hosting/#the-hosts-bindings)).
 Where the tool takes a credential only in a variable, as `gh` and
@@ -117,8 +151,8 @@ timber meets each system through an adapter. The four built above,
 timber's own held in code by those names, since each reads more than one
 run of a tool says. Every other system is an adapter written as a
 definition: a table of TOML naming the programs an apply runs, the
-settings an environment gives them, how the environment's credentials
-reach them, and how to read what runs. An environment names an adapter
+settings an installation gives them, how the installation's credentials
+reach them, and how to read what runs. An installation names an adapter
 and its settings, never a command line.
 
 ### A definition
@@ -142,7 +176,7 @@ at = "/timber/at"
 | key | what |
 |---|---|
 | `apply` | required: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
-| `settings` | each setting an environment gives, `{}` where it is required, `{ default = "…" }` where it may be left out; a default may name `{{component}}` and `{{environment}}` |
+| `settings` | each setting an installation gives, `{}` where it is required, `{ default = "…" }` where it may be left out; a default may name `{{component}}` and `{{installation}}` |
 | `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
@@ -151,7 +185,7 @@ at = "/timber/at"
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
-what timber gives every run, `{{component}}`, `{{environment}}` and
+what timber gives every run, `{{component}}`, `{{installation}}` and
 `{{scratch}}`; an apply's runs and `env` also name the version,
 `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` and `{{at}}`. Each
 placeholder is filled inside one argument, and no run passes through a
@@ -174,16 +208,16 @@ So a host can define an adapter for a system timber does not know, or
 stand its own over one of timber's, and a repository can stand its own
 over both. A definition the host's file cannot read makes every command
 it binds unreadable, as a broken `[credentials]` does; one the
-repository's file cannot read stops that environment's apply before any
+repository's file cannot read stops that installation's apply before any
 program runs.
 
-### An environment's table
+### An installation's table
 
 ```toml
-[environments.web.production]
+[installations.web.production]
 channel = "stable"
 
-[environments.web.production.target.fly]
+[installations.web.production.target.fly]
 app = "acme-web"
 credentials = { FLY_API_TOKEN = "fly-production" }
 ```
@@ -193,7 +227,7 @@ a string, and, where the definition takes credentials, `credentials`:
 each variable a run reads a credential in, mapped to the name the host's
 `[credentials]` gives that credential's file. A key the definition does
 not name, a setting that is no string, or a required setting left out
-answers desired, current and apply unreadable, naming the environment
+answers desired, current and apply unreadable, naming the installation
 and the key, and nothing runs. No credential may sit in `PATH`, `HOME`,
 `TMPDIR`, a variable the definition's `env` sets, or one beginning
 `TIMBER_`. A credential by `value` is read from its file at the moment of
@@ -238,7 +272,7 @@ that exits other than zero stops it, its standard error the answer
 ### The read
 
 `current` and `report` run the read and take the last run's standard
-output as one JSON document: the digest the environment runs at `index`,
+output as one JSON document: the digest the installation runs at `index`,
 and the time it converged at `at`, as text (89, 91). A run that fails,
 an answer that is no JSON, or a pointer that finds nothing, no digest or
 no text is unread with the reason, never a guess. The read knows no
@@ -256,15 +290,15 @@ runs its runs again (119).
 
 `alchemy` is an adapter timber ships, a definition read and bound as any
 other: each stage of an [Alchemy](https://alchemy.run) program is an
-environment that names `alchemy` and its stage. A host's or a
+installation that names `alchemy` and its stage. A host's or a
 repository's `[adapters.alchemy]` stands over it.
 
 ```toml
-[environments.control-plane.production]
+[installations.control-plane.production]
 channel = "stable"
 policy = "manual"
 
-[environments.control-plane.production.target.alchemy]
+[installations.control-plane.production.target.alchemy]
 stage = "production"
 folder = "workers/control-plane"
 credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = "cf-account" }
@@ -273,12 +307,12 @@ credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = 
 | key | what |
 |---|---|
 | `stage` | required: the stage the apply deploys and the read reads |
-| `stack` | the stack's name, as the program gives it to `Alchemy.Stack`; the environment's component by default |
+| `stack` | the stack's name, as the program gives it to `Alchemy.Stack`; the installation's component by default |
 | `folder` | the program's folder in the checkout; the checkout's root, `.`, by default |
 | `program` | the program's file in `folder`; `alchemy.run.ts` by default |
 | `credentials` | each variable the program reads a credential in, such as `CLOUDFLARE_API_TOKEN`, mapped to the name the host's `[credentials]` gives the credential's file |
 
-So an environment of the component `control-plane` that names `stage`
+So an installation of the component `control-plane` that names `stage`
 alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
 `control-plane`.
 
@@ -296,7 +330,7 @@ apply checks the version's revision out first.
 `alchemy` is found on `PATH`, as `gh` and `clan` are: `timber apply`
 runs in the repository's shell, which pins the Alchemy the program is
 tested with. Each credential is read from its file at the moment of the
-operation and handed by value, in the variable the environment names, to
+operation and handed by value, in the variable the installation names, to
 that operation's runs alone.
 
 ### What the program sees
@@ -305,7 +339,7 @@ No run reads the host's own Alchemy or Cloudflare settings: every
 variable of the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is dropped,
 `ALCHEMY_HOME` is the operation's own empty folder, so no profile of the
 host's is read, and `ALCHEMY_TELEMETRY_DISABLED` is `1`. The credentials
-the environment names are set after, then the version's `TIMBER_INDEX`,
+the installation names are set after, then the version's `TIMBER_INDEX`,
 `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`.
 
 ### What the stage runs
@@ -358,7 +392,7 @@ and the references among them, are the cache's, kept and collected by
 the cache; a machine that misses a path the cache has collected builds
 it again (54).
 
-The environment's `nix_cache` table names one cache, by `attic`, or by
+The installation's `nix_cache` table names one cache, by `attic`, or by
 `cachix` with `credential`, and `closures`, and no other key:
 
 | key | what |
@@ -371,7 +405,7 @@ The environment's `nix_cache` table names one cache, by `attic`, or by
 Boomdrive's cache on Cachix, for one system:
 
 ```toml
-[environments.boomdrive.cachix-x86_64-linux]
+[installations.boomdrive.cachix-x86_64-linux]
 channel = "beta"
 target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }
 ```
@@ -379,7 +413,7 @@ target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", clos
 Any other key, both caches or neither, a `credential` beside `attic`, a
 `cachix` with no `credential`, an empty `closures`, an `attic` that is
 not `<server>:<cache>`, or a `cachix` or `credential` of another form is
-unreadable naming the environment and the key, or the table where it
+unreadable naming the installation and the key, or the table where it
 names no cache, and nothing is pushed. There is no key for a token.
 
 ### Attic
@@ -445,13 +479,13 @@ wants that key, which the table has no key for: such a cache is not
 pushed to, and cachix refuses the push in its own words.
 
 A host pushes only the closures it holds, so a repository releasing for
-several systems declares a cache environment per system, each naming
+several systems declares a cache installation per system, each naming
 that system's closure output, and applies each from a host of that
 system.
 
 ### Apply
 
-`timber apply <environment>` converges the environment on its channel's
+`timber apply <installation>` converges the installation on its channel's
 head, with `--component <name>` where the repository declares
 components, `--branch` for a governed branch other than `main`, and
 `--json` for the answer as one document. It reads the policy at the
@@ -488,13 +522,13 @@ timber apply cache --component example-srv
 ```text
 cache of example-srv follows beta: 0.4.0 (sha256:…) applied
   before:
-    the target (nix_cache) could not read what environment cache of example-srv runs
+    the target (nix_cache) could not read what installation cache of example-srv runs
 the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
   runs:
-    the target (nix_cache) could not read what environment cache of example-srv runs
+    the target (nix_cache) could not read what installation cache of example-srv runs
 the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
   report:
-    the target (nix_cache) could not read what environment cache of example-srv runs
+    the target (nix_cache) could not read what installation cache of example-srv runs
 the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
 ```
 
@@ -519,7 +553,7 @@ names, which the landing's checks and the version's claims named (42).
 
 Each machine's build task leaves a closure file naming its toplevel,
 one store path, as for the Nix binary cache, and the component declares
-it as an output packed by the file projection. The environment's
+it as an output packed by the file projection. The installation's
 `clan` table names two keys and no others:
 
 | key | what |
@@ -528,7 +562,7 @@ it as an output packed by the file projection. The environment's
 | `closure` | the component's output whose artifact names the machine's closure, of exactly one root |
 
 ```toml
-[environments.example-srv.srv]
+[installations.example-srv.srv]
 channel = "stable"
 target.clan = { machine = "example-srv", closure = "example-srv" }
 ```
@@ -586,7 +620,7 @@ state directory of the user the fleet deploys as, so neither a Mac's
 user nor a NixOS machine's root needs any privilege beyond the deploy's:
 
 ```text
-${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/<owner>/<name>/<component>/<environment>.json
+${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/<owner>/<name>/<component>/<installation>.json
 ```
 
 ```json
@@ -594,7 +628,7 @@ ${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/<owner>/<name>/<component>/
 ```
 
 `<owner>/<name>` is the repository the checkout is of, as its landing's
-remote names it, so a machine that is an environment of two
+remote names it, so a machine that runs an installation of each of two
 repositories keeps a marker for each. It is written through `clan ssh`
 to a temporary file renamed into place, so a reader never reads part of
 one, and `at` is the machine's own clock at the write. A marker that
@@ -615,14 +649,14 @@ Once the machine's report names the index applied, `timber apply` signs
 a report claim as the host's `[signing]` signer, the given host key
 where the host binds none, and attaches it beside the version's index,
 where every reader of the store reads it (43, 91). It says what the
-host observed the machine answer: the environment, its component and
+host observed the machine answer: the installation, its component and
 channel, the version and index, the digest the machine reports it
 runs, when the machine converged, and the moment of the apply. A report is a claim of timber's
 own kind, `report`, since the public catalogue of claim kinds carries
-none that says an environment runs a digest (141), and `timber verify`
-lists it with its signer and its environment. An apply that finds the
+none that says an installation runs a digest (141), and `timber verify`
+lists it with its signer and its installation. An apply that finds the
 machine already running the head signs one only where the
-environment's newest report names another index or none, so a report
+installation's newest report names another index or none, so a report
 the store refused to hold is made by the next apply and never twice.
 
 A report counts only where its signer may claim one: `report` among the
@@ -637,12 +671,12 @@ kinds = ["provenance", "promotion", "report"]
 A report by a signer whose kinds lack `report` stays attached and is
 never counted.
 
-### An environment after another
+### An installation after another
 
-An environment's `after` names the environments it must never be ahead
+An installation's `after` names the installations it must never be ahead
 of, and gives it a channel of its own, bound to theirs, that moves to
-the version every environment it names last reported it runs (37, 43,
-91, C.10). One environment that waits on a yes, and a second after it,
+the version every installation it names last reported it runs (37, 43,
+91, C.10). One installation that waits on a yes, and a second after it,
 both machines of one fleet whose version names both closures:
 
 ```toml
@@ -654,7 +688,7 @@ prefix = "boxes-v"
 projections = { box-1 = "file", box-2 = "file" }
 
 # first waits on a yes: its own channel, first, bound to stable.
-[environments.boxes.first]
+[installations.boxes.first]
 channel = "stable"
 policy = "manual"
 approvers = ["deployer"]
@@ -662,7 +696,7 @@ target.clan = { machine = "box-1", closure = "box-1" }
 
 # second comes after first: its own channel, second, bound to first,
 # moving only to what first last reported it runs.
-[environments.boxes.second]
+[installations.boxes.second]
 channel = "stable"
 after = ["first"]
 target.clan = { machine = "box-2", closure = "box-2" }
@@ -672,14 +706,14 @@ The policy for `second` requires, after the claims each version
 requires and any claim its line adds, a report of `first` by every
 signer that may claim one, and by no signer where none may, so `second` never moves on a
 report nobody may make. A `require` entry of kind `report` is unreadable
-naming its table, since an entry has no key to name the environment a
+naming its table, since an entry has no key to name the installation a
 report is of.
 
 A yes moves `first`'s channel, and `second`'s stays where it is. Then
 `timber apply first --component boxes` switches `box-1` and signs its
 report, and moves no channel. `second`'s channel moves at the policy's
 move: main's CI job runs `timber follow --component boxes`, which moves
-every channel an `after` makes to the version its environments last
+every channel an `after` makes to the version its installations last
 reported, signed by main's workflow in a run on the governed branch, one
 the channel's policy names among its promoters, for a version main's
 workflow built there:
@@ -694,12 +728,12 @@ drive local
 back and applied, `first` reports the older version, and the next
 `timber follow` moves `second` back, one more promotion each (34); run
 again with nothing new, it appends nothing. It reads each named
-environment's newest report across its channel's chain, the one whose
+installation's newest report across its channel's chain, the one whose
 apply came last, so `second` is never moved to a version `first` did not
 last report it runs, nor to one `first`'s channel never held. Where the
-environments a channel comes after last reported different versions, or
+installations a channel comes after last reported different versions, or
 one has no report that counts, the channel is held, and the answer names
-each environment and what it last reported. The host's signer must be
+each installation and what it last reported. The host's signer must be
 among the channel's promoters, or the channel is refused naming it and
 them, with no report read. The promotion names `ci` as its asker's kind,
 the reports' digests as its cause, and the reports among its counted
@@ -720,7 +754,7 @@ task leaves them as one or more files the component declares as
 outputs, packed by the file projection as any file is. A file may hold
 one dashboard or several, separated by `---`.
 
-The environment's `dash0` table names four keys, all required, and no
+The installation's `dash0` table names four keys, all required, and no
 others:
 
 | key | what |
@@ -731,13 +765,13 @@ others:
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
 
 ```toml
-[environments.dashboards.production]
+[installations.dashboards.production]
 channel = "stable"
 target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "dash0-dashboards", dashboards = ["dashboards"] }
 ```
 
 Any other key, a key missing, or one of another form is unreadable at
-every operation, naming the environment, the key and the four the table
+every operation, naming the installation, the key and the four the table
 reads, never the key's value, and nothing runs. There is no key for a
 token, a path or a profile (45).
 
@@ -751,7 +785,7 @@ file holding only it, under the name the table's `credential` gives:
 dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
 ```
 
-An environment whose credential the host's file does not name is
+An installation whose credential the host's file does not name is
 unreadable, naming the credential and the bindings file, and nothing
 runs. timber never opens, copies or passes the file's contents: it
 hands the path to Dash0's CLI as `--auth-token-file`, which alone reads
@@ -809,18 +843,18 @@ them, and nothing after the failed step runs (59).
 
 ### The marker
 
-What timber applied to a dataset for an environment is a dashboard of
+What timber applied to a dataset for an installation is a dashboard of
 timber's own in that dataset, beside the dashboards it records, so any
 reader of the dataset reads it with no timber process running (20,
 119). Its identifier is `timber-` and the first 32 hexadecimal
-characters of the SHA-256 of `<owner>/<name>/<component>/<environment>`,
-the checkout's repository, so each environment of each repository keeps
+characters of the SHA-256 of `<owner>/<name>/<component>/<installation>`,
+the checkout's repository, so each installation of each repository keeps
 one. It sits in Dash0's folder `/timber`, named `timber: <owner>/<name>
-<component> <environment>`, and its description holds the record:
+<component> <installation>`, and its description holds the record:
 
 ```json
 { "marker": "timber/dash0/v1",
-  "repository": "example/dashboards", "component": "dashboards", "environment": "production",
+  "repository": "example/dashboards", "component": "dashboards", "installation": "production",
   "index": "sha256:…", "version": "1.3.0",
   "dashboards": ["overview", "sluice"],
   "applying": { "index": "sha256:…", "version": "1.4.0" } }
@@ -837,7 +871,7 @@ says the marker was last written. They answer unread, never a digest,
 where there is no marker, naming the dataset; where Dash0 holds it
 deleted, naming when; where it names an apply that did not finish,
 naming both versions; and where it is no record of this form or names
-another repository, component or environment, saying what it holds (89,
+another repository, component or installation, saying what it holds (89,
 91, 119). A report claim is signed once the marker names the index
 applied, as for the clan push profile.
 
@@ -850,8 +884,8 @@ the next apply to remove. A dashboard made by hand in Dash0 is never
 named, so never removed, and where the dataset holds no marker an apply
 removes nothing (C.12). A marker deleted in Dash0 still names what
 timber applied: the next apply removes what it names and writes it
-back. Moved back and applied, an environment loses the dashboards the
-newer version added (34). An environment moved to another dataset
+back. Moved back and applied, an installation loses the dashboards the
+newer version added (34). An installation moved to another dataset
 leaves its dashboards and its marker in the old one, for a person to
 remove there.
 
@@ -861,12 +895,12 @@ The GitHub release target, `github_release`, makes or updates the
 GitHub release of a version's tag in the checkout's repository on
 github.com, with [`gh`](https://cli.github.com), GitHub's own CLI. The
 release's text is the version's notes, and its assets are the outputs
-the environment's table names (C.12, 134). A repository whose releases
+the installation's table names (C.12, 134). A repository whose releases
 carry its binaries declares each binary as an output, packed by the
-file projection as any file is, and an environment that follows the
+file projection as any file is, and an installation that follows the
 channel the authors promote releases to.
 
-The environment's `github_release` table names two keys, both required,
+The installation's `github_release` table names two keys, both required,
 and no others:
 
 | key | what |
@@ -875,7 +909,7 @@ and no others:
 | `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
 
 ```toml
-[environments.flume.github]
+[installations.flume.github]
 channel = "stable"
 target.github_release = { credential = "flume-releases", assets = ["flume-aarch64-darwin.tar.gz", "flume-aarch64-linux.tar.gz", "flume-x86_64-linux.tar.gz"] }
 ```
@@ -886,7 +920,7 @@ An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
 finds each asset by the name it asked for. Any other key, a key
 missing, or one of another form is unreadable at every operation,
-naming the environment, the key and the two the table reads, and
+naming the installation, the key and the two the table reads, and
 nothing runs. There is no key for a token, a path, a host or a
 repository (45).
 
@@ -987,7 +1021,7 @@ release names the index applied, as for the other targets.
 
 GitHub marks one release latest for the whole repository, so one
 component per repository takes a GitHub release: a second component's
-release environment would read the first's release as current.
+release installation would read the first's release as current.
 
 ### Nothing is removed
 

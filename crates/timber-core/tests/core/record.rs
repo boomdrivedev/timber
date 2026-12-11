@@ -15,8 +15,8 @@ use crate::world::{self, build_of, output, store, World, HOST};
 use timber_core::{publish, rebuild, Ask, Published, RebuildAsk, RecordedAs, Reported, BOUND};
 use timber_fakes::{FakeSigner, LedgerOp};
 use timber_seams::{
-    Branch, ChannelId, ChannelName, ComponentName, DeclaredEnvironment, Digest, Envelope,
-    EnvironmentName, EnvironmentReport, Ledger, Name, Outcome, Publish, Record, Report, Revision,
+    Branch, ChannelId, ChannelName, ComponentName, DeclaredInstallation, Digest, Envelope,
+    InstallationName, InstallationReport, Ledger, Name, Outcome, Publish, Record, Report, Revision,
     SeamError, Signer, SignerId, Store, Version, Why,
 };
 
@@ -94,7 +94,7 @@ struct Kept {
     release: Branch,
     next: Revision,
     publishes: Vec<Publish>,
-    report: EnvironmentReport,
+    report: InstallationReport,
 }
 
 fn kept() -> Kept {
@@ -140,18 +140,19 @@ fn kept() -> Kept {
     let stable = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("stable"));
     world.fakes.policy.declares_at(
         &next,
-        DeclaredEnvironment {
-            name: EnvironmentName::new("srv"),
+        DeclaredInstallation {
+            name: InstallationName::new("srv"),
             channel: stable,
             waits: false,
             approvers: vec![],
             target: None,
             applied_by: None,
+            address: None,
         },
     );
     let index = publishes[1].index.clone();
     let reported = Reported {
-        environment: EnvironmentName::new("srv"),
+        installation: InstallationName::new("srv"),
         component: ComponentName::new("lib"),
         channel: ChannelName::new("stable"),
         version: Version::new("0.3.0"),
@@ -165,8 +166,8 @@ fn kept() -> Kept {
     deployer.hold(&id);
     let envelope: Envelope = deployer.sign(&reported.claim(next.clone()), &id).unwrap();
     world.fakes.store.attach(&index, &envelope).unwrap();
-    let report = EnvironmentReport {
-        environment: reported.environment,
+    let report = InstallationReport {
+        installation: reported.installation,
         component: reported.component,
         channel: reported.channel,
         index,

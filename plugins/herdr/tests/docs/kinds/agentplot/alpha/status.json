@@ -244,16 +244,16 @@
         }
       }
     },
-    "environments": {
+    "installations": {
       "answer": "ok",
       "value": {
         "converged": 0,
         "behind": 0,
         "waiting": 0,
         "unreadable": 2,
-        "environments": [
+        "installations": [
           {
-            "environment": "prod",
+            "installation": "prod",
             "component": "app",
             "channel": "stable",
             "waits": false,
@@ -317,7 +317,7 @@
             }
           },
           {
-            "environment": "web",
+            "installation": "web",
             "component": "app",
             "channel": "beta",
             "waits": false,
@@ -337,7 +337,7 @@
                   "seam": "store",
                   "profile": "bound"
                 },
-                "what": "a counted report of environment web of app"
+                "what": "a counted report of installation web of app"
               }
             },
             "state": {
@@ -347,7 +347,7 @@
                   "seam": "store",
                   "profile": "bound"
                 },
-                "what": "a counted report of environment web of app"
+                "what": "a counted report of installation web of app"
               }
             }
           }

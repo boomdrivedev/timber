@@ -328,7 +328,7 @@ impl Ledger for Watching {
     }
     fn reports(
         &self,
-        e: &timber_seams::EnvironmentName,
+        e: &timber_seams::InstallationName,
         c: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         self.inner.reports(e, c)
@@ -363,7 +363,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
             claims: vec![timber_seams::RequiredClaim {
                 kind: ClaimKind::Rebuild,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![timber_seams::NamedSigner {
                     kinds: vec![ClaimKind::Rebuild],
                     ..named(crate::world::REBUILDER)
@@ -594,7 +594,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
     let required = |kind, signers| timber_seams::RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: timber_seams::AskedOf::Every,
     };
@@ -606,7 +606,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
     let wanting = |kind, signer: &str| Why::Wanting {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![SignerId::new(signer)],
     };
     // A claim each version requires wanting; a claim the channel requires
@@ -1105,7 +1105,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
     let rebuild = timber_seams::RequiredClaim {
         kind: ClaimKind::Rebuild,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![timber_seams::NamedSigner {
             kinds: vec![ClaimKind::Rebuild],
             ..named(REBUILDER)

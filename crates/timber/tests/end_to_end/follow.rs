@@ -7,7 +7,7 @@
 //! the follow moves the given `beta` to the version, its promotion
 //! carrying a certificate for the job's identity and the log's entry of
 //! its own signature, recorded as asked by `ci`; verify names `main` for
-//! each provenance; and an apply of `srv`, an environment on `beta`,
+//! each provenance; and an apply of `srv`, an installation on `beta`,
 //! hands its target the version and signs its report as `main` through
 //! the workflow identity
 //! (a-channel-move-is-signed-by-whoever-makes-it,
@@ -88,8 +88,8 @@ impl Host {
                  [signers.{MAIN}]\nworkflow = \"{}\"\n\
                  kinds = [\"provenance\", \"promotion\", \"report\"]\n\n\
                  [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{MAIN}\"] }}]\n\n\
-                 [environments.srv]\nchannel = \"beta\"\n\n\
-                 [environments.srv.target.{STAND_IN_TARGET}]\n",
+                 [installations.srv]\nchannel = \"beta\"\n\n\
+                 [installations.srv.target.{STAND_IN_TARGET}]\n",
                 StandIn::identity_on("refs/heads/main")
             ),
         );

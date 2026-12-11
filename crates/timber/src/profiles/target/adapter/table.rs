@@ -1,6 +1,6 @@
-//! The environment's `target.<adapter>` table, read against the
+//! The installation's `target.<adapter>` table, read against the
 //! adapter's definition at every operation: each setting the definition
-//! names, a string, its default filled from the environment's component
+//! names, a string, its default filled from the installation's component
 //! and name where the table gives none; and, where the definition takes
 //! credentials, `credentials`, each variable the adapter's programs read
 //! a credential in mapped to the name the host's `[credentials]` gives
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Environment, SeamError, SeamResult, Source};
+use timber_seams::{Installation, SeamError, SeamResult, Source};
 
 use super::definition::{filled, Definition};
 
@@ -24,7 +24,7 @@ const HOSTS: [&str; 3] = ["PATH", "HOME", "TMPDIR"];
 /// The prefix of the variables timber sets for an apply's runs.
 pub const TIMBER: &str = "TIMBER_";
 
-/// What an environment's table gives the adapter: each setting's value,
+/// What an installation's table gives the adapter: each setting's value,
 /// and each credential's variable with the host's name for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Table {
@@ -32,17 +32,17 @@ pub struct Table {
     pub credentials: BTreeMap<String, String>,
 }
 
-/// An environment as an answer names it: by its name and its component.
-pub struct Named<'a>(pub &'a Environment);
+/// An installation as an answer names it: by its name and its component.
+pub struct Named<'a>(pub &'a Installation);
 
 impl fmt::Display for Named<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let environment = self.0;
+        let installation = self.0;
         write!(
             f,
-            "environment {} of {}",
-            environment.name,
-            environment.channel.component_name()
+            "installation {} of {}",
+            installation.name,
+            installation.channel.component_name()
         )
     }
 }
@@ -63,20 +63,20 @@ fn reads(definition: &Definition) -> String {
 }
 
 impl Table {
-    /// `environment`'s settings read as `definition`'s table, or
-    /// unreadable naming the environment and the first key found wanting,
+    /// `installation`'s settings read as `definition`'s table, or
+    /// unreadable naming the installation and the first key found wanting,
     /// with what the adapter reads.
     pub fn read(
         definition: &Definition,
-        environment: &Environment,
+        installation: &Installation,
         source: &Source,
     ) -> SeamResult<Table> {
-        let named = Named(environment);
+        let named = Named(installation);
         let wanting = |what: String, said: String| {
             SeamError::unreadable(source, what, Some(format!("{said}; {}", reads(definition))))
         };
         let setting = |key: &str, said: String| wanting(format!("setting {key} of {named}"), said);
-        let Some(table) = environment.settings.as_object() else {
+        let Some(table) = installation.settings.as_object() else {
             return Err(wanting(
                 format!("the {} table of {named}", definition.name),
                 "the settings are no table".into(),
@@ -85,9 +85,9 @@ impl Table {
         let given = BTreeMap::from([
             (
                 "component".to_string(),
-                environment.channel.component_name().to_string(),
+                installation.channel.component_name().to_string(),
             ),
-            ("environment".to_string(), environment.name.to_string()),
+            ("installation".to_string(), installation.name.to_string()),
         ]);
         let mut settings = BTreeMap::new();
         let mut credentials = BTreeMap::new();
@@ -126,7 +126,8 @@ impl Table {
                     ),
                 ));
             };
-            let value = filled(default, &given).expect("a default names what an environment gives");
+            let value =
+                filled(default, &given).expect("a default names what an installation gives");
             settings.insert(key.clone(), value);
         }
         Ok(Table {
@@ -136,7 +137,7 @@ impl Table {
     }
 
     /// The table's `credentials`, each variable and the host's name of
-    /// its credential, or unreadable naming the environment and the
+    /// its credential, or unreadable naming the installation and the
     /// variable where `definition` takes none, the table is of another
     /// form, or the variable is one no credential stands in.
     fn credentials(
@@ -197,7 +198,7 @@ impl Table {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName, Seam};
 
     use super::super::definition;
     use super::*;
@@ -215,14 +216,14 @@ mod tests {
         let text = format!(
             "{credentials}env = {{ ALCHEMY_HOME = \"{{{{scratch}}}}\" }}\n\
              apply = [[\"alchemy\", \"deploy\", \"--stage\", \"{{{{stage}}}}\"]]\n\
-             [settings]\nstage = {{}}\nstack = {{ default = \"{{{{component}}}}-{{{{environment}}}}\" }}\n"
+             [settings]\nstage = {{}}\nstack = {{ default = \"{{{{component}}}}-{{{{installation}}}}\" }}\n"
         );
         definition::read(&toml::from_str(&text).unwrap(), "alchemy", ORIGIN).unwrap()
     }
 
-    fn production(settings: Value) -> Environment {
-        Environment {
-            name: EnvironmentName::new("production"),
+    fn production(settings: Value) -> Installation {
+        Installation {
+            name: InstallationName::new("production"),
             channel: ChannelId::new(
                 Some(ComponentName::new("control-plane")),
                 ChannelName::new("stable"),
@@ -236,7 +237,7 @@ mod tests {
         Source::new(Seam::Target, "alchemy")
     }
 
-    /// Every case of `wrong/tables/` read as the environment
+    /// Every case of `wrong/tables/` read as the installation
     /// `production` of `control-plane`'s table against a definition that
     /// takes credentials and one that takes none, each answer compared
     /// with its snapshot (wrong-input-is-one-table-of-cases-for-each-input).
@@ -244,15 +245,15 @@ mod tests {
     fn every_wrong_table_is_refused_in_its_own_words() {
         insta::with_settings!({ prepend_module_to_snapshot => false }, {
             insta::glob!("wrong/tables/*.toml", |case| {
-                let environment = production(crate::wrong::settings(case));
+                let installation = production(crate::wrong::settings(case));
                 insta::assert_snapshot!(crate::wrong::answers([
                     (
                         "read".to_string(),
-                        Table::read(&alchemy(true), &environment, &source()),
+                        Table::read(&alchemy(true), &installation, &source()),
                     ),
                     (
                         "read where the adapter takes no credentials".to_string(),
-                        Table::read(&alchemy(false), &environment, &source()),
+                        Table::read(&alchemy(false), &installation, &source()),
                     ),
                 ]));
             });

@@ -11,7 +11,7 @@ use serde_json::json;
 use timber_core::{verify, Published, Told, Verified};
 use timber_fakes::{FakeLanding, FakePolicy, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    AskedOf, Audience, Check, Claim, ClaimKind, DeclaredEnvironment, Envelope, Held, Manifest,
+    AskedOf, Audience, Check, Claim, ClaimKind, DeclaredInstallation, Envelope, Held, Manifest,
     NamedSigner, Outcome, Policy, PolicyChannels, Required, RequiredClaim, Revision, Seam,
     SeamError, SeamResult, SignerId, Store, Verdict,
 };
@@ -85,7 +85,7 @@ fn provenance_from(signer: NamedSigner) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }
@@ -95,7 +95,7 @@ fn verdict_from(signer: NamedSigner, check: &str) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Verdict,
         check: Some(Check::new(check)),
-        environment: None,
+        installation: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }
@@ -337,8 +337,8 @@ impl Policy for Watched {
         self.inner.channels(revision)
     }
 
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
-        self.inner.environments(revision)
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        self.inner.installations(revision)
     }
 
     fn cache_kept(&self, revision: &Revision) -> SeamResult<timber_seams::Keeping> {

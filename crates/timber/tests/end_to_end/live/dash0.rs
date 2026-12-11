@@ -43,9 +43,9 @@ use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Environment, EnvironmentName, Held, IndexMeta, Manifest, Name, Output,
-    OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError, SeamResult, Store,
-    Target, Verified, Version,
+    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Manifest, Name,
+    Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError, SeamResult,
+    Store, Target, Verified, Version,
 };
 
 /// The setting a host names its throwaway dataset by.
@@ -59,10 +59,10 @@ const CLI: &str = "TIMBER_TOOLS_DASH0_CLI";
 const COMPONENT: &str = "timber-proof";
 const OUTPUT: &str = "dashboards";
 
-/// The credential's name, as the environments' tables give it.
+/// The credential's name, as the installations' tables give it.
 const CREDENTIAL: &str = "timber-proof";
 
-/// A credential whose file is not there, which the unreadable environment
+/// A credential whose file is not there, which the unreadable installation
 /// names.
 const NO_TOKEN: &str = "timber-proof-no-token";
 
@@ -117,12 +117,12 @@ fn cli() -> PathBuf {
     }
 }
 
-/// The identifier of the marker of `environment`, as the profile derives
+/// The identifier of the marker of `installation`, as the profile derives
 /// it.
-fn marker_id(environment: &str) -> String {
+fn marker_id(installation: &str) -> String {
     let repository = repository();
     let named = format!(
-        "{}/{}/{COMPONENT}/{environment}",
+        "{}/{}/{COMPONENT}/{installation}",
         repository.owner, repository.name
     );
     let hash: String = Sha256::digest(named.as_bytes())
@@ -306,12 +306,12 @@ impl Proof {
         }
     }
 
-    /// The environment `name`, its marker deleted with the run's
+    /// The installation `name`, its marker deleted with the run's
     /// dashboards at the end.
-    fn environment(&self, name: &str, credential: &str) -> Environment {
+    fn installation(&self, name: &str, credential: &str) -> Installation {
         self.made.borrow_mut().push(marker_id(name));
-        Environment {
-            name: EnvironmentName::new(name),
+        Installation {
+            name: InstallationName::new(name),
             channel: ChannelId::new(
                 Some(ComponentName::new(COMPONENT)),
                 ChannelName::new("stable"),
@@ -411,19 +411,19 @@ impl Drop for Proof {
 }
 
 /// The target group's rig over the profile and the dataset: each
-/// environment is one of its own in the dataset, the unreadable one names
+/// installation is one of its own in the dataset, the unreadable one names
 /// a credential whose file is not there, whose words the rig reads from
 /// the CLI itself, and the foreign settings add a `token`.
 struct Dash0Rig {
     proof: Rc<Proof>,
-    environments: Cell<u32>,
+    installations: Cell<u32>,
 }
 
 impl Dash0Rig {
-    fn next(&self, credential: &str) -> Environment {
-        self.environments.set(self.environments.get() + 1);
+    fn next(&self, credential: &str) -> Installation {
+        self.installations.set(self.installations.get() + 1);
         self.proof
-            .environment(&format!("group-{}", self.environments.get()), credential)
+            .installation(&format!("group-{}", self.installations.get()), credential)
     }
 }
 
@@ -446,32 +446,32 @@ impl TargetRig for Dash0Rig {
         Verified::new(digest.clone(), a.version().clone(), a.tag())
     }
 
-    fn environment(&self, _head: Option<&Digest>) -> Environment {
+    fn installation(&self, _head: Option<&Digest>) -> Installation {
         self.next(CREDENTIAL)
     }
 
-    fn unreadable_environment(&self) -> (Environment, String) {
-        let environment = self.next(NO_TOKEN);
+    fn unreadable_installation(&self) -> (Installation, String) {
+        let installation = self.next(NO_TOKEN);
         let missing = self.proof.dir.path().join("no-token");
         let ran = self.proof.dash0(
             Some(&missing),
             &[
                 "dashboards",
                 "get",
-                &marker_id(environment.name.as_str()),
+                &marker_id(installation.name.as_str()),
                 "-o",
                 "json",
             ],
         );
         assert!(!ran.status.success(), "dash0 read a token from no file");
         let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
-        (environment, words)
+        (installation, words)
     }
 
-    fn foreign_settings(&self) -> (Environment, String) {
-        let mut environment = self.next(CREDENTIAL);
-        environment.settings["token"] = json!("auth_not_a_token");
-        (environment, "token".into())
+    fn foreign_settings(&self) -> (Installation, String) {
+        let mut installation = self.next(CREDENTIAL);
+        installation.settings["token"] = json!("auth_not_a_token");
+        (installation, "token".into())
     }
 }
 
@@ -484,7 +484,7 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
     let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
         Box::new(Dash0Rig {
             proof: Rc::clone(&proof),
-            environments: Cell::new(0),
+            installations: Cell::new(0),
         }) as Box<dyn TargetRig>
     });
     report.assert();
@@ -495,7 +495,7 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         "{report}"
     );
 
-    let environment = proof.environment("proof", CREDENTIAL);
+    let installation = proof.installation("proof", CREDENTIAL);
     let marker = marker_id("proof");
     let steps: [(usize, &[&str], &[&str]); 4] = [
         (0, &[A, B, HAND], &[]),
@@ -508,18 +508,18 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         let named = format!("the apply of {}", version.version());
         proof
             .target
-            .apply(&environment, version)
+            .apply(&installation, version)
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
         proof.dataset_holds(held, gone, &named);
         assert!(proof.holds(&marker), "after {named}, no marker is held");
         assert_eq!(
-            proof.target.current(&environment),
+            proof.target.current(&installation),
             Ok(version.index().clone()),
             "{named}"
         );
         let running = proof
             .target
-            .report(&environment)
+            .report(&installation)
             .unwrap_or_else(|not| panic!("report after {named}: {not:?}"));
         assert_eq!(&running.digest, version.index(), "{named}");
         assert!(!running.converged_at.is_empty(), "{named}");
@@ -531,7 +531,7 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         "the marker deleted: {}",
         String::from_utf8_lossy(&ran.stderr)
     );
-    match proof.target.current(&environment) {
+    match proof.target.current(&installation) {
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
             assert!(

@@ -1,4 +1,4 @@
-//! The environment's `github_release` table, read at every operation of
+//! The installation's `github_release` table, read at every operation of
 //! the target: `credential`, the name of the host's credential its
 //! `[credentials]` gives the path of; and `assets`, the component's
 //! outputs whose file artifacts the release carries, each under its
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Environment, OutputName, SeamError, SeamResult, Source};
+use timber_seams::{Installation, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -22,24 +22,24 @@ pub(super) const CREDENTIAL: &str = "credential";
 /// The key naming the outputs the release carries as its assets.
 pub(super) const ASSETS: &str = "assets";
 
-/// What an environment's table names.
+/// What an installation's table names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Table {
     pub credential: String,
     pub assets: Vec<OutputName>,
 }
 
-/// An environment as an answer names it: by its name and its component.
-pub(super) struct Named<'a>(pub &'a Environment);
+/// An installation as an answer names it: by its name and its component.
+pub(super) struct Named<'a>(pub &'a Installation);
 
 impl fmt::Display for Named<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let environment = self.0;
+        let installation = self.0;
         write!(
             f,
-            "environment {} of {}",
-            environment.name,
-            environment.channel.component_name()
+            "installation {} of {}",
+            installation.name,
+            installation.channel.component_name()
         )
     }
 }
@@ -50,12 +50,12 @@ fn reads() -> String {
 }
 
 impl Table {
-    /// `environment`'s settings read as the table, or unreadable naming
-    /// the environment, the first key found wanting and the two the table
+    /// `installation`'s settings read as the table, or unreadable naming
+    /// the installation, the first key found wanting and the two the table
     /// reads: one the target does not read, or a required one missing or
     /// of another form.
-    pub fn read(environment: &Environment, source: &Source) -> SeamResult<Table> {
-        let named = Named(environment);
+    pub fn read(installation: &Installation, source: &Source) -> SeamResult<Table> {
+        let named = Named(installation);
         let wanting = |key: &str, said: String| {
             SeamError::unreadable(
                 source,
@@ -63,7 +63,7 @@ impl Table {
                 Some(format!("{said}; {}", reads())),
             )
         };
-        let Some(settings) = environment.settings.as_object() else {
+        let Some(settings) = installation.settings.as_object() else {
             return Err(SeamError::unreadable(
                 source,
                 format!("the {PROFILE} table of {named}"),
@@ -188,7 +188,7 @@ fn renamed(name: &str) -> Option<String> {
 mod tests {
     use proptest::prelude::*;
     use serde_json::json;
-    use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName, Seam};
 
     use super::*;
 
@@ -196,9 +196,9 @@ mod tests {
         Source::new(Seam::Target, PROFILE)
     }
 
-    fn github(settings: Value) -> Environment {
-        Environment {
-            name: EnvironmentName::new("github"),
+    fn github(settings: Value) -> Installation {
+        Installation {
+            name: InstallationName::new("github"),
             channel: ChannelId::new(
                 Some(ComponentName::new("flume")),
                 ChannelName::new("stable"),
@@ -245,7 +245,7 @@ mod tests {
     // key
 
     /// Each case of `wrong/`, a github_release table with one kind of refusal,
-    /// read for its environment and the answer compared with its
+    /// read for its installation and the answer compared with its
     /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
     fn each_wrong_table_answers_as_its_snapshot() {

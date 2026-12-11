@@ -227,11 +227,11 @@ framed kinds
 for r in alpha beta gamma delta; do framed kinds "agentplot/$r"; done
 pass
 
-fresh 'frames: the binary'"'"'s documents, of an environment behind, one waiting and one unread'
+fresh 'frames: the binary'"'"'s documents, of an installation behind, one waiting and one unread'
 answering
-documents environments
-framed environments
-framed environments agentplot/gizmo
+documents installations
+framed installations
+framed installations agentplot/gizmo
 pass
 
 fresh 'frames: a host that knows no repository, and a root that cannot be read'
@@ -248,24 +248,24 @@ documents kinds
 status --once >"$t/out"
 grep -qF '[1] agentplot/alpha  app beta 1.2.0 · app stable refused · app edge empty · app nightly absent · app canary unreadable' "$t/out" ||
   fail "the heads: $(cat "$t/out")"
-grep -qxF '      environments: 3 running what they should · 1 behind · 1 waiting on a person · 0 cannot be read' "$t/out" ||
+grep -qxF '      installations: 3 running what they should · 1 behind · 1 waiting on a person · 0 cannot be read' "$t/out" ||
   fail "the counts: $(cat "$t/out")"
 pass
 
-fresh 'every: environments not read are said, and never counted'
+fresh 'every: installations not read are said, and never counted'
 answering
 documents kinds
 status --once --repo agentplot/gamma >"$t/out"
-grep -qxF 'environments: unreadable — the target (kubernetes, prod) could not read the environments of agentplot/gamma' "$t/out" ||
+grep -qxF 'installations: unreadable — the target (kubernetes, prod) could not read the installations of agentplot/gamma' "$t/out" ||
   fail "not said: $(cat "$t/out")"
 grep -q 'running what they should\|[0-9] behind' "$t/out" && fail "counted: $(cat "$t/out")"
 pass
 
-fresh 'every: a repository that declares no environment shows four counts of none'
+fresh 'every: a repository that declares no installation shows four counts of none'
 answering
 documents never-published
 status --once >"$t/out"
-grep -qxF '      environments: 0 running what they should · 0 behind · 0 waiting on a person · 0 cannot be read' "$t/out" ||
+grep -qxF '      installations: 0 running what they should · 0 behind · 0 waiting on a person · 0 cannot be read' "$t/out" ||
   fail "the counts: $(cat "$t/out")"
 pass
 
@@ -280,12 +280,12 @@ grep -qxF '   see the ledger'"'"'s [31mlog[0m' "$t/out" || fail "the ledger's wo
 grep -q '^stable.*\(empty\|absent\)' "$t/out" && fail "stable read as empty or absent"
 pass
 
-fresh 'one: each environment with its state, what it runs and should, what it waits on and the notes between'
+fresh 'one: each installation with its state, what it runs and should, what it waits on and the notes between'
 answering
-documents environments
+documents installations
 status --once --repo agentplot/gizmo >"$t/out"
 for line in \
-  'environments: 0 running what they should · 1 behind · 1 waiting on a person · 1 cannot be read' \
+  'installations: 0 running what they should · 1 behind · 1 waiting on a person · 1 cannot be read' \
   'srv behind · follows repository beta' \
   '  runs 0.1.0 sha256:222222222222 since 2026-10-26T07:34:00Z' \
   '  should run 0.2.0 sha256:111111111111' \
@@ -297,12 +297,12 @@ for line in \
   'db cannot be read · follows repository beta'; do
   grep -qxF -- "$line" "$t/out" || fail "not said: $line: $(cat "$t/out")"
 done
-grep -q '^  runs: absent — the store (bound) holds no a counted report of environment db of repository$' "$t/out" ||
+grep -q '^  runs: absent — the store (bound) holds no a counted report of installation db of repository$' "$t/out" ||
   fail "db's reason: $(cat "$t/out")"
 grep -q '^\(db\|desk\) \(running what it should\|behind\)' "$t/out" && fail "an unread or waiting one read otherwise"
 pass
 
-fresh 'one: an environment whose chain cannot be read says why, and is not counted as running'
+fresh 'one: an installation whose chain cannot be read says why, and is not counted as running'
 answering
 documents kinds
 status --once --repo agentplot/alpha >"$t/out"
@@ -325,7 +325,7 @@ fresh 'one: the row'"'"'s counts and the repository'"'"'s are each as answered'
 answering
 documents kinds
 status --once | grep -qF '3 running what they should · 1 behind' || fail "the row's counts"
-status --once --repo agentplot/alpha | grep -qxF 'environments: 0 running what they should · 0 behind · 0 waiting on a person · 2 cannot be read' ||
+status --once --repo agentplot/alpha | grep -qxF 'installations: 0 running what they should · 0 behind · 0 waiting on a person · 2 cannot be read' ||
   fail "the repository's counts"
 pass
 

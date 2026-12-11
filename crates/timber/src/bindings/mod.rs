@@ -66,7 +66,7 @@
 //! a consumer reads through them every claim its policy file names no
 //! signer for, and every claim where it has no policy file, what each may
 //! claim being the reader's to say. `[credentials]` names each credential
-//! a target's own tool reads, by the name an environment's target table
+//! a target's own tool reads, by the name an installation's target table
 //! gives it, as the path of a file holding only that credential: the file
 //! never holds a credential, and the binding never opens the file a path
 //! names, handing the path to the target, which hands it to its tool, or,
@@ -86,7 +86,7 @@
 //! the file's path as where it is written; the targets' family binds each
 //! by its name, over timber's own of that name
 //! (timber-meets-each-system-through-an-adapter). The file defines
-//! adapters and names no target: which adapter an environment reaches is
+//! adapters and names no target: which adapter an installation reaches is
 //! the repository's to name, in its policy file, so `[targets]` is
 //! unreadable here. An `[adapters]` that is no table of tables, or a
 //! definition the reader refuses, makes every command bound by the file
@@ -143,7 +143,7 @@
 //! and Cargo's projection crates and npm's tarballs through a third and a
 //! fourth, each opened and never made. Every target profile built is bound for an apply, each
 //! reading through a store binding of its own, opened and never made, the
-//! repository's environments picking among them; no other command binds a
+//! repository's installations picking among them; no other command binds a
 //! target. An apply binds the host's signer to sign its report, as a
 //! follow binds it to sign its moves, and every other signer profile verify-only,
 //! the passkey profile last
@@ -245,7 +245,7 @@ pub struct Bindings {
 
 /// The credentials the bindings file's `[credentials]` names
 /// (the-host-binds-its-seams-in-one-file): each credential's name, as an
-/// environment's target table gives it, and the path of the file that
+/// installation's target table gives it, and the path of the file that
 /// holds only it, `~/` expanded; none where the file holds no
 /// `[credentials]`. `file` is the bindings file's path, which a target
 /// names where a table names a credential the file does not. No credential
@@ -495,7 +495,7 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     bindings.adapters.push(read);
                 }
             }
-            "build" | "projections" | "targets" | "environments" => {
+            "build" | "projections" | "targets" | "installations" => {
                 return Err(unreadable(
                     file,
                     Some(&at),
@@ -678,7 +678,7 @@ pub enum For {
 /// operation absent naming the binding; and status's where the store
 /// cannot be opened, every operation answering the opening's own answer,
 /// unreadable with its words, so the channels are read and each
-/// environment is answered from the host's copy
+/// installation is answered from the host's copy
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 struct Unopened {
     not: SeamError,
@@ -834,7 +834,7 @@ impl Ledger for NoLedger {
     }
     fn reports(
         &self,
-        _: &timber_seams::EnvironmentName,
+        _: &timber_seams::InstallationName,
         _: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         Err(NoLedger::absent())
@@ -1055,7 +1055,7 @@ pub fn bind_in(
     let ledger = || -> SeamResult<Box<dyn Ledger>> { Ok(Box::new(keeper.clone())) };
     let (bound, ledger, projections, targets) = if command == For::Status {
         // Status asks the keeper for the chains, the record and the
-        // environments' reports; a store that cannot be opened answers why
+        // installations' reports; a store that cannot be opened answers why
         // at each operation, and status asks it nothing
         // (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
         let bound = profiles::store::bind(store, false, named_repository.clone())
@@ -1108,7 +1108,7 @@ pub fn bind_in(
         )
     };
     // Apply makes a target from the repository's definition of an
-    // environment's adapter, through a store of its own, never made
+    // installation's adapter, through a store of its own, never made
     // (timber-meets-each-system-through-an-adapter); every other command
     // binds no adapter.
     let adapters: Box<dyn Adapters> = if command == For::Apply {

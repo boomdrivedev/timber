@@ -1,5 +1,5 @@
 //! `timber rebuild`: the drive's record of the versions published and of
-//! the environments' reports, rebuilt into the keeper from what the store
+//! the installations' reports, rebuilt into the keeper from what the store
 //! and git hold, so a host's copy of the drive's store that was lost is
 //! given back to the same state
 //! (every-record-is-readable-with-no-timber-process-running,
@@ -21,7 +21,7 @@
 //! timbers-records-are-events-of-its-store-for-each-drive). A tag whose
 //! name the store does not hold gets no publish, as a publish that
 //! stopped before its index records none. Each report attached in the
-//! store beside such an index, of an environment the policy declares for
+//! store beside such an index, of an installation the policy declares for
 //! the component, that the keeper lacks is recorded as signed.
 //!
 //! Every read comes before any record: the landing first, then the
@@ -41,7 +41,7 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    utc, version_name, Branch, Claim, ComponentName, Digest, EnvironmentReport, Held, IndexMeta,
+    utc, version_name, Branch, Claim, ComponentName, Digest, Held, IndexMeta, InstallationReport,
     Link, Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source,
     Version, Why,
 };
@@ -76,7 +76,7 @@ pub struct RebuildAsk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rebuilt {
     pub entries: Vec<(Publish, SeamResult<RecordedAs>)>,
-    pub reports: Vec<(EnvironmentReport, SeamResult<RecordedAs>)>,
+    pub reports: Vec<(InstallationReport, SeamResult<RecordedAs>)>,
 }
 
 impl Serialize for Rebuilt {
@@ -96,7 +96,7 @@ impl Serialize for Rebuilt {
             .map(|(report, answer)| {
                 let mut value = answer_json(answer);
                 value["report"] = json!({
-                    "environment": report.environment,
+                    "installation": report.installation,
                     "component": report.component,
                     "channel": report.channel,
                     "index": report.index,
@@ -117,12 +117,12 @@ impl Serialize for Rebuilt {
 /// did not land, or whose name the store does not hold, or whose index
 /// it does not hold, is passed over; every other answer that is not a
 /// record is the whole answer, and nothing is recorded. The keeper read
-/// as last read is unreadable with its words, whatever environments the
+/// as last read is unreadable with its words, whatever installations the
 /// policy declares.
 pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult<Rebuilt> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let declared = declared(seams, &landed)?;
-    let environments = seams.policy.environments(landed.revision())?;
+    let installations = seams.policy.installations(landed.revision())?;
     let mut entries = Vec::new();
     let mut reports = Vec::new();
     for component in &declared.components {
@@ -193,29 +193,29 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
             });
         }
 
-        // Each report attached beside those indexes, of an environment the
+        // Each report attached beside those indexes, of an installation the
         // policy declares for the component, that the keeper, read from
         // its source, lacks (timber-records-a-report-before-it-attaches-it).
-        for environment in environments
+        for installation in installations
             .iter()
             .filter(|e| e.channel.component_name() == component.name)
         {
-            let kept = acted_reports(seams.ledger.as_ref(), &environment.name, &component.name)?;
+            let kept = acted_reports(seams.ledger.as_ref(), &installation.name, &component.name)?;
             for index in &indexes {
                 for envelope in seams.store.claims_of(index)? {
                     let Some(report) = Claim::from_envelope(&envelope)
                         .as_ref()
                         .and_then(Reported::of)
                         .filter(|r| {
-                            r.environment == environment.name && r.component == component.name
+                            r.installation == installation.name && r.component == component.name
                         })
                     else {
                         continue;
                     };
                     let held = kept.attached.iter().any(|r| r.envelope == envelope);
                     reports.push((
-                        EnvironmentReport {
-                            environment: environment.name.clone(),
+                        InstallationReport {
+                            installation: installation.name.clone(),
                             component: component.name.clone(),
                             channel: report.channel,
                             index: index.clone(),
@@ -230,7 +230,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
 
     // The keeper read from its source alone, the last read before any
     // record: one answering as last read is unreadable with its words,
-    // whether or not the policy declares an environment whose reports
+    // whether or not the policy declares an installation whose reports
     // said so (nothing-acts-on-a-chain-read-as-last-read).
     if let Read::Kept { at, said } = seams.ledger.read()? {
         return Err(SeamError::unreadable(

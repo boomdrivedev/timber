@@ -1,4 +1,4 @@
 # A target setting of a number no setting carries.
-[environments.site]
+[installations.site]
 channel = "stable"
 target.pushed = { share = nan }

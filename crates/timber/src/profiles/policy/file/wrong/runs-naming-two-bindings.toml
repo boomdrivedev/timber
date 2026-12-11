@@ -1,4 +1,4 @@
 # A runs naming two bindings, a CI service and a kind.
-[environments.site]
+[installations.site]
 channel = "stable"
 runs = { ci = "github-actions", kind = "timber/apply" }

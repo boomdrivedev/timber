@@ -3,7 +3,7 @@ source: crates/timber/src/profiles/policy/file/tests.rs
 expression: "asked(&text, &givens)"
 input_file: crates/timber/src/profiles/policy/file/wrong/a-fragment-not-well-formed.toml
 ---
-acceptance, layout, channels, the channel beta, environments, cache, declarations: the policy (policy file) could not read the givens' fragment givens.toml; it said: TOML parse error at line 1, column 15
+acceptance, layout, channels, the channel beta, installations, cache, declarations: the policy (policy file) could not read the givens' fragment givens.toml; it said: TOML parse error at line 1, column 15
   |
 1 | [channels.beta
   |               ^

@@ -30,7 +30,7 @@ names the profiles a host binds.
 - **The policy in the repository.** `.config/timber.toml` at the landed
   revision says what the repository publishes and through which
   projections, the signers and what each may claim, what each audience
-  requires, the channels, and the environments with their targets.
+  requires, the channels, and the installations with their targets.
 - **Moves signed by whoever makes them.** There is no gate: main's CI
   job runs `timber follow` as a step of its own after `timber publish`,
   moving `beta` signed by main's workflow identity, which the policy
@@ -124,7 +124,7 @@ to the given ones (118):
   signing as the host's short name, which that public half fixes (C.8;
   see [signers](/guides/integrations/signers/)). Every other
   command signs nothing, `timber promote` among them.
-- **The credentials**: none, so an environment whose target names a
+- **The credentials**: none, so an installation whose target names a
   credential is unreadable, naming it and the file.
 
 A file that names a table binds exactly what it names, and leaves the
@@ -216,7 +216,7 @@ the repository's own refs. An empty file is no file.
   `refs/timber/ledger/`, which held a chain before the store did, is
   read or written.
 - `[credentials]` names each credential a target's own tool reads, by
-  the name an environment's target table gives it, as the path of a file
+  the name an installation's target table gives it, as the path of a file
   holding only that credential, absolute or beginning `~/` (118). The
   file never holds a credential, and the binding never opens the file a
   path names: it hands the path to the target, which hands it to its
@@ -642,8 +642,8 @@ with none named, any member that may claim one may (129). An approver
 that may not claim a promotion is unreadable naming the table and the
 name, and so is one that is no member, a host key's or a key service's,
 since a person's move counts only through a member's signature. You
-write it on the channel you mean, or on a manual environment for the
-channel that environment makes, never under a channel an environment
+write it on the channel you mean, or on a manual installation for the
+channel that installation makes, never under a channel an installation
 makes. It narrows who signs a person's move and never widens it, and an
 empty list is unreadable, since it would read as naming no one:
 
@@ -704,18 +704,18 @@ A table of the other form, one under a component the file does not
 declare, or one naming a component with `component = "<name>"`, is
 unreadable naming the table and the form to use.
 
-An environment's words make channels too. `policy = "manual"` gives the
-environment a channel of its own, named for it and bound to the channel
+An installation's words make channels too. `policy = "manual"` gives the
+installation a channel of its own, named for it and bound to the channel
 it names, so it waits on a promotion (41, 97); `after` gives it one bound
-to the channel the environments it names follow:
+to the channel the installations it names follow:
 
 ```toml
-[environments.us]
+[installations.us]
 channel = "stable"
 policy = "manual"           # makes us, bound to stable
 approvers = ["chuck"]       # only chuck may say yes to us
 
-[environments.eu]
+[installations.eu]
 channel = "stable"
 after = ["us"]              # makes eu, bound to us
 ```
@@ -723,25 +723,25 @@ after = ["us"]              # makes eu, bound to us
 These are listed like a channel of your own and are promoted by the
 signers but members `[signers]` lets claim a promotion, as a given
 channel is. Who
-may say yes to a manual environment is its own `approvers`, which the
+may say yes to a manual installation is its own `approvers`, which the
 channel it makes takes as who may sign a person's move of it. A line under a made channel adds claims; one that
 changes how it moves, or names `approvers`, is unreadable naming its
-table, since the environment's words say both.
+table, since the installation's words say both.
 
-An environment's table holds `channel`, `policy`, `after`, `target`,
-and `approvers` where the environment is manual, and no other key: a
+An installation's table holds `channel`, `policy`, `after`, `target`,
+and `approvers` where the installation is manual, and no other key: a
 target's own settings sit in the target's table, and a key such as
-`bucket` written on the environment is unreadable naming the table and
-the key (C.10). `approvers` on an environment whose policy is `auto` is
+`bucket` written on the installation is unreadable naming the table and
+the key (C.10). `approvers` on an installation whose policy is `auto` is
 unreadable the same way, naming the field, since it names no one who
 could be asked (C.10). `policy` other
 than `auto` or `manual`, a made channel named as any channel the
-fragment holds, held or not, environments named in `after` that follow
-two channels, an environment not declared, or one that comes after
-itself, is unreadable naming the table. A manual environment's channel
+fragment holds, held or not, installations named in `after` that follow
+two channels, an installation not declared, or one that comes after
+itself, is unreadable naming the table. A manual installation's channel
 moves by `timber promote`; an `after` channel moves at `timber follow`
-to the version the environments it names last reported they run, never
-at an apply, as [the targets page](/guides/integrations/targets/#an-environment-after-another)
+to the version the installations it names last reported they run, never
+at an apply, as [the targets page](/guides/integrations/targets/#an-installation-after-another)
 says.
 
 The policy lists a repository's channels, each with its component and
@@ -1267,7 +1267,7 @@ main's CI job holds the key the policy names among the promoters of
 the policy names among `stable`'s approvers, and moves it with `timber
 promote`. Each developer's laptop and each agent host pushes to
 quarantine with a signer the policy admits for that, and none of them
-moves a channel. Environments subscribe to the channels and converge
+moves a channel. Installations subscribe to the channels and converge
 through the [targets](/guides/integrations/targets/) the
 repository binds, each apply checking the move it runs.
 
@@ -1281,4 +1281,4 @@ repository binds, each apply checking the move it runs.
   rollback is one more.
 - Every policy: a file in your repository, at the revision that landed.
 - Nothing hosted: no account with anyone, no service in the path from a
-  landing to an environment.
+  landing to an installation.

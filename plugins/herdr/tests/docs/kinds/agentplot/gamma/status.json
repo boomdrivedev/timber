@@ -25,14 +25,14 @@
         "push_refusal": null
       }
     },
-    "environments": {
+    "installations": {
       "answer": "unreadable",
       "unreadable": {
         "source": {
           "seam": "target",
           "profile": "kubernetes, prod"
         },
-        "what": "the environments of agentplot/gamma",
+        "what": "the installations of agentplot/gamma",
         "said": "Unauthorized\n"
       }
     },

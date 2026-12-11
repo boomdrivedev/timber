@@ -8,7 +8,7 @@ use std::fs;
 
 use crate::world::World;
 use timber_core::{
-    overview, row, status, Ask, Channel, ChannelStatus, EnvironmentCounts, Head, HeadAt, History,
+    overview, row, status, Ask, Channel, ChannelStatus, Head, HeadAt, History, InstallationCounts,
     Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, Shown, StatusAsk, LOCAL,
     NOTES,
 };
@@ -488,11 +488,11 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
     assert_eq!(answer.published, before.published);
     assert!(answer.published.is_ok(), "{:?}", answer.published);
     assert_eq!(
-        answer.environments.as_ref().err(),
+        answer.installations.as_ref().err(),
         Some(&SeamError::Unreadable(u.clone())),
-        "the environments are not the landing's answer"
+        "the installations are not the landing's answer"
     );
-    assert!(before.environments.is_ok(), "{:?}", before.environments);
+    assert!(before.installations.is_ok(), "{:?}", before.installations);
     assert!(
         world.fakes.ledger.calls()[asked_of_ledger..]
             .iter()
@@ -672,7 +672,7 @@ fn a_tag_the_history_does_not_hold_leaves_that_versions_notes_unreadable_and_the
     assert_eq!(notes[1]["notes"]["answer"], "ok", "{json}");
 }
 
-// Requirement: Status shows every environment the policy declares
+// Requirement: Status shows every installation the policy declares
 
 /// The signer whose reports count, which the policy lets claim one.
 fn deployer() -> timber_seams::NamedSigner {
@@ -704,13 +704,14 @@ fn lets_report(world: &World) {
 fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approvers: &[&str]) {
     world.fakes.policy.declares_at(
         &world.history().head(&world.main).unwrap(),
-        timber_seams::DeclaredEnvironment {
-            name: env(name),
+        timber_seams::DeclaredInstallation {
+            name: inst(name),
             channel: channel.clone(),
             waits,
             approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
             target: None,
             applied_by: None,
+            address: None,
         },
     );
 }
@@ -720,13 +721,14 @@ fn declares(world: &World, name: &str, channel: &ChannelId, waits: bool, approve
 fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_by: AppliedBy) {
     world.fakes.policy.declares_at(
         &world.history().head(&world.main).unwrap(),
-        timber_seams::DeclaredEnvironment {
-            name: env(name),
+        timber_seams::DeclaredInstallation {
+            name: inst(name),
             channel: channel.clone(),
             waits: false,
             approvers: vec![],
             target: None,
             applied_by: Some(applied_by),
+            address: None,
         },
     );
 }
@@ -740,25 +742,30 @@ fn held_chain(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Dig
     promoted(world, channel, versions)
 }
 
-/// The environments' part of `overview`, answered.
-fn environments_of(overview: &Overview) -> &timber_core::Environments {
-    match &overview.environments {
-        Ok(environments) => environments,
-        Err(not) => panic!("the environments answered {not:?}"),
+/// The installations' part of `overview`, answered.
+fn installations_of(overview: &Overview) -> &timber_core::Installations {
+    match &overview.installations {
+        Ok(installations) => installations,
+        Err(not) => panic!("the installations answered {not:?}"),
     }
 }
 
-/// The environment `name` of `overview`'s environments.
-fn one<'o>(overview: &'o Overview, name: &str) -> &'o timber_core::EnvironmentStatus {
-    environments_of(overview)
-        .environments
+/// The installation `name` of `overview`'s installations.
+fn one<'o>(overview: &'o Overview, name: &str) -> &'o timber_core::InstallationStatus {
+    installations_of(overview)
+        .installations
         .iter()
-        .find(|e| e.environment == env(name))
-        .unwrap_or_else(|| panic!("no environment {name} in {:?}", overview.environments))
+        .find(|e| e.installation == inst(name))
+        .unwrap_or_else(|| panic!("no installation {name} in {:?}", overview.installations))
 }
 
-fn counts(converged: usize, behind: usize, waiting: usize, unreadable: usize) -> EnvironmentCounts {
-    EnvironmentCounts {
+fn counts(
+    converged: usize,
+    behind: usize,
+    waiting: usize,
+    unreadable: usize,
+) -> InstallationCounts {
+    InstallationCounts {
         converged,
         behind,
         waiting,
@@ -784,7 +791,7 @@ fn absent_what<T: std::fmt::Debug>(answer: &timber_seams::SeamResult<T>) -> Stri
 }
 
 #[test]
-fn status_carries_what_runs_each_environments_apply() {
+fn status_carries_what_runs_each_installations_apply() {
     let mut world = World::new();
     let production = world.fakes.target(&TargetProfile::new("fake"));
     declare(&world, &stable(), None);
@@ -797,13 +804,13 @@ fn status_carries_what_runs_each_environments_apply() {
     assert_eq!(one(&answer, "desk").applied_by, None);
     assert!(production.calls().is_empty(), "status asked the target");
     let json = serde_json::to_value(&answer).unwrap();
-    let environments = &json["environments"]["value"]["environments"];
+    let installations = &json["installations"]["value"]["installations"];
     let named = |name: &str| {
-        environments
+        installations
             .as_array()
             .unwrap()
             .iter()
-            .find(|e| e["environment"] == name)
+            .find(|e| e["installation"] == name)
             .unwrap_or_else(|| panic!("no {name} in {json}"))
             .clone()
     };
@@ -816,7 +823,7 @@ fn status_carries_what_runs_each_environments_apply() {
 }
 
 #[test]
-fn a_waiting_environment_whose_own_channel_is_behind_the_one_it_is_bound_to_is_waiting() {
+fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_waiting() {
     let world = World::new();
     let desk = of("lib", "desk");
     lets_report(&world);
@@ -844,7 +851,7 @@ fn a_waiting_environment_whose_own_channel_is_behind_the_one_it_is_bound_to_is_w
         })
     );
     assert_eq!(desk_status.approvers, [SignerId::new("ops")]);
-    assert_eq!(environments_of(&answer).counts, counts(0, 0, 1, 0));
+    assert_eq!(installations_of(&answer).counts, counts(0, 0, 1, 0));
 
     // Its own channel moved on, its converge due, it is behind and waits
     // on no one.
@@ -866,7 +873,7 @@ fn a_waiting_environment_whose_own_channel_is_behind_the_one_it_is_bound_to_is_w
 }
 
 #[test]
-fn a_policy_letting_no_signer_report_leaves_every_environment_unread_saying_so() {
+fn a_policy_letting_no_signer_report_leaves_every_installation_unread_saying_so() {
     let world = World::new();
     declare(&world, &stable(), None);
     declares(&world, "srv", &stable(), false, &[]);
@@ -883,7 +890,7 @@ fn a_policy_letting_no_signer_report_leaves_every_environment_unread_saying_so()
     for name in ["srv", "eu"] {
         let what = absent_what(&one(&answer, name).runs);
         assert!(
-            what.contains(&format!("environment {name} of lib")),
+            what.contains(&format!("installation {name} of lib")),
             "{what}"
         );
         assert!(
@@ -891,11 +898,11 @@ fn a_policy_letting_no_signer_report_leaves_every_environment_unread_saying_so()
             "{what}"
         );
     }
-    assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 2));
+    assert_eq!(installations_of(&answer).counts, counts(0, 0, 0, 2));
 }
 
 #[test]
-fn one_component_asked_shows_its_channels_and_environments_alone_and_counts_them() {
+fn one_component_asked_shows_its_channels_and_installations_alone_and_counts_them() {
     let world = World::new();
     let site = of("web", "stable");
     lets_report(&world);
@@ -915,20 +922,20 @@ fn one_component_asked_shows_its_channels_and_environments_alone_and_counts_them
         .map(|c| &c.declared.channel)
         .collect();
     assert_eq!(channels, [&site]);
-    let names: Vec<_> = environments_of(&answer)
-        .environments
+    let names: Vec<_> = installations_of(&answer)
+        .installations
         .iter()
-        .map(|e| e.environment.clone())
+        .map(|e| e.installation.clone())
         .collect();
-    assert_eq!(names, [env("edge")]);
-    assert_eq!(environments_of(&answer).counts, counts(0, 0, 0, 1));
+    assert_eq!(names, [inst("edge")]);
+    assert_eq!(installations_of(&answer).counts, counts(0, 0, 0, 1));
     let everything = asked(&world, &ask(&world));
     assert_eq!(channels_of(&everything).len(), 2);
-    assert_eq!(environments_of(&everything).environments.len(), 2);
+    assert_eq!(installations_of(&everything).installations.len(), 2);
 }
 
 #[test]
-fn reports_the_keeper_cannot_read_leave_what_the_environment_runs_unreadable_with_its_words() {
+fn reports_the_keeper_cannot_read_leave_what_the_installation_runs_unreadable_with_its_words() {
     let world = World::new();
     lets_report(&world);
     declare(&world, &stable(), None);
@@ -965,7 +972,7 @@ fn status_answers_the_keepers_sync_beside_the_channels() {
     assert!(answer.channels.is_ok(), "{:?}", answer.channels);
 }
 
-// Requirement: The versions between what an environment runs and what it
+// Requirement: The versions between what an installation runs and what it
 // should
 
 /// `lib` tagged each of `versions` in turn, the first at the head and
@@ -1054,7 +1061,7 @@ fn two_versions_ahead_are_named_with_their_tags_revisions_and_notes_as_the_chang
         "status asked the store for the notes"
     );
     let json = serde_json::to_value(&answer).unwrap();
-    let srv = &json["environments"]["value"]["environments"][0];
+    let srv = &json["installations"]["value"]["installations"][0];
     assert_eq!(srv["between"]["answer"], "ok", "{json}");
     assert_eq!(srv["between"]["value"]["direction"], "ahead", "{json}");
     assert_eq!(
@@ -1192,7 +1199,7 @@ fn repository() -> RepositoryName {
 }
 
 #[test]
-fn a_row_names_every_channels_head_and_the_environments_counts() {
+fn a_row_names_every_channels_head_and_the_installations_counts() {
     let world = World::new();
     lets_report(&world);
     declare(&world, &beta(), None);
@@ -1224,37 +1231,37 @@ fn a_row_names_every_channels_head_and_the_environments_counts() {
             },
         ])
     );
-    assert_eq!(row.environments, Ok(counts(1, 1, 0, 0)));
+    assert_eq!(row.installations, Ok(counts(1, 1, 0, 0)));
     assert_eq!(
-        row.environments.as_ref().ok(),
-        answer.environments.as_ref().ok().map(|e| &e.counts)
+        row.installations.as_ref().ok(),
+        answer.installations.as_ref().ok().map(|e| &e.counts)
     );
     let json = serde_json::to_value(&row).unwrap();
     assert_eq!(json["repository"]["owner"], "o", "{json}");
     assert_eq!(json["heads"]["value"][1]["at"]["value"]["state"], "at");
     assert_eq!(
-        json["environments"],
+        json["installations"],
         serde_json::json!({
             "answer": "ok",
             "value": { "converged": 1, "behind": 1, "waiting": 0, "unreadable": 0 },
         })
     );
 
-    // The environments' part's own answer where it gives no counts.
+    // The installations' part's own answer where it gives no counts.
     world.fakes.policy.fault(
-        timber_fakes::PolicyOp::Environments,
+        timber_fakes::PolicyOp::Installations,
         Fault::Unreadable("policy file: expected `]`".into()),
         Times::Once,
     );
     let answer = asked(&world, &ask(&world));
     let row = timber_core::row(&repository(), &answer);
-    let Err(SeamError::Unreadable(u)) = &row.environments else {
-        panic!("the row's environments answered {:?}", row.environments)
+    let Err(SeamError::Unreadable(u)) = &row.installations else {
+        panic!("the row's installations answered {:?}", row.installations)
     };
     assert_eq!(u.said.as_deref(), Some("policy file: expected `]`"));
     assert_eq!(
-        row.environments.as_ref().err(),
-        answer.environments.as_ref().err()
+        row.installations.as_ref().err(),
+        answer.installations.as_ref().err()
     );
 }
 
@@ -1283,8 +1290,8 @@ fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
 /// The signer whose reports the policy lets count.
 const DEPLOYER: &str = "deployer";
 
-fn env(name: &str) -> timber_seams::EnvironmentName {
-    timber_seams::EnvironmentName::new(name)
+fn inst(name: &str) -> timber_seams::InstallationName {
+    timber_seams::InstallationName::new(name)
 }
 
 /// A digest the fake store holds, which a chain may have moved to.
@@ -1315,18 +1322,18 @@ fn attach_claim(
     envelope
 }
 
-/// A report of `environment` of `lib`, which follows `channel`, running
+/// A report of `installation` of `lib`, which follows `channel`, running
 /// `version` at `index`, from an apply at `at`, by `signer`, attached to
 /// the index: its envelope.
 fn reported_by(
     world: &World,
     signer: &str,
-    (environment, channel): (&str, &ChannelId),
+    (installation, channel): (&str, &ChannelId),
     (version, index): (&str, &Digest),
     at: u64,
 ) -> Envelope {
     let report = timber_core::Reported {
-        environment: env(environment),
+        installation: inst(installation),
         component: channel.component_name(),
         channel: channel.name.clone(),
         version: Version::new(version),
@@ -1345,8 +1352,8 @@ fn reported_by(
     world
         .fakes
         .ledger
-        .record(&Record::Report(timber_seams::EnvironmentReport {
-            environment: report.environment.clone(),
+        .record(&Record::Report(timber_seams::InstallationReport {
+            installation: report.installation.clone(),
             component: report.component.clone(),
             channel: report.channel.clone(),
             index: index.clone(),
@@ -1354,4 +1361,58 @@ fn reported_by(
         }))
         .unwrap();
     envelope
+}
+
+// Requirement: A report signed under the key of before reads as made
+
+#[test]
+fn a_report_of_before_counts_in_status() {
+    let world = World::new();
+    lets_report(&world);
+    declare(&world, &stable(), None);
+    declares(&world, "srv", &stable(), false, &[]);
+    let chain = held_chain(&world, &stable(), &["0.1.0"]);
+    let index = &chain[0].1.to.index;
+    let report = timber_core::Reported {
+        installation: inst("srv"),
+        component: stable().component_name(),
+        channel: stable().name.clone(),
+        version: Version::new("0.1.0"),
+        index: index.clone(),
+        runs: index.clone(),
+        converged_at: "2026-10-31T09:00:00Z".into(),
+        at: AT,
+    };
+    let mut body = serde_json::to_value(&report).unwrap();
+    let srv = body
+        .as_object_mut()
+        .unwrap()
+        .remove("installation")
+        .unwrap();
+    body["environment"] = srv; // boom: allow environment
+    let envelope = attach_claim(
+        &world,
+        index,
+        DEPLOYER,
+        timber_seams::ClaimKind::Report,
+        body,
+    );
+    world
+        .fakes
+        .ledger
+        .record(&Record::Report(timber_seams::InstallationReport {
+            installation: inst("srv"),
+            component: report.component.clone(),
+            channel: report.channel.clone(),
+            index: index.clone(),
+            envelope: envelope.clone(),
+        }))
+        .unwrap();
+
+    let answer = asked(&world, &ask(&world));
+    let srv = one(&answer, "srv");
+    let runs = srv.runs.as_ref().expect("srv's report of before counts");
+    assert_eq!(&runs.index, index);
+    assert_eq!(runs.claim, envelope.digest());
+    assert_eq!(srv.state, Ok(timber_core::State::Converged));
 }

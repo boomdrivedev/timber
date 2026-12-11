@@ -1,5 +1,5 @@
 //! The fake target: a target that is pushed to, answering desired with
-//! the head the core hands it; per environment, what it runs or that it
+//! the head the core hands it; per installation, what it runs or that it
 //! cannot be read; whether it holds a marker of what it applied; and the
 //! settings keys it reads (timber-keeps-no-credential), as a test
 //! scripts it. Beside it, the fake maker of targets from definitions,
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use timber_seams::{
-    Adapters, Digest, Environment, EnvironmentName, Head, Running, Seam, SeamError, SeamResult,
+    Adapters, Digest, Head, Installation, InstallationName, Running, Seam, SeamError, SeamResult,
     Source, Target, TargetProfile, Verified,
 };
 
@@ -29,13 +29,13 @@ pub enum TargetOp {
 /// marker.
 pub const NO_MARKER: &str = "the fake target holds no marker of what it applied";
 
-/// What each environment runs, whether it can be read, whether the
+/// What each installation runs, whether it can be read, whether the
 /// target holds a marker, the settings keys it reads, and the time an
 /// apply stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetState {
-    running: BTreeMap<EnvironmentName, Running>,
-    unreadable: BTreeMap<EnvironmentName, String>,
+    running: BTreeMap<InstallationName, Running>,
+    unreadable: BTreeMap<InstallationName, String>,
     marker: bool,
     reads: Option<BTreeSet<String>>,
     now: String,
@@ -51,7 +51,7 @@ impl Default for FakeTarget {
 }
 
 impl FakeTarget {
-    /// A target whose environments run nothing, which holds a marker of
+    /// A target whose installations run nothing, which holds a marker of
     /// what it applies and reads every settings key.
     pub fn new() -> Self {
         Fake::with(
@@ -66,16 +66,16 @@ impl FakeTarget {
         )
     }
 
-    /// `environment` runs what `running` says.
-    pub fn runs(&self, environment: &EnvironmentName, running: Running) {
-        self.state().running.insert(environment.clone(), running);
+    /// `installation` runs what `running` says.
+    pub fn runs(&self, installation: &InstallationName, running: Running) {
+        self.state().running.insert(installation.clone(), running);
     }
 
-    /// `environment`'s state cannot be read, for the reason `words` give.
-    pub fn unreadable(&self, environment: &EnvironmentName, words: impl Into<String>) {
+    /// `installation`'s state cannot be read, for the reason `words` give.
+    pub fn unreadable(&self, installation: &InstallationName, words: impl Into<String>) {
         self.state()
             .unreadable
-            .insert(environment.clone(), words.into());
+            .insert(installation.clone(), words.into());
     }
 
     /// From now the target holds no marker of what it applied: current
@@ -85,7 +85,7 @@ impl FakeTarget {
         self.state().marker = false;
     }
 
-    /// From now the target reads `keys` of an environment's settings and
+    /// From now the target reads `keys` of an installation's settings and
     /// no other: desired, current and apply answer unreadable naming the
     /// first other key, and nothing is applied
     /// (timber-keeps-no-credential).
@@ -99,86 +99,86 @@ impl FakeTarget {
     }
 }
 
-fn runs(environment: &Environment) -> String {
-    format!("what {} runs", environment.name)
+fn runs(installation: &Installation) -> String {
+    format!("what {} runs", installation.name)
 }
 
 impl TargetState {
-    /// Unreadable naming the first key of `environment`'s settings the
+    /// Unreadable naming the first key of `installation`'s settings the
     /// target does not read, where it reads only some
     /// (timber-keeps-no-credential).
-    fn settings(&self, environment: &Environment, source: &Source) -> SeamResult<()> {
-        let (Some(reads), Some(settings)) = (&self.reads, environment.settings.as_object()) else {
+    fn settings(&self, installation: &Installation, source: &Source) -> SeamResult<()> {
+        let (Some(reads), Some(settings)) = (&self.reads, installation.settings.as_object()) else {
             return Ok(());
         };
         match settings.keys().find(|key| !reads.contains(*key)) {
             None => Ok(()),
             Some(key) => Err(SeamError::unreadable(
                 source,
-                format!("setting {key} of {}", environment.name),
+                format!("setting {key} of {}", installation.name),
                 Some(format!("the fake target reads no setting {key}")),
             )),
         }
     }
 
-    fn running(&self, environment: &Environment, source: &Source) -> SeamResult<&Running> {
+    fn running(&self, installation: &Installation, source: &Source) -> SeamResult<&Running> {
         if !self.marker {
             return Err(SeamError::unreadable(
                 source,
-                runs(environment),
+                runs(installation),
                 Some(NO_MARKER.into()),
             ));
         }
-        if let Some(words) = self.unreadable.get(&environment.name) {
+        if let Some(words) = self.unreadable.get(&installation.name) {
             return Err(SeamError::unreadable(
                 source,
-                runs(environment),
+                runs(installation),
                 Some(words.clone()),
             ));
         }
         self.running
-            .get(&environment.name)
-            .ok_or_else(|| SeamError::absent(source, runs(environment)))
+            .get(&installation.name)
+            .ok_or_else(|| SeamError::absent(source, runs(installation)))
     }
 }
 
 impl Target for FakeTarget {
     /// The head the core handed, as a target that is pushed to answers
     /// it: its digest, or its absent where the channel is empty.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        let given = json!({ "environment": environment });
-        let what = format!("the head of channel {}", environment.channel);
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        let given = json!({ "installation": installation });
+        let what = format!("the head of channel {}", installation.channel);
         self.ask(TargetOp::Desired, given, what, |s, source| {
-            s.settings(environment, source)?;
+            s.settings(installation, source)?;
             head()
         })
     }
 
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        let given = json!({ "environment": environment });
-        self.ask(TargetOp::Current, given, runs(environment), |s, source| {
-            s.settings(environment, source)?;
-            s.running(environment, source).map(|r| r.digest.clone())
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        let given = json!({ "installation": installation });
+        self.ask(TargetOp::Current, given, runs(installation), |s, source| {
+            s.settings(installation, source)?;
+            s.running(installation, source).map(|r| r.digest.clone())
         })
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        let given = json!({ "environment": environment, "version": version });
-        self.ask(TargetOp::Apply, given, runs(environment), |s, source| {
-            s.settings(environment, source)?;
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        let given = json!({ "installation": installation, "version": version });
+        self.ask(TargetOp::Apply, given, runs(installation), |s, source| {
+            s.settings(installation, source)?;
             let running = Running {
                 digest: version.index().clone(),
                 converged_at: s.now.clone(),
             };
-            s.running.insert(environment.name.clone(), running);
+            s.running.insert(installation.name.clone(), running);
             Ok(())
         })
     }
 
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        let given = json!({ "environment": environment });
-        self.ask(TargetOp::Report, given, runs(environment), |s, source| {
-            s.running(environment, source).cloned()
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        let given = json!({ "installation": installation });
+        self.ask(TargetOp::Report, given, runs(installation), |s, source| {
+            s.running(installation, source).cloned()
         })
     }
 }

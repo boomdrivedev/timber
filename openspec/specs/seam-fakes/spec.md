@@ -55,7 +55,7 @@ holds (the revisions a branch has landed and their verdicts, the
 outputs a build leaves and their identities and outcomes, the policy
 for each audience, each channel with its component, and how each
 channel moves, the signers and their identities, a projection's
-ecosystem, an environment's channel head and what it runs), and SHALL
+ecosystem, an installation's channel head and what it runs), and SHALL
 share that state with every copy the test hands to the core.
 
 #### Scenario: A landing scripted for one test
@@ -298,30 +298,11 @@ asking with the checkout it was given.
 - **WHEN** the core asks the fake build what a checkout no test scripted left
 - **THEN** the answer is an empty list
 
-### Requirement: The fake policy answers the environments a test sets
-
-The fake policy SHALL answer environments, at a revision, the
-environments a test set for that revision, ordered by component and then
-name, each with its channel, whether it waits, its approvers and its
-target's profile and settings, and an empty list at a revision given
-none; the call SHALL be recorded and faultable as policy-for and
-channels are (136).
-
-#### Scenario: Environments set by the test
-
-- **WHEN** a test sets `cache` of `web`, following `beta` of `web` with the target `nix_cache` and settings, at one revision, and asks environments at that revision and another
-- **THEN** the first answer is `cache` of `web` as set, and the second an empty list
-
-#### Scenario: Environments made to fail
-
-- **WHEN** a test scripts environments to answer unreadable
-- **THEN** environments answers unreadable carrying the scripted words, and the call is recorded
-
 ### Requirement: The fake target answers the head it is handed
 
 The fake target SHALL answer desired with the head the core hands it,
 as a target that is pushed to does (88), and SHALL hold, per
-environment, what it runs, or that it cannot be read, as a test sets.
+installation, what it runs, or that it cannot be read, as a test sets.
 Every call SHALL be recorded.
 
 #### Scenario: The head handed
@@ -337,24 +318,24 @@ applied (119).
 
 #### Scenario: A fake that holds no marker
 
-- **WHEN** a test says the fake target holds no marker, and a version is applied to an environment
+- **WHEN** a test says the fake target holds no marker, and a version is applied to an installation
 - **THEN** current and report answer unreadable naming why, and the apply is recorded
 
 ### Requirement: The fake target reads only the settings a test lets it
 
 The fake target SHALL read only the settings keys a test lets it read,
 answering desired, current and apply unreadable naming the first other
-key of an environment's settings, with nothing applied (45).
+key of an installation's settings, with nothing applied (45).
 
 #### Scenario: A settings key the fake does not read
 
-- **WHEN** a test lets the fake read `cache`, and an environment's settings hold `cache` and `token`
+- **WHEN** a test lets the fake read `cache`, and an installation's settings hold `cache` and `token`
 - **THEN** apply answers unreadable naming `token`, and nothing is applied
 
-### Requirement: The fake policy lists a channel that comes after environments
+### Requirement: The fake policy lists a channel that comes after installations
 
 A test SHALL be able to script the fake policy with a bound channel
-coming after the environments it names, and with a policy for that
+coming after the installations it names, and with a policy for that
 channel requiring a report of each. The fake policy SHALL answer both
 as scripted, recording each call and faultable like every other (B.5).
 
@@ -516,7 +497,7 @@ it.
 ### Requirement: The fake keeper keeps policies
 
 The fake keeper SHALL keep in memory each policy it is given, holding
-one once where its newest declares the same environments and channels
+one once where its newest declares the same installations and channels
 while it is reachable, and writing it whatever it holds once a test
 makes it unreachable, as the keeper's contract says. It SHALL answer
 them back, record each call, and let a test script a policy's record
@@ -525,7 +506,7 @@ refused or unreadable while the other records are held.
 #### Scenario: A policy kept
 
 - **WHEN** the core records a policy through the fake keeper
-- **THEN** the fake keeper's calls name the record with the policy's revision, its environments and its channels, and its policies answer it
+- **THEN** the fake keeper's calls name the record with the policy's revision, its installations and its channels, and its policies answer it
 
 #### Scenario: A policy's record scripted unreadable
 
@@ -549,3 +530,22 @@ so the core's checks of a person's move are played over the fakes
 
 - **WHEN** a test scripts `desk` with no member, and the fake signer verifies an envelope `desk` signed
 - **THEN** it names `desk` and no member
+
+### Requirement: The fake policy answers the installations a test sets
+
+The fake policy SHALL answer installations, at a revision, the
+installations a test set for that revision, ordered by component and then
+name, each with its channel, whether it waits, its approvers and its
+target's profile and settings, and an empty list at a revision given
+none; the call SHALL be recorded and faultable as policy-for and
+channels are (136).
+
+#### Scenario: Installations set by the test
+
+- **WHEN** a test sets `cache` of `web`, following `beta` of `web` with the target `nix_cache` and settings, at one revision, and asks installations at that revision and another
+- **THEN** the first answer is `cache` of `web` as set, and the second an empty list
+
+#### Scenario: Installations made to fail
+
+- **WHEN** a test scripts installations to answer unreadable
+- **THEN** installations answers unreadable carrying the scripted words, and the call is recorded

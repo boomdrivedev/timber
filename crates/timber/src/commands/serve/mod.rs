@@ -96,7 +96,7 @@ pub enum Served {
 }
 
 /// The host's process at the core's address, over the host the
-/// environment places; exits 0 once idle or where another answers, and
+/// installation places; exits 0 once idle or where another answers, and
 /// with the answer's code where it cannot serve.
 pub fn run(_: &ServeArgs, out: &mut dyn Write) -> i32 {
     let answer = Host::of_environment().and_then(|host| serve_on(address(), &host, IDLE));

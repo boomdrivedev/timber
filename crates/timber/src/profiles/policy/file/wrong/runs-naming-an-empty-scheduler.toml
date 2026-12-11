@@ -1,4 +1,4 @@
 # A runs naming a scheduler of no name.
-[environments.site]
+[installations.site]
 channel = "stable"
 runs = { schedule = "" }

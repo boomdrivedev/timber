@@ -23,7 +23,7 @@ use timber_core::{
 use timber_fakes::{FakeLedger, FakeSigner, FakeStore, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
-    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, EnvironmentName, Held, Ledger,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, Held, InstallationName, Ledger,
     MemberId, Moved, NamedSigner, Outcome, OutputName, Promotion, Read, Report, Required,
     RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature, Signer, SignerId,
     Store, Version, Why,
@@ -53,7 +53,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -717,7 +717,7 @@ fn a_signed_move_is_judged_at_the_landed_head_when_it_is_recorded() {
         Why::Wanting {
             kind: ClaimKind::Review,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new("reviewer")],
         }
     );
@@ -844,7 +844,7 @@ fn an_acceptance_attached_counts_for_no_claim_and_stays_attached() {
         Why::Wanting {
             kind: ClaimKind::Acceptance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![SignerId::new(GATE)],
         }
     );
@@ -991,7 +991,7 @@ impl Ledger for Raced {
     }
     fn reports(
         &self,
-        e: &timber_seams::EnvironmentName,
+        e: &timber_seams::InstallationName,
         c: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         self.inner.reports(e, c)
@@ -1170,7 +1170,7 @@ fn the_answers_render_in_the_one_form() {
 /// The deployer, which the policy lets claim a report.
 const DEPLOYER: &str = "deployer";
 
-/// A report of `environment` on `index`, as the host that applied it
+/// A report of `installation` on `index`, as the host that applied it
 /// observed it, signed by `signer` and attached to the index in `store`;
 /// its envelope's digest.
 fn report_on(
@@ -1178,13 +1178,13 @@ fn report_on(
     revision: &Revision,
     index: &Digest,
     signer: &str,
-    environment: &str,
+    installation: &str,
 ) -> Digest {
     let theirs = FakeSigner::new();
     let id = SignerId::new(signer);
     theirs.hold(&id);
     let claim = Reported {
-        environment: EnvironmentName::new(environment),
+        installation: InstallationName::new(installation),
         component: ComponentName::new("lib"),
         channel: ChannelName::new("stable"),
         version: Version::new("0.2.0"),
@@ -1208,7 +1208,7 @@ fn after_first(reporters: Vec<NamedSigner>) -> Required {
             RequiredClaim {
                 kind: ClaimKind::Report,
                 check: None,
-                environment: Some(EnvironmentName::new("first")),
+                installation: Some(InstallationName::new("first")),
                 signers: reporters,
                 asked_of: AskedOf::Every,
             },
@@ -1260,19 +1260,19 @@ fn judged_at(
 }
 
 /// Whatever reports are attached, each by the deployer or by `desk`, of
-/// `first` or of another environment, on the index judged or another,
+/// `first` or of another installation, on the index judged or another,
 /// and whichever of the deployer, which may claim a report, and `desk`,
 /// which may claim reviews alone, the policy lists for the report of
 /// `first`: the requirement is satisfied only by a report of `first` on
 /// the index judged by a signer listed that may claim one, and is
-/// otherwise refused naming the environment and the signers listed; no
+/// otherwise refused naming the installation and the signers listed; no
 /// other report counts; and every report stays attached
 /// (a-claim-counts-only-through-a-signer-the-policy-names,
 /// an-after-channel-moves-only-to-what-every-environment-last-reported).
 /// Each case reads a real history, so fewer cases run than proptest's
 /// default.
 #[test]
-fn a_report_counts_only_of_the_environment_required_on_the_index_judged_by_a_listed_reporter() {
+fn a_report_counts_only_of_the_installation_required_on_the_index_judged_by_a_listed_reporter() {
     let Two {
         world,
         first,
@@ -1288,8 +1288,8 @@ fn a_report_counts_only_of_the_environment_required_on_the_index_judged_by_a_lis
         for (by_deployer, of_first, on_judged) in attached {
             let index = if on_judged { &second } else { &first };
             let signer = if by_deployer { DEPLOYER } else { "desk" };
-            let environment = if of_first { "first" } else { "second" };
-            let report = report_on(&store, &world.head, index, signer, environment);
+            let installation = if of_first { "first" } else { "second" };
+            let report = report_on(&store, &world.head, index, signer, installation);
             if by_deployer && of_first && on_judged && deployer_listed {
                 counting.push(report);
             } else {
@@ -1312,7 +1312,7 @@ fn a_report_counts_only_of_the_environment_required_on_the_index_judged_by_a_lis
                 Why::Wanting {
                     kind: ClaimKind::Report,
                     check: None,
-                    environment: Some(EnvironmentName::new("first")),
+                    installation: Some(InstallationName::new("first")),
                     signers: reporters.iter().map(|s| s.id.clone()).collect(),
                 }
             );

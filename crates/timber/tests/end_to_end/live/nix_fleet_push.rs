@@ -33,9 +33,9 @@ use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Environment, EnvironmentName, Held, IndexMeta, Manifest, Name, Output,
-    OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError, SeamResult, Store,
-    Target, Verified, Version,
+    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Manifest, Name,
+    Output, OutputName, PackAt, Projection, Put, RepositoryName, Revision, SeamError, SeamResult,
+    Store, Target, Verified, Version,
 };
 
 /// The setting a host names its fleet's checkout and throwaway machine by.
@@ -103,12 +103,12 @@ fn on_machine(checkout: &Path, machine: &str, script: &str) -> (String, String) 
     )
 }
 
-/// The marker of `environment` on its machine, as the shell there names
+/// The marker of `installation` on its machine, as the shell there names
 /// it.
-fn marker_path(environment: &str) -> String {
+fn marker_path(installation: &str) -> String {
     let repository = repository();
     format!(
-        "\"${{XDG_STATE_HOME:-$HOME/.local/state}}\"/timber/markers/{}/{}/{COMPONENT}/{environment}.json",
+        "\"${{XDG_STATE_HOME:-$HOME/.local/state}}\"/timber/markers/{}/{}/{COMPONENT}/{installation}.json",
         repository.owner, repository.name
     )
 }
@@ -304,9 +304,9 @@ impl Fleet {
         }
     }
 
-    fn environment(&self, name: &str) -> Environment {
-        Environment {
-            name: EnvironmentName::new(name),
+    fn installation(&self, name: &str) -> Installation {
+        Installation {
+            name: InstallationName::new(name),
             channel: ChannelId::new(
                 Some(ComponentName::new(COMPONENT)),
                 ChannelName::new("stable"),
@@ -316,12 +316,12 @@ impl Fleet {
         }
     }
 
-    /// What the machine runs, and the marker of `environment` as JSON or
+    /// What the machine runs, and the marker of `installation` as JSON or
     /// `None`, read on it apart from the profile.
-    fn machine_says(&self, environment: &str) -> (String, Option<Value>) {
+    fn machine_says(&self, installation: &str) -> (String, Option<Value>) {
         let script = format!(
             "readlink /run/current-system; m={}; if [ -e \"$m\" ]; then cat \"$m\"; fi; echo end",
-            marker_path(environment)
+            marker_path(installation)
         );
         let (out, err) = on_machine(&self.checkout, &self.machine, &script);
         let lines: Vec<&str> = out.lines().map(|l| l.trim_end_matches('\r')).collect();
@@ -333,21 +333,21 @@ impl Fleet {
 }
 
 /// The target group's rig over the profile and the machine: each
-/// environment is one of its own on the machine, the unreadable one a
+/// installation is one of its own on the machine, the unreadable one a
 /// machine the fleet does not name, whose words the rig reads from clan
 /// itself, and the foreign settings add a `host`.
 struct FleetRig {
     fleet: Rc<Fleet>,
-    environments: Cell<u32>,
+    installations: Cell<u32>,
 }
 
 impl FleetRig {
     const NO_SUCH: &'static str = "timber-tools-no-such-machine";
 
-    fn next(&self) -> Environment {
-        self.environments.set(self.environments.get() + 1);
+    fn next(&self) -> Installation {
+        self.installations.set(self.installations.get() + 1);
         self.fleet
-            .environment(&format!("group-{}", self.environments.get()))
+            .installation(&format!("group-{}", self.installations.get()))
     }
 }
 
@@ -370,22 +370,22 @@ impl TargetRig for FleetRig {
         Verified::new(digest.clone(), a.version().clone(), a.tag())
     }
 
-    fn environment(&self, _head: Option<&Digest>) -> Environment {
+    fn installation(&self, _head: Option<&Digest>) -> Installation {
         self.next()
     }
 
-    fn unreadable_environment(&self) -> (Environment, String) {
-        let mut environment = self.next();
-        environment.settings["machine"] = json!(Self::NO_SUCH);
+    fn unreadable_installation(&self) -> (Installation, String) {
+        let mut installation = self.next();
+        installation.settings["machine"] = json!(Self::NO_SUCH);
         let (_, words) = on_machine(&self.fleet.checkout, Self::NO_SUCH, "true");
         assert!(!words.is_empty(), "clan reached {}", Self::NO_SUCH);
-        (environment, words)
+        (installation, words)
     }
 
-    fn foreign_settings(&self) -> (Environment, String) {
-        let mut environment = self.next();
-        environment.settings["host"] = json!("root@192.0.2.1");
-        (environment, "host".into())
+    fn foreign_settings(&self) -> (Installation, String) {
+        let mut installation = self.next();
+        installation.settings["host"] = json!("root@192.0.2.1");
+        (installation, "host".into())
     }
 }
 
@@ -396,7 +396,7 @@ fn the_target_group_passes_and_a_machine_runs_a_then_b_then_a_with_its_marker_af
     let report = timber_conformance::run(target::GROUP, &target::scenarios(), &|| {
         Box::new(FleetRig {
             fleet: Rc::clone(&fleet),
-            environments: Cell::new(0),
+            installations: Cell::new(0),
         }) as Box<dyn TargetRig>
     });
     report.assert();
@@ -408,18 +408,18 @@ fn the_target_group_passes_and_a_machine_runs_a_then_b_then_a_with_its_marker_af
     );
 
     let name = "fleet";
-    let environment = fleet.environment(name);
+    let installation = fleet.installation(name);
     for n in [0, 1, 0] {
         let (version, root) = (&fleet.versions[n], &fleet.roots[n]);
         fleet
             .target
-            .apply(&environment, version)
+            .apply(&installation, version)
             .unwrap_or_else(|not| panic!("apply of {}: {not:?}", version.version()));
         assert_eq!(
-            fleet.target.current(&environment),
+            fleet.target.current(&installation),
             Ok(version.index().clone())
         );
-        let running = fleet.target.report(&environment).unwrap();
+        let running = fleet.target.report(&installation).unwrap();
         assert_eq!(&running.digest, version.index());
         let (runs, marker) = fleet.machine_says(name);
         assert_eq!(&runs, root, "the machine runs another closure");
@@ -435,7 +435,7 @@ fn the_target_group_passes_and_a_machine_runs_a_then_b_then_a_with_its_marker_af
         &fleet.machine,
         &format!("rm -f {}", marker_path(name)),
     );
-    match fleet.target.current(&environment) {
+    match fleet.target.current(&installation) {
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
             assert!(said.contains("holds no marker of timber's"), "{said}");
