@@ -139,12 +139,16 @@ both, and never chooses between them.
 | `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
 | `Reported` | one apply's report of an installation, as its host signed it, with the index it is about |
 | `Refused` | one refusal of a publish, a move, the policy's or a person's, or an apply, with the refusing source and its words; a refusal the gate recorded before stays readable as it was |
-| `Declared` | the policy a landing declares: each installation with its component, the channel it follows and what runs its apply, and each channel in force with the channel it is bound to and the installations it comes after; the publish records it, held once where the repository's newest declares the same |
+| `Declared` | the policy a landing declares: each installation with its component, the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with the channel it is bound to and the installations it comes after; the publish records it, held once where the repository's newest declares the same |
 
-The cloud reads a repository's installations, the channel each follows
-and what runs its apply, from the repository's newest `Declared` event
-alone, and reads no repository's content. An apply still reads the
-policy from the landed revision, so a `Declared` event moves nothing.
+The cloud reads a repository's installations, the channel each follows,
+what runs its apply and its address, from the repository's newest
+`Declared` event alone, and reads no repository's content. A policy
+that moves an installation's address alone is a policy of its own,
+recorded again, so the newest event holds the addresses in force. An
+event written before addresses names none and reads as written, its
+installations with no address. An apply still reads the policy from the
+landed revision, so a `Declared` event moves nothing.
 
 Version 1 names what follows a channel an installation. Only beta
 releases carry it, so it changed in place: a store's `Declared`,
