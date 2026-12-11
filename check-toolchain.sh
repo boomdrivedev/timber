@@ -1,8 +1,11 @@
 #!/bin/sh
 # Every Rust tool the gate runs is the build .prototools pins, on every
 # host (tools-at-their-pinned-versions): rust-toolchain.toml names the
-# same version, and rustc, cargo, clippy and rustfmt each report it.
-# OpenSpec is the release devenv.nix pins
+# same version, and rustc, cargo, clippy and rustfmt each report it, with
+# its target wasm32-unknown-unknown; the wasm-bindgen CLI is the release
+# that Cargo.lock locks for the crate, and wasm-opt the binaryen release
+# that devenv.nix takes from the flake and asserts. OpenSpec is the
+# release devenv.nix pins
 # (timbers-shell-declares-and-approves-its-mcp-servers). It reads no
 # Markdown file, OpenSpec's Claude Code skills among them, whose release
 # is their writers' to keep (timbers-writers-keep-what-a-page-says). A
@@ -37,6 +40,42 @@ same() {
 same clippy "$(cargo clippy --version)"
 same rustfmt "$(rustfmt --version)"
 echo "rustc, cargo, clippy and rustfmt are $pin"
+
+# A program's answer to its version flag names `version`, the release
+# pinned for it.
+release() {
+  name=$1
+  version=$2
+  shift 2
+  said=$("$@" 2>&1) || fail "$name did not answer $*: $said"
+  case " $said " in
+  *[!0-9.]"$version"[!0-9.]*) echo "$name is $version" ;;
+  *) fail "$name is not $version: $said" ;;
+  esac
+}
+
+# The pinned Rust builds timber-verify as a WebAssembly module, and the
+# wasm-bindgen CLI that devenv.nix pins writes its bindings: the release
+# of the crate wasm-bindgen that Cargo.lock locks, as the CLI reads only
+# a module that the same release of the crate built
+# (booms-judge-is-one-crate-that-the-page-runs-as-webassembly).
+rustup target list --installed | grep -qx wasm32-unknown-unknown ||
+  fail "the pinned Rust $pin has no target wasm32-unknown-unknown: run rustup toolchain install"
+echo "rust $pin has the target wasm32-unknown-unknown"
+bindgen=$(awk '
+  /^\[\[package\]\]$/ { name = "" }
+  /^name = / { name = $3 }
+  name == "\"wasm-bindgen\"" && /^version = / { gsub(/"/, "", $3); print $3; exit }
+' Cargo.lock)
+[ -n "$bindgen" ] || fail "Cargo.lock locks no wasm-bindgen"
+release wasm-bindgen "$bindgen" wasm-bindgen --version
+
+# wasm-opt, which builds the module for size: the binaryen release that
+# devenv.nix takes from the flake's nixpkgs and asserts, the one that the
+# flake's timber-verify-wasm runs (booms-webassembly-judge-is-built-for-size).
+binaryen=$(sed -n 's/^ *assert flakePkgs\.binaryen\.version == "\(.*\)";$/\1/p' devenv.nix)
+[ -n "$binaryen" ] || fail "devenv.nix asserts no version of binaryen"
+release wasm-opt "$binaryen" wasm-opt --version
 
 # OpenSpec is the release devenv.nix pins.
 openspec=$(sed -n 's/^ *openspecVersion *= *"\(.*\)";$/\1/p' devenv.nix)

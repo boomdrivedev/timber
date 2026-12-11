@@ -606,7 +606,12 @@ fn sigstore_names_another_instance_by_its_root_and_signing_configuration() {
          signing = \"~/.config/timber/sigstore/signing_config.json\"",
     )
     .unwrap();
-    let sigstore = read_sigstore(&file(), Some(dir.path()), &table).unwrap();
+    let sigstore = timber_verify::trust::read_sigstore(
+        &file().display().to_string(),
+        Some(dir.path()),
+        &table,
+    )
+    .unwrap();
     assert_eq!(
         sigstore,
         Sigstore {

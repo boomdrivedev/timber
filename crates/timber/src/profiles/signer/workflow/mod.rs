@@ -11,12 +11,10 @@
 //! the token, the key and the certificate are kept nowhere once the
 //! signature is made (timber-keeps-no-credential). The signature carries
 //! its certificate and the log's entry in its material, as Sigstore's
-//! bundle writes its verification material, and verify rebuilds the bundle
-//! from the envelope and that material and tells it under the bound
-//! trusted root, reaching no service
-//! (a-bundle-is-verified-under-a-given-root-with-no-service).
-
-mod listing;
+//! bundle writes its verification material, and verify, timber-verify's
+//! half, which the page runs too, rebuilds the bundle from the envelope and
+//! that material and tells it under the bound trusted root, reaching no
+//! service (a-bundle-is-verified-under-a-given-root-with-no-service).
 
 use std::fmt;
 use std::fs;
@@ -27,17 +25,14 @@ use std::time::Duration;
 use sigstore_sign::oidc::IdentityToken;
 use sigstore_sign::{SigningContext, SigningServices};
 use sigstore_trust_root::{SigningConfig, SigstoreInstance, TrustedRoot};
-use sigstore_types::{
-    Artifact, ArtifactDigest, Bundle, DsseEnvelope, DsseSignature, HashAlgorithm, KeyId, MediaType,
-    PayloadBytes, SignatureBytes, SignatureContent, VerificationMaterial,
-};
-use sigstore_verify::{VerificationPolicy, VerificationResult, Verifier};
+use sigstore_types::SignatureContent;
 use timber_seams::{
-    Branch, Claim, Envelope, Made, NamedSigner, Ran, Revision, Seam, SeamError, SeamResult,
-    Signature, Signer, SignerId, Source, Why, IN_TOTO,
+    Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, Signer, SignerId, Source,
+    IN_TOTO,
 };
+use timber_verify::profiles::signer::workflow::{self as half, words, Root};
 
-pub use listing::{listed, means_workflow, WorkflowIdentity, ISSUER};
+pub use half::{listed, means_workflow, WorkflowIdentity, ISSUER};
 
 /// The setting a GitHub Actions job gives the URL it hands its ID token
 /// at, set only in a job that holds the `id-token: write` permission.
@@ -53,19 +48,18 @@ const AUDIENCE: &str = "sigstore";
 /// told as one that cannot be reached.
 const WITHIN: Duration = Duration::from_secs(5);
 
-/// A Sigstore instance: the trusted root a signature is told under, and
-/// the signing configuration that names its certificate authority and its
-/// log (C.9, 118).
+/// A Sigstore instance: the trusted root a signature is told under,
+/// timber-verify's, and the signing configuration that names its
+/// certificate authority and its log (C.9, 118).
 #[derive(Clone)]
 pub struct Instance {
-    root: Arc<TrustedRoot>,
+    root: Root,
     signing: Arc<SigningConfig>,
-    named: String,
 }
 
 impl fmt::Debug for Instance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.named)
+        f.write_str(self.root.named())
     }
 }
 
@@ -74,19 +68,13 @@ impl Instance {
     /// configuration as the pinned Sigstore crates carry them; no file is
     /// read and nothing is reached.
     pub fn public_good() -> Instance {
-        let instance = SigstoreInstance::PublicGood;
         Instance {
-            root: Arc::new(
-                instance
-                    .embedded_trusted_root()
-                    .expect("the pinned crates carry the public-good trusted root"),
-            ),
+            root: Root::public_good(),
             signing: Arc::new(
-                instance
+                SigstoreInstance::PublicGood
                     .embedded_signing_config()
                     .expect("the pinned crates carry the public-good signing configuration"),
             ),
-            named: "Sigstore's public-good instance".into(),
         }
     }
 
@@ -106,13 +94,21 @@ impl Instance {
             )
         })?;
         Ok(Instance {
-            root: Arc::new(trusted),
-            signing: Arc::new(config),
-            named: format!(
-                "the Sigstore instance whose trusted root is {}",
-                root.display()
+            root: Root::new(
+                trusted,
+                format!(
+                    "the Sigstore instance whose trusted root is {}",
+                    root.display()
+                ),
             ),
+            signing: Arc::new(config),
         })
+    }
+
+    /// The trusted root a signature is told under, which timber-verify's
+    /// half verifies by.
+    pub fn root(&self) -> &Root {
+        &self.root
     }
 
     /// The services a signature is made through: the certificate
@@ -270,24 +266,8 @@ impl Workflow {
 
     /// The signer seam and this profile, which every answer names.
     pub fn source() -> Source {
-        Source::new(Seam::Signer, "workflow identity")
+        half::Workflow::source()
     }
-}
-
-/// `error`'s words and every source's after it, so a failed connection's
-/// own words are carried.
-fn words(error: &(dyn std::error::Error + 'static)) -> String {
-    let mut said = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        let more = cause.to_string();
-        if !said.contains(&more) {
-            said.push_str(": ");
-            said.push_str(&more);
-        }
-        source = cause.source();
-    }
-    said
 }
 
 impl Signer for Workflow {
@@ -319,7 +299,10 @@ impl Signer for Workflow {
         let services = self.instance.services().map_err(|words| {
             SeamError::unreadable(
                 &source,
-                format!("the signing configuration of {}", self.instance.named),
+                format!(
+                    "the signing configuration of {}",
+                    self.instance.root.named()
+                ),
                 Some(words),
             )
         })?;
@@ -352,19 +335,19 @@ impl Signer for Workflow {
                         "the timestamp authority at {}",
                         services.tsa_url().unwrap_or("no address")
                     ),
-                    _ => format!("a signature through {}", self.instance.named),
+                    _ => format!("a signature through {}", self.instance.root.named()),
                 };
                 unreadable(what, words(&e))
             })?;
         let SignatureContent::DsseEnvelope(signed) = &bundle.content else {
             return Err(unreadable(
-                format!("a signature through {}", self.instance.named),
+                format!("a signature through {}", self.instance.root.named()),
                 "the instance answered no DSSE envelope".into(),
             ));
         };
         let material = serde_json::to_value(&bundle.verification_material).map_err(|e| {
             unreadable(
-                format!("a signature through {}", self.instance.named),
+                format!("a signature through {}", self.instance.root.named()),
                 e.to_string(),
             )
         })?;
@@ -381,179 +364,17 @@ impl Signer for Workflow {
     }
 
     /// The first of `signers`, in order, listed by a workflow identity
-    /// whose signature the envelope holds: its certificate chains to a
-    /// certificate authority the bound root names and names that identity,
-    /// issued by GitHub Actions' token issuer; its certificate's timestamp
-    /// is a certificate log's the root names; its log entry is included
-    /// under a log key the root names and describes this signature; and it
-    /// verifies over the envelope's payload and type (142, 143). The name
-    /// the envelope gives its signer decides nothing (core.7). It is never
-    /// told expired, and it names the run the certificate names: its
-    /// branch, where its source ref is `refs/heads/<branch>`, and its
-    /// revision (13, 81). Nothing is reached. Each listing of this form
-    /// is parsed before the envelope is read, so one that does not parse
-    /// is unreadable naming its signer whatever the envelope carries
-    /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). Then
-    /// refused, reaching nothing, for an envelope with no signature
-    /// carrying a certificate and a log entry, as a key's, and naming the
-    /// signers checked and the identity the certificate names where none
-    /// of them made it (80).
+    /// whose signature the envelope holds, told by timber-verify's half
+    /// under the bound instance's trusted root, reaching nothing
+    /// (a-bundle-is-verified-under-a-given-root-with-no-service).
     fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        let source = Workflow::source();
-        let refused = |said: String| {
-            SeamError::refused(
-                &source,
-                Why::NoNamedSigner {
-                    checked: signers.iter().map(|n| n.id.clone()).collect(),
-                },
-                Some(said),
-            )
-        };
-        let mut identities = Vec::new();
-        for named in signers {
-            if let Some(identity) = listed(named)? {
-                identities.push((named, identity));
-            }
-        }
-        let carried: Vec<&Signature> = attestation
-            .signatures
-            .iter()
-            .filter(|s| s.material.is_some())
-            .collect();
-        if carried.is_empty() {
-            return Err(refused(
-                "the envelope holds no signature carrying a certificate and a log entry".into(),
-            ));
-        }
-        if identities.is_empty() {
-            let mut said = vec!["no signer checked is listed by a workflow identity".to_string()];
-            for held in &carried {
-                let Some(identity) = rebuilt(attestation, held).ok().as_ref().and_then(certified)
-                else {
-                    continue;
-                };
-                let named = format!("the certificate names {identity}");
-                if !said.contains(&named) {
-                    said.push(named);
-                }
-            }
-            return Err(refused(said.join("; ")));
-        }
-        let Some(subject) = subject(&attestation.payload) else {
-            return Err(refused(
-                "the envelope's payload is no in-toto statement about a SHA-256 digest".into(),
-            ));
-        };
-        let verifier = Verifier::new(&self.instance.root).map_err(|e| {
-            SeamError::unreadable(
-                &source,
-                format!("the trusted root of {}", self.instance.named),
-                Some(e.to_string()),
-            )
-        })?;
-        let mut said: Vec<String> = Vec::new();
-        for held in &carried {
-            let bundle = match rebuilt(attestation, held) {
-                Ok(bundle) => bundle,
-                Err(words) => {
-                    said.push(words);
-                    continue;
-                }
-            };
-            if let Some(identity) = certified(&bundle) {
-                let named = format!("the certificate names {identity}");
-                if !said.contains(&named) {
-                    said.push(named);
-                }
-            }
-            for (named, identity) in &identities {
-                let policy = VerificationPolicy::new(identity.as_str(), ISSUER);
-                match verifier.verify(Artifact::Digest(subject.clone()), &bundle, &policy) {
-                    Ok(result) => {
-                        return Ok(Made {
-                            signer: named.id.clone(),
-                            expired: false,
-                            ran: ran(&result),
-                        })
-                    }
-                    Err(e) => {
-                        let words = format!("for {}: {}", named.id, words(&e));
-                        if !said.contains(&words) {
-                            said.push(words);
-                        }
-                    }
-                }
-            }
-        }
-        Err(refused(said.join("; ")))
+        half::Workflow::under(self.instance.root.clone()).verify(attestation, signers)
     }
 
-    /// Whether `listing` is a workflow identity's: its verifier begins
-    /// `https://github.com/` and holds `/.github/workflows/`, whether or
-    /// not it parses, so verify answers a broken one unreadable naming its
-    /// signer. It reads the listing's text alone and reaches no service
+    /// Whether `listing` is a workflow identity's, as timber-verify's half
+    /// reads it, reaching no service
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
     fn reads(&self, listing: &NamedSigner) -> bool {
         means_workflow(&listing.verified_by)
     }
-}
-
-/// The SHA-256 digest the in-toto statement `payload` is about, its first
-/// subject's.
-fn subject(payload: &[u8]) -> Option<ArtifactDigest> {
-    let statement: serde_json::Value = serde_json::from_slice(payload).ok()?;
-    let hex = statement["subject"][0]["digest"]["sha256"].as_str()?;
-    let bytes = (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
-        .collect::<Option<Vec<u8>>>()?;
-    ArtifactDigest::new(HashAlgorithm::Sha2256, bytes).ok()
-}
-
-/// The v0.3 bundle `held`, one of `attestation`'s signatures, was made
-/// as: the envelope's payload and type under that signature, and the
-/// material it carries; or the words saying why its material is none.
-fn rebuilt(attestation: &Envelope, held: &Signature) -> Result<Bundle, String> {
-    let material: VerificationMaterial =
-        serde_json::from_value(held.material.clone().unwrap_or_default()).map_err(|e| {
-            format!(
-                "the signature the envelope names as made by {} carries no Sigstore \
-                 verification material: {e}",
-                held.signer
-            )
-        })?;
-    Ok(Bundle::new(
-        MediaType::Bundle0_3,
-        material,
-        SignatureContent::DsseEnvelope(DsseEnvelope::new(
-            attestation.payload_type.clone(),
-            PayloadBytes::from(attestation.payload.clone()),
-            DsseSignature::new(SignatureBytes::new(held.sig.clone()), KeyId::default()),
-        )),
-    ))
-}
-
-/// The identity the bundle's certificate names, where it carries one
-/// that parses.
-fn certified(bundle: &Bundle) -> Option<String> {
-    let certificate = bundle.signing_certificate()?;
-    let info = sigstore_verify::crypto::parse_certificate_info(certificate).ok()?;
-    info.identity.map(|identity| identity.as_str().to_string())
-}
-
-/// The run the verified certificate names: its source ref, cut to a
-/// branch where it is `refs/heads/<branch>`, and its source digest, the
-/// revision; none where it names no revision (13,
-/// the-core-names-no-outside-system).
-fn ran(result: &VerificationResult) -> Option<Ran> {
-    let claims = &result.certificate()?.ci_claims;
-    let revision = claims.source_repository_digest.as_ref()?;
-    Some(Ran {
-        branch: claims
-            .source_repository_ref
-            .as_deref()
-            .and_then(|r| r.strip_prefix("refs/heads/"))
-            .map(Branch::new),
-        revision: Revision::new(revision),
-    })
 }

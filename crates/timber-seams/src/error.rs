@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::{
     ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
@@ -17,6 +18,23 @@ use crate::{
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
 pub type SeamResult<T> = Result<T, SeamError>;
+
+/// The profile a refusal the core makes from a seam's own answer names:
+/// a trait does not name the profile that implements it, so the core
+/// names the one bound.
+pub const BOUND: &str = "bound";
+
+/// An answer as a program reads it: `answer` names which of the four it
+/// is, with the value or the reason beside it. Every surface renders
+/// this one form.
+pub fn answer_json<T: Serialize>(answer: &SeamResult<T>) -> Value {
+    match answer {
+        Ok(value) => json!({ "answer": "ok", "value": value }),
+        Err(SeamError::Absent(a)) => json!({ "answer": "absent", "absent": a }),
+        Err(SeamError::Refused(r)) => json!({ "answer": "refused", "refused": r }),
+        Err(SeamError::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
+    }
+}
 
 /// Why an operation did not answer what was asked: absent, refused or
 /// unreadable, and never anything else
@@ -905,6 +923,21 @@ mod tests {
             }
         }
 
+        /// An answer that is not one, as a program reads it, names which
+        /// of the three it is, with its reason beside it and no value.
+        #[test]
+        fn answer_json_names_each_answer_that_is_not_one(not in arbitrary::not()) {
+            let kind = match &not {
+                SeamError::Absent(_) => "absent",
+                SeamError::Refused(_) => "refused",
+                SeamError::Unreadable(_) => "unreadable",
+            };
+            let json = answer_json(&Err::<&str, _>(not.clone()));
+            prop_assert_eq!(&json["answer"], kind, "{}", json);
+            prop_assert_eq!(&json[kind], &serde_json::to_value(&not).unwrap()[kind], "{}", json);
+            prop_assert_eq!(json.as_object().unwrap().len(), 2, "{}", json);
+        }
+
         /// A moment reads back from the time in UTC it is written as, and
         /// no text of another form, or naming no such day or moment, reads
         /// as one: each text read is one `utc` writes back the same.
@@ -923,6 +956,15 @@ mod tests {
                 prop_assert_eq!(utc(read), text);
             }
         }
+    }
+
+    #[test]
+    fn answer_json_names_an_answer_and_its_value() {
+        let ok: SeamResult<&str> = Ok("v1.2.3");
+        assert_eq!(
+            answer_json(&ok),
+            json!({ "answer": "ok", "value": "v1.2.3" })
+        );
     }
 
     #[test]
