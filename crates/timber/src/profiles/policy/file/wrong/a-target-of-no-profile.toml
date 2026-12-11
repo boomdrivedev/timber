@@ -1,4 +1,4 @@
 # A target naming no profile.
-[environments.site]
+[installations.site]
 channel = "stable"
 target = {}

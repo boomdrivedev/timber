@@ -11,8 +11,8 @@ publish any other way. It lives in timber's own repository, so it changes
 with the commands it describes. Like everything here it is designed, not
 built; the page says what it will do.
 
-<a class="screenshot-light" href="/screenshots/claude-code-light.webp"><img src="/screenshots/claude-code-light.webp" alt="Claude Code with the /timber pane docked on the right. The agent ran sluice submit main, then timber publish 9f3e21c --json, whose answer shows version 1.5.0, the index digest, the @acme/ui npm package and acme-api image with their digests, the claims attached and beta moved to 1.5.0 by rule; its npm publish was refused by the hook. The pane lists the channels beta 1.5.0 and stable 1.4.0, the environments laptop, staging and prod with prod waiting on an approval, one refusal of 1.4.3 for stable, and no publish in flight; the band above the prompt and the status line below it." width="1280" height="754" /></a>
-<a class="screenshot-dark" href="/screenshots/claude-code-dark.webp"><img src="/screenshots/claude-code-dark.webp" alt="Claude Code with the /timber pane docked on the right. The agent ran sluice submit main, then timber publish 9f3e21c --json, whose answer shows version 1.5.0, the index digest, the @acme/ui npm package and acme-api image with their digests, the claims attached and beta moved to 1.5.0 by rule; its npm publish was refused by the hook. The pane lists the channels beta 1.5.0 and stable 1.4.0, the environments laptop, staging and prod with prod waiting on an approval, one refusal of 1.4.3 for stable, and no publish in flight; the band above the prompt and the status line below it." width="1280" height="754" /></a>
+<a class="screenshot-light" href="/screenshots/claude-code-light.webp"><img src="/screenshots/claude-code-light.webp" alt="Claude Code with the /timber pane docked on the right. The agent ran sluice submit main, then timber publish 9f3e21c --json, whose answer shows version 1.5.0, the index digest, the @acme/ui npm package and acme-api image with their digests, the claims attached and beta moved to 1.5.0 by rule; its npm publish was refused by the hook. The pane lists the channels beta 1.5.0 and stable 1.4.0, the installations laptop, staging and prod with prod waiting on an approval, one refusal of 1.4.3 for stable, and no publish in flight; the band above the prompt and the status line below it." width="1280" height="754" /></a>
+<a class="screenshot-dark" href="/screenshots/claude-code-dark.webp"><img src="/screenshots/claude-code-dark.webp" alt="Claude Code with the /timber pane docked on the right. The agent ran sluice submit main, then timber publish 9f3e21c --json, whose answer shows version 1.5.0, the index digest, the @acme/ui npm package and acme-api image with their digests, the claims attached and beta moved to 1.5.0 by rule; its npm publish was refused by the hook. The pane lists the channels beta 1.5.0 and stable 1.4.0, the installations laptop, staging and prod with prod waiting on an approval, one refusal of 1.4.3 for stable, and no publish in flight; the band above the prompt and the status line below it." width="1280" height="754" /></a>
 
 ## Install
 
@@ -50,7 +50,7 @@ declares and proposes a `.config/timber.toml` to match:
   the policy wants an approval;
 - the policies: what acceptance requires, what `beta` and `stable`
   require, what a consumer layout requires;
-- the channels and the environments that follow each, and whether each
+- the channels and the installations that follow each, and whether each
   moves on its own or waits.
 
 It shows the file, asks what to change, and ends by publishing the branch's
@@ -90,7 +90,7 @@ In a repository with a `.config/timber.toml`, Claude:
 
 At a session's start the plugin prints two lines: what the repository
 publishes and which channel its last landing reached, and whether any
-environment that follows a channel is behind its head. `/timber` opens
+installation that follows a channel is behind its head. `/timber` opens
 the same status as a pane beside the conversation: channels with their
-heads, environments with what each should run and runs, the last
+heads, installations with what each should run and runs, the last
 refusals, and a publish in flight with its progress.

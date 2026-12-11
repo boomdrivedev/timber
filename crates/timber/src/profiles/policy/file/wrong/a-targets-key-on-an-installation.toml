@@ -1,0 +1,4 @@
+# A target's own setting written on its installation.
+[installations.site]
+channel = "stable"
+bucket = "example-site"

@@ -404,7 +404,7 @@ mod tests {
             PARTS,
             &[cited("one", &[1, 2]), cited("two", &[3])],
             &entries,
-            &[part(3, "its environments", UNIT, WHY)],
+            &[part(3, "its installations", UNIT, WHY)],
         );
         assert!(coverage.passed(), "{coverage}");
         assert_eq!(coverage.pending, entries);
@@ -417,7 +417,7 @@ mod tests {
             coverage.to_string(),
             "pending 7  bolt 4 · the gate  acceptance is the gate's\n\
              pending 8  bolt 5 · render  layouts\n\
-             pending part of 3, its environments  bolt 4 · the gate  acceptance is the gate's\n\
+             pending part of 3, its installations  bolt 4 · the gate  acceptance is the gate's\n\
              cited 1, 2, 3\n\
              5 clauses: 3 cited, 2 pending"
         );

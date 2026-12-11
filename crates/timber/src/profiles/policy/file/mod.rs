@@ -6,14 +6,16 @@
 //! it alone reads and answers the core
 //! (a-version-belongs-to-a-declared-component;
 //! `the-policy-seam-answers-the-repositorys-declarations`, the module
-//! [`declarations`]); and of each environment its `channel`, `policy`,
+//! [`declarations`]); and of each installation its `channel`, `policy`,
 //! `after`, `approvers`, the one key of its `target`, the adapter,
 //! carrying that key's table to the target as written, with the
 //! repository's definition of that adapter, its `[adapters.<name>]`, as
 //! written and judged in no part
-//! (timber-meets-each-system-through-an-adapter), and `runs`, what runs
-//! its apply (an-apply-runs-wherever-the-operator-binds-it). It leaves every other reader's
-//! keys alone. The file is read with git and parsed once at a revision, and
+//! (timber-meets-each-system-through-an-adapter), `runs`, what runs
+//! its apply (an-apply-runs-wherever-the-operator-binds-it), and
+//! `address`, the one https URL where it answers
+//! (an-installations-address-is-declared-in-its-policy). It leaves every
+//! other reader's keys alone. The file is read with git and parsed once at a revision, and
 //! that one parse serves every operation:
 //!
 //! ```toml
@@ -75,21 +77,22 @@
 //! # prod waits on a yes: its own channel, prod, bound to stable, which
 //! # only chuck may move by hand. Its target is named by its profile, the
 //! # one key of its target table, whose table is the target's own.
-//! [environments.web.prod]
+//! [installations.web.prod]
 //! channel = "stable"
 //! policy = "manual"
 //! approvers = ["chuck"]
 //!
-//! [environments.web.prod.target.pushed]
+//! [installations.web.prod.target.pushed]
 //! at = "a place of the target's own"
 //!
 //! # eu comes after prod: its own channel, eu, bound to prod, moving only
 //! # to what prod last reported, a report deployer may make. The
-//! # repository's CI runs its apply.
-//! [environments.web.eu]
+//! # repository's CI runs its apply, and it answers at its address.
+//! [installations.web.eu]
 //! channel = "stable"
 //! after = ["prod"]
 //! runs = { ci = "github-actions" }
+//! address = "https://eu.acme.example"
 //! ```
 //!
 //! A signer's table names exactly one key besides `kinds` and `checks`,
@@ -131,7 +134,7 @@
 //! written for it, so the file gains no key: an entry naming any key
 //! besides `kind`, `check` and `signers` is unreadable naming its table,
 //! and so is an entry of kind `report`, which has no key to name its
-//! environment: a report is required of the environments an `after` names,
+//! installation: a report is required of the installations an `after` names,
 //! by the channel it makes.
 //!
 //! The given channels are a fragment in this same form, `givens.toml`
@@ -156,17 +159,17 @@
 //! (a-channel-is-its-component-and-its-name): each table moves on each
 //! accepted publish with `on_each_publish = true`, taking prereleases too
 //! where it names `prereleases = true`, bound with `bound_to`, and by a
-//! promotion alone otherwise; an environment whose `policy` is `manual`, or
+//! promotion alone otherwise; an installation whose `policy` is `manual`, or
 //! that names `after`, is given a channel named for it, bound to the
-//! channel it names or to the one the environments it comes after follow
+//! channel it names or to the one the installations it comes after follow
 //! (an-environment-that-waits-converges-only-by-a-promotion), and a table
 //! under it is a line that adds claims and never changes how it moves;
-//! every binding is within its component and none is a cycle. Environments
-//! are `[environments.<name>]` or `[environments.<component>.<name>]`
+//! every binding is within its component and none is a cycle. Installations
+//! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
-//! `policy`, `after`, `target`, `runs`, and `approvers` where it is manual,
-//! a target's own settings sitting in the target's table. `target` is a
-//! table of exactly one key, the profile of the environment's target, whose
+//! `policy`, `after`, `target`, `runs`, `address`, and `approvers` where it
+//! is manual, a target's own settings sitting in the target's table. `target` is a
+//! table of exactly one key, the profile of the installation's target, whose
 //! value is a table, that target's own settings, which this profile carries
 //! as written, a date or a time as its text, and reads nothing of
 //! (timber-keeps-no-credential). `runs` is a table of exactly one key,
@@ -174,21 +177,26 @@
 //! service, which is `github-actions` alone, the cloud starting no other; a
 //! kind, carried as written for flume to read; or a scheduler, carried as
 //! written for a person to read. It names no workflow, token or host, and
-//! an environment that writes none names nothing that runs its apply
-//! (an-apply-runs-wherever-the-operator-binds-it). A file that breaks any
-//! of it is unreadable naming the table, a `target` of no key, of two, or
-//! whose key names no table naming `target` too, a `runs` outside its form
-//! naming `runs` or its key, and `approvers` on an environment whose
-//! policy is auto, which names no one who could be asked, naming the field
-//! too.
+//! an installation that writes none names nothing that runs its apply
+//! (an-apply-runs-wherever-the-operator-binds-it). `address` is text, one
+//! https URL with a host and no user or password, carried as written and
+//! never put into another form; an installation that writes none has none
+//! (an-installations-address-is-declared-in-its-policy). A file that breaks
+//! any of it is unreadable naming the table, a `target` of no key, of two,
+//! or whose key names no table naming `target` too, a `runs` outside its
+//! form naming `runs` or its key, an `address` outside its form naming
+//! `address` and never repeating it, as a password written there would be
+//! a credential (no-credential-in-the-repository), and `approvers` on an
+//! installation whose policy is auto, which names no one who could be
+//! asked, naming the field too.
 //!
-//! The environments are answered from the same pass, so the channels and
-//! the environments never disagree and refuse a broken table alike: each
-//! environment by component and then name, with the channel it follows, the
+//! The installations are answered from the same pass, so the channels and
+//! the installations never disagree and refuse a broken table alike: each
+//! installation by component and then name, with the channel it follows, the
 //! one made for it where it is manual or names `after`, whether it waits,
-//! its approvers where it is manual, its target or none, and what runs its
-//! apply or none. A revision
-//! with no file, or a file with no environment, answers an empty list.
+//! its approvers where it is manual, its target or none, what runs its
+//! apply or none, and its address or none. A revision
+//! with no file, or a file with no installation, answers an empty list.
 //!
 //! The policy for a given or made channel requires its line's claims
 //! alone, the claims each version requires being asked by every check
@@ -196,7 +204,7 @@
 //! of it, every signer `[signers]` lets claim a promotion, whatever the
 //! line names, but a member (a-channel-move-is-signed-by-whoever-makes-it,
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
-//! an `after` makes then requires a report of each environment it comes
+//! an `after` makes then requires a report of each installation it comes
 //! after, in `after`'s order, by every signer `[signers]` lets claim a
 //! report, and by no signer where it lets none, so no version is judged to
 //! carry one and the channel never moves
@@ -211,7 +219,7 @@
 //! that may not claim a promotion, or that is no member, is unreadable
 //! naming the table and the name, since a person's move counts only
 //! through a member's signature. A repository writes them on a manual
-//! environment for the channel it makes, which takes its environment's,
+//! installation for the channel it makes, which takes its installation's,
 //! and never under that channel. A policy that lets no signer claim a
 //! promotion moves no channel.
 //!
@@ -255,10 +263,10 @@ use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, Declarations, DeclaredChannel, DeclaredEnvironment, EnvironmentName,
-    HeldChannel, Keeping, Moves, NamedSigner, OutputName, Policy, PolicyChannels, Required,
-    RequiredClaim, Revision, Root, Seam, SeamError, SeamResult, SignerId, Source, TargetProfile,
-    TargetTable,
+    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
+    InstallationAddress, InstallationName, Keeping, Moves, NamedSigner, OutputName, Policy,
+    PolicyChannels, Required, RequiredClaim, Revision, Root, Seam, SeamError, SeamResult, SignerId,
+    Source, TargetProfile, TargetTable,
 };
 use timber_verify::trust::PASSKEY;
 use toml::Spanned;
@@ -280,6 +288,12 @@ const TRUSTED_ROOT: &str = "trusted_root";
 /// A file the revision read holds, by its path in the repository, as git
 /// answers it: `None` where the revision holds none.
 type Blob<'a> = &'a dyn Fn(&str) -> SeamResult<Option<Vec<u8>>>;
+
+/// The top-level table a repository declared its installations under
+/// before timber named them installations. A file that holds it is
+/// unreadable naming `[installations]` as the form to use
+/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+const TABLE_OF_BEFORE: &str = "environments"; // boom: allow environment
 
 /// The given channels shipped with timber, a fragment in the policy
 /// file's own form.
@@ -333,9 +347,9 @@ struct Givens {
 /// where it is written so they keep the file's order, each audience's
 /// table as written, read when its audience is asked, so a key it does
 /// not hold is unreadable naming the table, the channels' and the
-/// environments' tables as written, read once the components are known,
+/// installations' tables as written, read once the components are known,
 /// the repository's definitions of adapters as written, carried with the
-/// environments whose target names each, and the repository's
+/// installations whose target names each, and the repository's
 /// declarations, judged when they are asked.
 #[derive(Deserialize)]
 struct File {
@@ -349,7 +363,7 @@ struct File {
     #[serde(default)]
     channels: toml::Table,
     #[serde(default)]
-    environments: toml::Table,
+    installations: toml::Table,
     #[serde(default)]
     component: Vec<RawComponent>,
     #[serde(default)]
@@ -361,6 +375,10 @@ struct File {
     #[serde(default)]
     build: BuildTable,
     adapters: Option<toml::Value>,
+    /// The table of before, as written, read apart from the rest of the
+    /// file only to refuse it ([`TABLE_OF_BEFORE`]).
+    #[serde(skip)]
+    before: Option<toml::Value>,
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
@@ -388,19 +406,21 @@ struct ChannelTable {
     on: Option<bool>,
 }
 
-/// An environment's table, the file's own words and no others: the
-/// channel it names, its policy, the environments it comes after, its
+/// An installation's table, the file's own words and no others: the
+/// channel it names, its policy, the installations it comes after, its
 /// target, as written until [`target_of`] reads its one key, what runs its
-/// apply, as written until [`applied_by_of`] reads it, and, where it is
-/// manual, who may say yes to it; any other key is kept to be refused.
+/// apply, as written until [`applied_by_of`] reads it, its address, as
+/// written until [`address_of`] reads it, and, where it is manual, who may
+/// say yes to it; any other key is kept to be refused.
 #[derive(Deserialize)]
-struct EnvironmentTable {
+struct InstallationTable {
     channel: Option<ChannelName>,
     policy: Option<String>,
     #[serde(default)]
     after: Vec<String>,
     target: Option<toml::Value>,
     runs: Option<toml::Value>,
+    address: Option<toml::Value>,
     approvers: Option<Vec<SignerId>>,
     #[serde(flatten)]
     other: BTreeMap<String, toml::Value>,
@@ -439,7 +459,7 @@ struct InForce<'a> {
 }
 
 /// Where a channel comes from: held by the givens, made by an
-/// environment's words, or declared by hand.
+/// installation's words, or declared by hand.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Origin {
     Given,
@@ -459,24 +479,24 @@ struct Resolved {
     approvers: Vec<SignerId>,
 }
 
-/// A channel an environment's words make: the environment's table, the
-/// channel it is bound to, who may ask for it, the environment's
-/// approvers, and the environments it comes after, in `after`'s order,
-/// none where a manual environment makes it
+/// A channel an installation's words make: the installation's table, the
+/// channel it is bound to, who may ask for it, the installation's
+/// approvers, and the installations it comes after, in `after`'s order,
+/// none where a manual installation makes it
 /// (an-environment-that-waits-converges-only-by-a-promotion).
 struct Made {
     table: String,
     to: ChannelName,
     approvers: Vec<SignerId>,
-    after: Vec<EnvironmentName>,
+    after: Vec<InstallationName>,
 }
 
 /// The table in force resolved in one pass: every channel by its
-/// identity, and every environment as the policy answers it, by
+/// identity, and every installation as the policy answers it, by
 /// component and then name.
 struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
-    environments: Vec<DeclaredEnvironment>,
+    installations: Vec<DeclaredInstallation>,
 }
 
 fn source() -> Source {
@@ -617,7 +637,9 @@ impl AtRevision {
         };
         let unreadable = |said: String| at.unreadable(said);
         let text = String::from_utf8(bytes).map_err(|e| unreadable(e.to_string()))?;
-        let file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        let mut top: toml::Table = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
+        file.before = top.remove(TABLE_OF_BEFORE);
         let mut roots = BTreeMap::new();
         for (name, table) in &file.roots {
             let read = root(name, table, blob)?.map_err(unreadable)?;
@@ -666,6 +688,51 @@ fn listed(components: &[ComponentName]) -> String {
         .map(ComponentName::as_str)
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The words that refuse the table of before ([`TABLE_OF_BEFORE`]) where
+/// the file holds it: each table written under it, the form an
+/// installation is declared in, and each table to write in its place;
+/// `None` where the file holds none. A table under a declared component
+/// that holds only tables is read as that component's installations.
+fn before(file: &File, components: &[ComponentName]) -> Option<String> {
+    let value = file.before.as_ref()?;
+    let mut written = Vec::new();
+    let mut write = Vec::new();
+    for (key, value) in value.as_table().into_iter().flatten() {
+        let nested = value.as_table().filter(|table| {
+            components.contains(&ComponentName::new(key))
+                && !table.is_empty()
+                && table.values().all(toml::Value::is_table)
+        });
+        match nested {
+            Some(table) => {
+                for name in table.keys() {
+                    written.push(format!("[{TABLE_OF_BEFORE}.{key}.{name}]"));
+                    write.push(format!("[installations.{key}.{name}]"));
+                }
+            }
+            None => {
+                written.push(format!("[{TABLE_OF_BEFORE}.{key}]"));
+                write.push(format!("[installations.{key}]"));
+            }
+        }
+    }
+    if written.is_empty() {
+        written.push(format!("[{TABLE_OF_BEFORE}]"));
+        write.push("[installations]".into());
+    }
+    let form = if components.is_empty() {
+        "[installations.<name>]"
+    } else {
+        "[installations.<component>.<name>]"
+    };
+    Some(format!(
+        "{} {} under [{TABLE_OF_BEFORE}], which timber no longer reads: an installation is declared as {form}, here {}",
+        written.join(", "),
+        if written.len() == 1 { "is" } else { "are" },
+        write.join(", ")
+    ))
 }
 
 /// The name a table of `section` takes for `name` in `component`:
@@ -1048,12 +1115,12 @@ fn approvers_of(
 }
 
 /// Every channel of the table in force, by its identity, and every
-/// environment as the policy answers it, in one pass shared by the
-/// channels listed, one channel's policy and the environments, in six
+/// installation as the policy answers it, in one pass shared by the
+/// channels listed, one channel's policy and the installations, in six
 /// steps: the components; the channels' tables; how each table moves and
-/// who may ask for it; the environments, their targets and the channels
+/// who may ask for it; the installations, their targets and the channels
 /// their words make; a table under a made channel read as a line under
-/// it; and every binding, and every environment's channel, within its
+/// it; and every binding, and every installation's channel, within its
 /// component and in no cycle (a-channel-is-its-component-and-its-name). A
 /// channel held off is no channel. The first that breaks is the words
 /// that make the file unreadable, naming its table.
@@ -1061,6 +1128,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 1: the components, or none.
     let components = components(table.file);
     let scopes = scopes(&components);
+    if let Some(words) = before(table.file, &components) {
+        return Err(words);
+    }
 
     // 2: the channels' tables.
     let written: Vec<(Option<ComponentName>, String, String, ChannelTable)> = tables(
@@ -1105,57 +1175,66 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     }
 
     // 4: the repository's definitions of adapters, each carried as
-    // written with the environments whose target names it
+    // written with the installations whose target names it
     // (timber-meets-each-system-through-an-adapter); then the
-    // environments, and the channels their words make
+    // installations, and the channels their words make
     // (an-environment-that-waits-converges-only-by-a-promotion).
     let adapters = adapters_of(&table.file.adapters)?;
-    let environments: Vec<(Option<ComponentName>, String, String, EnvironmentTable)> = tables(
-        &table.file.environments,
-        "environments",
-        "environment",
-        &["channel", "policy", "after", "target", "runs", "approvers"],
+    let installations: Vec<(Option<ComponentName>, String, String, InstallationTable)> = tables(
+        &table.file.installations,
+        "installations",
+        "installation",
+        &[
+            "channel",
+            "policy",
+            "after",
+            "target",
+            "runs",
+            "address",
+            "approvers",
+        ],
         &components,
     )?;
     let mut follows: Vec<(String, Option<ComponentName>, ChannelName)> = Vec::new();
     let mut made: BTreeMap<ChannelId, Made> = BTreeMap::new();
-    let mut declared: Vec<DeclaredEnvironment> = Vec::new();
+    let mut declared: Vec<DeclaredInstallation> = Vec::new();
     for scope in &scopes {
-        let of: BTreeMap<&str, (&String, &EnvironmentTable)> = environments
+        let of: BTreeMap<&str, (&String, &InstallationTable)> = installations
             .iter()
             .filter(|(c, ..)| c == scope)
-            .map(|(_, name, table, env)| (name.as_str(), (table, env)))
+            .map(|(_, name, table, inst)| (name.as_str(), (table, inst)))
             .collect();
-        for (name, (env_table, env)) in &of {
-            if let Some(key) = env.other.keys().next() {
+        for (name, (inst_table, inst)) in &of {
+            if let Some(key) = inst.other.keys().next() {
                 return Err(format!(
-                    "{env_table} names {key}, and an environment's table holds channel, policy, after, target, runs and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
+                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
                 ));
             }
-            let channel = env
+            let channel = inst
                 .channel
                 .clone()
-                .ok_or_else(|| format!("{env_table} names no channel"))?;
-            let manual = match env.policy.as_deref() {
+                .ok_or_else(|| format!("{inst_table} names no channel"))?;
+            let manual = match inst.policy.as_deref() {
                 None | Some("auto") => false,
                 Some("manual") => true,
                 Some(other) => {
                     return Err(format!(
-                        "{env_table} names the policy {other}, and an environment's policy is auto or manual"
+                        "{inst_table} names the policy {other}, and an installation's policy is auto or manual"
                     ))
                 }
             };
-            if !manual && env.approvers.is_some() {
+            if !manual && inst.approvers.is_some() {
                 return Err(format!(
-                    "{env_table} names approvers, and only a manual environment waits on a yes: no one says yes to an environment whose policy is auto (C.10)"
+                    "{inst_table} names approvers, and only a manual installation waits on a yes: no one says yes to an installation whose policy is auto (C.10)"
                 ));
             }
-            let target = target_of(env_table, &env.target, &adapters)?;
-            let applied_by = applied_by_of(env_table, &env.runs)?;
-            follows.push(((*env_table).clone(), scope.clone(), channel.clone()));
-            let approvers = approvers_of(env_table, &env.approvers, &table.file.signers)?;
-            let bound = if !env.after.is_empty() {
-                Some(after(&of, name, env_table, env, scope)?)
+            let target = target_of(inst_table, &inst.target, &adapters)?;
+            let applied_by = applied_by_of(inst_table, &inst.runs)?;
+            let address = address_of(inst_table, &inst.address)?;
+            follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
+            let approvers = approvers_of(inst_table, &inst.approvers, &table.file.signers)?;
+            let bound = if !inst.after.is_empty() {
+                Some(after(&of, name, inst_table, inst, scope)?)
             } else if manual {
                 Some(channel.clone())
             } else {
@@ -1166,43 +1245,44 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 Some(bound) => {
                     if table.givens.contains(*name) {
                         return Err(format!(
-                            "{env_table} makes a channel named {name}, which the givens hold, held off or not (C.10)"
+                            "{inst_table} makes a channel named {name}, which the givens hold, held off or not (C.10)"
                         ));
                     }
                     let own = ChannelId::new(scope.clone(), ChannelName::new(*name));
                     made.insert(
                         own.clone(),
                         Made {
-                            table: (*env_table).clone(),
+                            table: (*inst_table).clone(),
                             to: bound,
                             approvers: approvers.clone(),
-                            after: env.after.iter().map(EnvironmentName::new).collect(),
+                            after: inst.after.iter().map(InstallationName::new).collect(),
                         },
                     );
                     own
                 }
             };
-            declared.push(DeclaredEnvironment {
-                name: EnvironmentName::new(*name),
+            declared.push(DeclaredInstallation {
+                name: InstallationName::new(*name),
                 channel: followed,
                 waits: manual,
                 approvers,
                 target,
                 applied_by,
+                address,
             });
         }
     }
 
     // 5: a table under a made channel is a line under it, which never
-    // changes how it moves and names no approvers, its environment's
-    // words saying both, so it takes its environment's approvers; every
+    // changes how it moves and names no approvers, its installation's
+    // words saying both, so it takes its installation's approvers; every
     // other is the channel it says.
     let mut resolved: BTreeMap<ChannelId, Resolved> = BTreeMap::new();
     let off: BTreeSet<ChannelId> = table.off.iter().map(|(id, ..)| id.clone()).collect();
     let mut lines: BTreeMap<ChannelId, (String, Vec<Entry>)> = BTreeMap::new();
     for (id, full, keys, moves) in tables_of {
         if let Some(Made {
-            table: env_table,
+            table: inst_table,
             to,
             ..
         }) = made.get(&id)
@@ -1211,13 +1291,13 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 && keys.on_each_publish != Some(true);
             if !restates {
                 return Err(format!(
-                    "{full} would change how {} moves, and {} is bound to {to} by its environment's words: a line under a channel an environment makes never changes how it moves (C.10)",
+                    "{full} would change how {} moves, and {} is bound to {to} by its installation's words: a line under a channel an installation makes never changes how it moves (C.10)",
                     id.name, id.name
                 ));
             }
             if keys.approvers.is_some() {
                 return Err(format!(
-                    "{full} names approvers, and who may ask for {}, a channel its environment makes, is written on {env_table} and never on the channel it makes (C.10)",
+                    "{full} names approvers, and who may ask for {}, a channel its installation makes, is written on {inst_table} and never on the channel it makes (C.10)",
                     id.name
                 ));
             }
@@ -1243,14 +1323,14 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     for (
         id,
         Made {
-            table: env_table,
+            table: inst_table,
             to,
             approvers,
             after,
         },
     ) in made
     {
-        let (table, require) = lines.remove(&id).unwrap_or((env_table, Vec::new()));
+        let (table, require) = lines.remove(&id).unwrap_or((inst_table, Vec::new()));
         resolved.insert(
             id,
             Resolved {
@@ -1263,16 +1343,16 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         );
     }
 
-    // 6: every binding, and every environment's channel, names a channel
+    // 6: every binding, and every installation's channel, names a channel
     // of its component in force
     // (a-channel-is-its-component-and-its-name), and no binding is a
     // cycle.
     let known = |id: &ChannelId| resolved.contains_key(id);
-    for (env_table, scope, channel) in &follows {
+    for (inst_table, scope, channel) in &follows {
         let id = ChannelId::new(scope.clone(), channel.clone());
         if !known(&id) {
             return Err(unknown(
-                env_table,
+                inst_table,
                 "follows",
                 channel,
                 scope,
@@ -1350,13 +1430,13 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     declared.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
     Ok(Resolution {
         channels: resolved,
-        environments: declared,
+        installations: declared,
     })
 }
 
-/// The form an environment's `target` takes, as an answer that refuses
+/// The form an installation's `target` takes, as an answer that refuses
 /// one says it.
-const TARGET_FORM: &str = "an environment's target is a table of one key, the adapter it is reached through, whose value is that adapter's own table, its settings and its credentials (C.10)";
+const TARGET_FORM: &str = "an installation's target is a table of one key, the adapter it is reached through, whose value is that adapter's own table, its settings and its credentials (C.10)";
 
 /// The form `[adapters]` takes, as an answer that refuses one says it.
 const ADAPTERS_FORM: &str =
@@ -1392,7 +1472,7 @@ fn adapters_of(
         .collect()
 }
 
-/// The target the environment's table `table` names in `target`: the
+/// The target the installation's table `table` names in `target`: the
 /// adapter its one key names, that key's table, the target's own
 /// settings, carried as written and read nothing of here, since the
 /// target alone reads them (timber-keeps-no-credential,
@@ -1441,7 +1521,7 @@ fn target_of(
     }))
 }
 
-/// The form an environment's `runs` takes, as an answer that refuses one
+/// The form an installation's `runs` takes, as an answer that refuses one
 /// says it (an-apply-runs-wherever-the-operator-binds-it).
 const RUNS_FORM: &str = "a binding is runs with one of ci, kind or schedule, whose value is a name, and names no workflow, token or host";
 
@@ -1449,7 +1529,7 @@ const RUNS_FORM: &str = "a binding is runs with one of ci, kind or schedule, who
 /// names; a service the cloud comes to start is one more entry.
 const CI_SERVICES: [&str; 1] = ["github-actions"];
 
-/// What runs the apply of the environment whose table `table` names
+/// What runs the apply of the installation whose table `table` names
 /// `runs`: its one key, `ci`, `kind` or `schedule`, with its name as
 /// written; none where it names no `runs`, which nothing starts. A kind's
 /// name is flume's to read and a scheduler's a person's, so neither is
@@ -1509,6 +1589,50 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
     }))
 }
 
+/// The form an installation's `address` takes, as an answer that refuses
+/// one says it (an-installations-address-is-declared-in-its-policy).
+const ADDRESS_FORM: &str = "an address is one https URL with a host and no user or password";
+
+/// The address of the installation whose table `table` names `address`:
+/// the text as written, never the URL's own form of it, which would add a
+/// `/` to a bare host and lower its case; none where it names no
+/// `address` (an-installations-address-is-declared-in-its-policy). It is
+/// read in order, the first that fails answering: it is text; it starts
+/// `https://`, read from the text, since a URL's reader takes
+/// `https:host` too; it holds no whitespace and no control character,
+/// which a URL's reader would encode; `url` takes it, with a host; and it
+/// names no user and no password. Each refusal is the words that make the
+/// file unreadable, naming the table and `address`, and never holds the
+/// text, so a password written there is never printed, logged or recorded
+/// (no-credential-in-the-repository).
+fn address_of(
+    table: &str,
+    address: &Option<toml::Value>,
+) -> Result<Option<InstallationAddress>, String> {
+    let Some(address) = address else {
+        return Ok(None);
+    };
+    let refused = |why: &str| format!("{table} names address, which {why}, and {ADDRESS_FORM}");
+    let text = address.as_str().ok_or_else(|| refused("is no text"))?;
+    if !text.starts_with("https://") {
+        return Err(refused("does not start https://"));
+    }
+    if text.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(refused("holds a space or a control character"));
+    }
+    let url = url::Url::parse(text).map_err(|e| match e {
+        url::ParseError::EmptyHost => refused("names no host"),
+        _ => refused("is no URL"),
+    })?;
+    if url.host_str().is_none_or(str::is_empty) {
+        return Err(refused("names no host"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(refused("names a user or a password"));
+    }
+    Ok(Some(InstallationAddress::new(text)))
+}
+
 /// A target's settings as `target.<adapter>` of the table `table` writes
 /// them, in the form the policy answers them, [`json_of`]'s. A float JSON
 /// cannot hold, an infinity or not a number, is the words that make the
@@ -1551,38 +1675,38 @@ fn json_of(
     })
 }
 
-/// The channel an environment `name`, of the environments `of` of its
-/// component, is bound to by its `after`: the one every environment it
+/// The channel an installation `name`, of the installations `of` of its
+/// component, is bound to by its `after`: the one every installation it
 /// names follows, their own where they have one and the one they name
 /// otherwise (a-channel-is-its-component-and-its-name). A name no
-/// environment of the component bears, a cycle back to `name`, or
-/// environments that follow two channels is unreadable naming `table`.
+/// installation of the component bears, a cycle back to `name`, or
+/// installations that follow two channels is unreadable naming `table`.
 fn after(
-    of: &BTreeMap<&str, (&String, &EnvironmentTable)>,
+    of: &BTreeMap<&str, (&String, &InstallationTable)>,
     name: &str,
     table: &str,
-    env: &EnvironmentTable,
+    inst: &InstallationTable,
     scope: &Option<ComponentName>,
 ) -> Result<ChannelName, String> {
     let named = |other: &str| match scope {
-        None => format!("{table} is after {other}, which [environments] does not declare"),
-        Some(c) => format!("{table} is after {other}, which is no environment of {c}"),
+        None => format!("{table} is after {other}, which [installations] does not declare"),
+        Some(c) => format!("{table} is after {other}, which is no installation of {c}"),
     };
     // A cycle through `after` back to `name`.
     let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut walk: Vec<&str> = env.after.iter().map(String::as_str).collect();
+    let mut walk: Vec<&str> = inst.after.iter().map(String::as_str).collect();
     while let Some(next) = walk.pop() {
         if next == name {
             return Err(format!("{table} comes after itself through after"));
         }
-        // A name no environment bears is its own table's to answer.
+        // A name no installation bears is its own table's to answer.
         let (true, Some((_, other))) = (seen.insert(next), of.get(next)) else {
             continue;
         };
         walk.extend(other.after.iter().map(String::as_str));
     }
     let mut channels: Vec<(String, ChannelName)> = Vec::new();
-    for other in &env.after {
+    for other in &inst.after {
         let (_, them) = of.get(other.as_str()).ok_or_else(|| named(other))?;
         let own = !them.after.is_empty() || them.policy.as_deref() == Some("manual");
         let followed = match (&them.channel, own) {
@@ -1599,7 +1723,7 @@ fn after(
             .map(|(n, c)| (n.clone(), c.to_string()))
             .unzip();
         return Err(format!(
-            "{table} is after {}, which follow {}, and the environments one comes after follow one channel",
+            "{table} is after {}, which follow {}, and the installations one comes after follow one channel",
             names.join(" and "),
             followed.join(" and ")
         ));
@@ -1610,7 +1734,7 @@ fn after(
 /// The claims `entries` require, each signer as `[signers]` names it and
 /// each asked of the artifacts `asked` answers for its kind, for `table`;
 /// the words that make the file unreadable where one names a signer it
-/// does not hold, or is a report, which names its environment and is
+/// does not hold, or is a report, which names its installation and is
 /// required by an `after` alone.
 fn claims_of(
     table: &str,
@@ -1627,7 +1751,7 @@ fn claims_of(
         }
         if entry.kind == ClaimKind::Report {
             return Err(format!(
-                "{table} requires a report, and a report names its environment: it is required of the environments an after names, by the channel it makes (C.10)"
+                "{table} requires a report, and a report names its installation: it is required of the installations an after names, by the channel it makes (C.10)"
             ));
         }
         let mut named = Vec::new();
@@ -1642,7 +1766,7 @@ fn claims_of(
         claims.push(RequiredClaim {
             kind: entry.kind,
             check: entry.check.clone(),
-            environment: None,
+            installation: None,
             signers: named,
             asked_of: asked(entry.kind),
         });
@@ -1713,12 +1837,12 @@ fn may_claim<'a>(
 /// The policy for the channel `resolved`: for one given or made, its
 /// line's claims, promoted by every signer but a member that may claim a
 /// promotion, and for one an `after` makes, then a report of each
-/// environment it comes after, in `after`'s order, by every signer that
+/// installation it comes after, in `after`'s order, by every signer that
 /// may claim a report, none where none may
 /// (a-claim-counts-only-through-a-signer-the-policy-names); for one
 /// declared by hand, its table's claims, promoted by the signers but
 /// members they name that may claim a promotion; and for any, the
-/// approvers its table names, or for one made its environment's, each as
+/// approvers its table names, or for one made its installation's, each as
 /// `[signers]` names it, or, none named, every member that may claim a
 /// promotion (a-channel-move-is-signed-by-whoever-makes-it,
 /// only-the-gate-accepts-or-promotes).
@@ -1733,10 +1857,10 @@ fn channel_policy(
             let mut all = claims;
             if let Moves::Bound { after, .. } = &resolved.moves {
                 let reporters = may_claim(signers.values(), ClaimKind::Report);
-                all.extend(after.iter().map(|environment| RequiredClaim {
+                all.extend(after.iter().map(|installation| RequiredClaim {
                     kind: ClaimKind::Report,
                     check: None,
-                    environment: Some(environment.clone()),
+                    installation: Some(installation.clone()),
                     signers: reporters.clone(),
                     asked_of: asked_of(ClaimKind::Report),
                 }));
@@ -1860,7 +1984,7 @@ fn given_layout(signers: &[NamedSigner]) -> Vec<RequiredClaim> {
     vec![RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
-        environment: None,
+        installation: None,
         signers: signers
             .iter()
             .filter(|s| s.kinds.contains(&ClaimKind::Promotion))
@@ -1996,23 +2120,23 @@ impl AtRevision {
         })
     }
 
-    /// Every environment the file at `revision` declares, from the table
+    /// Every installation the file at `revision` declares, from the table
     /// in force the channels are resolved from, so the two never disagree,
     /// by component and then name: the channel it follows, the one made
     /// for it where it is manual or names `after`, whether it waits, its
     /// approvers where it is manual, and its target's profile and
     /// settings, or none. An empty list where the revision holds no file
-    /// or the file declares no environment; unreadable naming the file and
+    /// or the file declares no installation; unreadable naming the file and
     /// the revision, with the words the channels are unreadable with,
     /// where they are.
-    fn environments(&self) -> SeamResult<Vec<DeclaredEnvironment>> {
+    fn installations(&self) -> SeamResult<Vec<DeclaredInstallation>> {
         let file = match &self.read {
             Some(Read { file, .. }) => file,
             None => &File::none(),
         };
         let resolved =
             resolve(&in_force(file, &self.givens)).map_err(|said| self.unreadable(said))?;
-        Ok(resolved.environments)
+        Ok(resolved.installations)
     }
 
     /// `[cache]`'s `keep_days` at `revision`, written; the fragment's,
@@ -2047,8 +2171,8 @@ impl Policy for PolicyFile {
         self.at(revision)?.channels()
     }
 
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
-        self.at(revision)?.environments()
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
+        self.at(revision)?.installations()
     }
 
     fn cache_kept(&self, revision: &Revision) -> SeamResult<Keeping> {
@@ -2070,13 +2194,14 @@ impl File {
             layout: None,
             cache: None,
             channels: toml::Table::new(),
-            environments: toml::Table::new(),
+            installations: toml::Table::new(),
             component: Vec::new(),
             outputs: Vec::new(),
             version: RawRule::default(),
             projections: BTreeMap::new(),
             build: BuildTable::default(),
             adapters: None,
+            before: None,
         }
     }
 }

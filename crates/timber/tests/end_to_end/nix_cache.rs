@@ -2,10 +2,10 @@
 //! monolithic, its database, storage and token secret in the test's
 //! directory; a cache made public in it by a token of the server's own,
 //! so another host reads it with no token, as a fleet's machines read
-//! theirs; and the environment's token, for push and pull on it alone,
+//! theirs; and the installation's token, for push and pull on it alone,
 //! minted with `atticadm make-token` and written into an attic
 //! configuration under an `XDG_CONFIG_HOME` of the test's own, the
-//! environment's own place, which only attic's process is handed
+//! installation's own place, which only attic's process is handed
 //! (timber-keeps-no-credential). The build host's part: a closure of two
 //! store paths, a root whose output names a leaf, built with the host's
 //! Nix; its root's line packed by the file projection into a layout store
@@ -41,12 +41,12 @@ use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
 use timber_core::paths_hold;
 use timber_seams::{
-    Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, Environment,
-    EnvironmentName, IndexMeta, Manifest, Output, OutputName, PackAt, Projection, Store, Target,
-    Verified, Version,
+    Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Digest, IndexMeta,
+    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection, Store,
+    Target, Verified, Version,
 };
 
-/// The server as the environment's attic configuration names it, and the
+/// The server as the installation's attic configuration names it, and the
 /// cache made on it: the table's `attic` is `fleet:fleet`.
 const SERVER: &str = "fleet";
 const CACHE: &str = "fleet";
@@ -269,7 +269,7 @@ fn attic_config(home: &Path, server: &Atticd, token: &str) {
 }
 
 /// The fleet the test stands up: the server, its cache and its key, the
-/// environment's token, attic as the host runs it, the closure built and
+/// installation's token, attic as the host runs it, the closure built and
 /// the version publishing it.
 struct Fleet {
     dir: TempDir,
@@ -277,7 +277,7 @@ struct Fleet {
     /// The cache's public key, as a Nix store trusts it.
     key: String,
     /// The tokens minted: the server's own, which made the cache, and the
-    /// environment's, for push and pull on it.
+    /// installation's, for push and pull on it.
     tokens: [String; 2],
     /// attic as this host runs it: a script that records the command
     /// line and the environment timber ran it with, then hands attic its
@@ -379,11 +379,11 @@ impl Fleet {
         )
     }
 
-    /// The cache environment `name` of the machine's component, following
+    /// The cache installation `name` of the machine's component, following
     /// `beta`, its table naming the cache and the closure.
-    fn environment(&self, name: &str) -> Environment {
-        Environment {
-            name: EnvironmentName::new(name),
+    fn installation(&self, name: &str) -> Installation {
+        Installation {
+            name: InstallationName::new(name),
             channel: ChannelId::new(
                 Some(ComponentName::new(COMPONENT)),
                 ChannelName::new("beta"),
@@ -526,9 +526,9 @@ fn realised_from_the_cache_alone(fleet: &Fleet) {
     );
 
     let target = fleet.target();
-    let environment = fleet.environment("cache");
+    let installation = fleet.installation("cache");
     target
-        .apply(&environment, &fleet.verified)
+        .apply(&installation, &fleet.verified)
         .unwrap_or_else(|not| panic!("the apply: {not}"));
     assert!(
         server.holds(&fleet.root) && server.holds(&fleet.leaf),
@@ -600,14 +600,14 @@ fn realised_from_the_cache_alone(fleet: &Fleet) {
 }
 
 /// The target group's rig over the Nix cache target and the test's
-/// server: the target holds no marker, every environment names the
+/// server: the target holds no marker, every installation names the
 /// closure the version published, and its foreign settings add a `token`
 /// (timber-keeps-no-credential).
 struct CacheRig {
     target: NixCache,
     verified: Verified,
     settings: serde_json::Value,
-    environments: Cell<u32>,
+    installations: Cell<u32>,
 }
 
 impl CacheRig {
@@ -615,15 +615,15 @@ impl CacheRig {
         CacheRig {
             target: fleet.target(),
             verified: fleet.verified.clone(),
-            settings: fleet.environment("cache").settings,
-            environments: Cell::new(0),
+            settings: fleet.installation("cache").settings,
+            installations: Cell::new(0),
         }
     }
 
-    fn next(&self) -> Environment {
-        self.environments.set(self.environments.get() + 1);
-        Environment {
-            name: EnvironmentName::new(format!("cache-{}", self.environments.get())),
+    fn next(&self) -> Installation {
+        self.installations.set(self.installations.get() + 1);
+        Installation {
+            name: InstallationName::new(format!("cache-{}", self.installations.get())),
             channel: ChannelId::new(
                 Some(ComponentName::new(COMPONENT)),
                 ChannelName::new("beta"),
@@ -653,13 +653,13 @@ impl TargetRig for CacheRig {
 
     /// The cache is pushed to, handed the head at desired, so `head` is
     /// left unread.
-    fn environment(&self, _head: Option<&Digest>) -> Environment {
+    fn installation(&self, _head: Option<&Digest>) -> Installation {
         self.next()
     }
 
-    /// No environment of a cache can be read, for the cache keeps no
+    /// No installation of a cache can be read, for the cache keeps no
     /// marker of what was pushed to it.
-    fn unreadable_environment(&self) -> (Environment, String) {
+    fn unreadable_installation(&self) -> (Installation, String) {
         (
             self.next(),
             format!(
@@ -673,10 +673,10 @@ impl TargetRig for CacheRig {
         false
     }
 
-    fn foreign_settings(&self) -> (Environment, String) {
-        let mut environment = self.next();
-        environment.settings["token"] = json!("a credential");
-        (environment, "token".into())
+    fn foreign_settings(&self) -> (Installation, String) {
+        let mut installation = self.next();
+        installation.settings["token"] = json!("a credential");
+        (installation, "token".into())
     }
 }
 

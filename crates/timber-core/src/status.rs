@@ -15,7 +15,7 @@
 //! a-versions-notes-are-rendered-by-the-version-rules-tool).
 //!
 //! Status asks the landing, the policy and the keeper, which holds the
-//! chains, the record and the environments' reports in timber's store
+//! chains, the record and the installations' reports in timber's store
 //! for the drive, and the history its notes are rendered from; it asks
 //! the bound store nothing, and records nothing through the keeper
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
@@ -26,15 +26,15 @@
 //! one ledger, one store and one history is answered one version per
 //! channel, and the same notes for each version its chain moved it to, as
 //! of when it asked, and a chain or reports read as last read say
-//! when. Each part, each channel, each environment and each version's
+//! when. Each part, each channel, each installation and each version's
 //! notes carries its own answer, so absent, refused and unreadable are
 //! kept apart at every depth
 //! (absent-refused-and-unreadable-are-three-answers), and every surface
 //! renders the one answer made here
 //! (every-surface-renders-the-one-cores-answer).
 //!
-//! Beside the channels and the record, the environments are a part of
-//! their own: every environment the policy declares at the landed head,
+//! Beside the channels and the record, the installations are a part of
+//! their own: every installation the policy declares at the landed head,
 //! with what it should run, its channel's head as the channels part reads
 //! it, what it runs, its newest counted report, its state and what its
 //! channel moves on, beside one that is behind the notes of every version
@@ -45,7 +45,7 @@
 //! head, the policy and each chain are read once, and both parts are made
 //! from them, so they never disagree on a head
 //! (a-channels-head-is-read-from-its-chain). One repository's row of
-//! every channel's head and its environments' counts is made from its
+//! every channel's head and its installations' counts is made from its
 //! status answer alone, so the host's serving process shows every
 //! repository it knows together from the one core.
 
@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
     AppliedBy, Branch, ChannelId, ChannelName, Component, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, EnvironmentName, Ledger, Moves, NamedSigner, Publish, Read,
+    DeclaredInstallation, Digest, InstallationName, Ledger, Moves, NamedSigner, Publish, Read,
     Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, StoreSync, Version,
 };
 
@@ -204,7 +204,7 @@ pub struct OverviewAsk {
 }
 
 /// The whole of status, as of `asked_at`: the channels, read from the
-/// keeper, and beside them the keeper's store's sync; the environments,
+/// keeper, and beside them the keeper's store's sync; the installations,
 /// read from their channels' chains and the keeper's reports; and the
 /// versions published, from the keeper's publishes; each part its own
 /// answer (timbers-records-are-events-of-its-store-for-each-drive,
@@ -218,7 +218,7 @@ pub struct Overview {
     #[serde(serialize_with = "one_answer")]
     pub sync: SeamResult<StoreSync>,
     #[serde(serialize_with = "one_answer")]
-    pub environments: SeamResult<Environments>,
+    pub installations: SeamResult<Installations>,
     #[serde(serialize_with = "one_answer")]
     pub published: SeamResult<Status>,
 }
@@ -285,7 +285,7 @@ fn record_ask(ask: &OverviewAsk) -> StatusAsk {
     }
 }
 
-/// What one ask reads once, which both the channels and the environments
+/// What one ask reads once, which both the channels and the installations
 /// are made from: the branch's head, landed, and the channels the policy
 /// lists at it of the component asked, each with its chain as the ledger
 /// answers it.
@@ -542,21 +542,21 @@ fn never_absent(what: &str, not: SeamError) -> SeamError {
 }
 
 /// The whole of status, each part its own answer: the channels and the
-/// environments over `seams`, made from one read of the landed head, the
-/// policy and each chain, the environments' reports read from the keeper,
+/// installations over `seams`, made from one read of the landed head, the
+/// policy and each chain, the installations' reports read from the keeper,
 /// as last read included, the versions published from the keeper's
 /// publishes, and the keeper's store's sync
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where the
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
 pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview {
-    let (channels, environments) = match heads(seams, history, ask) {
+    let (channels, installations) = match heads(seams, history, ask) {
         Err(not) => (Err(not.clone()), Err(not)),
         Ok(heads) => {
             let mut changelog = Changelog::new(seams, history, &heads.landed);
             let channels = channels_part(&heads, &mut changelog);
-            let environments = environments(seams, ask, &heads, &mut changelog);
-            (Ok(channels), environments)
+            let installations = installations(seams, ask, &heads, &mut changelog);
+            (Ok(channels), installations)
         }
     };
     Overview {
@@ -564,13 +564,13 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
         asked_at: ask.at,
         channels,
         sync: seams.ledger.sync(),
-        environments,
+        installations,
         published: status(seams.ledger.as_ref(), history, &record_ask(ask)),
     }
 }
 
 /// The whole of status where no binding could be made, for `not`, over
-/// the keeper `ledger`, bound alone: the channels and the environments
+/// the keeper `ledger`, bound alone: the channels and the installations
 /// that answer, since with no binding there is no landing or policy to
 /// read; the versions published and the store's sync the keeper's, which
 /// no bindings file binds
@@ -586,7 +586,7 @@ pub fn overview_kept(
         asked_at: ask.at,
         channels: Err(not.clone()),
         sync: ledger.sync(),
-        environments: Err(not),
+        installations: Err(not),
         published: status(ledger, history, &record_ask(ask)),
     }
 }
@@ -599,47 +599,47 @@ pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
         asked_at: ask.at,
         channels: Err(not.clone()),
         sync: Err(not.clone()),
-        environments: Err(not.clone()),
+        installations: Err(not.clone()),
         published: Err(not),
     }
 }
 
-/// Of a repository's environments, how many run what they should, how
+/// Of a repository's installations, how many run what they should, how
 /// many are behind, how many wait on a person and how many cannot be
-/// read, each environment in exactly one
+/// read, each installation in exactly one
 /// (status-reads-what-an-environment-runs-from-its-reports).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct EnvironmentCounts {
+pub struct InstallationCounts {
     pub converged: usize,
     pub behind: usize,
     pub waiting: usize,
     pub unreadable: usize,
 }
 
-/// Every environment the policy declares at the landed head, of the
+/// Every installation the policy declares at the landed head, of the
 /// component asked, in the policy seam's order, with the four counts of
 /// them flattened beside the list, so the part and a repository's row read
 /// the same keys (status-reads-what-an-environment-runs-from-its-reports).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Environments {
+pub struct Installations {
     #[serde(flatten)]
-    pub counts: EnvironmentCounts,
-    pub environments: Vec<EnvironmentStatus>,
+    pub counts: InstallationCounts,
+    pub installations: Vec<InstallationStatus>,
 }
 
-/// One environment as status shows it: its name, its component, the
+/// One installation as status shows it: its name, its component, the
 /// channel it follows, whether it waits and on whom, what its channel
 /// moves on, what runs its apply, what it should run, what it runs, its
 /// state and, where it is behind, the versions between, each its own
 /// answer (an-environment-that-waits-converges-only-by-a-promotion,
 /// status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool). What runs
-/// its apply is copied from the policy's declared environment and read
+/// its apply is copied from the policy's declared installation and read
 /// from nothing else, none where it names none; status reaches nothing it
 /// names (an-apply-runs-wherever-the-operator-binds-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct EnvironmentStatus {
-    pub environment: EnvironmentName,
+pub struct InstallationStatus {
+    pub installation: InstallationName,
     pub component: ComponentName,
     pub channel: ChannelName,
     pub waits: bool,
@@ -661,7 +661,7 @@ pub struct EnvironmentStatus {
     pub between: Option<SeamResult<Between>>,
 }
 
-/// What an environment's channel moves on, where it does not move on
+/// What an installation's channel moves on, where it does not move on
 /// its own (a-channel-is-its-component-and-its-name,
 /// an-environment-that-waits-converges-only-by-a-promotion).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -678,10 +678,10 @@ pub enum MovesOn {
     },
     /// It comes after `after`: its channel moves on their reports
     /// (a-channel-is-its-component-and-its-name).
-    Reports { after: Vec<EnvironmentName> },
+    Reports { after: Vec<InstallationName> },
 }
 
-/// What an environment runs, its newest counted report: the version and
+/// What an installation runs, its newest counted report: the version and
 /// index it reports, the time the target says it converged, the moment of
 /// the apply that reported it, the report claim's digest, the signer that
 /// made it, and how its reports were read, from the store or from the
@@ -699,7 +699,7 @@ pub struct Runs {
     pub read: Read,
 }
 
-/// An environment's state where what it should run and what it runs are
+/// An installation's state where what it should run and what it runs are
 /// answered: running what it should, behind its channel's head, or
 /// waiting on a person
 /// (status-reads-what-an-environment-runs-from-its-reports). One that
@@ -713,7 +713,7 @@ pub enum State {
     Waiting,
 }
 
-/// The versions between what an environment that is behind runs and what
+/// The versions between what an installation that is behind runs and what
 /// it should, `ahead` where what it should run is higher by semantic
 /// precedence and `back` where it is lower: the component's releases the
 /// landed head reaches above the lower and at or below the higher, with
@@ -726,7 +726,7 @@ pub struct Between {
     pub versions: Vec<VersionBetween>,
 }
 
-/// Which way an environment that is behind moves to what it should run.
+/// Which way an installation that is behind moves to what it should run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
@@ -775,25 +775,25 @@ fn store() -> Source {
     Source::new(Seam::Store, BOUND)
 }
 
-/// The environments' part: every environment the policy declares at the
+/// The installations' part: every installation the policy declares at the
 /// landed head `heads` read, of `ask.component` where it names one, each
 /// answered from the chains `heads` holds and its reports as the keeper
 /// holds them, as last read included, counted through the signers the
 /// policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); the policy's
-/// own answer where it cannot list its environments, and an empty list
+/// own answer where it cannot list its installations, and an empty list
 /// with four counts of none where it declares none
 /// (absent-refused-and-unreadable-are-three-answers,
 /// status-reads-what-an-environment-runs-from-its-reports).
-fn environments(
+fn installations(
     seams: &Seams,
     ask: &OverviewAsk,
     heads: &Heads,
     changelog: &mut Changelog<'_>,
-) -> SeamResult<Environments> {
-    let declared: Vec<DeclaredEnvironment> = seams
+) -> SeamResult<Installations> {
+    let declared: Vec<DeclaredInstallation> = seams
         .policy
-        .environments(heads.landed.revision())?
+        .installations(heads.landed.revision())?
         .into_iter()
         .filter(|e| {
             ask.component
@@ -806,26 +806,26 @@ fn environments(
     } else {
         reporters(seams, &heads.landed)
     };
-    let environments: Vec<EnvironmentStatus> = declared
+    let installations: Vec<InstallationStatus> = declared
         .iter()
-        .map(|declared| environment(seams, heads, &reporters, changelog, declared))
+        .map(|declared| installation(seams, heads, &reporters, changelog, declared))
         .collect();
-    let mut counts = EnvironmentCounts::default();
-    for environment in &environments {
-        match environment.state {
+    let mut counts = InstallationCounts::default();
+    for installation in &installations {
+        match installation.state {
             Ok(State::Converged) => counts.converged += 1,
             Ok(State::Behind) => counts.behind += 1,
             Ok(State::Waiting) => counts.waiting += 1,
             Err(_) => counts.unreadable += 1,
         }
     }
-    Ok(Environments {
+    Ok(Installations {
         counts,
-        environments,
+        installations,
     })
 }
 
-/// One environment `declared`: what it should run, its channel's head
+/// One installation `declared`: what it should run, its channel's head
 /// as `heads` read it (a-channels-head-is-read-from-its-chain); what it
 /// runs, its newest counted report across that chain's indexes, as last
 /// read included; what its channel moves on; its state from them; and,
@@ -834,13 +834,13 @@ fn environments(
 /// an-environment-that-waits-converges-only-by-a-promotion,
 /// status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn environment(
+fn installation(
     seams: &Seams,
     heads: &Heads,
     reporters: &SeamResult<Vec<NamedSigner>>,
     changelog: &mut Changelog<'_>,
-    declared: &DeclaredEnvironment,
-) -> EnvironmentStatus {
+    declared: &DeclaredInstallation,
+) -> InstallationStatus {
     let channel = &declared.channel;
     let listed = heads.of(channel);
     let should = match listed {
@@ -864,8 +864,8 @@ fn environment(
         )),
         _ => None,
     };
-    EnvironmentStatus {
-        environment: declared.name.clone(),
+    InstallationStatus {
+        installation: declared.name.clone(),
         component: channel.component_name(),
         channel: channel.name.clone(),
         waits: declared.waits,
@@ -947,7 +947,7 @@ fn between(
     })
 }
 
-/// A channel an environment follows that the policy does not list,
+/// A channel an installation follows that the policy does not list,
 /// absent naming it at the landed head
 /// (a-channel-is-its-component-and-its-name).
 fn unlisted(heads: &Heads, channel: &ChannelId) -> SeamError {
@@ -962,14 +962,14 @@ fn unlisted(heads: &Heads, channel: &ChannelId) -> SeamError {
     )
 }
 
-/// What an environment whose channel is empty runs: no counted report
+/// What an installation whose channel is empty runs: no counted report
 /// names it, and its channel is empty, so nothing ever came to it
 /// (status-reads-what-an-environment-runs-from-its-reports).
-fn empty(declared: &DeclaredEnvironment) -> SeamError {
+fn empty(declared: &DeclaredInstallation) -> SeamError {
     SeamError::absent(
         &store(),
         format!(
-            "a counted report of environment {} of {}: its channel {} is empty",
+            "a counted report of installation {} of {}: its channel {} is empty",
             declared.name,
             declared.channel.component_name(),
             declared.channel
@@ -984,7 +984,7 @@ fn empty(declared: &DeclaredEnvironment) -> SeamError {
 fn runs(
     seams: &Seams,
     reporters: &SeamResult<Vec<NamedSigner>>,
-    declared: &DeclaredEnvironment,
+    declared: &DeclaredInstallation,
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
     let (reports, read) = kept_reports(
@@ -1005,14 +1005,14 @@ fn runs(
     })
 }
 
-/// What the channel `listed` of `declared` moves on: the environments
+/// What the channel `listed` of `declared` moves on: the installations
 /// it comes after, where an `after` made it; for one that waits, the
 /// channel its own is bound to with that channel's head as `heads` read
 /// it; nothing otherwise (a-channel-is-its-component-and-its-name,
 /// an-environment-that-waits-converges-only-by-a-promotion).
 fn moves_on(
     heads: &Heads,
-    declared: &DeclaredEnvironment,
+    declared: &DeclaredInstallation,
     listed: Option<&DeclaredChannel>,
 ) -> Option<MovesOn> {
     match listed.map(|d| &d.moves) {
@@ -1034,7 +1034,7 @@ fn moves_on(
     }
 }
 
-/// An environment's state, in this order: unread where what it should
+/// An installation's state, in this order: unread where what it should
 /// run or what it runs is not answered, naming the answer in its place;
 /// behind where its newest counted report names another index than its
 /// channel's head; waiting where it waits and the channel its own is
@@ -1045,7 +1045,7 @@ fn moves_on(
 /// every-act-resolves-a-name-to-a-digest-first). One that comes after
 /// others moves on reports and never waits on a person.
 fn state(
-    declared: &DeclaredEnvironment,
+    declared: &DeclaredInstallation,
     should: &SeamResult<HeadAt>,
     runs: &SeamResult<Runs>,
     moves_on: Option<&MovesOn>,
@@ -1069,15 +1069,15 @@ fn state(
 }
 
 /// One repository's row: every channel's head, or the channels' part's
-/// own answer where it gives none, and its environments' four counts,
-/// or the environments' part's own answer in their place.
+/// own answer where it gives none, and its installations' four counts,
+/// or the installations' part's own answer in their place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Row {
     pub repository: RepositoryName,
     #[serde(serialize_with = "one_answer")]
     pub heads: SeamResult<Vec<Head>>,
     #[serde(serialize_with = "one_answer")]
-    pub environments: SeamResult<EnvironmentCounts>,
+    pub installations: SeamResult<InstallationCounts>,
 }
 
 /// One channel's head in a row: its component, its name, and the version
@@ -1120,7 +1120,7 @@ fn every_answer<S: Serializer>(
 /// `repository`'s row, made from `overview` alone: each channel's head,
 /// its absent, refused or unreadable chain that head's own answer, or
 /// the channels' part's answer in place of the heads; and the
-/// environments' part's counts, or its answer where it gives none
+/// installations' part's counts, or its answer where it gives none
 /// (absent-refused-and-unreadable-are-three-answers).
 pub fn row(repository: &RepositoryName, overview: &Overview) -> Row {
     Row {
@@ -1139,8 +1139,8 @@ pub fn row(repository: &RepositoryName, overview: &Overview) -> Row {
                     })
                     .collect()
             }),
-        environments: overview
-            .environments
+        installations: overview
+            .installations
             .as_ref()
             .map(|e| e.counts.clone())
             .map_err(SeamError::clone),

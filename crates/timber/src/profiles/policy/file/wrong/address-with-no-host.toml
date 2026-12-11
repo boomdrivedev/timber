@@ -1,0 +1,4 @@
+# An address that names no host.
+[installations.site]
+channel = "stable"
+address = "https://"

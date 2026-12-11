@@ -5,7 +5,7 @@
 //!
 //! An operation begins by making `{{scratch}}`, an empty folder of its
 //! own, removed once the operation ends whatever it answers, and by
-//! reading the credentials the environment names: by `path`, each file's
+//! reading the credentials the installation names: by `path`, each file's
 //! path, never opened; by `value`, each file's text, read once for the
 //! operation through [`token`], handed to its runs alone and written
 //! nowhere (timber-keeps-no-credential). A credential the host cannot
@@ -24,7 +24,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
 use tempfile::TempDir;
-use timber_seams::{utc, Environment, SeamError, SeamResult, Source, Verified};
+use timber_seams::{utc, Installation, SeamError, SeamResult, Source, Verified};
 
 use super::definition::{filled, Definition, Handed, Run};
 use super::table::{Named, Table, TIMBER};
@@ -44,13 +44,13 @@ fn now() -> u64 {
 }
 
 /// What an operation of an adapter runs over: the definition, the
-/// environment's table read against it, the environment, the checkout
+/// installation's table read against it, the installation, the checkout
 /// timber runs in, the host's credentials, and the source its answers
 /// name.
 pub struct Runs<'a> {
     pub definition: &'a Definition,
     pub table: &'a Table,
-    pub environment: &'a Environment,
+    pub installation: &'a Installation,
     pub checkout: &'a Path,
     pub credentials: &'a Credentials,
     pub source: &'a Source,
@@ -79,7 +79,7 @@ impl Held {
 }
 
 /// An operation begun: its `{{scratch}}`, removed when it is dropped, and
-/// its credentials, each in the variable the environment names.
+/// its credentials, each in the variable the installation names.
 pub struct Operation<'a> {
     runs: &'a Runs<'a>,
     scratch: TempDir,
@@ -88,7 +88,7 @@ pub struct Operation<'a> {
 
 impl<'a> Runs<'a> {
     /// The operation begun: its `{{scratch}}` made, empty, and each
-    /// credential the environment names read as the definition hands it;
+    /// credential the installation names read as the definition hands it;
     /// unreadable, with no program run, where the host names no such
     /// credential, its file cannot be read, or the file holds whitespace
     /// alone.
@@ -99,7 +99,7 @@ impl<'a> Runs<'a> {
                 "the {} adapter hands its runs in {variable}",
                 self.definition.name
             );
-            let named = Named(self.environment);
+            let named = Named(self.installation);
             let credential = Credential {
                 name,
                 of: &named,
@@ -118,7 +118,7 @@ impl<'a> Runs<'a> {
             .map_err(|e| {
                 SeamError::unreadable(
                     self.source,
-                    format!("the scratch folder of {}", Named(self.environment)),
+                    format!("the scratch folder of {}", Named(self.installation)),
                     Some(e.to_string()),
                 )
             })?;
@@ -141,12 +141,12 @@ impl Operation<'_> {
     fn values(&self, applying: Option<(&Applying<'_>, &str)>) -> BTreeMap<String, String> {
         let runs = self.runs;
         let mut values = runs.table.settings.clone();
-        let environment = runs.environment;
+        let installation = runs.installation;
         values.insert(
             "component".into(),
-            environment.channel.component_name().to_string(),
+            installation.channel.component_name().to_string(),
         );
-        values.insert("environment".into(), environment.name.to_string());
+        values.insert("installation".into(), installation.name.to_string());
         values.insert(
             "scratch".into(),
             self.scratch().to_string_lossy().into_owned(),
@@ -177,7 +177,7 @@ impl Operation<'_> {
         let refused = |said: String| {
             SeamError::unreadable(
                 runs.source,
-                format!("the folder of {}", Named(runs.environment)),
+                format!("the folder of {}", Named(runs.installation)),
                 Some(format!(
                     "folder is {folder}, which {said}; folder is a path inside the checkout {}",
                     runs.checkout.display()
@@ -266,7 +266,7 @@ mod tests {
 
     use serde_json::json;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Digest, EnvironmentName, Seam, Version,
+        ChannelId, ChannelName, ComponentName, Digest, InstallationName, Seam, Version,
     };
 
     use super::super::definition;
@@ -287,9 +287,9 @@ mod tests {
         .unwrap()
     }
 
-    fn production(settings: serde_json::Value) -> Environment {
-        Environment {
-            name: EnvironmentName::new("production"),
+    fn production(settings: serde_json::Value) -> Installation {
+        Installation {
+            name: InstallationName::new("production"),
             channel: ChannelId::new(
                 Some(ComponentName::new("control-plane")),
                 ChannelName::new("stable"),
@@ -322,12 +322,12 @@ mod tests {
         host: &Credentials,
         f: impl FnOnce(&Runs<'_>) -> T,
     ) -> T {
-        let environment = production(settings);
-        let table = Table::read(definition, &environment, &source()).unwrap();
+        let installation = production(settings);
+        let table = Table::read(definition, &installation, &source()).unwrap();
         let runs = Runs {
             definition,
             table: &table,
-            environment: &environment,
+            installation: &installation,
             checkout: Path::new("/work/checkout"),
             credentials: host,
             source: &source(),
@@ -457,7 +457,7 @@ mod tests {
         let (what, said) = begun("cf-production");
         assert_eq!(
             what,
-            "credential cf-production of environment production of control-plane"
+            "credential cf-production of installation production of control-plane"
         );
         assert!(
             said.contains(BINDINGS) && said.contains("cf-production"),
@@ -471,7 +471,7 @@ mod tests {
         let (what, said) = begun("blank");
         assert_eq!(
             what,
-            "credential blank of environment production of control-plane"
+            "credential blank of installation production of control-plane"
         );
         assert!(said.contains("holds no token"), "{said}");
         assert!(tool.calls().is_empty(), "a program was run");
@@ -553,7 +553,7 @@ mod tests {
                 });
             assert_eq!(
                 what,
-                "the folder of environment production of control-plane"
+                "the folder of installation production of control-plane"
             );
             assert!(
                 words.starts_with(&format!("folder is {folder}, which {said}")),

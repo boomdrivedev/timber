@@ -1,7 +1,7 @@
 //! The one reader of an adapter's definition, the same for timber's own,
 //! the host's and the repository's
 //! (timber-meets-each-system-through-an-adapter): a table of TOML naming
-//! the settings its environments give, how their credentials reach its
+//! the settings its installations give, how their credentials reach its
 //! programs, the host's variables its programs must not read, the
 //! variables it sets, the runs of its apply, in order, and its read of
 //! what runs. Every string of a run, of `env` and of `folder` may name
@@ -32,9 +32,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What timber gives every run, beside the settings: the environment's
+/// What timber gives every run, beside the settings: the installation's
 /// component, its name, and an empty folder of the operation's own.
-pub const GIVEN: [&str; 3] = ["component", "environment", "scratch"];
+pub const GIVEN: [&str; 3] = ["component", "installation", "scratch"];
 
 /// What timber gives an apply's runs and `env` alone: the verified
 /// version's index, its version, its tag, the folder of its files, and
@@ -42,7 +42,7 @@ pub const GIVEN: [&str; 3] = ["component", "environment", "scratch"];
 pub const VERSION: [&str; 5] = ["index", "version", "tag", "files", "at"];
 
 /// What a setting's default may name.
-const DEFAULTS: [&str; 2] = ["component", "environment"];
+const DEFAULTS: [&str; 2] = ["component", "installation"];
 
 /// The keys a definition holds.
 const KEYS: [&str; 8] = [
@@ -59,8 +59,8 @@ const KEYS: [&str; 8] = [
 /// The keys a read holds.
 const READ_KEYS: [&str; 3] = ["run", "index", "at"];
 
-/// How a definition hands each credential an environment names to its
-/// programs, in the variable the environment names.
+/// How a definition hands each credential an installation names to its
+/// programs, in the variable the installation names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Handed {
     /// The path of the credential's file, which timber never opens.
@@ -70,7 +70,7 @@ pub enum Handed {
     Value,
 }
 
-/// A setting an environment gives: required where it has no default.
+/// A setting an installation gives: required where it has no default.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Setting {
     pub default: Option<String>,
@@ -158,7 +158,7 @@ enum Place {
     /// A read's run or `folder`: the settings and what timber gives every
     /// run, nothing of the version.
     Unversioned,
-    /// A setting's default: the component and the environment alone.
+    /// A setting's default: the component and the installation alone.
     Default,
 }
 
@@ -229,14 +229,14 @@ impl Reader<'_> {
         let table = value.as_table().ok_or_else(|| {
             self.no(
                 "names settings, which is no table: settings maps each setting's name to its \
-                 table, {} where the environment gives it and { default = \"…\" } where it may not",
+                 table, {} where the installation gives it and { default = \"…\" } where it may not",
             )
         })?;
         let mut settings = BTreeMap::new();
         for (name, setting) in table {
             if name == "credentials" {
                 return Err(self.no(
-                    "names settings.credentials, and credentials is the environment's table of \
+                    "names settings.credentials, and credentials is the installation's table of \
                      the host's credentials, never a setting",
                 ));
             }
@@ -389,7 +389,7 @@ impl Reader<'_> {
                 Place::Default => {
                     return Err(self.no(format!(
                         "names {shown} in {named}, and a default names {{{{component}}}} and \
-                         {{{{environment}}}} alone"
+                         {{{{installation}}}} alone"
                     )))
                 }
                 _ if settings.contains_key(name) || GIVEN.contains(&name) => {}
@@ -405,7 +405,7 @@ impl Reader<'_> {
                     return Err(self.no(format!(
                         "names {shown} in {named}, which is no setting and nothing timber gives: \
                          the settings are {}, timber gives every run {{{{component}}}}, \
-                         {{{{environment}}}} and {{{{scratch}}}}, and an apply {{{{index}}}}, \
+                         {{{{installation}}}} and {{{{scratch}}}}, and an apply {{{{index}}}}, \
                          {{{{version}}}}, {{{{tag}}}}, {{{{files}}}} and {{{{at}}}}",
                         listed(settings.keys().map(String::as_str))
                     )))
@@ -446,7 +446,7 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     if let Some(key) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(reader.no(format!(
             "names {key}, which a definition does not hold: a definition holds {}, and an \
-             environment names no command line",
+             installation names no command line",
             listed(KEYS.into_iter())
         )));
     }

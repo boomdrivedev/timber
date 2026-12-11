@@ -1,4 +1,4 @@
-//! `timber apply <environment>`: one environment converged on its
+//! `timber apply <installation>`: one installation converged on its
 //! channel's head, the claims the channel's policy requires of the head's
 //! index judged before its target is handed the version, and the report
 //! of what the host observed it run after signed as the host and attached
@@ -7,7 +7,7 @@
 //! a-reconciler-verifies-before-every-apply). It is bound as status is,
 //! with the host's signer to sign that report, the store opened and never
 //! made and every target profile built beside it, the repository's
-//! environments picking among them
+//! installations picking among them
 //! (the-host-binds-its-seams-in-one-file); timber keeps no credential
 //! that reaches a target (timber-keeps-no-credential).
 //!
@@ -23,21 +23,21 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{answer_json, apply, Applied, ApplyAsk};
-use timber_seams::{Asker, Branch, ComponentName, EnvironmentName, SeamError, SeamResult};
+use timber_seams::{Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult};
 
 use crate::commands::now;
 use crate::{render, unsigned, Binding};
 
 #[derive(Debug, Args)]
 pub struct ApplyArgs {
-    /// The environment to converge, as the policy file declares it.
-    pub environment: String,
-    /// The component the environment is of; needed only where more than
+    /// The installation to converge, as the policy file declares it.
+    pub installation: String,
+    /// The component the installation is of; needed only where more than
     /// one is declared.
     #[arg(long)]
     pub component: Option<String>,
     /// The branch whose landed head holds the policy that declares the
-    /// environment.
+    /// installation.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by
@@ -70,7 +70,7 @@ fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
     let ask = ApplyAsk {
         branch: Branch::new(&args.branch),
         component: args.component.as_ref().map(ComponentName::new),
-        environment: EnvironmentName::new(&args.environment),
+        installation: InstallationName::new(&args.installation),
         signer,
         at: now(),
     };
@@ -106,11 +106,11 @@ fn part<T>(
     }
 }
 
-/// The environment, its component and channel, the version and index
+/// The installation, its component and channel, the version and index
 /// its chain's head names and whether it was applied; then the head's
 /// move, its asker's kind, the signer it was told by and, for a person's
 /// move, the member that signer is; then what the
-/// environment ran before and what the target's report says it runs
+/// installation ran before and what the target's report says it runs
 /// after, each its digest or its unread answer; and the report claim's
 /// digest, or the answer given in its place.
 fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
@@ -126,7 +126,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     writeln!(
         out,
         "{} of {} follows {}: {} ({}) {done}",
-        applied.environment, applied.component, applied.channel, applied.version, applied.index
+        applied.installation, applied.component, applied.channel, applied.version, applied.index
     )?;
     let kind = match applied.asker {
         Asker::Person => "a person's move",
@@ -156,7 +156,7 @@ mod tests {
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp, NO_MARKER};
     use timber_seams::{
         Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId, ChannelName, Claim,
-        ClaimKind, DeclaredEnvironment, Digest, Ecosystem, EcosystemName, IndexMeta, Ledger,
+        ClaimKind, DeclaredInstallation, Digest, Ecosystem, EcosystemName, IndexMeta, Ledger,
         Manifest, Moved, NamedSigner, Promotion, Required, RequiredClaim, Revision, Running,
         Satisfied, Seam, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Version,
     };
@@ -273,7 +273,7 @@ mod tests {
                 .map(|(kind, signer)| RequiredClaim {
                     kind: *kind,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![named(signer, &[*kind])],
                     asked_of: AskedOf::Every,
                 })
@@ -353,7 +353,7 @@ mod tests {
                 scratch.promoted(channel);
             }
             scratch.target.runs(
-                &EnvironmentName::new("cache"),
+                &InstallationName::new("cache"),
                 Running {
                     digest: scratch.first.clone(),
                     converged_at: "2026-01-01T00:00:00Z".into(),
@@ -459,13 +459,13 @@ mod tests {
             );
         }
 
-        /// `environment` declared at the head, following `channel`, its
+        /// `installation` declared at the head, following `channel`, its
         /// target the profile `profile` with `settings`.
-        fn declares(&self, environment: &str, channel: &str, profile: &str, settings: Value) {
+        fn declares(&self, installation: &str, channel: &str, profile: &str, settings: Value) {
             self.fakes.policy.declares_at(
                 &self.head,
-                DeclaredEnvironment {
-                    name: EnvironmentName::new(environment),
+                DeclaredInstallation {
+                    name: InstallationName::new(installation),
                     channel: of(channel),
                     waits: false,
                     approvers: vec![],
@@ -475,6 +475,7 @@ mod tests {
                         definition: None,
                     }),
                     applied_by: None,
+                    address: None,
                 },
             );
         }
@@ -532,10 +533,10 @@ mod tests {
         printed[answer]["source"].clone()
     }
 
-    // Requirement: Apply converges one environment
+    // Requirement: Apply converges one installation
 
     #[test]
-    fn an_environment_applied_prints_it_its_channel_the_version_its_index_and_the_report() {
+    fn an_installation_applied_prints_it_its_channel_the_version_its_index_and_the_report() {
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
         let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
@@ -583,7 +584,7 @@ mod tests {
         let drive = printed.as_object_mut().unwrap().remove("drive");
         assert_eq!(drive, Some(json!("local")));
         let core: SeamResult<Applied> = Ok(Applied {
-            environment: EnvironmentName::new("cache"),
+            installation: InstallationName::new("cache"),
             component: ComponentName::new(COMPONENT),
             channel: ChannelName::new("beta"),
             version: Version::new("0.4.0"),
@@ -634,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn an_environment_running_the_head_already_says_so_and_applies_nothing() {
+    fn an_installation_running_the_head_already_says_so_and_applies_nothing() {
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
         assert_eq!(s.run(&["apply", "cache"]).0, render::OK);
@@ -686,7 +687,7 @@ mod tests {
     // Requirement: Apply binds the repository's targets
 
     #[test]
-    fn an_environment_naming_the_nix_cache_reaches_it_and_timber_writes_nothing() {
+    fn an_installation_naming_the_nix_cache_reaches_it_and_timber_writes_nothing() {
         let s = Scratch::new();
         s.declares(
             "cache",

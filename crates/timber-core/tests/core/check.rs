@@ -10,7 +10,7 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeSigner, Fakes, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, InstallationName, Ledger,
     MemberId, Moved, Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim,
     Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Unbuilt, Version, Why,
 };
@@ -29,7 +29,7 @@ fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredCl
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![signer],
         asked_of,
     }
@@ -308,7 +308,7 @@ fn required_claim() -> impl Strategy<Value = RequiredClaim> {
         .prop_map(|(kind, check, reach, mask)| RequiredClaim {
             kind,
             check: (kind == ClaimKind::Verdict).then(|| Check::new(check)),
-            environment: None,
+            installation: None,
             signers: CLAIMANTS
                 .iter()
                 .zip(reach)
@@ -426,11 +426,11 @@ fn a_provenance_naming_another_revision_does_not_count() {
 }
 
 #[test]
-fn a_report_counts_only_of_the_environment_required() {
+fn a_report_counts_only_of_the_installation_required() {
     let (world, published) = published(vec![provenance()]);
     let (_, index) = version_of(&published);
-    let report = |environment: &str| RequiredClaim {
-        environment: Some(timber_seams::EnvironmentName::new(environment)),
+    let report = |installation: &str| RequiredClaim {
+        installation: Some(timber_seams::InstallationName::new(installation)),
         ..wanted(
             ClaimKind::Report,
             named("deployer", &[ClaimKind::Report], &[]),
@@ -443,7 +443,7 @@ fn a_report_counts_only_of_the_environment_required() {
         ClaimKind::Report,
         "deployer",
         json!({
-            "environment": "first",
+            "installation": "first",
             "component": "lib",
             "channel": "stable",
             "version": "0.2.0",
@@ -650,7 +650,7 @@ fn ids(signers: &[NamedSigner]) -> Vec<SignerId> {
 }
 
 /// How a channel moves: on each publish, by a promotion alone, or bound
-/// to `first`, coming after the environments a mask names.
+/// to `first`, coming after the installations a mask names.
 fn moves() -> impl Strategy<Value = Moves> {
     prop_oneof![
         any::<bool>().prop_map(|prereleases| Moves::EachPublish { prereleases }),
@@ -661,7 +661,7 @@ fn moves() -> impl Strategy<Value = Moves> {
                 .iter()
                 .enumerate()
                 .filter(|(place, _)| mask & (1 << place) != 0)
-                .map(|(_, e)| EnvironmentName::new(*e))
+                .map(|(_, e)| InstallationName::new(*e))
                 .collect(),
         }),
     ]
@@ -696,7 +696,7 @@ fn require() -> impl Strategy<Value = Vec<RequiredClaim>> {
         (kind, 0..16u8).prop_map(|(kind, mask)| RequiredClaim {
             kind,
             check: None,
-            environment: None,
+            installation: None,
             signers: movers(mask)
                 .into_iter()
                 .map(|s| named(s.id.as_str(), &[kind, ClaimKind::Promotion], &[]))

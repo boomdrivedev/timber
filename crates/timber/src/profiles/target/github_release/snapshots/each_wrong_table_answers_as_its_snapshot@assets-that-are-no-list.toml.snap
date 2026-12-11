@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/github_release/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/github_release/wrong/assets-that-are-no-list.toml
 ---
-read: the target (github_release) could not read setting assets of environment github of flume; it said: assets is no list of the component's outputs the release carries as its assets: it is not a list; the github_release target reads credential and assets
+read: the target (github_release) could not read setting assets of installation github of flume; it said: assets is no list of the component's outputs the release carries as its assets: it is not a list; the github_release target reads credential and assets

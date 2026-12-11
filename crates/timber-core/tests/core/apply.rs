@@ -1,4 +1,4 @@
-//! An environment applied, and its report: the environment `cache` of
+//! An installation applied, and its report: the installation `cache` of
 //! `lib` converged on its channel's head over the fakes, two versions of
 //! `lib` published in the test, each carrying the gate's acceptance and a
 //! second signer's rebuild, `stable` promoted to the second, and the
@@ -10,7 +10,7 @@ use timber_core::{answer_json, apply, Applied, ApplyAsk, PromoteAsk, Published, 
 use timber_fakes::{FakeTarget, Fault, LedgerOp, SignerOp, StoreOp, TargetOp, Times};
 use timber_seams::{
     channel_name, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredEnvironment, Digest, Envelope, Environment, EnvironmentName, Head,
+    ComponentName, DeclaredInstallation, Digest, Envelope, Head, Installation, InstallationName,
     Ledger, MemberId, NamedSigner, Outcome, OutputName, Report, Required, RequiredClaim, Root,
     Running, Seam, SeamError, SeamResult, Seams, Signer, SignerId, Store, Target, TargetProfile,
     TargetTable, Verified, Version, Why,
@@ -50,7 +50,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -112,11 +112,11 @@ fn fake() -> TargetProfile {
     TargetProfile::new("fake")
 }
 
-fn cache() -> EnvironmentName {
-    EnvironmentName::new("cache")
+fn cache() -> InstallationName {
+    InstallationName::new("cache")
 }
 
-/// The target's own settings, as the environment's table writes them
+/// The target's own settings, as the installation's table writes them
 /// (timber-keeps-no-credential).
 fn settings() -> Value {
     json!({ "at": "a place of its own", "outputs": ["lib-pack"] })
@@ -124,8 +124,8 @@ fn settings() -> Value {
 
 /// `cache` following `channel`, its target the profile `profile` names
 /// with the settings, or none.
-fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredEnvironment {
-    DeclaredEnvironment {
+fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
+    DeclaredInstallation {
         name: cache(),
         channel,
         waits: false,
@@ -136,6 +136,7 @@ fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredEnvironment {
             definition: None,
         }),
         applied_by: None,
+        address: None,
     }
 }
 
@@ -272,7 +273,7 @@ fn ask() -> ApplyAsk {
     ApplyAsk {
         branch: Branch::new("main"),
         component: Some(ComponentName::new("lib")),
-        environment: cache(),
+        installation: cache(),
         signer: SignerId::new(GATE),
         at: APPLIED_AT,
     }
@@ -338,20 +339,20 @@ struct ReadsItself {
 }
 
 impl Target for ReadsItself {
-    fn desired(&self, _environment: &Environment, _head: Head<'_>) -> SeamResult<Digest> {
+    fn desired(&self, _installation: &Installation, _head: Head<'_>) -> SeamResult<Digest> {
         Ok(self.reads.clone())
     }
 
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        self.inner.current(environment)
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.inner.current(installation)
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        self.inner.apply(environment, version)
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        self.inner.apply(installation, version)
     }
 
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        self.inner.report(environment)
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        self.inner.report(installation)
     }
 }
 
@@ -363,29 +364,29 @@ struct ReportsOther {
 }
 
 impl Target for ReportsOther {
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        self.inner.desired(environment, head)
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        self.inner.desired(installation, head)
     }
 
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        self.inner.current(environment)
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.inner.current(installation)
     }
 
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        self.inner.apply(environment, version)
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        self.inner.apply(installation, version)
     }
 
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        let mut running = self.inner.report(environment)?;
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        let mut running = self.inner.report(installation)?;
         running.digest = self.reports.clone();
         Ok(running)
     }
 }
 
-// Requirement: Apply finds the environment at the landed head
+// Requirement: Apply finds the installation at the landed head
 
 #[test]
-fn an_environment_the_policy_does_not_declare_in_the_component_is_absent_naming_both() {
+fn an_installation_the_policy_does_not_declare_in_the_component_is_absent_naming_both() {
     let Applying { world, target, .. } = applying();
     let web = ApplyAsk {
         component: Some(ComponentName::new("web")),
@@ -393,27 +394,27 @@ fn an_environment_the_policy_does_not_declare_in_the_component_is_absent_naming_
     };
     let a = absent(applied_over(&world, &world.fakes.seams(), &web));
     assert_eq!(a.source.seam, Seam::Policy);
-    assert!(a.what.contains("environment cache of web"), "{}", a.what);
+    assert!(a.what.contains("installation cache of web"), "{}", a.what);
     assert!(target.calls().is_empty(), "the target was asked");
 }
 
 #[test]
-fn the_environments_are_asked_of_the_policy_at_the_branchs_landed_head() {
+fn the_installations_are_asked_of_the_policy_at_the_branchs_landed_head() {
     let Applying { world, .. } = applying();
     let before = world.fakes.policy.calls().len();
     assert!(applied(&world).is_ok());
     let asked: Vec<Value> = world.fakes.policy.calls()[before..]
         .iter()
-        .filter(|c| c.op == timber_fakes::PolicyOp::Environments)
+        .filter(|c| c.op == timber_fakes::PolicyOp::Installations)
         .map(|c| c.given["revision"].clone())
         .collect();
     assert_eq!(asked, [json!(world.head)]);
 }
 
-// Requirement: Apply reaches the target the environment names
+// Requirement: Apply reaches the target the installation names
 
 #[test]
-fn an_environment_with_no_target_is_absent_naming_its_target_and_no_target_is_asked() {
+fn an_installation_with_no_target_is_absent_naming_its_target_and_no_target_is_asked() {
     let Applying { world, target, .. } = applying();
     world
         .fakes
@@ -422,14 +423,14 @@ fn an_environment_with_no_target_is_absent_naming_its_target_and_no_target_is_as
     let a = absent(applied(&world));
     assert_eq!(a.source.seam, Seam::Policy);
     assert!(
-        a.what.contains("target of environment cache of lib"),
+        a.what.contains("target of installation cache of lib"),
         "{}",
         a.what
     );
     assert!(target.calls().is_empty(), "the target was asked");
 }
 
-// Requirement: Apply reads what the environment should run from its
+// Requirement: Apply reads what the installation should run from its
 // channel's chain
 
 #[test]
@@ -620,7 +621,7 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
         json!({
             "answer": "ok",
             "value": {
-                "environment": "cache",
+                "installation": "cache",
                 "component": "lib",
                 "channel": "stable",
                 "version": "0.2.0",
@@ -717,10 +718,10 @@ fn a_report_that_names_another_digest_signs_nothing_and_is_unread_naming_both() 
     );
 }
 
-// Requirement: An environment already running the head is reported once
+// Requirement: An installation already running the head is reported once
 
 #[test]
-fn an_environment_already_reported_running_the_head_is_not_reported_again() {
+fn an_installation_already_reported_running_the_head_is_not_reported_again() {
     let Applying { world, second, .. } = applying();
     let first = applied(&world).unwrap();
     assert!(first.applied);
@@ -733,7 +734,7 @@ fn an_environment_already_reported_running_the_head_is_not_reported_again() {
 }
 
 #[test]
-fn an_environment_running_the_head_whose_newest_report_names_another_index_is_reported() {
+fn an_installation_running_the_head_whose_newest_report_names_another_index_is_reported() {
     let Applying {
         world,
         target,
@@ -741,7 +742,7 @@ fn an_environment_running_the_head_whose_newest_report_names_another_index_is_re
         second,
     } = applying();
     let old = Reported {
-        environment: cache(),
+        installation: cache(),
         component: ComponentName::new("lib"),
         channel: ChannelName::new("stable"),
         version: Version::new("0.1.0"),
@@ -835,7 +836,7 @@ fn a_keeper_that_cannot_record_the_report_leaves_it_unattached_with_its_words() 
 }
 
 #[test]
-fn a_refused_apply_is_recorded_naming_the_environment_the_version_and_the_index() {
+fn a_refused_apply_is_recorded_naming_the_installation_the_version_and_the_index() {
     let Applying { world, second, .. } = applying();
     world
         .fakes
@@ -848,7 +849,7 @@ fn a_refused_apply_is_recorded_naming_the_environment_the_version_and_the_index(
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     let refusal = &refusals[0];
     assert_eq!(refusal.act, timber_seams::Act::Apply);
-    assert_eq!(refusal.environment, Some(cache()));
+    assert_eq!(refusal.installation, Some(cache()));
     assert_eq!(refusal.component, Some(ComponentName::new("lib")));
     assert_eq!(refusal.channel, Some(ChannelName::new("stable")));
     assert_eq!(refusal.version, Some(Version::new("0.2.0")));

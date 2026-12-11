@@ -366,7 +366,7 @@ absent SHALL append none of it.
 ### Requirement: A person's move of a channel an after makes is refused
 
 A person's move asked of a channel an `after` makes SHALL be refused,
-naming the channel and the environments it comes after, since only the
+naming the channel and the installations it comes after, since only the
 policy's move moves it, on their reports
 (`an-after-channel-moves-only-to-what-every-environment-last-reported`,
 37, 43, C.10, rule core.72). It SHALL be refused before the channel's

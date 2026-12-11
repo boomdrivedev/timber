@@ -595,7 +595,7 @@ pub(crate) enum Asking<'a> {
         from: Option<&'a Version>,
     },
     /// The policy's move, which main's CI job makes, `to` the version and
-    /// index a publish resolved or the environments' reports named, read
+    /// index a publish resolved or the installations' reports named, read
     /// with no name resolved; `signer`, the host's, one of the channel's
     /// promoters, recorded as who asked whatever approvers the channel
     /// names, and the claim naming `ci` and `cause`

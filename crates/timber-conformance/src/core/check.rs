@@ -18,7 +18,7 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeLanding, FakeSigner, FakeStore, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim, ClaimKind,
-    DeclaredChannel, Digest, Envelope, EnvironmentName, Held, Manifest, Moved, Moves, Name,
+    DeclaredChannel, Digest, Envelope, Held, InstallationName, Manifest, Moved, Moves, Name,
     NamedSigner, Outcome, Promotion, Put, Required, RequiredClaim, Revision, Satisfied, SeamError,
     SeamResult, Seams, Signer, SignerId, Store, Version, Why,
 };
@@ -157,7 +157,7 @@ pub(crate) fn provenance_from(signer: NamedSigner) -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![signer],
         asked_of: AskedOf::Every,
     }
@@ -169,7 +169,7 @@ pub(crate) fn test_from_the_landing() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Verdict,
         check: Some(Check::new("test")),
-        environment: None,
+        installation: None,
         signers: vec![named(LANDING, &[ClaimKind::Verdict], &["test"])],
         asked_of: AskedOf::Built,
     }
@@ -181,7 +181,7 @@ pub(crate) fn review() -> RequiredClaim {
     RequiredClaim {
         kind: ClaimKind::Review,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![named("reviewer", &[ClaimKind::Review], &[])],
         asked_of: AskedOf::Built,
     }
@@ -512,7 +512,7 @@ fn the_claims_each_version_requires_come_before_the_channels(world: &FakeWorld) 
     let rebuild = RequiredClaim {
         kind: ClaimKind::Rebuild,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![named("verifier", &[ClaimKind::Rebuild], &[])],
         asked_of: AskedOf::Built,
     };
@@ -639,7 +639,7 @@ fn an_independent_rebuild(world: &FakeWorld) {
     let rebuild = RequiredClaim {
         kind: ClaimKind::Rebuild,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![
             named(HOST, &[ClaimKind::Provenance, ClaimKind::Rebuild], &[]),
             named("verifier", &[ClaimKind::Rebuild], &[]),
@@ -761,7 +761,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
         channel: ChannelId::new(None, ChannelName::new("second")),
         moves: Moves::Bound {
             to: ChannelName::new("first"),
-            after: vec![EnvironmentName::new("first")],
+            after: vec![InstallationName::new("first")],
         },
     };
     let Err(SeamError::Refused(r)) =
@@ -773,7 +773,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
         r.why,
         Why::MovesOnReports {
             channel: second.channel.clone(),
-            after: vec![EnvironmentName::new("first")],
+            after: vec![InstallationName::new("first")],
         }
     );
     assert!(
@@ -864,7 +864,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
     let wanting = Why::Wanting {
         kind: ClaimKind::Review,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![SignerId::new("reviewer")],
     };
     let signed = world.signs();
@@ -892,7 +892,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
     );
     assert_eq!(world.signs(), signed, "a refused move signed");
 
-    // An apply of an environment on beta whose head names the version,
+    // An apply of an installation on beta whose head names the version,
     // the policy's move made before the review was required.
     let promotion = Promotion {
         channel: ChannelName::new(BETA),
@@ -929,8 +929,8 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
     let head = ok(world.history().head(&world.main), "main's head");
     world.fakes.policy.declares_at(
         &head,
-        timber_seams::DeclaredEnvironment {
-            name: EnvironmentName::new("cache"),
+        timber_seams::DeclaredInstallation {
+            name: InstallationName::new("cache"),
             channel: beta(),
             waits: false,
             approvers: vec![],
@@ -940,6 +940,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         },
     );
     let target =
@@ -951,7 +952,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
             &timber_core::ApplyAsk {
                 branch: world.main.clone(),
                 component: None,
-                environment: EnvironmentName::new("cache"),
+                installation: InstallationName::new("cache"),
                 signer: SignerId::new(HOST),
                 at: crate::world::WHEN,
             },
@@ -1125,15 +1126,15 @@ fn head_signed_as(
     (envelope, promotion)
 }
 
-/// An apply of `cache`, an environment on `channel` declared at main's
+/// An apply of `cache`, an installation on `channel` declared at main's
 /// head, over the world's seams; what it answered and whether the target
 /// was asked anything.
 fn applied_on(world: &FakeWorld, channel: &ChannelId) -> (SeamResult<timber_core::Applied>, bool) {
     let head = ok(world.history().head(&world.main), "main's head");
     world.fakes.policy.declares_at(
         &head,
-        timber_seams::DeclaredEnvironment {
-            name: EnvironmentName::new("cache"),
+        timber_seams::DeclaredInstallation {
+            name: InstallationName::new("cache"),
             channel: channel.clone(),
             waits: false,
             approvers: vec![],
@@ -1143,6 +1144,7 @@ fn applied_on(world: &FakeWorld, channel: &ChannelId) -> (SeamResult<timber_core
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         },
     );
     let target =
@@ -1153,7 +1155,7 @@ fn applied_on(world: &FakeWorld, channel: &ChannelId) -> (SeamResult<timber_core
         &timber_core::ApplyAsk {
             branch: world.main.clone(),
             component: None,
-            environment: EnvironmentName::new("cache"),
+            installation: InstallationName::new("cache"),
             signer: world.host.clone(),
             at: crate::world::WHEN,
         },
@@ -1571,7 +1573,7 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
     let by_ci = RequiredClaim {
         kind: ClaimKind::Promotion,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![ci.clone()],
         asked_of: AskedOf::Every,
     };
@@ -1644,7 +1646,7 @@ fn laid_out_by(world: &FakeWorld, published: &Published, moves: &Envelope) -> (W
             claims: vec![RequiredClaim {
                 kind: ClaimKind::Promotion,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![ci.clone()],
                 asked_of: AskedOf::Every,
             }],

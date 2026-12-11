@@ -1,8 +1,8 @@
 //! The marker the push profile leaves on a machine after a switch: one
 //! JSON object, `{ "index", "version", "closure", "at" }`, in the state
 //! directory of the user the fleet deploys as,
-//! `${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/<owner>/<name>/<component>/<environment>.json`,
-//! so a machine that is an environment of two repositories keeps one
+//! `${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/<owner>/<name>/<component>/<installation>.json`,
+//! so a machine that runs an installation of each of two repositories keeps one
 //! marker for each. It is written to a temporary file renamed into place,
 //! so a reader never reads part of one, and `at` is the machine's own
 //! clock at the write. What the machine runs and the marker are read in
@@ -19,7 +19,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use timber_seams::{Digest, Environment, RepositoryName, SeamError, SeamResult, Source, Version};
+use timber_seams::{Digest, Installation, RepositoryName, SeamError, SeamResult, Source, Version};
 
 /// The deploy user's state directory, as the machine's shell expands it.
 const STATE: &str = "${XDG_STATE_HOME:-$HOME/.local/state}";
@@ -63,30 +63,30 @@ impl Marker {
     }
 }
 
-/// Where an environment's marker is on its machine: the repository's
-/// owner and name, the component and the environment, each one part of a
+/// Where an installation's marker is on its machine: the repository's
+/// owner and name, the component and the installation, each one part of a
 /// path below the deploy user's state directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MarkerPath {
     parts: [String; 4],
-    environment: String,
+    installation: String,
 }
 
 impl MarkerPath {
-    /// The marker of `environment` in `repository`, or unreadable naming
+    /// The marker of `installation` in `repository`, or unreadable naming
     /// the first part that is no one part of a path: empty, `.`, `..`, or
     /// holding a `/` or a control character.
     pub fn of(
         repository: &RepositoryName,
-        environment: &Environment,
+        installation: &Installation,
         source: &Source,
     ) -> SeamResult<MarkerPath> {
-        let component = environment.channel.component_name();
+        let component = installation.channel.component_name();
         let parts = [
             ("the repository's owner", repository.owner.as_str()),
             ("the repository's name", repository.name.as_str()),
             ("the component", component.as_str()),
-            ("the environment", environment.name.as_str()),
+            ("the installation", installation.name.as_str()),
         ];
         for (what, part) in parts {
             let wanting = part.is_empty()
@@ -97,8 +97,8 @@ impl MarkerPath {
                 return Err(SeamError::unreadable(
                     source,
                     format!(
-                        "the marker of environment {} on its machine",
-                        environment.name
+                        "the marker of installation {} on its machine",
+                        installation.name
                     ),
                     Some(format!(
                         "{what}, {part:?}, is no one part of a path, which the marker's path \
@@ -109,7 +109,7 @@ impl MarkerPath {
         }
         Ok(MarkerPath {
             parts: parts.map(|(_, part)| part.to_string()),
-            environment: format!("{}.json", environment.name),
+            installation: format!("{}.json", installation.name),
         })
     }
 
@@ -127,7 +127,7 @@ impl MarkerPath {
     /// `/run/current-system` links to, then the marker's bytes or that
     /// none is held, then the end line.
     pub fn read_script(&self) -> String {
-        let file = format!("{}/{}", self.directory(), quoted(&self.environment));
+        let file = format!("{}/{}", self.directory(), quoted(&self.installation));
         format!(
             "m={file}\n\
              r=$(readlink {CURRENT}) || {{ ls -ld {CURRENT} >&2; exit 1; }}\n\
@@ -147,7 +147,7 @@ impl MarkerPath {
     /// into a temporary file beside the marker, renamed over it, then the
     /// mark's end line.
     pub fn mark_script(&self, head: &str) -> String {
-        let (directory, file) = (self.directory(), quoted(&self.environment));
+        let (directory, file) = (self.directory(), quoted(&self.installation));
         format!(
             "set -e\n\
              d={directory}\n\
@@ -167,7 +167,7 @@ impl fmt::Display for MarkerPath {
         for part in &self.parts[..3] {
             write!(f, "/{part}")?;
         }
-        write!(f, "/{}", self.environment)
+        write!(f, "/{}", self.installation)
     }
 }
 
@@ -219,7 +219,7 @@ pub(super) fn marked(printed: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName, Seam};
 
     use super::*;
 
@@ -236,9 +236,9 @@ mod tests {
         }
     }
 
-    fn environment(name: &str) -> Environment {
-        Environment {
-            name: EnvironmentName::new(name),
+    fn installation(name: &str) -> Installation {
+        Installation {
+            name: InstallationName::new(name),
             channel: ChannelId::new(
                 Some(ComponentName::new("swancloud-srv")),
                 ChannelName::new("stable"),
@@ -251,10 +251,10 @@ mod tests {
     #[test]
     fn a_part_that_is_no_one_part_of_a_path_is_unreadable_naming_it() {
         for name in ["..", "a/b", "line\nbreak"] {
-            match MarkerPath::of(&repository(), &environment(name), &source()) {
+            match MarkerPath::of(&repository(), &installation(name), &source()) {
                 Err(SeamError::Unreadable(u)) => {
                     let said = u.said.unwrap();
-                    assert!(said.starts_with("the environment, "), "{said}");
+                    assert!(said.starts_with("the installation, "), "{said}");
                 }
                 other => panic!("{name:?} answered {other:?}"),
             }

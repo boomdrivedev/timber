@@ -7,7 +7,7 @@ drive local, store timber_local
   unreadable — the ledger (drive, timber_local) could not read the sync of timber_local
     database disk image is malformed
 
-environments: absent — the target (unread) holds no environment of agentplot/beta
+installations: absent — the target (unread) holds no installation of agentplot/beta
 
 published on this host: unreadable — the ledger (drive, timber_local) could not read the publishes of any component
   database disk image is malformed

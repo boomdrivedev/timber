@@ -10,9 +10,9 @@
 //! | the build | [`FakeBuild`] | what each revision left of each output, what each checkout's run left |
 //! | the landing | [`FakeLanding`] | revisions landed per branch, verdicts per revision |
 //! | the signer | [`FakeSigner`] | the identity at hand, the identities expired |
-//! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the environments each bound channel comes after, and the environments each revision declares |
+//! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the installations each bound channel comes after, and the installations each revision declares |
 //! | a projection | [`FakeProjection`] | its ecosystem, the name each output takes, whether it packs cache entries, the build identities it holds no archive for, each checkout's pins, each render of artifacts |
-//! | a target | [`FakeTarget`] | per environment, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
+//! | a target | [`FakeTarget`] | per installation, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
 //! | the maker of targets from definitions | [`FakeAdapters`] | per adapter's name, the fake target it makes or the words it refuses with, and each name and definition handed |
 //! | the ledger | [`FakeLedger`] | per channel and its component, a chain of promotion claims |
 //!

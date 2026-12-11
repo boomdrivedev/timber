@@ -1,13 +1,13 @@
 //! The policy: the authors' rule for an audience, the channels it lists
-//! with how each moves, and the environments it declares with their
+//! with how each moves, and the installations it declares with their
 //! targets, read at a landed revision
 //! (a-channel-is-its-component-and-its-name).
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, Declarations, EnvironmentName, NamedSigner, Revision,
-    SeamResult, SignerId,
+    ChannelId, ChannelName, Check, ClaimKind, Declarations, InstallationName, NamedSigner,
+    Revision, SeamResult, SignerId,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -24,7 +24,7 @@ pub enum Audience {
 }
 
 /// One claim a policy requires: its kind, the check it is for where it is
-/// a verdict, the environment it is a report of where it is a report, the
+/// a verdict, the installation it is a report of where it is a report, the
 /// signers that may make it, each with what it may claim, and the
 /// artifacts it is asked of
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool), every
@@ -34,7 +34,7 @@ pub struct RequiredClaim {
     pub kind: ClaimKind,
     pub check: Option<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment: Option<EnvironmentName>,
+    pub installation: Option<InstallationName>,
     pub signers: Vec<NamedSigner>,
     #[serde(default, skip_serializing_if = "AskedOf::is_every")]
     pub asked_of: AskedOf,
@@ -189,8 +189,8 @@ impl Required {
 /// the version rule makes and prereleases too only where `prereleases`
 /// says so; by a promotion alone; or bound to a
 /// channel of its own component, taking only what that channel held
-/// (a-channel-is-its-component-and-its-name), and where an environment's
-/// `after` makes it, coming after the environments `after` names, each
+/// (a-channel-is-its-component-and-its-name), and where an installation's
+/// `after` makes it, coming after the installations `after` names, each
 /// by its name within the channel's component, in `after`'s order
 /// (an-environment-that-waits-converges-only-by-a-promotion). One of the
 /// three, so no channel both follows each publish and is bound.
@@ -204,7 +204,7 @@ pub enum Moves {
     Bound {
         to: ChannelName,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        after: Vec<EnvironmentName>,
+        after: Vec<InstallationName>,
     },
 }
 
@@ -258,12 +258,12 @@ pub struct PolicyChannels {
 }
 
 text! {
-    /// A target profile, by the one key an environment's `target` table
+    /// A target profile, by the one key an installation's `target` table
     /// names it by (the-host-binds-its-seams-in-one-file).
     TargetProfile
 }
 
-/// An environment's target: the adapter its `target` table names by its
+/// An installation's target: the adapter its `target` table names by its
 /// one key, that key's table as written, the target's own settings,
 /// which the target alone reads (timber-keeps-no-credential), and the
 /// repository's definition of that adapter as written, where its file
@@ -277,7 +277,7 @@ pub struct TargetTable {
     pub definition: Option<serde_json::Value>,
 }
 
-/// What runs an environment's apply, as the policy writes `runs`: the
+/// What runs an installation's apply, as the policy writes `runs`: the
 /// repository's CI service, a kind that a host of the drive takes, or a
 /// scheduler on its own clock, each by its one name as written
 /// (an-apply-runs-wherever-the-operator-binds-it). It is written as one
@@ -290,23 +290,36 @@ pub enum AppliedBy {
     Schedule(String),
 }
 
-/// An environment the policy declares: the channel it follows, with its
+text! {
+    /// The one https URL where an installation answers, as the policy
+    /// writes `address` and as the policy profile checked it, the text
+    /// itself and never another form of it
+    /// (an-installations-address-is-declared-in-its-policy).
+    InstallationAddress
+}
+
+/// An installation the policy declares: the channel it follows, with its
 /// component (a-channel-is-its-component-and-its-name), the one made for
 /// it where it waits or comes after another
 /// (an-environment-that-waits-converges-only-by-a-promotion); whether it
 /// waits, and whom it waits on where it does; its target where it names
-/// one; and what runs its apply where it names one, which the policy
-/// carries and acts on none of
-/// (an-apply-runs-wherever-the-operator-binds-it).
+/// one; what runs its apply where it names one
+/// (an-apply-runs-wherever-the-operator-binds-it); and its address
+/// where it names one (an-installations-address-is-declared-in-its-policy).
+/// The policy carries what runs its apply and its address, and acts on
+/// neither. An answer with no address writes no `address` key, and one
+/// written with none reads as none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeclaredEnvironment {
-    pub name: EnvironmentName,
+pub struct DeclaredInstallation {
+    pub name: InstallationName,
     pub channel: ChannelId,
     pub waits: bool,
     pub approvers: Vec<SignerId>,
     pub target: Option<TargetTable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<InstallationAddress>,
 }
 
 /// How long a repository keeps its cache entries from their push, in
@@ -340,12 +353,12 @@ pub trait Policy {
     /// one answer, so the two never disagree.
     fn channels(&self, revision: &Revision) -> SeamResult<PolicyChannels>;
 
-    /// Every environment the policy at `revision` declares, ordered by
+    /// Every installation the policy at `revision` declares, ordered by
     /// component and then name, each with the channel it follows,
     /// whether it waits, whom it waits on and its target with its own
     /// settings as written; an empty list, never absent, where it
     /// declares none.
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>>;
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>>;
 
     /// How long the repository at `revision` keeps its cache entries
     /// from their push, the repository's own and none of a component's;
@@ -371,7 +384,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{arbitrary, round_trip};
+    use crate::{arbitrary, round_trip, ComponentName};
 
     proptest! {
         /// Each answer of the policy a surface prints or a claim carries,
@@ -417,7 +430,7 @@ mod tests {
         assert_eq!(read.claims().len(), 2);
         for claim in read.claims() {
             assert_eq!(claim.asked_of, AskedOf::Every, "{claim:?}");
-            assert_eq!(claim.environment, None, "{claim:?}");
+            assert_eq!(claim.installation, None, "{claim:?}");
         }
         assert_eq!(
             read,
@@ -427,5 +440,47 @@ mod tests {
                 signers: vec![],
             }
         );
+    }
+
+    #[test]
+    fn an_installations_address_is_written_as_the_file_writes_it() {
+        let staging = DeclaredInstallation {
+            name: InstallationName::new("staging"),
+            channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("beta")),
+            waits: false,
+            approvers: vec![],
+            target: None,
+            applied_by: None,
+            address: Some(InstallationAddress::new("https://staging.acme.example")),
+        };
+        let json = serde_json::to_value(&staging).unwrap();
+        assert_eq!(
+            json["address"],
+            json!("https://staging.acme.example"),
+            "{json}"
+        );
+        round_trip(staging.clone());
+
+        let none = DeclaredInstallation {
+            address: None,
+            ..staging.clone()
+        };
+        let json = serde_json::to_value(&none).unwrap();
+        assert!(json.get("address").is_none(), "{json}");
+        round_trip(none.clone());
+
+        let before: DeclaredInstallation = serde_json::from_value(json!({
+            "name": "staging",
+            "channel": { "component": "web", "name": "beta" },
+            "waits": false,
+            "approvers": [],
+            "target": null,
+        }))
+        .unwrap();
+        assert_eq!(before, none);
+        assert!(serde_json::to_value(&before)
+            .unwrap()
+            .get("address")
+            .is_none());
     }
 }

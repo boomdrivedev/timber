@@ -1,0 +1,3 @@
+# An installation following a given held off, its table not written.
+[installations.prod]
+channel = "canary"

@@ -1,5 +1,5 @@
-//! An environment's newest report, read across its channel's chain, and
-//! each channel an `after` makes moved to what the environments it comes
+//! An installation's newest report, read across its channel's chain, and
+//! each channel an `after` makes moved to what the installations it comes
 //! after last reported (a-channel-is-its-component-and-its-name,
 //! an-environment-that-waits-converges-only-by-a-promotion,
 //! status-reads-what-an-environment-runs-from-its-reports,
@@ -11,7 +11,7 @@
 //!
 //! Each report an apply signs is recorded through the keeper before it is
 //! attached beside its index (timber-records-a-report-before-it-attaches-it),
-//! so the keeper holds every report of an environment. Reading them
+//! so the keeper holds every report of an installation. Reading them
 //! ([`kept_reports`]) and counting them ([`newest_of`]) are apart, so the
 //! policy's move and apply read them from the keeper's source alone ([`newest`],
 //! [`acted_reports`]) and status reads them as last read included, each
@@ -23,7 +23,7 @@
 //! Reports are told newest first and none older than the first that
 //! counts is told. Reading writes nothing.
 //!
-//! A channel an `after` makes moves only where every environment it
+//! A channel an `after` makes moves only where every installation it
 //! comes after last reported one index, and then by the policy's move,
 //! `timber follow` with no version, the one move every move makes: the
 //! host's signer one of its promoters, its policy judged as every check
@@ -43,8 +43,9 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     utc, Act, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName, DeclaredChannel,
-    DeclaredEnvironment, Digest, Envelope, EnvironmentName, HeldReport, HeldReports, Ledger, Moved,
-    Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
+    DeclaredInstallation, Digest, Envelope, HeldReport, HeldReports, InstallationName, Ledger,
+    Moved, Moves, NamedSigner, Read, Required, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Why,
 };
 
 use crate::ledger::{moved, Asking, Move};
@@ -53,7 +54,7 @@ use crate::{
     Promoted, Refusing, Reported, BOUND,
 };
 
-/// An environment's newest report: the digest of the claim's envelope
+/// An installation's newest report: the digest of the claim's envelope
 /// and what it reports.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Newest {
@@ -61,7 +62,7 @@ pub struct Newest {
     pub report: Reported,
 }
 
-/// An environment's newest report and the signer the policy names that
+/// An installation's newest report and the signer the policy names that
 /// made it, which counted it
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -79,17 +80,17 @@ pub struct ReportClaim {
     pub report: Reported,
 }
 
-/// The report claims of `environment` of `component` attached to the
+/// The report claims of `installation` of `component` attached to the
 /// indexes its channel's chain moved to, in chain order, none yet
 /// counted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Reports {
-    pub environment: EnvironmentName,
+    pub installation: InstallationName,
     pub component: ComponentName,
     pub attached: Vec<ReportClaim>,
 }
 
-/// The report claims of `environment` of `component` attached to each
+/// The report claims of `installation` of `component` attached to each
 /// of `indexes`, each index asked of `claims_of` once, in the order
 /// given, which is the order the chain first moved to it, and each
 /// index's claims in the order it answers them; read by body and not
@@ -99,7 +100,7 @@ pub struct Reports {
 pub fn reports(
     claims_of: &mut dyn FnMut(&Digest) -> SeamResult<Vec<Envelope>>,
     indexes: &[Digest],
-    environment: &EnvironmentName,
+    installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<Reports> {
     let mut asked: Vec<&Digest> = Vec::new();
@@ -113,7 +114,7 @@ pub fn reports(
             let Some(report) = Claim::from_envelope(&envelope)
                 .as_ref()
                 .and_then(Reported::of)
-                .filter(|r| r.environment == *environment && r.component == *component)
+                .filter(|r| r.installation == *installation && r.component == *component)
             else {
                 continue;
             };
@@ -125,7 +126,7 @@ pub fn reports(
         }
     }
     Ok(Reports {
-        environment: environment.clone(),
+        installation: installation.clone(),
         component: component.clone(),
         attached,
     })
@@ -138,7 +139,7 @@ pub fn reports(
 /// a-listed-signer-that-cannot-be-read-is-unreadable). A report whose
 /// signer cannot be told before one counts makes the answer unreadable
 /// naming it, with what could not be read, since it may be the newest.
-/// Absent naming the environment where none counts, saying so where
+/// Absent naming the installation where none counts, saying so where
 /// `reporters` is empty, the policy letting no signer claim a report
 /// (absent-refused-and-unreadable-are-three-answers).
 pub fn newest_of(
@@ -171,8 +172,8 @@ pub fn newest_of(
             });
         }
     }
-    let (environment, component) = (&reports.environment, &reports.component);
-    let what = format!("a counted report of environment {environment} of {component}");
+    let (installation, component) = (&reports.installation, &reports.component);
+    let what = format!("a counted report of installation {installation} of {component}");
     Err(SeamError::absent(
         &Source::new(Seam::Store, BOUND),
         if reporters.is_empty() {
@@ -188,9 +189,9 @@ pub fn newest_of(
 /// (a-listed-signer-that-cannot-be-read-is-unreadable).
 fn untold(reports: &Reports, attached: &ReportClaim, not: SeamError) -> SeamError {
     let what = format!(
-        "the report {} of environment {} of {} on {}",
+        "the report {} of installation {} of {} on {}",
         attached.envelope.digest(),
-        reports.environment,
+        reports.installation,
         reports.component,
         attached.index
     );
@@ -207,7 +208,7 @@ fn untold(reports: &Reports, attached: &ReportClaim, not: SeamError) -> SeamErro
 /// the one answer that lists every signer the policy names; none where it
 /// declares no policy for a layout
 /// (a-claim-counts-only-through-a-signer-the-policy-names). Apply, the
-/// policy's move on reports and status count an environment's reports
+/// policy's move on reports and status count an installation's reports
 /// through them alike
 /// (a-pushed-machines-report-is-a-claim-beside-its-version).
 pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>> {
@@ -222,20 +223,20 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
         .collect())
 }
 
-/// The reports the keeper holds of `environment` of `component`, read by
+/// The reports the keeper holds of `installation` of `component`, read by
 /// body, none yet counted, in the order recorded, and how the keeper read
 /// them: none where it holds none, read from its source; its own answer
 /// where it cannot read them
 /// (timbers-records-are-events-of-its-store-for-each-drive,
 /// status-reads-what-an-environment-runs-from-its-reports). A report
-/// whose envelope holds no report of that environment and component is
+/// whose envelope holds no report of that installation and component is
 /// passed over.
 pub fn kept_reports(
     ledger: &dyn Ledger,
-    environment: &EnvironmentName,
+    installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<(Reports, Read)> {
-    let held = match ledger.reports(environment, component) {
+    let held = match ledger.reports(installation, component) {
         Ok(held) => held,
         Err(SeamError::Absent(_)) => HeldReports {
             reports: Vec::new(),
@@ -250,7 +251,7 @@ pub fn kept_reports(
             let report = Claim::from_envelope(&envelope)
                 .as_ref()
                 .and_then(Reported::of)
-                .filter(|r| r.environment == *environment && r.component == *component)?;
+                .filter(|r| r.installation == *installation && r.component == *component)?;
             Some(ReportClaim {
                 index,
                 envelope,
@@ -260,7 +261,7 @@ pub fn kept_reports(
         .collect();
     Ok((
         Reports {
-            environment: environment.clone(),
+            installation: installation.clone(),
             component: component.clone(),
             attached,
         },
@@ -274,15 +275,15 @@ pub fn kept_reports(
 /// (nothing-acts-on-a-chain-read-as-last-read).
 pub fn acted_reports(
     ledger: &dyn Ledger,
-    environment: &EnvironmentName,
+    installation: &InstallationName,
     component: &ComponentName,
 ) -> SeamResult<Reports> {
-    match kept_reports(ledger, environment, component)? {
+    match kept_reports(ledger, installation, component)? {
         (reports, Read::Source) => Ok(reports),
         (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
             &Source::new(Seam::Ledger, BOUND),
             format!(
-                "the reports of environment {environment} of {component}, which the keeper \
+                "the reports of installation {installation} of {component}, which the keeper \
                  answers as last read at {}",
                 utc(at)
             ),
@@ -291,18 +292,18 @@ pub fn acted_reports(
     }
 }
 
-/// The policy's move's and apply's newest report of `environment` of `component`:
+/// The policy's move's and apply's newest report of `installation` of `component`:
 /// of the reports the keeper holds of it, read from its source
 /// ([`acted_reports`]), the newest that counts through `reporters`
 /// ([`newest_of`]) (nothing-acts-on-a-chain-read-as-last-read,
 /// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn newest(
     seams: &Seams,
-    environment: &EnvironmentName,
+    installation: &InstallationName,
     component: &ComponentName,
     reporters: &[NamedSigner],
 ) -> SeamResult<Counted> {
-    let reports = acted_reports(seams.ledger.as_ref(), environment, component)?;
+    let reports = acted_reports(seams.ledger.as_ref(), installation, component)?;
     newest_of(seams, reporters, &reports)
 }
 
@@ -323,23 +324,23 @@ pub struct FollowAsk {
 }
 
 /// What a channel an `after` makes came to on the newest reports of the
-/// environments it comes after
+/// installations it comes after
 /// (absent-refused-and-unreadable-are-three-answers).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "after", rename_all = "snake_case")]
 pub enum After {
-    /// Every environment it comes after last reported one index, and the
+    /// Every installation it comes after last reported one index, and the
     /// channel moved to it or was there already, as a promotion answers
     /// (a-channel-is-its-component-and-its-name).
     Promoted(Promoted),
-    /// Not every environment it comes after last reported one index, or
+    /// Not every installation it comes after last reported one index, or
     /// one's newest report could not be found: each named, in `after`'s
     /// order, with its newest report or the answer given in its place;
     /// nothing was signed or appended
     /// (absent-refused-and-unreadable-are-three-answers).
     Held {
         #[serde(serialize_with = "each_report")]
-        reports: Vec<(EnvironmentName, SeamResult<Newest>)>,
+        reports: Vec<(InstallationName, SeamResult<Newest>)>,
     },
 }
 
@@ -352,16 +353,16 @@ pub struct Follows {
     pub channels: Vec<(ChannelId, SeamResult<After>)>,
 }
 
-/// Each environment's newest report in the one form, naming it.
+/// Each installation's newest report in the one form, naming it.
 fn each_report<S: Serializer>(
-    reports: &[(EnvironmentName, SeamResult<Newest>)],
+    reports: &[(InstallationName, SeamResult<Newest>)],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     let answers: Vec<Value> = reports
         .iter()
-        .map(|(environment, answer)| {
+        .map(|(installation, answer)| {
             let mut value = answer_json(answer);
-            value["environment"] = json!(environment);
+            value["installation"] = json!(installation);
             value
         })
         .collect();
@@ -387,7 +388,7 @@ fn each_channel<S: Serializer>(
 }
 
 /// Each channel in force at the branch's landed head that an `after`
-/// makes, of the component `ask` names, moved to what the environments
+/// makes, of the component `ask` names, moved to what the installations
 /// it comes after last reported, in this order: the newest report of
 /// each, the channel held where any is absent or unreadable or they name
 /// two indexes, and otherwise moved to the one index by the one move
@@ -436,7 +437,7 @@ fn reports_followed(
     let declared = declared(seams, &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());
-    let after: Vec<(DeclaredChannel, Vec<EnvironmentName>)> =
+    let after: Vec<(DeclaredChannel, Vec<InstallationName>)> =
         channels_at(seams.policy.as_ref(), &at_head)?
             .into_iter()
             .filter(|c| c.channel.component_name() == component.name)
@@ -452,13 +453,13 @@ fn reports_followed(
         return Ok(Follows { channels: vec![] });
     }
 
-    // The environments the policy declares at the head, each one's channel
+    // The installations the policy declares at the head, each one's channel
     // the chain its reports are read across
     // (a-channel-moves-only-from-the-version-it-is-at), and the signers
     // the policy lets claim a report, which they count through
     // (a-claim-counts-only-through-a-signer-the-policy-names); what stops
     // reading either is each report's answer.
-    let environments = seams.policy.environments(at_head.revision());
+    let installations = seams.policy.installations(at_head.revision());
     let reporters = reporters(seams, &at_head);
 
     // 2 to 4: each channel on its own
@@ -483,7 +484,7 @@ fn reports_followed(
                     ask,
                     at_head: &at_head,
                     component,
-                    environments: &environments,
+                    installations: &installations,
                     reporters: &reporters,
                 },
                 listed,
@@ -497,21 +498,21 @@ fn reports_followed(
     Ok(Follows { channels })
 }
 
-/// What every channel that comes after the environment is followed with.
+/// What every channel that comes after the installation is followed with.
 struct Following<'a> {
     ask: &'a FollowAsk,
     at_head: &'a Landed,
     component: &'a timber_seams::Component,
-    environments: &'a SeamResult<Vec<DeclaredEnvironment>>,
+    installations: &'a SeamResult<Vec<DeclaredInstallation>>,
     reporters: &'a SeamResult<Vec<NamedSigner>>,
 }
 
 /// One channel an `after` makes, coming after `after`, followed: its
 /// policy at the head (the-policy-is-read-from-a-landed-revision), the
 /// host's signer one of its promoters (offering-is-never-trusting), the
-/// newest report of each environment it comes after, counted through the
+/// newest report of each installation it comes after, counted through the
 /// signers the policy lets claim a report, which its policy's report of
-/// that environment names
+/// that installation names
 /// (a-claim-counts-only-through-a-signer-the-policy-names), and the move
 /// to the one index they name, `refusing` naming its version and index.
 fn one(
@@ -519,7 +520,7 @@ fn one(
     history: &History,
     f: &Following<'_>,
     listed: &DeclaredChannel,
-    after: &[EnvironmentName],
+    after: &[InstallationName],
     refusing: &mut Refusing,
 ) -> SeamResult<After> {
     let channel = &listed.channel;
@@ -549,12 +550,12 @@ fn one(
         ));
     }
 
-    // The newest report of each environment it comes after.
-    let reports: Vec<(EnvironmentName, SeamResult<Newest>)> = after
+    // The newest report of each installation it comes after.
+    let reports: Vec<(InstallationName, SeamResult<Newest>)> = after
         .iter()
-        .map(|environment| {
-            let newest = reported(seams, f, environment);
-            (environment.clone(), newest)
+        .map(|installation| {
+            let newest = reported(seams, f, installation);
+            (installation.clone(), newest)
         })
         .collect();
     let one = match reports.first() {
@@ -605,27 +606,31 @@ fn one(
     .map(After::Promoted)
 }
 
-/// The newest report of `environment`, as the keeper holds its reports,
+/// The newest report of `installation`, as the keeper holds its reports,
 /// and counted through the signers the policy lets claim a report
 /// (a-claim-counts-only-through-a-signer-the-policy-names); absent
-/// naming the environment where the policy declares none of that name in
+/// naming the installation where the policy declares none of that name in
 /// the component (a-channel-moves-only-from-the-version-it-is-at).
-fn reported(seams: &Seams, f: &Following<'_>, environment: &EnvironmentName) -> SeamResult<Newest> {
+fn reported(
+    seams: &Seams,
+    f: &Following<'_>,
+    installation: &InstallationName,
+) -> SeamResult<Newest> {
     let component = &f.component.name;
-    f.environments
+    f.installations
         .as_ref()
         .map_err(SeamError::clone)?
         .iter()
-        .find(|e| e.name == *environment && e.channel.component_name() == *component)
+        .find(|e| e.name == *installation && e.channel.component_name() == *component)
         .ok_or_else(|| {
             SeamError::absent(
                 &Source::new(Seam::Policy, BOUND),
                 format!(
-                    "environment {environment} of {component} at {}",
+                    "installation {installation} of {component} at {}",
                     f.at_head.revision()
                 ),
             )
         })?;
     let reporters = f.reporters.as_ref().map_err(SeamError::clone)?;
-    newest(seams, environment, component, reporters).map(|counted| counted.newest)
+    newest(seams, installation, component, reporters).map(|counted| counted.newest)
 }

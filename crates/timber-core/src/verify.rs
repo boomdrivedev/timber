@@ -14,7 +14,7 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     version_name, Artifact, Audience, Branch, Check, Claim, ClaimKind, Component, ComponentName,
-    Declarations, Digest, Envelope, EnvironmentName, Held, Made, Manifest, NamedSigner, Required,
+    Declarations, Digest, Envelope, Held, InstallationName, Made, Manifest, NamedSigner, Required,
     Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
@@ -75,7 +75,7 @@ fn notes_json<S: Serializer>(
 
 /// One attestation told: the digest it is attached to, its envelope's
 /// digest, its kind and check where timber reads them, and for a report
-/// the environment it reports, which named signer made it and whether
+/// the installation it reports, which named signer made it and whether
 /// that identity has expired
 /// (a-lapsed-signers-signature-is-made-and-expired), whether it counts
 /// (a-claim-counts-only-through-a-signer-the-policy-names), the signers
@@ -88,7 +88,7 @@ pub struct Told {
     pub kind: Option<ClaimKind>,
     pub check: Option<Check>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment: Option<EnvironmentName>,
+    pub installation: Option<InstallationName>,
     pub made_by: Option<SignerId>,
     pub expired: bool,
     pub counts: bool,
@@ -310,7 +310,7 @@ pub(crate) fn chosen<'d>(
 /// listing that none reads ends it unreadable, naming the listing and its
 /// signer, and nothing is told
 /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). For a report, the
-/// environment it reports of `on`. It counts only when its maker may claim
+/// installation it reports of `on`. It counts only when its maker may claim
 /// its kind, and for a verdict its check
 /// (a-claim-counts-only-through-a-signer-the-policy-names), and an
 /// acceptance never counts, timber signing none
@@ -378,14 +378,14 @@ pub(crate) fn tell_run(
                         || check.as_ref().is_some_and(|c| s.checks.contains(c)))
             })
         });
-    // A report names the environment it reports, as a verdict its
+    // A report names the installation it reports, as a verdict its
     // check; one whose body is no report's of `on` names none.
-    let environment = match kind {
+    let installation = match kind {
         Some(ClaimKind::Report) => Claim::from_envelope(envelope)
             .as_ref()
             .and_then(Reported::of)
             .filter(|r| r.index == *on)
-            .map(|r| r.environment),
+            .map(|r| r.installation),
         _ => None,
     };
     Ok((
@@ -394,7 +394,7 @@ pub(crate) fn tell_run(
             envelope: envelope.digest(),
             kind,
             check,
-            environment,
+            installation,
             expired: made.as_ref().is_some_and(|m| m.expired),
             made_by: made.as_ref().map(|m| m.signer.clone()),
             counts,

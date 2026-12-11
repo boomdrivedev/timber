@@ -30,14 +30,14 @@ fn acceptance() -> Required {
             RequiredClaim {
                 kind: ClaimKind::Provenance,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
                 asked_of: AskedOf::Every,
             },
             RequiredClaim {
                 kind: ClaimKind::Verdict,
                 check: Some(Check::new("test")),
-                environment: None,
+                installation: None,
                 signers: vec![named(LANDING, &[ClaimKind::Verdict], &["test"])],
                 asked_of: AskedOf::Every,
             },
@@ -273,7 +273,7 @@ fn acceptance_with_hello() -> Required {
         claims: vec![RequiredClaim {
             kind: ClaimKind::Provenance,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![named(HOST, &[ClaimKind::Provenance], &[]), x],
             asked_of: AskedOf::Every,
         }],

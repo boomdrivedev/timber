@@ -2,7 +2,7 @@
 
 ## Purpose
 How each channel of a repository moves, which channels every component
-is given and which an environment's words make, who may ask for each to
+is given and which an installation's words make, who may ask for each to
 move and who signs its promotion, as the policy seam answers them and
 the gate and the ledger read them.
 
@@ -92,7 +92,7 @@ are already written beneath (C.10). Writing the table SHALL be the only
 switch: no key switches a channel on or off, and nothing SHALL turn
 `beta` or `stable` off. A held channel the repository does not write
 SHALL not be listed, SHALL have no policy, and SHALL be named by no
-binding or environment.
+binding or installation.
 
 #### Scenario: alpha switched on
 
@@ -106,8 +106,8 @@ binding or environment.
 
 #### Scenario: A held channel not written
 
-- **WHEN** the file writes no `alpha`, and an environment names `channel = "alpha"`
-- **THEN** the channels are unreadable naming the environment's table and `alpha`, and the policy for `alpha` alone is absent naming the channel
+- **WHEN** the file writes no `alpha`, and an installation names `channel = "alpha"`
+- **THEN** the channels are unreadable naming the installation's table and `alpha`, and the policy for `alpha` alone is absent naming the channel
 
 #### Scenario: A key that would switch a given off
 
@@ -177,7 +177,7 @@ who signs (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 ### Requirement: Who may ask for a channel
 
 A channel moved by an asking, one that moves by a promotion alone, is
-bound, or is made by a manual environment, SHALL be moved by a person's
+bound, or is made by a manual installation, SHALL be moved by a person's
 move signed by any signer `[signers]` lets claim a promotion, a key
 standing for the person, unless its table names `approvers`, signers
 the policy names, and then only by one of them (C.10). The same key
@@ -199,61 +199,19 @@ who signs (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 - **WHEN** `[channels.lts]` is written, and `timber follow` runs on a published version
 - **THEN** `beta` moves and `lts` does not, and `lts` moves only at a person's move of it
 
-### Requirement: A manual environment has a channel of its own
+### Requirement: An installation's channel is read as any channel
 
-An environment whose `policy` is `manual` SHALL give it a channel of
-its own, named for the environment, in the component of the channel it
-names and bound to that channel, moved only at an asking (41, 97,
-C.10). An environment whose `policy` is `auto`, or unwritten, SHALL
-make no channel.
-
-#### Scenario: prod waits on stable
-
-- **WHEN** the environment `prod` names the channel `stable` and `policy = "manual"`
-- **THEN** the channels answer lists `prod`, bound to `stable`, beside `beta` and `stable`
-
-#### Scenario: An environment that moves on its own
-
-- **WHEN** the environment `site` names the channel `stable` and writes no `policy`
-- **THEN** no channel named `site` is listed
-
-#### Scenario: Who may say yes to prod
-
-- **WHEN** the manual environment `prod` names `stable` and `approvers = ["ci"]`
-- **THEN** `prod` is listed bound to `stable`, and its policy names `ci` as the one signer that may ask for it
-
-### Requirement: An after environment has a channel bound to theirs
-
-An environment that names `after` SHALL be given a channel of its own,
-named for it and bound to the channel the environments it names follow:
-the channel of its own where one has one, and the channel it names
-otherwise (37, C.10). Environments named that follow different
-channels, an environment not declared, or one that names itself again
-through `after` SHALL make the channels unreadable naming the table.
-
-#### Scenario: eu after us
-
-- **WHEN** `us` names `stable` with `policy = "manual"`, and `eu` names `stable` with `after = ["us"]`
-- **THEN** the channels answer lists `us` bound to `stable` and `eu` bound to `us`
-
-#### Scenario: Two environments named that follow two channels
-
-- **WHEN** `eu` names `after = ["us", "asia"]`, and `us` follows `stable` while `asia` follows `beta`
-- **THEN** the channels are unreadable naming `eu`'s table, `us` and `asia`
-
-### Requirement: An environment's channel is read as any channel
-
-A channel an environment's words make SHALL be listed, judged and moved
+A channel an installation's words make SHALL be listed, judged and moved
 like a given channel: its policy requires the claims its line adds,
-then, for one an `after` makes, a report of each environment it comes
+then, for one an `after` makes, a report of each installation it comes
 after, and its promoters are the signers `[signers]` lets claim a
 promotion (131, C.10). A line under it naming another way it moves
-SHALL be unreadable naming its table, since the environment's words say
+SHALL be unreadable naming its table, since the installation's words say
 how it moves (C.10).
 
 #### Scenario: Promoting prod
 
-- **WHEN** `prod` is made by a manual environment bound to `stable`, and the host signing as a signer `[signers]` lets claim a promotion promotes to `prod` a version `stable` has held
+- **WHEN** `prod` is made by a manual installation bound to `stable`, and the host signing as a signer `[signers]` lets claim a promotion promotes to `prod` a version `stable` has held
 - **THEN** `prod` moves, and its chain holds the promotion
 
 #### Scenario: The policy of a channel an after makes
@@ -263,7 +221,7 @@ how it moves (C.10).
 
 #### Scenario: A line under prod that rebinds it
 
-- **WHEN** `[channels.prod]` names `bound_to = "beta"` while the manual environment `prod` names `stable`
+- **WHEN** `[channels.prod]` names `bound_to = "beta"` while the manual installation `prod` names `stable`
 - **THEN** the channels are unreadable naming `[channels.prod]`
 
 ### Requirement: The core knows no channel's name
@@ -331,28 +289,28 @@ channels in force (C.10).
 - **WHEN** the file declares no component and holds `[channels.alpha]`
 - **THEN** `alpha` is among the channels in force and not held, and `lts` alone is held
 
-### Requirement: Who may ask for a manual environment's channel is named on the environment
+### Requirement: Who may ask for a manual installation's channel is named on the installation
 
-Who may ask for a manual environment's channel SHALL be named by
-`approvers` on the environment, `[environments.<environment>]`, which
+Who may ask for a manual installation's channel SHALL be named by
+`approvers` on the installation, `[installations.<installation>]`, which
 the made channel takes as its own; never under the made channel, which
 the repository does not write approvers on (C.10, as ruled at
 boomdrivedev/blueprints 088430c).
 
 #### Scenario: Two approvers on prod
 
-- **WHEN** the manual environment `prod` names `stable` and `approvers = ["ci", "ops"]`
+- **WHEN** the manual installation `prod` names `stable` and `approvers = ["ci", "ops"]`
 - **THEN** the channel `prod` takes `ci` and `ops` as the signers that may ask for it
 
-### Requirement: A line under an environment's channel names no approvers
+### Requirement: A line under an installation's channel names no approvers
 
-A line under a channel an environment's words make that names
+A line under a channel an installation's words make that names
 `approvers` SHALL be unreadable naming its table, since who may ask for
-it is written on the environment (C.10).
+it is written on the installation (C.10).
 
 #### Scenario: A line under prod naming approvers
 
-- **WHEN** `[channels.prod]` names `approvers = ["ci"]` while the manual environment `prod` names `stable`
+- **WHEN** `[channels.prod]` names `approvers = ["ci"]` while the manual installation `prod` names `stable`
 - **THEN** the channels are unreadable naming `[channels.prod]`
 
 ### Requirement: A given channel's promoters sign the policy's moves of it
@@ -386,3 +344,45 @@ no key of the policy file themselves (131, core.1, core.2).
 
 - **WHEN** `timber follow` runs on a published version over a fake policy that lists `edge` moving on each publish, and a repository whose history holds no policy file
 - **THEN** `edge` moves, and nothing of the repository's history but its landed head and its tags is read
+
+### Requirement: A manual installation has a channel of its own
+
+An installation whose `policy` is `manual` SHALL give it a channel of
+its own, named for the installation, in the component of the channel it
+names and bound to that channel, moved only at an asking (41, 97,
+C.10). An installation whose `policy` is `auto`, or unwritten, SHALL
+make no channel.
+
+#### Scenario: prod waits on stable
+
+- **WHEN** the installation `prod` names the channel `stable` and `policy = "manual"`
+- **THEN** the channels answer lists `prod`, bound to `stable`, beside `beta` and `stable`
+
+#### Scenario: An installation that moves on its own
+
+- **WHEN** the installation `site` names the channel `stable` and writes no `policy`
+- **THEN** no channel named `site` is listed
+
+#### Scenario: Who may say yes to prod
+
+- **WHEN** the manual installation `prod` names `stable` and `approvers = ["ci"]`
+- **THEN** `prod` is listed bound to `stable`, and its policy names `ci` as the one signer that may ask for it
+
+### Requirement: An after installation has a channel bound to theirs
+
+An installation that names `after` SHALL be given a channel of its own,
+named for it and bound to the channel the installations it names follow:
+the channel of its own where one has one, and the channel it names
+otherwise (37, C.10). Installations named that follow different
+channels, an installation not declared, or one that names itself again
+through `after` SHALL make the channels unreadable naming the table.
+
+#### Scenario: eu after us
+
+- **WHEN** `us` names `stable` with `policy = "manual"`, and `eu` names `stable` with `after = ["us"]`
+- **THEN** the channels answer lists `us` bound to `stable` and `eu` bound to `us`
+
+#### Scenario: Two installations named that follow two channels
+
+- **WHEN** `eu` names `after = ["us", "asia"]`, and `us` follows `stable` while `asia` follows `beta`
+- **THEN** the channels are unreadable naming `eu`'s table, `us` and `asia`

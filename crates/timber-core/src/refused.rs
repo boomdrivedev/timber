@@ -8,12 +8,12 @@
 //! beside the refusal.
 
 use timber_seams::{
-    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, EnvironmentName, Ledger, Record,
+    Act, ActRefused, Branch, ChannelName, ComponentName, Digest, InstallationName, Ledger, Record,
     Revision, SeamError, SeamResult, Version,
 };
 
 /// What a refused act names, as its refusal is recorded: the act, the
-/// branch, revision, component, version, channel, environment and index
+/// branch, revision, component, version, channel, installation and index
 /// where it names them, and its moment, in seconds since the Unix epoch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusing {
@@ -23,7 +23,7 @@ pub struct Refusing {
     pub component: Option<ComponentName>,
     pub version: Option<Version>,
     pub channel: Option<ChannelName>,
-    pub environment: Option<EnvironmentName>,
+    pub installation: Option<InstallationName>,
     pub index: Option<Digest>,
     pub at: u64,
 }
@@ -38,7 +38,7 @@ impl Refusing {
             component: None,
             version: None,
             channel: None,
-            environment: None,
+            installation: None,
             index: None,
             at,
         }
@@ -64,7 +64,7 @@ pub fn recorded<T>(
         component: refusing.component,
         version: refusing.version,
         channel: refusing.channel,
-        environment: refusing.environment,
+        installation: refusing.installation,
         index: refusing.index,
         source: refusal.source.clone(),
         words,

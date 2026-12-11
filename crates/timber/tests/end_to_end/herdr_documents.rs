@@ -8,9 +8,9 @@
 //! fixed value of the same form, and compared with
 //! `plugins/herdr/tests/docs/never-published/`; with
 //! `TIMBER_HERDR_DOCS=write` they are written there instead. A second
-//! scratch host holds a repository with an environment behind, one
+//! scratch host holds a repository with an installation behind, one
 //! waiting and one unread, its reports in the host's given layout, whose
-//! documents are `plugins/herdr/tests/docs/environments/` alike
+//! documents are `plugins/herdr/tests/docs/installations/` alike
 //! (status-reads-what-an-environment-runs-from-its-reports,
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). Runs git, so
 //! it is in the binary tier.
@@ -32,7 +32,7 @@ use timber::{run, Cli};
 use timber_core::{Reported, RepositoryName};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Asker, ChannelId, ChannelName, ComponentName, Digest, EnvironmentName, IndexMeta, Manifest,
+    Asker, ChannelId, ChannelName, ComponentName, Digest, IndexMeta, InstallationName, Manifest,
     Moved, Promotion, Revision, Satisfied, Signer, SignerId, Store, Version,
 };
 
@@ -379,10 +379,10 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
         "{repository}"
     );
     assert_eq!(channels[1]["at"]["value"]["state"], "empty", "{repository}");
-    // The policy declares no environment: an empty list, four counts of
+    // The policy declares no installation: an empty list, four counts of
     // none.
     assert_eq!(
-        repository["value"]["environments"]["value"]["environments"],
+        repository["value"]["installations"]["value"]["installations"],
         serde_json::json!([]),
         "{repository}"
     );
@@ -410,8 +410,8 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
     assert_eq!(again, printed);
 }
 
-// Requirement: Opening a row shows that repository whole, every
-// environment with the notes between
+// Requirement: Opening a row shows that repository's whole answer, every
+// installation with the notes between
 
 fn gizmo() -> RepositoryName {
     RepositoryName {
@@ -433,7 +433,7 @@ fn key_in(dir: &Path, name: &str) -> (PrivateKey, PathBuf) {
     (key, file)
 }
 
-/// The deployer's report of `environment`, which follows `channel`,
+/// The deployer's report of `installation`, which follows `channel`,
 /// running `to`, tagged at `revision`, signed by its key at `key`,
 /// recorded through the keeper `host` binds in the checkout at `at` and
 /// attached to `to`'s index in `layout`, as an apply makes it.
@@ -441,11 +441,11 @@ fn reported(
     (host, at): (&Host, &Path),
     layout: &Layout,
     key: &Path,
-    (environment, channel): (&str, &str),
+    (installation, channel): (&str, &str),
     (to, revision): (&Moved, &Revision),
 ) {
     let report = Reported {
-        environment: EnvironmentName::new(environment),
+        installation: InstallationName::new(installation),
         component: ComponentName::new("repository"),
         channel: ChannelName::new(channel),
         version: to.version.clone(),
@@ -463,8 +463,8 @@ fn reported(
         .seams
         .ledger
         .record(&timber_seams::Record::Report(
-            timber_seams::EnvironmentReport {
-                environment: report.environment.clone(),
+            timber_seams::InstallationReport {
+                installation: report.installation.clone(),
                 component: report.component.clone(),
                 channel: report.channel.clone(),
                 index: to.index.clone(),
@@ -479,14 +479,14 @@ fn reported(
 /// `beta` and `stable`, a deployer it lets claim a report and `ops`, a
 /// member under the root `acme`, whose trusted root the repository
 /// commits, and
-/// three environments: `srv` on `beta`, behind, running 0.1.0 while
+/// three installations: `srv` on `beta`, behind, running 0.1.0 while
 /// `beta` is at 0.2.0, whose commit holds a feature of its own; `desk`,
 /// which waits on `ops`, its own channel at 0.1.0 and running it while
 /// `beta` is at 0.2.0; and `db` on `beta`, which no report names. Both
 /// versions are tagged and landed, their indexes put in the host's given
 /// layout.
 #[test]
-fn the_environments_the_plugin_renders_are_the_binarys_own() {
+fn the_installations_the_plugin_renders_are_the_binarys_own() {
     let scratch = Scratch::new();
     scratch.named("agentplot/gizmo");
     let host = host_in(&scratch.path());
@@ -504,13 +504,13 @@ fn the_environments_the_plugin_renders_are_the_binarys_own() {
              [roots.acme]\ntrusted_root = \".config/timber/roots/acme.json\"\n\n\
              [signers.ops]\npasskey = \"mbr_ops@acme\"\nkinds = [\"promotion\"]\n\n\
              [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n\n\
-             [environments.srv]\nchannel = \"beta\"\n\n\
-             [environments.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"ops\"]\n\n\
-             [environments.db]\nchannel = \"beta\"\n",
+             [installations.srv]\nchannel = \"beta\"\n\n\
+             [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"ops\"]\n\n\
+             [installations.db]\nchannel = \"beta\"\n",
             deployer.public_key().to_openssh().unwrap(),
         ),
     );
-    let policy = Revision::new(repo.commit("feat: the environments"));
+    let policy = Revision::new(repo.commit("feat: the installations"));
     repo.write("site/index.html", "<p>gizmo</p>");
     let second = repo.commit("feat: the gizmo turns");
     repo.git(&["tag", "v0.1.0", policy.as_str()]);
@@ -568,36 +568,36 @@ fn the_environments_the_plugin_renders_are_the_binarys_own() {
 
     let row = &root["value"]["repositories"][0];
     assert_eq!(
-        row["value"]["environments"]["value"],
+        row["value"]["installations"]["value"],
         serde_json::json!({ "converged": 0, "behind": 1, "waiting": 1, "unreadable": 1 }),
         "{root}"
     );
-    let part = &repository["value"]["environments"]["value"];
+    let part = &repository["value"]["installations"]["value"];
     let state = |name: &str| {
-        part["environments"]
+        part["installations"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|e| e["environment"] == name)
-            .unwrap_or_else(|| panic!("no environment {name}: {repository}"))["state"]
+            .find(|e| e["installation"] == name)
+            .unwrap_or_else(|| panic!("no installation {name}: {repository}"))["state"]
             .clone()
     };
     assert_eq!(state("srv")["value"], "behind", "{repository}");
     assert_eq!(state("desk")["value"], "waiting", "{repository}");
     assert_eq!(state("db")["answer"], "absent", "{repository}");
-    let srv = part["environments"]
+    let srv = part["installations"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["environment"] == "srv")
+        .find(|e| e["installation"] == "srv")
         .unwrap();
     let notes = srv["between"]["value"]["versions"][0]["notes"]["value"]
         .as_str()
         .expect("0.2.0's notes");
     assert!(notes.contains("- The gizmo turns\n"), "{notes}");
 
-    committed("environments", "status.json", &root);
-    committed("environments", "agentplot/gizmo/status.json", &repository);
+    committed("installations", "status.json", &root);
+    committed("installations", "agentplot/gizmo/status.json", &repository);
 
     // The repository's document is what `timber status --json` prints
     // in its checkout.

@@ -21,10 +21,10 @@ use timber_fakes::{
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
     Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
-    EcosystemName, Envelope, Environment, EnvironmentName, Held, IndexMeta, Layout, Manifest, Miss,
-    Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
-    Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer,
-    SignerId, Source, Store, TargetProfile, Verdict, Version,
+    EcosystemName, Envelope, Held, IndexMeta, Installation, InstallationName, Layout, Manifest,
+    Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection,
+    Range, Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams,
+    Signer, SignerId, Source, Store, TargetProfile, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -41,7 +41,7 @@ pub const LANDING: &str = "landing";
 pub const FILE: &str = "file";
 pub const IMAGE: &str = "image";
 
-/// The one environment the world binds a target for, the profile of its
+/// The one installation the world binds a target for, the profile of its
 /// target, and the channel it follows.
 pub const PRODUCTION: &str = "production";
 pub const TARGET: &str = "fake";
@@ -159,7 +159,7 @@ pub struct FakeWorld {
     pub fakes: Fakes,
     pub main: Branch,
     pub host: SignerId,
-    pub environment: Environment,
+    pub installation: Installation,
     /// The revision every component was first released at, tagged.
     pub start: Revision,
     /// One commit after `start`, a feature, neither landed nor built.
@@ -320,8 +320,8 @@ impl FakeWorld {
         );
         fakes.projection(&Ecosystem::new(FILE));
         fakes.projection(&Ecosystem::new(IMAGE));
-        let environment = Environment {
-            name: EnvironmentName::new(PRODUCTION),
+        let installation = Installation {
+            name: InstallationName::new(PRODUCTION),
             channel: ChannelId::new(None, ChannelName::new(STABLE)),
             waits: false,
             settings: json!({}),
@@ -332,7 +332,7 @@ impl FakeWorld {
             fakes,
             main: Branch::new(MAIN),
             host,
-            environment,
+            installation,
             start,
             head,
             packs: Rc::new(RefCell::new(Vec::new())),
@@ -1226,7 +1226,7 @@ impl FakeWorld {
             claims.push(timber_seams::RequiredClaim {
                 kind: ClaimKind::Rebuild,
                 check: None,
-                environment: None,
+                installation: None,
                 signers: vec![named(REBUILDER, &[ClaimKind::Rebuild])],
                 asked_of: timber_seams::AskedOf::Every,
             });

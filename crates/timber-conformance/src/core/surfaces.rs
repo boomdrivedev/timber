@@ -5,7 +5,7 @@
 //! the served page alike, each promotion's notes beside them, the bytes
 //! each version's index names
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool), and every
-//! environment with what it should run, what it runs and whether they
+//! installation with what it should run, what it runs and whether they
 //! differ (status-reads-what-an-environment-runs-from-its-reports).
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,7 +35,7 @@ pub enum Question {
     /// Status, of every version the host published.
     Status,
     /// Status whole, the channels the policy at `branch`'s landed head
-    /// declares beside the environments and the record.
+    /// declares beside the installations and the record.
     Channels { branch: Branch },
 }
 
@@ -80,10 +80,10 @@ pub fn scenarios() -> Vec<Scenario<dyn Surface>> {
             run: the_command_line_and_the_page_answer_each_promotions_notes,
         },
         Scenario {
-            name: "S11 the command line and the page answer each environment",
+            name: "S11 the command line and the page answer each installation",
             plays: Some("S11"),
             cites: &[56, 57, 98, 132],
-            run: s11_the_command_line_and_the_page_answer_each_environment,
+            run: s11_the_command_line_and_the_page_answer_each_installation,
         },
     ]
 }
@@ -121,14 +121,14 @@ fn the_command_line_answers_what_the_core_answers(surface: &dyn Surface) {
                 RequiredClaim {
                     kind: ClaimKind::Provenance,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![named(HOST, ClaimKind::Provenance, &[])],
                     asked_of: AskedOf::Every,
                 },
                 RequiredClaim {
                     kind: ClaimKind::Verdict,
                     check: Some(Check::new("test")),
-                    environment: None,
+                    installation: None,
                     signers: vec![named(LANDING, ClaimKind::Verdict, &["test"])],
                     asked_of: AskedOf::Every,
                 },
@@ -341,20 +341,20 @@ fn alike_at_the_moment_asked(surface: &dyn Surface) -> Value {
     through
 }
 
-fn s11_the_command_line_and_the_page_answer_each_environment(surface: &dyn Surface) {
+fn s11_the_command_line_and_the_page_answer_each_installation(surface: &dyn Surface) {
     let world = surface.world();
     let [first, _, third] = one_behind_and_one_not(world);
 
     let through = alike_at_the_moment_asked(surface);
-    let environments = &through["value"]["environments"];
-    assert_eq!(environments["answer"], "ok", "{through}");
-    let shown: Vec<(&Value, &Value, &Value, &Value)> = environments["value"]["environments"]
+    let installations = &through["value"]["installations"];
+    assert_eq!(installations["answer"], "ok", "{through}");
+    let shown: Vec<(&Value, &Value, &Value, &Value)> = installations["value"]["installations"]
         .as_array()
-        .unwrap_or_else(|| panic!("{} named no environments: {through}", surface.name()))
+        .unwrap_or_else(|| panic!("{} named no installations: {through}", surface.name()))
         .iter()
         .map(|e| {
             (
-                &e["environment"],
+                &e["installation"],
                 &e["should"]["value"]["index"],
                 &e["runs"]["value"]["index"],
                 &e["state"]["value"],
@@ -374,7 +374,7 @@ fn s11_the_command_line_and_the_page_answer_each_environment(surface: &dyn Surfa
             (&eu, &should, &should, &converged),
             (&srv, &should, &runs, &behind),
         ],
-        "{} does not name each environment with what it should run, what it runs \
+        "{} does not name each installation with what it should run, what it runs \
          and whether they differ",
         surface.name()
     );
@@ -384,6 +384,6 @@ fn s11_the_command_line_and_the_page_answer_each_environment(surface: &dyn Surfa
         ("waiting", 0),
         ("unreadable", 0),
     ] {
-        assert_eq!(environments["value"][key], n, "{through}");
+        assert_eq!(installations["value"][key], n, "{through}");
     }
 }

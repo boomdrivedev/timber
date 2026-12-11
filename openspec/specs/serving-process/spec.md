@@ -62,48 +62,13 @@ the drive that checkout's command named (62, 132).
 - **WHEN** two checkouts of one repository name it in turn, the second with `--drive d1`
 - **THEN** the file holds one entry for the repository, naming the second checkout and the drive `d1`, and its page reads the store `timber_d1`
 
-### Requirement: A repository's page and its JSON are its status answer
-
-The process SHALL answer `GET /<owner>/<name>/status.json` with the
-status answer the core gives in the named checkout, as `timber
-status --json` prints it there, and `GET /<owner>/<name>/status` with a
-page rendering that answer whole, as "A repository's page shows its
-channels and its record" and "A repository's page shows its
-environments" say (57, 132). A path the process does not answer SHALL
-be 404, and a method other than `GET` 405.
-
-#### Scenario: The page and the JSON agree
-
-- **WHEN** the page and the JSON of one named repository are asked
-- **THEN** the JSON is the status answer in that checkout, and the page names every channel, version and promotion the JSON names, and every environment with its state
-
-#### Scenario: A promotion after the page was read
-
-- **WHEN** a channel is promoted after the page was asked, and the page is asked again
-- **THEN** the second page shows the new version, with no restart and no timer between
-
-#### Scenario: The changelog beside the channel
-
-- **WHEN** a channel was promoted to two versions and the repository's page is asked
-- **THEN** beneath each promotion the page shows who asked and the notes of the version it moved to, escaped, the same text the JSON carries; and a version whose notes are unreadable shows the unreadable answer with the source's words in their place
-
-#### Scenario: The notes of what this host published
-
-- **WHEN** this host published a version and the repository's page is asked
-- **THEN** the page shows that version's notes beneath its row in the record, the same text the JSON carries
-
-#### Scenario: The notes between beside an environment that is behind
-
-- **WHEN** an environment runs 0.2.0 and its channel is at 0.4.0, and the repository's page is asked
-- **THEN** beneath the environment the page shows 0.3.0 and 0.4.0 with their notes, escaped, the same text the JSON carries, and the page holds no script
-
 ### Requirement: The root answers every repository it knows together
 
 The process SHALL answer `GET /status.json` with every repository the
 host's file names, ordered by owner and name, each as the core's row of
 its status answer in its checkout, computed anew on the request, and
 `GET /` with a page rendering those rows: each repository linked to its
-own page, every channel's head, and the environments' four counts or
+own page, every channel's head, and the installations' four counts or
 the answer given in their place (132). The root SHALL write nothing but
 the host's copy each status writes, and ask no signer or target (60).
 
@@ -225,18 +190,6 @@ own words (57, 58, 59, 134).
 - **WHEN** a repository's status answers one channel's chain unreadable with the ledger's words, and its page is asked
 - **THEN** the page shows that channel unreadable with those words, and every other channel with its version and chain
 
-### Requirement: A repository's page shows its environments
-
-A repository's page SHALL show the environments' four counts and every
-environment with its state, what it should run, what it runs and when
-it converged, what it waits on, and beside one that is behind the notes
-of every version between beneath it (98, 132, 134).
-
-#### Scenario: Every environment on the page
-
-- **WHEN** a repository's status answers one environment running what it should and one waiting on a person, and its page is asked
-- **THEN** the page shows the four counts, and each environment with its state, what it should run, what it runs and when it converged, and what the waiting one waits on
-
 ### Requirement: Each request computes its answer anew and writes nothing but the host's copy
 
 Each request for a repository's page or JSON SHALL compute the answer
@@ -321,3 +274,50 @@ be bound SHALL be its binding's answer (58).
 
 - **WHEN** `GET /agentplot/none/npm/x` is asked, and the host's file names no `agentplot/none`
 - **THEN** the answer is absent as its status would be, and nothing is rendered
+
+### Requirement: A repository's page and its JSON are its whole status answer
+
+The process SHALL answer `GET /<owner>/<name>/status.json` with the
+status answer the core gives in the named checkout, as `timber
+status --json` prints it there, and `GET /<owner>/<name>/status` with a
+page rendering that answer whole, as "A repository's page shows its
+channels and its record" and "A repository's page shows its
+installations" say (57, 132). A path the process does not answer SHALL
+be 404, and a method other than `GET` 405.
+
+#### Scenario: The page and the JSON agree
+
+- **WHEN** the page and the JSON of one named repository are asked
+- **THEN** the JSON is the status answer in that checkout, and the page names every channel, version and promotion the JSON names, and every installation with its state
+
+#### Scenario: A promotion after the page was read
+
+- **WHEN** a channel is promoted after the page was asked, and the page is asked again
+- **THEN** the second page shows the new version, with no restart and no timer between
+
+#### Scenario: The changelog beside the channel
+
+- **WHEN** a channel was promoted to two versions and the repository's page is asked
+- **THEN** beneath each promotion the page shows who asked and the notes of the version it moved to, escaped, the same text the JSON carries; and a version whose notes are unreadable shows the unreadable answer with the source's words in their place
+
+#### Scenario: The notes of what this host published
+
+- **WHEN** this host published a version and the repository's page is asked
+- **THEN** the page shows that version's notes beneath its row in the record, the same text the JSON carries
+
+#### Scenario: The notes between beside an installation that is behind
+
+- **WHEN** an installation runs 0.2.0 and its channel is at 0.4.0, and the repository's page is asked
+- **THEN** beneath the installation the page shows 0.3.0 and 0.4.0 with their notes, escaped, the same text the JSON carries, and the page holds no script
+
+### Requirement: A repository's page shows its installations
+
+A repository's page SHALL show the installations' four counts and every
+installation with its state, what it should run, what it runs and when
+it converged, what it waits on, and beside one that is behind the notes
+of every version between beneath it (98, 132, 134).
+
+#### Scenario: Every installation on the page
+
+- **WHEN** a repository's status answers one installation running what it should and one waiting on a person, and its page is asked
+- **THEN** the page shows the four counts, and each installation with its state, what it should run, what it runs and when it converged, and what the waiting one waits on

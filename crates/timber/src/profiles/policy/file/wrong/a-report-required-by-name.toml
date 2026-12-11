@@ -1,4 +1,4 @@
-# A report required by a table, which names no environment for it.
+# A report required by a table, which names no installation for it.
 [signers.ci]
 ssh = "ssh-ed25519 CCCC"
 kinds = ["promotion"]

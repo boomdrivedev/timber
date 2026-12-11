@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/dash0/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/dash0/wrong/a-key-it-does-not-read.toml
 ---
-read: the target (dash0) could not read setting token of environment deneb of dashboards; it said: the table names token, which the dash0 target does not read: the token is the host's, named by credential in the host's [credentials]; the dash0 target reads api, dataset, credential and dashboards
+read: the target (dash0) could not read setting token of installation deneb of dashboards; it said: the table names token, which the dash0 target does not read: the token is the host's, named by credential in the host's [credentials]; the dash0 target reads api, dataset, credential and dashboards

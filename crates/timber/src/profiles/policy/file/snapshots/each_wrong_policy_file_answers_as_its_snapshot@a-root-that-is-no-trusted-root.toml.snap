@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/policy/file/tests.rs
 expression: "asked(&text, &givens, held.as_deref())"
 input_file: crates/timber/src/profiles/policy/file/wrong/a-root-that-is-no-trusted-root.toml
 ---
-acceptance, layout, channels, the channel beta, environments, cache, declarations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [roots.acme] names .config/timber/roots/acme.json, which is no trusted root: failed to parse JSON: missing field `mediaType` at line 1 column 20
+acceptance, layout, channels, the channel beta, installations, cache, declarations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [roots.acme] names .config/timber/roots/acme.json, which is no trusted root: failed to parse JSON: missing field `mediaType` at line 1 column 20

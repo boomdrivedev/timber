@@ -1,5 +1,5 @@
 //! `timber rebuild [revision]`: the drive's record of the versions
-//! published and of the environments' reports, rebuilt into the keeper
+//! published and of the installations' reports, rebuilt into the keeper
 //! from what the store and git hold, for the components the policy file
 //! declares at a landed revision; by default the local branch's head
 //! (every-record-is-readable-with-no-timber-process-running). It records
@@ -98,7 +98,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Rebuilt>) -> io::Result<()> {
     for (report, written) in &rebuilt.reports {
         let line = format!(
             "report of {} of {} on {}",
-            report.environment, report.component, report.index
+            report.installation, report.component, report.index
         );
         match written {
             Ok(RecordedAs::Recorded) => writeln!(out, "{line}: recorded")?,

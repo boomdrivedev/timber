@@ -7,12 +7,12 @@ timber · 6 repositories · as of 2026-10-26T07:35:00Z
       app nightly: absent — the ledger (drive, timber_local) holds no chain of app/nightly
       app canary: unreadable — the ledger (drive, timber_local) could not read chain of app/canary
         fatal: unable to access 'origin': Could not resolve host
-      environments: 3 running what they should · 1 behind · 1 waiting on a person · 0 cannot be read
+      installations: 3 running what they should · 1 behind · 1 waiting on a person · 0 cannot be read
   [2] agentplot/beta   refused — the landing (branch, origin) refused: not landed as fetched: branch main, revision eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, fetched 2026-10-26T07:34:10Z
         ssh: connect to host example.com port 22: Connection refused
-      environments: absent — the target (unread) holds no environment of agentplot/beta
+      installations: absent — the target (unread) holds no installation of agentplot/beta
   [3] agentplot/gamma  no channel declared
-      environments: unreadable — the target (kubernetes, prod) could not read the environments of agentplot/gamma
+      installations: unreadable — the target (kubernetes, prod) could not read the installations of agentplot/gamma
         Unauthorized
   absent — the host (/home/a/.local/state/timber/repositories) holds no repository agentplot/delta: no command run in a checkout of it on this host has named it
   refused — the policy (file) refused: it refused

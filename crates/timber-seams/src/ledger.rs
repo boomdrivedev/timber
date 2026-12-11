@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AppliedBy, Branch, BuildId, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, Envelope, EnvironmentName, Moves, Name, PolicyChannels, Read,
-    RepositoryName, Revision, SeamResult, SignerId, Source, Version,
+    DeclaredInstallation, Digest, Envelope, InstallationAddress, InstallationName, Moves, Name,
+    PolicyChannels, Read, RepositoryName, Revision, SeamResult, SignerId, Source, Version,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -70,7 +70,7 @@ impl std::fmt::Display for Asker {
 }
 
 /// What the policy's move moved on: the publish it follows, by its
-/// revision and the index its version resolved to, or the environments'
+/// revision and the index its version resolved to, or the installations'
 /// reports, by their envelopes' digests in the order read
 /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,13 +236,13 @@ pub struct Publish {
     pub link: Option<Envelope>,
 }
 
-/// A report an apply signed: the environment, its component and the
+/// A report an apply signed: the installation, its component and the
 /// channel it follows, the index the report is about, and the report's
 /// envelope as signed
 /// (status-reads-what-an-environment-runs-from-its-reports).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EnvironmentReport {
-    pub environment: EnvironmentName,
+pub struct InstallationReport {
+    pub installation: InstallationName,
     pub component: ComponentName,
     pub channel: ChannelName,
     pub index: Digest,
@@ -263,7 +263,7 @@ pub enum Act {
 }
 
 /// A refusal an act answered: the act, the branch, revision, component,
-/// version, channel, environment and index where the act names them, the
+/// version, channel, installation and index where the act names them, the
 /// refusing source, its answer's words with the source's own verbatim,
 /// and the moment, in seconds since the Unix epoch
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -275,7 +275,7 @@ pub struct ActRefused {
     pub component: Option<ComponentName>,
     pub version: Option<Version>,
     pub channel: Option<ChannelName>,
-    pub environment: Option<EnvironmentName>,
+    pub installation: Option<InstallationName>,
     pub index: Option<Digest>,
     pub source: Source,
     pub words: String,
@@ -283,7 +283,7 @@ pub struct ActRefused {
 }
 
 /// The policy a landed revision declares, as the publish of the landing
-/// hands it to the keeper: the branch and the revision, each environment
+/// hands it to the keeper: the branch and the revision, each installation
 /// the policy declares and each channel in force, in the order the
 /// policy answers them (timbers-records-are-events-of-its-store-for-each-drive).
 /// It carries no target's settings and acts on nothing: an apply reads
@@ -293,25 +293,31 @@ pub struct ActRefused {
 pub struct DeclaredPolicy {
     pub branch: Branch,
     pub revision: Revision,
-    pub environments: Vec<PolicyEnvironment>,
+    pub installations: Vec<PolicyInstallation>,
     pub channels: Vec<PolicyChannel>,
 }
 
-/// An environment of a declared policy: its component, the channel it
+/// An installation of a declared policy: its component, the channel it
 /// follows, which is the one made for it where it waits or comes after
-/// another, and what runs its apply where the policy names it
-/// (an-apply-runs-wherever-the-operator-binds-it).
+/// another, what runs its apply where the policy names it
+/// (an-apply-runs-wherever-the-operator-binds-it), and its address where
+/// the policy gives one, as written
+/// (an-installations-address-is-declared-in-its-policy). An address
+/// counts in what a policy declares, so a policy that moves one alone is
+/// another policy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PolicyEnvironment {
+pub struct PolicyInstallation {
     pub component: ComponentName,
-    pub environment: EnvironmentName,
+    pub installation: InstallationName,
     pub channel: ChannelName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<InstallationAddress>,
 }
 
 /// A channel in force of a declared policy: its component, the channel
-/// of that component it is bound to or none, and the environments it
+/// of that component it is bound to or none, and the installations it
 /// comes after, in the order the policy writes them
 /// (a-channel-is-its-component-and-its-name).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,31 +326,32 @@ pub struct PolicyChannel {
     pub channel: ChannelName,
     pub bound_to: Option<ChannelName>,
     #[serde(default)]
-    pub after: Vec<EnvironmentName>,
+    pub after: Vec<InstallationName>,
 }
 
 impl DeclaredPolicy {
     /// The policy that `revision` of `branch` declares, made from the
-    /// policy seam's answers: each environment with its channel's
+    /// policy seam's answers: each installation with its channel's
     /// component, and each channel in force with the channel it is bound
-    /// to and the environments it comes after. A given held off is not
+    /// to and the installations it comes after. A given held off is not
     /// in force and is left out.
     pub fn of(
         branch: Branch,
         revision: Revision,
         channels: &PolicyChannels,
-        environments: &[DeclaredEnvironment],
+        installations: &[DeclaredInstallation],
     ) -> DeclaredPolicy {
         DeclaredPolicy {
             branch,
             revision,
-            environments: environments
+            installations: installations
                 .iter()
-                .map(|environment| PolicyEnvironment {
-                    component: environment.channel.component_name(),
-                    environment: environment.name.clone(),
-                    channel: environment.channel.name.clone(),
-                    applied_by: environment.applied_by.clone(),
+                .map(|installation| PolicyInstallation {
+                    component: installation.channel.component_name(),
+                    installation: installation.name.clone(),
+                    channel: installation.channel.name.clone(),
+                    applied_by: installation.applied_by.clone(),
+                    address: installation.address.clone(),
                 })
                 .collect(),
             channels: channels
@@ -363,16 +370,16 @@ impl DeclaredPolicy {
         }
     }
 
-    /// Whether `other` declares the same environments and channels as
+    /// Whether `other` declares the same installations and channels as
     /// this policy; the branch and the revision are not compared.
     pub fn declares_the_same(&self, other: &DeclaredPolicy) -> bool {
-        self.environments == other.environments && self.channels == other.channels
+        self.installations == other.installations && self.channels == other.channels
     }
 
-    /// Whether the policy declares no environment and no channel, which
+    /// Whether the policy declares no installation and no channel, which
     /// a keeper holding no policy takes as the one it holds.
     pub fn declares_nothing(&self) -> bool {
-        self.environments.is_empty() && self.channels.is_empty()
+        self.installations.is_empty() && self.channels.is_empty()
     }
 }
 
@@ -383,7 +390,7 @@ impl DeclaredPolicy {
 #[serde(tag = "record", rename_all = "snake_case")]
 pub enum Record {
     Publish(Publish),
-    Report(EnvironmentReport),
+    Report(InstallationReport),
     Refusal(ActRefused),
     Policy(DeclaredPolicy),
 }
@@ -396,7 +403,7 @@ pub struct HeldReport {
     pub envelope: Envelope,
 }
 
-/// An environment's reports in the order recorded, and how they were
+/// An installation's reports in the order recorded, and how they were
 /// read, as a chain says it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldReports {
@@ -485,7 +492,7 @@ pub trait Ledger {
     /// publish by its component and version, whatever link a later record
     /// of it carries, a report by its envelope's digest. A publish is held
     /// with its link whole. A policy is written only where the repository's newest
-    /// policy, read from the source, declares other environments or
+    /// policy, read from the source, declares other installations or
     /// channels, holding none counting as a policy that declares neither;
     /// where the keeper does not read its store from the source, it writes
     /// the policy whatever it holds. A record is held whatever the store's
@@ -502,7 +509,7 @@ pub trait Ledger {
     /// absent.
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>>;
 
-    /// Every report the keeper holds of `environment` of `component`, each
+    /// Every report the keeper holds of `installation` of `component`, each
     /// with the index it is about and its envelope as signed, uncounted, in
     /// the order they were recorded, and how they were read, as
     /// [`Ledger::chain`] says it: absent only where the source itself
@@ -510,7 +517,7 @@ pub trait Ledger {
     /// not answer.
     fn reports(
         &self,
-        environment: &EnvironmentName,
+        installation: &InstallationName,
         component: &ComponentName,
     ) -> SeamResult<HeldReports>;
 
@@ -696,18 +703,19 @@ mod tests {
         ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name))
     }
 
-    fn environment(
+    fn installation(
         name: &str,
         channel: ChannelId,
         applied_by: Option<AppliedBy>,
-    ) -> DeclaredEnvironment {
-        DeclaredEnvironment {
-            name: EnvironmentName::new(name),
+    ) -> DeclaredInstallation {
+        DeclaredInstallation {
+            name: InstallationName::new(name),
             channel,
             waits: false,
             approvers: vec![],
             target: None,
             applied_by,
+            address: None,
         }
     }
 
@@ -723,7 +731,7 @@ mod tests {
                     channel: lib("eu"),
                     moves: Moves::Bound {
                         to: ChannelName::new("us"),
-                        after: vec![EnvironmentName::new("us")],
+                        after: vec![InstallationName::new("us")],
                     },
                 },
                 DeclaredChannel {
@@ -742,37 +750,42 @@ mod tests {
                 switch: "stable = {}".into(),
             }],
         };
-        let environments = [
-            environment(
-                "srv",
-                lib("beta"),
-                Some(AppliedBy::Kind("timber/apply".into())),
-            ),
-            environment("prod", lib("prod"), None),
+        let installations = [
+            DeclaredInstallation {
+                address: Some(InstallationAddress::new("https://srv.acme.example")),
+                ..installation(
+                    "srv",
+                    lib("beta"),
+                    Some(AppliedBy::Kind("timber/apply".into())),
+                )
+            },
+            installation("prod", lib("prod"), None),
         ];
         let made = DeclaredPolicy::of(
             Branch::new("main"),
             Revision::new("4f2a9c1"),
             &channels,
-            &environments,
+            &installations,
         );
         let lib_ = ComponentName::new("lib");
         assert_eq!(made.branch, Branch::new("main"));
         assert_eq!(made.revision, Revision::new("4f2a9c1"));
         assert_eq!(
-            made.environments,
+            made.installations,
             vec![
-                PolicyEnvironment {
+                PolicyInstallation {
                     component: lib_.clone(),
-                    environment: EnvironmentName::new("srv"),
+                    installation: InstallationName::new("srv"),
                     channel: ChannelName::new("beta"),
                     applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                    address: Some(InstallationAddress::new("https://srv.acme.example")),
                 },
-                PolicyEnvironment {
+                PolicyInstallation {
                     component: lib_.clone(),
-                    environment: EnvironmentName::new("prod"),
+                    installation: InstallationName::new("prod"),
                     channel: ChannelName::new("prod"),
                     applied_by: None,
+                    address: None,
                 },
             ]
         );
@@ -789,7 +802,7 @@ mod tests {
                     component: lib_.clone(),
                     channel: ChannelName::new("eu"),
                     bound_to: Some(ChannelName::new("us")),
-                    after: vec![EnvironmentName::new("us")],
+                    after: vec![InstallationName::new("us")],
                 },
                 PolicyChannel {
                     component: lib_,
@@ -805,14 +818,14 @@ mod tests {
             Branch::new("main"),
             Revision::new("4f2a9c1"),
             &PolicyChannels::default(),
-            &[environment(
+            &[installation(
                 "production",
                 ChannelId::new(None, ChannelName::new("stable")),
                 None,
             )],
         );
         assert_eq!(
-            undeclared.environments[0].component,
+            undeclared.installations[0].component,
             ComponentName::new("repository")
         );
         assert!(!undeclared.declares_nothing());
@@ -823,5 +836,37 @@ mod tests {
             &[],
         )
         .declares_nothing());
+    }
+
+    /// A policy's installation writes its address as given under
+    /// `address`, and one with none writes no `address` key, so a policy
+    /// of before reads and writes back the same
+    /// (an-installations-address-is-declared-in-its-policy).
+    #[test]
+    fn a_policys_installation_writes_its_address_or_no_key() {
+        let at = |address: Option<&str>| DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            installations: vec![PolicyInstallation {
+                component: ComponentName::new("lib"),
+                installation: InstallationName::new("srv"),
+                channel: ChannelName::new("beta"),
+                applied_by: None,
+                address: address.map(InstallationAddress::new),
+            }],
+            channels: vec![],
+        };
+        let written =
+            serde_json::to_value(Record::Policy(at(Some("https://srv.acme.example")))).unwrap();
+        assert_eq!(
+            written["installations"][0]["address"],
+            json!("https://srv.acme.example"),
+            "{written}"
+        );
+        let written = serde_json::to_value(Record::Policy(at(None))).unwrap();
+        assert!(
+            written["installations"][0].get("address").is_none(),
+            "{written}"
+        );
     }
 }

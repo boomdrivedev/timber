@@ -13,14 +13,14 @@ use super::*;
 
 const ARN: &str = "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
 
-/// A report of what an environment runs, the claim status reads.
+/// A report of what an installation runs, the claim status reads.
 fn report() -> Claim {
     Claim {
         subject: Digest::of(b"an index"),
         kind: ClaimKind::Report,
         revision: Revision::new("4f2a9c1"),
         build: Some(BuildId::new("b7e1")),
-        body: json!({ "environment": "production" }),
+        body: json!({ "installation": "production" }),
     }
 }
 
