@@ -481,11 +481,20 @@ fn a_given_stable_is_moved_by_a_member_with_no_channels_written() {
     assert_eq!(layout.resolve(&channel_name(&stable())), Ok(first));
 }
 
+/// A person's move of `rc`, which names no approvers, signed by the
+/// desk's host key, which the policy lets claim a promotion and so lists
+/// among `rc`'s promoters: refused at its record naming the desk and the
+/// members who may sign, saying a person's move is signed by a member.
 #[test]
 fn a_persons_move_the_desks_host_key_signed_is_refused_at_its_record() {
     let Two {
         scratch: _kept, a, ..
-    } = two();
+    } = two_with(
+        "[\"provenance\", \"promotion\"]",
+        &format!(
+            "[channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n"
+        ),
+    );
     let binding = a.bind(For::Promote);
     let statement = a.asked(&binding, &["promote", "0.1.0", "--to", "rc"]);
     let unsigned = Envelope::signed(
@@ -517,7 +526,9 @@ fn a_persons_move_the_desks_host_key_signed_is_refused_at_its_record() {
     let (code, printed) = a.record(&binding, &bundle);
     assert_eq!(code, 1, "{printed}");
     assert!(
-        printed.contains(&format!("{DESK} may not ask for rc")),
+        printed.contains(&format!(
+            "{DESK} may not ask for rc; ask one of chuck, dana: a person's move is signed by a member"
+        )),
         "{printed}"
     );
     let layout = Layout::open(a.layout()).unwrap();

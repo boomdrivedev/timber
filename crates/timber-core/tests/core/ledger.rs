@@ -1093,7 +1093,7 @@ fn an_asker_the_approvers_do_not_name_is_refused_naming_both_and_nothing_is_sign
     );
     assert_eq!(
         why.to_string(),
-        "dana may not ask for lib/stable; ask one of chuck"
+        "dana may not ask for lib/stable; ask one of chuck: a person's move is signed by a member"
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
     assert!(matches!(

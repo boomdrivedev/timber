@@ -710,7 +710,7 @@ impl fmt::Display for Why {
                 approvers,
             } => write!(
                 f,
-                "{asker} may not ask for {channel}; ask one of {}",
+                "{asker} may not ask for {channel}; ask one of {}: a person's move is signed by a member",
                 list(approvers)
             ),
             Why::NotPromoter {
@@ -1503,7 +1503,7 @@ mod tests {
                     asker: SignerId::new("laptop"),
                     approvers: vec![SignerId::new("release"), SignerId::new("gate")],
                 },
-                "laptop may not ask for lib/stable; ask one of release, gate".into(),
+                "laptop may not ask for lib/stable; ask one of release, gate: a person's move is signed by a member".into(),
             ),
             (
                 Why::NotPromoter {
