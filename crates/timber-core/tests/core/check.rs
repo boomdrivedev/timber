@@ -2,7 +2,7 @@
 //! in the test, judged against the claims each version requires and then
 //! a channel's own, at the branch's landed head.
 
-use crate::world::{build_of, version_of, World, HOST, LANDING};
+use crate::world::{build_of, chuck, version_of, World, CHUCK, HOST, LANDING, MEMBER};
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::check::{self, Asked, Count, Judging, Subject, WhyWanting};
@@ -10,9 +10,9 @@ use timber_core::{Landed, Published};
 use timber_fakes::{FakeSigner, Fakes, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Branch, Cause, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger, Moved,
-    Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim, Revision, Seam,
-    SeamError, SeamResult, Signer, SignerId, Store, Unbuilt, Version, Why,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, EnvironmentName, Ledger,
+    MemberId, Moved, Moves, NamedSigner, Outcome, Promotion, Ran, Required, RequiredClaim,
+    Revision, Seam, SeamError, SeamResult, Signer, SignerId, Store, Unbuilt, Version, Why,
 };
 
 fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
@@ -1117,4 +1117,153 @@ fn a_bound_channels_chain_answered_as_last_read_serves() {
     ));
     assert_eq!(held_by_stable(&fakes, "0.2.0"), Ok(()));
     assert_eq!(why(held_by_stable(&fakes, "0.3.0")), Err(never_held()));
+}
+
+// Requirement: A layout's admission counts a promotion through the checks
+// of a move
+
+/// A person's move of `beta` signed by `signer` as the fake signer signs,
+/// and what the fake signer tells of it through `listing`.
+fn person_made_through(world: &World, signer: &str, listing: NamedSigner) -> timber_seams::Made {
+    let promotion = Promotion {
+        channel: ChannelName::new("beta"),
+        asked_by: None,
+        asker: Some(Asker::Person),
+        cause: None,
+        ..a_move(None, "0.2.0")
+    };
+    world.fakes.signer.hold(&SignerId::new(signer));
+    let envelope = world
+        .fakes
+        .signer
+        .sign(
+            &promotion.claim(Revision::new("4f2a9c1")),
+            &SignerId::new(signer),
+        )
+        .unwrap();
+    world.fakes.signer.verify(&envelope, &[listing]).unwrap()
+}
+
+#[test]
+fn the_member_test_refuses_a_persons_move_by_a_host_key_and_passes_a_members_and_the_policys() {
+    let world = World::new();
+    let channel = lib_beta();
+    let by_key = person_made_through(
+        &world,
+        "desk",
+        NamedSigner {
+            verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv desk@laptop".into(),
+            root: None,
+            ..named("desk", &[ClaimKind::Promotion], &[])
+        },
+    );
+    assert_eq!(by_key.member, None);
+    let Err(SeamError::Refused(not)) = check::member(&channel, Asker::Person, &by_key) else {
+        panic!("a person's move by a host key passed the member test")
+    };
+    assert_eq!(
+        not.why,
+        Why::NotAMember {
+            channel: channel.clone(),
+            signer: SignerId::new("desk"),
+        }
+    );
+    assert_eq!(not.source.seam, Seam::Policy);
+    let words = SeamError::Refused(not).to_string();
+    assert!(
+        words.contains("lib/beta")
+            && words.contains("desk")
+            && words.contains("a person's move is signed by a member"),
+        "{words}"
+    );
+    assert_eq!(
+        check::member(&channel, Asker::Ci, &by_key),
+        Ok(()),
+        "the policy's move asks no member"
+    );
+
+    let by_member = person_made_through(&world, CHUCK, chuck());
+    assert_eq!(by_member.member, Some(MemberId::new(MEMBER)));
+    assert_eq!(check::member(&channel, Asker::Person, &by_member), Ok(()));
+}
+
+/// `main`'s provenance of `artifact` at `revision`, signed as the fake
+/// signer signs and forged as made in a run on `branch` at `revision`.
+fn provenance_in_run(
+    world: &World,
+    artifact: &Digest,
+    revision: &Revision,
+    branch: &str,
+) -> timber_seams::Envelope {
+    let main = SignerId::new("main");
+    world.fakes.signer.hold(&main);
+    let claim = Claim {
+        subject: artifact.clone(),
+        kind: ClaimKind::Provenance,
+        revision: revision.clone(),
+        build: None,
+        body: json!(null),
+    };
+    let envelope = world.fakes.signer.sign(&claim, &main).unwrap();
+    FakeSigner::forge_run(
+        &envelope,
+        Some(&Ran {
+            branch: Some(Branch::new(branch)),
+            revision: revision.clone(),
+        }),
+    )
+}
+
+#[test]
+fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_another_branch() {
+    let world = World::new();
+    let revision = Revision::new("4f2a9c1");
+    let (first, second) = (Digest::of(b"lib-pack"), Digest::of(b"notes"));
+    let on_first = vec![provenance_in_run(&world, &first, &revision, "main")];
+    let on_second = vec![provenance_in_run(&world, &second, &revision, "dev")];
+    let promoters = [named("main", &[ClaimKind::Promotion], &[])];
+    let artifacts = [
+        (&first, on_first.as_slice()),
+        (&second, on_second.as_slice()),
+    ];
+    let Err(SeamError::Refused(not)) = check::build_record(
+        &world.fakes.seams(),
+        &world.main,
+        &revision,
+        &promoters,
+        &artifacts,
+    ) else {
+        panic!("a version whose second artifact was built on dev has its build record")
+    };
+    assert_eq!(
+        not.why,
+        Why::BuildRecord {
+            artifact: second.clone(),
+            branch: Branch::new("main"),
+            revision: revision.clone(),
+            why: Unbuilt::OtherBranch {
+                signer: SignerId::new("main"),
+                ran: Ran {
+                    branch: Some(Branch::new("dev")),
+                    revision: revision.clone(),
+                },
+            },
+        }
+    );
+    let words = SeamError::Refused(not).to_string();
+    assert!(
+        words.contains(second.as_str()) && words.contains("a run on dev"),
+        "{words}"
+    );
+    assert_eq!(
+        check::build_record(
+            &world.fakes.seams(),
+            &world.main,
+            &revision,
+            &promoters,
+            &artifacts[..1],
+        ),
+        Ok(()),
+        "the first artifact, built in a run on main, has no build record"
+    );
 }

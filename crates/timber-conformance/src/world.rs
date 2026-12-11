@@ -21,8 +21,8 @@ use timber_fakes::{
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, ChannelId, ChannelName, Check,
     Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest, Ecosystem,
-    EcosystemName, Envelope, Environment, EnvironmentName, IndexMeta, Layout, Manifest, Miss, Name,
-    NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
+    EcosystemName, Envelope, Environment, EnvironmentName, Held, IndexMeta, Layout, Manifest, Miss,
+    Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range,
     Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams, Signer,
     SignerId, Source, Store, TargetProfile, Verdict, Version,
 };
@@ -840,6 +840,18 @@ impl FakeWorld {
     /// signed by `signer` as another party's signer signs it and attached
     /// beside its subject; the envelope.
     pub fn attach(&self, subject: &Digest, kind: ClaimKind, body: Value, signer: &str) -> Envelope {
+        let envelope = self.theirs(subject, kind, body, signer);
+        self.fakes
+            .store
+            .attach(subject, &envelope)
+            .expect("the fake store holds the subject");
+        envelope
+    }
+
+    /// A claim of `kind` about `subject` with `body`, made at `start`,
+    /// signed by `signer` as another party's signer signs it, attached to
+    /// nothing.
+    fn theirs(&self, subject: &Digest, kind: ClaimKind, body: Value, signer: &str) -> Envelope {
         let id = SignerId::new(signer);
         let theirs = FakeSigner::new();
         theirs.hold(&id);
@@ -850,14 +862,9 @@ impl FakeWorld {
             build: None,
             body,
         };
-        let envelope = theirs
+        theirs
             .sign(&claim, &id)
-            .expect("their signer holds their identity");
-        self.fakes
-            .store
-            .attach(subject, &envelope)
-            .expect("the fake store holds the subject");
-        envelope
+            .expect("their signer holds their identity")
     }
 
     /// A promotion of `beta` to `version` at `index`, its body about the
@@ -873,6 +880,97 @@ impl FakeWorld {
         asker: Option<timber_seams::Asker>,
         signer: &str,
     ) -> Envelope {
+        let body = self.promotion_body(index, version, asker, signer);
+        self.attach(index, ClaimKind::Promotion, body, signer)
+    }
+
+    /// A promotion of `beta` to `version` at `index` naming `ci`, by
+    /// `signer`, as [`FakeWorld::attach_promotion`] makes it, made in a run
+    /// of main's workflow on `main` at the world's start
+    /// ([`FakeWorld::on_main`]); and `signer`'s provenance of that
+    /// revision, made in the same run, attached to each artifact the index
+    /// names, the version's build record: a move each apply counts, and so
+    /// a layout (a-given-layout-admits-what-a-counted-move-reached). The
+    /// promotion's envelope.
+    pub fn attach_counted_promotion(
+        &self,
+        index: &Digest,
+        version: &str,
+        signer: &str,
+    ) -> Envelope {
+        let ran = self.on_main();
+        let asker = Some(timber_seams::Asker::Ci);
+        let moves = self.attach_promotion_made_in(index, version, asker, signer, Some(&ran));
+        let Ok(Held::Manifest(Manifest::Index(meta))) = self.fakes.store.read(index) else {
+            panic!("{index} holds no index the fake store reads");
+        };
+        for artifact in meta.artifacts() {
+            self.attach_provenance_made_in(&artifact.digest, signer, Some(&ran));
+        }
+        moves
+    }
+
+    /// The run of main's workflow on `main` at the world's start, which a
+    /// counted `ci` move and its version's build record are made in.
+    pub fn on_main(&self) -> timber_seams::Ran {
+        timber_seams::Ran {
+            branch: Some(self.main.clone()),
+            revision: self.start.clone(),
+        }
+    }
+
+    /// A promotion as [`FakeWorld::attach_promotion`] makes it, its
+    /// signature forged as made in `ran`, none for no run, and attached to
+    /// the index; the envelope.
+    pub fn attach_promotion_made_in(
+        &self,
+        index: &Digest,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+        signer: &str,
+        ran: Option<&timber_seams::Ran>,
+    ) -> Envelope {
+        let body = self.promotion_body(index, version, asker, signer);
+        let moves =
+            FakeSigner::forge_run(&self.theirs(index, ClaimKind::Promotion, body, signer), ran);
+        self.fakes
+            .store
+            .attach(index, &moves)
+            .expect("the fake store holds the index");
+        moves
+    }
+
+    /// `signer`'s provenance of `artifact` at the world's start, its
+    /// signature forged as made in `ran`, none for no run, and attached to
+    /// it; the envelope.
+    pub fn attach_provenance_made_in(
+        &self,
+        artifact: &Digest,
+        signer: &str,
+        ran: Option<&timber_seams::Ran>,
+    ) -> Envelope {
+        let built = FakeSigner::forge_run(
+            &self.theirs(artifact, ClaimKind::Provenance, Value::Null, signer),
+            ran,
+        );
+        self.fakes
+            .store
+            .attach(artifact, &built)
+            .expect("the fake store holds the artifact");
+        built
+    }
+
+    /// The body of a promotion of `beta` to `version` at `index`, naming
+    /// `asker` as its asker's kind, none where it names none, asked by
+    /// `signer`; the policy's move names the publish of the index at the
+    /// world's start as its cause.
+    fn promotion_body(
+        &self,
+        index: &Digest,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+        signer: &str,
+    ) -> Value {
         let promotion = timber_seams::Promotion {
             channel: ChannelName::new("beta"),
             component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
@@ -894,12 +992,7 @@ impl FakeWorld {
             },
             at: PROMOTED,
         };
-        self.attach(
-            index,
-            ClaimKind::Promotion,
-            serde_json::to_value(&promotion).expect("a promotion is plain data"),
-            signer,
-        )
+        serde_json::to_value(&promotion).expect("a promotion is plain data")
     }
 
     /// The repository the clone is of, as its landing's remote names

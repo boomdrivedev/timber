@@ -1,8 +1,12 @@
 //! The Cargo projection's proof as one loop: a publisher's family crates,
 //! `fam-a` depending by path on `fam-b`, packed by the Cargo projection
 //! at four versions and put in a layout store as a publish writes them,
-//! each index but one carrying the promotion a move of `beta` attached,
-//! which the consumer's policy requires; the host's one serving process
+//! each index but one carrying the promotion a member's move of `beta`
+//! attached, signed on the member's device beside a keyless stand-in, and
+//! the one carrying only the promotion the promoter's host key signed,
+//! made in no run; the consumer's policy requires a promotion by either,
+//! and counts each only as each apply counts its move
+//! (a-given-layout-admits-what-a-counted-move-reached); the host's one serving process
 //! run in the test at an address of the test's own over the test's host
 //! state; and a consumer checkout with no lockfile, synced against that
 //! process and built by Cargo, which resolves, downloads and writes its
@@ -15,8 +19,11 @@
 //! under a `CARGO_HOME` and `HOME` of the test's own. Needs cargo, so it
 //! is in the tools layer.
 
+use crate::keyless::member::{self, Device};
+use crate::keyless::StandIn;
 use crate::scratch;
 
+use std::cell::RefCell;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -39,9 +46,10 @@ use timber::profiles::signer::host_key::HostKey;
 use timber::profiles::store::layout::Layout;
 use timber_core::{paths_hold, RepositoryName};
 use timber_seams::{
-    artifact_name, Artifact, Asker, BuildId, Cause, ChannelName, Component, ComponentName, Digest,
-    Ecosystem, IndexMeta, Manifest, Moved, Output, OutputName, PackAt, Projection, Promotion,
-    Refusal, Revision, Satisfied, SeamError, Signer, SignerId, Store, Version,
+    artifact_name, Artifact, Asker, BuildId, Cause, ChannelName, Claim, Component, ComponentName,
+    Digest, Ecosystem, Envelope, IndexMeta, Manifest, Moved, Output, OutputName, PackAt,
+    Projection, Promotion, Refusal, Revision, Satisfied, SeamError, Signer, SignerId, Store,
+    Version,
 };
 
 /// The publisher's served Cargo address, which its workspace's cargo
@@ -49,18 +57,29 @@ use timber_seams::{
 /// family dependencies at a served Cargo address.
 const PUBLISHER: &str = "sparse+http://127.0.0.1:7420/agentplot/family/cargo/";
 
-/// The versions the publisher packs, and the one whose index no move of
-/// a channel reached.
+/// The versions the publisher packs, and the one whose index no counted
+/// move of a channel reached: it carries the promoter's host key's move
+/// alone.
 const VERSIONS: [&str; 4] = ["1.0.0", "1.1.0", "1.2.0", "2.0.0"];
 const UNPROMOTED: &str = "1.2.0";
 
-/// The newest version of `1` and of `fam-a` 1.1.0's `fam-b` a move of a
-/// channel reached.
+/// The newest version of `1` and of `fam-a` 1.1.0's `fam-b` a counted
+/// move of a channel reached.
 const HELD: &str = "1.1.0";
 
-/// The signer whose move of a channel the consumer's policy for layouts
-/// counts: the publisher's main CI job's key.
+/// A signer the consumer's policy file lists for a promotion by a host
+/// key, as a laptop that moves a channel with its own key is: a `ci` move
+/// it signs is made in no run, so it counts for nothing.
 const PROMOTER: &str = "ci";
+
+/// The member whose yes moves a channel, as the consumer's policy file
+/// names them, and the member id the stand-in's authority certifies their
+/// device as.
+const MEMBER: &str = "chuck";
+const MEMBER_ID: &str = "mbr_7Q2";
+
+/// Where the consumer commits the stand-in's trusted root.
+const ROOT: &str = ".config/timber/roots/acme.json";
 
 /// The family crates, in the order the publisher's component declares
 /// their outputs.
@@ -197,16 +216,10 @@ impl Publisher {
     /// Each crate of `fam` packed at `version` and put in `layout` as a
     /// publish puts it: its bytes, its artifact, the version's index
     /// naming both, and each crate's `artifact/cargo/<name>@<version>` at
-    /// the index; and where `promoted`, the promotion of `beta` to it,
-    /// signed by `promoter` as main's CI job's move, attached to the index
-    /// as the move attaches it. The bytes packed, by crate.
-    fn publish(
-        &self,
-        layout: &Layout,
-        promoter: &HostKey,
-        version: &str,
-        promoted: bool,
-    ) -> Vec<Vec<u8>> {
+    /// the index; and the promotion of `beta` to it, signed by `mover`,
+    /// attached to the index as the move attaches it. The bytes packed,
+    /// by crate.
+    fn publish(&self, layout: &Layout, mover: &Mover<'_>, version: &str) -> Vec<Vec<u8>> {
         let projection = CargoProjection::new(&self.repo().path, Box::new(layout.clone()))
             .cargo_program(&self.cargo);
         let (component, outputs) = self.fam();
@@ -246,35 +259,80 @@ impl Publisher {
             let name = artifact_name(&Ecosystem::new(ECOSYSTEM), artifact.meta.name(), &version);
             layout.name(&name, &index, None).unwrap();
         }
-        if promoted {
-            let revision = Revision::new(self.repo().head());
-            let promotion = Promotion {
-                channel: ChannelName::new("beta"),
-                component: component.name.clone(),
-                to: Moved {
-                    version: version.clone(),
-                    index: index.clone(),
-                },
-                from: None,
-                predecessor: None,
-                asked_by: Some(SignerId::new(PROMOTER)),
-                asker: Some(Asker::Ci),
-                cause: Some(Cause::Publish {
-                    revision: revision.clone(),
-                    index: index.clone(),
-                }),
-                policy: Satisfied {
-                    revision: revision.clone(),
-                    claims: vec![],
-                },
-                at: 1_793_000_000,
-            };
-            let envelope = promoter
-                .sign(&promotion.claim(revision), &SignerId::new(PROMOTER))
-                .unwrap();
-            layout.attach(&index, &envelope).unwrap();
-        }
+        let revision = Revision::new(self.repo().head());
+        let by_key = matches!(mover, Mover::HostKey(_));
+        let promotion = Promotion {
+            channel: ChannelName::new("beta"),
+            component: component.name.clone(),
+            to: Moved {
+                version: version.clone(),
+                index: index.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: by_key.then(|| SignerId::new(PROMOTER)),
+            asker: Some(if by_key { Asker::Ci } else { Asker::Person }),
+            cause: by_key.then(|| Cause::Publish {
+                revision: revision.clone(),
+                index: index.clone(),
+            }),
+            policy: Satisfied {
+                revision: revision.clone(),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
+        };
+        let envelope = mover.signs(&promotion.claim(revision));
+        layout.attach(&index, &envelope).unwrap();
         packed
+    }
+}
+
+/// Who signs a version's promotion: the member, as a person's move signed
+/// on their device, or the promoter's host key, as a `ci` move made in no
+/// run.
+enum Mover<'a> {
+    Member(&'a MemberDevice),
+    HostKey(&'a HostKey),
+}
+
+impl Mover<'_> {
+    /// `claim` signed as this mover signs it.
+    fn signs(&self, claim: &Claim) -> Envelope {
+        match self {
+            Mover::Member(device) => device.signs(claim),
+            Mover::HostKey(key) => key.sign(claim, &SignerId::new(PROMOTER)).unwrap(),
+        }
+    }
+}
+
+/// The member's device beside the stand-in instance whose root the
+/// consumer commits, as `promote.rs` holds one.
+struct MemberDevice {
+    stand_in: StandIn,
+    device: RefCell<Device>,
+}
+
+impl MemberDevice {
+    /// The stand-in instance started, and the member's device made on it.
+    fn new() -> MemberDevice {
+        let stand_in = StandIn::start();
+        let device = RefCell::new(stand_in.device(MEMBER_ID));
+        MemberDevice { stand_in, device }
+    }
+
+    /// The trusted root's text, as the consumer commits it.
+    fn root(&self) -> String {
+        String::from_utf8(self.stand_in.root_bytes()).unwrap()
+    }
+
+    /// `claim` signed on the device as the member's yes, carried as
+    /// timber carries one.
+    fn signs(&self, claim: &Claim) -> Envelope {
+        let bundle = self
+            .stand_in
+            .yes(&mut self.device.borrow_mut(), &claim.payload());
+        member::envelope(&bundle, MEMBER)
     }
 }
 
@@ -345,16 +403,17 @@ fn get(address: SocketAddr, path: &str) -> (u16, Vec<u8>) {
 }
 
 /// The consumer: a checkout of `agentplot/consumer` with no lockfile,
-/// whose landed policy requires of every version laid out a promotion by
-/// the promoter, a move of a channel that reached it, and whose cargo
-/// configuration names `timber` at the test's process.
+/// whose landed policy names the stand-in's root `acme`, the member under
+/// it and the promoter by its host key, and requires of every version
+/// laid out a promotion by either, a move of a channel that reached it;
+/// and whose cargo configuration names `timber` at the test's process.
 struct Consumer {
     scratch: Scratch,
     cargo: PathBuf,
 }
 
 impl Consumer {
-    fn new(address: SocketAddr, promoter: &str) -> Consumer {
+    fn new(address: SocketAddr, promoter: &str, root: &str) -> Consumer {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
         repo.write("Cargo.toml", CONSUMER);
@@ -371,10 +430,13 @@ impl Consumer {
         repo.write(
             POLICY_FILE,
             &format!(
-                "[signers.{PROMOTER}]\nssh = \"{promoter}\"\nkinds = [\"promotion\"]\n\n\
-                 [layout]\nrequire = [{{ kind = \"promotion\", signers = [\"{PROMOTER}\"] }}]\n"
+                "[roots.acme]\ntrusted_root = \"{ROOT}\"\n\n\
+                 [signers.{MEMBER}]\npasskey = \"{MEMBER_ID}@acme\"\nkinds = [\"promotion\"]\n\n\
+                 [signers.{PROMOTER}]\nssh = \"{promoter}\"\nkinds = [\"promotion\"]\n\n\
+                 [layout]\nrequire = [{{ kind = \"promotion\", signers = [\"{MEMBER}\", \"{PROMOTER}\"] }}]\n"
             ),
         );
+        repo.write(ROOT, root);
         repo.commit("feat: a consumer of the family");
         repo.push();
         // The remote's address names the repository; git reads it from
@@ -496,9 +558,15 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     let layout_at = dir.join("layout");
     let layout = Layout::create(&layout_at).unwrap();
     let (promoter, promoter_public) = promoter_key(&dir.join("keys"));
+    let device = MemberDevice::new();
     let mut packed = Vec::new();
     for version in VERSIONS {
-        packed.push(publisher.publish(&layout, &promoter, version, version != UNPROMOTED));
+        let mover = if version == UNPROMOTED {
+            Mover::HostKey(&promoter)
+        } else {
+            Mover::Member(&device)
+        };
+        packed.push(publisher.publish(&layout, &mover, version));
     }
     let held = &packed[VERSIONS.iter().position(|v| *v == HELD).unwrap()];
 
@@ -508,7 +576,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     thread::spawn(move || serve_on(address, &process, Duration::from_secs(60)));
     find_or_start(address, || Ok(())).expect("the test's process answers");
 
-    let consumer = Consumer::new(address, &promoter_public);
+    let consumer = Consumer::new(address, &promoter_public, &device.root());
     let repository = RepositoryName {
         owner: "agentplot".into(),
         name: "consumer".into(),
@@ -523,7 +591,8 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     assert!(!consumer.at().join("Cargo.lock").exists());
 
     // The ranges: fam-a's from the manifest, and fam-b's from fam-a
-    // 1.1.0, each held at 1.1.0 with 1.2.0 refused.
+    // 1.1.0, each held at 1.1.0, which the member moved, with 1.2.0,
+    // which the host key moved alone, refused.
     let (code, answer) = consumer.sync(&host, address);
     assert_eq!(code, 0, "{answer:#}");
     assert_eq!(answer["serving"]["answer"], "ok", "{answer:#}");
@@ -579,8 +648,12 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
         let said = not.to_string();
         assert!(
             said.contains("wants a claim of promotion")
-                && said.contains(&format!("signers checked: {PROMOTER}")),
+                && said.contains(&format!("signers checked: {MEMBER}, {PROMOTER}")),
             "the refusal names no claim found wanting: {said}"
+        );
+        assert!(
+            said.contains(&format!("{PROMOTER}'s move was made in no run")),
+            "the refusal does not name the host key's move as made in no run: {said}"
         );
     }
 

@@ -140,17 +140,24 @@ pub fn kind(envelope: &Envelope, promotion: &Promotion) -> SeamResult<Asker> {
     if let Some(asker) = promotion.asker {
         return Ok(asker);
     }
-    let component =
-        (promotion.component.as_str() != REPOSITORY_COMPONENT).then(|| promotion.component.clone());
     Err(SeamError::refused(
         &Source::new(Seam::Policy, BOUND),
         Why::NoAskersKind {
-            channel: ChannelId::new(component, promotion.channel.clone()),
+            channel: channel_of(promotion),
             claim: envelope.digest(),
             signer: envelope.sole().map(|s| s.signer.clone()),
         },
         None,
     ))
+}
+
+/// The channel `promotion` moves, by the component and the channel it
+/// names, the repository's own component naming none
+/// (a-channel-is-its-component-and-its-name).
+pub fn channel_of(promotion: &Promotion) -> ChannelId {
+    let component =
+        (promotion.component.as_str() != REPOSITORY_COMPONENT).then(|| promotion.component.clone());
+    ChannelId::new(component, promotion.channel.clone())
 }
 
 /// The signers the policy for `channel`, `required`, names for a move of
@@ -353,16 +360,7 @@ pub fn signed(
     )?;
     match made {
         Some(made) if told.counts => {
-            if asker == Asker::Person && made.member.is_none() {
-                return Err(SeamError::refused(
-                    &Source::new(Seam::Policy, BOUND),
-                    Why::NotAMember {
-                        channel: channel.channel.clone(),
-                        signer: made.signer,
-                    },
-                    said,
-                ));
-            }
+            member(&channel.channel, asker, &made).map_err(beside)?;
             Ok((asker, made))
         }
         made => {
@@ -370,6 +368,31 @@ pub fn signed(
             Err(not_on(channel, &signer, asker, &signers, said))
         }
     }
+}
+
+/// `made`, a move of `channel` of `asker`'s kind as the signer seam told
+/// it, was made by a member where it is a person's: a person's move the
+/// seam tells as made by no member, a host key's, a key service's or a
+/// workflow identity's, is refused [`Why::NotAMember`] naming the channel
+/// and its signer, since a person's move counts only through a member's
+/// signature; the policy's move, `ci`, asks no member
+/// (only-the-gate-accepts-or-promotes,
+/// a-yes-that-moves-a-channel-is-the-members-signed-ask,
+/// offering-is-never-trusting). [`signed`] asks it of each move, and a
+/// layout of each promotion it counts
+/// (a-given-layout-admits-what-a-counted-move-reached).
+pub fn member(channel: &ChannelId, asker: Asker, made: &timber_seams::Made) -> SeamResult<()> {
+    if asker == Asker::Person && made.member.is_none() {
+        return Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::NotAMember {
+                channel: channel.clone(),
+                signer: made.signer.clone(),
+            },
+            None,
+        ));
+    }
+    Ok(())
 }
 
 /// The run `made`, a move of `asker`'s kind as the signer seam told it
@@ -608,48 +631,21 @@ impl Judging {
     }
 
     /// The version's build record, which a move the policy makes counts
-    /// on: each artifact, in the index's order, carries a provenance
-    /// naming the version's revision told through `promoters`, the
-    /// channel's, given the kind of a provenance, and made in a run on
-    /// `branch`, the governed branch, at that revision. The first artifact
-    /// with none refuses the move [`Why::BuildRecord`], naming it, the
-    /// branch, the revision and why, from the first provenance by a
-    /// promoter that came nearest: made in no run, on another branch, or
-    /// at another revision; or no promoter's provenance at all
-    /// (a-channel-move-is-signed-by-whoever-makes-it,
-    /// offering-is-never-trusting). A promoter's identity that has since
-    /// expired still built what it built.
+    /// on, asked of each artifact of its index through `promoters`, the
+    /// channel's, at the version's revision on `branch`, the governed
+    /// branch ([`build_record`]).
     pub fn built(
         &self,
         seams: &Seams,
         branch: &Branch,
         promoters: &[NamedSigner],
     ) -> SeamResult<()> {
-        let promoters: Vec<NamedSigner> = promoters
+        let artifacts: Vec<(&Digest, &[Envelope])> = self
+            .artifacts
             .iter()
-            .cloned()
-            .map(|mut signer| {
-                if !signer.kinds.contains(&ClaimKind::Provenance) {
-                    signer.kinds.push(ClaimKind::Provenance);
-                }
-                signer
-            })
+            .map(|(artifact, _, own)| (artifact, own.as_slice()))
             .collect();
-        for (artifact, _, own) in &self.artifacts {
-            if let Some(why) = self.unbuilt(seams, branch, &promoters, artifact, own)? {
-                return Err(SeamError::refused(
-                    &Source::new(Seam::Policy, BOUND),
-                    Why::BuildRecord {
-                        artifact: artifact.clone(),
-                        branch: branch.clone(),
-                        revision: self.revision.clone(),
-                        why,
-                    },
-                    None,
-                ));
-            }
-        }
-        Ok(())
+        build_record(seams, branch, &self.revision, promoters, &artifacts)
     }
 
     /// The version's build record ([`Judging::built`]) where a move of
@@ -673,52 +669,6 @@ impl Judging {
             Asker::Person if bound => Ok(()),
             Asker::Ci | Asker::Person => self.built(seams, branch, required.promoted_by()),
         }
-    }
-
-    /// Why `artifact`, carrying `own`, has no build record on `branch`
-    /// ([`Judging::built`]), none where it has one.
-    fn unbuilt(
-        &self,
-        seams: &Seams,
-        branch: &Branch,
-        promoters: &[NamedSigner],
-        artifact: &Digest,
-        own: &[Envelope],
-    ) -> SeamResult<Option<Unbuilt>> {
-        let mut near = None;
-        for envelope in own {
-            let Some(claim) = Claim::from_envelope(envelope) else {
-                continue;
-            };
-            if claim.kind != ClaimKind::Provenance || claim.revision != self.revision {
-                continue;
-            }
-            let (told, made) = tell_run(
-                seams,
-                promoters,
-                artifact,
-                envelope,
-                Some(claim.kind),
-                None,
-                None,
-            )?;
-            let (true, Some(signer)) = (told.counts, told.made_by) else {
-                continue;
-            };
-            let ran = made.and_then(|m| m.ran);
-            let why = match ran {
-                None => Unbuilt::NoRun { signer },
-                Some(ran) if ran.branch.as_ref() != Some(branch) => {
-                    Unbuilt::OtherBranch { signer, ran }
-                }
-                Some(ran) if ran.revision != self.revision => {
-                    Unbuilt::OtherRevision { signer, ran }
-                }
-                Some(_) => return Ok(None),
-            };
-            near.get_or_insert(why);
-        }
-        Ok(Some(near.unwrap_or(Unbuilt::NoProvenance)))
     }
 
     /// Each artifact, in the index's order, against the claims each
@@ -890,6 +840,100 @@ impl Judging {
         }
         Ok(makers)
     }
+}
+
+/// The build record of a version of `revision`, which a move the policy
+/// makes counts on: each of `artifacts`, an artifact's digest with its
+/// own claims in the index's order, carries a provenance naming
+/// `revision` told through `promoters`, each given the kind of a
+/// provenance, and made in a run on `branch`, the governed branch, at
+/// that revision. The first artifact with none refuses the move
+/// [`Why::BuildRecord`], naming it, the branch, the revision and why,
+/// from the first provenance by a promoter that came nearest: made in no
+/// run, on another branch, or at another revision; or no promoter's
+/// provenance at all (a-channel-move-is-signed-by-whoever-makes-it,
+/// offering-is-never-trusting). A promoter's identity that has since
+/// expired still built what it built. It reads nothing itself: each
+/// apply asks it through the channel's promoters ([`Judging::built`]),
+/// and a layout through the signers its required promotion names, so the
+/// two count a move alike
+/// (a-given-layout-admits-what-a-counted-move-reached).
+pub fn build_record(
+    seams: &Seams,
+    branch: &Branch,
+    revision: &Revision,
+    promoters: &[NamedSigner],
+    artifacts: &[(&Digest, &[Envelope])],
+) -> SeamResult<()> {
+    let promoters: Vec<NamedSigner> = promoters
+        .iter()
+        .cloned()
+        .map(|mut signer| {
+            if !signer.kinds.contains(&ClaimKind::Provenance) {
+                signer.kinds.push(ClaimKind::Provenance);
+            }
+            signer
+        })
+        .collect();
+    for (artifact, own) in artifacts {
+        if let Some(why) = unbuilt(seams, branch, revision, &promoters, artifact, own)? {
+            return Err(SeamError::refused(
+                &Source::new(Seam::Policy, BOUND),
+                Why::BuildRecord {
+                    artifact: (*artifact).clone(),
+                    branch: branch.clone(),
+                    revision: revision.clone(),
+                    why,
+                },
+                None,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Why `artifact`, carrying `own`, has no build record of `revision` on
+/// `branch` ([`build_record`]), none where it has one.
+fn unbuilt(
+    seams: &Seams,
+    branch: &Branch,
+    revision: &Revision,
+    promoters: &[NamedSigner],
+    artifact: &Digest,
+    own: &[Envelope],
+) -> SeamResult<Option<Unbuilt>> {
+    let mut near = None;
+    for envelope in own {
+        let Some(claim) = Claim::from_envelope(envelope) else {
+            continue;
+        };
+        if claim.kind != ClaimKind::Provenance || claim.revision != *revision {
+            continue;
+        }
+        let (told, made) = tell_run(
+            seams,
+            promoters,
+            artifact,
+            envelope,
+            Some(claim.kind),
+            None,
+            None,
+        )?;
+        let (true, Some(signer)) = (told.counts, told.made_by) else {
+            continue;
+        };
+        let ran = made.and_then(|m| m.ran);
+        let why = match ran {
+            None => Unbuilt::NoRun { signer },
+            Some(ran) if ran.branch.as_ref() != Some(branch) => {
+                Unbuilt::OtherBranch { signer, ran }
+            }
+            Some(ran) if ran.revision != *revision => Unbuilt::OtherRevision { signer, ran },
+            Some(_) => return Ok(None),
+        };
+        near.get_or_insert(why);
+    }
+    Ok(Some(near.unwrap_or(Unbuilt::NoProvenance)))
 }
 
 /// How `artifact` was made, told from the provenance of `revision`
