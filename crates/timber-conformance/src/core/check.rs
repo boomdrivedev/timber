@@ -128,6 +128,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[9, 32, 47],
             run: a_promotion_that_names_no_kind_met_by_every_check,
         },
+        Scenario {
+            name: "one move refused alike by an apply and a layout",
+            plays: None,
+            cites: &[9, 47],
+            run: one_move_refused_alike_by_an_apply_and_a_layout,
+        },
     ]
 }
 
@@ -979,14 +985,23 @@ const CI: &str = "ci";
 /// A build host's key, which the policy lets claim provenance alone.
 const BOX: &str = "box";
 
+/// A laptop's key, which the policy lets claim provenance alone.
+const LAPTOP: &str = "laptop";
+
 /// The claims each version requires where `ci` or `box` publishes:
 /// either's provenance, and the landing's verdict of `test`.
 fn built_by_ci_or_box() -> Vec<RequiredClaim> {
+    built_by_ci_or(BOX)
+}
+
+/// The claims each version requires where `ci` or `other` publishes:
+/// either's provenance, and the landing's verdict of `test`.
+fn built_by_ci_or(other: &str) -> Vec<RequiredClaim> {
     vec![
         RequiredClaim {
             signers: vec![
                 named(CI, &[ClaimKind::Provenance], &[]),
-                named(BOX, &[ClaimKind::Provenance], &[]),
+                named(other, &[ClaimKind::Provenance], &[]),
             ],
             ..provenance_from(named(CI, &[ClaimKind::Provenance], &[]))
         },
@@ -999,7 +1014,19 @@ fn built_by_ci_or_box() -> Vec<RequiredClaim> {
 /// `main`; `channel` promoted by `ci` alone, following each publish where
 /// `follows`, naming no approvers.
 fn offered_for_ci(world: &FakeWorld, by: &str, channel: &ChannelId, follows: bool) -> Published {
-    let published = offered_by(world, by, built_by_ci_or_box(), |revision| {
+    offered_for_ci_under(world, by, built_by_ci_or_box(), channel, follows)
+}
+
+/// [`offered_for_ci`], the claims each version requires being
+/// `each_version`.
+fn offered_for_ci_under(
+    world: &FakeWorld,
+    by: &str,
+    each_version: Vec<RequiredClaim>,
+    channel: &ChannelId,
+    follows: bool,
+) -> Published {
+    let published = offered_by(world, by, each_version, |revision| {
         ["site", "server"]
             .iter()
             .map(|o| {
@@ -1597,5 +1624,128 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
             .last()
             .is_none_or(|(_, artifacts)| artifacts.is_empty()),
         "the layout holds the version a kindless promotion reached: {renders:?}"
+    );
+}
+
+/// `published`'s site, pinned by a consumer in `world` whose file at the
+/// published revision writes no layout line and names `ci` for a
+/// promotion, so its given requires one by `ci`, `moves` attached to the
+/// version's index: the pin's refusal, its why and its words
+/// (a-given-layout-admits-what-a-counted-move-reached).
+fn laid_out_by(world: &FakeWorld, published: &Published, moves: &Envelope) -> (Why, String) {
+    let revision = revision_of(published);
+    let (version, index) = version_of(published);
+    ok(world.fakes.store.attach(index, moves), "the move's attach");
+    let ci = named(CI, &[ClaimKind::Promotion], &[]);
+    world.fakes.policy.require_at(
+        &revision,
+        Audience::Layout,
+        Required::Layout {
+            claims: vec![RequiredClaim {
+                kind: ClaimKind::Promotion,
+                check: None,
+                environment: None,
+                signers: vec![ci.clone()],
+                asked_of: AskedOf::Every,
+            }],
+            given: true,
+            signers: vec![ci],
+        },
+    );
+    let site = match published {
+        Published::Version { artifacts, .. } => artifacts
+            .iter()
+            .find(|a| a.ecosystem.as_str() == crate::world::FILE)
+            .expect("the site's artifact")
+            .name
+            .clone(),
+        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+    };
+    world.lockfile(crate::world::FILE, &[(site.as_str(), version.as_str())]);
+    let synced = ok(
+        world.sync_checkout(&revision, 1, &[]),
+        "the consumer's sync",
+    );
+    let [(_, Ok(timber_core::Refresh::Refreshed(layout)))] = synced.layouts.as_slice() else {
+        panic!(
+            "the sync answered {:?}, not one layout rendered",
+            synced.layouts
+        )
+    };
+    let [pin] = layout.pins.as_slice() else {
+        panic!("the layout answered {:?}, not the one pin", layout.pins)
+    };
+    refusal_of(pin.answer.clone(), "the consumer's layout of the version")
+}
+
+fn one_move_refused_alike_by_an_apply_and_a_layout(world: &FakeWorld) {
+    // beta's head, a ci move signed by ci in a run on dev, met by an
+    // apply and by a layout.
+    let published = offered_for_ci(world, CI, &beta(), true);
+    let ci = SignerId::new(CI);
+    let dev = timber_seams::Branch::new("dev");
+    world.fakes.signer.in_run(&ci, Some(&dev));
+    let (head, _) = ci_head(world, &beta(), &published, Asker::Ci, None);
+    let (answer, asked) = applied_on(world, &beta());
+    let (applied, _) = refusal_of(answer, "the apply of a head made on another branch");
+    let Why::MoveRun {
+        signer,
+        branch,
+        ran: Some(ran),
+    } = &applied
+    else {
+        panic!("the apply of a head made on dev was refused as {applied:?}")
+    };
+    assert_eq!(
+        (signer, branch, &ran.branch),
+        (&ci, &world.main, &Some(dev))
+    );
+    assert!(
+        !asked,
+        "the target was asked of a head made on another branch"
+    );
+    let (laid, words) = laid_out_by(world, &published, &head);
+    assert!(
+        matches!(&laid, Why::VersionWanting { wanting, .. } if wanting.kind == ClaimKind::Promotion),
+        "the layout refused the version naming another claim: {laid:?}"
+    );
+    assert_eq!(
+        words,
+        applied.to_string(),
+        "the layout's words do not hold the apply's refusal"
+    );
+
+    // A version whose notes carry laptop's provenance alone, met by
+    // beta's follow and by a layout.
+    let other = FakeWorld::new();
+    let published = offered_for_ci_under(&other, LAPTOP, built_by_ci_or(LAPTOP), &beta(), true);
+    let revision = revision_of(&published);
+    built_by_ci(&other, &published, &revision, false);
+    let (followed, signed, appended) = followed_by_ci(&other, &published);
+    assert_eq!(
+        followed,
+        Why::BuildRecord {
+            artifact: notes_of(&published).0,
+            branch: other.main.clone(),
+            revision: revision.clone(),
+            why: timber_seams::Unbuilt::NoProvenance,
+        },
+        "beta's follow of a version whose notes laptop built was refused for another reason"
+    );
+    assert_eq!(
+        (signed, appended),
+        (0, 0),
+        "a refused move signed or appended"
+    );
+    let (moves, _) = ci_head(&other, &beta(), &published, Asker::Ci, None);
+    let (laid, words) = laid_out_by(&other, &published, &moves);
+    assert!(
+        matches!(&laid, Why::VersionWanting { wanting, .. } if wanting.kind == ClaimKind::Promotion),
+        "the layout refused the version naming another claim: {laid:?}"
+    );
+    assert_eq!(
+        words,
+        followed.to_string(),
+        "the layout's words do not name the notes, the branch and the revision as the follow's"
     );
 }
