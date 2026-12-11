@@ -460,7 +460,9 @@ mod tests {
 
     /// `site` at `version` published to `fakes`' store and named, its
     /// index carrying a promotion by [`CI`] where `promoted`, the policy's
-    /// move about the index naming its asker's kind, `ci`.
+    /// move about the index naming its asker's kind, `ci`, made in a run
+    /// on `main` at the version's revision, and its artifact [`CI`]'s
+    /// provenance made in the same run: a move each apply counts.
     fn publish(fakes: &Fakes, version: &str, promoted: bool) {
         let (name, version) = (EcosystemName::new("site"), Version::new(version));
         let meta = ArtifactMeta::new(eco(), name.clone(), version.clone()).unwrap();
@@ -477,7 +479,10 @@ mod tests {
         let index = IndexMeta::new(
             ComponentName::new("site"),
             version.clone(),
-            vec![Artifact { digest, meta }],
+            vec![Artifact {
+                digest: digest.clone(),
+                meta,
+            }],
         )
         .unwrap();
         let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
@@ -510,9 +515,25 @@ mod tests {
                 at: 1_793_000_000,
             }
             .claim(Revision::new("p1b11s4"));
-            store
-                .attach(&index, &signer.sign(&claim, &ci).unwrap())
-                .unwrap();
+            // A move each apply counts: made in a run of main's workflow on
+            // `main` at the version's revision, each artifact of the index
+            // carrying its provenance of that revision made in the same run
+            // (a-given-layout-admits-what-a-counted-move-reached).
+            let ran = timber_seams::Ran {
+                branch: Some(timber_seams::Branch::new("main")),
+                revision: Revision::new("p1b11s4"),
+            };
+            let moves = FakeSigner::forge_run(&signer.sign(&claim, &ci).unwrap(), Some(&ran));
+            store.attach(&index, &moves).unwrap();
+            let built = timber_seams::Claim {
+                subject: digest.clone(),
+                kind: ClaimKind::Provenance,
+                revision: Revision::new("p1b11s4"),
+                build: None,
+                body: serde_json::Value::Null,
+            };
+            let built = FakeSigner::forge_run(&signer.sign(&built, &ci).unwrap(), Some(&ran));
+            store.attach(&digest, &built).unwrap();
         }
     }
 

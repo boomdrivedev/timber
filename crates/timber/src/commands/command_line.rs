@@ -462,7 +462,9 @@ fn sync_on_a_branch_the_repository_lacks_is_absent_and_one_that_did_not_land_it_
 /// `version` of `name` in `eco` put in the host's store with its index,
 /// the name a pin resolves through moved to it, and, where `promoted`,
 /// a promotion by `ci` attached to the index, as a counted move leaves
-/// one: the policy's move about the index naming its asker's kind, `ci`.
+/// one: the policy's move about the index naming its asker's kind, `ci`,
+/// made in a run on `main` at the version's revision, and its artifact
+/// `ci`'s provenance made in the same run.
 fn published(host: &Host, name: &str, version: &str, promoted: bool) {
     let store = &host.fakes.store;
     let meta = ArtifactMeta::new(
@@ -486,7 +488,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
         ComponentName::new(name),
         Version::new(version),
         vec![Artifact {
-            digest: artifact,
+            digest: artifact.clone(),
             meta,
         }],
     )
@@ -524,8 +526,26 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             at: 1_793_000_000,
         }
         .claim(Revision::new("p1b11s4"));
+        // A move each apply counts: made in a run of main's workflow on
+        // `main` at the version's revision, each artifact of the index
+        // carrying its provenance of that revision made in the same run
+        // (a-given-layout-admits-what-a-counted-move-reached).
+        let ran = timber_seams::Ran {
+            branch: Some(timber_seams::Branch::new("main")),
+            revision: Revision::new("p1b11s4"),
+        };
+        let forged = |envelope| timber_fakes::FakeSigner::forge_run(&envelope, Some(&ran));
+        let moves = forged(theirs.sign(&claim, &ci).unwrap());
+        store.attach(&index, &moves).unwrap();
+        let built = Claim {
+            subject: artifact.clone(),
+            kind: ClaimKind::Provenance,
+            revision: Revision::new("p1b11s4"),
+            build: None,
+            body: Value::Null,
+        };
         store
-            .attach(&index, &theirs.sign(&claim, &ci).unwrap())
+            .attach(&artifact, &forged(theirs.sign(&built, &ci).unwrap()))
             .unwrap();
     }
 }
