@@ -291,7 +291,10 @@ const PROMOTER: &str = "ci";
 /// `version` of `name` in `eco` put in the host's store with its index,
 /// the name a pin resolves through moved to it, and, where `promoted`,
 /// the promotion of `beta` to it by [`PROMOTER`] attached to the index,
-/// as a move of the channel attaches it.
+/// as a move of the channel attaches it: made in a run of main's workflow
+/// on `main` at the version's revision, its artifact carrying
+/// [`PROMOTER`]'s provenance made in the same run, a move each apply
+/// counts (a-given-layout-admits-what-a-counted-move-reached).
 fn published(host: &Host, name: &str, version: &str, promoted: bool) {
     let store = &host.fakes.store;
     let meta = ArtifactMeta::new(
@@ -315,7 +318,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
         ComponentName::new(name),
         Version::new(version),
         vec![Artifact {
-            digest: artifact,
+            digest: artifact.clone(),
             meta,
         }],
     )
@@ -350,8 +353,23 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             at: 1_793_000_000,
         };
         let claim = promotion.claim(Revision::new("p1b11s4"));
+        let ran = timber_seams::Ran {
+            branch: Some(Branch::new("main")),
+            revision: Revision::new("p1b11s4"),
+        };
+        let forged = |envelope| timber_fakes::FakeSigner::forge_run(&envelope, Some(&ran));
         store
-            .attach(&index, &theirs.sign(&claim, &promoter).unwrap())
+            .attach(&index, &forged(theirs.sign(&claim, &promoter).unwrap()))
+            .unwrap();
+        let built = Claim {
+            subject: artifact.clone(),
+            kind: ClaimKind::Provenance,
+            revision: Revision::new("p1b11s4"),
+            build: None,
+            body: Value::Null,
+        };
+        store
+            .attach(&artifact, &forged(theirs.sign(&built, &promoter).unwrap()))
             .unwrap();
     }
 }
