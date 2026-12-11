@@ -247,11 +247,12 @@ fn given_at(
 }
 
 /// `version` of `site` held in the store under its `artifact/` name; and,
-/// where `moved`, main's promotion attached to its index.
+/// where `moved`, main's promotion attached to its index, a move each
+/// apply counts (a-given-layout-admits-what-a-counted-move-reached).
 fn site(world: &FakeWorld, version: &str, moved: bool) -> (Digest, Artifact) {
     let (index, artifact) = world.artifact(FILE, "site", version);
     if moved {
-        world.attach_promotion(&index, version, Some(Asker::Ci), MAIN);
+        world.attach_counted_promotion(&index, version, MAIN);
     }
     (index, artifact)
 }
@@ -619,7 +620,7 @@ fn the_given_admits_what_a_counted_move_reached(world: &FakeWorld) {
     };
     given_at(world, &revision, vec![by_ci.clone()], vec![ci]);
     let (moved, artifact) = site(world, "1.0.0", false);
-    world.attach_promotion(&moved, "1.0.0", Some(Asker::Ci), "ci");
+    world.attach_counted_promotion(&moved, "1.0.0", "ci");
     let (accepted, _) = site(world, "1.1.0", false);
     world.attach(&accepted, ClaimKind::Acceptance, Value::Null, "ci");
     world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
@@ -889,7 +890,7 @@ fn a_claim_the_file_names_no_signer_for_read_through_the_hosts_trust(world: &Fak
     let (by_laptop, _) = site(world, "1.0.0", false);
     world.attach_promotion(&by_laptop, "1.0.0", Some(Asker::Ci), "laptop");
     let (by_host, _) = site(world, "1.1.0", false);
-    world.attach_promotion(&by_host, "1.1.0", Some(Asker::Ci), HOST);
+    world.attach_counted_promotion(&by_host, "1.1.0", HOST);
     world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
     let synced = synced(world, &revision, 1, &trusts(&[HOST, MAIN]));
     let layout = refreshed(&synced);
@@ -927,11 +928,12 @@ fn requirement(name: &str, range: &str) -> Requirement {
 }
 
 /// `version` of `name` held in the store under its `artifact/` name, the
-/// main's promotion attached to its index where `moved`.
+/// main's promotion attached to its index where `moved`, a move each
+/// apply counts.
 fn family(world: &FakeWorld, name: &str, version: &str, moved: bool) -> (Digest, Artifact) {
     let (index, artifact) = world.artifact(FILE, name, version);
     if moved {
-        world.attach_promotion(&index, version, Some(Asker::Ci), MAIN);
+        world.attach_counted_promotion(&index, version, MAIN);
     }
     (index, artifact)
 }
@@ -1180,7 +1182,7 @@ fn a_promotion_that_names_no_kind_over_the_fakes(world: &FakeWorld) {
     };
     given_at(world, &revision, vec![by_ci.clone()], vec![ci]);
     let (named_ci, artifact) = site(world, "1.0.0", false);
-    world.attach_promotion(&named_ci, "1.0.0", Some(Asker::Ci), "ci");
+    world.attach_counted_promotion(&named_ci, "1.0.0", "ci");
     let (kindless, _) = site(world, "1.1.0", false);
     let no_kind = world.attach_promotion(&kindless, "1.1.0", None, "ci");
     let (bodiless, _) = site(world, "1.2.0", false);
