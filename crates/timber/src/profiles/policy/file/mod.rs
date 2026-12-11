@@ -11,9 +11,11 @@
 //! carrying that key's table to the target as written, with the
 //! repository's definition of that adapter, its `[adapters.<name>]`, as
 //! written and judged in no part
-//! (timber-meets-each-system-through-an-adapter), and `runs`, what runs
-//! its apply (an-apply-runs-wherever-the-operator-binds-it). It leaves every other reader's
-//! keys alone. The file is read with git and parsed once at a revision, and
+//! (timber-meets-each-system-through-an-adapter), `runs`, what runs
+//! its apply (an-apply-runs-wherever-the-operator-binds-it), and
+//! `address`, the one https URL where it answers
+//! (an-installations-address-is-declared-in-its-policy). It leaves every
+//! other reader's keys alone. The file is read with git and parsed once at a revision, and
 //! that one parse serves every operation:
 //!
 //! ```toml
@@ -75,11 +77,12 @@
 //!
 //! # eu comes after prod: its own channel, eu, bound to prod, moving only
 //! # to what prod last reported, a report deployer may make. The
-//! # repository's CI runs its apply.
+//! # repository's CI runs its apply, and it answers at its address.
 //! [installations.web.eu]
 //! channel = "stable"
 //! after = ["prod"]
 //! runs = { ci = "github-actions" }
+//! address = "https://eu.acme.example"
 //! ```
 //!
 //! A signer's table names exactly one key besides `kinds` and `checks`,
@@ -138,8 +141,8 @@
 //! every binding is within its component and none is a cycle. Installations
 //! are `[installations.<name>]` or `[installations.<component>.<name>]`
 //! alike, each holding the file's own words and no others: `channel`,
-//! `policy`, `after`, `target`, `runs`, and `approvers` where it is manual,
-//! a target's own settings sitting in the target's table. `target` is a
+//! `policy`, `after`, `target`, `runs`, `address`, and `approvers` where it
+//! is manual, a target's own settings sitting in the target's table. `target` is a
 //! table of exactly one key, the profile of the installation's target, whose
 //! value is a table, that target's own settings, which this profile carries
 //! as written, a date or a time as its text, and reads nothing of
@@ -149,19 +152,24 @@
 //! kind, carried as written for flume to read; or a scheduler, carried as
 //! written for a person to read. It names no workflow, token or host, and
 //! an installation that writes none names nothing that runs its apply
-//! (an-apply-runs-wherever-the-operator-binds-it). A file that breaks any
-//! of it is unreadable naming the table, a `target` of no key, of two, or
-//! whose key names no table naming `target` too, a `runs` outside its form
-//! naming `runs` or its key, and `approvers` on an installation whose
-//! policy is auto, which names no one who could be asked, naming the field
-//! too.
+//! (an-apply-runs-wherever-the-operator-binds-it). `address` is text, one
+//! https URL with a host and no user or password, carried as written and
+//! never put into another form; an installation that writes none has none
+//! (an-installations-address-is-declared-in-its-policy). A file that breaks
+//! any of it is unreadable naming the table, a `target` of no key, of two,
+//! or whose key names no table naming `target` too, a `runs` outside its
+//! form naming `runs` or its key, an `address` outside its form naming
+//! `address` and never repeating it, as a password written there would be
+//! a credential (no-credential-in-the-repository), and `approvers` on an
+//! installation whose policy is auto, which names no one who could be
+//! asked, naming the field too.
 //!
 //! The installations are answered from the same pass, so the channels and
 //! the installations never disagree and refuse a broken table alike: each
 //! installation by component and then name, with the channel it follows, the
 //! one made for it where it is manual or names `after`, whether it waits,
-//! its approvers where it is manual, its target or none, and what runs its
-//! apply or none. A revision
+//! its approvers where it is manual, its target or none, what runs its
+//! apply or none, and its address or none. A revision
 //! with no file, or a file with no installation, answers an empty list.
 //!
 //! The policy for a given or made channel requires its line's claims
@@ -226,9 +234,9 @@ use serde::Deserialize;
 use timber_seams::{
     AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
-    InstallationName, Keeping, Moves, NamedSigner, OutputName, Policy, PolicyChannels, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, SignerId, Source, TargetProfile,
-    TargetTable,
+    InstallationAddress, InstallationName, Keeping, Moves, NamedSigner, OutputName, Policy,
+    PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, SignerId,
+    Source, TargetProfile, TargetTable,
 };
 use toml::Spanned;
 
@@ -360,8 +368,9 @@ struct ChannelTable {
 /// An installation's table, the file's own words and no others: the
 /// channel it names, its policy, the installations it comes after, its
 /// target, as written until [`target_of`] reads its one key, what runs its
-/// apply, as written until [`applied_by_of`] reads it, and, where it is
-/// manual, who may say yes to it; any other key is kept to be refused.
+/// apply, as written until [`applied_by_of`] reads it, its address, as
+/// written until [`address_of`] reads it, and, where it is manual, who may
+/// say yes to it; any other key is kept to be refused.
 #[derive(Deserialize)]
 struct InstallationTable {
     channel: Option<ChannelName>,
@@ -370,6 +379,7 @@ struct InstallationTable {
     after: Vec<String>,
     target: Option<toml::Value>,
     runs: Option<toml::Value>,
+    address: Option<toml::Value>,
     approvers: Option<Vec<SignerId>>,
     #[serde(flatten)]
     other: BTreeMap<String, toml::Value>,
@@ -1105,7 +1115,15 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         &table.file.installations,
         "installations",
         "installation",
-        &["channel", "policy", "after", "target", "runs", "approvers"],
+        &[
+            "channel",
+            "policy",
+            "after",
+            "target",
+            "runs",
+            "address",
+            "approvers",
+        ],
         &components,
     )?;
     let mut follows: Vec<(String, Option<ComponentName>, ChannelName)> = Vec::new();
@@ -1120,7 +1138,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         for (name, (inst_table, inst)) in &of {
             if let Some(key) = inst.other.keys().next() {
                 return Err(format!(
-                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
+                    "{inst_table} names {key}, and an installation's table holds channel, policy, after, target, runs, address and, where it is manual, approvers: a target's own settings sit in the target's table (C.10)"
                 ));
             }
             let channel = inst
@@ -1143,6 +1161,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
             let target = target_of(inst_table, &inst.target, &adapters)?;
             let applied_by = applied_by_of(inst_table, &inst.runs)?;
+            let address = address_of(inst_table, &inst.address)?;
             follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
             let approvers = approvers_of(inst_table, &inst.approvers, &table.file.signers)?;
             let bound = if !inst.after.is_empty() {
@@ -1180,7 +1199,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
                 approvers,
                 target,
                 applied_by,
-                address: None,
+                address,
             });
         }
     }
@@ -1499,6 +1518,50 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
         "kind" => AppliedBy::Kind(name.to_string()),
         _ => AppliedBy::Schedule(name.to_string()),
     }))
+}
+
+/// The form an installation's `address` takes, as an answer that refuses
+/// one says it (an-installations-address-is-declared-in-its-policy).
+const ADDRESS_FORM: &str = "an address is one https URL with a host and no user or password";
+
+/// The address of the installation whose table `table` names `address`:
+/// the text as written, never the URL's own form of it, which would add a
+/// `/` to a bare host and lower its case; none where it names no
+/// `address` (an-installations-address-is-declared-in-its-policy). It is
+/// read in order, the first that fails answering: it is text; it starts
+/// `https://`, read from the text, since a URL's reader takes
+/// `https:host` too; it holds no whitespace and no control character,
+/// which a URL's reader would encode; `url` takes it, with a host; and it
+/// names no user and no password. Each refusal is the words that make the
+/// file unreadable, naming the table and `address`, and never holds the
+/// text, so a password written there is never printed, logged or recorded
+/// (no-credential-in-the-repository).
+fn address_of(
+    table: &str,
+    address: &Option<toml::Value>,
+) -> Result<Option<InstallationAddress>, String> {
+    let Some(address) = address else {
+        return Ok(None);
+    };
+    let refused = |why: &str| format!("{table} names address, which {why}, and {ADDRESS_FORM}");
+    let text = address.as_str().ok_or_else(|| refused("is no text"))?;
+    if !text.starts_with("https://") {
+        return Err(refused("does not start https://"));
+    }
+    if text.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(refused("holds a space or a control character"));
+    }
+    let url = url::Url::parse(text).map_err(|e| match e {
+        url::ParseError::EmptyHost => refused("names no host"),
+        _ => refused("is no URL"),
+    })?;
+    if url.host_str().is_none_or(str::is_empty) {
+        return Err(refused("names no host"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(refused("names a user or a password"));
+    }
+    Ok(Some(InstallationAddress::new(text)))
 }
 
 /// A target's settings as `target.<adapter>` of the table `table` writes

@@ -39,6 +39,7 @@ tempfile.workspace = true
 tokio.workspace = true
 toml.workspace = true
 ureq.workspace = true
+url.workspace = true
 toml_edit.workspace = true
 semver.workspace = true
 # timber's store for each drive: weir's opening of it, and LiveStore's
