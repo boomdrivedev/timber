@@ -1,15 +1,17 @@
-//! The serving process's life as a resident, each test over a `Host` of
-//! temporary directories and `serve_on` or `serve_with` on a port of the
-//! test's own, never the core's: the process naming itself, the page
-//! named and the process started where none answers, over a scratch
-//! remote bound to a plain branch landing, its records in the drive's
-//! store the process leads; an
-//! asker finding a socket bound and not yet listening; the lock that
-//! keeps it one, the built binary's `timber serve` ending where it finds
-//! the lock held, two askers, and its idle endings, which wait while a
-//! layout is served. Each route's answer is a unit of the lib,
-//! `src/commands/serve/serving_process.rs`, and the asker's reading of
-//! each answer at the address another, `src/commands/serve/host.rs`. Runs
+//! The serving process's life as a resident, one test for each part of
+//! it, each over a `Host` of temporary directories and `serve_on` or
+//! `serve_with` on a port of the test's own, never the core's: its start,
+//! the page named and the process started where none answers, over a
+//! scratch remote bound to a plain branch landing, its records in the
+//! drive's store the process leads; the lock that keeps it one, the
+//! built binary's `timber serve` ending where it finds the lock held, and
+//! two askers that find none at once served by one process; its
+//! idle ending, which lets the lock go; and its stay while a layout is
+//! served, ending once the layout is removed. Each route's answer is a
+//! unit of the lib, `src/commands/serve/serving_process.rs`, and the
+//! asker's reading of each answer at the address another,
+//! `src/commands/serve/host.rs`; the base a served layout is handed is
+//! what npm and Cargo read in `npm_served.rs` and `cargo_served.rs`. Runs
 //! the binary, so it is in the binary tier.
 
 use std::fs;
@@ -28,17 +30,16 @@ use tempfile::TempDir;
 use timber::commands::serve::host::{checkout_of, find_or_start, name, Host, SERVING};
 use timber::commands::serve::{serve_on, serve_with, Binder, Served};
 use timber::commands::status::page;
-use timber::{Binding, REVISION};
+use timber::Binding;
 use timber_core::{
     artifact_name, place, sync_checkout, CheckoutAsk, History, Layouts, RepositoryName,
 };
-use timber_fakes::{FakeProjection, FakeSharedHistory, FakeSigner, FakeStore, Fakes};
+use timber_fakes::{FakeSharedHistory, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, ChannelName, ClaimKind,
-    ComponentName, Contents, Ecosystem, EcosystemName, IndexMeta, Layout, Manifest, Miss, Moved,
-    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Promotion, Range, Rendered,
-    Request, Required, RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamResult, Signer,
-    SignerId, Source, Store, Version,
+    Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, ChannelName, ClaimKind,
+    ComponentName, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved, NamedSigner, Pinned,
+    Promotion, Required, RequiredClaim, Revision, Satisfied, Seam, SeamResult, Signer, SignerId,
+    Source, Store, Version,
 };
 
 const MAIN: &str = "main";
@@ -153,19 +154,6 @@ fn serving(host: &Host, idle: Duration) -> (SocketAddr, JoinHandle<SeamResult<Se
     (address, server)
 }
 
-// Requirement: One process answers a host at one fixed address
-
-#[test]
-fn the_process_names_itself_its_revision_and_its_process_id() {
-    let bare = Bare::new();
-    let (address, _) = serving(&bare.host, Duration::from_secs(60));
-    let (status, named) = json(address, "/serving.json");
-    assert_eq!(status, 200);
-    assert_eq!(named["serving"], "timber");
-    assert_eq!(named["revision"], REVISION);
-    assert_eq!(named["pid"], std::process::id());
-}
-
 // Requirement: The first asker that finds none starts it, and one lock
 // keeps it one
 
@@ -251,6 +239,9 @@ fn a_second_serve_with_the_lock_held_returns_at_once_saying_the_first_answers() 
     assert_eq!(named["pid"], std::process::id(), "the first answers");
 }
 
+/// Two askers that find none at once each start one, and one process
+/// serves both: the other start finds the host's lock held and ends
+/// (one-serving-process-answers-a-host).
 #[test]
 fn two_askers_that_find_none_each_start_one_and_one_serves_both() {
     let bare = Bare::new();
@@ -292,52 +283,6 @@ fn two_askers_that_find_none_each_start_one_and_one_serves_both() {
     let mut ended = ended.lock().unwrap().clone();
     ended.sort_by_key(|e| format!("{e:?}"));
     assert_eq!(ended, [Ok(Served::Held), Ok(Served::Idle)]);
-}
-
-#[test]
-fn a_socket_bound_and_not_yet_listening_is_none_answering_and_start_runs_once() {
-    use std::net::TcpListener;
-    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    // A starting process's socket between its bind and its listen:
-    // macOS leaves a connection to it unanswered, Linux refuses it.
-    // The start makes that socket listen, never binds the port again:
-    // a git another test spawns can hold a copy of the socket.
-    let address = free();
-    let starting = tokio::net::TcpSocket::new_v4().unwrap();
-    starting.bind(address).unwrap();
-    let started = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&started);
-    let found = find_or_start(address, move || {
-        counted.fetch_add(1, Ordering::SeqCst);
-        // SAFETY: the descriptor is the socket's own, which it gives up.
-        let socket = unsafe { OwnedFd::from_raw_fd(starting.into_raw_fd()) };
-        // SAFETY: `listen` reads no memory of the caller's.
-        let listened = unsafe { libc::listen(socket.as_raw_fd(), 128) };
-        assert_eq!(listened, 0, "{}", std::io::Error::last_os_error());
-        let listener = TcpListener::from(socket);
-        listener.set_nonblocking(false).unwrap();
-        // Each connection answered as the host's serving process of
-        // process id 7 answers it.
-        thread::spawn(move || {
-            let body = r#"{"serving":"timber","revision":"r","pid":7}"#;
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let mut asked = [0u8; 1024];
-                let _ = stream.read(&mut asked);
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-                    body.len()
-                );
-            }
-        });
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(found.pid, 7);
-    assert_eq!(started.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -432,7 +377,6 @@ fn publish(store: &FakeStore) {
 struct Consumer {
     _dir: TempDir,
     host: Host,
-    repo: PathBuf,
     tree: PathBuf,
 }
 
@@ -528,7 +472,6 @@ impl Consumer {
         Consumer {
             _dir: dir,
             host,
-            repo,
             tree,
         }
     }
@@ -555,37 +498,27 @@ fn binding(seams: timber_seams::Seams) -> Binding {
 }
 
 /// A binding over fakes made anew on each call, on any thread: the
-/// ecosystem's fake projection, serving or scripted to serve none.
-fn fresh(serving: bool) -> Binder {
+/// ecosystem's fake projection, serving.
+fn fresh() -> Binder {
     Arc::new(move |_, _| {
         let mut fakes = Fakes::new();
-        let projection = fakes.projection(&eco());
-        if !serving {
-            projection.serves_none();
-        }
+        fakes.projection(&eco());
         Ok(binding(fakes.seams()))
     })
 }
 
-/// An idle of moments, which the tests wait out several times over.
+/// An idle of moments, which the test waits out several times over.
 const MOMENTS: Duration = Duration::from_millis(200);
 
 /// `serve_with` over `host` at a port of the test's own, each checkout
-/// bound by `bind`, in a thread, not yet asked.
-fn started_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
+/// bound by `bind`, in a thread, once it answers. A process that serves
+/// no layout ends `MOMENTS` after it was last asked, sooner than a loaded
+/// host may wake an asker that polls every 100 ms; so a test that asks
+/// the process renders a served layout first.
+fn serving_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
     let address = free();
     let host = host.clone();
     let server = thread::spawn(move || serve_with(address, &host, MOMENTS, bind));
-    (address, server)
-}
-
-/// `started_with`, once it answers. A process that serves no layout ends
-/// `MOMENTS` after it was last asked, sooner than a loaded host may wake
-/// an asker that polls every 100 ms; so each test that asks the process
-/// renders a served layout first, and a test of the idle ending does not
-/// ask.
-fn serving_with(host: &Host, bind: Binder) -> (SocketAddr, JoinHandle<SeamResult<Served>>) {
-    let (address, server) = started_with(host, bind);
     find_or_start(address, || Ok(())).expect("the process answers");
     (address, server)
 }
@@ -603,78 +536,14 @@ fn ends(server: JoinHandle<SeamResult<Served>>) -> SeamResult<Served> {
     server.join().unwrap()
 }
 
-/// A projection answering every request it is asked with the base it was
-/// handed, the fake answering all else.
-struct Based(FakeProjection);
-
-impl Projection for Based {
-    fn pack(
-        &self,
-        output: &Output,
-        at: &BuildId,
-        version: Option<&PackAt<'_>>,
-    ) -> SeamResult<Packed> {
-        self.0.pack(output, at, version)
-    }
-
-    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
-        self.0.render(contents, at)
-    }
-
-    fn serve(
-        &self,
-        _: &Layout,
-        request: &Request,
-        _: Miss<'_>,
-    ) -> SeamResult<timber_seams::Response> {
-        Ok(timber_seams::Response {
-            status: 200,
-            content_type: "text/plain; charset=utf-8".into(),
-            body: request.base.clone().into_bytes(),
-        })
-    }
-
-    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
-        self.0.pinned(checkout)
-    }
-
-    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
-        self.0.requires(held)
-    }
-
-    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
-        self.0.satisfying(range, versions)
-    }
-}
-
+/// A process stays past its idle time while a layout is served, the one
+/// process answering each request, and ends at its next idle once the
+/// layout is removed, letting the lock go.
 #[test]
-fn a_served_layout_is_handed_the_base_of_the_address_the_process_is_bound_at() {
+fn a_process_stays_while_a_layout_is_served_and_ends_once_it_is_removed() {
     let consumer = Consumer::new();
-    let bind: Binder = Arc::new(|_, _| {
-        let mut seams = Fakes::new().seams();
-        seams
-            .projections
-            .insert(eco(), Box::new(Based(FakeProjection::new(eco()))));
-        Ok(binding(seams))
-    });
     let at = consumer.rendered();
-    let (address, server) = serving_with(&consumer.host, bind);
-    let (status, body) = get(address, "/agentplot/consumer/eco/pkg/1.2.0");
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(
-        body,
-        format!("http://{address}/agentplot/consumer/eco"),
-        "the base names another address than the one the process is bound at"
-    );
-    fs::remove_dir_all(&at).unwrap();
-    assert_eq!(ends(server), Ok(Served::Idle));
-}
-
-#[test]
-fn a_process_stays_past_its_idle_time_while_a_layout_is_served() {
-    let consumer = Consumer::new();
-    consumer.rendered();
-    let (address, server) = serving_with(&consumer.host, fresh(true));
+    let (address, server) = serving_with(&consumer.host, fresh());
     let (_, first) = json(address, "/serving.json");
     thread::sleep(MOMENTS * 5);
     assert!(
@@ -686,42 +555,9 @@ fn a_process_stays_past_its_idle_time_while_a_layout_is_served() {
     let (_, again) = json(address, "/serving.json");
     assert_eq!(again["pid"], first["pid"]);
     assert!(!server.is_finished());
-}
 
-#[test]
-fn a_process_ends_at_its_next_idle_once_the_served_layout_is_removed() {
-    let consumer = Consumer::new();
-    let at = consumer.rendered();
-    let (_, server) = serving_with(&consumer.host, fresh(true));
-    thread::sleep(MOMENTS * 3);
-    assert!(
-        !server.is_finished(),
-        "the process ended while a layout is served"
-    );
     fs::remove_dir_all(&at).unwrap();
     assert_eq!(ends(server), Ok(Served::Idle));
     let lock = fs::File::open(consumer.host.state.join(SERVING)).unwrap();
     lock.try_lock().expect("the lock was let go");
-}
-
-#[test]
-fn a_process_ends_at_its_next_idle_once_the_checkout_holding_it_is_removed() {
-    let consumer = Consumer::new();
-    consumer.rendered();
-    let (_, server) = serving_with(&consumer.host, fresh(true));
-    thread::sleep(MOMENTS * 3);
-    assert!(
-        !server.is_finished(),
-        "the process ended while a layout is served"
-    );
-    fs::remove_dir_all(&consumer.repo).unwrap();
-    assert_eq!(ends(server), Ok(Served::Idle));
-}
-
-#[test]
-fn a_process_ends_at_its_idle_where_the_only_layout_is_of_a_projection_serving_none() {
-    let consumer = Consumer::new();
-    consumer.rendered();
-    let (_, server) = started_with(&consumer.host, fresh(false));
-    assert_eq!(ends(server), Ok(Served::Idle));
 }

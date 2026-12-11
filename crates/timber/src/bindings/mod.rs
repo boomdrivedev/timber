@@ -288,40 +288,21 @@ pub fn source(file: &Path) -> Source {
 }
 
 /// `at` of the file, `[landing]` or `[signing] key`, could not be read,
-/// for `said`.
+/// for `said`, as timber-verify's reader of a trusted root answers it, so
+/// the bindings file, the policy file and a trusted root answer alike.
 pub(crate) fn unreadable(file: &Path, at: Option<&str>, said: impl Into<String>) -> SeamError {
-    let what = match at {
-        Some(at) => format!("{}, {at}", file.display()),
-        None => file.display().to_string(),
-    };
-    SeamError::unreadable(&source(file), what, Some(said.into()))
+    timber_verify::trust::unreadable(&file.display().to_string(), at, said)
 }
 
 /// `text` as a path: absolute, or beginning `~/` and expanded against
-/// `home`; unreadable naming `at` otherwise, since a relative path would
-/// mean another file in each working directory.
+/// `home`, as timber-verify reads it; unreadable naming `at` otherwise.
 pub(crate) fn path_of(
     file: &Path,
     home: Option<&Path>,
     at: &str,
     text: &str,
 ) -> SeamResult<PathBuf> {
-    if Path::new(text).is_absolute() {
-        return Ok(PathBuf::from(text));
-    }
-    match (text.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => Ok(home.join(rest)),
-        (Some(_), None) => Err(unreadable(
-            file,
-            Some(at),
-            format!("{text} begins ~/, and no home directory is set"),
-        )),
-        (None, _) => Err(unreadable(
-            file,
-            Some(at),
-            format!("{text} is a relative path; a path here is absolute or begins ~/"),
-        )),
-    }
+    timber_verify::trust::path_of(&file.display().to_string(), home, at, text)
 }
 
 impl Table {
@@ -478,7 +459,11 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
             }
             "signing" => bindings.signing = Some(profiles::signer::read(file, home, table)?),
             "sigstore" => {
-                bindings.sigstore = Some(profiles::signer::read_sigstore(file, home, table)?)
+                bindings.sigstore = Some(timber_verify::trust::read_sigstore(
+                    &file.display().to_string(),
+                    home,
+                    table,
+                )?)
             }
             "trust" => {
                 for (id, value) in table {

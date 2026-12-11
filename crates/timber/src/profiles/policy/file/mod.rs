@@ -260,6 +260,7 @@ use timber_seams::{
     RequiredClaim, Revision, Root, Seam, SeamError, SeamResult, SignerId, Source, TargetProfile,
     TargetTable,
 };
+use timber_verify::trust::PASSKEY;
 use toml::Spanned;
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
@@ -624,7 +625,8 @@ impl AtRevision {
         }
         let mut written = Vec::new();
         for (name, table) in &file.signers {
-            let named = signer(name.as_ref(), table, &roots).map_err(unreadable)?;
+            let named =
+                timber_verify::trust::signer(name.as_ref(), table, &roots).map_err(unreadable)?;
             written.push((name.span().start, named));
         }
         written.sort_by_key(|(at, _)| *at);
@@ -1777,81 +1779,6 @@ fn channel_policy(
     })
 }
 
-/// The key of a `[signers.<name>]` table that lists a member under a
-/// root, as `<member id>@<root>` (143).
-const PASSKEY: &str = "passkey";
-
-/// `[signers.<name>]` read as the signer a policy names: its one
-/// verifier, and what it may claim; for a member, listed by `passkey`,
-/// the root of `roots` it is listed under (143).
-fn signer(
-    name: &str,
-    table: &toml::Table,
-    roots: &BTreeMap<String, Root>,
-) -> Result<NamedSigner, String> {
-    let verifiers: Vec<(&String, &toml::Value)> = table
-        .iter()
-        .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks"))
-        .collect();
-    let (key, value) = match verifiers.as_slice() {
-        [one] => *one,
-        [] => {
-            return Err(format!(
-                "[signers.{name}] names no key that verifies it besides kinds and checks"
-            ))
-        }
-        several => {
-            let mut keys: Vec<&str> = several.iter().map(|(k, _)| k.as_str()).collect();
-            keys.sort_unstable();
-            return Err(format!(
-                "[signers.{name}] names {}, and a signer is verified by one key",
-                keys.join(", ")
-            ));
-        }
-    };
-    let verified_by = value
-        .as_str()
-        .ok_or_else(|| format!("[signers.{name}] {key} is not a string"))?;
-    let root = if key == PASSKEY {
-        Some(member_root(name, verified_by, roots)?)
-    } else {
-        None
-    };
-    let kinds: Vec<ClaimKind> = list(name, table, "kinds")?;
-    if kinds.contains(&ClaimKind::Acceptance) {
-        return Err(format!(
-            "[signers.{name}] names acceptance among its kinds, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
-        ));
-    }
-    Ok(NamedSigner {
-        id: SignerId::new(name),
-        verified_by: verified_by.to_string(),
-        kinds,
-        checks: list(name, table, "checks")?,
-        root,
-    })
-}
-
-/// The root of `roots` the member `listed`, `<member id>@<root>`, is
-/// listed under, or why `[signers.<name>]` cannot be read: a listing with
-/// no `@`, no member id or no root, or naming a root no `[roots]` table
-/// holds (143).
-fn member_root(name: &str, listed: &str, roots: &BTreeMap<String, Root>) -> Result<Root, String> {
-    let (member, root) = listed
-        .split_once('@')
-        .filter(|(member, root)| !member.is_empty() && !root.is_empty())
-        .ok_or_else(|| {
-            format!(
-                "[signers.{name}] names {PASSKEY} = {listed:?}, and a member is listed as <member id>@<root>"
-            )
-        })?;
-    roots.get(root).cloned().ok_or_else(|| {
-        format!(
-            "[signers.{name}] lists {member} under the root {root}, which no [roots] table holds; name it as [roots.{root}]"
-        )
-    })
-}
-
 /// `[roots.<name>]` read as the root a policy names: the file its one
 /// key, `trusted_root`, names by its path in the repository, as `blob`
 /// answers it at the revision read, which parses as Sigstore's trusted
@@ -1921,21 +1848,6 @@ fn trusted(bytes: &[u8]) -> Result<(), String> {
         return Err("it names no transparency log".into());
     }
     Ok(())
-}
-
-/// A signer's `field`, a list, empty where the table names none.
-fn list<T: serde::de::DeserializeOwned>(
-    name: &str,
-    table: &toml::Table,
-    field: &str,
-) -> Result<Vec<T>, String> {
-    match table.get(field) {
-        Some(value) => value
-            .clone()
-            .try_into()
-            .map_err(|e: toml::de::Error| format!("[signers.{name}] {field}: {e}")),
-        None => Ok(Vec::new()),
-    }
 }
 
 /// The given policy for a layout, standing in for a `[layout]` the file

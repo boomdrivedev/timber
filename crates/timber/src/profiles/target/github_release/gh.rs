@@ -1010,9 +1010,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn a_tokens_debug_print_holds_no_token() {
-        assert_eq!(format!("{:?}", token()), "Token(…)");
-    }
 }

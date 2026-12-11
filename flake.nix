@@ -11,7 +11,12 @@
 # wrote it (set-version.sh, release-commit.sh;
 # timbers-own-github-release-tags-a-release-commit). The binary says that
 # version beside the revision it was built from, which this gives it, and the
-# build that made it.
+# build that made it. timber-verify-wasm is timber's check of a drive's
+# export as a WebAssembly module and its bindings for a JavaScript host,
+# built for size by its one recipe, crates/timber-verify/build-wasm.sh, for
+# the cloud's shell to build at the revision of its pin of timber
+# (booms-flake-gives-booms-webassembly-judge-as-a-package;
+# the-page-checks-each-link-of-a-history-as-it-opens).
 {
   description = "timber: build once, sign everything, promote with proof, in your own account";
 
@@ -25,6 +30,15 @@
     nix-darwin = {
       url = "github:nix-darwin/nix-darwin";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # sluice's source, for the gate's check of each git crate's hash
+    # (a-tools-flake-takes-each-git-dependency-from-its-lock): the devenv
+    # shell fetches Cargo.lock's git sources by its nix/git-trees.nix, and
+    # nix:typecheck runs its nix/tests/git-crates.nix. No output reads it,
+    # so a host that builds timber never fetches it.
+    sluice = {
+      url = "github:boomdrivedev/sluice";
+      flake = false;
     };
   };
 
@@ -57,6 +71,12 @@
       rustVersion = (builtins.fromTOML (builtins.readFile ./.prototools)).rust;
       workspace = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package;
       revision = self.rev or self.dirtyRev or "unknown";
+      # The git crates, weir's and LiveStore's, which the package and the
+      # WebAssembly module each vendor, by the hashes nix/git-crates.nix
+      # holds beside the revisions Cargo.lock names, which nix:typecheck
+      # holds to their trees
+      # (a-tools-flake-takes-each-git-dependency-from-its-lock).
+      outputHashes = nixpkgs.lib.mapAttrs (_: crate: crate.hash) (import ./nix/git-crates.nix);
       packages = forAll (
         pkgs:
         let
@@ -74,12 +94,7 @@
             src = self;
             cargoLock = {
               lockFile = ./Cargo.lock;
-              # boomdrivedev/weir at the revision Cargo.toml names, which
-              # moves with it.
-              outputHashes."weir-resident-0.0.0" = "sha256-mxHJp0C4cH50L5azUilvexiFvMaAuynJijXNmzO9BNw=";
-              # livestore-contrib at the revision Cargo.toml names, for
-              # LiveStore's Rust client (timber's store for each drive).
-              outputHashes."livestore-0.0.0" = "sha256-xty8D/x79vKqFaaip14B9lIQFM25SILwKBTH+XaM90k=";
+              inherit outputHashes;
             };
             # bindgen's libclang and C headers from nixpkgs, on Linux alone.
             # LiveStore's crates turn on rusqlite's `session` feature, which
@@ -102,6 +117,19 @@
               license = pkgs.lib.licenses.mit;
               mainProgram = "timber";
             };
+          };
+          # The check of a drive's export as a WebAssembly module, built
+          # with the Rust .prototools pins and its target
+          # wasm32-unknown-unknown
+          # (booms-flake-gives-booms-webassembly-judge-as-a-package).
+          timber-verify-wasm = pkgs.callPackage ./nix/packages/timber-verify-wasm.nix {
+            inherit (workspace) version;
+            inherit outputHashes;
+            rust = pkgs.rust-bin.stable.${rustVersion}.minimal.override {
+              targets = [ "wasm32-unknown-unknown" ];
+            };
+            src = self;
+            lockFile = ./Cargo.lock;
           };
         }
       );

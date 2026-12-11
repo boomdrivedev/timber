@@ -44,15 +44,23 @@ fn a_commit_runs_the_script_again(repo: &Repo, message: &str) {
     assert_eq!(revision::head(&repo.path), Some(commit));
 }
 
+/// Each way git holds the branch HEAD names: a commit on a branch whose
+/// ref is a file of its own, on one held only packed, which the build
+/// watches as missing and so runs its script every time, and on a linked
+/// worktree's branch.
 #[test]
-fn a_commit_on_a_branch_runs_the_build_script_again() {
+fn a_commit_runs_the_build_script_again_wherever_git_holds_the_branch() {
     let scratch = Scratch::new();
     a_commit_runs_the_script_again(&scratch.repo, "feat: the next commit");
-}
 
-#[test]
-fn a_commit_on_a_linked_worktrees_branch_runs_the_build_script_again() {
-    let scratch = Scratch::new();
+    scratch.repo.git(&["pack-refs", "--all"]);
+    let before = watched(&scratch.repo);
+    assert!(
+        before.iter().any(|(_, held)| held.is_none()),
+        "the build watches no missing file: {before:?}"
+    );
+    a_commit_runs_the_script_again(&scratch.repo, "feat: the commit after the packing");
+
     let path = scratch.path().join("unit");
     scratch.repo.git(&[
         "worktree",
@@ -64,16 +72,4 @@ fn a_commit_on_a_linked_worktrees_branch_runs_the_build_script_again() {
         MAIN,
     ]);
     a_commit_runs_the_script_again(&Repo { path }, "feat: the unit's commit");
-}
-
-#[test]
-fn a_branch_held_only_packed_runs_the_build_script_every_time() {
-    let scratch = Scratch::new();
-    scratch.repo.git(&["pack-refs", "--all"]);
-    let before = watched(&scratch.repo);
-    assert!(
-        before.iter().any(|(_, held)| held.is_none()),
-        "the build watches no missing file: {before:?}"
-    );
-    a_commit_runs_the_script_again(&scratch.repo, "feat: the next commit");
 }

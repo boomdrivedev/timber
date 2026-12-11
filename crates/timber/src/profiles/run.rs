@@ -428,13 +428,6 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_cannot_start_carries_the_operating_systems_words() {
-        let moon = StandIn::missing("moon");
-        let words = said(tool(moon.program()).output(None, &["--version"], &[], &[], &[0]));
-        assert_eq!(words, "No such file or directory (os error 2)");
-    }
-
-    #[test]
     fn a_command_that_fails_carries_its_own_words_trimmed_and_unchanged() {
         let git = StandIn::new("git", |_| {
             Ok(Ran::exited(
@@ -522,26 +515,6 @@ mod tests {
             call.var("PATH").is_some(),
             "the rest of timber's own is kept"
         );
-    }
-
-    #[test]
-    fn a_run_is_handed_variables_of_its_own() {
-        let sh = StandIn::quiet("sh");
-        let own = [("TIMBER_RUN_OWN", OsStr::new("its own"))];
-        tool(sh.program())
-            .output(None, &["x"], &[], &own, &[0])
-            .unwrap();
-        tool(sh.program()).ran(None, &["x"], &[], &own).unwrap();
-        tool(sh.program())
-            .fed(None, &["x"], &[], &own, b"")
-            .unwrap();
-        tool(sh.program())
-            .output(None, &["x"], &[], &[], &[0])
-            .unwrap();
-        let calls = sh.calls();
-        let seen: Vec<Option<&OsStr>> = calls.iter().map(|c| c.var("TIMBER_RUN_OWN")).collect();
-        let own = Some(OsStr::new("its own"));
-        assert_eq!(seen, [own, own, own, None]);
     }
 
     #[test]

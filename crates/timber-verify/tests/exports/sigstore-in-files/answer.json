@@ -1,0 +1,11 @@
+{
+  "answer": "unreadable",
+  "unreadable": {
+    "source": {
+      "seam": "host",
+      "profile": "trust"
+    },
+    "what": "trust, [sigstore]",
+    "said": "[sigstore] names the files of a Sigstore instance, and the module reads no file: it verifies under Sigstore's public-good instance alone"
+  }
+}

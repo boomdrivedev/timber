@@ -5,12 +5,11 @@
 
 use crate::world::World;
 use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForce, InForceAsk};
-use timber_fakes::{FakePolicy, LandingOp, PolicyOp, PROFILE};
+use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
     Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
     DeclaredChannel, DeclaredEnvironment, HeldChannel, Keeping, Moves, Policy, PolicyChannels,
-    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source, TargetProfile,
-    Why,
+    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Seams, Source, Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -94,68 +93,22 @@ fn a_head_not_landed_is_refused_before_the_policy_is_asked() {
     );
 }
 
+/// The policy in force at the landed head, as `timber policy` reads it:
+/// what acceptance requires, an absent layout, the keeping time of cache
+/// entries asked at the head, each channel in force with how it moves and
+/// its policy, and the givens held off apart, each part in the one form
+/// of an answer.
 #[test]
-fn the_keeping_time_is_in_force() {
+fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let world = World::new();
     declare(&world.fakes.policy);
-    let answer = asked(&world, &world.fakes.seams()).unwrap();
-    assert_eq!(
-        answer.cache,
-        Ok(Keeping {
-            days: 30,
-            given: true
-        })
-    );
-
     world.fakes.policy.keeps_at(&world.head, 7);
-    let answer = asked(&world, &world.fakes.seams()).unwrap();
-    assert_eq!(
-        answer.cache,
-        Ok(Keeping {
-            days: 7,
-            given: false
-        }),
-        "asked at the landed head"
+    let canary = of("lib", "canary");
+    world.fakes.policy.holds(
+        &canary,
+        Moves::EachPublish { prereleases: true },
+        "[channels.lib.canary]",
     );
-    let asked_at: Vec<_> = world
-        .fakes
-        .policy
-        .calls()
-        .into_iter()
-        .filter(|c| c.op == PolicyOp::CacheKept)
-        .map(|c| c.given["revision"].clone())
-        .collect();
-    assert_eq!(
-        asked_at,
-        [serde_json::json!(world.head), serde_json::json!(world.head)]
-    );
-
-    let json = answer_json(&Ok::<_, SeamError>(answer));
-    assert_eq!(json["value"]["cache"]["answer"], "ok", "{json}");
-    assert_eq!(
-        json["value"]["cache"]["value"],
-        serde_json::json!({ "days": 7, "given": false }),
-        "{json}"
-    );
-
-    world.fakes.policy.fault(
-        PolicyOp::CacheKept,
-        timber_fakes::Fault::Unreadable("[cache] names keep".into()),
-        timber_fakes::Times::Once,
-    );
-    let answer = asked(&world, &world.fakes.seams()).unwrap();
-    assert!(
-        matches!(&answer.cache, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("[cache] names keep")),
-        "{:?}",
-        answer.cache
-    );
-    assert_eq!(answer.acceptance, Ok(acceptance()), "the rest stands");
-}
-
-#[test]
-fn an_absent_layout_is_shown_beside_the_channels() {
-    let world = World::new();
-    declare(&world.fakes.policy);
     let answer = asked(&world, &world.fakes.seams()).unwrap();
     assert_eq!(
         (&answer.branch, &answer.revision),
@@ -167,39 +120,64 @@ fn an_absent_layout_is_shown_beside_the_channels() {
     };
     assert!(a.what.contains("layout"), "{a:?}");
     assert_eq!(
-        answer.channels.clone().map(|c| c.in_force),
-        Ok(vec![
-            listed(
-                of("lib", "beta"),
-                Moves::EachPublish { prereleases: false },
-                Ok(channel_policy(None))
-            ),
-            listed(
-                of("lib", "edge"),
-                Moves::Promotion,
-                Ok(channel_policy(None))
-            ),
-            listed(
-                of("lib", "stable"),
-                Moves::Bound {
-                    to: ChannelName::new("beta"),
-                    after: vec![],
+        answer.cache,
+        Ok(Keeping {
+            days: 7,
+            given: false
+        }),
+        "the keeping time was not asked at the landed head"
+    );
+    assert_eq!(
+        answer.channels,
+        Ok(ChannelsInForce {
+            in_force: vec![
+                listed(
+                    of("lib", "beta"),
+                    Moves::EachPublish { prereleases: false },
+                    Ok(channel_policy(None))
+                ),
+                listed(
+                    of("lib", "edge"),
+                    Moves::Promotion,
+                    Ok(channel_policy(None))
+                ),
+                listed(
+                    of("lib", "stable"),
+                    Moves::Bound {
+                        to: ChannelName::new("beta"),
+                        after: vec![],
+                    },
+                    Ok(channel_policy(Some("beta")))
+                ),
+            ],
+            held: vec![HeldChannel {
+                channel: DeclaredChannel {
+                    channel: canary,
+                    moves: Moves::EachPublish { prereleases: true },
                 },
-                Ok(channel_policy(Some("beta")))
-            ),
-        ])
+                switch: "[channels.lib.canary]".into(),
+            }],
+        })
     );
 
-    // Each part carries its own answer in the one form.
     let json = answer_json(&Ok::<_, SeamError>(answer));
     let value = &json["value"];
     assert_eq!(value["acceptance"]["answer"], "ok", "{json}");
     assert_eq!(value["layout"]["answer"], "absent", "{json}");
-    let first = &value["channels"]["value"]["in_force"][0];
+    assert_eq!(
+        value["cache"],
+        serde_json::json!({ "answer": "ok", "value": { "days": 7, "given": false } }),
+        "{json}"
+    );
+    let channels = &value["channels"]["value"];
+    let first = &channels["in_force"][0];
     assert_eq!(first["channel"]["name"], "beta", "{json}");
     assert_eq!(first["channel"]["component"], "lib", "{json}");
     assert_eq!(first["moves"]["by"], "each_publish", "{json}");
     assert_eq!(first["policy"]["answer"], "ok", "{json}");
+    let held = &channels["held"][0];
+    assert_eq!(held["channel"]["name"], "canary", "{json}");
+    assert_eq!(held["switch"], "[channels.lib.canary]", "{json}");
 }
 
 /// The fake policy, answering the policy for `channel` unreadable with
@@ -239,8 +217,21 @@ impl Policy for OneUnreadable {
     }
 }
 
+fn layout() -> Required {
+    Required::Layout {
+        claims: vec![],
+        given: false,
+        signers: vec![],
+    }
+}
+
+/// Each part of the policy in force is its own answer: one channel's
+/// policy, the channels' answer or the keeping time that cannot be read
+/// is unreadable in its words, and every other part stands
+/// (absent-refused-and-unreadable-are-three-answers).
 #[test]
-fn one_channels_policy_unreadable_leaves_the_rest_standing() {
+fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
+    // One channel's policy.
     let world = World::new();
     declare(&world.fakes.policy);
     let mut seams = world.fakes.seams();
@@ -268,121 +259,30 @@ fn one_channels_policy_unreadable_leaves_the_rest_standing() {
         panic!("edge answered {:?}", channels[1].policy)
     };
     assert_eq!(u.said.as_deref(), Some("edge's table cannot be read"));
-}
 
-#[test]
-fn the_policy_in_force_asks_the_landing_and_the_policy_alone_and_writes_nothing() {
-    let mut world = World::new();
-    let production = world.fakes.target(&TargetProfile::new("fake"));
-    declare(&world.fakes.policy);
-    let others = || {
-        (
-            world.fakes.store.calls().len(),
-            world.fakes.build.calls().len(),
-            world.fakes.signer.calls().len(),
-            world.fakes.ledger.calls().len(),
-            production.calls().len(),
-            world
-                .fakes
-                .projections
-                .values()
-                .map(|p| p.calls().len())
-                .sum::<usize>(),
-        )
-    };
-    let (before, landing, policy) = (
-        others(),
-        world.fakes.landing.calls().len(),
-        world.fakes.policy.calls().len(),
-    );
-    assert!(asked(&world, &world.fakes.seams()).is_ok());
-    assert_eq!(
-        others(),
-        before,
-        "the policy in force asked the store, the build, a signer, the ledger, a target or a projection"
-    );
-    let landing: Vec<LandingOp> = world.fakes.landing.calls()[landing..]
-        .iter()
-        .map(|c| c.op)
-        .collect();
-    assert_eq!(landing, [LandingOp::Landed]);
-    let asked_of_policy = &world.fakes.policy.calls()[policy..];
-    assert!(
-        asked_of_policy.iter().all(|c| matches!(
-            c.op,
-            PolicyOp::PolicyFor | PolicyOp::Channels | PolicyOp::CacheKept
-        )),
-        "the policy was asked to do other than answer"
-    );
-    // Acceptance, a layout, the keeping time of cache entries, the
-    // channels and each of the three channels.
-    assert_eq!(asked_of_policy.len(), 7);
-}
-
-#[test]
-fn the_givens_held_off_are_shown_beside_the_channels_from_one_answer() {
-    let world = World::new();
-    declare(&world.fakes.policy);
-    let canary = of("lib", "canary");
-    world.fakes.policy.holds(
-        &canary,
-        Moves::EachPublish { prereleases: true },
-        "[channels.lib.canary]",
-    );
-    let before = world.fakes.policy.calls().len();
-    let answer = asked(&world, &world.fakes.seams()).unwrap();
-    let Ok(ChannelsInForce { in_force, held }) = &answer.channels else {
-        panic!("the channels answered {:?}", answer.channels)
-    };
-    assert_eq!(
-        held,
-        &[HeldChannel {
-            channel: DeclaredChannel {
-                channel: canary.clone(),
-                moves: Moves::EachPublish { prereleases: true },
-            },
-            switch: "[channels.lib.canary]".into(),
-        }]
-    );
-    assert!(
-        !in_force.iter().any(|c| c.channel.channel == canary),
-        "a held given is among the channels in force"
-    );
-    let channels_asked = world.fakes.policy.calls()[before..]
-        .iter()
-        .filter(|c| c.op == PolicyOp::Channels)
-        .count();
-    assert_eq!(channels_asked, 1, "the channels were asked more than once");
-
-    let json = answer_json(&Ok::<_, SeamError>(answer));
-    let held = &json["value"]["channels"]["value"]["held"][0];
-    assert_eq!(held["channel"]["name"], "canary", "{json}");
-    assert_eq!(held["switch"], "[channels.lib.canary]", "{json}");
-}
-
-fn layout() -> Required {
-    Required::Layout {
-        claims: vec![],
-        given: false,
-        signers: vec![],
+    // The channels' answer, and the keeping time.
+    for (op, words) in [
+        (PolicyOp::Channels, "the channels cannot be read"),
+        (PolicyOp::CacheKept, "[cache] names keep"),
+    ] {
+        let world = World::new();
+        declare(&world.fakes.policy);
+        world.fakes.policy.require(Audience::Layout, layout());
+        world
+            .fakes
+            .policy
+            .fault(op, Fault::Unreadable(words.into()), Times::Once);
+        let answer = asked(&world, &world.fakes.seams()).unwrap();
+        assert_eq!(answer.acceptance, Ok(acceptance()), "{op:?}");
+        assert_eq!(answer.layout, Ok(layout()), "{op:?}");
+        let (unreadable, standing) = match op {
+            PolicyOp::Channels => (answer.channels.clone().err(), answer.cache.is_ok()),
+            _ => (answer.cache.clone().err(), answer.channels.is_ok()),
+        };
+        assert!(
+            matches!(&unreadable, Some(SeamError::Unreadable(u)) if u.said.as_deref() == Some(words)),
+            "{op:?} answered {unreadable:?}"
+        );
+        assert!(standing, "{op:?} took another part with it: {answer:?}");
     }
-}
-
-#[test]
-fn an_unreadable_channels_answer_leaves_the_acceptance_and_the_layout_shown() {
-    let world = World::new();
-    declare(&world.fakes.policy);
-    world.fakes.policy.require(Audience::Layout, layout());
-    world.fakes.policy.fault(
-        PolicyOp::Channels,
-        timber_fakes::Fault::Unreadable("the channels cannot be read".into()),
-        timber_fakes::Times::Once,
-    );
-    let answer = asked(&world, &world.fakes.seams()).unwrap();
-    assert_eq!(answer.acceptance, Ok(acceptance()));
-    assert_eq!(answer.layout, Ok(layout()));
-    let Err(SeamError::Unreadable(u)) = &answer.channels else {
-        panic!("the channels answered {:?}", answer.channels)
-    };
-    assert_eq!(u.said.as_deref(), Some("the channels cannot be read"));
 }

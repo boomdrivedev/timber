@@ -1,17 +1,20 @@
-//! A cache entry written to the store under its build identity, never an
-//! artifact, over the fakes, and the revision a checkout syncs by
-//! default.
+//! A cache entry never an artifact: a pack that answers metadata is
+//! refused before anything is put (only-a-publish-makes-an-artifact-of-a-cache-entry);
+//! the revision a checkout syncs by default; and a sync rendering only
+//! what a landed revision's passing verdicts name, over the fakes. The
+//! write and the sync's main paths are the conformance suite's cache
+//! scenarios.
 
 use crate::common::Fixture;
 use serde_json::json;
 use timber_core::cache::Written;
-use timber_core::{answer_json, cache_name, sync, write, Filled, SyncAsk, Synced, BOUND};
-use timber_fakes::{Call, FakeSigner, Fakes, Fault, LandingOp, ProjectionOp, StoreOp, Times};
+use timber_core::{cache_name, sync, write, Filled, SyncAsk, Synced, BOUND};
+use timber_fakes::{Call, FakeSigner, Fakes, LandingOp, StoreOp};
 use timber_seams::{
     Artifact, ArtifactMeta, Branch, BuildId, Check, Claim, ClaimKind, Contents, Digest, Ecosystem,
-    EcosystemName, Held, Layout, Miss, Name, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Projection, Range, Rendered, Request, Requirement, Response, Revision, Seam, SeamError,
-    SeamResult, Signer, SignerId, Store, Verdict, Version, Why,
+    EcosystemName, Layout, Miss, Outcome, Output, OutputName, PackAt, Packed, Pin, Projection,
+    Range, Rendered, Request, Requirement, Response, Revision, Seam, SeamError, SeamResult, Signer,
+    SignerId, Verdict, Version, Why,
 };
 
 fn site() -> Output {
@@ -42,68 +45,6 @@ fn written(answer: SeamResult<Written>) -> Written {
 }
 
 // Requirement: A cache entry is written under its build identity
-
-#[test]
-fn a_write_puts_the_bytes_and_makes_the_cache_name_from_nothing() {
-    let fakes = fakes();
-    let answer = written(write(&fakes.seams(), &site(), &b7e1()));
-
-    let packed = fakes.projections[&Ecosystem::new("eco-a")]
-        .pack(&site(), &b7e1(), None)
-        .unwrap();
-    let digest = Digest::of(&packed.bytes);
-    assert_eq!(answer.entry.build, b7e1());
-    assert_eq!(answer.entry.digest, digest);
-    assert_eq!(answer.projection, Ecosystem::new("eco-a"));
-    assert_eq!(answer.held_at, None);
-    assert!(!answer.bytes_held_already);
-
-    assert_eq!(cache_name(&b7e1()), Name::new("cache/b7e1"));
-    let contents = fakes.store.contents();
-    assert_eq!(
-        contents.names.into_iter().collect::<Vec<_>>(),
-        [(Name::new("cache/b7e1"), digest.clone())]
-    );
-    assert_eq!(contents.held.get(&digest), Some(&Held::Bytes(packed.bytes)));
-    assert!(contents.attached.is_empty(), "the write attached a claim");
-    assert_eq!(store_ops(&fakes), [StoreOp::PutBytes, StoreOp::Name]);
-    let name = &fakes.store.calls()[1].given;
-    assert_eq!(name["name"], "cache/b7e1");
-    assert_eq!(name["expected"], serde_json::Value::Null);
-
-    let eco_b = &fakes.projections[&Ecosystem::new("eco-b")];
-    assert_eq!(eco_b.calls(), [], "a second projection was asked");
-    let asked = &fakes.projections[&Ecosystem::new("eco-a")].calls()[0].given;
-    assert_eq!(asked["version"], serde_json::Value::Null);
-    assert_eq!(asked["build"], "b7e1");
-}
-
-#[test]
-fn the_first_projection_that_packs_cache_entries_packs_the_entry() {
-    let fakes = fakes();
-    fakes.projections[&Ecosystem::new("eco-a")].packs_no_cache_entries();
-    let answer = written(write(&fakes.seams(), &site(), &b7e1()));
-    assert_eq!(answer.projection, Ecosystem::new("eco-b"));
-}
-
-#[test]
-fn with_no_projection_that_packs_cache_entries_nothing_is_written() {
-    let fakes = fakes();
-    for projection in fakes.projections.values() {
-        projection.packs_no_cache_entries();
-    }
-    match write(&fakes.seams(), &site(), &b7e1()) {
-        Err(SeamError::Absent(a)) => {
-            assert_eq!(a.what, "cache entries");
-            assert_eq!(a.source.seam, Seam::Projection);
-        }
-        other => panic!("answered {other:?}"),
-    }
-    assert_eq!(store_ops(&fakes), [], "the store was asked something");
-    for projection in fakes.projections.values() {
-        assert_eq!(projection.calls().len(), 1, "each projection is asked once");
-    }
-}
 
 /// A projection that answers metadata to a pack with no version.
 struct Offering;
@@ -165,94 +106,6 @@ fn a_pack_with_no_version_that_answers_metadata_is_refused_before_any_put() {
     assert_eq!(store_ops(&fakes), [], "the store was asked something");
 }
 
-// Requirement: An entry held already is answered, never written over
-
-#[test]
-fn the_same_entry_written_twice_is_held_already_and_held_once() {
-    let fakes = fakes();
-    let first = written(write(&fakes.seams(), &site(), &b7e1()));
-    let held = fakes.store.contents();
-    let second = written(write(&fakes.seams(), &site(), &b7e1()));
-    assert_eq!(second.held_at, Some(first.entry.digest.clone()));
-    assert_eq!(second.entry, first.entry);
-    assert!(second.bytes_held_already);
-    assert_eq!(fakes.store.contents(), held, "the second write wrote");
-    assert_eq!(fakes.store.contents().held.len(), 1);
-    assert_eq!(
-        store_ops(&fakes),
-        [
-            StoreOp::PutBytes,
-            StoreOp::Name,
-            StoreOp::PutBytes,
-            StoreOp::Name
-        ],
-        "a held name was retried"
-    );
-}
-
-#[test]
-fn another_hosts_bytes_held_first_are_answered_and_the_name_stays() {
-    let fakes = fakes();
-    let theirs = Digest::of(b"another host's archive");
-    fakes.store.put_bytes(b"another host's archive").unwrap();
-    fakes
-        .store
-        .name(&cache_name(&b7e1()), &theirs, None)
-        .unwrap();
-
-    let answer = written(write(&fakes.seams(), &site(), &b7e1()));
-    assert_eq!(answer.held_at, Some(theirs.clone()));
-    assert_ne!(answer.entry.digest, theirs);
-    assert_eq!(
-        fakes.store.contents().names.get(&cache_name(&b7e1())),
-        Some(&theirs),
-        "the name moved"
-    );
-    let names = fakes
-        .store
-        .calls()
-        .into_iter()
-        .filter(|c| c.op == StoreOp::Name)
-        .count();
-    assert_eq!(names, 2, "a held name was retried");
-}
-
-// Requirement: The same bytes are one store object
-
-#[test]
-fn an_entry_whose_bytes_the_store_holds_is_put_once() {
-    let fakes = fakes();
-    let packed = fakes.projections[&Ecosystem::new("eco-a")]
-        .pack(&site(), &b7e1(), None)
-        .unwrap();
-    fakes.store.put_bytes(&packed.bytes).unwrap();
-    let held = fakes.store.contents().held;
-
-    let answer = written(write(&fakes.seams(), &site(), &b7e1()));
-    assert!(answer.bytes_held_already);
-    assert_eq!(answer.held_at, None, "the name was made by this write");
-    assert_eq!(
-        fakes.store.contents().held,
-        held,
-        "the bytes were put again"
-    );
-}
-
-#[test]
-fn a_projection_answering_unreadable_is_the_writes_answer() {
-    let fakes = fakes();
-    fakes.projections[&Ecosystem::new("eco-a")].fault(
-        ProjectionOp::Pack,
-        Fault::Unreadable("no archive".into()),
-        Times::Once,
-    );
-    match write(&fakes.seams(), &site(), &b7e1()) {
-        Err(SeamError::Unreadable(u)) => assert_eq!(u.said.as_deref(), Some("no archive")),
-        other => panic!("answered {other:?}"),
-    }
-    assert_eq!(store_ops(&fakes), []);
-}
-
 // Requirement: Sync defaults to the newest landed revision the checkout descends from
 
 #[test]
@@ -292,7 +145,7 @@ fn sync_renders_into_the_working_trees_root_and_a_bare_repository_has_none() {
 }
 
 #[test]
-fn a_branch_the_repository_lacks_is_absent_naming_it() {
+fn a_branch_the_checkout_shares_no_history_with_is_absent_naming_it() {
     let fixture = Fixture::new();
     let repo = fixture.repo("repo");
     repo.commit("chore: start", &[("a", "a")]);
@@ -301,20 +154,13 @@ fn a_branch_the_repository_lacks_is_absent_naming_it() {
             assert_eq!(a.source.seam, Seam::History);
             assert!(a.what.contains("elsewhere"), "{}", a.what);
         }
-        other => panic!("answered {other:?}"),
+        other => panic!("a branch the repository lacks answered {other:?}"),
     }
-}
-
-#[test]
-fn a_branch_that_shares_no_history_with_the_checkout_is_absent_naming_it() {
-    let fixture = Fixture::new();
-    let repo = fixture.repo("repo");
-    repo.commit("chore: start", &[("a", "a")]);
     repo.orphan("apart");
     repo.commit("chore: apart", &[("z", "z")]);
     match repo.history().base(&Branch::new("main")) {
         Err(SeamError::Absent(a)) => assert!(a.what.contains("branch main"), "{}", a.what),
-        other => panic!("answered {other:?}"),
+        other => panic!("a branch sharing no history answered {other:?}"),
     }
 }
 
@@ -390,24 +236,6 @@ fn filled(answer: &SeamResult<Filled>) -> &Filled {
         .unwrap_or_else(|not| panic!("the entry answered {not:?}"))
 }
 
-/// The build identities of the entries each render of `projection` was
-/// given, one list per render.
-fn rendered_by(fakes: &Fakes, projection: &str) -> Vec<Vec<String>> {
-    fakes.projections[&Ecosystem::new(projection)]
-        .calls()
-        .into_iter()
-        .filter(|c| c.op == ProjectionOp::Render)
-        .map(|c| {
-            c.given["contents"]["cache_entries"]
-                .as_array()
-                .expect("a render of cache entries")
-                .iter()
-                .map(|e| e["build"].as_str().unwrap().to_string())
-                .collect()
-        })
-        .collect()
-}
-
 #[test]
 fn a_revision_the_branch_has_not_landed_is_refused_and_the_store_is_asked_nothing() {
     let fakes = fakes();
@@ -465,147 +293,4 @@ fn every_passing_verdicts_entry_is_rendered_and_a_failed_ones_never_asked_for() 
         ["cache/b7e1", "cache/d5f6"],
         "a failed build was asked for"
     );
-}
-
-#[test]
-fn two_passing_verdicts_naming_one_build_identity_resolve_it_once() {
-    let fakes = landed_with(
-        &[("b7e1", Outcome::Pass), ("b7e1", Outcome::Pass)],
-        &["b7e1"],
-    );
-    let since = fakes.store.calls().len();
-    let answer = synced(&fakes);
-    assert_eq!(answer.entries.len(), 1);
-    assert_eq!(store_since(&fakes, since).len(), 1, "resolved twice");
-}
-
-#[test]
-fn an_entry_the_store_names_nothing_for_is_absent_and_the_others_render() {
-    let fakes = landed_with(
-        &[("b7e1", Outcome::Pass), ("c3d4", Outcome::Pass)],
-        &["c3d4"],
-    );
-    let answer = synced(&fakes);
-    let (gone, kept) = (&answer.entries[0], &answer.entries[1]);
-    assert_eq!(gone.0, BuildId::new("b7e1"));
-    match &gone.1 {
-        Err(SeamError::Absent(a)) => {
-            assert_eq!(a.source.seam, Seam::Store);
-            assert!(a.what.contains("b7e1"), "{}", a.what);
-        }
-        other => panic!("the gone entry answered {other:?}"),
-    }
-    assert_eq!(kept.0, BuildId::new("c3d4"));
-    filled(&kept.1);
-    assert_eq!(rendered_by(&fakes, "eco-a"), [["c3d4"]]);
-
-    let json = answer_json(&Ok::<_, SeamError>(answer.clone()));
-    assert_eq!(json["answer"], "ok");
-    let entries = &json["value"]["entries"];
-    assert_eq!(entries[0]["answer"], "absent");
-    assert_eq!(entries[0]["build"], "b7e1");
-    assert_eq!(entries[1]["answer"], "ok");
-    assert_eq!(entries[1]["build"], "c3d4");
-    assert_eq!(entries[1]["value"]["rendered"], json!(["eco-a", "eco-b"]));
-    assert_eq!(json["value"]["revision"], LANDED);
-    assert_eq!(json["value"]["branch"], "main");
-}
-
-#[test]
-fn each_entry_is_rendered_alone_through_every_projection_that_packs_cache_entries() {
-    let mut fakes = landed_with(
-        &[("b7e1", Outcome::Pass), ("c3d4", Outcome::Pass)],
-        &["b7e1", "c3d4"],
-    );
-    fakes
-        .projection(&Ecosystem::new("eco-c"))
-        .packs_no_cache_entries();
-    let answer = synced(&fakes);
-    for (_, entry) in &answer.entries {
-        assert_eq!(
-            filled(entry).rendered,
-            [Ecosystem::new("eco-a"), Ecosystem::new("eco-b")],
-            "a projection that packs none was counted"
-        );
-    }
-    for projection in ["eco-a", "eco-b", "eco-c"] {
-        assert_eq!(
-            rendered_by(&fakes, projection),
-            [["b7e1"], ["c3d4"]],
-            "{projection} was not given each entry alone"
-        );
-    }
-    let at: Vec<String> = fakes.projections[&Ecosystem::new("eco-a")]
-        .calls()
-        .into_iter()
-        .filter(|c| c.op == ProjectionOp::Render)
-        .map(|c| c.given["at"].as_str().unwrap().to_string())
-        .collect();
-    assert_eq!(at, ["/srv/checkout", "/srv/checkout"]);
-}
-
-#[test]
-fn no_projection_that_packs_cache_entries_renders_none_and_is_no_refusal() {
-    let fakes = landed_with(&[("b7e1", Outcome::Pass)], &["b7e1"]);
-    for projection in fakes.projections.values() {
-        projection.packs_no_cache_entries();
-    }
-    let answer = synced(&fakes);
-    match &answer.entries[0].1 {
-        Err(SeamError::Absent(a)) => assert_eq!(a.what, "cache entries"),
-        other => panic!("answered {other:?}"),
-    }
-}
-
-#[test]
-fn a_renders_refusal_is_that_entrys_answer_alone() {
-    let fakes = landed_with(
-        &[("b7e1", Outcome::Pass), ("c3d4", Outcome::Pass)],
-        &["b7e1", "c3d4"],
-    );
-    fakes.projections[&Ecosystem::new("eco-b")].fault(
-        ProjectionOp::Render,
-        Fault::Refused("the archive is not moon's".into()),
-        Times::Once,
-    );
-    let answer = synced(&fakes);
-    match &answer.entries[0].1 {
-        Err(SeamError::Refused(r)) => {
-            assert_eq!(r.said.as_deref(), Some("the archive is not moon's"))
-        }
-        other => panic!("the first entry answered {other:?}"),
-    }
-    assert_eq!(
-        filled(&answer.entries[1].1).rendered,
-        [Ecosystem::new("eco-a"), Ecosystem::new("eco-b")]
-    );
-}
-
-#[test]
-fn sync_asks_the_store_only_to_resolve_and_never_the_policy() {
-    let fakes = landed_with(
-        &[("b7e1", Outcome::Pass), ("c3d4", Outcome::Pass)],
-        &["b7e1"],
-    );
-    let since = fakes.store.calls().len();
-    synced(&fakes);
-    let ops: Vec<StoreOp> = store_since(&fakes, since)
-        .into_iter()
-        .map(|c| c.op)
-        .collect();
-    assert_eq!(ops, [StoreOp::Resolve, StoreOp::Resolve]);
-    assert_eq!(fakes.policy.calls(), [], "the policy was asked");
-    assert_eq!(fakes.build.calls(), [], "the build was asked");
-    assert_eq!(fakes.signer.calls(), [], "a signer was asked");
-    assert_eq!(fakes.ledger.calls(), [], "the ledger was asked");
-    for projection in fakes.projections.values() {
-        assert!(
-            projection
-                .calls()
-                .iter()
-                .skip(1)
-                .all(|c| c.op == ProjectionOp::Render),
-            "a projection was asked to pack or serve by the sync"
-        );
-    }
 }

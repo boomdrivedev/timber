@@ -23,8 +23,13 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # Every system's package evaluates, and each module in a system of its
-  # platform, against no store (nix/check.sh).
+  # Every system's package evaluates, each module in a system of its
+  # platform, and each git crate's hash in nix/git-crates.nix is its
+  # tree's at the revision Cargo.lock names, as the devenv shell fetched
+  # it (TIMBER_GIT_TREES), by sluice's check, against no store
+  # (nix/check.sh; a-tools-flake-takes-each-git-dependency-from-its-lock).
+  # So a change that moves a git crate in the lock and not its hash fails
+  # here.
   typecheck:
     command: 'sh nix/check.sh typecheck'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*']

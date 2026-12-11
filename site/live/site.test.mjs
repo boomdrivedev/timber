@@ -1,0 +1,91 @@
+// The live check of the site: what a reader of timber.dev gets. It is of
+// the live tier: it reaches GitHub's Pages and the cloud over the network,
+// so no gate runs it, and a person or an agent runs it by hand with
+// `moon run site:live`
+// (a-bolts-gate-runs-the-unit-and-seam-tiers-and-mains-gate-adds-the-binary-tier).
+// It asks public addresses alone and needs no credential.
+
+import { expect, test } from "bun:test";
+import { faults } from "../scripts/pages.mjs";
+import { pricing, signUp } from "../src/app.ts";
+
+const apex = "https://timber.dev/";
+
+// bun test's default of 5 seconds is too short for a request over the
+// network.
+const timeout = 30_000;
+
+// What `address` answered, or the error that kept it from answering, both
+// naming the address.
+const ask = async (address, init) => {
+  try {
+    return await fetch(address, init);
+  } catch (error) {
+    throw new Error(`${address}: no answer, ${error.message}`);
+  }
+};
+
+const answered = (address, response) =>
+  `${address}: ${response.status}${
+    response.headers.has("location") ? ` to ${response.headers.get("location")}` : ""
+  }`;
+
+// The `href` of each stylesheet that `html` links, resolved against the apex.
+const stylesheets = (html) => {
+  const found = [];
+  new HTMLRewriter()
+    .on('link[rel="stylesheet"]', {
+      element(el) {
+        const href = el.getAttribute("href");
+        if (href) found.push(new URL(href, apex).href);
+      },
+    })
+    .transform(html);
+  return found;
+};
+
+test(
+  "timber.dev serves the start page",
+  async () => {
+    const response = await ask(apex);
+    expect(answered(apex, response)).toBe(`${apex}: 200`);
+    const html = await response.text();
+    expect(faults("index.html", html).map((f) => f.message)).toEqual([]);
+
+    const sheets = stylesheets(html);
+    expect(sheets).not.toEqual([]);
+    const answers = await Promise.all(
+      sheets.map(async (sheet) => answered(sheet, await ask(sheet))),
+    );
+    expect(answers).toEqual(sheets.map((sheet) => `${sheet}: 200`));
+  },
+  timeout,
+);
+
+test(
+  "every other address leads to timber.dev",
+  async () => {
+    const others = [
+      "http://timber.dev/",
+      "https://www.timber.dev/",
+      "https://boomdrivedev.github.io/timber/",
+    ];
+    const answers = await Promise.all(
+      others.map(async (address) => answered(address, await ask(address, { redirect: "manual" }))),
+    );
+    expect(answers).toEqual(others.map((address) => `${address}: 301 to ${apex}`));
+  },
+  timeout,
+);
+
+test(
+  "Pricing and Sign up reach the cloud",
+  async () => {
+    const priced = await ask(pricing, { redirect: "manual" });
+    expect(answered(pricing, priced)).toBe(`${pricing}: 200`);
+
+    const signed = await ask(signUp, { redirect: "manual" });
+    if (signed.status >= 400) throw new Error(`${answered(signUp, signed)}, an error`);
+  },
+  timeout,
+);

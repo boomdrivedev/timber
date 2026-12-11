@@ -1,6 +1,0 @@
----
-source: crates/timber/src/bindings/tests.rs
-expression: bound_for_each_command(&text)
-input_file: crates/timber/src/bindings/wrong/sigstore-with-a-signing-configuration-that-does-not-parse.toml
----
-publish, verify, sync, push, push --left, rebuild, promote, follow, status, policy, apply, prune: the host (<scratch>/config/timber/config.toml) could not read <scratch>/config/timber/config.toml, [sigstore] signing; it said: /dev/null: no signing configuration: failed to parse JSON: EOF while parsing a value at line 1 column 0

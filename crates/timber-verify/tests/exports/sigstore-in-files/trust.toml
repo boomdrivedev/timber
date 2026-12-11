@@ -1,0 +1,10 @@
+[heads]
+keys = ["a39cWFoPWEWtVvhUGMIr7TwdLyGpHYtqsym3fPhewkI="]
+
+[signers.ops]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLBCNlGbFQAgjsn+HAjCDDUYI3d6BUSCl3dkhdrcW/O ops"
+kinds = ["promotion", "report"]
+
+[sigstore]
+root = "/etc/timber/sigstore/trusted_root.json"
+signing = "/etc/timber/sigstore/signing_config.json"

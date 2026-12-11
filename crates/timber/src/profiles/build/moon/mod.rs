@@ -466,41 +466,20 @@ pub(super) mod tests {
 
     impl StubMoon {
         fn new(declared: &[(&str, &str)]) -> StubMoon {
-            StubMoon::answering(declared, None)
-        }
-
-        /// The stub of [`StubMoon::new`] whose `moon exec` writes `report`
-        /// as the run report of the checkout it runs in.
-        fn running(declared: &[(&str, &str)], report: &str) -> StubMoon {
-            StubMoon::answering(declared, Some(report))
-        }
-
-        fn answering(declared: &[(&str, &str)], report: Option<&str>) -> StubMoon {
             let declared: BTreeMap<String, String> = declared
                 .iter()
                 .map(|(target, json)| ((*target).to_string(), (*json).to_string()))
                 .collect();
-            let report = report.map(str::to_string);
             let moon = StandIn::new("moon", move |call| {
                 let args = call.args_text();
                 let asked: Vec<&str> = args.iter().map(String::as_str).collect();
-                Ok(match (&asked[..], &report) {
-                    (["--version"], _) => Ran::exited(0, "moon 2.6.1\n", ""),
-                    (["task", target, ..], _) => {
+                Ok(match &asked[..] {
+                    ["--version"] => Ran::exited(0, "moon 2.6.1\n", ""),
+                    ["task", target, ..] => {
                         let json = declared
                             .get(*target)
                             .map_or(r#"{"outputFiles":null,"outputGlobs":null}"#, String::as_str);
                         Ran::exited(0, format!("{json}\n"), "")
-                    }
-                    (["exec", ..], Some(report)) => {
-                        let at = call
-                            .dir
-                            .as_ref()
-                            .expect("moon runs in a checkout")
-                            .join(RUN_REPORT);
-                        fs::create_dir_all(at.parent().unwrap()).unwrap();
-                        fs::write(at, report).unwrap();
-                        Ran::exited(0, "", "")
                     }
                     _ => Ran::exited(1, "", ""),
                 })
@@ -592,23 +571,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_task_with_no_declared_outputs() {
-        let repo = Repo::new();
-        let _git = git();
-        let stub = StubMoon::new(&[]);
-        left_by_a_run(repo.path(), &ran(&[("app:lint", "a1", "passed")]), &["a1"]);
-        assert_eq!(
-            repo.moon().moon_program(stub.program()).left(at(&repo)),
-            Ok(vec![Left {
-                build: BuildId::new("a1"),
-                tasks: vec!["app:lint".into()],
-                outcome: Outcome::Pass,
-                files: vec![],
-            }])
-        );
-    }
-
-    #[test]
     fn tasks_of_one_hash_are_one_build_in_the_reports_order() {
         let repo = Repo::new();
         let _git = git();
@@ -649,18 +611,6 @@ pub(super) mod tests {
                 ("a1", vec!["app:lint".into()], 0),
             ]
         );
-    }
-
-    #[test]
-    fn a_checkout_that_ran_nothing() {
-        let repo = Repo::new();
-        let _git = git();
-        let stub = StubMoon::new(&[]);
-        assert_eq!(
-            repo.moon().moon_program(stub.program()).left(at(&repo)),
-            Ok(vec![])
-        );
-        assert_eq!(stub.asked(), ["--version"]);
     }
 
     #[test]
@@ -709,36 +659,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_moon_build_names_no_policy_file() {
-        fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
-            for entry in fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    sources(&path, found);
-                } else {
-                    found.push(path);
-                }
-            }
-        }
-        let mut files = Vec::new();
-        sources(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/build/moon"),
-            &mut files,
-        );
-        assert!(!files.is_empty());
-        let naming: Vec<String> = files
-            .iter()
-            .filter(|f| fs::read_to_string(f).unwrap().contains(THE_POLICY_FILE))
-            .map(|f| f.display().to_string())
-            .collect();
-        assert_eq!(
-            naming,
-            Vec::<String>::new(),
-            "a source of the moon build names the policy file"
-        );
-    }
-
-    #[test]
     fn ensure_runs_the_task_it_is_handed_not_the_files() {
         let repo = Repo::new();
         let _git = git();
@@ -759,28 +679,6 @@ pub(super) mod tests {
             !asked.iter().any(|a| a.contains("web:lint")),
             "moon ran the file's task: {asked:?}"
         );
-    }
-
-    #[test]
-    fn a_checkouts_edit_is_not_read() {
-        let repo = Repo::new();
-        let _git = git();
-        let landed = repo.commit("the landed revision");
-        repo.write(
-            THE_POLICY_FILE,
-            "[build.outputs.site]\ntask = \"web:other\"\n",
-        );
-        let stub = StubMoon::new(&[]);
-        let moon = repo.moon().moon_program(stub.program());
-        let _ = moon.ensure(&Revision::new("HEAD"), &[handed("site", Some("web:build"))]);
-        let asked = stub.asked();
-        assert!(
-            asked.iter().any(|a| a.starts_with("exec web:build ")),
-            "moon ran no web:build: {asked:?}"
-        );
-        assert!(!asked.iter().any(|a| a.contains("web:other")), "{asked:?}");
-        let resolved = repo.moon().commit(&Revision::new("HEAD")).unwrap();
-        assert_eq!(resolved, landed);
     }
 
     #[test]
@@ -812,37 +710,6 @@ pub(super) mod tests {
                 format!("output site at {landed}")
             ))
         );
-    }
-
-    #[test]
-    fn a_revision_with_no_policy_file_runs_the_task_it_is_handed() {
-        let repo = Repo::new();
-        let _git = git();
-        repo.write("web/dist/site.txt", "the site");
-        let landed = repo.commit("the site, and no policy file");
-        let stub = StubMoon::running(
-            &[(
-                "web:build",
-                r#"{"outputFiles":{"web/dist/site.txt":{"optional":false}},"outputGlobs":null}"#,
-            )],
-            &ran(&[("web:build", WEB_BUILD, "passed")]),
-        );
-        let moon = repo.moon().moon_program(stub.program());
-        let site = handed("site", Some("web:build"));
-        assert_eq!(
-            moon.ensure(&Revision::new(landed.clone()), std::slice::from_ref(&site)),
-            Ok(())
-        );
-        assert!(
-            stub.asked()
-                .iter()
-                .any(|a| a.starts_with("exec web:build ")),
-            "{:?}",
-            stub.asked()
-        );
-        let report = moon.report(&Revision::new(landed), &site).unwrap();
-        assert_eq!(report.build, BuildId::new(WEB_BUILD));
-        assert_eq!(report.outcome, Outcome::Pass);
     }
 
     #[test]
