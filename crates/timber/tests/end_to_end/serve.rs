@@ -428,7 +428,7 @@ impl Consumer {
                 claims: vec![RequiredClaim {
                     kind: ClaimKind::Promotion,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![NamedSigner {
                         id: SignerId::new(PROMOTER),
                         verified_by: "ci's key".into(),

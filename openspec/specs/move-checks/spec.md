@@ -32,7 +32,7 @@ from the chain; neither resolves a name (core.50).
 
 #### Scenario: An apply judges the head's index
 
-- **WHEN** the head of `stable`'s chain moved it to index `D`, and an environment on `stable` is applied
+- **WHEN** the head of `stable`'s chain moved it to index `D`, and an installation on `stable` is applied
 - **THEN** the apply judges `D`, and the store is asked to resolve no name
 
 ### Requirement: A check reads the policy at the governed branch's landed head
@@ -54,7 +54,7 @@ the policy is read.
 #### Scenario: A policy landed after the move binds each apply
 
 - **WHEN** `stable` moved to `0.2.0`, and the branch then lands a revision whose policy for `stable` requires a review `0.2.0` does not carry
-- **THEN** an apply of an environment on `stable` is refused naming the review, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `stable` is refused naming the review, and the target is asked to apply nothing
 
 #### Scenario: A branch head the landing has not landed
 
@@ -200,7 +200,7 @@ names among the claims that satisfied its policy.
 #### Scenario: A claim that counted at the move
 
 - **WHEN** `stable` moved to `0.2.0` counting `host`'s provenance, and the signer seam now reports `host`'s identity expired
-- **THEN** an apply of an environment on `stable` counts that provenance, and the target is handed `0.2.0`
+- **THEN** an apply of an installation on `stable` counts that provenance, and the target is handed `0.2.0`
 
 ### Requirement: A version is counted or refused whole
 
@@ -287,12 +287,12 @@ no asker's kind SHALL count through no list.
 #### Scenario: The policy's move by a signer that is no promoter
 
 - **WHEN** the policy lets only `main` claim a promotion, and the head of `beta`'s chain is a move naming `ci` as its asker's kind and signed by `desk`
-- **THEN** an apply of an environment on `beta` is refused naming `desk` and `main` as who may sign, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `beta` is refused naming `desk` and `main` as who may sign, and the target is asked to apply nothing
 
 #### Scenario: A cause that does not fit how the channel moves
 
 - **WHEN** `stable` moves by a promotion alone, and the head of its chain is a move naming `ci` with a publish as its cause, signed by one of `stable`'s promoters
-- **THEN** an apply of an environment on `stable` is refused naming the cause and that `stable` follows no publish, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `stable` is refused naming the cause and that `stable` follows no publish, and the target is asked to apply nothing
 
 #### Scenario: A person's move by an approver
 
@@ -311,23 +311,23 @@ no asker's kind SHALL count through no list.
 
 #### Scenario: A person's move at the head of a channel an after makes
 
-- **WHEN** `second` is made by an environment's `after`, and the head of its chain is a move naming `person`
-- **THEN** an apply of an environment on `second` is refused naming the move's signer and `second`, and the target is asked to apply nothing
+- **WHEN** `second` is made by an installation's `after`, and the head of its chain is a move naming `person`
+- **THEN** an apply of an installation on `second` is refused naming the move's signer and `second`, and the target is asked to apply nothing
 
 #### Scenario: A host's move from before
 
 - **WHEN** the head of `stable`'s chain is a promotion `gate` signed before this change, naming no asker's kind, and the policy still lets `gate` claim a promotion
-- **THEN** an apply of an environment on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
 
 #### Scenario: A host's move whose signer the policy no longer names
 
 - **WHEN** the head of `stable`'s chain is a promotion `gate` signed before this change, naming no asker's kind, and the policy no longer lets `gate` claim a promotion
-- **THEN** an apply of an environment on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
 
 #### Scenario: A promoter's move that names no kind, of a channel that waits on a person
 
 - **WHEN** `stable` names `desk` as its one approver and `main` as its promoter, and the head of its chain names no asker's kind and is signed by `main` in a run on the governed branch
-- **THEN** an apply of an environment on `stable` is refused naming the head's claim, `main` and that it names no asker's kind, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `stable` is refused naming the head's claim, `main` and that it names no asker's kind, and the target is asked to apply nothing
 
 ### Requirement: A move's claim names its asker's kind
 
@@ -372,7 +372,7 @@ names.
 #### Scenario: A head that moves from where the channel was not
 
 - **WHEN** `stable`'s chain holds a move to `0.1.0`, then a head naming that move as its predecessor and `0.3.0` as the version it moves from
-- **THEN** an apply of an environment on `stable` is refused naming `0.1.0`'s index as the one the head should move from and `0.3.0`'s as the one it names, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `stable` is refused naming `0.1.0`'s index as the one the head should move from and `0.3.0`'s as the one it names, and the target is asked to apply nothing
 
 #### Scenario: A first move from nothing
 
@@ -382,7 +382,7 @@ names.
 #### Scenario: A first move from a version
 
 - **WHEN** `stable`'s chain holds one move, which names no predecessor and names `0.1.0` as the version it moves from
-- **THEN** an apply of an environment on `stable` is refused naming nothing as where the move should move from and `0.1.0`'s index as the one it names
+- **THEN** an apply of an installation on `stable` is refused naming nothing as where the move should move from and `0.1.0`'s index as the one it names
 
 ### Requirement: S9, a stolen build credential moves no channel
 
@@ -397,7 +397,7 @@ attributable to the signer that made its provenance (9, S9,
 #### Scenario: A thief's promotion at the head
 
 - **WHEN** a build host's key, which the policy lets claim provenance alone, signs a promotion of `beta` naming `ci`, and that promotion is the head of `beta`'s chain
-- **THEN** an apply of an environment on `beta` is refused naming the build host's signer and `beta`'s promoters, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `beta` is refused naming the build host's signer and `beta`'s promoters, and the target is asked to apply nothing
 
 #### Scenario: A thief's acceptance on the index
 
@@ -412,7 +412,7 @@ attributable to the signer that made its provenance (9, S9,
 #### Scenario: A promoter's key away from main's workflow
 
 - **WHEN** the policy lists `main` among `beta`'s promoters by main's workflow, and a host holding a key signs a `ci` move of `beta` naming itself `main`, appended at the head of `beta`'s chain
-- **THEN** an apply of an environment on `beta` is refused naming the move's signer and `beta`'s promoters, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `beta` is refused naming the move's signer and `beta`'s promoters, and the target is asked to apply nothing
 
 ### Requirement: A move the policy makes is made in a run on the governed branch
 
@@ -427,17 +427,17 @@ signer, the branch and where it was made
 #### Scenario: main's workflow moves beta
 
 - **WHEN** the head of `beta`'s chain is a `ci` move signed by `main`, one of `beta`'s promoters, in a run on `main`, and every other check counts
-- **THEN** an apply of an environment on `beta` hands the target the head's version
+- **THEN** an apply of an installation on `beta` hands the target the head's version
 
 #### Scenario: A promoter's key moves beta
 
 - **WHEN** the head of `beta`'s chain is a `ci` move signed by `main`, listed by a host key among `beta`'s promoters
-- **THEN** an apply of an environment on `beta` is refused naming `main`, the branch `main` and that the move was made in no run, and the target is asked nothing
+- **THEN** an apply of an installation on `beta` is refused naming `main`, the branch `main` and that the move was made in no run, and the target is asked nothing
 
 #### Scenario: The same workflow on another branch
 
 - **WHEN** the policy lists `dev-ci` among `beta`'s promoters by the identity of `ci.yml` on `refs/heads/dev`, and the head of `beta`'s chain is a `ci` move it signed in a run on `dev`
-- **THEN** an apply of an environment on `beta` is refused naming `dev-ci`, the branch `main` and the run on `dev`
+- **THEN** an apply of an installation on `beta` is refused naming `dev-ci`, the branch `main` and the run on `dev`
 
 ### Requirement: A move the policy makes counts only on the version's build record
 
@@ -484,7 +484,7 @@ person (`a-channels-line-narrows-who-asks-and-never-widens-who-signs`).
 #### Scenario: main's workflow signs a person's move
 
 - **WHEN** `stable` names no approvers, `[signers.main]` lists main's workflow and may claim a promotion, and the head of `stable`'s chain is a `person` move `main` signed in a run on `main`
-- **THEN** an apply of an environment on `stable` is refused naming `main` and the run, and the target is asked nothing
+- **THEN** an apply of an installation on `stable` is refused naming `main` and the run, and the target is asked nothing
 
 #### Scenario: A person's key
 
@@ -523,7 +523,7 @@ as last read SHALL serve, since a chain only grows.
 #### Scenario: A head to a version the bound channel never held
 
 - **WHEN** `stable` is bound to `beta`, and the head of `stable`'s chain, signed by one of `stable`'s approvers and moving from where its predecessor moved to, moves it to `0.3.0`, which no promotion in `beta`'s chain moved to
-- **THEN** an apply of an environment on `stable` is refused naming `stable` and `beta`, and the target is asked to apply nothing
+- **THEN** an apply of an installation on `stable` is refused naming `stable` and `beta`, and the target is asked to apply nothing
 
 #### Scenario: A head to a version the bound channel has since left
 
@@ -559,4 +559,4 @@ as a host's move.
 #### Scenario: A kindless move refused before its signature is told
 
 - **WHEN** the head of `stable`'s chain names no asker's kind
-- **THEN** an apply of an environment on `stable` is refused naming that it names no asker's kind, and the signer seam was asked to verify nothing of it
+- **THEN** an apply of an installation on `stable` is refused naming that it names no asker's kind, and the signer seam was asked to verify nothing of it

@@ -40,8 +40,8 @@ use timber_core::{
 };
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
-    AppliedBy, ComponentName, DeclaredEnvironment, DeclaredPolicy, EnvironmentName, PolicyChannel,
-    PolicyEnvironment, REPOSITORY_COMPONENT,
+    AppliedBy, ComponentName, DeclaredInstallation, DeclaredPolicy, InstallationName,
+    PolicyChannel, PolicyInstallation, REPOSITORY_COMPONENT,
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
@@ -324,7 +324,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
     let required = vec![RequiredClaim {
         kind: ClaimKind::Provenance,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![NamedSigner {
             id: world.host.clone(),
             verified_by: "the host's key".into(),
@@ -1665,26 +1665,28 @@ fn a_publish_under_a_root_left_is_refused(world: &FakeWorld) {
     assert_eq!(record(world, &world.head), [], "the record was written");
 }
 
-/// The environment `srv` of the world's one component, following `beta`
+/// The installation `srv` of the world's one component, following `beta`
 /// and applied by the repository's CI service `github-actions`.
-fn srv() -> DeclaredEnvironment {
-    DeclaredEnvironment {
-        name: EnvironmentName::new("srv"),
+fn srv() -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new("srv"),
         channel: ChannelId::new(None, ChannelName::new("beta")),
         waits: false,
         approvers: vec![],
         target: None,
         applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        address: None,
     }
 }
 
 /// [`srv`] as a declared policy names it.
-fn srv_named() -> PolicyEnvironment {
-    PolicyEnvironment {
+fn srv_named() -> PolicyInstallation {
+    PolicyInstallation {
         component: ComponentName::new(REPOSITORY_COMPONENT),
-        environment: EnvironmentName::new("srv"),
+        installation: InstallationName::new("srv"),
         channel: ChannelName::new("beta"),
         applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        address: None,
     }
 }
 
@@ -1711,7 +1713,7 @@ fn a_landings_policy_recorded(world: &FakeWorld) {
     let policy = DeclaredPolicy {
         branch: world.main.clone(),
         revision: world.head.clone(),
-        environments: vec![srv_named()],
+        installations: vec![srv_named()],
         channels: vec![],
     };
     assert_eq!(
@@ -1752,7 +1754,7 @@ fn a_landing_that_touched_no_component(_: &FakeWorld) {
         .commit(&[("README.md", "a readme\n")], "docs: a readme");
     world.repo().push();
     world.land(&docs, &[]);
-    let srv = DeclaredEnvironment {
+    let srv = DeclaredInstallation {
         channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta")),
         ..srv()
     };
@@ -1769,8 +1771,8 @@ fn a_landing_that_touched_no_component(_: &FakeWorld) {
     assert_eq!(held.len(), 1, "the keeper holds {held:?}");
     assert_eq!(held[0].revision, docs, "the policy names another revision");
     assert_eq!(
-        held[0].environments,
-        [PolicyEnvironment {
+        held[0].installations,
+        [PolicyInstallation {
             component: ComponentName::new("lib"),
             ..srv_named()
         }]
@@ -1778,14 +1780,14 @@ fn a_landing_that_touched_no_component(_: &FakeWorld) {
     assert_eq!(publish.policy, Ok(held[0].clone()));
 }
 
-/// The policy's environments unreadable with `bad table`: the version is
+/// The policy's installations unreadable with `bad table`: the version is
 /// published, the policy answers unreadable with those words, and the
 /// keeper holds no policy and no refusal
 /// (absent-refused-and-unreadable-are-three-answers).
 fn a_policy_that_cannot_be_read(world: &FakeWorld) {
     passing(world, &world.head);
     world.fakes.policy.fault(
-        PolicyOp::Environments,
+        PolicyOp::Installations,
         Fault::Unreadable("bad table".into()),
         Times::UntilHealed,
     );

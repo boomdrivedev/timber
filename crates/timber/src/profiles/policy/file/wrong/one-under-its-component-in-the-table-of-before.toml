@@ -1,0 +1,9 @@
+# An installation declared under its component in the table of before.
+[[component]]
+name = "lib"
+outputs = []
+paths = ["lib/**"]
+prefix = "lib-v"
+
+[environments.lib.site] # boom: allow environment
+channel = "stable"

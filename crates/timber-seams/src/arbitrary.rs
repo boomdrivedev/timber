@@ -68,8 +68,16 @@ pub(crate) fn version() -> impl Strategy<Value = Version> {
     "[0-9]{1,2}\\.[0-9]{1,2}\\.[0-9]{1,2}(-rc\\.[0-9])?".prop_map(Version::new)
 }
 
-pub(crate) fn environment() -> impl Strategy<Value = EnvironmentName> {
-    word().prop_map(EnvironmentName::new)
+pub(crate) fn installation() -> impl Strategy<Value = InstallationName> {
+    word().prop_map(InstallationName::new)
+}
+
+/// An installation's address as the policy writes one: an https URL,
+/// some with a port, a path or a query
+/// (an-installations-address-is-declared-in-its-policy).
+pub(crate) fn address() -> impl Strategy<Value = InstallationAddress> {
+    "https://[a-z][a-z0-9-]{0,7}\\.example(:[0-9]{2,4})?(/[a-z0-9]{1,4})?(\\?[a-z]{1,4}=[a-z0-9]{1,4})?"
+        .prop_map(InstallationAddress::new)
 }
 
 /// A moment in seconds since the Unix epoch, up to 2100.
@@ -220,15 +228,15 @@ pub(crate) fn required_claim() -> impl Strategy<Value = RequiredClaim> {
     (
         kind(),
         proptest::option::of(check()),
-        proptest::option::of(environment()),
+        proptest::option::of(installation()),
         prop::collection::vec(named_signer(), 0..2),
         asked_of,
     )
         .prop_map(
-            |(kind, check, environment, signers, asked_of)| RequiredClaim {
+            |(kind, check, installation, signers, asked_of)| RequiredClaim {
                 kind,
                 check,
-                environment,
+                installation,
                 signers,
                 asked_of,
             },
@@ -239,7 +247,7 @@ pub(crate) fn moves() -> impl Strategy<Value = Moves> {
     prop_oneof![
         any::<bool>().prop_map(|prereleases| Moves::EachPublish { prereleases }),
         Just(Moves::Promotion),
-        (channel_name(), prop::collection::vec(environment(), 0..3))
+        (channel_name(), prop::collection::vec(installation(), 0..3))
             .prop_map(|(to, after)| Moves::Bound { to, after }),
     ]
 }
@@ -355,11 +363,11 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
     ]
     .boxed();
     let of_moves = prop_oneof![
-        (kind(), of(check()), of(environment()), signers()).prop_map(
-            |(kind, check, environment, signers)| Why::Wanting {
+        (kind(), of(check()), of(installation()), signers()).prop_map(
+            |(kind, check, installation, signers)| Why::Wanting {
                 kind,
                 check,
-                environment,
+                installation,
                 signers,
             }
         ),
@@ -379,7 +387,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 promoters,
             }
         }),
-        (channel(), prop::collection::vec(environment(), 0..3))
+        (channel(), prop::collection::vec(installation(), 0..3))
             .prop_map(|(channel, after)| Why::MovesOnReports { channel, after }),
         (channel(), of(digest()), of(digest())).prop_map(|(channel, should, names)| {
             Why::MovesFrom {
@@ -531,7 +539,7 @@ fn refusal() -> impl Strategy<Value = ActRefused> {
         of(component()),
         of(version()),
         of(channel_name()),
-        of(environment()),
+        of(installation()),
         of(digest()),
         source(),
         words(),
@@ -545,7 +553,7 @@ fn refusal() -> impl Strategy<Value = ActRefused> {
                 component,
                 version,
                 channel,
-                environment,
+                installation,
                 index,
                 source,
                 words,
@@ -558,7 +566,7 @@ fn refusal() -> impl Strategy<Value = ActRefused> {
                     component,
                     version,
                     channel,
-                    environment,
+                    installation,
                     index,
                     source,
                     words,
@@ -570,19 +578,27 @@ fn refusal() -> impl Strategy<Value = ActRefused> {
 
 fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
     use proptest::option::of;
-    let environment = (component(), environment(), channel_name(), of(applied_by())).prop_map(
-        |(component, environment, channel, applied_by)| PolicyEnvironment {
-            component,
-            environment,
-            channel,
-            applied_by,
-        },
-    );
+    let installation = (
+        component(),
+        installation(),
+        channel_name(),
+        of(applied_by()),
+        of(address()),
+    )
+        .prop_map(|(component, installation, channel, applied_by, address)| {
+            PolicyInstallation {
+                component,
+                installation,
+                channel,
+                applied_by,
+                address,
+            }
+        });
     let channel = (
         component(),
         channel_name(),
         of(channel_name()),
-        prop::collection::vec(self::environment(), 0..2),
+        prop::collection::vec(self::installation(), 0..2),
     )
         .prop_map(|(component, channel, bound_to, after)| PolicyChannel {
             component,
@@ -593,14 +609,14 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
     (
         branch(),
         revision(),
-        prop::collection::vec(environment, 0..3),
+        prop::collection::vec(installation, 0..3),
         prop::collection::vec(channel, 0..3),
     )
         .prop_map(
-            |(branch, revision, environments, channels)| DeclaredPolicy {
+            |(branch, revision, installations, channels)| DeclaredPolicy {
                 branch,
                 revision,
-                environments,
+                installations,
                 channels,
             },
         )
@@ -610,15 +626,15 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
 /// policy.
 pub(crate) fn record() -> impl Strategy<Value = Record> {
     let report = (
-        environment(),
+        installation(),
         component(),
         channel_name(),
         digest(),
         envelope(),
     )
         .prop_map(
-            |(environment, component, channel, index, envelope)| EnvironmentReport {
-                environment,
+            |(installation, component, channel, index, envelope)| InstallationReport {
+                installation,
                 component,
                 channel,
                 index,

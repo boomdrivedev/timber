@@ -1,4 +1,4 @@
-//! An environment's newest report read from the reports the keeper holds,
+//! An installation's newest report read from the reports the keeper holds,
 //! over the fakes: one property over every record of reports, and the
 //! keeper's reports as last read never acted on
 //! (a-pushed-machines-report-is-a-claim-beside-its-version). The newest
@@ -11,8 +11,8 @@ use proptest::prelude::*;
 use timber_core::{newest, Newest, Reported};
 use timber_fakes::{FakeSigner, Fakes};
 use timber_seams::{
-    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, EnvironmentName,
-    EnvironmentReport, Ledger, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult,
+    ChannelName, Claim, ClaimKind, ComponentName, Digest, Envelope, InstallationName,
+    InstallationReport, Ledger, Made, NamedSigner, Record, Revision, Seam, SeamError, SeamResult,
     Signer, SignerId, Source, Version, Why,
 };
 
@@ -51,8 +51,8 @@ fn lib() -> ComponentName {
     ComponentName::new("lib")
 }
 
-fn srv() -> EnvironmentName {
-    EnvironmentName::new("srv")
+fn srv() -> InstallationName {
+    InstallationName::new("srv")
 }
 
 /// The index of `version` of `lib`.
@@ -113,7 +113,7 @@ fn made() -> impl Strategy<Value = Applied> {
 fn kept(fakes: &Fakes, made: &Applied) -> Newest {
     let version = if made.second { "0.2.0" } else { "0.1.0" };
     let report = Reported {
-        environment: EnvironmentName::new(if made.srv { "srv" } else { "eu" }),
+        installation: InstallationName::new(if made.srv { "srv" } else { "eu" }),
         component: ComponentName::new(if made.lib { "lib" } else { "web" }),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -141,8 +141,8 @@ fn kept(fakes: &Fakes, made: &Applied) -> Newest {
     }
     fakes
         .ledger
-        .record(&Record::Report(EnvironmentReport {
-            environment: report.environment.clone(),
+        .record(&Record::Report(InstallationReport {
+            installation: report.installation.clone(),
             component: report.component.clone(),
             channel: report.channel.clone(),
             index: report.index.clone(),
@@ -195,14 +195,14 @@ impl Signer for KeyService {
 }
 
 proptest! {
-    /// Whatever reports the keeper holds, an environment's newest is told
-    /// from its own reports alone, of its environment and component, the
+    /// Whatever reports the keeper holds, an installation's newest is told
+    /// from its own reports alone, of its installation and component, the
     /// latest by the moment its apply names, never by the machine's clock,
     /// the later recorded where two name one moment; each told in that
     /// order until one counts through a signer the policy lets claim a
     /// report, and none older told. One whose signer cannot be told before
     /// one counts is unreadable naming it and its key, since it may be the
-    /// newest; none counting is absent naming the environment, saying so
+    /// newest; none counting is absent naming the installation, saying so
     /// where the policy lets no signer claim a report; and the store is
     /// asked nothing
     /// (a-claim-counts-only-through-a-signer-the-policy-names,
@@ -256,7 +256,7 @@ proptest! {
                 };
                 prop_assert_eq!(&u.source, &Source::new(Seam::Signer, "kms"));
                 prop_assert!(u.what.contains(untold.claim.as_str()), "{}", u.what);
-                prop_assert!(u.what.contains("environment srv of lib"), "{}", u.what);
+                prop_assert!(u.what.contains("installation srv of lib"), "{}", u.what);
                 prop_assert!(u.what.contains(KEY), "{}", u.what);
                 prop_assert_eq!(asked.get(), 1);
             }
@@ -268,7 +268,7 @@ proptest! {
                 let Err(SeamError::Absent(a)) = &answer else {
                     panic!("no counted report answered {answer:?}")
                 };
-                prop_assert!(a.what.contains("environment srv of lib"), "{}", a.what);
+                prop_assert!(a.what.contains("installation srv of lib"), "{}", a.what);
                 prop_assert!(
                     !a.what.contains("the policy lets no signer claim a report"),
                     "{}", a.what

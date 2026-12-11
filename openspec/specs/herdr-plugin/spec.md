@@ -24,41 +24,11 @@ them.
 - **WHEN** the process answers an empty list of repositories
 - **THEN** the pane says the host knows no repository yet, and that a repository appears once a timber command run in a checkout of it names it
 
-### Requirement: Opening a row shows that repository whole
-
-Opening a row SHALL show the repository's own answer as the process
-gives it at its path: the branch and the landed revision the policy was
-read at, and how the landing was read; each channel with its version or
-that it is empty, and the chain of promotions that put it there, newest
-first; its environments, as "An opened row shows every environment"
-says; and what this host published. A key SHALL return to every
-repository.
-
-#### Scenario: A row opened and closed
-
-- **WHEN** the person opens the row of `o/r`
-- **THEN** the pane shows `o/r`'s branch, landed revision, each channel with its version and its chain newest first (the version moved from, who asked, when, and the claim), each environment and what this host published, and the back key returns to every repository
-
-#### Scenario: A repository whose checkout is gone
-
-- **WHEN** the person opens the row of a repository the process answers absent at its own path
-- **THEN** the pane shows the absence with the process's words, and the back key returns to every repository
-
-#### Scenario: An environment behind
-
-- **WHEN** the person opens a repository whose answer holds `srv` behind, running 0.2.0 where its channel is at 0.4.0, with the notes of 0.3.0 and 0.4.0
-- **THEN** the pane shows `srv` behind, what it runs and since when, what it should run, and both versions' notes beneath it, as the answer gives them
-
-#### Scenario: An environment that cannot be read
-
-- **WHEN** the person opens a repository whose answer holds `desk` unread, saying no counted report names it
-- **THEN** the pane shows `desk` as cannot be read with those words, and neither as running what it should nor as behind
-
 ### Requirement: The four answers are never confused
 
 The pane SHALL render a value, an absence, a refusal and an unreadable
 answer each in its own words, wherever one stands. That includes the
-whole document, a row, a channel's head or chain, the environments, and
+whole document, a row, a channel's head or chain, the installations, and
 what was published. Each SHALL carry the source's own words verbatim
 (58, 59).
 
@@ -128,14 +98,14 @@ answers, the pane SHALL say so with what answered, and start nothing
 ### Requirement: The plugin computes no answer of its own
 
 The plugin SHALL render the documents the process answers and nothing
-else. It SHALL NOT count environments, read a channel's head from its
+else. It SHALL NOT count installations, read a channel's head from its
 chain, compare versions, or turn one answer into another. It SHALL NOT
 read a store, a ledger, a policy or git, or run any timber command but
 `timber serve` (56, core.31, core.32).
 
 #### Scenario: Counts come from the answer
 
-- **WHEN** a row's environment counts in the process's answer disagree with the repository's own environments' part
+- **WHEN** a row's installation counts in the process's answer disagree with the repository's own installations' part
 - **THEN** the row shows the row's counts as answered, and the opened repository shows its own part as answered
 
 #### Scenario: Nothing but the process is asked
@@ -166,48 +136,12 @@ pane renders SHALL be the one the process makes for the same host (57,
 #### Scenario: The binary's own documents
 
 - **WHEN** the root and a repository's answers are made for a scratch host whose repository declares two channels with promotions in the drive's store and has no record of a publish
-- **THEN** they equal the documents the plugin's tests render, apart from times, revisions and digests, and the pane's frames of them show every channel, version, promotion, the environments' answer and the absent record
-
-### Requirement: A row shows every channel's head and the environments' counts as counted
-
-Each row SHALL name the repository by its owner and name. It SHALL show
-each channel's component, name, and the version it is at or that it is
-empty. It SHALL show the environments' four counts as the process
-answers them: running what they should, behind, waiting on a person,
-and cannot be read (132).
-
-#### Scenario: A repository with two channels
-
-- **WHEN** a row's heads name `beta` at version `1.2.0` and `stable` empty, and its environments answer counts of 3, 1, 1 and 0
-- **THEN** the row shows `beta 1.2.0`, `stable` empty, and the four counts under their four words
-
-#### Scenario: Environments whose part cannot be read
-
-- **WHEN** a row's environments are answered unreadable because the landing cannot be read
-- **THEN** the row shows that they cannot be read, with the process's words, and shows no count, zero included
-
-#### Scenario: A repository that declares no environment
-
-- **WHEN** a row's environments answer counts of 0, 0, 0 and 0
-- **THEN** the row shows the four counts as answered
-
-### Requirement: An opened row shows every environment
-
-An opened row SHALL show the environments' four counts and every
-environment with its state, what it should run, what it runs and since
-when or why that cannot be read, what it waits on, and beside one that
-is behind the notes of every version between, as the repository's
-answer gives them.
-
-#### Scenario: The environments of an opened row
-
-- **WHEN** the person opens the row of `o/r`, whose answer holds `srv` running what it should and `prod` waiting on a person
-- **THEN** the pane shows the four counts, `srv` with its state, what it should run and what it runs and since when, and `prod` with its state and what it waits on
+- **THEN** they equal the documents the plugin's tests render, apart from times, revisions and digests, and the pane's frames of them show every channel, version, promotion, the installations' answer and the absent record
 
 ### Requirement: The pane shows the drive, its store and the store's sync
 
 A repository's view SHALL show, between its channels and its
-environments, the drive its answer was read from, the drive's store, and
+installations, the drive its answer was read from, the drive's store, and
 the store's sync in the words `timber status` prints: no backend; or
 whether the store is connected and how many events wait to go, with its
 last failure, the cloud's refusal of its token and of a push, each with
@@ -223,3 +157,69 @@ word (`a-refused-push-waits-on-its-copy-and-is-shown`).
 
 - **WHEN** a repository's answer holds a sync answered unreadable
 - **THEN** the view shows the drive and its store, then `unreadable` and the keeper's words, and every other part as answered
+
+### Requirement: Opening a row shows that repository's whole answer
+
+Opening a row SHALL show the repository's own answer as the process
+gives it at its path: the branch and the landed revision the policy was
+read at, and how the landing was read; each channel with its version or
+that it is empty, and the chain of promotions that put it there, newest
+first; its installations, as "An opened row shows every installation"
+says; and what this host published. A key SHALL return to every
+repository.
+
+#### Scenario: A row opened and closed
+
+- **WHEN** the person opens the row of `o/r`
+- **THEN** the pane shows `o/r`'s branch, landed revision, each channel with its version and its chain newest first (the version moved from, who asked, when, and the claim), each installation and what this host published, and the back key returns to every repository
+
+#### Scenario: A repository whose checkout is gone
+
+- **WHEN** the person opens the row of a repository the process answers absent at its own path
+- **THEN** the pane shows the absence with the process's words, and the back key returns to every repository
+
+#### Scenario: An installation behind
+
+- **WHEN** the person opens a repository whose answer holds `srv` behind, running 0.2.0 where its channel is at 0.4.0, with the notes of 0.3.0 and 0.4.0
+- **THEN** the pane shows `srv` behind, what it runs and since when, what it should run, and both versions' notes beneath it, as the answer gives them
+
+#### Scenario: An installation that cannot be read
+
+- **WHEN** the person opens a repository whose answer holds `desk` unread, saying no counted report names it
+- **THEN** the pane shows `desk` as cannot be read with those words, and neither as running what it should nor as behind
+
+### Requirement: A row shows every channel's head and the installations' counts as counted
+
+Each row SHALL name the repository by its owner and name. It SHALL show
+each channel's component, name, and the version it is at or that it is
+empty. It SHALL show the installations' four counts as the process
+answers them: running what they should, behind, waiting on a person,
+and cannot be read (132).
+
+#### Scenario: A repository with two channels
+
+- **WHEN** a row's heads name `beta` at version `1.2.0` and `stable` empty, and its installations answer counts of 3, 1, 1 and 0
+- **THEN** the row shows `beta 1.2.0`, `stable` empty, and the four counts under their four words
+
+#### Scenario: Installations whose part cannot be read
+
+- **WHEN** a row's installations are answered unreadable because the landing cannot be read
+- **THEN** the row shows that they cannot be read, with the process's words, and shows no count, zero included
+
+#### Scenario: A repository that declares no installation
+
+- **WHEN** a row's installations answer counts of 0, 0, 0 and 0
+- **THEN** the row shows the four counts as answered
+
+### Requirement: An opened row shows every installation
+
+An opened row SHALL show the installations' four counts and every
+installation with its state, what it should run, what it runs and since
+when or why that cannot be read, what it waits on, and beside one that
+is behind the notes of every version between, as the repository's
+answer gives them.
+
+#### Scenario: The installations of an opened row
+
+- **WHEN** the person opens the row of `o/r`, whose answer holds `srv` running what it should and `prod` waiting on a person
+- **THEN** the pane shows the four counts, `srv` with its state, what it should run and what it runs and since when, and `prod` with its state and what it waits on

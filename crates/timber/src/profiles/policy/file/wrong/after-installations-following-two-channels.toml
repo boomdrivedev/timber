@@ -1,0 +1,10 @@
+# An installation after two that follow two channels.
+[installations.us]
+channel = "stable"
+
+[installations.asia]
+channel = "beta"
+
+[installations.eu]
+channel = "stable"
+after = ["us", "asia"]

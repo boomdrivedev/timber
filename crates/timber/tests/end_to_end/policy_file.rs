@@ -168,18 +168,19 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
     text
 }
 
-/// The policy file declaring `environments`, no component declared:
-/// each environment's table naming its channel, and where it waits
+/// The policy file declaring `installations`, no component declared:
+/// each installation's table naming its channel, and where it waits
 /// `policy = "manual"` and its signers as approvers, each under
 /// `[signers]` as one that may claim a promotion, since an approver signs
 /// a person's move; its target under its profile's one key, the target's
 /// settings as an inline table; what runs its apply as `runs`, one key
-/// naming it, and no `runs` where it names none; and each channel one of
+/// naming it, and no `runs` where it names none; its address as
+/// `address`, and no `address` where it names none; and each channel one of
 /// them names that is not among `given`, declared moving by a promotion
 /// alone.
-fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> String {
+fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> String {
     let mut text = String::new();
-    let mut approvers: Vec<&str> = environments
+    let mut approvers: Vec<&str> = installations
         .iter()
         .flat_map(|e| e.waits_on.iter().flatten())
         .map(|a| a.as_str())
@@ -192,7 +193,7 @@ fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> St
             quoted(&format!("{id}'s key"))
         ));
     }
-    let mut named: Vec<&ChannelName> = environments
+    let mut named: Vec<&ChannelName> = installations
         .iter()
         .map(|e| &e.channel)
         .filter(|c| !given.iter().any(|g| g.channel.name == **c))
@@ -202,13 +203,13 @@ fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> St
     for channel in named {
         text.push_str(&format!("[channels.{channel}]\nrequire = []\n\n"));
     }
-    for environment in environments {
+    for installation in installations {
         text.push_str(&format!(
-            "[environments.{}]\nchannel = {}\n",
-            environment.name,
-            quoted(environment.channel.as_str())
+            "[installations.{}]\nchannel = {}\n",
+            installation.name,
+            quoted(installation.channel.as_str())
         ));
-        if let Some(waits_on) = &environment.waits_on {
+        if let Some(waits_on) = &installation.waits_on {
             text.push_str("policy = \"manual\"\n");
             if !waits_on.is_empty() {
                 text.push_str(&format!(
@@ -217,18 +218,21 @@ fn environments_file(environments: &[Declares], given: &[DeclaredChannel]) -> St
                 ));
             }
         }
-        if let Some(target) = &environment.target {
+        if let Some(target) = &installation.target {
             let settings = toml::Value::try_from(&target.settings)
                 .expect("the settings the suite declares are TOML's");
             text.push_str(&format!("target.{} = {settings}\n", target.profile));
         }
-        if let Some(applied_by) = &environment.applied_by {
+        if let Some(applied_by) = &installation.applied_by {
             let (key, name) = match applied_by {
                 AppliedBy::Ci(name) => ("ci", name),
                 AppliedBy::Kind(name) => ("kind", name),
                 AppliedBy::Schedule(name) => ("schedule", name),
             };
             text.push_str(&format!("runs = {{ {key} = {} }}\n", quoted(name)));
+        }
+        if let Some(address) = &installation.address {
+            text.push_str(&format!("address = {}\n", quoted(address.as_str())));
         }
         text.push('\n');
     }
@@ -331,14 +335,14 @@ impl PolicyRig for PolicyFileRig {
             .collect()
     }
 
-    /// The policy file declaring `environments`, committed.
-    fn environments(&self, environments: &[Declares]) -> Revision {
+    /// The policy file declaring `installations`, committed.
+    fn installations(&self, installations: &[Declares]) -> Revision {
         let repo = &self.scratch.repo;
         repo.write(
             POLICY_FILE,
-            &environments_file(environments, &self.given(&[])),
+            &installations_file(installations, &self.given(&[])),
         );
-        Revision::new(repo.commit("chore: the environments"))
+        Revision::new(repo.commit("chore: the installations"))
     }
 
     /// The policy file writing `declarations`, committed.
@@ -477,7 +481,7 @@ fn the_file_is_read_with_git_at_the_revision_alone() {
         ),
         "a revision with no file answers no policy for acceptance"
     );
-    assert_eq!(policy.environments(&none), Ok(vec![]));
+    assert_eq!(policy.installations(&none), Ok(vec![]));
 
     let missing = Revision::new("0000000000000000000000000000000000000001");
     let absent = SeamError::absent(
@@ -489,7 +493,7 @@ fn the_file_is_read_with_git_at_the_revision_alone() {
         Err(absent.clone())
     );
     assert_eq!(policy.channels(&missing), Err(absent.clone()));
-    assert_eq!(policy.environments(&missing), Err(absent.clone()));
+    assert_eq!(policy.installations(&missing), Err(absent.clone()));
     assert_eq!(policy.cache_kept(&missing), Err(absent));
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
 }

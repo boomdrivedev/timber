@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/nix_fleet/push/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/nix_fleet/push/wrong/a-machine-holding-a-dot.toml
 ---
-read: the target (clan) could not read setting machine of environment srv of swancloud-srv; it said: machine is "srv.local", and a machine is named by letters, digits, `-` and `_`: it holds `.`
+read: the target (clan) could not read setting machine of installation srv of swancloud-srv; it said: machine is "srv.local", and a machine is named by letters, digits, `-` and `_`: it holds `.`

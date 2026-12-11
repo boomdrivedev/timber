@@ -6,7 +6,7 @@
 //! as the real one does (a-fake-is-proved-by-its-seams-suite-alone).
 
 use serde_json::Value;
-use timber_seams::{Adapters, Digest, Environment, Seam, SeamError, TargetProfile, Verified};
+use timber_seams::{Adapters, Digest, Installation, Seam, SeamError, TargetProfile, Verified};
 
 use crate::{ok, Rig, Scenario};
 
@@ -24,8 +24,8 @@ pub trait AdaptersRig: Rig {
     /// definition holds, and that key.
     fn foreign_definition(&self) -> (TargetProfile, Value, String);
 
-    /// An environment whose target table gives the definition's settings.
-    fn environment(&self) -> Environment;
+    /// An installation whose target table gives the definition's settings.
+    fn installation(&self) -> Installation;
 
     /// The version at `digest`, verified as the core hands it to a target
     /// after its verify (a-reconciler-verifies-before-every-apply).
@@ -56,26 +56,26 @@ fn a_definition_the_maker_reads(rig: &dyn AdaptersRig) {
         rig.adapters().defined(&name, &definition),
         &format!("the maker of a definition of {name} that reads"),
     );
-    let environment = rig.environment();
+    let installation = rig.installation();
     let head = Digest::of(b"the head");
     assert_eq!(
         ok(
-            target.desired(&environment, &|| Ok(head.clone())),
+            target.desired(&installation, &|| Ok(head.clone())),
             "desired of the target made"
         ),
         head,
         "the target made answered another digest than the head handed"
     );
     ok(
-        target.apply(&environment, &rig.verified(&head)),
+        target.apply(&installation, &rig.verified(&head)),
         "apply of the target made",
     );
     assert_eq!(
-        ok(target.current(&environment), "current of the target made"),
+        ok(target.current(&installation), "current of the target made"),
         head,
         "the target made runs another digest than it applied"
     );
-    let running = ok(target.report(&environment), "report of the target made");
+    let running = ok(target.report(&installation), "report of the target made");
     assert_eq!(running.digest, head, "the report names another digest");
     assert!(
         !running.converged_at.is_empty(),

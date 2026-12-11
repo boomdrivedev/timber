@@ -4,16 +4,16 @@
 //! a-versions-notes-are-rendered-by-the-version-rules-tool): each one HTML
 //! document, its styles inline and no script, rendered from one answer of
 //! the core and nothing else (every-surface-renders-the-one-cores-answer),
-//! every environment with the notes between among it. Every string is
+//! every installation with the notes between among it. Every string is
 //! escaped, and every refusal and unreadable answer is shown with the
 //! source's own words in a `<pre>` of their own.
 
 use std::fmt::Write as _;
 
 use timber_core::{
-    Between, Channel, ChannelStatus, Channels, Direction, EnvironmentCounts, EnvironmentStatus,
-    Environments, HeadAt, Logged, MovesOn, Overview, Repositories, RepositoryName, Row, State,
-    Status,
+    Between, Channel, ChannelStatus, Channels, Direction, HeadAt, InstallationCounts,
+    InstallationStatus, Installations, Logged, MovesOn, Overview, Repositories, RepositoryName,
+    Row, State, Status,
 };
 use timber_seams::{
     ComponentName, Digest, Moves, Promotion, Read, SeamError, SeamResult, StoreSync,
@@ -84,7 +84,7 @@ fn link(repository: &RepositoryName) -> String {
 
 /// The root's page, from every repository the host knows: one row each,
 /// the repository linked to its own page, every channel's head, and the
-/// environments' four counts or the answer given in their place; a row's
+/// installations' four counts or the answer given in their place; a row's
 /// own answer spanning the row.
 pub fn root(answer: &SeamResult<Repositories>) -> String {
     let mut body = String::from("<h1>Every repository on this host</h1>\n");
@@ -102,7 +102,7 @@ pub fn root(answer: &SeamResult<Repositories>) -> String {
                 );
             } else {
                 body.push_str(
-                    "<table>\n<tr><th>repository</th><th>channels</th><th>environments</th></tr>\n",
+                    "<table>\n<tr><th>repository</th><th>channels</th><th>installations</th></tr>\n",
                 );
                 for row in &repositories.repositories {
                     match row {
@@ -154,14 +154,14 @@ fn row_html(body: &mut String, row: &Row) {
         body,
         "<tr><td>{}</td><td>{heads}</td><td>{}</td></tr>",
         link(&row.repository),
-        environments(&row.environments)
+        installations(&row.installations)
     );
 }
 
 /// `repository`'s page, from its status answer: its channels by
 /// component, each with its version or empty or its own answer and its
 /// chain newest first, each promotion with the notes of the version it
-/// moved to, then every environment with the notes between beside one
+/// moved to, then every installation with the notes between beside one
 /// that is behind, and what this host published, each version with its
 /// notes beneath it
 /// (status-reads-what-an-environment-runs-from-its-reports,
@@ -205,7 +205,7 @@ fn overview_html(body: &mut String, overview: &Overview, drive: Option<&DriveId>
         }
     }
     store_html(body, drive, &overview.sync);
-    environments_html(body, &overview.environments);
+    installations_html(body, &overview.installations);
     body.push_str("<h2>Published from this host</h2>\n");
     published(body, &overview.published);
 }
@@ -407,15 +407,15 @@ fn notes_html(notes: &SeamResult<String>) -> String {
     }
 }
 
-/// The environments' four counts, then a table of every environment: the
+/// The installations' four counts, then a table of every installation: the
 /// channel it follows, its state, what it runs and since when, what it
 /// should run and what its channel moves on, and beside one that is
 /// behind the versions between, each with its notes escaped in a `<pre>`;
 /// or the part's own answer
 /// (status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn environments_html(body: &mut String, answer: &SeamResult<Environments>) {
-    body.push_str("<h2>Environments</h2>\n");
+fn installations_html(body: &mut String, answer: &SeamResult<Installations>) {
+    body.push_str("<h2>Installations</h2>\n");
     let part = match answer {
         Ok(part) => part,
         Err(not) => {
@@ -423,30 +423,30 @@ fn environments_html(body: &mut String, answer: &SeamResult<Environments>) {
             return;
         }
     };
-    let _ = writeln!(body, "<p>{}</p>", environments(&Ok(part.counts.clone())));
-    if part.environments.is_empty() {
-        body.push_str("<p>The policy declares no environment.</p>\n");
+    let _ = writeln!(body, "<p>{}</p>", installations(&Ok(part.counts.clone())));
+    if part.installations.is_empty() {
+        body.push_str("<p>The policy declares no installation.</p>\n");
         return;
     }
     body.push_str(
-        "<table>\n<tr><th>environment</th><th>follows</th><th>state</th><th>runs</th>\
+        "<table>\n<tr><th>installation</th><th>follows</th><th>state</th><th>runs</th>\
          <th>should run</th><th>moves on</th></tr>\n",
     );
-    for environment in &part.environments {
-        environment_html(body, environment);
+    for installation in &part.installations {
+        installation_html(body, installation);
     }
     body.push_str("</table>\n");
 }
 
-/// One environment's row, each answer in its own cell with its source's
+/// One installation's row, each answer in its own cell with its source's
 /// words, a reason its state gives that no other cell shows beside the
 /// state; then, where it is behind, the versions between on a row of
 /// their own (absent-refused-and-unreadable-are-three-answers,
 /// an-environment-that-waits-converges-only-by-a-promotion,
 /// status-reads-what-an-environment-runs-from-its-reports).
-fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
+fn installation_html(body: &mut String, installation: &InstallationStatus) {
     let mut shown: Vec<&SeamError> = Vec::new();
-    let runs = match &environment.runs {
+    let runs = match &installation.runs {
         Ok(runs) => {
             let mut cell = format!(
                 "{} <code>{}</code> since {}",
@@ -469,19 +469,19 @@ fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
             self::not(not)
         }
     };
-    let should = match &environment.should {
+    let should = match &installation.should {
         Ok(at) => head_html(at),
         Err(not) => {
             shown.push(not);
             self::not(not)
         }
     };
-    let moves_on = match &environment.moves_on {
+    let moves_on = match &installation.moves_on {
         Some(MovesOn::Asking { bound_to, at }) => {
-            let whom = if environment.approvers.is_empty() {
+            let whom = if installation.approvers.is_empty() {
                 "any signer that may claim a promotion".to_string()
             } else {
-                environment
+                installation
                     .approvers
                     .iter()
                     .map(|a| escape(a.as_str()))
@@ -507,7 +507,7 @@ fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
         ),
         None => String::new(),
     };
-    let state = match &environment.state {
+    let state = match &installation.state {
         Ok(State::Converged) => "running what it should".to_string(),
         Ok(State::Behind) => "behind".to_string(),
         Ok(State::Waiting) => "waiting on a person".to_string(),
@@ -518,11 +518,11 @@ fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
         body,
         "<tr><td>{}</td><td>{}/{}</td><td>{state}</td><td>{runs}</td><td>{should}</td>\
          <td>{moves_on}</td></tr>",
-        escape(environment.environment.as_str()),
-        escape(environment.component.as_str()),
-        escape(environment.channel.as_str())
+        escape(installation.installation.as_str()),
+        escape(installation.component.as_str()),
+        escape(installation.channel.as_str())
     );
-    if let Some(between) = &environment.between {
+    if let Some(between) = &installation.between {
         let _ = writeln!(
             body,
             "<tr><td></td><td colspan=\"5\">{}</td></tr>",
@@ -531,7 +531,7 @@ fn environment_html(body: &mut String, environment: &EnvironmentStatus) {
     }
 }
 
-/// Where a channel's head puts an environment: a version and its index,
+/// Where a channel's head puts an installation: a version and its index,
 /// or empty.
 fn head_html(at: &HeadAt) -> String {
     match at {
@@ -574,9 +574,9 @@ fn between_html(answer: &SeamResult<Between>) -> String {
     html
 }
 
-/// The environments' four counts, or the part's own answer
+/// The installations' four counts, or the part's own answer
 /// (status-reads-what-an-environment-runs-from-its-reports).
-pub fn environments(answer: &SeamResult<EnvironmentCounts>) -> String {
+pub fn installations(answer: &SeamResult<InstallationCounts>) -> String {
     match answer {
         Ok(counts) => format!(
             "{} running what they should, {} behind, {} waiting on a person, {} unreadable",

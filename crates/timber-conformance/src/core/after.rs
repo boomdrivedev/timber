@@ -1,8 +1,8 @@
 //! The after group: what an apply reports and what a channel an `after`
 //! makes does with it, over the fakes: a converged apply's report signed
 //! by the host and attached beside the index, an unread report signing
-//! nothing, an environment's newest report across a rollback, and an
-//! environment that comes after another, whose channel moves only to what
+//! nothing, an installation's newest report across a rollback, and an
+//! installation that comes after another, whose channel moves only to what
 //! the first last reported it runs
 //! (timber-signs-only-what-its-own-party-observed,
 //! a-channel-is-its-component-and-its-name,
@@ -17,8 +17,8 @@ use timber_core::{
 use timber_fakes::{FakeTarget, SignerOp};
 use timber_seams::{
     Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, EnvironmentName, NamedSigner, Required, RequiredClaim, SeamError,
-    SeamResult, SignerId, TargetProfile, TargetTable, Version, Why,
+    DeclaredInstallation, Digest, InstallationName, NamedSigner, Required, RequiredClaim,
+    SeamError, SeamResult, SignerId, TargetProfile, TargetTable, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -60,14 +60,14 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
 /// The one component of the world, `repository`.
 const COMPONENT: &str = "repository";
 
-/// The environment the report scenarios apply, following `stable`.
+/// The installation the report scenarios apply, following `stable`.
 const SRV: &str = "srv";
 
-/// The environment that waits on an approver, on `stable`, its own
+/// The installation that waits on an approver, on `stable`, its own
 /// channel named for it.
 const FIRST: &str = "first";
 
-/// The environment that comes after `first`, its own channel named for
+/// The installation that comes after `first`, its own channel named for
 /// it.
 const SECOND: &str = "second";
 
@@ -77,8 +77,8 @@ const DESK: &str = "desk";
 /// When the fake target's apply converges.
 const CONVERGED: &str = "2026-11-06T09:00:00Z";
 
-fn environment(name: &str) -> EnvironmentName {
-    EnvironmentName::new(name)
+fn installation(name: &str) -> InstallationName {
+    InstallationName::new(name)
 }
 
 fn channel(name: &str) -> ChannelId {
@@ -157,8 +157,8 @@ fn declares(world: &FakeWorld, name: &str, channel: ChannelId) {
 fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, approvers: &[&str]) {
     world.fakes.policy.declares_at(
         &world.head,
-        DeclaredEnvironment {
-            name: environment(name),
+        DeclaredInstallation {
+            name: installation(name),
             channel,
             waits,
             approvers: approvers.iter().map(|a| SignerId::new(*a)).collect(),
@@ -168,6 +168,7 @@ fn declared(world: &FakeWorld, name: &str, channel: ChannelId, waits: bool, appr
                 definition: None,
             }),
             applied_by: None,
+            address: None,
         },
     );
 }
@@ -217,7 +218,7 @@ fn applied(world: &FakeWorld, name: &str, at: u64) -> SeamResult<Applied> {
         &ApplyAsk {
             branch: world.main.clone(),
             component: None,
-            environment: environment(name),
+            installation: installation(name),
             signer: SignerId::new(HOST),
             at,
         },
@@ -229,7 +230,7 @@ fn applied(world: &FakeWorld, name: &str, at: u64) -> SeamResult<Applied> {
 fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<Newest> {
     newest(
         &world.seams(),
-        &environment(name),
+        &installation(name),
         &component(),
         &[reporter()],
     )
@@ -281,7 +282,7 @@ fn a_converged_apply_reports(world: &FakeWorld) {
     assert_eq!(
         Reported::of(&claim),
         Some(Reported {
-            environment: environment(SRV),
+            installation: installation(SRV),
             component: component(),
             channel: ChannelName::new(STABLE),
             version: Version::new("0.2.0"),
@@ -370,7 +371,7 @@ fn desk_moves_first(world: &FakeWorld, to: To, step: &str) {
     );
 }
 
-/// The policy's move on the environments' reports, the host asking at
+/// The policy's move on the installations' reports, the host asking at
 /// `at`; the one channel's answer, which must name `second`.
 fn follows_first(world: &FakeWorld, at: u64, step: &str) -> SeamResult<After> {
     let follows = ok(
@@ -412,7 +413,7 @@ pub(crate) fn never_ahead(world: &FakeWorld, step: &str) {
     );
 }
 
-/// The world of an environment that comes after another: [`published`],
+/// The world of an installation that comes after another: [`published`],
 /// `first` declared manual on `stable` with its own channel, which `desk`
 /// alone may ask to move, and `second` declared after `first` with its
 /// own channel, bound to `first`'s, promoted by the host and requiring a
@@ -425,7 +426,7 @@ fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
     );
     world.fakes.policy.after(
         &channel(SECOND),
-        &[environment(FIRST)],
+        &[installation(FIRST)],
         &[reporter()],
         bound(vec![], FIRST, &[HOST], &[]),
     );
@@ -554,7 +555,7 @@ fn s16(world: &FakeWorld) {
         refusal.why,
         Why::MovesOnReports {
             channel: channel(SECOND),
-            after: vec![environment(FIRST)],
+            after: vec![installation(FIRST)],
         },
         "step 4: the refusal names other than second and first"
     );
@@ -577,7 +578,7 @@ mod tests {
 
     use super::*;
 
-    /// The scenario of an environment that comes after another fails
+    /// The scenario of an installation that comes after another fails
     /// naming the step and both indexes where second is moved to a
     /// version first has not reported.
     #[test]

@@ -1925,7 +1925,7 @@ mod tests {
             args: json!({
                 "repository": "acme/app",
                 "component": "lib",
-                "environment": "production",
+                "installation": "production",
                 "channel": "stable",
                 "index": about,
                 "digest": envelope.digest(),

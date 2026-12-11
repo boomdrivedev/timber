@@ -40,7 +40,7 @@ impl ::std::convert::From<::std::string::String> for Component {
         Self(value)
     }
 }
-///The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each environment with the channel it follows and what runs its apply, and each channel in force with its binding and the environments it comes after.
+///The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding and the installations it comes after.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -57,8 +57,8 @@ pub struct Declared {
     pub branch: ::std::string::String,
     ///Each channel in force, in the order the policy answers them; never a given held off.
     pub channels: ::std::vec::Vec<DeclaredChannelsItem>,
-    ///Each environment the policy declares, in the order the policy answers them.
-    pub environments: ::std::vec::Vec<DeclaredEnvironmentsItem>,
+    ///Each installation the policy declares, in the order the policy answers them.
+    pub installations: ::std::vec::Vec<DeclaredInstallationsItem>,
     pub repository: Repository,
     ///The landed revision that declares the policy.
     pub revision: Revision,
@@ -67,39 +67,42 @@ pub struct Declared {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredChannelsItem {
-    ///The environments of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.
-    pub after: ::std::vec::Vec<Environment>,
+    ///The installations of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.
+    pub after: ::std::vec::Vec<Installation>,
     ///The channel of the same component this one is bound to, or null where it moves on each publish or by a promotion alone.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub bound_to: ::std::option::Option<::std::string::String>,
     pub channel: Channel,
     pub component: Component,
 }
-///`DeclaredEnvironmentsItem`
+///`DeclaredInstallationsItem`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
-pub struct DeclaredEnvironmentsItem {
-    ///What runs the environment's apply, as the policy writes `runs`, or null where it writes none.
+pub struct DeclaredInstallationsItem {
+    ///The one https URL where the installation answers, as the policy writes `address`; left out where the policy gives none.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub address: ::std::option::Option<::std::string::String>,
+    ///What runs the installation's apply, as the policy writes `runs`, or null where it writes none.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub applied_by: ::std::option::Option<DeclaredEnvironmentsItemAppliedBy>,
-    ///The channel the environment follows: the one made for it where it waits or comes after another.
+    pub applied_by: ::std::option::Option<DeclaredInstallationsItemAppliedBy>,
+    ///The channel the installation follows: the one made for it where it waits or comes after another.
     pub channel: Channel,
-    ///The component of the channel the environment follows.
+    ///The component of the channel the installation follows.
     pub component: Component,
-    pub environment: Environment,
+    pub installation: Installation,
 }
-///What runs the environment's apply, as the policy writes `runs`, or null where it writes none.
+///What runs the installation's apply, as the policy writes `runs`, or null where it writes none.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
-pub struct DeclaredEnvironmentsItemAppliedBy {
+pub struct DeclaredInstallationsItemAppliedBy {
     ///The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.
-    pub by: DeclaredEnvironmentsItemAppliedByBy,
+    pub by: DeclaredInstallationsItemAppliedByBy,
     ///The binding's one name, as the policy writes it.
     pub name: ::std::string::String,
 }
 ///The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum DeclaredEnvironmentsItemAppliedByBy {
+pub enum DeclaredInstallationsItemAppliedByBy {
     #[serde(rename = "ci")]
     Ci,
     #[serde(rename = "kind")]
@@ -147,22 +150,22 @@ impl ::std::convert::From<::std::string::String> for Envelope {
         Self(value)
     }
 }
-///An environment, by the name its policy declares.
+///An installation, by the name its policy declares.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
-pub struct Environment(pub ::std::string::String);
-impl ::std::ops::Deref for Environment {
+pub struct Installation(pub ::std::string::String);
+impl ::std::ops::Deref for Installation {
     type Target = ::std::string::String;
     fn deref(&self) -> &::std::string::String {
         &self.0
     }
 }
-impl ::std::convert::From<Environment> for ::std::string::String {
-    fn from(value: Environment) -> Self {
+impl ::std::convert::From<Installation> for ::std::string::String {
+    fn from(value: Installation) -> Self {
         value.0
     }
 }
-impl ::std::convert::From<::std::string::String> for Environment {
+impl ::std::convert::From<::std::string::String> for Installation {
     fn from(value: ::std::string::String) -> Self {
         Self(value)
     }
@@ -265,12 +268,12 @@ pub struct Refused {
     ///The component the act was about, or null where it names none.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub component: ::std::option::Option<::std::string::String>,
-    ///The environment the act was about, or null where it names none.
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub environment: ::std::option::Option<::std::string::String>,
     ///The digest of the index the act was about, or null where it names none.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub index: ::std::option::Option<::std::string::String>,
+    ///The installation the act was about, or null where it names none.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub installation: ::std::option::Option<::std::string::String>,
     pub repository: Repository,
     ///The landed revision the act was of, or null where it names none.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -295,7 +298,7 @@ pub enum RefusedAct {
     #[serde(rename = "apply")]
     Apply,
 }
-///An apply signed a report of what an environment runs: the report's claim whole, as signed, about the index it converged on.
+///An apply signed a report of what an installation runs: the report's claim whole, as signed, about the index it converged on.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -306,15 +309,15 @@ pub enum RefusedAct {
 #[event(name = "v1.Reported")]
 #[serde(deny_unknown_fields)]
 pub struct Reported {
-    ///The channel the environment follows.
+    ///The channel the installation follows.
     pub channel: Channel,
     pub component: Component,
     ///The digest of the report's envelope.
     pub digest: Digest,
     pub envelope: Envelope,
-    pub environment: Environment,
     ///The digest of the index the report is about.
     pub index: Digest,
+    pub installation: Installation,
     pub repository: Repository,
 }
 ///The repository, as timber names it: the owner and the name of its landing's remote, lowercased, `<owner>/<name>`.
@@ -426,7 +429,7 @@ impl ::livestore_schema::SchemaType for DeclaredChannelsItem {
             (
                 "after",
                 <::std::vec::Vec<
-                    Environment,
+                    Installation,
                 > as ::livestore_schema::SchemaType>::schema(),
             ),
             (
@@ -440,33 +443,39 @@ impl ::livestore_schema::SchemaType for DeclaredChannelsItem {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for DeclaredEnvironmentsItem {
+impl ::livestore_schema::SchemaType for DeclaredInstallationsItem {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
             (
+                "address",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
                 "applied_by",
                 <::std::option::Option<
-                    DeclaredEnvironmentsItemAppliedBy,
+                    DeclaredInstallationsItemAppliedBy,
                 > as ::livestore_schema::SchemaType>::schema(),
             ),
             ("channel", <Channel as ::livestore_schema::SchemaType>::schema()),
             ("component", <Component as ::livestore_schema::SchemaType>::schema()),
-            ("environment", <Environment as ::livestore_schema::SchemaType>::schema()),
+            ("installation", <Installation as ::livestore_schema::SchemaType>::schema()),
         ])
     }
 }
-impl ::livestore_schema::SchemaType for DeclaredEnvironmentsItemAppliedBy {
+impl ::livestore_schema::SchemaType for DeclaredInstallationsItemAppliedBy {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
             (
                 "by",
-                <DeclaredEnvironmentsItemAppliedByBy as ::livestore_schema::SchemaType>::schema(),
+                <DeclaredInstallationsItemAppliedByBy as ::livestore_schema::SchemaType>::schema(),
             ),
             ("name", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
         ])
     }
 }
-impl ::livestore_schema::SchemaType for DeclaredEnvironmentsItemAppliedByBy {
+impl ::livestore_schema::SchemaType for DeclaredInstallationsItemAppliedByBy {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals(["ci", "kind", "schedule"])
     }
@@ -481,7 +490,7 @@ impl ::livestore_schema::SchemaType for Envelope {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
-impl ::livestore_schema::SchemaType for Environment {
+impl ::livestore_schema::SchemaType for Installation {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
@@ -567,12 +576,12 @@ impl ::livestore_schema::SchemaType for Version {
 pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
     number: 1,
     shared: ::std::option::Option::Some(
-        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"What version 1's events share: the repository each names, a component, a version, a commit, a digest, a channel, an environment, a signed envelope, and the source that answered.\",\n  \"$defs\": {\n    \"repository\": {\n      \"description\": \"The repository, as timber names it: the owner and the name of its landing's remote, lowercased, `<owner>/<name>`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[^/A-Z]+/[^/A-Z]+$\"\n    },\n    \"component\": {\n      \"description\": \"The component a version belongs to: the one its repository declares, or `repository` for a repository's one undeclared component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"version\": {\n      \"description\": \"A version of a component, as timber derived it from the history.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"A commit, as git names it.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"digest\": {\n      \"description\": \"A digest, `sha256:` and 64 lowercase hexadecimal digits.\",\n      \"type\": \"string\",\n      \"pattern\": \"^sha256:[0-9a-f]{64}$\"\n    },\n    \"channel\": {\n      \"description\": \"A channel, by its name under its component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"environment\": {\n      \"description\": \"An environment, by the name its policy declares.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"envelope\": {\n      \"description\": \"A signed claim's envelope whole, as signed: the base64 of its canonical JSON, the bytes whose SHA-256 is its digest.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"pattern\": \"^[A-Za-z0-9+/]*={0,2}$\"\n    },\n    \"source\": {\n      \"description\": \"The seam and the profile bound to it that answered, or the history or the host where no seam did.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"seam\", \"profile\"],\n      \"properties\": {\n        \"seam\": {\n          \"description\": \"The seam, or the history or the host.\",\n          \"type\": \"string\",\n          \"enum\": [\n            \"store\",\n            \"build\",\n            \"landing\",\n            \"signer\",\n            \"policy\",\n            \"projection\",\n            \"target\",\n            \"ledger\",\n            \"history\",\n            \"host\"\n          ]\n        },\n        \"profile\": {\n          \"description\": \"The profile bound to the seam, in the words its source names it by.\",\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"What version 1's events share: the repository each names, a component, a version, a commit, a digest, a channel, an installation, a signed envelope, and the source that answered.\",\n  \"$defs\": {\n    \"repository\": {\n      \"description\": \"The repository, as timber names it: the owner and the name of its landing's remote, lowercased, `<owner>/<name>`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[^/A-Z]+/[^/A-Z]+$\"\n    },\n    \"component\": {\n      \"description\": \"The component a version belongs to: the one its repository declares, or `repository` for a repository's one undeclared component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"version\": {\n      \"description\": \"A version of a component, as timber derived it from the history.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"A commit, as git names it.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"digest\": {\n      \"description\": \"A digest, `sha256:` and 64 lowercase hexadecimal digits.\",\n      \"type\": \"string\",\n      \"pattern\": \"^sha256:[0-9a-f]{64}$\"\n    },\n    \"channel\": {\n      \"description\": \"A channel, by its name under its component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"installation\": {\n      \"description\": \"An installation, by the name its policy declares.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"envelope\": {\n      \"description\": \"A signed claim's envelope whole, as signed: the base64 of its canonical JSON, the bytes whose SHA-256 is its digest.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"pattern\": \"^[A-Za-z0-9+/]*={0,2}$\"\n    },\n    \"source\": {\n      \"description\": \"The seam and the profile bound to it that answered, or the history or the host where no seam did.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"seam\", \"profile\"],\n      \"properties\": {\n        \"seam\": {\n          \"description\": \"The seam, or the history or the host.\",\n          \"type\": \"string\",\n          \"enum\": [\n            \"store\",\n            \"build\",\n            \"landing\",\n            \"signer\",\n            \"policy\",\n            \"projection\",\n            \"target\",\n            \"ledger\",\n            \"history\",\n            \"host\"\n          ]\n        },\n        \"profile\": {\n          \"description\": \"The profile bound to the seam, in the words its source names it by.\",\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
     ),
     files: &[
         (
             "Declared",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A policy a landing declares\",\n  \"description\": \"The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each environment with the channel it follows and what runs its apply, and each channel in force with its binding and the environments it comes after.\",\n  \"x-permission\": \"timber.publish\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"branch\", \"revision\", \"environments\", \"channels\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"branch\": {\n      \"description\": \"The branch that landed the revision.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision that declares the policy.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"environments\": {\n      \"description\": \"Each environment the policy declares, in the order the policy answers them.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"environment\", \"channel\", \"applied_by\"],\n        \"properties\": {\n          \"component\": {\n            \"description\": \"The component of the channel the environment follows.\",\n            \"$ref\": \"shared.schema.json#/$defs/component\"\n          },\n          \"environment\": { \"$ref\": \"shared.schema.json#/$defs/environment\" },\n          \"channel\": {\n            \"description\": \"The channel the environment follows: the one made for it where it waits or comes after another.\",\n            \"$ref\": \"shared.schema.json#/$defs/channel\"\n          },\n          \"applied_by\": {\n            \"description\": \"What runs the environment's apply, as the policy writes `runs`, or null where it writes none.\",\n            \"type\": [\"object\", \"null\"],\n            \"additionalProperties\": false,\n            \"required\": [\"by\", \"name\"],\n            \"properties\": {\n              \"by\": {\n                \"description\": \"The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.\",\n                \"type\": \"string\",\n                \"enum\": [\"ci\", \"kind\", \"schedule\"]\n              },\n              \"name\": {\n                \"description\": \"The binding's one name, as the policy writes it.\",\n                \"type\": \"string\",\n                \"minLength\": 1\n              }\n            }\n          }\n        }\n      }\n    },\n    \"channels\": {\n      \"description\": \"Each channel in force, in the order the policy answers them; never a given held off.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"channel\", \"bound_to\", \"after\"],\n        \"properties\": {\n          \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n          \"channel\": { \"$ref\": \"shared.schema.json#/$defs/channel\" },\n          \"bound_to\": {\n            \"description\": \"The channel of the same component this one is bound to, or null where it moves on each publish or by a promotion alone.\",\n            \"type\": [\"string\", \"null\"],\n            \"minLength\": 1\n          },\n          \"after\": {\n            \"description\": \"The environments of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.\",\n            \"type\": \"array\",\n            \"items\": { \"$ref\": \"shared.schema.json#/$defs/environment\" }\n          }\n        }\n      }\n    },\n    \"at\": {\n      \"description\": \"When the policy was recorded.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"environments\": [\n        {\n          \"component\": \"repository\",\n          \"environment\": \"production\",\n          \"channel\": \"stable\",\n          \"applied_by\": { \"by\": \"ci\", \"name\": \"github-actions\" }\n        }\n      ],\n      \"channels\": [\n        { \"component\": \"repository\", \"channel\": \"eu\", \"bound_to\": \"us\", \"after\": [\"us\"] },\n        { \"component\": \"repository\", \"channel\": \"stable\", \"bound_to\": null, \"after\": [] }\n      ],\n      \"at\": \"2026-12-07T09:25:05Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"environments\": [\n        { \"component\": \"lib\", \"environment\": \"site\", \"channel\": \"beta\", \"applied_by\": null }\n      ],\n      \"channels\": [\n        { \"component\": \"lib\", \"channel\": \"beta\", \"bound_to\": null, \"after\": [] },\n        { \"component\": \"lib\", \"channel\": \"stable\", \"bound_to\": null, \"after\": [] }\n      ],\n      \"at\": \"2026-12-07T09:31:40Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A policy a landing declares\",\n  \"description\": \"The policy a landed revision declares, recorded by its publish where it differs from the repository's newest: each installation with the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with its binding and the installations it comes after.\",\n  \"x-permission\": \"timber.publish\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"branch\", \"revision\", \"installations\", \"channels\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"branch\": {\n      \"description\": \"The branch that landed the revision.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision that declares the policy.\",\n      \"$ref\": \"shared.schema.json#/$defs/revision\"\n    },\n    \"installations\": {\n      \"description\": \"Each installation the policy declares, in the order the policy answers them.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"installation\", \"channel\", \"applied_by\"],\n        \"properties\": {\n          \"component\": {\n            \"description\": \"The component of the channel the installation follows.\",\n            \"$ref\": \"shared.schema.json#/$defs/component\"\n          },\n          \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n          \"channel\": {\n            \"description\": \"The channel the installation follows: the one made for it where it waits or comes after another.\",\n            \"$ref\": \"shared.schema.json#/$defs/channel\"\n          },\n          \"applied_by\": {\n            \"description\": \"What runs the installation's apply, as the policy writes `runs`, or null where it writes none.\",\n            \"type\": [\"object\", \"null\"],\n            \"additionalProperties\": false,\n            \"required\": [\"by\", \"name\"],\n            \"properties\": {\n              \"by\": {\n                \"description\": \"The binding: the repository's CI service, a kind that a host of the drive takes, or a scheduler on its own clock.\",\n                \"type\": \"string\",\n                \"enum\": [\"ci\", \"kind\", \"schedule\"]\n              },\n              \"name\": {\n                \"description\": \"The binding's one name, as the policy writes it.\",\n                \"type\": \"string\",\n                \"minLength\": 1\n              }\n            }\n          },\n          \"address\": {\n            \"description\": \"The one https URL where the installation answers, as the policy writes `address`; left out where the policy gives none.\",\n            \"type\": \"string\",\n            \"pattern\": \"^https://\\\\S+$\"\n          }\n        }\n      }\n    },\n    \"channels\": {\n      \"description\": \"Each channel in force, in the order the policy answers them; never a given held off.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"required\": [\"component\", \"channel\", \"bound_to\", \"after\"],\n        \"properties\": {\n          \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n          \"channel\": { \"$ref\": \"shared.schema.json#/$defs/channel\" },\n          \"bound_to\": {\n            \"description\": \"The channel of the same component this one is bound to, or null where it moves on each publish or by a promotion alone.\",\n            \"type\": [\"string\", \"null\"],\n            \"minLength\": 1\n          },\n          \"after\": {\n            \"description\": \"The installations of the channel's component it comes after, in the order the policy writes them; empty where it comes after none.\",\n            \"type\": \"array\",\n            \"items\": { \"$ref\": \"shared.schema.json#/$defs/installation\" }\n          }\n        }\n      }\n    },\n    \"at\": {\n      \"description\": \"When the policy was recorded.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"installations\": [\n        {\n          \"component\": \"repository\",\n          \"installation\": \"production\",\n          \"channel\": \"stable\",\n          \"applied_by\": { \"by\": \"ci\", \"name\": \"github-actions\" },\n          \"address\": \"https://acme.example\"\n        }\n      ],\n      \"channels\": [\n        { \"component\": \"repository\", \"channel\": \"eu\", \"bound_to\": \"us\", \"after\": [\"us\"] },\n        { \"component\": \"repository\", \"channel\": \"stable\", \"bound_to\": null, \"after\": [] }\n      ],\n      \"at\": \"2026-12-07T09:25:05Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"branch\": \"main\",\n      \"revision\": \"77b0e3d9a1c2b3d4e5f6a7b8c9d0e1f2a3b4c5d6\",\n      \"installations\": [\n        { \"component\": \"lib\", \"installation\": \"site\", \"channel\": \"beta\", \"applied_by\": null }\n      ],\n      \"channels\": [\n        { \"component\": \"lib\", \"channel\": \"beta\", \"bound_to\": null, \"after\": [] },\n        { \"component\": \"lib\", \"channel\": \"stable\", \"bound_to\": null, \"after\": [] }\n      ],\n      \"at\": \"2026-12-07T09:31:40Z\"\n    }\n  ]\n}\n",
         ),
         (
             "Promoted",
@@ -584,11 +593,11 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
         ),
         (
             "Refused",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A refusal\",\n  \"description\": \"An act was refused: a publish, the gate's judgment of a version, a promotion or an apply, with the refusing source's words verbatim.\",\n  \"x-permission\": \"timber.refuse\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"repository\",\n    \"act\",\n    \"branch\",\n    \"revision\",\n    \"component\",\n    \"version\",\n    \"channel\",\n    \"environment\",\n    \"index\",\n    \"source\",\n    \"words\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"act\": {\n      \"description\": \"The act refused: a publish, the gate's judgment of a version, a promotion or an apply.\",\n      \"type\": \"string\",\n      \"enum\": [\"publish\", \"accept\", \"promote\", \"apply\"]\n    },\n    \"branch\": {\n      \"description\": \"The branch the act was asked of, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision the act was of, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"component\": {\n      \"description\": \"The component the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"version\": {\n      \"description\": \"The version the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"channel\": {\n      \"description\": \"The channel the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"environment\": {\n      \"description\": \"The environment the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"index\": {\n      \"description\": \"The digest of the index the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^sha256:[0-9a-f]{64}$\"\n    },\n    \"source\": {\n      \"description\": \"The source that refused.\",\n      \"$ref\": \"shared.schema.json#/$defs/source\"\n    },\n    \"words\": {\n      \"description\": \"The refusal as timber answered it, with the refusing source's own words verbatim.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"at\": {\n      \"description\": \"When the act was refused.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"act\": \"publish\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"component\": null,\n      \"version\": null,\n      \"channel\": null,\n      \"environment\": null,\n      \"index\": null,\n      \"source\": { \"seam\": \"landing\", \"profile\": \"sluice\" },\n      \"words\": \"refused: the output `site` is one no verdict names\",\n      \"at\": \"2026-12-07T09:40:12Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"act\": \"accept\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"component\": \"lib\",\n      \"version\": \"0.2.0\",\n      \"channel\": null,\n      \"environment\": null,\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"source\": { \"seam\": \"policy\", \"profile\": \"file\" },\n      \"words\": \"refused: the artifact lacks the claim `acceptance` its policy requires\",\n      \"at\": \"2026-12-07T09:41:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A refusal\",\n  \"description\": \"An act was refused: a publish, the gate's judgment of a version, a promotion or an apply, with the refusing source's words verbatim.\",\n  \"x-permission\": \"timber.refuse\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"repository\",\n    \"act\",\n    \"branch\",\n    \"revision\",\n    \"component\",\n    \"version\",\n    \"channel\",\n    \"installation\",\n    \"index\",\n    \"source\",\n    \"words\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"act\": {\n      \"description\": \"The act refused: a publish, the gate's judgment of a version, a promotion or an apply.\",\n      \"type\": \"string\",\n      \"enum\": [\"publish\", \"accept\", \"promote\", \"apply\"]\n    },\n    \"branch\": {\n      \"description\": \"The branch the act was asked of, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"The landed revision the act was of, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"component\": {\n      \"description\": \"The component the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"version\": {\n      \"description\": \"The version the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"channel\": {\n      \"description\": \"The channel the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"installation\": {\n      \"description\": \"The installation the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1\n    },\n    \"index\": {\n      \"description\": \"The digest of the index the act was about, or null where it names none.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^sha256:[0-9a-f]{64}$\"\n    },\n    \"source\": {\n      \"description\": \"The source that refused.\",\n      \"$ref\": \"shared.schema.json#/$defs/source\"\n    },\n    \"words\": {\n      \"description\": \"The refusal as timber answered it, with the refusing source's own words verbatim.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"at\": {\n      \"description\": \"When the act was refused.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"act\": \"publish\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"component\": null,\n      \"version\": null,\n      \"channel\": null,\n      \"installation\": null,\n      \"index\": null,\n      \"source\": { \"seam\": \"landing\", \"profile\": \"sluice\" },\n      \"words\": \"refused: the output `site` is one no verdict names\",\n      \"at\": \"2026-12-07T09:40:12Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"act\": \"accept\",\n      \"branch\": \"main\",\n      \"revision\": \"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c\",\n      \"component\": \"lib\",\n      \"version\": \"0.2.0\",\n      \"channel\": null,\n      \"installation\": null,\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"source\": { \"seam\": \"policy\", \"profile\": \"file\" },\n      \"words\": \"refused: the artifact lacks the claim `acceptance` its policy requires\",\n      \"at\": \"2026-12-07T09:41:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "Reported",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A report\",\n  \"description\": \"An apply signed a report of what an environment runs: the report's claim whole, as signed, about the index it converged on.\",\n  \"x-permission\": \"timber.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"component\", \"environment\", \"channel\", \"index\", \"digest\", \"envelope\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"environment\": { \"$ref\": \"shared.schema.json#/$defs/environment\" },\n    \"channel\": {\n      \"description\": \"The channel the environment follows.\",\n      \"$ref\": \"shared.schema.json#/$defs/channel\"\n    },\n    \"index\": {\n      \"description\": \"The digest of the index the report is about.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"digest\": {\n      \"description\": \"The digest of the report's envelope.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"envelope\": { \"$ref\": \"shared.schema.json#/$defs/envelope\" }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"environment\": \"production\",\n      \"channel\": \"stable\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"digest\": \"sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f\",\n      \"envelope\": \"eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0=\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A report\",\n  \"description\": \"An apply signed a report of what an installation runs: the report's claim whole, as signed, about the index it converged on.\",\n  \"x-permission\": \"timber.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"component\", \"installation\", \"channel\", \"index\", \"digest\", \"envelope\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n    \"channel\": {\n      \"description\": \"The channel the installation follows.\",\n      \"$ref\": \"shared.schema.json#/$defs/channel\"\n    },\n    \"index\": {\n      \"description\": \"The digest of the index the report is about.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"digest\": {\n      \"description\": \"The digest of the report's envelope.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"envelope\": { \"$ref\": \"shared.schema.json#/$defs/envelope\" }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"production\",\n      \"channel\": \"stable\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"digest\": \"sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9e8d7c6b5a4f3e2d1c0b9a8f\",\n      \"envelope\": \"eyJwYXlsb2FkX3R5cGUiOiJhcHBsaWNhdGlvbi92bmQuaW4tdG90bytqc29uIn0=\"\n    }\n  ]\n}\n",
         ),
     ],
 };

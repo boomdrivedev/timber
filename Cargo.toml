@@ -113,6 +113,10 @@ tlog_tiles = "=0.2.0"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time"] }
 toml = "0.9"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# The policy file profile's reading of an installation's address, one
+# https URL with a host, which the crate's graph locks already
+# (an-installations-address-is-declared-in-its-policy).
+url = "2"
 toml_edit = "0.25"
 # timber's store for each drive, opened through weir's one way for a tool
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),

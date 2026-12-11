@@ -63,7 +63,7 @@ pub enum ClaimKind {
     /// declared them at the revision the claim names
     /// (a-consumers-layout-policy-comes-from-its-landed-file-or-the-publishers-claim).
     LayoutPolicy,
-    /// An environment runs a version's index, as the host that ran the
+    /// An installation runs a version's index, as the host that ran the
     /// apply observed it after the target converged.
     Report,
     /// The publisher's link to a version's landing, about its index: the

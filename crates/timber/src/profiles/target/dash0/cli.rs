@@ -333,8 +333,8 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Environment, EnvironmentName, RepositoryName, Seam,
-        Version,
+        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
+        Seam, Version,
     };
 
     use super::super::marker::Applying;
@@ -494,8 +494,8 @@ mod tests {
             owner: "madswan-dev".into(),
             name: "dashboards".into(),
         };
-        let environment = Environment {
-            name: EnvironmentName::new("deneb"),
+        let installation = Installation {
+            name: InstallationName::new("deneb"),
             channel: ChannelId::new(
                 Some(ComponentName::new("dashboards")),
                 ChannelName::new("stable"),
@@ -503,7 +503,7 @@ mod tests {
             waits: false,
             settings: json!({}),
         };
-        Marker::of(&repository, &environment)
+        Marker::of(&repository, &installation)
     }
 
     fn record() -> Record {

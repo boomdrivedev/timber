@@ -11,7 +11,7 @@ use timber_conformance::Rig;
 use timber_fakes::FakeStore;
 use timber_seams::{
     Artifact, ArtifactMeta, ChannelId, ChannelName, ComponentName, Ecosystem, EcosystemName,
-    Envelope, EnvironmentName, Held, Manifest, Name, Put, Version,
+    Envelope, Held, InstallationName, Manifest, Name, Put, Version,
 };
 
 use super::scripted::{Asked, Scripted, BEFORE, CLOCK};
@@ -55,9 +55,9 @@ fn repository() -> RepositoryName {
     }
 }
 
-fn environment(name: &str, settings: Value) -> Environment {
-    Environment {
-        name: EnvironmentName::new(name),
+fn installation(name: &str, settings: Value) -> Installation {
+    Installation {
+        name: InstallationName::new(name),
         channel: ChannelId::new(
             Some(ComponentName::new(COMPONENT)),
             ChannelName::new("stable"),
@@ -67,12 +67,12 @@ fn environment(name: &str, settings: Value) -> Environment {
     }
 }
 
-fn srv() -> Environment {
-    environment("srv", json!({ "machine": MACHINE, "closure": COMPONENT }))
+fn srv() -> Installation {
+    installation("srv", json!({ "machine": MACHINE, "closure": COMPONENT }))
 }
 
-fn marker_of(environment: &Environment) -> MarkerPath {
-    MarkerPath::of(&repository(), environment, &ClanPush::source()).unwrap()
+fn marker_of(installation: &Installation) -> MarkerPath {
+    MarkerPath::of(&repository(), installation, &ClanPush::source()).unwrap()
 }
 
 /// git played by a stand-in for the checkout at `checkout`, which holds
@@ -545,7 +545,7 @@ fn a_read_back_naming_another_closure_is_unread_naming_what_runs() {
     let world = World::new();
     world.fleet.switches_to(MACHINE, &other_root());
     let (what, said) = unreadable(world.target.apply(&srv(), &world.version()));
-    assert_eq!(what, "what environment srv of swancloud-srv runs");
+    assert_eq!(what, "what installation srv of swancloud-srv runs");
     assert!(
         said.starts_with(&format!(
             "swancloud-srv runs {}, and its marker",
@@ -568,7 +568,7 @@ fn a_machine_deployed_by_hand_after_timber_is_unread_naming_both() {
         unreadable(world.target.current(&srv())),
         unreadable(world.target.report(&srv())),
     ] {
-        assert_eq!(what, "what environment srv of swancloud-srv runs");
+        assert_eq!(what, "what installation srv of swancloud-srv runs");
         assert_eq!(
             said,
             format!(
@@ -590,7 +590,7 @@ fn a_machine_timber_never_applied_is_unread_naming_what_it_runs_and_no_marker() 
         unreadable(world.target.current(&srv())),
         unreadable(world.target.report(&srv())),
     ] {
-        assert_eq!(what, "what environment srv of swancloud-srv runs");
+        assert_eq!(what, "what installation srv of swancloud-srv runs");
         assert_eq!(
             said,
             format!(
@@ -617,12 +617,12 @@ fn a_marker_timber_did_not_write_is_unreadable_naming_it() {
 // Requirement: The profile passes the target group
 
 /// The target group's rig over the profile and the scripted fleet: the
-/// target holds a marker, each environment is one of its own on the one
+/// target holds a marker, each installation is one of its own on the one
 /// machine, the unreadable one a machine ssh cannot reach, and the
 /// foreign settings add a `host` (timber-keeps-no-credential).
 struct ClanRig {
     world: World,
-    environments: Cell<u32>,
+    installations: Cell<u32>,
 }
 
 impl ClanRig {
@@ -634,14 +634,14 @@ impl ClanRig {
         world.fleet.unreachable(Self::UNREACHABLE, Self::WORDS);
         ClanRig {
             world,
-            environments: Cell::new(0),
+            installations: Cell::new(0),
         }
     }
 
-    fn next(&self, machine: &str) -> Environment {
-        self.environments.set(self.environments.get() + 1);
-        environment(
-            &format!("environment-{}", self.environments.get()),
+    fn next(&self, machine: &str) -> Installation {
+        self.installations.set(self.installations.get() + 1);
+        installation(
+            &format!("installation-{}", self.installations.get()),
             json!({ "machine": machine, "closure": COMPONENT }),
         )
     }
@@ -671,18 +671,18 @@ impl TargetRig for ClanRig {
 
     /// The target is pushed to, handed the head at desired, so `head` is
     /// left unread.
-    fn environment(&self, _head: Option<&Digest>) -> Environment {
+    fn installation(&self, _head: Option<&Digest>) -> Installation {
         self.next(MACHINE)
     }
 
-    fn unreadable_environment(&self) -> (Environment, String) {
+    fn unreadable_installation(&self) -> (Installation, String) {
         (self.next(Self::UNREACHABLE), Self::WORDS.into())
     }
 
-    fn foreign_settings(&self) -> (Environment, String) {
-        let mut environment = self.next(MACHINE);
-        environment.settings["host"] = json!("root@192.168.1.172");
-        (environment, "host".into())
+    fn foreign_settings(&self) -> (Installation, String) {
+        let mut installation = self.next(MACHINE);
+        installation.settings["host"] = json!("root@192.168.1.172");
+        (installation, "host".into())
     }
 }
 

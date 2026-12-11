@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/policy/file/tests.rs
 expression: "asked(&text, &givens)"
 input_file: crates/timber/src/profiles/policy/file/wrong/a-fragment-holding-acceptance.toml
 ---
-acceptance, layout, channels, the channel beta, environments, cache, declarations: the policy (policy file) could not read the givens' fragment givens.toml; it said: the givens hold acceptance, and they hold only channels' tables, [channels.<name>], and [cache]
+acceptance, layout, channels, the channel beta, installations, cache, declarations: the policy (policy file) could not read the givens' fragment givens.toml; it said: the givens hold acceptance, and they hold only channels' tables, [channels.<name>], and [cache]

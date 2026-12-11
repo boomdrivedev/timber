@@ -1,3 +1,0 @@
-# An environment following a given held off, its table not written.
-[environments.prod]
-channel = "canary"

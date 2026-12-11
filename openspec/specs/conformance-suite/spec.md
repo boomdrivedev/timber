@@ -340,40 +340,6 @@ bytes, since a request's form is the ecosystem's.
 - **WHEN** the projection group runs over the fake projection and over the fake projection scripted to pack no cache entries
 - **THEN** every scenario passes or is not applicable to that case, and each cache-entry scenario passes in one of the two runs
 
-### Requirement: A target's contract
-
-The target's group SHALL hold a target to 88 to 91, to 45 and 119, and
-to the parts of 31, 40 and 43 a target keeps: what an environment should
-run is its channel's head as the core hands it, an empty channel is an
-answer, what it runs is reported by digest with when it last converged
-where the target holds a marker and is unread with the reason where it
-holds none, and a target reads no setting but its own.
-
-#### Scenario: What an environment should run
-
-- **WHEN** desired is asked of one environment with a head that names a digest, and of another with a head that answers the channel empty
-- **THEN** the first answers that digest and the second answers empty, not an error
-
-#### Scenario: An environment that cannot be read
-
-- **WHEN** what an environment runs cannot be read
-- **THEN** the answer is unreadable with the reason, never a digest
-
-#### Scenario: Converged and reported
-
-- **WHEN** a verified version is applied to an environment whose target holds a marker
-- **THEN** the environment's current digest and its report name that version's digest and when it converged
-
-#### Scenario: Applied where no marker is held
-
-- **WHEN** a verified version is applied to an environment whose target holds no marker
-- **THEN** current and report each answer unreadable with the reason, and neither names the digest applied
-
-#### Scenario: A table with a key the target does not read
-
-- **WHEN** desired, current and apply are asked of an environment whose settings hold a key the target does not read
-- **THEN** each answers unreadable naming that key, and nothing is applied
-
 ### Requirement: The keeper's contract
 
 The keeper's group SHALL hold a keeper to 120 to 122, and to 34, 35 and
@@ -601,7 +567,7 @@ signer or target asked, and nothing written but the host's copy.
 
 #### Scenario: Status after a publish
 
-- **WHEN** status is asked after a publish, in a world whose policy declares no environment
+- **WHEN** status is asked after a publish, in a world whose policy declares no installation
 - **THEN** it answers the component, version, revision and index published with the notes the index names, byte for byte, no fake records a call after the publish's last, and no file of the record changes
 
 #### Scenario: The record read with a file reader
@@ -1066,39 +1032,20 @@ the outputs publishing what another world pushed before its landing.
 - **WHEN** a checkout is scripted as having left a failed build identity beside a passing one, and what it left is pushed
 - **THEN** only the passing one's entry is written
 
-### Requirement: The policy's environments
-
-The policy's group SHALL hold a policy to 136, its rig declaring at a
-landed revision a waiting environment and one that moves on its own,
-each with a target's profile and settings, the one that moves on its own
-applied by a kind and the waiting one naming nothing that runs its
-apply; its scenarios SHALL cite 136, and 136 SHALL leave the register in
-the commit whose scenario first cites it (rule core.33).
-
-#### Scenario: Environments declared
-
-- **WHEN** the rig declares `cache`, following `beta` with a target and applied by the kind `timber/apply`, and `prod`, manual and following `stable` and approved by one signer, naming nothing that runs its apply, at a landed revision
-- **THEN** environments answers both, `prod` following the channel made for it and waiting on that signer, each with its target and what runs its apply as declared
-
-#### Scenario: None declared
-
-- **WHEN** environments is asked at a revision that declares none
-- **THEN** it answers an empty list, not absent
-
 ### Requirement: Apply over the fakes
 
-A core group, apply, SHALL run the core's apply over the fakes, a
-scenario for each requirement of `environment-apply`: the head's move
+A core group, apply, SHALL run the core's apply over the fakes, one
+scenario per requirement of `installation-apply`: the head's move
 checked, its signer, where it moves from, a bound channel's history
 and its claims, before the target is asked anything; each check that
-fails; an empty channel; an unbound profile; an environment already at
+fails; an empty channel; an unbound profile; an installation already at
 the head. They SHALL cite 9, 31, 35, 37, 40, 42, 88, 90 and 136 as each
 exercises them (`a-reconciler-verifies-before-every-apply`; rules
 core.29, core.33).
 
 #### Scenario: The head applied after its claims are judged
 
-- **WHEN** an environment follows `beta`, whose head was signed by one of `beta`'s promoters asking `ci` for a publish, moves from where its predecessor moved to, and names an index carrying every claim each version requires and every claim the policy for `beta` requires, and the fake target runs another digest
+- **WHEN** an installation follows `beta`, whose head was signed by one of `beta`'s promoters asking `ci` for a publish, moves from where its predecessor moved to, and names an index carrying every claim each version requires and every claim the policy for `beta` requires, and the fake target runs another digest
 - **THEN** the fake target records one apply of that index and version, after the claims were read, the answer names them, and no chain is appended to
 
 #### Scenario: A wanting claim stops the apply
@@ -1118,7 +1065,7 @@ core.29, core.33).
 
 #### Scenario: A head its bound channel never held stops the apply
 
-- **WHEN** an environment follows `stable`, bound to `beta`, and the head of `stable`'s chain, signed by a signer its kind names and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
+- **WHEN** an installation follows `stable`, bound to `beta`, and the head of `stable`'s chain, signed by a signer its kind names and moving from where its predecessor moved to, moves it to an index no promotion in `beta`'s chain moved to
 - **THEN** the apply is refused naming `stable` and `beta`, the fake target is asked nothing, and the fake keeper records a refusal of the act `apply`
 
 ### Requirement: The register after the Nix cache target
@@ -1127,7 +1074,7 @@ When this unit's scenarios are in, 42, 45, 119 and 136 SHALL be cited and
 in no register entry. The entries that named the first target SHALL name
 the unit or phase that will cite them: 41 and 97 the clan push profile of
 bolt 6; 44 and 126 phase 2; 98, and the parts of 132 and 134 that show
-environments, phase 2's environments in status; each with its reason
+installations, phase 2's installations in status; each with its reason
 (rule core.33, section 12).
 
 #### Scenario: The register after this unit
@@ -1141,7 +1088,7 @@ A core group, `after`, SHALL hold the report scenarios over the fakes.
 In the first, an apply converges and the fake target reports the index
 applied, and one report claim about it, signed by the host's signer,
 is attached beside it. In the second, the report is unread and no
-claim is signed. In the third, an environment's newest report is read
+claim is signed. In the third, an installation's newest report is read
 across two versions of its channel. Each scenario SHALL cite 43 and 91,
 and the first SHALL also cite 11 (rule core.33).
 
@@ -1153,7 +1100,7 @@ and the first SHALL also cite 11 (rule core.33).
 ### Requirement: S16 over the fakes
 
 The `after` group SHALL play S16 over the fakes, with `first` a manual
-environment on `stable` whose `approvers` name `desk`, and `second`
+installation on `stable` whose `approvers` name `desk`, and `second`
 after `first`. An asking by `desk` moves `first`'s channel and not
 `second`'s; `first` is applied and reports, moving no channel, and
 `timber follow` with no version moves `second`'s channel; `first` is
@@ -1210,73 +1157,44 @@ stay named by the phase the Nix cache target's change names them by.
 - **WHEN** `moon run conformance:coverage` runs
 - **THEN** 41 and 97 are cited by S16, appear in no register entry, and no entry names the clan push profile
 
-### Requirement: Environments in status over the fakes
-
-The status group SHALL hold status's environments to 43, 58 to 61, 63,
-91, 98, 132 and 134 over the fakes, with reports made by the fakes'
-apply and no target asked: running what it should, behind with the
-notes between, moved back, waiting, after another, no counted report,
-an uncounted signer, S10 and S12 for the environments, a chain as last
-read, and the four counts of the part and the row.
-
-#### Scenario: Behind, with the notes between
-
-- **WHEN** a world publishes three versions, `stable` is promoted to the third, and the fake apply reported `srv` running the first
-- **THEN** status names `srv` behind, running the first, should run the third, with the second's and the third's notes, and the fake target records no call
-
-#### Scenario: S10 for the environments
-
-- **WHEN** status is asked, the fake store is then faulted unreadable on every operation, and status is asked again
-- **THEN** each environment is shown as the first answer showed it, its reports read as last fetched at the first's moment with the store's words, and no part is refused
-
-#### Scenario: S12 for the environments
-
-- **WHEN** status is asked, the reports' copy is deleted, and status is asked again
-- **THEN** the environments' part of both answers is equal
-
-#### Scenario: No counted report
-
-- **WHEN** a world declares `srv` and no apply has reported it
-- **THEN** `srv` is unread saying no counted report names it, and is counted among those that cannot be read
-
 ### Requirement: S11 over the fakes
 
 The status group SHALL play S11 over the fakes, citing 56, 57, 98 and
-132: the overview names each environment with what it should run, what
+132: the overview names each installation with what it should run, what
 it runs and whether they differ, and the row made from it carries the
 part's four counts. The surfaces group SHALL hold the command line and
-the served page to the core's answer with environments in it, value for
+the served page to the core's answer with installations in it, value for
 value but for the moment asked (56, 57, rule core.31).
 
 #### Scenario: S11
 
-- **WHEN** a world declares two environments, one running what it should and one behind, and status is asked of the core, through the command line with `--json`, and through the page's JSON
-- **THEN** the three answers are equal but for the moment asked, each naming both environments with what each should run and runs and whether they differ, and the row's counts are one running what it should and one behind
+- **WHEN** a world declares two installations, one running what it should and one behind, and status is asked of the core, through the command line with `--json`, and through the page's JSON
+- **THEN** the three answers are equal but for the moment asked, each naming both installations with what each should run and runs and whether they differ, and the row's counts are one running what it should and one behind
 
-### Requirement: The register after environments in status
+### Requirement: The register after installations in status
 
 98 SHALL leave the register, and the parts of 132 and 134 that show
-environments SHALL leave its parts, in the commit whose scenarios first
-cite them, and no entry SHALL name `phase 2 · environments in status`
+installations SHALL leave its parts, in the commit whose scenarios first
+cite them, and no entry SHALL name `phase 2 · installations in status`
 after this change (rule core.33, ADR 0012).
 
 #### Scenario: The coverage check after this change
 
 - **WHEN** `moon run conformance:coverage` runs
-- **THEN** 98 is cited and appears in no register entry, the register names no part of 132 or 134, and no entry names environments in status
+- **THEN** 98 is cited and appears in no register entry, the register names no part of 132 or 134, and no entry names installations in status
 
-### Requirement: Status's channels over the fakes, beside the environments
+### Requirement: Status's channels over the fakes, beside the installations
 
 The status group SHALL hold status's channels to 31, 36, 58 to 61, 63,
 101 and 131 over the fakes, below its marker, each scenario asking the
-landing, the policy and the keeper, the store only for an environment's
+landing, the policy and the keeper, the store only for an installation's
 reports, and writing nothing but the host's copy: every channel at its
 version or empty; S10 for the channels; one chain unreadable and one
 forked beside a channel shown; and S12 for the channels.
 
 #### Scenario: Every channel at its version or empty
 
-- **WHEN** the fake policy declares `beta` and `stable` of the world's component and no environment, and the fake keeper holds two promotions of `stable`
+- **WHEN** the fake policy declares `beta` and `stable` of the world's component and no installation, and the fake keeper holds two promotions of `stable`
 - **THEN** status names `beta` empty and `stable` at its head's version with both promotions newest first, and the store, signer and targets record no call
 
 #### Scenario: S10 for status
@@ -1517,7 +1435,7 @@ The keeper's group SHALL hold a keeper to its records: a publish, a
 report, a refusal and a policy each answered held and read back as
 given, a record given twice held once, a policy held once only where
 the newest declares the same, the publishes of one component answered
-apart from another's, and an environment's reports answered with their
+apart from another's, and an installation's reports answered with their
 indexes and envelopes as signed.
 
 #### Scenario: A report recorded and read back
@@ -1542,7 +1460,7 @@ indexes and envelopes as signed.
 
 #### Scenario: A first policy that declares nothing
 
-- **WHEN** a keeper holding no policy records one declaring no environment and no channel
+- **WHEN** a keeper holding no policy records one declaring no installation and no channel
 - **THEN** the record answers held, and the policies are absent
 
 #### Scenario: A policy recorded as last read
@@ -1659,7 +1577,7 @@ made (30).
 
 #### Scenario: One judgment for three callers
 
-- **WHEN** a version lacks one claim the policy for `beta` requires, `beta` is moved to it by `timber follow` and by `timber promote`, and an environment on `beta` is applied with its chain's head naming the version
+- **WHEN** a version lacks one claim the policy for `beta` requires, `beta` is moved to it by `timber follow` and by `timber promote`, and an installation on `beta` is applied with its chain's head naming the version
 - **THEN** each is refused naming the same artifact and the same claim, and nothing is signed, appended or applied
 
 ### Requirement: A move's signer and where it moves from over the fakes
@@ -1818,18 +1736,6 @@ that a promotion naming its kind by the same signer does (47, 9).
 - **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and three pinned versions' indexes carry a promotion by `ci` naming `ci` as its asker's kind, one by `ci` naming no kind, and a claim of the promotion's kind by `ci` whose body is not a promotion's
 - **THEN** the first is held under the consumer's given, and the other two are each refused naming the promotion as the claim found wanting
 
-### Requirement: Apply over the fakes whatever runs it
-
-The apply group SHALL hold a scenario that applies an environment
-applied by the CI service `github-actions` as the group applies one
-naming nothing that runs its apply, citing 88 and 136
-(`an-apply-runs-wherever-the-operator-binds-it`).
-
-#### Scenario: An environment applied by CI, applied over the fakes
-
-- **WHEN** the group's `cache` is applied by the CI service `github-actions`, its channel's head carries every claim its policy requires, and the fake target runs another digest
-- **THEN** the fake target records the same calls and one apply of the head's index, as for `cache` naming nothing, and the answer names them
-
 ### Requirement: The publish group holds the policy a landing declares
 
 The publish group SHALL hold publish, over the fakes and below its
@@ -1846,12 +1752,12 @@ revision not landed records none.
 
 #### Scenario: A landing that touched no component
 
-- **WHEN** a revision that touched no component since its last release is published, and its policy declares an environment
+- **WHEN** a revision that touched no component since its last release is published, and its policy declares an installation
 - **THEN** the answer names every component unchanged and the policy, and the fake keeper holds the policy
 
 #### Scenario: A policy that cannot be read
 
-- **WHEN** the fake policy answers the environments unreadable with the words `bad table`, and the landed revision is published
+- **WHEN** the fake policy answers the installations unreadable with the words `bad table`, and the landed revision is published
 - **THEN** the version is published, the publish's policy answers unreadable with `bad table`, and the fake keeper holds no policy
 
 #### Scenario: A policy the keeper cannot hold
@@ -1934,3 +1840,127 @@ their catalogued types.
 
 - **WHEN** `moon run conformance:coverage` runs
 - **THEN** 144 is cited by the publish group and pending in no entry, 141 is cited by no scenario and pending naming the link among its kinds, and the check passes
+
+### Requirement: The target's group holds a target to its contract for an installation
+
+The target's group SHALL hold a target to 88 to 91, to 45 and 119, and
+to the parts of 31, 40 and 43 a target keeps: what an installation should
+run is its channel's head as the core hands it, an empty channel is an
+answer, what it runs is reported by digest with when it last converged
+where the target holds a marker and is unread with the reason where it
+holds none, and a target reads no setting but its own.
+
+#### Scenario: What an installation should run
+
+- **WHEN** desired is asked of one installation with a head that names a digest, and of another with a head that answers the channel empty
+- **THEN** the first answers that digest and the second answers empty, not an error
+
+#### Scenario: An installation that cannot be read
+
+- **WHEN** what an installation runs cannot be read
+- **THEN** the answer is unreadable with the reason, never a digest
+
+#### Scenario: Converged and reported
+
+- **WHEN** a verified version is applied to an installation whose target holds a marker
+- **THEN** the installation's current digest and its report name that version's digest and when it converged
+
+#### Scenario: Applied where no marker is held
+
+- **WHEN** a verified version is applied to an installation whose target holds no marker
+- **THEN** current and report each answer unreadable with the reason, and neither names the digest applied
+
+#### Scenario: A table with a key the target does not read
+
+- **WHEN** desired, current and apply are asked of an installation whose settings hold a key the target does not read
+- **THEN** each answers unreadable naming that key, and nothing is applied
+
+### Requirement: The policy's installations
+
+The policy's group SHALL hold a policy to 136, its rig declaring at a
+landed revision a waiting installation and one that moves on its own,
+each with a target's profile and settings, the one that moves on its own
+applied by a kind and the waiting one naming nothing that runs its
+apply; its scenarios SHALL cite 136, and 136 SHALL leave the register in
+the commit whose scenario first cites it (rule core.33).
+
+#### Scenario: Installations declared
+
+- **WHEN** the rig declares `cache`, following `beta` with a target and applied by the kind `timber/apply`, and `prod`, manual and following `stable` and approved by one signer, naming nothing that runs its apply, at a landed revision
+- **THEN** installations answers both, `prod` following the channel made for it and waiting on that signer, each with its target and what runs its apply as declared
+
+#### Scenario: None declared
+
+- **WHEN** installations is asked at a revision that declares none
+- **THEN** it answers an empty list, not absent
+
+### Requirement: Installations in status over the fakes
+
+The status group SHALL hold status's installations to 43, 58 to 61, 63,
+91, 98, 132 and 134 over the fakes, with reports made by the fakes'
+apply and no target asked: running what it should, behind with the
+notes between, moved back, waiting, after another, no counted report,
+an uncounted signer, S10 and S12 for the installations, a chain as last
+read, and the four counts of the part and the row.
+
+#### Scenario: Behind, with the notes between
+
+- **WHEN** a world publishes three versions, `stable` is promoted to the third, and the fake apply reported `srv` running the first
+- **THEN** status names `srv` behind, running the first, should run the third, with the second's and the third's notes, and the fake target records no call
+
+#### Scenario: S10 for the installations
+
+- **WHEN** status is asked, the fake store is then faulted unreadable on every operation, and status is asked again
+- **THEN** each installation is shown as the first answer showed it, its reports read as last fetched at the first's moment with the store's words, and no part is refused
+
+#### Scenario: S12 for the installations
+
+- **WHEN** status is asked, the reports' copy is deleted, and status is asked again
+- **THEN** the installations' part of both answers is equal
+
+#### Scenario: No counted report
+
+- **WHEN** a world declares `srv` and no apply has reported it
+- **THEN** `srv` is unread saying no counted report names it, and is counted among those that cannot be read
+
+### Requirement: Apply over the fakes whatever runs an installation's apply
+
+The apply group SHALL hold a scenario that applies an installation
+applied by the CI service `github-actions` as the group applies one
+naming nothing that runs its apply, citing 88 and 136
+(`an-apply-runs-wherever-the-operator-binds-it`).
+
+#### Scenario: An installation applied by CI, applied over the fakes
+
+- **WHEN** the group's `cache` is applied by the CI service `github-actions`, its channel's head carries every claim its policy requires, and the fake target runs another digest
+- **THEN** the fake target records the same calls and one apply of the head's index, as for `cache` naming nothing, and the answer names them
+
+### Requirement: The policy's group holds each installation's address
+
+The policy's group SHALL hold a policy to carrying each installation's
+address as declared, its rig declaring at a landed revision one
+installation at an address and one with none, over the fake policy and
+over the policy file; its scenario SHALL cite 136.
+
+#### Scenario: Installations at their addresses
+
+- **WHEN** the rig declares `cache`, following `beta` at `https://cache.acme.example`, and `prod`, manual and following `stable`, with no address, at a landed revision
+- **THEN** installations answers `cache` at `https://cache.acme.example` and `prod` with no address
+
+### Requirement: The keeper's group holds each installation's address
+
+The keeper's group SHALL hold a keeper to recording each installation's
+address with its policy and answering it as recorded, and to writing a
+policy again where only an installation's address moved, over the fake
+keeper and over timber's store for a drive. Its scenarios SHALL cite 61
+and 63, and the one that reads a policy back 60 too.
+
+#### Scenario: A policy's addresses recorded and read back
+
+- **WHEN** a policy declaring `srv` at `https://srv.acme.example` and `desk` with no address is recorded, and the policies are asked
+- **THEN** one policy is answered, `srv` at `https://srv.acme.example` and `desk` with no address, as given
+
+#### Scenario: An address moved by a later landing
+
+- **WHEN** a policy declaring `srv` at `https://srv.acme.example` is recorded, and then the same policy for a later revision with `srv` at `https://srv2.acme.example`
+- **THEN** the policies answer both, in that order, each with its own address

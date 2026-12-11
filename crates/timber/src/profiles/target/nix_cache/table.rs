@@ -1,4 +1,4 @@
-//! The environment's `nix_cache` table, read at every operation of the
+//! The installation's `nix_cache` table, read at every operation of the
 //! target: the cache, named once, by `attic`, the cache as attic's own
 //! command names it, or by `cachix`, the cache's name on Cachix, with
 //! `credential`, the name of the host's credential holding its token;
@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use serde_json::{Map, Value};
-use timber_seams::{Environment, OutputName, SeamError, SeamResult, Source};
+use timber_seams::{Installation, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -54,7 +54,7 @@ impl fmt::Display for Cache {
     }
 }
 
-/// What an environment's table names: the cache, and one or more closure
+/// What an installation's table names: the cache, and one or more closure
 /// outputs, each once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Table {
@@ -62,44 +62,44 @@ pub(super) struct Table {
     pub closures: Vec<OutputName>,
 }
 
-/// An environment as an answer names it: by its name and its component.
-pub(super) struct Named<'a>(pub &'a Environment);
+/// An installation as an answer names it: by its name and its component.
+pub(super) struct Named<'a>(pub &'a Installation);
 
 impl fmt::Display for Named<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let environment = self.0;
+        let installation = self.0;
         write!(
             f,
-            "environment {} of {}",
-            environment.name,
-            environment.channel.component_name()
+            "installation {} of {}",
+            installation.name,
+            installation.channel.component_name()
         )
     }
 }
 
 impl Table {
-    /// `environment`'s settings read as the table, or unreadable naming
-    /// the environment and the first key found wanting: one the target
+    /// `installation`'s settings read as the table, or unreadable naming
+    /// the installation and the first key found wanting: one the target
     /// does not read; both caches, naming `cachix`; a `credential` beside
     /// `attic`; an `attic` that is not `<server>:<cache>`; a `cachix`
     /// that is no cache's name, or one with no `credential`; a
     /// `credential` that is no credential's name; or a `closures` that
     /// names no output, or one twice. A table naming no cache is
     /// unreadable naming the table.
-    pub fn read(environment: &Environment, source: &Source) -> SeamResult<Table> {
-        let named = Named(environment);
+    pub fn read(installation: &Installation, source: &Source) -> SeamResult<Table> {
+        let named = Named(installation);
         let table = || format!("the {PROFILE} table of {named}");
         let wanting = |key: &str, said: String| {
             SeamError::unreadable(source, format!("setting {key} of {named}"), Some(said))
         };
-        let Some(settings) = environment.settings.as_object() else {
+        let Some(settings) = installation.settings.as_object() else {
             return Err(SeamError::unreadable(
                 source,
                 table(),
                 Some(format!(
                     "it is {}, and the {PROFILE} target reads a table naming its cache, by \
                      {ATTIC} or by {CACHIX} with {CREDENTIAL}, and {CLOSURES}",
-                    environment.settings
+                    installation.settings
                 )),
             ));
         };
@@ -321,7 +321,7 @@ fn cachix_problem(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName, Seam};
 
     use super::*;
 
@@ -329,9 +329,9 @@ mod tests {
         Source::new(Seam::Target, PROFILE)
     }
 
-    fn cache(settings: Value) -> Environment {
-        Environment {
-            name: EnvironmentName::new("cache"),
+    fn cache(settings: Value) -> Installation {
+        Installation {
+            name: InstallationName::new("cache"),
             channel: ChannelId::new(
                 Some(ComponentName::new("swancloud-srv")),
                 ChannelName::new("beta"),
@@ -345,7 +345,7 @@ mod tests {
     // key
 
     /// Each case of `wrong/`, a nix_cache table with one kind of refusal,
-    /// read for its environment and the answer compared with its
+    /// read for its installation and the answer compared with its
     /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
     fn each_wrong_table_answers_as_its_snapshot() {

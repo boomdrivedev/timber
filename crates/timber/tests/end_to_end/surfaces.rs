@@ -1,7 +1,7 @@
 //! The surfaces' group of the conformance suite over the command line and
 //! over the served page: publish, verify and status asked with `--json`,
 //! and a repository's `status.json` asked of the process's own handling
-//! of a request, answer what the one core answers, every environment with
+//! of a request, answer what the one core answers, every installation with
 //! what it should run and what it runs among it
 //! (every-surface-renders-the-one-cores-answer,
 //! status-reads-what-an-environment-runs-from-its-reports).

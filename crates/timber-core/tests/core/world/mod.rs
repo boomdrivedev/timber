@@ -570,7 +570,7 @@ impl timber_seams::Ledger for NoNotes {
     }
     fn reports(
         &self,
-        e: &timber_seams::EnvironmentName,
+        e: &timber_seams::InstallationName,
         c: &timber_seams::ComponentName,
     ) -> SeamResult<timber_seams::HeldReports> {
         self.0.reports(e, c)

@@ -4,7 +4,7 @@
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing). Given a
 //! version, each channel of its component that follows each publish moved
 //! to it; given none, each channel an `after` makes moved to what its
-//! environments last reported
+//! installations last reported
 //! (an-after-channel-moves-only-to-what-every-environment-last-reported).
 //! Each move is signed by the host's signer, which the channel's policy
 //! must name among its promoters. It takes no channel and computes no
@@ -27,7 +27,7 @@ use crate::{render, unsigned, Binding};
 pub struct FollowArgs {
     /// The version a publish offered, bare of its component's prefix;
     /// with none, each channel an `after` makes follows what its
-    /// environments last reported.
+    /// installations last reported.
     pub version: Option<String>,
     /// The component the version is of, or whose channels follow the
     /// reports; needed only where more than one is declared.
@@ -133,7 +133,7 @@ fn one_line(not: &SeamError) -> io::Result<String> {
 
 /// The answer as a person reads it: where the move was made, a line for
 /// each channel in the core's order, moved or there as a promotion prints
-/// it, held naming each environment and what it last reported, or its
+/// it, held naming each installation and what it last reported, or its
 /// own answer with the source's words unchanged; an answer made before
 /// any channel printed whole (absent-refused-and-unreadable-are-three-answers).
 fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Result<()> {
@@ -161,17 +161,17 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Result<()> {
             Ok(After::Held { reports }) => {
                 let each: Vec<String> = reports
                     .iter()
-                    .map(|(environment, newest)| match newest {
+                    .map(|(installation, newest)| match newest {
                         Ok(n) => Ok(format!(
-                            "{environment} last reported {} ({})",
+                            "{installation} last reported {} ({})",
                             n.report.version, n.report.index
                         )),
-                        Err(not) => one_line(not).map(|words| format!("{environment}: {words}")),
+                        Err(not) => one_line(not).map(|words| format!("{installation}: {words}")),
                     })
                     .collect::<io::Result<_>>()?;
                 writeln!(
                     out,
-                    "  {channel} held, its environments not at one index: {}",
+                    "  {channel} held, its installations not at one index: {}",
                     each.join("; ")
                 )?;
             }

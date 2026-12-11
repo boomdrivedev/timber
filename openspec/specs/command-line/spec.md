@@ -71,7 +71,7 @@ default `main`) for the channels, `--component` to narrow both parts,
 #### Scenario: Status from the installed binary
 
 - **WHEN** the built binary runs `timber status --json` in a repository whose drive's store holds one publish of it, and whose head its landing has not landed
-- **THEN** it prints that publish's component, version, revision and index's digest in the record's part, the landing's refusal of the head in the channels' part and the environments' part alike, and exits 0
+- **THEN** it prints that publish's component, version, revision and index's digest in the record's part, the landing's refusal of the head in the channels' part and the installations' part alike, and exits 0
 
 #### Scenario: A broken bindings file
 
@@ -352,39 +352,15 @@ anything is read of the store (135).
 - **WHEN** `timber publish` runs in a repository with no working tree, for a landing with verdicts
 - **THEN** it answers absent naming the working tree it would render into, and the store is asked nothing
 
-### Requirement: Apply converges one environment
-
-`timber apply <environment>` SHALL ask the core's apply for that
-environment at the governed branch's landed head, taking `--branch` as
-promote does and `--component <name>` where the repository declares
-components, and SHALL render the core's answer and nothing of its own,
-with `--json` printing it in its machine-readable form (56, 57, rule
-core.31). Absent, refused and unreadable SHALL be three exits (58).
-
-#### Scenario: An environment applied
-
-- **WHEN** `timber apply cache --component swancloud-srv` runs, and the cache environment's channel has its head at `0.4.0` with every claim its policy requires
-- **THEN** it prints `cache` of `swancloud-srv`, its channel, `0.4.0` and its index, the target's report and the report claim's digest, and exits 0
-
-#### Scenario: A claim found wanting
-
-- **WHEN** `timber apply prod` runs and the head of the channel `prod` follows lacks a claim its policy requires
-- **THEN** it prints the refusal naming that claim, exits as a refusal, and no target was asked to apply
-
-#### Scenario: Apply makes no store
-
-- **WHEN** `timber apply` runs on a host with no bindings file and no given layout
-- **THEN** the given layout is not made
-
 ### Requirement: Apply binds the repository's targets
 
 `timber apply` SHALL be bound with the store opened and never made and
-every target profile built, the repository's environments picking among
+every target profile built, the repository's installations picking among
 them (92), and SHALL keep no credential (rule core.21).
 
 #### Scenario: The cache target bound
 
-- **WHEN** `timber apply` runs in a repository whose environment names `target.nix_cache`
+- **WHEN** `timber apply` runs in a repository whose installation names `target.nix_cache`
 - **THEN** the Nix cache target is reached, with no credential read or written by timber
 
 ### Requirement: Apply's exit is the worst of its parts
@@ -614,31 +590,6 @@ compute no channel, signer or version of its own (56, core.31).
 - **WHEN** `timber follow 0.2.0 --to beta` is run
 - **THEN** it exits 2 naming the argument it cannot read, and the core is not asked
 
-### Requirement: Follow prints one line for each channel
-
-`timber follow` SHALL print one line for each channel the core's answer
-names, in its order: moved, naming the version and index it moved from
-and to and the promotion claim's digest; there already; held, naming
-each environment it comes after and what that one last reported; or
-refused, absent or unreadable, naming why with the source's words
-verbatim (57, 58). An answer made before any channel SHALL be printed
-whole in their place.
-
-#### Scenario: Two channels follow a release
-
-- **WHEN** `timber follow 1.3.0` runs, and `alpha` and `beta` follow each publish of the component
-- **THEN** it prints one line for `alpha` and one for `beta`, each naming the version and index it moved from and to and its claim's digest
-
-#### Scenario: A channel whose environments disagree
-
-- **WHEN** `timber follow` runs, and `eu` comes after `us` and `asia`, which last reported 0.4.0 and 0.3.0
-- **THEN** `eu`'s line says it is held, naming `us` at 0.4.0 and `asia` at 0.3.0
-
-#### Scenario: A signer that may not move the channel
-
-- **WHEN** `timber follow 0.2.0` runs on a host whose signer is not among `beta`'s promoters
-- **THEN** `beta`'s line is refused naming the host's signer and `beta`'s promoters, and nothing is appended
-
 ### Requirement: Follow exits 0 where every channel moved, was there or was held
 
 `timber follow` SHALL exit 0 where every channel its answer names moved,
@@ -654,7 +605,7 @@ version whose name resolves to nothing, SHALL exit with its own code.
 
 #### Scenario: A channel held
 
-- **WHEN** `timber follow` holds `eu`, whose environments disagree, and answers no other channel
+- **WHEN** `timber follow` holds `eu`, whose installations disagree, and answers no other channel
 - **THEN** the exit is 0
 
 #### Scenario: One of two channels refused
@@ -693,7 +644,7 @@ the policy's answer (57, 58,
 
 #### Scenario: A policy that cannot be read
 
-- **WHEN** `timber publish` offers `lib` while the policy's environments are unreadable
+- **WHEN** `timber publish` offers `lib` while the policy's installations are unreadable
 - **THEN** `lib`'s lines are printed with the policy's unreadable answer, and the exit code is that of an unreadable answer
 
 ### Requirement: Apply's answer carries the report and moves no channel
@@ -720,14 +671,14 @@ after its report, and a channel an `after` makes moves only at
 
 `timber publish` SHALL print, after the root's line and before the
 components, one line naming the landed revision and how many
-environments and channels its policy declares, or the policy's answer
+installations and channels its policy declares, or the policy's answer
 where it handed the keeper none; and with `--json`, the core's answer as
 its member `policy` (57).
 
 #### Scenario: The policy's line
 
-- **WHEN** `timber publish` offers `0.2.0` of a revision whose policy declares two environments and three channels
-- **THEN** a line before `0.2.0`'s names the revision, two environments and three channels, and `--json` holds the policy as `policy`, value for value
+- **WHEN** `timber publish` offers `0.2.0` of a revision whose policy declares two installations and three channels
+- **THEN** a line before `0.2.0`'s names the revision, two installations and three channels, and `--json` holds the policy as `policy`, value for value
 
 ### Requirement: Publish prints each version's link
 
@@ -745,6 +696,55 @@ link as its member `link` (19, 57, 144).
 
 - **WHEN** the built binary publishes a landed revision with `--json`
 - **THEN** the version's `link` names the kind `link`, the host's signer, an envelope digest and the index's digest, and the claims the store holds beside the index include an envelope of that digest
+
+### Requirement: Apply converges one installation
+
+`timber apply <installation>` SHALL ask the core's apply for that
+installation at the governed branch's landed head, taking `--branch` as
+promote does and `--component <name>` where the repository declares
+components, and SHALL render the core's answer and nothing of its own,
+with `--json` printing it in its machine-readable form (56, 57, rule
+core.31). Absent, refused and unreadable SHALL be three exits (58).
+
+#### Scenario: An installation applied
+
+- **WHEN** `timber apply cache --component swancloud-srv` runs, and the cache installation's channel has its head at `0.4.0` with every claim its policy requires
+- **THEN** it prints `cache` of `swancloud-srv`, its channel, `0.4.0` and its index, the target's report and the report claim's digest, and exits 0
+
+#### Scenario: A claim found wanting
+
+- **WHEN** `timber apply prod` runs and the head of the channel `prod` follows lacks a claim its policy requires
+- **THEN** it prints the refusal naming that claim, exits as a refusal, and no target was asked to apply
+
+#### Scenario: Apply makes no store
+
+- **WHEN** `timber apply` runs on a host with no bindings file and no given layout
+- **THEN** the given layout is not made
+
+### Requirement: Follow prints one line for each channel its answer names
+
+`timber follow` SHALL print one line for each channel the core's answer
+names, in its order: moved, naming the version and index it moved from
+and to and the promotion claim's digest; there already; held, naming
+each installation it comes after and what that one last reported; or
+refused, absent or unreadable, naming why with the source's words
+verbatim (57, 58). An answer made before any channel SHALL be printed
+whole in their place.
+
+#### Scenario: Two channels follow a release
+
+- **WHEN** `timber follow 1.3.0` runs, and `alpha` and `beta` follow each publish of the component
+- **THEN** it prints one line for `alpha` and one for `beta`, each naming the version and index it moved from and to and its claim's digest
+
+#### Scenario: A channel whose installations disagree
+
+- **WHEN** `timber follow` runs, and `eu` comes after `us` and `asia`, which last reported 0.4.0 and 0.3.0
+- **THEN** `eu`'s line says it is held, naming `us` at 0.4.0 and `asia` at 0.3.0
+
+#### Scenario: A signer that may not move the channel
+
+- **WHEN** `timber follow 0.2.0` runs on a host whose signer is not among `beta`'s promoters
+- **THEN** `beta`'s line is refused naming the host's signer and `beta`'s promoters, and nothing is appended
 
 ### Requirement: Verify checks an export with what it is given alone
 

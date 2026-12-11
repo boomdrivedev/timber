@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, EnvironmentName,
-    EnvironmentReport, HeldReport, HeldReports, Ledger, Publish, Read, Record, RepositoryName,
-    Seam, SeamError, SeamResult, StoreSync, Why,
+    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport,
+    HeldReports, InstallationName, InstallationReport, Ledger, Publish, Read, Record,
+    RepositoryName, Seam, SeamError, SeamResult, StoreSync, Why,
 };
 
 use crate::{Fake, Fault, Times, NOW};
@@ -63,7 +63,7 @@ struct Link {
 
 /// Each channel's chain, in the order held; per channel, the claims it
 /// last answered and when, by the fakes' clock, [`NOW`]; each publish,
-/// report, refusal and policy recorded, in order; per environment and component,
+/// report, refusal and policy recorded, in order; per installation and component,
 /// the reports it last answered and when; when its own read last answered
 /// from the source; the sync it answers; and the words it answers with
 /// once unreachable.
@@ -72,10 +72,10 @@ pub struct LedgerState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
     answered: BTreeMap<ChannelId, (Vec<Envelope>, u64)>,
     publishes: Vec<Publish>,
-    reports: Vec<EnvironmentReport>,
+    reports: Vec<InstallationReport>,
     refusals: Vec<ActRefused>,
     policies: Vec<DeclaredPolicy>,
-    reported: BTreeMap<(EnvironmentName, ComponentName), (Vec<HeldReport>, u64)>,
+    reported: BTreeMap<(InstallationName, ComponentName), (Vec<HeldReport>, u64)>,
     read: Option<u64>,
     sync: StoreSync,
     unreachable: Option<String>,
@@ -228,7 +228,7 @@ impl FakeLedger {
     }
 
     /// Every report recorded, in the order recorded.
-    pub fn reports_recorded(&self) -> Vec<EnvironmentReport> {
+    pub fn reports_recorded(&self) -> Vec<InstallationReport> {
         self.state().reports.clone()
     }
 
@@ -395,13 +395,13 @@ impl Ledger for FakeLedger {
 
     fn reports(
         &self,
-        environment: &EnvironmentName,
+        installation: &InstallationName,
         component: &ComponentName,
     ) -> SeamResult<HeldReports> {
-        let given = json!({ "environment": environment, "component": component });
-        let what = format!("the reports of {environment} of {component}");
+        let given = json!({ "installation": installation, "component": component });
+        let what = format!("the reports of {installation} of {component}");
         self.ask(LedgerOp::Reports, given, what.clone(), |s, source| {
-            let key = (environment.clone(), component.clone());
+            let key = (installation.clone(), component.clone());
             if let Some(words) = &s.unreachable {
                 return match s.reported.get(&key) {
                     Some((reports, at)) => Ok(HeldReports {
@@ -417,7 +417,7 @@ impl Ledger for FakeLedger {
             let reports: Vec<HeldReport> = s
                 .reports
                 .iter()
-                .filter(|r| r.environment == *environment && r.component == *component)
+                .filter(|r| r.installation == *installation && r.component == *component)
                 .map(|r| HeldReport {
                     index: r.index.clone(),
                     envelope: r.envelope.clone(),
@@ -427,7 +427,7 @@ impl Ledger for FakeLedger {
             if reports.is_empty() {
                 return Err(SeamError::absent(
                     source,
-                    format!("reports of {environment} of {component}"),
+                    format!("reports of {installation} of {component}"),
                 ));
             }
             Ok(HeldReports {
@@ -530,7 +530,7 @@ impl Ledger for FakeLedger {
 mod tests {
     use super::*;
     use timber_seams::{
-        Act, Branch, ChannelName, PolicyChannel, PolicyEnvironment, Revision, Source, Version,
+        Act, Branch, ChannelName, PolicyChannel, PolicyInstallation, Revision, Source, Version,
     };
 
     fn publish() -> Publish {
@@ -555,7 +555,7 @@ mod tests {
             component: None,
             version: None,
             channel: None,
-            environment: None,
+            installation: None,
             index: None,
             source: Source::new(Seam::Landing, "fake"),
             words: "refused: not landed".into(),
@@ -567,11 +567,12 @@ mod tests {
         DeclaredPolicy {
             branch: Branch::new("main"),
             revision: Revision::new(revision),
-            environments: vec![PolicyEnvironment {
+            installations: vec![PolicyInstallation {
                 component: ComponentName::new("lib"),
-                environment: EnvironmentName::new("srv"),
+                installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: None,
+                address: None,
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),

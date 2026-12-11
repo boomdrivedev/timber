@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/nix_cache/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/nix_cache/wrong/a-cache-of-two-colons.toml
 ---
-read: the target (nix_cache) could not read setting attic of environment cache of swancloud-srv; it said: attic is "fleet:swan:cloud", and attic's own command names a cache <server>:<cache>: it names more than one `:`
+read: the target (nix_cache) could not read setting attic of installation cache of swancloud-srv; it said: attic is "fleet:swan:cloud", and attic's own command names a cache <server>:<cache>: it names more than one `:`

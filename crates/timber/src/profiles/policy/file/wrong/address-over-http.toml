@@ -1,0 +1,4 @@
+# An address over http, which is not https.
+[installations.site]
+channel = "stable"
+address = "http://site.acme.example"

@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/github_release/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/github_release/wrong/a-key-it-does-not-read.toml
 ---
-read: the target (github_release) could not read setting token of environment github of flume; it said: the table names token, which the github_release target does not read: the token is the host's, named by credential in the host's [credentials], and the release is the checkout's repository's on github.com; the github_release target reads credential and assets
+read: the target (github_release) could not read setting token of installation github of flume; it said: the table names token, which the github_release target does not read: the token is the host's, named by credential in the host's [credentials], and the release is the checkout's repository's on github.com; the github_release target reads credential and assets

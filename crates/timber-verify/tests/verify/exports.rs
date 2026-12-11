@@ -197,7 +197,7 @@ fn reported(number: u64, index: &Digest, envelope: &Envelope) -> Event {
         args: json!({
             "repository": "acme/app",
             "component": "lib",
-            "environment": "production",
+            "installation": "production",
             "channel": "stable",
             "index": index,
             "digest": envelope.digest(),

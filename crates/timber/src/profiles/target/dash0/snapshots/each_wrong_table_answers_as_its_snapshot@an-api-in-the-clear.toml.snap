@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/dash0/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/dash0/wrong/an-api-in-the-clear.toml
 ---
-read: the target (dash0) could not read setting api of environment deneb of dashboards; it said: api is no address https://<host> of Dash0's API: it does not begin https://, and the token is sent to it; the dash0 target reads api, dataset, credential and dashboards
+read: the target (dash0) could not read setting api of installation deneb of dashboards; it said: api is no address https://<host> of Dash0's API: it does not begin https://, and the token is sent to it; the dash0 target reads api, dataset, credential and dashboards

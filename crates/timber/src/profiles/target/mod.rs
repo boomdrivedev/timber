@@ -1,8 +1,8 @@
-//! The target seam's profiles, each by the profile name an environment's
+//! The target seam's profiles, each by the profile name an installation's
 //! `target` table names it by, and the binding of every one built. The
-//! repository's environments pick among them
+//! repository's installations pick among them
 //! (the-host-binds-its-seams-in-one-file): a profile bound once serves
-//! every environment that names it, each handed its own settings as the
+//! every installation that names it, each handed its own settings as the
 //! policy answers them. Every profile reads a version's files through
 //! [`file_artifact`], the Nix profiles a closure's form through
 //! [`nix_closure`], and the targets whose tool takes a token only in a
@@ -10,7 +10,7 @@
 //! Cachix, read that token at use through [`token`], which they share, so
 //! none calls another (each-seam-is-reached-through-one-interface).
 //!
-//! Each target is an adapter by the name an environment's `target` table
+//! Each target is an adapter by the name an installation's `target` table
 //! names (timber-meets-each-system-through-an-adapter): the four profiles
 //! in code are adapters of timber's own by their names, and [`adapter`]
 //! holds the target over a definition in TOML, timber's own, the host's
@@ -150,7 +150,7 @@ mod tests {
 
     use serde_json::json;
     use timber_fakes::FakeStore;
-    use timber_seams::{ChannelId, ChannelName, ComponentName, Environment, EnvironmentName};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, Installation, InstallationName};
 
     use super::*;
 
@@ -193,13 +193,13 @@ mod tests {
             names,
             ["alchemy", "clan", "dash0", "github_release", "nix_cache"]
         );
-        let environment = Environment {
-            name: EnvironmentName::new("cache"),
+        let installation = Installation {
+            name: InstallationName::new("cache"),
             channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("beta")),
             waits: false,
             settings: json!({ "cache": "fleet" }),
         };
-        match bound[&TargetProfile::new("nix_cache")].current(&environment) {
+        match bound[&TargetProfile::new("nix_cache")].current(&installation) {
             Err(timber_seams::SeamError::Unreadable(u)) => assert_eq!(
                 u.said.as_deref(),
                 Some(

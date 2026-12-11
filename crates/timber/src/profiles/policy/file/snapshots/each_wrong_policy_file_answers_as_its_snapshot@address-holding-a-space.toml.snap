@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/policy/file/tests.rs
+expression: "asked(&text, &givens)"
+input_file: crates/timber/src/profiles/policy/file/wrong/address-holding-a-space.toml
+---
+acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
+layout, cache, declarations: answered
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [installations.site] names address, which holds a space or a control character, and an address is one https URL with a host and no user or password

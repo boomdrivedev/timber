@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::{
     ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
-    EnvironmentName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName, RequiredClaim,
+    InstallationName, Moved, Moves, Outcome, OutputName, Ran, RepositoryName, RequiredClaim,
     Revision, SignerId,
 };
 
@@ -352,13 +352,13 @@ pub enum Why {
     /// (a-version-belongs-to-a-declared-component).
     WhichComponent { declared: Vec<ComponentName> },
     /// No attestation of `kind`, for a verdict of `check` and for a report
-    /// of `environment`, counts under the policy, which lets `signers`
+    /// of `installation`, counts under the policy, which lets `signers`
     /// make it (absent-refused-and-unreadable-are-three-answers).
     Wanting {
         kind: ClaimKind,
         check: Option<Check>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        environment: Option<EnvironmentName>,
+        installation: Option<InstallationName>,
         signers: Vec<SignerId>,
     },
     /// `channel`, with its component
@@ -394,12 +394,12 @@ pub enum Why {
         promoters: Vec<SignerId>,
     },
     /// `channel` comes after `after`, so the policy's move alone moves
-    /// it, on those environments' newest reports, and no person's move
+    /// it, on those installations' newest reports, and no person's move
     /// may (an-after-channel-moves-only-to-what-every-environment-last-reported,
     /// a-channel-is-its-component-and-its-name).
     MovesOnReports {
         channel: ChannelId,
-        after: Vec<EnvironmentName>,
+        after: Vec<InstallationName>,
     },
     /// The move at the head of `channel`'s chain moves from `names`, none
     /// where it names none, and the claim before it moved the channel to
@@ -439,7 +439,7 @@ pub enum Why {
     NotInStore { output: OutputName, build: BuildId },
     /// A target answered `desired` as what `channel` names, with its
     /// component (a-channel-is-its-component-and-its-name), and the
-    /// channel's chain has its head at `head`, so the environment is
+    /// channel's chain has its head at `head`, so the installation is
     /// handed nothing (a-channel-moves-only-from-the-version-it-is-at).
     Desired {
         channel: ChannelId,
@@ -672,15 +672,15 @@ impl fmt::Display for Why {
             Why::Wanting {
                 kind,
                 check,
-                environment,
+                installation,
                 signers,
             } => {
                 write!(f, "no {kind}")?;
                 if let Some(check) = check {
                     write!(f, " of {check}")?;
                 }
-                if let Some(environment) = environment {
-                    write!(f, " of {environment}")?;
+                if let Some(installation) = installation {
+                    write!(f, " of {installation}")?;
                 }
                 write!(
                     f,
@@ -895,7 +895,7 @@ mod tests {
         /// was made, told apart by its one key, its source and the
         /// source's words byte for byte; it reads as its source first and
         /// the words verbatim last; and a reason or a refusal that names
-        /// no environment or holds no keeper's words writes none
+        /// no installation or holds no keeper's words writes none
         /// (absent-refused-and-unreadable-are-three-answers).
         #[test]
         fn every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words(
@@ -917,8 +917,8 @@ mod tests {
             }
             if let SeamError::Refused(r) = &not {
                 prop_assert_eq!(json["refused"].get("unrecorded").is_none(), r.unrecorded.is_none());
-                if let Why::Wanting { environment: None, .. } = r.why {
-                    prop_assert!(json["refused"]["why"]["wanting"].get("environment").is_none());
+                if let Why::Wanting { installation: None, .. } = r.why {
+                    prop_assert!(json["refused"]["why"]["wanting"].get("installation").is_none());
                 }
             }
         }

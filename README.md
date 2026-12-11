@@ -53,14 +53,14 @@ your account.
 - **follow.** The policy's move, which main's CI job runs as a step of
   its own after its publish: each channel that follows each publish,
   such as `beta`, moved to the version, or, with no version, each
-  channel an `after` makes moved to what its environments last
+  channel an `after` makes moved to what its installations last
   reported, each signed by a key the channel's policy names among its
   promoters.
 - **promote.** A person's move: a channel such as `stable` moved to a
   version by a claim the person's key signs, one the channel's
   approvers name, appended to its chain in timber's store for the
   drive; a rollback is a promotion back.
-- **apply.** Converges one environment on its channel's head, checking
+- **apply.** Converges one installation on its channel's head, checking
   the move first, its signer, the run it was made in, where it moves
   from and the claims the version carries: a policy's move counts only
   where main's workflow signed it in a run on the governed branch and
@@ -70,7 +70,7 @@ your account.
   fleet, whose report is a claim beside the version. It moves no
   channel.
 - **status.** Where each channel is and the chain that put it there,
-  and what each environment runs and should run, read on any machine.
+  and what each installation runs and should run, read on any machine.
 - **policy.** The policy in force at the branch's landed head.
 - **rebuild.** Makes the host's record of what it published again from
   the store and git.
@@ -84,7 +84,7 @@ installs timber.
 
 One store at three levels of trust: a cache hit says someone built it, an
 artifact says the merge queue built and signed it, and a release says a
-move signed by whoever made it reached it, checked at every apply. Environments subscribe to a channel and a
+move signed by whoever made it reached it, checked at every apply. Installations subscribe to a channel and a
 reconciler converges them, push or pull. Trust is centralized only as a
 thin layer of identity, policy and a signed ledger; execution stays on
 the machines the agents run on.
@@ -97,7 +97,7 @@ works a question, sluice lands each change, and
 [Boomdrive](https://github.com/agentplot/boomdrive-web) runs the teams
 that make them. Headwater and eddy feed millpond, millpond feeds flume,
 flume's agents submit to sluice, sluice lands, and timber delivers to
-the environments. timber reads sluice's refs and moon's task hashes;
+the installations. timber reads sluice's refs and moon's task hashes;
 neither of them knows timber exists.
 
 ## This repository

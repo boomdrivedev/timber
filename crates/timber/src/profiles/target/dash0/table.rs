@@ -1,4 +1,4 @@
-//! The environment's `dash0` table, read at every operation of the
+//! The installation's `dash0` table, read at every operation of the
 //! target: `api`, the address of Dash0's API, `https://` alone, since the
 //! token goes there; `dataset`, the dataset's identifier; `credential`,
 //! the name of the host's credential its `[credentials]` gives the path
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{Environment, OutputName, SeamError, SeamResult, Source};
+use timber_seams::{Installation, OutputName, SeamError, SeamResult, Source};
 
 use super::PROFILE;
 
@@ -32,7 +32,7 @@ pub(super) const DASHBOARDS: &str = "dashboards";
 /// The scheme an address of Dash0's API begins with.
 const HTTPS: &str = "https://";
 
-/// What an environment's table names.
+/// What an installation's table names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Table {
     pub api: String,
@@ -41,17 +41,17 @@ pub(super) struct Table {
     pub dashboards: Vec<OutputName>,
 }
 
-/// An environment as an answer names it: by its name and its component.
-pub(super) struct Named<'a>(pub &'a Environment);
+/// An installation as an answer names it: by its name and its component.
+pub(super) struct Named<'a>(pub &'a Installation);
 
 impl fmt::Display for Named<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let environment = self.0;
+        let installation = self.0;
         write!(
             f,
-            "environment {} of {}",
-            environment.name,
-            environment.channel.component_name()
+            "installation {} of {}",
+            installation.name,
+            installation.channel.component_name()
         )
     }
 }
@@ -62,12 +62,12 @@ fn reads() -> String {
 }
 
 impl Table {
-    /// `environment`'s settings read as the table, or unreadable naming
-    /// the environment, the first key found wanting and the four the table
+    /// `installation`'s settings read as the table, or unreadable naming
+    /// the installation, the first key found wanting and the four the table
     /// reads: one the target does not read, or a required one missing or
     /// of another form.
-    pub fn read(environment: &Environment, source: &Source) -> SeamResult<Table> {
-        let named = Named(environment);
+    pub fn read(installation: &Installation, source: &Source) -> SeamResult<Table> {
+        let named = Named(installation);
         let wanting = |key: &str, said: String| {
             SeamError::unreadable(
                 source,
@@ -75,7 +75,7 @@ impl Table {
                 Some(format!("{said}; {}", reads())),
             )
         };
-        let Some(settings) = environment.settings.as_object() else {
+        let Some(settings) = installation.settings.as_object() else {
             return Err(SeamError::unreadable(
                 source,
                 format!("the {PROFILE} table of {named}"),
@@ -207,7 +207,7 @@ fn outputs(value: &Value) -> Result<Vec<OutputName>, String> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use timber_seams::{ChannelId, ChannelName, ComponentName, EnvironmentName, Seam};
+    use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName, Seam};
 
     use super::*;
 
@@ -217,9 +217,9 @@ mod tests {
         Source::new(Seam::Target, PROFILE)
     }
 
-    fn deneb(settings: Value) -> Environment {
-        Environment {
-            name: EnvironmentName::new("deneb"),
+    fn deneb(settings: Value) -> Installation {
+        Installation {
+            name: InstallationName::new("deneb"),
             channel: ChannelId::new(
                 Some(ComponentName::new("dashboards")),
                 ChannelName::new("stable"),
@@ -266,7 +266,7 @@ mod tests {
     // key
 
     /// Each case of `wrong/`, a dash0 table with one kind of refusal,
-    /// read for its environment and the answer compared with its
+    /// read for its installation and the answer compared with its
     /// snapshot (wrong-input-is-one-table-of-cases-for-each-input).
     #[test]
     fn each_wrong_table_answers_as_its_snapshot() {

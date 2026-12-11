@@ -4,7 +4,7 @@
 //! of it, the approvers it names or, none named, the signers a test lets
 //! claim a promotion (a-channel-move-is-signed-by-whoever-makes-it);
 //! which channels move on each publish, which come after
-//! environments, the givens it holds off, and the environments each
+//! installations, the givens it holds off, and the installations each
 //! revision declares, as a test scripts it. A channel carries its
 //! component (a-channel-is-its-component-and-its-name), and the fake
 //! gives and holds off no channel a test did not script: the channels a
@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use timber_seams::{
     AskedOf, Audience, ChannelId, ClaimKind, ComponentName, Declarations, DeclaredChannel,
-    DeclaredEnvironment, EnvironmentName, HeldChannel, Keeping, Moves, NamedSigner, Policy,
+    DeclaredInstallation, HeldChannel, InstallationName, Keeping, Moves, NamedSigner, Policy,
     PolicyChannels, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
 };
 
@@ -37,16 +37,16 @@ use crate::Fake;
 pub enum PolicyOp {
     PolicyFor,
     Channels,
-    Environments,
+    Installations,
     CacheKept,
     Declarations,
 }
 
 /// What each audience requires, at every revision and at one, the
 /// channels that move on each publish, at every revision and at one, the
-/// environments each bound channel comes after and the signers that may
+/// installations each bound channel comes after and the signers that may
 /// report them, the givens held off, each with how it would move and its
-/// line, the environments each revision declares, by component and
+/// line, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
 /// one, and the declarations, at every revision and at one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -55,18 +55,18 @@ pub struct PolicyState {
     at: BTreeMap<(Revision, Audience), Required>,
     follows: BTreeMap<ChannelId, bool>,
     follows_at: BTreeMap<(Revision, ChannelId), bool>,
-    after: BTreeMap<ChannelId, Vec<EnvironmentName>>,
+    after: BTreeMap<ChannelId, Vec<InstallationName>>,
     reporters: Vec<NamedSigner>,
     holds: BTreeMap<ChannelId, (Moves, String)>,
-    environments: BTreeMap<Revision, Declared>,
+    installations: BTreeMap<Revision, Declared>,
     keeps: Option<u32>,
     keeps_at: BTreeMap<Revision, u32>,
     declares: Option<Declarations>,
     declares_at_revision: BTreeMap<Revision, Declarations>,
 }
 
-/// The environments one revision declares, by component and then name.
-type Declared = BTreeMap<(Option<ComponentName>, EnvironmentName), DeclaredEnvironment>;
+/// The installations one revision declares, by component and then name.
+type Declared = BTreeMap<(Option<ComponentName>, InstallationName), DeclaredInstallation>;
 
 /// A policy in memory.
 pub type FakePolicy = Fake<PolicyState, PolicyOp>;
@@ -121,11 +121,11 @@ impl FakePolicy {
             .insert((revision.clone(), channel.clone()), prereleases);
     }
 
-    /// `channel` comes after `environments` at every revision, in the
-    /// order named, as an environment's `after` makes it: listed bound to
+    /// `channel` comes after `installations` at every revision, in the
+    /// order named, as an installation's `after` makes it: listed bound to
     /// the channel `required` binds it to and coming after them, and its
     /// policy `required` with, after its own claims, a report of each
-    /// environment by `reporters`, in the order named
+    /// installation by `reporters`, in the order named
     /// (an-environment-that-waits-converges-only-by-a-promotion). A
     /// binding is answered as scripted, never checked, and a channel
     /// `required` binds to none is listed as its policy says, coming
@@ -138,21 +138,21 @@ impl FakePolicy {
     pub fn after(
         &self,
         channel: &ChannelId,
-        environments: &[EnvironmentName],
+        installations: &[InstallationName],
         reporters: &[NamedSigner],
         mut required: Required,
     ) {
         if let Required::Channel { claims, .. } = &mut required {
-            claims.extend(environments.iter().map(|environment| RequiredClaim {
+            claims.extend(installations.iter().map(|installation| RequiredClaim {
                 kind: ClaimKind::Report,
                 check: None,
-                environment: Some(environment.clone()),
+                installation: Some(installation.clone()),
                 signers: reporters.to_vec(),
                 asked_of: AskedOf::Every,
             }));
         }
         let mut state = self.state();
-        state.after.insert(channel.clone(), environments.to_vec());
+        state.after.insert(channel.clone(), installations.to_vec());
         for reporter in reporters {
             if !state.reporters.iter().any(|r| r.id == reporter.id) {
                 state.reporters.push(reporter.clone());
@@ -172,20 +172,20 @@ impl FakePolicy {
             .insert(channel.clone(), (moves, switch.into()));
     }
 
-    /// The policy at `revision` declares `environment`, in the
+    /// The policy at `revision` declares `installation`, in the
     /// component its channel carries
     /// (a-channel-is-its-component-and-its-name), over one of that
     /// component and name set before.
-    pub fn declares_at(&self, revision: &Revision, environment: DeclaredEnvironment) {
+    pub fn declares_at(&self, revision: &Revision, installation: DeclaredInstallation) {
         let key = (
-            environment.channel.component.clone(),
-            environment.name.clone(),
+            installation.channel.component.clone(),
+            installation.name.clone(),
         );
         self.state()
-            .environments
+            .installations
             .entry(revision.clone())
             .or_default()
-            .insert(key, environment);
+            .insert(key, installation);
     }
 
     /// Cache entries kept `days` at every revision, answered written
@@ -256,7 +256,7 @@ impl Policy for FakePolicy {
     /// revision, the revision's policy over every revision's, by name and
     /// then component, each in the component its identity carries
     /// (a-channel-is-its-component-and-its-name): bound where its policy
-    /// names a binding, coming after the environments the test scripted it
+    /// names a binding, coming after the installations the test scripted it
     /// after, moving on each publish where the test scripted it so, and by
     /// a promotion alone otherwise, taking prereleases as scripted. A
     /// binding is answered as scripted, never checked. Apart from them,
@@ -314,16 +314,21 @@ impl Policy for FakePolicy {
         })
     }
 
-    /// The environments the test declared at `revision`, by component and
+    /// The installations the test declared at `revision`, by component and
     /// then name, as set; an empty list at a revision given none.
-    fn environments(&self, revision: &Revision) -> SeamResult<Vec<DeclaredEnvironment>> {
+    fn installations(&self, revision: &Revision) -> SeamResult<Vec<DeclaredInstallation>> {
         let given = json!({ "revision": revision });
-        self.ask(PolicyOp::Environments, given, "the environments", |s, _| {
-            Ok(s.environments
-                .get(revision)
-                .map(|declared| declared.values().cloned().collect())
-                .unwrap_or_default())
-        })
+        self.ask(
+            PolicyOp::Installations,
+            given,
+            "the installations",
+            |s, _| {
+                Ok(s.installations
+                    .get(revision)
+                    .map(|declared| declared.values().cloned().collect())
+                    .unwrap_or_default())
+            },
+        )
     }
 
     /// The time set at `revision`, or at every revision, written;

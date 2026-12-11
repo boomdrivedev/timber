@@ -21,7 +21,7 @@ use timber_seams::{
     Requirement, Response, Seam, SeamError, SeamResult, SignerId, Source, Store, Version, Why,
 };
 use timber_seams::{
-    ChannelId, ChannelName, DeclaredEnvironment, EnvironmentName, PolicyEnvironment,
+    ChannelId, ChannelName, DeclaredInstallation, InstallationName, PolicyInstallation,
 };
 
 fn refused(answer: SeamResult<Published>) -> timber_seams::Refusal {
@@ -554,7 +554,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers: vec![NamedSigner {
             id: SignerId::new(signer),
             verified_by: format!("{signer}'s key"),
@@ -931,16 +931,16 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
 
 // Requirement: A publish records the policy its landing declares
 
-/// The environment `name` of `component`, following its channel
+/// The installation `name` of `component`, following its channel
 /// `channel` and applied by `applied_by`.
-fn environment(
+fn installation(
     component: &str,
     name: &str,
     channel: &str,
     applied_by: Option<AppliedBy>,
-) -> DeclaredEnvironment {
-    DeclaredEnvironment {
-        name: EnvironmentName::new(name),
+) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
         channel: ChannelId::new(
             Some(ComponentName::new(component)),
             ChannelName::new(channel),
@@ -949,16 +949,18 @@ fn environment(
         approvers: vec![],
         target: None,
         applied_by,
+        address: None,
     }
 }
 
-/// `environment` as a declared policy names it.
-fn named(environment: &DeclaredEnvironment) -> PolicyEnvironment {
-    PolicyEnvironment {
-        component: environment.channel.component_name(),
-        environment: environment.name.clone(),
-        channel: environment.channel.name.clone(),
-        applied_by: environment.applied_by.clone(),
+/// `installation` as a declared policy names it.
+fn named(installation: &DeclaredInstallation) -> PolicyInstallation {
+    PolicyInstallation {
+        component: installation.channel.component_name(),
+        installation: installation.name.clone(),
+        channel: installation.channel.name.clone(),
+        applied_by: installation.applied_by.clone(),
+        address: None,
     }
 }
 
@@ -966,13 +968,13 @@ fn named(environment: &DeclaredEnvironment) -> PolicyEnvironment {
 fn a_publish_of_one_component_records_the_whole_policy() {
     let world = World::new();
     let (srv, www) = (
-        environment("lib", "srv", "beta", None),
-        environment("web", "www", "stable", None),
+        installation("lib", "srv", "beta", None),
+        installation("web", "www", "stable", None),
     );
     world.fakes.policy.declares_at(&world.head, srv.clone());
     world.fakes.policy.declares_at(&world.head, www.clone());
     let publish = world.publish(&world.ask_for("lib")).unwrap();
     let policy = publish.policy.expect("the policy was recorded");
-    assert_eq!(policy.environments, [named(&srv), named(&www)]);
+    assert_eq!(policy.installations, [named(&srv), named(&www)]);
     assert_eq!(world.fakes.ledger.policies_recorded(), [policy]);
 }

@@ -17,7 +17,7 @@ use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, Envelope,
-    EnvironmentName, HeldReports, Ledger, Moved, Promotion, Publish, Read, Record, RepositoryName,
+    HeldReports, InstallationName, Ledger, Moved, Promotion, Publish, Read, Record, RepositoryName,
     Revision, Satisfied, SeamError, SeamResult, Signer, SignerId, StoreSync, Version, Why,
 };
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
@@ -174,7 +174,7 @@ impl Ledger for DriveRig {
     fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         self.alone(|alone| alone.published(c))
     }
-    fn reports(&self, e: &EnvironmentName, c: &ComponentName) -> SeamResult<HeldReports> {
+    fn reports(&self, e: &InstallationName, c: &ComponentName) -> SeamResult<HeldReports> {
         self.alone(|alone| alone.reports(e, c))
     }
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {

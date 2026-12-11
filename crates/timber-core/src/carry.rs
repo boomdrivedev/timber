@@ -40,7 +40,7 @@ pub enum Rooted {
 /// empty, the bound root recorded; its last root the bound one, compared
 /// lowercased, nothing; another, the history carried from that root,
 /// every version each declared component's tags reach at the landed
-/// revision and every channel in force or followed by an environment,
+/// revision and every channel in force or followed by an installation,
 /// the keeper handed the record's roots and the bound one before the
 /// carry reads a chain, and the bound root recorded only after the carry
 /// answers.
@@ -134,7 +134,7 @@ fn versions_of(
 }
 
 /// Each channel the policy answers in force at the landed revision, then
-/// each environment's channel, once each; a policy that declares none,
+/// each installation's channel, once each; a policy that declares none,
 /// none (a-channel-is-its-component-and-its-name).
 fn channels_of(seams: &Seams, landed: &Landed) -> SeamResult<Vec<ChannelId>> {
     let mut channels: Vec<ChannelId> = Vec::new();
@@ -143,15 +143,15 @@ fn channels_of(seams: &Seams, landed: &Landed) -> SeamResult<Vec<ChannelId>> {
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
-    let environments = match seams.policy.environments(landed.revision()) {
-        Ok(environments) => environments,
+    let installations = match seams.policy.installations(landed.revision()) {
+        Ok(installations) => installations,
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
     for channel in in_force
         .into_iter()
         .map(|c| c.channel)
-        .chain(environments.into_iter().map(|e| e.channel))
+        .chain(installations.into_iter().map(|e| e.channel))
     {
         if !channels.contains(&channel) {
             channels.push(channel);

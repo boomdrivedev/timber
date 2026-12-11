@@ -1,4 +1,4 @@
-//! Each channel an `after` makes moved to what the environments it comes
+//! Each channel an `after` makes moved to what the installations it comes
 //! after last reported, over the fakes, two versions of `lib` published
 //! in the test, each carrying the gate's acceptance, and `stable`
 //! promoted between them.
@@ -11,7 +11,7 @@ use timber_core::{promote, Newest, PromoteAsk, Promoted, Published, Reported, To
 use timber_fakes::{FakeSigner, LedgerOp, SignerOp, StoreOp};
 use timber_seams::{
     Act, Approvers, AskedOf, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, DeclaredEnvironment, Digest, EnvironmentName, Ledger, NamedSigner, Promotion,
+    ComponentName, DeclaredInstallation, Digest, InstallationName, Ledger, NamedSigner, Promotion,
     Required, RequiredClaim, SeamError, SeamResult, Signer, SignerId, Store, Version, Why,
 };
 
@@ -43,7 +43,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
-        environment: None,
+        installation: None,
         signers,
         asked_of: AskedOf::Every,
     }
@@ -65,8 +65,8 @@ fn of(channel: &str) -> ChannelId {
     ChannelId::new(Some(lib()), ChannelName::new(channel))
 }
 
-fn env(name: &str) -> EnvironmentName {
-    EnvironmentName::new(name)
+fn inst(name: &str) -> InstallationName {
+    InstallationName::new(name)
 }
 
 /// A channel's policy: `more`, bound to `stable`, promoted by
@@ -161,25 +161,26 @@ fn two_built(second_by: &str) -> Two {
 fn declares(world: &World, name: &str) {
     world.fakes.policy.declares_at(
         &world.head,
-        DeclaredEnvironment {
-            name: env(name),
+        DeclaredInstallation {
+            name: inst(name),
             channel: of("stable"),
             waits: false,
             approvers: vec![],
             target: None,
             applied_by: None,
+            address: None,
         },
     );
 }
 
-/// `channel` made by an `after` naming `environments`, each report by
+/// `channel` made by an `after` naming `installations`, each report by
 /// the deployer, its policy `required`.
-fn after(world: &World, channel: &str, environments: &[&str], required: Required) {
-    let environments: Vec<EnvironmentName> = environments.iter().map(|e| env(e)).collect();
+fn after(world: &World, channel: &str, installations: &[&str], required: Required) {
+    let installations: Vec<InstallationName> = installations.iter().map(|e| inst(e)).collect();
     world
         .fakes
         .policy
-        .after(&of(channel), &environments, &[deployer()], required);
+        .after(&of(channel), &installations, &[deployer()], required);
 }
 
 fn index_of(published: &Published, version: &str) -> Digest {
@@ -236,13 +237,13 @@ fn to(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
-/// A report of `environment` of `lib` running `version` at `index`, from
+/// A report of `installation` of `lib` running `version` at `index`, from
 /// an apply at `at`, signed by `signer`, recorded through the keeper and
 /// attached to the index, as an apply makes it.
 fn report(
     world: &World,
     signer: &str,
-    environment: &str,
+    installation: &str,
     (version, index): (&str, &Digest),
     at: u64,
 ) -> Newest {
@@ -250,7 +251,7 @@ fn report(
     let id = SignerId::new(signer);
     theirs.hold(&id);
     let report = Reported {
-        environment: env(environment),
+        installation: inst(installation),
         component: lib(),
         channel: ChannelName::new("stable"),
         version: Version::new(version),
@@ -268,8 +269,8 @@ fn report(
     let envelope = theirs.sign(&report.claim(revision), &id).unwrap();
     timber_seams::Ledger::record(
         &world.fakes.ledger,
-        &timber_seams::Record::Report(timber_seams::EnvironmentReport {
-            environment: report.environment.clone(),
+        &timber_seams::Record::Report(timber_seams::InstallationReport {
+            installation: report.installation.clone(),
             component: report.component.clone(),
             channel: report.channel.clone(),
             index: index.clone(),
@@ -284,7 +285,7 @@ fn report(
     }
 }
 
-/// The policy's move on the environments' reports, asked at `at`.
+/// The policy's move on the installations' reports, asked at `at`.
 fn followed(world: &World, at: u64) -> SeamResult<Follows> {
     follow(
         &world.fakes.seams(),
@@ -455,10 +456,10 @@ fn a_head_that_did_not_land_is_refused_and_recorded_naming_no_channel() {
     assert!(chain_of(&world, &of("second")).is_empty());
 }
 
-// Requirement: A channel whose environments disagree is held
+// Requirement: A channel whose installations disagree is held
 
 #[test]
-fn two_environments_that_disagree_hold_the_channel_naming_each_and_nothing_is_written() {
+fn two_installations_that_disagree_hold_the_channel_naming_each_and_nothing_is_written() {
     let Two {
         world,
         first,
@@ -476,7 +477,7 @@ fn two_environments_that_disagree_hold_the_channel_naming_each_and_nothing_is_wr
     assert_eq!(
         answer,
         Ok(After::Held {
-            reports: vec![(env("us"), Ok(us)), (env("asia"), Ok(asia))],
+            reports: vec![(inst("us"), Ok(us)), (inst("asia"), Ok(asia))],
         })
     );
     assert_eq!(written_since(&world, before), (0, 0));
@@ -491,7 +492,7 @@ fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_th
     report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
     // The keeper answered srv's reports once; then its source stops
     // answering, and it answers them as last read.
-    world.fakes.ledger.reports(&env("srv"), &lib()).unwrap();
+    world.fakes.ledger.reports(&inst("srv"), &lib()).unwrap();
     world.fakes.ledger.unreachable("not connected");
     let before = counts(&world);
 
@@ -500,7 +501,7 @@ fn reports_the_keeper_answers_as_last_read_hold_the_channel_unreadable_naming_th
         panic!("answered {answer:?}, not held")
     };
     assert_eq!(reports.len(), 1, "{reports:?}");
-    assert_eq!(reports[0].0, env("srv"));
+    assert_eq!(reports[0].0, inst("srv"));
     match &reports[0].1 {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, timber_seams::Seam::Ledger, "{u:?}");
@@ -524,7 +525,7 @@ fn a_report_by_a_signer_that_may_not_report_counts_for_nothing_and_holds_the_cha
     let Ok(After::Held { reports }) = answer else {
         panic!("answered {answer:?}, not held")
     };
-    assert!(matches!(&reports[..], [(e, Err(SeamError::Absent(_)))] if *e == env("srv")));
+    assert!(matches!(&reports[..], [(e, Err(SeamError::Absent(_)))] if *e == inst("srv")));
     assert!(chain_of(&world, &of("second")).is_empty());
 }
 
@@ -628,7 +629,7 @@ fn two_channels_after_srv_one_moves_and_the_other_is_refused_naming_the_review()
     assert!(chain_of(&world, &of("third")).is_empty());
 }
 
-// Requirement: Follow prints one line for each channel
+// Requirement: Follow prints one line for each channel its answer names
 
 #[test]
 fn each_channel_and_each_held_report_is_in_the_one_form_naming_it() {
@@ -645,10 +646,10 @@ fn each_channel_and_each_held_report_is_in_the_one_form_naming_it() {
     assert_eq!(channel["answer"], "ok");
     assert_eq!(channel["value"]["after"], "held");
     let reports = &channel["value"]["reports"];
-    assert_eq!(reports[0]["environment"], "us");
+    assert_eq!(reports[0]["installation"], "us");
     assert_eq!(reports[0]["answer"], "ok");
     assert_eq!(reports[0]["value"]["claim"], json!(us.claim));
-    assert_eq!(reports[1]["environment"], "asia");
+    assert_eq!(reports[1]["installation"], "asia");
     assert_eq!(reports[1]["answer"], "absent");
 }
 
@@ -716,7 +717,7 @@ mod on_publish {
         RequiredClaim {
             kind: ClaimKind::Verdict,
             check: Some(Check::new("test")),
-            environment: None,
+            installation: None,
             signers: vec![named(LANDING, &[ClaimKind::Verdict], &["test"])],
             asked_of: AskedOf::Built,
         }
@@ -726,7 +727,7 @@ mod on_publish {
         RequiredClaim {
             kind: ClaimKind::Review,
             check: None,
-            environment: None,
+            installation: None,
             signers: vec![named("reviewer", &[ClaimKind::Review], &[])],
             asked_of: AskedOf::Built,
         }
@@ -767,7 +768,7 @@ mod on_publish {
                     RequiredClaim {
                         kind: ClaimKind::Provenance,
                         check: None,
-                        environment: None,
+                        installation: None,
                         signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
                         asked_of: AskedOf::Every,
                     },
@@ -1101,7 +1102,7 @@ mod on_publish {
                 claims: vec![RequiredClaim {
                     kind: ClaimKind::Provenance,
                     check: None,
-                    environment: None,
+                    installation: None,
                     signers: vec![named(HOST, &[ClaimKind::Provenance], &[])],
                     asked_of: AskedOf::Every,
                 }],
@@ -1295,7 +1296,7 @@ mod ledger_first {
         }
         fn reports(
             &self,
-            e: &timber_seams::EnvironmentName,
+            e: &timber_seams::InstallationName,
             c: &ComponentName,
         ) -> SeamResult<timber_seams::HeldReports> {
             self.inner.reports(e, c)

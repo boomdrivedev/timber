@@ -15,10 +15,10 @@ use timber_fakes::{
 use timber_seams::{
     Adapters, Approvers, Artifact, ArtifactMeta, Audience, Branch, Build, BuildId, BuildTask,
     ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Declarations, DeclaredChannel, Digest,
-    Ecosystem, EcosystemName, Envelope, Environment, EnvironmentName, HeldChannel, Landing, Ledger,
-    Left, Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Ran, Range,
-    Report, Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store, Target,
-    TargetProfile, Verdict, Verified, Version, IN_TOTO,
+    Ecosystem, EcosystemName, Envelope, HeldChannel, Installation, InstallationName, Landing,
+    Ledger, Left, Moves, NamedSigner, Outcome, Output, OutputName, Pinned, Policy, Projection, Ran,
+    Range, Report, Required, Requirement, Revision, Seams, Signature, Signer, SignerId, Store,
+    Target, TargetProfile, Verdict, Verified, Version, IN_TOTO,
 };
 
 use crate::seams::adapters::AdaptersRig;
@@ -510,12 +510,12 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
-    /// Each of `environments` scripted as a policy declaring it answers
-    /// it; the fake keeps no channel an environment names.
-    fn environments(&self, environments: &[Declares]) -> Revision {
+    /// Each of `installations` scripted as a policy declaring it answers
+    /// it; the fake keeps no channel an installation names.
+    fn installations(&self, installations: &[Declares]) -> Revision {
         let at = revision(&self.revisions);
-        for environment in environments {
-            self.policy.declares_at(&at, environment.answered());
+        for installation in installations {
+            self.policy.declares_at(&at, installation.answered());
         }
         at
     }
@@ -527,7 +527,7 @@ impl PolicyRig for FakePolicyRig {
             &[
                 PolicyOp::PolicyFor,
                 PolicyOp::Channels,
-                PolicyOp::Environments,
+                PolicyOp::Installations,
                 PolicyOp::CacheKept,
                 PolicyOp::Declarations,
             ],
@@ -691,16 +691,16 @@ impl ProjectionRig for FakeProjectionRig {
     }
 }
 
-/// The fake target, which reads `at` of an environment's settings and
+/// The fake target, which reads `at` of an installation's settings and
 /// no other key, and holds a marker of what it applied or holds none.
 pub struct FakeTargetRig {
     pub target: FakeTarget,
     marker: bool,
-    environments: Cell<u32>,
+    installations: Cell<u32>,
 }
 
 impl FakeTargetRig {
-    /// What the fake target says of an environment whose state it cannot
+    /// What the fake target says of an installation whose state it cannot
     /// read.
     pub const REASON: &'static str = "the marker of what was applied is gone";
 
@@ -716,7 +716,7 @@ impl FakeTargetRig {
         FakeTargetRig {
             target,
             marker: true,
-            environments: Cell::new(0),
+            installations: Cell::new(0),
         }
     }
 
@@ -731,11 +731,11 @@ impl FakeTargetRig {
         }
     }
 
-    fn next(&self) -> Environment {
-        self.environments.set(self.environments.get() + 1);
-        let n = self.environments.get();
-        Environment {
-            name: EnvironmentName::new(format!("environment-{n}")),
+    fn next(&self) -> Installation {
+        self.installations.set(self.installations.get() + 1);
+        let n = self.installations.get();
+        Installation {
+            name: InstallationName::new(format!("installation-{n}")),
             channel: ChannelId::new(None, ChannelName::new(format!("channel-{n}"))),
             waits: false,
             settings: json!({ Self::READS: format!("place-{n}") }),
@@ -770,29 +770,29 @@ impl TargetRig for FakeTargetRig {
 
     /// The fake answers desired with the head the suite hands it, so the
     /// rig tells it nothing of `head`.
-    fn environment(&self, _head: Option<&Digest>) -> Environment {
+    fn installation(&self, _head: Option<&Digest>) -> Installation {
         self.next()
     }
 
-    /// Where the fake holds no marker, no environment's state can be read,
+    /// Where the fake holds no marker, no installation's state can be read,
     /// and the reason is that it holds none.
-    fn unreadable_environment(&self) -> (Environment, String) {
-        let environment = self.next();
+    fn unreadable_installation(&self) -> (Installation, String) {
+        let installation = self.next();
         if !self.marker {
-            return (environment, timber_fakes::NO_MARKER.into());
+            return (installation, timber_fakes::NO_MARKER.into());
         }
-        self.target.unreadable(&environment.name, Self::REASON);
-        (environment, Self::REASON.into())
+        self.target.unreadable(&installation.name, Self::REASON);
+        (installation, Self::REASON.into())
     }
 
     fn holds_marker(&self) -> bool {
         self.marker
     }
 
-    fn foreign_settings(&self) -> (Environment, String) {
-        let mut environment = self.next();
-        environment.settings[Self::FOREIGN] = json!("a credential");
-        (environment, Self::FOREIGN.into())
+    fn foreign_settings(&self) -> (Installation, String) {
+        let mut installation = self.next();
+        installation.settings[Self::FOREIGN] = json!("a credential");
+        (installation, Self::FOREIGN.into())
     }
 }
 
@@ -1048,9 +1048,9 @@ impl AdaptersRig for FakeAdaptersRig {
         (name, definition, Self::FOREIGN.into())
     }
 
-    fn environment(&self) -> Environment {
-        Environment {
-            name: EnvironmentName::new("production"),
+    fn installation(&self) -> Installation {
+        Installation {
+            name: InstallationName::new("production"),
             channel: ChannelId::new(Some(ComponentName::new("web")), ChannelName::new("stable")),
             waits: false,
             settings: json!({ "app": "acme-web" }),

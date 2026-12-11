@@ -205,7 +205,7 @@ fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
         "a signer was asked"
     );
     assert_eq!(world.build_calls().len(), build, "the build was asked");
-    // The declarations and the environments at the landed revision, and
+    // The declarations and the installations at the landed revision, and
     // nothing more.
     let asked: Vec<PolicyOp> = world.fakes.policy.calls()[policy..]
         .iter()
@@ -214,7 +214,7 @@ fn a_rebuild_records_only_publishes_and_reports(world: &FakeWorld) {
     assert!(
         asked
             .iter()
-            .all(|op| matches!(op, PolicyOp::Declarations | PolicyOp::Environments)),
+            .all(|op| matches!(op, PolicyOp::Declarations | PolicyOp::Installations)),
         "the policy was asked {asked:?}"
     );
     assert!(

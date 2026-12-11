@@ -10,7 +10,7 @@
 //! runs, written nowhere.
 //!
 //! Each answer names the credential as the asking target names it, by
-//! its [`Credential`]: its name, the environment as the target names it,
+//! its [`Credential`]: its name, the installation as the target names it,
 //! and what the token is handed to. The targets share this module so
 //! that none calls another (each-seam-is-reached-through-one-interface),
 //! and it names no tool and no service of its own.
@@ -48,17 +48,17 @@ impl fmt::Debug for Token {
 /// A credential a target asks for, as the target names it in its
 /// answers.
 pub struct Credential<'a> {
-    /// The credential's name, as the environment's table gives it.
+    /// The credential's name, as the installation's table gives it.
     pub name: &'a str,
-    /// The environment that names it, as the target names it:
-    /// `environment github of flume`.
+    /// The installation that names it, as the target names it:
+    /// `installation github of flume`.
     pub of: &'a dyn fmt::Display,
     /// What the token is handed to: `the github_release target hands gh`.
     pub hands: &'a str,
 }
 
 impl Credential<'_> {
-    /// The credential as an answer names it, by its environment.
+    /// The credential as an answer names it, by its installation.
     fn what(&self) -> String {
         format!("credential {} of {}", self.name, self.of)
     }
@@ -136,7 +136,7 @@ mod tests {
     fn credential() -> Credential<'static> {
         Credential {
             name: "cachix-boomdrive",
-            of: &"environment cachix of boomdrive",
+            of: &"installation cachix of boomdrive",
             hands: "the nix_cache target hands cachix",
         }
     }
@@ -175,7 +175,7 @@ mod tests {
         let (what, said) = unreadable(path(&credentials(&[]), &credential(), &source()));
         assert_eq!(
             what,
-            "credential cachix-boomdrive of environment cachix of boomdrive"
+            "credential cachix-boomdrive of installation cachix of boomdrive"
         );
         assert_eq!(
             said,
@@ -204,7 +204,7 @@ mod tests {
                 let (what, said) = unreadable(read);
                 prop_assert_eq!(
                     what,
-                    "credential cachix-boomdrive of environment cachix of boomdrive"
+                    "credential cachix-boomdrive of installation cachix of boomdrive"
                 );
                 prop_assert_eq!(
                     said,

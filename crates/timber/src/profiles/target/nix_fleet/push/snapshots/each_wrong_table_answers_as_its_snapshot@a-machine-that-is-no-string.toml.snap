@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/nix_fleet/push/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/nix_fleet/push/wrong/a-machine-that-is-no-string.toml
 ---
-read: the target (clan) could not read setting machine of environment srv of swancloud-srv; it said: machine is 3, and names the machine's name in the fleet
+read: the target (clan) could not read setting machine of installation srv of swancloud-srv; it said: machine is 3, and names the machine's name in the fleet

@@ -1,0 +1,188 @@
+## Purpose
+
+What an apply says of an installation: one report claim of timber's own
+kind, signed as the host that ran a converged apply and attached beside
+the index applied, counted only through a signer the policy lets claim
+one, and an installation's newest report read from its channel's chain,
+absent or unreadable and never guessed (11, 43, 91, 116, 141, rules
+core.8, core.27, core.71).
+
+## ADDED Requirements
+
+### Requirement: A converged apply signs one report
+
+When an apply converges and the target's report names the index that
+was applied, the core SHALL sign one report claim as the host's signer:
+what the host observed the target answer (11, 43, 91, rule core.8).
+When the report is unread, or names another digest, no report SHALL be
+signed, and apply's answer SHALL carry the target's answer in its
+place.
+
+#### Scenario: srv converged
+
+- **WHEN** apply converges `srv` on index `sha256:aa…` and the clan push profile's report answers `sha256:aa…`
+- **THEN** one report claim about `sha256:aa…` is signed by the host's signer, and apply's answer names its digest
+
+#### Scenario: A report that names another digest
+
+- **WHEN** the target converges but its report answers `sha256:bb…` for an apply of `sha256:aa…`
+- **THEN** no report is signed, and apply's answer is unread naming both digests
+
+### Requirement: An installation already running the head is reported once
+
+Where apply was not asked because the installation already runs the
+head, the core SHALL ask the target's report, and sign one only where
+the installation's newest report names another index or none. A report
+the keeper holds that the store lacks beside its index SHALL be attached
+again, and none SHALL be made twice.
+
+#### Scenario: Already running the head, reported
+
+- **WHEN** current already answers the channel's head, and the installation's newest report names that head
+- **THEN** no report is signed
+
+#### Scenario: Already running the head, its report lost
+
+- **WHEN** current already answers the channel's head, and the attach of the report of the apply that converged it was refused
+- **THEN** no report is signed, and the report the keeper holds is attached beside the head's index, byte for byte
+
+### Requirement: A report claim says what runs where, and when
+
+A report claim SHALL be about the index digest applied, and name the
+revision the index names (13, rule core.9). Its body SHALL name the
+installation and its component, the channel it follows, the version, the
+digest the target reported, the time the target says it converged, and
+the moment of the apply that made it, read from the asker as a
+promotion's is.
+
+#### Scenario: The report's body
+
+- **WHEN** the host reports `srv` of `swancloud-srv` on `srv`'s channel at `0.4.0`
+- **THEN** its body names `srv`, `swancloud-srv`, the channel, `0.4.0`, the digest, the convergence time and the apply's moment
+
+### Requirement: A report is of timber's own kind
+
+A report claim SHALL be of timber's own kind, `report`, since the
+in-toto catalogue carries no claim that an installation runs a digest
+(141, rule core.57, section 9).
+
+#### Scenario: The report's type
+
+- **WHEN** a report claim is read
+- **THEN** its predicate type is timber's `report`
+
+### Requirement: A report is attached beside its index
+
+The report claim SHALL be recorded through the keeper, then attached to
+the index digest it is about, through the store, and kept by no other
+store (91, rule core.27). A keeper that cannot record it SHALL leave it
+unattached, with apply's answer for the report carrying the keeper's
+words. A store that refuses the attach SHALL make apply's answer for the
+report carry the store's refusal verbatim, with the convergence reported
+as made (59).
+
+#### Scenario: Read back from the store
+
+- **WHEN** a second machine with the same store asks claims-of `sha256:aa…`
+- **THEN** the report claim is among the attestations, as signed
+
+#### Scenario: Recorded before it is attached
+
+- **WHEN** apply converges `srv` and signs its report
+- **THEN** the keeper records the report before the store is asked to attach it
+
+### Requirement: A report counts only through a signer the policy lets claim one
+
+A report SHALL count toward a verdict only where its signer is listed
+in the policy with `report` among the kinds it may claim (116, rule
+core.7). A report signed by any other signer SHALL be kept attached and
+never counted.
+
+#### Scenario: A host the policy does not let report
+
+- **WHEN** the host `desk`, whose `kinds` lack `report`, signs a report of `srv`
+- **THEN** the report stays attached, and no policy counts it
+
+### Requirement: No newest report is absent or unreadable, never a guess
+
+Where no report of the installation counts, its newest report SHALL be
+absent naming the installation. Reports that cannot be read SHALL make
+it unreadable naming what could not be read (58).
+
+#### Scenario: No report yet
+
+- **WHEN** the keeper holds no counted report of `srv`
+- **THEN** its newest report is absent naming `srv`
+
+### Requirement: Verify lists reports as it lists every claim
+
+`timber verify` of a version SHALL list each report claim attached to
+its index, with the signer that made it and the installation it names,
+as it lists every attestation (69, 80).
+
+#### Scenario: Verify after an apply
+
+- **WHEN** a version applied to `srv` is verified
+- **THEN** the answer lists the report claim, its signer and `srv`
+
+### Requirement: Each reader reads the newest report from the chain it reads
+
+The policy's move and apply SHALL read an installation's newest report
+from the keeper read from its source, and reports answered as last read
+SHALL make it unreadable naming the keeper (rule core.45). Status SHALL
+read it from the keeper as last read included, saying when (60, 61,
+98).
+
+#### Scenario: Apply on a chain as last read
+
+- **WHEN** apply reads `srv`'s newest report while the keeper answers `srv`'s reports as last read
+- **THEN** `srv`'s newest report is unreadable naming the keeper, with its words
+
+#### Scenario: Status with the reports fetched
+
+- **WHEN** status is asked while the keeper holds two reports of `srv` on two indexes
+- **THEN** status reads `srv`'s newest report from the keeper, and the store is asked no claim
+
+### Requirement: An installation's newest report is its last counted apply's
+
+The core SHALL read an installation's newest report from the reports the
+keeper holds of that installation and its component: those that count
+under the policy, and of those the one whose apply came last by the
+moment each names, the later recorded where two name one moment. The
+target's convergence time SHALL order nothing (40, rule core.50). The
+reports SHALL be told newest first, and none older than the first that
+counts SHALL be told.
+
+#### Scenario: srv rolled back
+
+- **WHEN** `srv` reported 0.4.0 from an apply at 10:00 and 0.3.0 from one at 11:00
+- **THEN** its newest report names 0.3.0
+
+#### Scenario: The policy's move on a chain as last read
+
+- **WHEN** the policy's move, `timber follow`, reads `srv`'s newest report while the keeper answers `srv`'s reports as last read
+- **THEN** `srv`'s newest report is unreadable naming the keeper, with its words, and the channel after `srv` is held
+
+#### Scenario: Status on a chain as last read
+
+- **WHEN** status is asked while the keeper answers `srv`'s reports as last read
+- **THEN** status answers `srv`'s newest report from them, saying when they were read
+
+### Requirement: A report signed under the key of before reads as made
+
+A report claim whose body names its installation under the key of
+before SHALL be read as that installation's report, as made, and
+counted as any report is; nothing SHALL sign it again or change it
+(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`,
+`a-lapsed-signers-signature-is-made-and-expired`). Each report signed
+from this change on SHALL name `installation`.
+
+#### Scenario: A report of before counts
+
+- **WHEN** `srv`'s newest report was signed with its body naming `srv` under `environment`, by a signer the policy lets claim a report, and status is asked <!-- boom: allow environment -->
+- **THEN** `srv` runs the index that report names, counted as any report is
+
+#### Scenario: A report signed now
+
+- **WHEN** apply converges `srv` and signs its report
+- **THEN** the report's body names `srv` under `installation`

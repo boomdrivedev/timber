@@ -496,34 +496,10 @@ file names none.
 - **WHEN** the same file is read for `timber publish`
 - **THEN** publish answers absent naming `[signing]`, and nothing is read or written
 
-### Requirement: Apply binds the host's signer to sign its report
-
-`timber apply` SHALL bind the host's signer to sign, the one `[signing]`
-names or the given host key where the file names none, as publish and
-promote bind it (118, C.8). It SHALL sign only the report of an apply
-that converged, and never a move of a channel (11, 64,
-an-after-channel-moves-only-to-what-every-environment-last-reported).
-Every other signer profile SHALL be bound verify-only.
-
-#### Scenario: A host with no bindings file applies
-
-- **WHEN** a host with no bindings file applies an environment that converges
-- **THEN** its report is signed by the given host key, made on first use, and named as given in the answer
-
-#### Scenario: Nothing converged
-
-- **WHEN** apply is refused before the target is asked
-- **THEN** nothing is signed
-
-#### Scenario: A channel that comes after the environment
-
-- **WHEN** a host applies `first`, which converges, and `second` comes after `first`
-- **THEN** the report alone is signed, and `second`'s chain holds no new promotion
-
 ### Requirement: The file names the credentials a target's tool reads
 
 The file SHALL name each credential a target needs in `[credentials]`
-(118): each key a credential's name, as an environment's target table
+(118): each key a credential's name, as an installation's target table
 gives it, and each value the path of a file holding only that
 credential, absolute or beginning with `~/`, expanded as the file's
 other paths are. The file SHALL never hold a credential, and the binding
@@ -584,30 +560,6 @@ ID token (C.9).
 - **WHEN** the file's `[signing]` names the signer `main` and `workflow = "github-actions"`
 - **THEN** publish signs as `main` through the workflow identity profile, and the file names no key and no credential
 
-### Requirement: Every target profile is bound by its name
-
-Every adapter of timber's own, each target profile built and each
-definition timber ships, and each adapter the file defines SHALL be
-bound by its name, the file's standing over timber's own of that name,
-each environment's `target` in the policy file picking among them (C.10,
-C.12); a target that reads the store SHALL read it through a store
-binding of its own, opened and never made.
-
-#### Scenario: An environment picking its target
-
-- **WHEN** the policy file's environment `fleet` names `target.clan = { machine = "m1", closure = "system" }`
-- **THEN** an apply of `fleet` is handed to the target profile bound as `clan`
-
-#### Scenario: timber's own definition bound
-
-- **WHEN** the file defines no `[adapters.alchemy]`, and an apply binds its targets
-- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `dash0`, `github_release` and `nix_cache`
-
-#### Scenario: The host's definition over timber's own
-
-- **WHEN** the file defines `[adapters.alchemy]`
-- **THEN** `alchemy` is bound to the file's definition, and timber's own is not bound
-
 ### Requirement: Sync alone carries the trusted signers
 
 The binding SHALL carry the trusted signers to sync alone, the host's
@@ -639,9 +591,9 @@ reaches no service to verify.
 ### Requirement: The targets are not the host's file's to name
 
 A `[targets]` table, or any table naming a target but `[adapters]`,
-SHALL be unreadable naming it, since which adapter an environment
+SHALL be unreadable naming it, since which adapter an installation
 reaches is the repository's to name (92). `[adapters]` defines adapters
-and names no environment's target.
+and names no installation's target.
 
 #### Scenario: A table naming a target profile
 
@@ -670,17 +622,6 @@ opening's words. Status SHALL write nothing to bind the given bindings
 
 - **WHEN** status is bound on a host with no bindings file and no given layout, in a clone with no remote
 - **THEN** the landing is the plain branch and the ledger the git ref, each with no remote, and no file or directory is made
-
-### Requirement: A store status cannot open answers unreadable
-
-A store status cannot open SHALL be bound as a store whose every
-operation answers unreadable with the opening's words, so the channels
-are read and each environment is answered from its copy (61).
-
-#### Scenario: Environments answered from the copy
-
-- **WHEN** status is bound by a file whose `[store]` names a layout that is not there, and the host's copy holds an environment's reports
-- **THEN** that environment is answered from the copy, and the channels are read
 
 ### Requirement: The given store is the layout in the data directory
 
@@ -943,7 +884,7 @@ workflow identity profile, with the job's ID token at each signature
 #### Scenario: Main's CI job publishes and follows
 
 - **WHEN** a host whose `[signing]` names `main` and a workflow identity runs `timber publish` and then `timber follow` of the version in a stand-in job
-- **THEN** each provenance and `beta`'s promotion carry a certificate for the job's identity and the log's entry, and an apply of an environment on `beta` counts the move
+- **THEN** each provenance and `beta`'s promotion carry a certificate for the job's identity and the log's entry, and an apply of an installation on `beta` counts the move
 
 ### Requirement: promote binds no workflow identity
 
@@ -980,7 +921,7 @@ and name no tool. A file with no `[adapters]` SHALL define none
 #### Scenario: A host's adapter for a system timber does not know
 
 - **WHEN** the file defines `[adapters.fly]` with `settings.app = {}`, `credentials = "value"` and an `apply` of one run
-- **THEN** an apply binds `fly` to that definition, and an environment naming `target.fly = { app = "acme-web" }` is applied through it
+- **THEN** an apply binds `fly` to that definition, and an installation naming `target.fly = { app = "acme-web" }` is applied through it
 
 #### Scenario: No adapters table
 
@@ -998,3 +939,62 @@ nothing in its place (`a-bindings-table-left-out-is-bound-to-its-given`).
 
 - **WHEN** the file's `[adapters.fly]` names `command = "flyctl deploy"`
 - **THEN** every command bound by the file answers unreadable naming the file, `[adapters.fly]` and `command`, and nothing is read or written
+
+### Requirement: Apply binds the host's signer to sign an installation's report
+
+`timber apply` SHALL bind the host's signer to sign, the one `[signing]`
+names or the given host key where the file names none, as publish and
+promote bind it (118, C.8). It SHALL sign only the report of an apply
+that converged, and never a move of a channel (11, 64,
+an-after-channel-moves-only-to-what-every-environment-last-reported).
+Every other signer profile SHALL be bound verify-only.
+
+#### Scenario: A host with no bindings file applies
+
+- **WHEN** a host with no bindings file applies an installation that converges
+- **THEN** its report is signed by the given host key, made on first use, and named as given in the answer
+
+#### Scenario: Nothing converged
+
+- **WHEN** apply is refused before the target is asked
+- **THEN** nothing is signed
+
+#### Scenario: A channel that comes after the installation
+
+- **WHEN** a host applies `first`, which converges, and `second` comes after `first`
+- **THEN** the report alone is signed, and `second`'s chain holds no new promotion
+
+### Requirement: Every target profile is bound by the name an installation picks it by
+
+Every adapter of timber's own, each target profile built and each
+definition timber ships, and each adapter the file defines SHALL be
+bound by its name, the file's standing over timber's own of that name,
+each installation's `target` in the policy file picking among them (C.10,
+C.12); a target that reads the store SHALL read it through a store
+binding of its own, opened and never made.
+
+#### Scenario: An installation picking its target
+
+- **WHEN** the policy file's installation `fleet` names `target.clan = { machine = "m1", closure = "system" }`
+- **THEN** an apply of `fleet` is handed to the target profile bound as `clan`
+
+#### Scenario: timber's own definition bound
+
+- **WHEN** the file defines no `[adapters.alchemy]`, and an apply binds its targets
+- **THEN** `alchemy` is bound to timber's own definition, beside `clan`, `dash0`, `github_release` and `nix_cache`
+
+#### Scenario: The host's definition over timber's own
+
+- **WHEN** the file defines `[adapters.alchemy]`
+- **THEN** `alchemy` is bound to the file's definition, and timber's own is not bound
+
+### Requirement: A store status cannot open answers unreadable, and each installation from the copy
+
+A store status cannot open SHALL be bound as a store whose every
+operation answers unreadable with the opening's words, so the channels
+are read and each installation is answered from its copy (61).
+
+#### Scenario: Installations answered from the copy
+
+- **WHEN** status is bound by a file whose `[store]` names a layout that is not there, and the host's copy holds an installation's reports
+- **THEN** that installation is answered from the copy, and the channels are read

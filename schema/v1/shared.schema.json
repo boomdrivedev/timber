@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "What version 1's events share: the repository each names, a component, a version, a commit, a digest, a channel, an environment, a signed envelope, and the source that answered.",
+  "$comment": "What version 1's events share: the repository each names, a component, a version, a commit, a digest, a channel, an installation, a signed envelope, and the source that answered.",
   "$defs": {
     "repository": {
       "description": "The repository, as timber names it: the owner and the name of its landing's remote, lowercased, `<owner>/<name>`.",
@@ -32,8 +32,8 @@
       "type": "string",
       "minLength": 1
     },
-    "environment": {
-      "description": "An environment, by the name its policy declares.",
+    "installation": {
+      "description": "An installation, by the name its policy declares.",
       "type": "string",
       "minLength": 1
     },

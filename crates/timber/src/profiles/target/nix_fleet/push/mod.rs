@@ -2,13 +2,13 @@
 //! converged on the closure its version names, from the host that holds
 //! the machine's key, with clan's own deploy.
 //!
-//! An environment names it in its `target` table, which names the
+//! An installation names it in its `target` table, which names the
 //! machine as the fleet's inventory names it and the component's output
 //! whose closure file names the machine's closure, and nothing else
 //! (timber-keeps-no-credential):
 //!
 //! ```toml
-//! [environments.swancloud-srv.srv]
+//! [installations.swancloud-srv.srv]
 //! channel = "stable"
 //! target.clan = { machine = "swancloud-srv", closure = "swancloud-srv" }
 //! ```
@@ -41,7 +41,7 @@
 //! no person; timber reads, writes and passes no key and keeps nothing of
 //! the session (timber-keeps-no-credential).
 //!
-//! current and report read what the machine runs and the environment's
+//! current and report read what the machine runs and the installation's
 //! marker in one `clan ssh`, through the checkout's flake, and answer the
 //! marker's index where the machine runs the closure the marker names;
 //! otherwise they answer unread, naming what runs and what the marker
@@ -64,7 +64,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Digest, Environment, Head, IndexMeta, RepositoryName, Revision, Running, Seam, SeamError,
+    Digest, Head, IndexMeta, Installation, RepositoryName, Revision, Running, Seam, SeamError,
     SeamResult, Source, Store, Target, Verified, Why,
 };
 
@@ -74,7 +74,7 @@ use fleet::{Clan, Fleet};
 use marker::{Marker, MarkerPath, Read};
 use table::{Named, Table};
 
-/// The profile name an environment's `target` table names this target by.
+/// The profile name an installation's `target` table names this target by.
 pub const PROFILE: &str = "clan";
 
 /// The clan push target over the checkout at `checkout`, reading through
@@ -141,12 +141,12 @@ impl ClanPush {
         SeamError::refused(&self.source, Why::Said, Some(said))
     }
 
-    /// Where `environment`'s marker is on its machine, or why there is
+    /// Where `installation`'s marker is on its machine, or why there is
     /// none: the checkout's repository unread, or a part of the path
     /// that is no part of one.
-    fn marker(&self, environment: &Environment) -> SeamResult<(RepositoryName, MarkerPath)> {
+    fn marker(&self, installation: &Installation) -> SeamResult<(RepositoryName, MarkerPath)> {
         let repository = self.repository.clone()?;
-        let path = MarkerPath::of(&repository, environment, &self.source)?;
+        let path = MarkerPath::of(&repository, installation, &self.source)?;
         Ok((repository, path))
     }
 
@@ -155,7 +155,7 @@ impl ClanPush {
     /// marker says, or that it holds none.
     fn held(
         &self,
-        environment: &Environment,
+        installation: &Installation,
         table: &Table,
         path: &MarkerPath,
         read: Read,
@@ -164,7 +164,7 @@ impl ClanPush {
         let unread = |said: String| {
             SeamError::unreadable(
                 &self.source,
-                format!("what {} runs", Named(environment)),
+                format!("what {} runs", Named(installation)),
                 Some(said),
             )
         };
@@ -190,12 +190,12 @@ impl ClanPush {
         Ok(marker)
     }
 
-    /// What `environment` runs, read through the checkout's flake.
-    fn running(&self, environment: &Environment) -> SeamResult<Marker> {
-        let table = Table::read(environment, &self.source)?;
-        let (_, path) = self.marker(environment)?;
+    /// What `installation` runs, read through the checkout's flake.
+    fn running(&self, installation: &Installation) -> SeamResult<Marker> {
+        let table = Table::read(installation, &self.source)?;
+        let (_, path) = self.marker(installation)?;
         let read = self.fleet.read(&self.checkout, &table.machine, &path)?;
-        self.held(environment, &table, &path, read)
+        self.held(installation, &table, &path, read)
     }
 
     /// The one root the closure file of the table's output names in
@@ -300,23 +300,23 @@ fn words(not: &SeamError) -> String {
 impl Target for ClanPush {
     /// The head the core handed, as a target that is pushed to answers
     /// it, once the table is read.
-    fn desired(&self, environment: &Environment, head: Head<'_>) -> SeamResult<Digest> {
-        Table::read(environment, &self.source)?;
+    fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
+        Table::read(installation, &self.source)?;
         head()
     }
 
     /// The marker's index, where the machine runs the closure the
     /// marker names.
-    fn current(&self, environment: &Environment) -> SeamResult<Digest> {
-        self.running(environment).map(|marker| marker.index)
+    fn current(&self, installation: &Installation) -> SeamResult<Digest> {
+        self.running(installation).map(|marker| marker.index)
     }
 
     /// The version's one root, checked against the revision's flake and
     /// realised from substituters alone, switched to with one update of
     /// the machine, then marked and read back.
-    fn apply(&self, environment: &Environment, version: &Verified) -> SeamResult<()> {
-        let table = Table::read(environment, &self.source)?;
-        let (repository, path) = self.marker(environment)?;
+    fn apply(&self, installation: &Installation, version: &Verified) -> SeamResult<()> {
+        let table = Table::read(installation, &self.source)?;
+        let (repository, path) = self.marker(installation)?;
         let index = nix_closure::index(self.store.as_ref(), version, &self.source)?;
         if let Some(named) = index.repository().filter(|named| **named != repository) {
             return Err(self.refused(format!(
@@ -324,7 +324,7 @@ impl Target for ClanPush {
                  checkout is of {repository}, under which the marker of {} is kept",
                 version.index(),
                 version.version(),
-                Named(environment)
+                Named(installation)
             )));
         }
         let root = self.root(&table, version, &index)?;
@@ -362,11 +362,11 @@ impl Target for ClanPush {
                 )
             })?;
         let read = self.fleet.read(&worktree, machine, &path)?;
-        let marker = self.held(environment, &table, &path, read)?;
+        let marker = self.held(installation, &table, &path, read)?;
         if marker.closure != root.as_str() || &marker.index != version.index() {
             return Err(SeamError::unreadable(
                 &self.source,
-                format!("what {} runs", Named(environment)),
+                format!("what {} runs", Named(installation)),
                 Some(format!(
                     "after the switch to {root} at {}, {machine} runs {} and its marker names {}",
                     version.index(),
@@ -380,8 +380,8 @@ impl Target for ClanPush {
 
     /// The marker's index and the time it was written, where the
     /// machine runs the closure the marker names.
-    fn report(&self, environment: &Environment) -> SeamResult<Running> {
-        self.running(environment).map(|marker| Running {
+    fn report(&self, installation: &Installation) -> SeamResult<Running> {
+        self.running(installation).map(|marker| Running {
             digest: marker.index,
             converged_at: marker.at,
         })

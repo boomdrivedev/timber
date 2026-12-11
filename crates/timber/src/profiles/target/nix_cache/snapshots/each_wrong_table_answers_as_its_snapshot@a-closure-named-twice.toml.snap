@@ -3,4 +3,4 @@ source: crates/timber/src/profiles/target/nix_cache/table.rs
 expression: "crate::wrong::answers([(\"read\".to_string(), read)])"
 input_file: crates/timber/src/profiles/target/nix_cache/wrong/a-closure-named-twice.toml
 ---
-read: the target (nix_cache) could not read setting closures of environment cache of swancloud-srv; it said: closures names swancloud-srv twice
+read: the target (nix_cache) could not read setting closures of installation cache of swancloud-srv; it said: closures names swancloud-srv twice
