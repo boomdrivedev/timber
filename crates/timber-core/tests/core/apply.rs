@@ -746,6 +746,9 @@ fn the_channels_head_is_applied_and_the_answer_names_it_with_the_targets_report(
             channel: ChannelName::new("stable"),
             version: Version::new("0.2.0"),
             index: second.clone(),
+            asker: timber_seams::Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(MemberId::new("mbr_7Q2")),
             applied: true,
             current: Ok(first),
             running: Ok(Running {
@@ -940,6 +943,9 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
                 "channel": "stable",
                 "version": "0.2.0",
                 "index": second,
+                "asker": "person",
+                "signer": CHUCK,
+                "member": "mbr_7Q2",
                 "applied": true,
                 "current": { "answer": "ok", "value": first },
                 "running": {
@@ -1998,6 +2004,15 @@ fn a_members_person_head_is_handed_the_target() {
         ops(&target).contains(&TargetOp::Apply),
         "the target was not handed the version: {:?}",
         ops(&target)
+    );
+    // The answer names who asked: chuck, the member mbr_7Q2.
+    assert_eq!(
+        (&applied.asker, &applied.signer, &applied.member),
+        (
+            &timber_seams::Asker::Person,
+            &SignerId::new(CHUCK),
+            &Some(MemberId::new("mbr_7Q2"))
+        )
     );
 }
 

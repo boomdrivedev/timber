@@ -23,7 +23,7 @@ use std::path::Path;
 
 use clap::Args;
 use timber_core::{answer_json, apply, Applied, ApplyAsk};
-use timber_seams::{Branch, ComponentName, EnvironmentName, SeamError, SeamResult};
+use timber_seams::{Asker, Branch, ComponentName, EnvironmentName, SeamError, SeamResult};
 
 use crate::commands::now;
 use crate::{render, unsigned, Binding};
@@ -107,7 +107,9 @@ fn part<T>(
 }
 
 /// The environment, its component and channel, the version and index
-/// its chain's head names and whether it was applied; then what the
+/// its chain's head names and whether it was applied; then the head's
+/// move, its asker's kind, the signer it was told by and, for a person's
+/// move, the member that signer is; then what the
 /// environment ran before and what the target's report says it runs
 /// after, each its digest or its unread answer; and the report claim's
 /// digest, or the answer given in its place.
@@ -126,6 +128,14 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
         "{} of {} follows {}: {} ({}) {done}",
         applied.environment, applied.component, applied.channel, applied.version, applied.index
     )?;
+    let kind = match applied.asker {
+        Asker::Person => "a person's move",
+        Asker::Ci => "the policy's move",
+    };
+    match &applied.member {
+        Some(member) => writeln!(out, "  {kind} by {}, the member {member}", applied.signer)?,
+        None => writeln!(out, "  {kind} by {}", applied.signer)?,
+    }
     part(out, "before", &applied.current, ToString::to_string)?;
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
@@ -539,6 +549,7 @@ mod tests {
                     "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
+                "  a person's move by chuck, the member mbr_7Q2".into(),
                 format!("  before: {}", s.first),
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
@@ -578,6 +589,9 @@ mod tests {
             channel: ChannelName::new("beta"),
             version: Version::new("0.4.0"),
             index: s.second.clone(),
+            asker: Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(timber_seams::MemberId::new("mbr_7Q2")),
             applied: true,
             current: Ok(s.first.clone()),
             running: Ok(Running {
@@ -604,6 +618,7 @@ mod tests {
                     "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
+                "  a person's move by chuck, the member mbr_7Q2".into(),
                 "  before:".to_string(),
                 "    the target (fake) could not read what cache runs".to_string(),
                 NO_MARKER.to_string(),

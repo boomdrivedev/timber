@@ -43,10 +43,10 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Act, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component, ComponentName,
-    Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held, Manifest, Moved,
-    Record, Revision, Running, Seam, SeamError, SeamResult, Seams, SignerId, Source, Target,
-    Verified, Version, Why,
+    Act, Asker, Audience, Branch, ChannelId, ChannelName, Claim, ClaimKind, Component,
+    ComponentName, Digest, Envelope, Environment, EnvironmentName, EnvironmentReport, Held,
+    Manifest, MemberId, Moved, Record, Revision, Running, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Target, Verified, Version, Why,
 };
 
 use crate::check::{self, Subject};
@@ -75,7 +75,10 @@ pub struct ApplyAsk {
 }
 
 /// What an apply answers: the environment, its component, the channel it
-/// follows, and the version and index its chain's head names; whether the
+/// follows, and the version and index its chain's head names; who moved
+/// the channel there, the head's asker's kind, the signer the signer seam
+/// told its signature by and, for a person's move, the member that signer
+/// is (a-reconciler-verifies-before-every-apply); whether the
 /// target was asked to apply it, which it is not where the environment
 /// ran it already; what `current` answered before, and what the target's
 /// report says it `running` after, each its digest or its own answer, an
@@ -88,6 +91,10 @@ pub struct Applied {
     pub channel: ChannelName,
     pub version: Version,
     pub index: Digest,
+    pub asker: Asker,
+    pub signer: SignerId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member: Option<MemberId>,
     pub applied: bool,
     #[serde(serialize_with = "one_answer")]
     pub current: SeamResult<Digest>,
@@ -417,6 +424,9 @@ fn applying(
         channel: environment.channel.name.clone(),
         version,
         index,
+        asker,
+        signer: made.signer,
+        member: made.member,
         applied: !already,
         current,
         running,

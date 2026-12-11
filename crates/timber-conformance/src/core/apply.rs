@@ -21,14 +21,14 @@ use serde_json::json;
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{FakeStore, FakeTarget, StoreOp, TargetOp};
 use timber_seams::{
-    AppliedBy, Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredEnvironment, Digest, Environment, EnvironmentName, Head, NamedSigner, Required,
-    RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target, TargetProfile,
-    TargetTable, Verified, Version, Why,
+    AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
+    ComponentName, DeclaredEnvironment, Digest, Environment, EnvironmentName, Head, MemberId,
+    NamedSigner, Required, RequiredClaim, Running, Seam, SeamError, SeamResult, SignerId, Target,
+    TargetProfile, TargetTable, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, GATE, HOST, REBUILDER, STABLE, TARGET, WHEN};
+use crate::world::{FakeWorld, Write, CHUCK, GATE, HOST, MEMBER, REBUILDER, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "apply";
@@ -282,6 +282,9 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             channel: ChannelName::new(STABLE),
             version: Version::new("0.2.0"),
             index: second.clone(),
+            asker: Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(MemberId::new(MEMBER)),
             applied: true,
             current: Ok(first),
             running: Ok(Running {
@@ -738,6 +741,9 @@ fn an_environment_applied_by_ci(world: &FakeWorld) {
             channel: ChannelName::new(STABLE),
             version: Version::new("0.2.0"),
             index: second.clone(),
+            asker: Asker::Person,
+            signer: SignerId::new(CHUCK),
+            member: Some(MemberId::new(MEMBER)),
             applied: true,
             current: Ok(first),
             running: Ok(Running {
