@@ -1644,6 +1644,83 @@ fn a_members_signature_told_as_made_in_a_run_is_refused_naming_it_and_the_run() 
     );
 }
 
+// Requirement: A promotion that counts for nothing is named beside the
+// refusal; The given where neither writes a layout policy requires a
+// counted move
+
+#[test]
+fn two_promotions_each_counting_for_nothing_are_both_named_and_why() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Ci, "main", None);
+    moved_in(&fakes, &located, Asker::Person, "chuck", Some(&on_main()));
+    let chuck = chuck_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![main_workflow(), chuck]);
+    let words = uncounted(
+        judged_for(&fakes, "main", &required, &located),
+        &["main", "chuck"],
+    );
+    assert_eq!(
+        words,
+        "main's move was made in no run, and the policy's move counts only made in a run on main; \
+         chuck signed a person's move in a run on main at p1b11s4, \
+         and a CI job never signs a person's move"
+    );
+}
+
+#[test]
+fn a_promotion_by_a_signer_the_claim_does_not_name_goes_unnamed() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Ci, "box", None);
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    assert_eq!(
+        uncounted(judged_for(&fakes, "main", &required, &located), &["main"]),
+        "",
+        "a promotion no named signer made was named"
+    );
+}
+
+#[test]
+fn under_the_hosts_trust_its_own_workflows_move_is_held_and_its_keys_is_refused() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    counted(&fakes.store, &located, "main");
+    let (_, required) = policy_for(
+        &fakes.seams(),
+        None,
+        &trusts(&["main"]),
+        &located.index,
+        &[],
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(required, given_by_trusted(&["main"]).1);
+    assert_eq!(
+        judged_for(&fakes, "main", &required, &located),
+        Ok(vec![]),
+        "the host's own signer's move in a run on main was not held"
+    );
+
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_in(&fakes, &located, Asker::Ci, "laptop", None);
+    let (_, required) = policy_for(
+        &fakes.seams(),
+        None,
+        &trusts(&["laptop"]),
+        &located.index,
+        &[],
+    )
+    .unwrap()
+    .unwrap();
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["laptop"]);
+    assert_eq!(
+        words,
+        "laptop's move was made in no run, and the policy's move counts only made in a run on main"
+    );
+}
+
 /// A checkout's working tree and its record, each in a temporary
 /// directory, over fakes binding the ecosystem's projection, with
 /// `pkg 1.1.0` published and moved by main's CI job.
