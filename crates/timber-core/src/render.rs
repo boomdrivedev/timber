@@ -26,7 +26,13 @@
 //! the signers the consumer's file lets claim one, so a version is held
 //! only once a counted move reached it
 //! (a-claim-counts-only-through-a-signer-the-policy-names,
-//! a-channel-move-is-signed-by-whoever-makes-it). An acceptance a store
+//! a-channel-move-is-signed-by-whoever-makes-it). A promotion counts
+//! under any policy only as each apply counts its move, by the check's own
+//! tests: a `ci` move made in a run on the layout's governed branch, the
+//! branch its sync runs for, with the version's build record on that
+//! branch, and a `person` move signed by a member in no run
+//! (a-given-layout-admits-what-a-counted-move-reached,
+//! offering-is-never-trusting). An acceptance a store
 //! still holds counts for nothing. Every version
 //! thus has a policy, so no layout holds a version judged under none
 //! (a-layout-holds-only-versions-its-policy-satisfies).
@@ -90,14 +96,15 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    no_serving, Artifact, ArtifactMeta, AskedOf, Audience, Branch, BuildId, Check, Claim,
+    no_serving, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Check, Claim,
     ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, Held, Layout, Manifest,
     NamedSigner, Pin, Pinned, Policy, Projection, Promotion, Request, Required, RequiredClaim,
     Requirement, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Version,
     Why,
 };
 
-use crate::verify::{tell, Told};
+use crate::check::{self, channel_of};
+use crate::verify::{tell, tell_run, Told};
 use crate::{
     answer_json, layout_address, origin, policy_at, sync, Filled, History, Landed, Provenance,
     RepositoryName, SyncAsk, BOUND,
@@ -483,19 +490,35 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// a-claim-counts-only-through-a-signer-the-policy-names). Each required
 /// claim, in the policy's order, is satisfied by an attestation, or a
 /// verdict carried in a provenance among them, that verify's telling
-/// says a signer the claim names made and may make. A claim of the
-/// promotion's kind counts only where its body is a promotion's about the
-/// version's index and names its asker's kind ([`crate::check::kind`]), read
-/// before it is told: one that names none counts for nothing, and the
-/// signer seam is asked nothing of it (offering-is-never-trusting). The
-/// first that none satisfies is refused [`Why::VersionWanting`], naming it
-/// and the signers checked, its words naming each promotion that named no
-/// asker's kind. A claim by an expired signer counts, and the answer
+/// says a signer the claim names made and may make.
+///
+/// A claim of the promotion's kind counts only as each apply counts its
+/// move (a-given-layout-admits-what-a-counted-move-reached): its body is a
+/// promotion's about the version's index naming its asker's kind
+/// ([`check::kind`]), read before it is told, so the signer seam is asked
+/// nothing of one that names none (offering-is-never-trusting); then,
+/// told as made by a signer the required claim names, the check's own
+/// tests of its member ([`check::member`]) and its run on `branch`, the
+/// layout's governed branch ([`check::ran`]); and for a `ci` move the
+/// version's build record ([`check::build_record`]) through the same
+/// signers, at the revision the promotion's claim names, over the claims
+/// of each artifact of the index, read from the store only then, so a
+/// version admitted by a person's move reads nothing more. A promotion no
+/// named signer made counts for nothing and goes unnamed.
+///
+/// The first required claim that none satisfies is refused
+/// [`Why::VersionWanting`], naming it and the signers checked, its words
+/// naming each promotion that counted for nothing for its kind, its
+/// member, its run or its build record, in the words the check of a move
+/// refuses it with. A claim by an expired signer counts, and the answer
 /// names the expired signers whose claims counted
 /// (a-lapsed-signers-signature-is-made-and-expired). A signer that
-/// cannot say is the outer answer.
+/// cannot say, or a store that cannot answer, is the outer answer; a
+/// claim list the store does not hold is the pin's own, unreadable naming
+/// its digest.
 pub fn judge(
     seams: &Seams,
+    branch: &Branch,
     required: &[RequiredClaim],
     located: &Located,
     on_index: &[Envelope],
@@ -506,31 +529,71 @@ pub fn judge(
         (&located.artifact.digest, on_artifact),
     ];
     let mut expired: Vec<SignerId> = Vec::new();
+    let mut built: Option<Vec<(Digest, Vec<Envelope>)>> = None;
     for wanted in required {
         let mut counted: Option<Told> = None;
-        let mut kindless: Vec<String> = Vec::new();
+        let mut uncounted: Vec<String> = Vec::new();
         'attached: for (on, envelopes) in attached {
             for envelope in envelopes {
                 let claim = Claim::from_envelope(envelope);
                 let kind = claim.as_ref().map(|c| c.kind);
-                // A promotion counts only as a promotion about the index
-                // that names its asker's kind, read before it is told
-                // (offering-is-never-trusting).
                 if kind == Some(ClaimKind::Promotion) && wanted.kind == ClaimKind::Promotion {
-                    let Some(promotion) = claim
+                    let Some((claim, promotion)) = claim
                         .as_ref()
-                        .and_then(Promotion::of)
-                        .filter(|p| p.to.index == located.index)
+                        .and_then(|c| Promotion::of(c).map(|p| (c, p)))
+                        .filter(|(_, p)| p.to.index == located.index)
                     else {
                         continue;
                     };
-                    if let Err(not) = crate::check::kind(envelope, &promotion) {
-                        kindless.push(match not {
-                            SeamError::Refused(r) => r.why.to_string(),
-                            other => other.to_string(),
-                        });
+                    let asker = match check::kind(envelope, &promotion) {
+                        Ok(asker) => asker,
+                        Err(not) => {
+                            uncounted.push(words(not));
+                            continue;
+                        }
+                    };
+                    let (told, made) =
+                        tell_run(seams, &wanted.signers, on, envelope, kind, None, None)?;
+                    let (true, Some(made)) = (satisfies(&told, wanted), made) else {
+                        continue;
+                    };
+                    let moved = check::member(&channel_of(&promotion), asker, &made)
+                        .and_then(|()| check::ran(branch, asker, &made));
+                    if let Err(not) = moved {
+                        uncounted.push(words(not));
                         continue;
                     }
+                    if asker == Asker::Ci {
+                        if built.is_none() {
+                            built = match index_claims(seams.store.as_ref(), located, on_artifact)?
+                            {
+                                Ok(read) => Some(read),
+                                Err(not) => return Ok(Err(not)),
+                            };
+                        }
+                        let artifacts: Vec<(&Digest, &[Envelope])> = built
+                            .as_deref()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|(artifact, own)| (artifact, own.as_slice()))
+                            .collect();
+                        match check::build_record(
+                            seams,
+                            branch,
+                            &claim.revision,
+                            &wanted.signers,
+                            &artifacts,
+                        ) {
+                            Ok(()) => {}
+                            Err(not @ SeamError::Refused(_)) => {
+                                uncounted.push(words(not));
+                                continue;
+                            }
+                            Err(not) => return Err(not),
+                        }
+                    }
+                    counted = Some(told);
+                    break 'attached;
                 }
                 // A verdict counts only carried with its check, as verify
                 // tells it.
@@ -584,12 +647,53 @@ pub fn judge(
                         wanting: wanted.clone(),
                         checked: wanted.signers.iter().map(|s| s.id.clone()).collect(),
                     },
-                    (!kindless.is_empty()).then(|| kindless.join("; ")),
+                    (!uncounted.is_empty()).then(|| uncounted.join("; ")),
                 )))
             }
         }
     }
     Ok(Ok(expired))
+}
+
+/// Why a promotion counted for nothing, in the words its refusal's
+/// [`Why`] says it with, as the check of a move refuses it.
+fn words(not: SeamError) -> String {
+    match not {
+        SeamError::Refused(r) => r.why.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// The claims of each artifact the index at `located` names, in its
+/// order, which a `ci` move's build record is asked of: the pinned
+/// artifact's, `on_artifact`, as read already, and each other's read from
+/// `store`, a claim list it does not hold the pin's own answer,
+/// unreadable naming its digest. The pinned artifact is asked whether or
+/// not the list names it.
+fn index_claims(
+    store: &dyn Store,
+    located: &Located,
+    on_artifact: &[Envelope],
+) -> Pinning<Vec<(Digest, Vec<Envelope>)>> {
+    let pinned = &located.artifact.digest;
+    let listed = located.artifacts.iter().any(|a| a.digest == *pinned);
+    let mut read = Vec::new();
+    for artifact in located
+        .artifacts
+        .iter()
+        .chain((!listed).then_some(&located.artifact))
+    {
+        let own = if artifact.digest == *pinned {
+            on_artifact.to_vec()
+        } else {
+            match claims_of(store, &artifact.digest)? {
+                Ok(own) => own,
+                Err(not) => return Ok(Err(not)),
+            }
+        };
+        read.push((artifact.digest.clone(), own));
+    }
+    Ok(Ok(read))
 }
 
 /// The directory under a checkout's working tree that holds its layouts
@@ -951,7 +1055,14 @@ fn judged(
         Ok(found) => found,
         Err(not) => return answered(None, not),
     };
-    match judge(seams, &required, &located, &on_index, &on_artifact)? {
+    match judge(
+        seams,
+        &ask.branch,
+        &required,
+        &located,
+        &on_index,
+        &on_artifact,
+    )? {
         Ok(expired) => {
             let held = HeldPin {
                 index: located.index.clone(),

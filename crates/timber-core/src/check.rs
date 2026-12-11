@@ -140,17 +140,24 @@ pub fn kind(envelope: &Envelope, promotion: &Promotion) -> SeamResult<Asker> {
     if let Some(asker) = promotion.asker {
         return Ok(asker);
     }
-    let component =
-        (promotion.component.as_str() != REPOSITORY_COMPONENT).then(|| promotion.component.clone());
     Err(SeamError::refused(
         &Source::new(Seam::Policy, BOUND),
         Why::NoAskersKind {
-            channel: ChannelId::new(component, promotion.channel.clone()),
+            channel: channel_of(promotion),
             claim: envelope.digest(),
             signer: envelope.sole().map(|s| s.signer.clone()),
         },
         None,
     ))
+}
+
+/// The channel `promotion` moves, by the component and the channel it
+/// names, the repository's own component naming none
+/// (a-channel-is-its-component-and-its-name).
+pub fn channel_of(promotion: &Promotion) -> ChannelId {
+    let component =
+        (promotion.component.as_str() != REPOSITORY_COMPONENT).then(|| promotion.component.clone());
+    ChannelId::new(component, promotion.channel.clone())
 }
 
 /// The signers the policy for `channel`, `required`, names for a move of
