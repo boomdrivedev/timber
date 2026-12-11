@@ -287,21 +287,48 @@ the key the signer is verified by:
 ssh = "ssh-ed25519 AAAA… ci@box"
 ```
 
-So a laptop consumes what it published and moved itself, its own
-promotion counting with nothing written. A signer the file lets claim
-provenance alone reads no promotion: a consumer's given counts a
-promotion only through a signer the file lets claim one, or, where it
-names none, the host's trusted signers. A publisher's
-policy that requires a claim counts it only through a signer it names
-that the consumer trusts for that claim, verified by the key the
-consumer trusts it by.
+A signer the file lets claim provenance alone reads no promotion: a
+consumer's given counts a promotion only through a signer the file lets
+claim one, or, where it names none, the host's trusted signers. A
+publisher's policy that requires a claim counts it only through a signer
+it names that the consumer trusts for that claim, verified by the key
+the consumer trusts it by.
+
+Under any policy, a promotion counts only as each apply counts its move
+(47, 9). A `ci` move counts only where it was made in a run on the
+branch the sync runs for, `--branch`, `main` by default, and each
+artifact of the version carries the version's build record: a
+provenance of the promotion's revision by a signer the policy names for
+the promotion, made in a run on that branch at that revision. A
+`person` move counts only where a member signed it, in no run, and asks
+no build record. A member is read only through a file that lists them
+under a root it names, never through the host's trusted signers:
+
+```toml
+[roots.acme]
+trusted_root = ".config/timber/roots/acme.json"
+
+[signers.chuck]
+passkey = "mbr_7Q2@acme"
+kinds = ["promotion"]
+```
+
+So a laptop's own key no longer moves what it consumes. A laptop that
+publishes and moves a channel with its own key signs that move in no
+run, and its layout refuses the version it moved. A version that main's
+workflow moved, or that a member's yes moved, is held.
 
 A version is held only when each claim its policy requires, in its
 order, is attached to its index or its artifact by a signer the policy
 names (47, 9). A version refused is named with its index, the first
 claim found wanting and the signers checked, and sync prints it, so the
 client's own "no matching version" is never the only word; the version
-leaves the layout on that sync (99).
+leaves the layout on that sync (99). Where the claim found wanting is a
+promotion, its words name each promotion about the index that counted
+for nothing and why, as the check of a move words it: no asker's kind,
+no member, the run it was made in, or the artifact with no build record.
+A promotion by a signer the policy does not name counts for nothing and
+goes unnamed.
 
 A layout is at `.timber/layouts/<ecosystem>/` under the checkout's
 working tree, the same place on every host, so the client's own
