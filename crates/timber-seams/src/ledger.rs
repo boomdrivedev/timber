@@ -553,8 +553,11 @@ pub trait Ledger {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+    use serde_json::json;
+
     use super::*;
-    use crate::{round_trip, DeclaredChannel, HeldChannel, Link, Signature, IN_TOTO};
+    use crate::{arbitrary, round_trip, DeclaredChannel, HeldChannel, Signature, IN_TOTO};
 
     fn promotion() -> Promotion {
         Promotion {
@@ -593,220 +596,97 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_promotions_body_reads_back_from_its_envelope() {
-        let made = promotion();
-        let claim = made.claim(Revision::new("77b0e3d"));
-        assert_eq!(claim.subject, made.to.index);
-        assert_eq!(claim.kind, ClaimKind::Promotion);
-        assert_eq!(claim.build, None);
-        let back = Claim::from_envelope(&sealed(&claim)).unwrap();
-        assert_eq!(back.revision, Revision::new("77b0e3d"));
-        assert_eq!(Promotion::of(&back), Some(made));
+    proptest! {
+        /// Every promotion, whoever asked and whatever it moved on, reads
+        /// back from the claim about the index it moves to, made for the
+        /// revision given and naming no build; and no claim of another
+        /// kind, or about another digest, reads as one
+        /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
+        /// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
+        #[test]
+        fn every_promotion_reads_back_from_its_claim_and_no_other_claim_reads_as_one(
+            made in arbitrary::promotion(),
+            revision in arbitrary::revision(),
+            other_kind in arbitrary::kind(),
+            other_subject in arbitrary::digest(),
+        ) {
+            let claim = made.claim(revision.clone());
+            prop_assert_eq!(&claim.subject, &made.to.index);
+            prop_assert_eq!(claim.kind, ClaimKind::Promotion);
+            prop_assert_eq!(&claim.build, &None);
+            let back = Claim::from_envelope(&sealed(&claim)).unwrap();
+            prop_assert_eq!(&back.revision, &revision);
+            prop_assert_eq!(Promotion::of(&back), Some(made.clone()));
+            if other_kind != ClaimKind::Promotion {
+                prop_assert_eq!(Promotion::of(&Claim { kind: other_kind, ..back.clone() }), None);
+            }
+            if other_subject != made.to.index {
+                prop_assert_eq!(Promotion::of(&Claim { subject: other_subject, ..back }), None);
+            }
+        }
 
-        let first = Promotion {
-            from: None,
-            predecessor: None,
+        /// Each record the keeper is handed, a publish with its link whole,
+        /// a report, a refusal or a policy, and each answer it gives, a
+        /// chain, reports and the store's sync with how each was read,
+        /// reads back from the JSON they cross the serving process's
+        /// socket in (residents-speak-json-lines-over-a-unix-socket,
+        /// timbers-records-are-events-of-its-store-for-each-drive).
+        #[test]
+        fn every_record_and_answer_of_the_keeper_reads_back_from_its_json(
+            record in arbitrary::record(),
+            chain in arbitrary::chain(),
+            reports in arbitrary::held_reports(),
+            sync in arbitrary::sync(),
+        ) {
+            round_trip(record);
+            round_trip(chain);
+            round_trip(reports);
+            round_trip(sync);
+        }
+    }
+
+    #[test]
+    fn the_policys_move_on_a_publish_reads_back_naming_ci_its_revision_and_index() {
+        let made = Promotion {
+            asker: Some(Asker::Ci),
+            cause: Some(Cause::Publish {
+                revision: Revision::new("4f2a9c1"),
+                index: Digest::of(b"0.2.0's index"),
+            }),
             ..promotion()
         };
-        let back = Claim::from_envelope(&sealed(&first.claim(Revision::new("77b0e3d")))).unwrap();
-        assert_eq!(Promotion::of(&back), Some(first));
-    }
-
-    #[test]
-    fn a_claim_that_is_no_promotion_reads_as_none() {
-        let acceptance = Claim {
-            kind: ClaimKind::Acceptance,
-            ..promotion().claim(Revision::new("77b0e3d"))
-        };
-        let back = Claim::from_envelope(&sealed(&acceptance)).unwrap();
-        assert_eq!(Promotion::of(&back), None);
-
-        let other_body = Claim {
-            body: serde_json::json!({ "channel": "stable" }),
-            ..promotion().claim(Revision::new("77b0e3d"))
-        };
-        assert_eq!(Promotion::of(&other_body), None);
-
-        let other_subject = Claim {
-            subject: Digest::of(b"another index"),
-            ..promotion().claim(Revision::new("77b0e3d"))
-        };
-        assert_eq!(Promotion::of(&other_subject), None);
-    }
-
-    /// The promotion claim's body as each kind of move writes it.
-    mod claim {
-        use serde_json::{json, Value};
-
-        use super::*;
-
-        fn read_back(made: &Promotion) -> Promotion {
-            let claim = made.claim(Revision::new("77b0e3d"));
-            Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap()).unwrap()
-        }
-
-        fn written(made: &Promotion) -> Value {
-            serde_json::to_value(made).unwrap()
-        }
-
-        #[test]
-        fn the_policys_move_on_a_publish_reads_back_naming_ci_its_revision_and_index() {
-            let made = Promotion {
-                asker: Some(Asker::Ci),
-                cause: Some(Cause::Publish {
-                    revision: Revision::new("4f2a9c1"),
-                    index: Digest::of(b"0.2.0's index"),
-                }),
-                ..promotion()
-            };
-            assert_eq!(read_back(&made), made);
-            let body = written(&made);
-            assert_eq!(body["asker"], "ci", "{body}");
-            assert_eq!(
-                body["cause"],
-                json!({"publish": {
-                    "revision": "4f2a9c1",
-                    "index": Digest::of(b"0.2.0's index"),
-                }}),
-                "{body}"
-            );
-            round_trip(made);
-        }
-
-        #[test]
-        fn the_policys_move_on_reports_reads_back_naming_both_digests_in_order() {
-            let reports = vec![
-                Digest::of(b"second's report"),
-                Digest::of(b"first's report"),
-            ];
-            let made = Promotion {
-                asker: Some(Asker::Ci),
-                cause: Some(Cause::Reports(reports.clone())),
-                ..promotion()
-            };
-            let back = read_back(&made);
-            assert_eq!(back, made);
-            assert_eq!(back.cause, Some(Cause::Reports(reports.clone())));
-            assert_eq!(written(&made)["cause"], json!({ "reports": reports }));
-            round_trip(made);
-        }
-
-        #[test]
-        fn a_persons_move_reads_back_naming_person_and_no_cause() {
-            let made = promotion();
-            let back = read_back(&made);
-            assert_eq!(back, made);
-            assert_eq!(back.asker, Some(Asker::Person));
-            assert_eq!(back.cause, None);
-            let body = written(&made);
-            assert_eq!(body["asker"], "person", "{body}");
-            assert!(body.get("cause").is_none(), "{body}");
-        }
-
-        #[test]
-        fn a_body_that_names_no_askers_kind_reads_and_writes_back_the_same() {
-            let mut before = written(&promotion());
-            let fields = before.as_object_mut().unwrap();
-            fields.remove("asker");
-            fields.remove("cause");
-            let claim = Claim {
-                body: before.clone(),
-                ..promotion().claim(Revision::new("77b0e3d"))
-            };
-            let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap())
-                .expect("a body that names no asker's kind still reads");
-            assert_eq!(read.asker, None);
-            assert_eq!(read.cause, None);
-            assert_eq!(written(&read), before);
-            let again = read.claim(Revision::new("77b0e3d"));
-            assert_eq!(again.payload(), claim.payload());
-        }
-
-        #[test]
-        fn an_acceptances_envelope_reads_as_no_promotion() {
-            let acceptance = Claim {
-                kind: ClaimKind::Acceptance,
-                body: json!({}),
-                ..promotion().claim(Revision::new("77b0e3d"))
-            };
-            let back = Claim::from_envelope(&sealed(&acceptance)).unwrap();
-            assert_eq!(back.kind, ClaimKind::Acceptance);
-            assert_eq!(Promotion::of(&back), None);
-        }
-
-        #[test]
-        fn each_kind_and_cause_round_trips_through_json() {
-            round_trip(Asker::Ci);
-            round_trip(Asker::Person);
-            round_trip(Cause::Reports(vec![]));
-            round_trip(Cause::Publish {
-                revision: Revision::new("4f2a9c1"),
-                index: Digest::of(b"index"),
-            });
-            assert_eq!(serde_json::to_value(Asker::Ci).unwrap(), "ci");
-            assert_eq!(Asker::Person.to_string(), "person");
-        }
-    }
-
-    #[test]
-    fn stables_name_in_the_store_carries_its_component_where_one_is_declared() {
+        let claim = made.claim(Revision::new("77b0e3d"));
+        let back = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap());
+        assert_eq!(back, Some(made.clone()));
+        let body = serde_json::to_value(&made).unwrap();
+        assert_eq!(body["asker"], "ci", "{body}");
         assert_eq!(
-            channel_name(&ChannelId::new(None, ChannelName::new("stable"))),
-            Name::new("channel/stable")
-        );
-        assert_eq!(
-            channel_name(&ChannelId::new(
-                Some(ComponentName::new("lib")),
-                ChannelName::new("stable")
-            )),
-            Name::new("channel/lib/stable")
+            body["cause"],
+            json!({"publish": {
+                "revision": "4f2a9c1",
+                "index": Digest::of(b"0.2.0's index"),
+            }}),
+            "{body}"
         );
     }
 
     #[test]
-    fn a_cache_name_is_cache_and_the_build_identity() {
-        assert_eq!(cache_name(&BuildId::new("b7e1")), Name::new("cache/b7e1"));
-        assert!(cache_name(&BuildId::new("b7e1"))
-            .as_str()
-            .starts_with(CACHE));
-        assert_eq!(cache_name(&BuildId::new("b7e1")).as_channel(), None);
-    }
-
-    #[test]
-    fn a_channels_name_in_the_store_reads_back_to_the_channel() {
-        for channel in [
-            ChannelId::new(None, ChannelName::new("stable")),
-            ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta")),
-        ] {
-            assert_eq!(channel_name(&channel).as_channel(), Some(channel));
-        }
-        for name in [
-            "cache/x",
-            "channel/",
-            "channel/lib/",
-            "channel//beta",
-            "lib:beta",
-        ] {
-            assert_eq!(Name::new(name).as_channel(), None, "{name}");
-        }
-    }
-
-    fn published() -> Publish {
-        Publish {
-            component: ComponentName::new("lib"),
-            version: Version::new("0.2.0"),
-            tag: "lib-v0.2.0".into(),
-            revision: Revision::new("4f2a9c1"),
-            branch: Branch::new("main"),
-            index: Digest::of(b"0.2.0's index"),
-            store: Source::new(crate::Seam::Store, "registry, ghcr.io/acme/app"),
-            notes: Some(NotesFrom {
-                last: Some("lib-v0.1.0".into()),
-                commits: vec![Revision::new("4f2a9c1")],
-            }),
-            link: None,
-        }
+    fn a_body_that_names_no_askers_kind_reads_and_writes_back_the_same() {
+        let mut before = serde_json::to_value(promotion()).unwrap();
+        let fields = before.as_object_mut().unwrap();
+        fields.remove("asker");
+        fields.remove("cause");
+        let claim = Claim {
+            body: before.clone(),
+            ..promotion().claim(Revision::new("77b0e3d"))
+        };
+        let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap())
+            .expect("a body that names no asker's kind still reads");
+        assert_eq!(read.asker, None);
+        assert_eq!(read.cause, None);
+        assert_eq!(serde_json::to_value(&read).unwrap(), before);
+        let again = read.claim(Revision::new("77b0e3d"));
+        assert_eq!(again.payload(), claim.payload());
     }
 
     fn lib(name: &str) -> ChannelId {
@@ -826,26 +706,6 @@ mod tests {
             target: None,
             applied_by,
             address: None,
-        }
-    }
-
-    fn policy(revision: &str) -> DeclaredPolicy {
-        DeclaredPolicy {
-            branch: Branch::new("main"),
-            revision: Revision::new(revision),
-            installations: vec![PolicyInstallation {
-                component: ComponentName::new("lib"),
-                installation: InstallationName::new("srv"),
-                channel: ChannelName::new("beta"),
-                applied_by: Some(AppliedBy::Kind("timber/apply".into())),
-                address: None,
-            }],
-            channels: vec![PolicyChannel {
-                component: ComponentName::new("lib"),
-                channel: ChannelName::new("beta"),
-                bound_to: None,
-                after: vec![],
-            }],
         }
     }
 
@@ -968,231 +828,35 @@ mod tests {
         .declares_nothing());
     }
 
+    /// A policy's installation writes its address as given under
+    /// `address`, and one with none writes no `address` key, so a policy
+    /// of before reads and writes back the same
+    /// (an-installations-address-is-declared-in-its-policy).
     #[test]
-    fn two_policies_of_two_revisions_declare_the_same() {
-        let first = policy("4f2a9c1");
-        let later = DeclaredPolicy {
-            branch: Branch::new("release"),
-            ..policy("7b0e3d9")
-        };
-        assert!(first.declares_the_same(&later));
-        assert!(later.declares_the_same(&first));
-
-        let other_runs = DeclaredPolicy {
+    fn a_policys_installation_writes_its_address_or_no_key() {
+        let at = |address: Option<&str>| DeclaredPolicy {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
             installations: vec![PolicyInstallation {
-                applied_by: Some(AppliedBy::Ci("github-actions".into())),
-                ..policy("4f2a9c1").installations[0].clone()
-            }],
-            ..policy("4f2a9c1")
-        };
-        assert!(!first.declares_the_same(&other_runs));
-
-        let after = DeclaredPolicy {
-            channels: vec![PolicyChannel {
-                after: vec![InstallationName::new("us")],
-                ..policy("4f2a9c1").channels[0].clone()
-            }],
-            ..policy("4f2a9c1")
-        };
-        assert!(!first.declares_the_same(&after));
-
-        let at = |address: &str| DeclaredPolicy {
-            installations: vec![PolicyInstallation {
-                address: Some(InstallationAddress::new(address)),
-                ..policy("4f2a9c1").installations[0].clone()
-            }],
-            ..policy("7b0e3d9")
-        };
-        let given = at("https://srv.acme.example");
-        assert!(
-            !first.declares_the_same(&given),
-            "an address given where there was none"
-        );
-        assert!(!given.declares_the_same(&first));
-        let moved = at("https://srv2.acme.example");
-        assert!(!given.declares_the_same(&moved), "an address moved");
-        assert!(given.declares_the_same(&at("https://srv.acme.example")));
-    }
-
-    #[test]
-    fn each_record_and_answer_round_trips_through_json() {
-        let report = sealed(&promotion().claim(Revision::new("77b0e3d")));
-        let ci = DeclaredPolicy {
-            installations: vec![PolicyInstallation {
-                applied_by: Some(AppliedBy::Ci("github-actions".into())),
-                ..policy("4f2a9c1").installations[0].clone()
-            }],
-            ..policy("4f2a9c1")
-        };
-        let written = serde_json::to_value(Record::Policy(ci.clone())).unwrap();
-        assert_eq!(written["record"], "policy", "{written}");
-        assert_eq!(
-            written["installations"][0]["applied_by"],
-            serde_json::json!({ "ci": "github-actions" }),
-            "{written}"
-        );
-        round_trip(Record::Policy(ci));
-        let none = DeclaredPolicy {
-            installations: vec![PolicyInstallation {
+                component: ComponentName::new("lib"),
+                installation: InstallationName::new("srv"),
+                channel: ChannelName::new("beta"),
                 applied_by: None,
-                ..policy("4f2a9c1").installations[0].clone()
+                address: address.map(InstallationAddress::new),
             }],
-            ..policy("4f2a9c1")
+            channels: vec![],
         };
-        let written = serde_json::to_value(&none).unwrap();
-        assert!(
-            written["installations"][0].get("applied_by").is_none(),
-            "{written}"
-        );
-        round_trip(Record::Policy(none));
-        let at = DeclaredPolicy {
-            installations: vec![PolicyInstallation {
-                address: Some(InstallationAddress::new("https://srv.acme.example")),
-                ..policy("4f2a9c1").installations[0].clone()
-            }],
-            ..policy("4f2a9c1")
-        };
-        let written = serde_json::to_value(Record::Policy(at.clone())).unwrap();
+        let written =
+            serde_json::to_value(Record::Policy(at(Some("https://srv.acme.example")))).unwrap();
         assert_eq!(
             written["installations"][0]["address"],
-            serde_json::json!("https://srv.acme.example"),
+            json!("https://srv.acme.example"),
             "{written}"
         );
-        round_trip(Record::Policy(at));
-        let written = serde_json::to_value(Record::Policy(policy("4f2a9c1"))).unwrap();
+        let written = serde_json::to_value(Record::Policy(at(None))).unwrap();
         assert!(
             written["installations"][0].get("address").is_none(),
             "{written}"
         );
-        round_trip(published());
-        round_trip(Publish {
-            notes: None,
-            ..published()
-        });
-        let link = sealed(
-            &Link {
-                index: published().index,
-                revision: published().revision,
-                verdicts: vec![Digest::of(b"a verdict")],
-            }
-            .claim(),
-        );
-        let linked = Publish {
-            link: Some(link.clone()),
-            ..published()
-        };
-        let written = serde_json::to_value(&linked).unwrap();
-        assert_eq!(
-            serde_json::from_value::<Envelope>(written["link"].clone()).unwrap(),
-            link,
-            "{written}"
-        );
-        round_trip(linked.clone());
-        round_trip(Record::Publish(linked));
-        let written = serde_json::to_value(published()).unwrap();
-        assert!(written.get("link").is_none(), "{written}");
-        round_trip(NotesFrom {
-            last: None,
-            commits: vec![],
-        });
-        round_trip(Record::Publish(published()));
-        round_trip(Record::Report(InstallationReport {
-            installation: InstallationName::new("srv"),
-            component: ComponentName::new("web"),
-            channel: ChannelName::new("stable"),
-            index: Digest::of(b"0.4.0's index"),
-            envelope: report.clone(),
-        }));
-        for act in [Act::Publish, Act::Accept, Act::Promote, Act::Apply] {
-            round_trip(act);
-            round_trip(Record::Refusal(ActRefused {
-                act,
-                branch: Some(Branch::new("main")),
-                revision: Some(Revision::new("4f2a9c1")),
-                component: Some(ComponentName::new("lib")),
-                version: Some(Version::new("0.2.0")),
-                channel: Some(ChannelName::new("stable")),
-                installation: Some(InstallationName::new("srv")),
-                index: Some(Digest::of(b"0.2.0's index")),
-                source: Source::new(crate::Seam::Policy, "file"),
-                words: "refused: the artifact lacks `acceptance`".into(),
-                at: 1_793_000_000,
-            }));
-        }
-        round_trip(Record::Refusal(ActRefused {
-            act: Act::Publish,
-            branch: None,
-            revision: None,
-            component: None,
-            version: None,
-            channel: None,
-            installation: None,
-            index: None,
-            source: Source::new(crate::Seam::Landing, "sluice"),
-            words: "refused".into(),
-            at: 0,
-        }));
-        round_trip(HeldReports {
-            reports: vec![HeldReport {
-                index: Digest::of(b"0.4.0's index"),
-                envelope: report,
-            }],
-            read: Read::Kept {
-                at: 1_793_000_000,
-                said: "not connected".into(),
-            },
-        });
-        round_trip(StoreSync::NoBackend);
-        round_trip(StoreSync::Cloud(CloudSync {
-            connected: true,
-            waiting: 2,
-            last_error: Some(SyncFailure {
-                words: "connection reset".into(),
-                at: 1_793_000_000,
-            }),
-            token_refusal: Some("the drive is not this host's".into()),
-            push_refusal: Some(PushRefusal {
-                event: "v1.ActRefused".into(),
-                reason: "the store does not speak version 1".into(),
-                since: 1_793_000_000,
-            }),
-        }));
-        round_trip(StoreSync::Cloud(CloudSync {
-            connected: false,
-            waiting: 0,
-            last_error: None,
-            token_refusal: None,
-            push_refusal: None,
-        }));
-    }
-
-    #[test]
-    fn every_type_round_trips_through_json() {
-        round_trip(promotion());
-        round_trip(Moved {
-            version: Version::new("0.2.0"),
-            index: Digest::of(b"index"),
-        });
-        round_trip(Satisfied {
-            revision: Revision::new("4f2a9c1"),
-            claims: vec![],
-        });
-        round_trip(Read::Source);
-        round_trip(Read::Kept {
-            at: 1_793_000_000,
-            said: "fatal: '/srv/remote.git' does not appear to be a git repository\n".into(),
-        });
-        let claim = promotion().claim(Revision::new("77b0e3d"));
-        round_trip(Chain {
-            claims: vec![sealed(&claim)],
-            read: Read::Source,
-        });
-        round_trip(Chain {
-            claims: vec![],
-            read: Read::Kept {
-                at: 0,
-                said: "connection refused".into(),
-            },
-        });
     }
 }

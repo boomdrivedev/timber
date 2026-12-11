@@ -1,0 +1,12 @@
+---
+source: crates/timber/src/commands/command_line.rs
+expression: parsed(&case)
+input_file: crates/timber/src/commands/wrong/an-export-with-no-trust.args
+---
+timber verify --export /srv/export: exit 2
+error: the following required arguments were not provided:
+  --trust <FILE>
+
+Usage: timber verify --export <FOLDER> --trust <FILE> [VERSION]
+
+For more information, try '--help'.

@@ -110,6 +110,97 @@ attestations back and says which signer the policy names made each one,
 and counts none that another signer made, for anyone who wants to read
 the evidence.
 
+### Verifying a drive's export
+
+`timber verify --export <folder> --trust <file>` checks an export of
+your drive by itself. The export is a folder of one JSON document for
+each of the drive's stores. Each document names its store and its
+object's class, and holds the store's events in their order, its signed
+tree heads, and the proofs that tie them. The command takes no version,
+reads no bindings file and no policy, and calls no service: it checks
+only what the folder and the trusted root give it.
+
+For each store, it checks that:
+
+- the events are numbered without a gap, each naming the one before it.
+  Where the export starts after a snapshot, the events start from the
+  roots of the subtrees before them, which a signed head must hold.
+- each signed head is a checkpoint of that store, signed by a head key
+  that the trusted root gives, and its root is the root of the store's
+  hash tree at its size, computed from the events. A head beyond the
+  events must be tied by a consistency proof to a head that holds, and
+  is unproved without one.
+- each event held alone is tied by an inclusion proof to a head that
+  holds.
+- each of timber's own steps, a promotion, a report or a publish's link,
+  holds the envelope whose digest it names, about the index it names. A
+  promotion follows a promotion before it on its channel. A signer that
+  the trusted root gives made the step, and that signer may make its
+  kind.
+
+The steps of another tool's store, such as Boom's acts, are told as not
+checked here: that tool's own checker checks their signatures, and
+`verify` never says that they hold.
+
+The trusted root is a TOML file of three tables:
+
+```toml
+[heads]
+keys = ["fyONZHWdVX+QlNmJn6F7885mcFV/8LrfJ4cXLjNP0+I="]
+
+[signers.main]
+workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"
+kinds = ["promotion", "link"]
+
+[signers.ops]
+ssh = "ssh-ed25519 AAAA… ops"
+kinds = ["promotion", "report"]
+
+# Left out, [sigstore] is Sigstore's public-good instance. Another
+# instance takes the bindings file's form:
+# [sigstore]
+# root = "~/.config/timber/sigstore/trusted_root.json"
+# signing = "~/.config/timber/sigstore/signing_config.json"
+```
+
+`[heads] keys` gives the Ed25519 public key, in base64, of each key
+that signs the drive's tree heads. One key signs the heads of every
+store, each under its store's own name. `[signers.<id>]` names each
+signer in the policy file's form, and `[sigstore]` names the Sigstore
+instance in the bindings file's form, with both `root` and `signing`.
+Left out, as in the example, the instance is Sigstore's public-good one.
+The signers come from the trusted root alone, never from the export
+that it checks.
+
+`verify` prints a line for each store and an indented line for each
+check that does not hold, and `--json` prints the whole answer. It exits
+0 where every check of every store holds, 1 where a check fails or a
+head is unproved, 3 where a document or the trusted root cannot be read,
+and 4 where the folder is absent or holds no document.
+
+The same check is built as a WebAssembly module, the flake's package
+`timber-verify-wasm`, which a page loads to check each link of a history
+as it opens. It is the one source that `verify` runs, so no copy of the
+check can drift from it. The module exports one function,
+`verify(export, trust, at)`, which takes three texts: the export, as a
+JSON object of each document's file name and its text; the trusted
+root, as its file holds it; and the moment of the check, in RFC 3339. It
+answers the JSON that `timber verify --export --json` prints for the
+same documents and root, and tells a signer whose listing has expired by
+that moment. The module reads no file and calls no service. It verifies
+a workflow identity under Sigstore's public-good instance alone, so a
+trusted root whose `[sigstore]` names files cannot be read there.
+
+```js
+import { initSync, verify } from "./timber_verify.js";
+initSync({ module: bytes });
+const answer = JSON.parse(verify(
+  JSON.stringify({ "timber_d1.json": timberText, "boom_d1.json": boomText }),
+  trustToml,
+  "2026-12-10T14:00:00Z",
+));
+```
+
 ## Channels moved only by proof
 
 A channel such as `beta` or `stable` is a mutable pointer, a name in the

@@ -49,6 +49,10 @@
     # (wrong-input-is-one-table-of-cases-for-each-input).
     "crates/*/src/**/wrong/**"
     "crates/*/src/**/snapshots/*.snap"
+    # timber-verify's example exports, a document that does not read among
+    # them, which the crate's tests, bun's test of the module and the
+    # binary's test compare byte for byte with each answer.
+    "crates/timber-verify/tests/exports/**"
     # timber's events as `weir schema gen` writes them from schema/, laid
     # out by weir's own printer: rustfmt would lay them out again, and
     # cli:schema-generated compares them byte for byte with what weir

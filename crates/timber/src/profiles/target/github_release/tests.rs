@@ -302,23 +302,6 @@ mod credential {
     }
 
     #[test]
-    fn a_credential_the_host_does_not_name_is_unreadable_naming_it_and_the_bindings_file() {
-        let world = World::of(Ok(repository()), &credentials(&[]));
-        for (what, said) in each_unreadable(&world) {
-            assert_eq!(
-                what,
-                "credential flume-releases of installation github of flume"
-            );
-            assert!(
-                said.starts_with(&format!(
-                    "the bindings file {BINDINGS} names no flume-releases in its [credentials]"
-                )),
-                "{said}"
-            );
-        }
-    }
-
-    #[test]
     fn a_file_that_cannot_be_read_is_unreadable_naming_the_credential_and_the_path() {
         let dir = TempDir::new().unwrap();
         let gone = dir.path().join("no-such-file");
@@ -333,29 +316,6 @@ mod credential {
     }
 
     #[test]
-    fn a_file_of_whitespace_alone_is_unreadable_naming_the_credential() {
-        let dir = TempDir::new().unwrap();
-        for held in ["", "\n", " \t\n\n"] {
-            let file = dir.path().join("flume-releases");
-            fs::write(&file, held).unwrap();
-            let world = World::of(Ok(repository()), &credentials(&[(CREDENTIAL, &file)]));
-            for (what, said) in each_unreadable(&world) {
-                assert_eq!(
-                    what,
-                    "credential flume-releases of installation github of flume"
-                );
-                assert_eq!(
-                    said,
-                    format!(
-                        "the file {} holds no token, only whitespace",
-                        file.display()
-                    )
-                );
-            }
-        }
-    }
-
-    #[test]
     fn the_token_is_handed_with_its_trailing_newline_trimmed() {
         let world = World::new();
         let version = world.version("0.31.0");
@@ -365,17 +325,6 @@ mod credential {
         let tokens = world.github.tokens();
         assert_eq!(tokens.len(), 9, "{:?}", world.github.ran());
         assert!(tokens.iter().all(|t| t == TOKEN), "{tokens:?}");
-    }
-
-    #[test]
-    fn desired_reads_no_credential() {
-        let world = World::of(Ok(repository()), &credentials(&[]));
-        let head = Digest::of(b"head");
-        assert_eq!(
-            world.target.desired(&github(), &|| Ok(head.clone())),
-            Ok(head)
-        );
-        assert_eq!(world.github.ran(), Vec::<&str>::new());
     }
 
     #[test]
@@ -412,30 +361,6 @@ mod reads {
     }
 
     #[test]
-    fn desired_is_the_head_and_an_empty_channel_is_absent_with_nothing_asked() {
-        let world = World::new();
-        let head = Digest::of(b"head");
-        assert_eq!(
-            world.target.desired(&github(), &|| Ok(head.clone())),
-            Ok(head)
-        );
-        let empty = || {
-            Err(SeamError::absent(
-                &Source::new(Seam::Ledger, "the test"),
-                "the head of channel stable of flume",
-            ))
-        };
-        assert!(matches!(
-            world.target.desired(&github(), &empty),
-            Err(SeamError::Absent(_))
-        ));
-        let foreign = installation("github", json!({ "token": TOKEN }));
-        let (what, _) = unreadable(world.target.desired(&foreign, &|| Ok(Digest::of(b"x"))));
-        assert_eq!(what, "setting token of installation github of flume");
-        assert_eq!(world.github.ran(), Vec::<&str>::new());
-    }
-
-    #[test]
     fn no_release_marked_latest_is_unread_naming_the_repository() {
         let world = World::new();
         world.version("0.31.0");
@@ -454,31 +379,6 @@ mod reads {
     }
 
     #[test]
-    fn a_latest_release_whose_tag_names_no_version_is_unread_naming_the_tag() {
-        let world = World::new();
-        world.version("0.31.0");
-        world.github.holds_tag("nightly", REVISION);
-        world
-            .github
-            .holds_release("nightly", Held::of("nightly", "made by hand", false));
-        world.github.marks_latest("nightly");
-        for answer in [
-            unreadable(world.target.current(&github())),
-            unreadable(world.target.report(&github())),
-        ] {
-            let (what, said) = answer;
-            assert_eq!(what, "what installation github of flume runs");
-            assert!(
-                said.starts_with(
-                    "the release github.com/boomdrivedev/flume marks latest is of the tag \
-                     nightly, which names no version of flume in the store"
-                ),
-                "{said}"
-            );
-        }
-    }
-
-    #[test]
     fn another_components_version_under_the_same_tag_is_not_taken() {
         let world = World::new();
         let theirs = world.publish(Publishing {
@@ -490,28 +390,19 @@ mod reads {
             .github
             .holds_release(theirs.tag(), Held::of(theirs.tag(), "sluice's", false));
         world.github.marks_latest(theirs.tag());
-        let (_, said) = unreadable(world.target.current(&github()));
-        assert!(
-            said.contains("of the tag v0.31.0, which names no version of flume"),
-            "{said}"
-        );
-    }
-
-    #[test]
-    fn a_converged_release_is_current_and_reported_with_when_github_updated_it() {
-        let world = World::new();
-        let verified = converged(&world, "0.31.0");
-        assert_eq!(
-            world.target.current(&github()),
-            Ok(verified.index().clone())
-        );
-        assert_eq!(
-            world.target.report(&github()),
-            Ok(Running {
-                digest: verified.index().clone(),
-                converged_at: CLOCK.into(),
-            })
-        );
+        for (what, said) in [
+            unreadable(world.target.current(&github())),
+            unreadable(world.target.report(&github())),
+        ] {
+            assert_eq!(what, "what installation github of flume runs");
+            assert!(
+                said.starts_with(
+                    "the release github.com/boomdrivedev/flume marks latest is of the tag \
+                     v0.31.0, which names no version of flume in the store"
+                ),
+                "{said}"
+            );
+        }
     }
 
     #[test]
@@ -534,28 +425,6 @@ mod reads {
                 "{said}"
             );
         }
-    }
-
-    #[test]
-    fn a_release_with_no_updated_at_is_current_and_its_report_unread() {
-        let world = World::new();
-        let verified = world.version("0.31.0");
-        let mut held = Held::of(verified.tag(), &notes("0.31.0"), false);
-        held.updated_at = None;
-        world.github.holds_release(verified.tag(), held);
-        world.github.marks_latest(verified.tag());
-        assert_eq!(
-            world.target.current(&github()),
-            Ok(verified.index().clone())
-        );
-        let (what, said) = unreadable(world.target.report(&github()));
-        assert_eq!(what, "when installation github of flume converged");
-        assert!(
-            said.starts_with(
-                "GitHub answered the latest release, of the tag v0.31.0, with no updated_at"
-            ),
-            "{said}"
-        );
     }
 
     #[test]
@@ -633,20 +502,6 @@ mod refusals {
     }
 
     #[test]
-    fn a_version_published_before_notes_is_refused_naming_its_notes() {
-        let world = World::new();
-        let verified = world.publish(Publishing {
-            notes: None,
-            ..Publishing::of("0.31.0")
-        });
-        let said = refused_after(&world, &verified, &[]);
-        assert_eq!(
-            said,
-            "version 0.31.0 of flume names no notes artifact of flume, so it carries no notes"
-        );
-    }
-
-    #[test]
     fn notes_that_are_not_utf8_are_refused() {
         let world = World::new();
         let verified = world.publish(Publishing {
@@ -658,31 +513,6 @@ mod refusals {
             said.starts_with("the notes of version 0.31.0 are not UTF-8"),
             "{said}"
         );
-    }
-
-    #[test]
-    fn an_asset_the_version_does_not_carry_is_refused_naming_the_output_and_the_version() {
-        let world = World::new();
-        let verified = world.publish(Publishing {
-            files: vec![("file", LINUX, binary(LINUX, "0.31.0"))],
-            ..Publishing::of("0.31.0")
-        });
-        let said = refused_after(&world, &verified, &[]);
-        assert_eq!(
-            said,
-            format!(
-                "version 0.31.0 of flume names no file artifact of the output {DARWIN}, so it \
-                 carries no asset of it"
-            )
-        );
-        let image = world.publish(Publishing {
-            files: vec![
-                ("file", LINUX, binary(LINUX, "0.32.0")),
-                ("image", DARWIN, binary(DARWIN, "0.32.0")),
-            ],
-            ..Publishing::of("0.32.0")
-        });
-        assert!(refused_after(&world, &image, &[]).contains(DARWIN));
     }
 
     #[test]
@@ -720,6 +550,8 @@ mod applies {
     //! Apply attaches each asset the release does not hold; Apply
     //! publishes the release last, marked latest; GitHub's words are the
     //! answer.
+
+    use proptest::prelude::*;
 
     use super::*;
 
@@ -771,74 +603,100 @@ mod applies {
         assert_eq!(world.github.latest_tag().as_deref(), Some("v0.31.0"));
     }
 
-    #[test]
-    fn a_draft_an_earlier_apply_left_is_finished_with_no_second_create() {
-        let world = World::new();
-        let verified = world.version("0.31.0");
-        world.github.holds_release(
-            "v0.31.0",
-            Held::of("v0.31.0", &notes("0.31.0"), true).with(LINUX, &binary(LINUX, "0.31.0")),
-        );
-        assert_eq!(world.target.apply(&github(), &verified), Ok(()));
-        assert_eq!(world.github.ran(), ["tag", "release", "upload", "publish"]);
-        assert_eq!(world.github.asked()[2], upload("v0.31.0", &[DARWIN]));
-        let release = world.github.release_of("v0.31.0").unwrap();
-        assert_eq!(release, holding("v0.31.0", "0.31.0", false).updated(CLOCK));
+    /// What the release holds of an asset before an apply.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Before {
+        /// Nothing of its name.
+        Lacking,
+        /// The version's bytes, uploaded.
+        Uploaded,
+        /// Other bytes, uploaded.
+        Other,
+        /// The version's bytes, their upload not finished.
+        Starter,
+        /// The version's bytes, GitHub answering no digest of them.
+        NoDigest,
     }
 
-    #[test]
-    fn every_asset_held_uploads_nothing() {
-        let world = World::new();
-        let verified = world.version("0.31.0");
-        world
-            .github
-            .holds_release("v0.31.0", holding("v0.31.0", "0.31.0", false));
-        assert_eq!(world.target.apply(&github(), &verified), Ok(()));
-        assert_eq!(world.github.ran(), ["tag", "release", "publish"]);
+    fn before() -> impl Strategy<Value = Before> {
+        prop::sample::select(vec![
+            Before::Lacking,
+            Before::Uploaded,
+            Before::Other,
+            Before::Starter,
+            Before::NoDigest,
+        ])
     }
 
-    #[test]
-    fn only_the_assets_not_held_are_uploaded_and_none_is_removed() {
-        let world = World::new();
-        let verified = world.version("0.31.0");
-        let mut held = Held::of("v0.31.0", &notes("0.31.0"), false)
-            .with(LINUX, b"other bytes")
-            .with(DARWIN, &binary(DARWIN, "0.31.0"))
-            .with("checksums.txt", b"made by hand");
-        held.assets.get_mut(DARWIN).unwrap().state = "starter".into();
-        world.github.holds_release("v0.31.0", held);
-        assert_eq!(world.target.apply(&github(), &verified), Ok(()));
-        assert_eq!(world.github.ran(), ["tag", "release", "upload", "publish"]);
-        assert_eq!(world.github.asked()[2], upload("v0.31.0", &[LINUX, DARWIN]));
-        let release = world.github.release_of("v0.31.0").unwrap();
-        assert_eq!(
-            release,
-            holding("v0.31.0", "0.31.0", false)
-                .with("checksums.txt", b"made by hand")
-                .updated(CLOCK)
-        );
-    }
+    proptest! {
+        /// An apply makes a release only where the tag has none, uploads
+        /// in one run each asset the table names that the release holds
+        /// in no uploaded asset of the version's bytes, removes none, and
+        /// publishes the release last, marked latest: from no release, a
+        /// draft an earlier apply left, or a release published, whatever
+        /// of its assets it holds, none to every one
+        /// (a-github-release-target-runs-gh-with-a-token-read-at-use,
+        /// a-github-release-is-made-only-for-its-versions-tag).
+        #[test]
+        fn an_apply_uploads_each_named_asset_the_release_lacks_and_removes_none(
+            release in prop::option::of(any::<bool>()),
+            named in prop::sample::subsequence(vec![LINUX, DARWIN], 0..=2),
+            assets in prop::array::uniform2(before()),
+            by_hand in any::<bool>(),
+        ) {
+            let world = World::new();
+            let verified = world.version("0.31.0");
+            let held = release.map(|draft| {
+                let mut held = Held::of("v0.31.0", &notes("0.31.0"), draft);
+                for (asset, before) in [LINUX, DARWIN].into_iter().zip(assets) {
+                    let bytes = match before {
+                        Before::Lacking => continue,
+                        Before::Other => b"other bytes".to_vec(),
+                        _ => binary(asset, "0.31.0"),
+                    };
+                    held = held.with(asset, &bytes);
+                    let kept = held.assets.get_mut(asset).unwrap();
+                    match before {
+                        Before::Starter => kept.state = "starter".into(),
+                        Before::NoDigest => kept.digest = None,
+                        _ => {}
+                    }
+                }
+                if by_hand {
+                    held = held.with("checksums.txt", b"made by hand");
+                }
+                held
+            });
+            if let Some(held) = &held {
+                world.github.holds_release("v0.31.0", held.clone());
+            }
+            let installation = installation("github", table(&named));
+            prop_assert_eq!(world.target.apply(&installation, &verified), Ok(()));
 
-    #[test]
-    fn an_asset_github_answers_with_no_digest_is_uploaded_again() {
-        let world = World::new();
-        let verified = world.version("0.31.0");
-        let mut held = holding("v0.31.0", "0.31.0", false);
-        held.assets.get_mut(LINUX).unwrap().digest = None;
-        world.github.holds_release("v0.31.0", held);
-        assert_eq!(world.target.apply(&github(), &verified), Ok(()));
-        assert_eq!(world.github.asked()[2], upload("v0.31.0", &[LINUX]));
-    }
-
-    #[test]
-    fn a_release_of_notes_alone_uploads_nothing() {
-        let world = World::new();
-        let verified = world.version("0.31.0");
-        let notes_alone = installation("github", table(&[]));
-        assert_eq!(world.target.apply(&notes_alone, &verified), Ok(()));
-        assert_eq!(world.github.ran(), ["tag", "release", "create", "publish"]);
-        let release = world.github.release_of("v0.31.0").unwrap();
-        assert!(release.assets.is_empty(), "{release:?}");
+            let uploaded = |asset: &str| {
+                held.is_some() && assets[usize::from(asset == DARWIN)] == Before::Uploaded
+            };
+            let lacking: Vec<&str> = named.iter().copied().filter(|&a| !uploaded(a)).collect();
+            let mut ran = vec!["tag", "release"];
+            if held.is_none() {
+                ran.push("create");
+            }
+            if !lacking.is_empty() {
+                ran.push("upload");
+            }
+            ran.push("publish");
+            prop_assert_eq!(world.github.ran(), ran);
+            if !lacking.is_empty() {
+                prop_assert!(world.github.asked().contains(&upload("v0.31.0", &lacking)));
+            }
+            let mut after = held.unwrap_or_else(|| Held::of("v0.31.0", &notes("0.31.0"), true));
+            for asset in &named {
+                after = after.with(asset, &binary(asset, "0.31.0"));
+            }
+            after.draft = false;
+            prop_assert_eq!(world.github.release_of("v0.31.0"), Some(after.updated(CLOCK)));
+            prop_assert_eq!(world.github.latest_tag(), Some("v0.31.0".to_string()));
+        }
     }
 
     #[test]

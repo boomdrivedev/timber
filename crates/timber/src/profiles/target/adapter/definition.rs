@@ -509,6 +509,8 @@ impl Definition {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     const ORIGIN: &str = "the repository's .config/timber.toml";
@@ -599,39 +601,50 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_definition_of_apply_alone_reads_with_nothing_else() {
-        let definition = read(
-            &table(r#"apply = [["sh", "deploy.sh", "{{index}}"], ["sh", "done.sh"]]"#),
-            "scripted",
-            "/home/a/.config/timber/config.toml",
-        )
-        .unwrap();
-        assert_eq!(definition.apply.len(), 2);
-        assert!(!definition.at_revision);
-        assert_eq!(definition.folder, None);
-        assert_eq!(definition.credentials, None);
-        assert!(definition.drop.is_empty() && definition.env.is_empty());
-        assert!(definition.settings.is_empty());
-        assert_eq!(definition.read, None);
-    }
+    /// The settings a generated text names.
+    const NAMES: [&str; 3] = ["stack", "stage", "files"];
 
-    #[test]
-    fn a_string_is_filled_in_its_pieces() {
-        let values = BTreeMap::from([
-            ("stack".to_string(), "control-plane".to_string()),
-            ("stage".to_string(), "two words".to_string()),
-        ]);
-        assert_eq!(
-            filled("{{stack}}/{{stage}}/output", &values).as_deref(),
-            Some("control-plane/two words/output")
-        );
-        assert_eq!(
-            filled("no placeholder }}", &values).as_deref(),
-            Some("no placeholder }}")
-        );
-        assert_eq!(filled("{{files}}", &values), None);
-        assert_eq!(filled("{{stack", &values), None);
+    proptest! {
+        /// A text is filled in its pieces: each `{{name}}` by its value as
+        /// the value is written, whatever it holds, and the rest of the
+        /// text as it is written; a text naming a placeholder no value is
+        /// given for, or opening one it never closes, fills to nothing, so
+        /// no run is handed a placeholder unfilled
+        /// (timber-meets-each-system-through-an-adapter).
+        #[test]
+        fn a_text_is_filled_in_its_pieces(
+            pieces in prop::collection::vec(
+                prop_oneof!["[^{]{0,6}".prop_map(Err), (0..NAMES.len()).prop_map(Ok)],
+                0..6,
+            ),
+            given in prop::array::uniform3(".{0,8}"),
+        ) {
+            let mut text = String::new();
+            let mut expected = String::new();
+            for piece in &pieces {
+                match piece {
+                    Err(literal) => {
+                        text.push_str(literal);
+                        expected.push_str(literal);
+                    }
+                    Ok(at) => {
+                        text.push_str(&format!("{{{{{}}}}}", NAMES[*at]));
+                        expected.push_str(&given[*at]);
+                    }
+                }
+            }
+            let mut values: BTreeMap<String, String> = NAMES
+                .iter()
+                .map(|name| name.to_string())
+                .zip(given.iter().cloned())
+                .collect();
+            prop_assert_eq!(filled(&text, &values), Some(expected));
+            prop_assert_eq!(filled(&format!("{text}{{{{stack"), &values), None);
+            if let Some(Ok(at)) = pieces.iter().find(|piece| piece.is_ok()) {
+                values.remove(NAMES[*at]);
+                prop_assert_eq!(filled(&text, &values), None);
+            }
+        }
     }
 
     /// Every case of `wrong/definitions/` read as the repository's

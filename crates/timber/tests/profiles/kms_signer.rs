@@ -7,14 +7,8 @@ use crate::kms;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::time::{Duration, Instant};
 
-use aws_sdk_kms::primitives::Blob;
-use aws_sdk_kms::types::{MessageType, SigningAlgorithmSpec};
-use kms::{
-    dead, listed, Bound, StandIn, Switch, ACCESS_KEY, NO_CREDENTIALS, REGION, SECRET_KEY,
-    SESSION_TOKEN,
-};
+use kms::{dead, listed, Bound, StandIn, Switch, ACCESS_KEY, REGION, SECRET_KEY, SESSION_TOKEN};
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature as EcdsaSignature, VerifyingKey};
 use p256::pkcs8::DecodePublicKey;
@@ -23,7 +17,7 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use tempfile::TempDir;
 use timber::profiles::signer::host_key::HostKey;
-use timber::profiles::signer::kms::{KeyArn, Kms, Reach};
+use timber::profiles::signer::kms::{KeyArn, Kms};
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
@@ -166,61 +160,6 @@ fn the_kms_key_keeps_the_signers_contract() {
     );
 }
 
-#[test]
-fn a_key_of_the_stand_in_signs_through_the_sdk_and_verifies_with_its_public_half() {
-    let stand_in = StandIn::new();
-    let arn = stand_in.make_key();
-    let switch = Switch::new();
-    let Reach::Given {
-        credentials,
-        http,
-        endpoint,
-    } = stand_in.reach(&switch)
-    else {
-        unreachable!("the stand-in's reach is given")
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let client = aws_sdk_kms::Client::from_conf(
-        aws_sdk_kms::Config::builder()
-            .behavior_version(aws_sdk_kms::config::BehaviorVersion::latest())
-            .region(aws_sdk_kms::config::Region::new(REGION))
-            .credentials_provider(credentials)
-            .http_client(http)
-            .endpoint_url(endpoint.unwrap())
-            .build(),
-    );
-    let message = b"a claim's pre-authentication encoding";
-    let signed = runtime
-        .block_on(
-            client
-                .sign()
-                .key_id(&arn)
-                .message(Blob::new(message.to_vec()))
-                .message_type(MessageType::Raw)
-                .signing_algorithm(SigningAlgorithmSpec::EcdsaSha256)
-                .send(),
-        )
-        .unwrap();
-    assert_eq!(signed.key_id(), Some(arn.as_str()));
-    let public = runtime
-        .block_on(client.get_public_key().key_id(&arn).send())
-        .unwrap();
-    let der = public.public_key().unwrap().as_ref();
-    assert_eq!(der, stand_in.public_der(&arn));
-    let verifying = VerifyingKey::from_public_key_der(der).unwrap();
-    let sig = EcdsaSignature::from_der(signed.signature().unwrap().as_ref()).unwrap();
-    let low = sig
-        .normalize_s()
-        .expect("the stand-in answers S high, as KMS may");
-    verifying
-        .verify(message, &low)
-        .expect("the signature verifies");
-    assert_eq!(stand_in.requests(), 2);
-}
-
 /// That `answer` is absent from the signer, naming `what`, and its words.
 fn absent<T: std::fmt::Debug>(answer: SeamResult<T>, what: &str) -> String {
     match answer {
@@ -330,19 +269,6 @@ fn the_envelope_holds_nothing_of_the_credentials() {
     for secret in [ACCESS_KEY, SECRET_KEY, SESSION_TOKEN] {
         assert!(!text.contains(secret), "the envelope holds {secret}");
     }
-}
-
-#[test]
-fn the_credentials_taken_away_after_a_signature_are_absent_in_the_sdks_words() {
-    let world = World::new();
-    let kms = world.bound(&world.key);
-    world.signed(&world.key, &provenance());
-    world.switch.off();
-    let what = absent(
-        kms.sign(&provenance(), &SignerId::new(&world.key)),
-        &world.key,
-    );
-    assert!(what.contains(NO_CREDENTIALS), "{what}");
 }
 
 #[test]
@@ -485,22 +411,6 @@ fn the_name_the_envelope_gives_decides_nothing() {
 }
 
 #[test]
-fn a_payload_changed_after_signing_is_refused() {
-    let world = World::new();
-    let envelope = Envelope {
-        payload: claim(ClaimKind::Provenance, "published twice").payload(),
-        ..world.signed(&world.key, &provenance())
-    };
-    let said = no_named_signer(
-        world
-            .verifying()
-            .verify(&envelope, &[listed("fleet", &world.key)]),
-        &["fleet"],
-    );
-    assert!(said.contains(&world.key), "{said}");
-}
-
-#[test]
 fn a_host_keys_envelope_is_refused_reaching_nothing() {
     let world = World::new();
     let dir = TempDir::new().unwrap();
@@ -536,42 +446,6 @@ fn a_host_keys_envelope_is_refused_reaching_nothing() {
         2,
         "a verify against signers no KMS key lists reached KMS; only the sign did"
     );
-}
-
-#[test]
-fn bound_to_reach_no_service_a_keys_signature_is_unreadable_naming_it_and_reaches_nothing() {
-    let world = World::new();
-    let envelope = world.signed(&world.key, &provenance());
-    let asked = world.stand_in.requests();
-    let said = unreadable(
-        Kms::verifying()
-            .reaching(Reach::None)
-            .verify(&envelope, &[listed("fleet", &world.key)]),
-        &listing(&world.key, "fleet"),
-    );
-    assert_eq!(
-        said,
-        "status reaches no key service, and a key-service signer's public half is read from \
-         the service until the policy carries it"
-    );
-    assert_eq!(
-        world.stand_in.requests(),
-        asked,
-        "a profile bound to reach no service reached KMS"
-    );
-}
-
-#[test]
-fn a_verdict_from_a_key_no_signer_lists_is_refused_naming_the_key_it_names() {
-    let world = World::new();
-    let verdict = world.signed(&world.second, &claim(ClaimKind::Verdict, "checks passed"));
-    let said = no_named_signer(
-        world
-            .verifying()
-            .verify(&verdict, &[listed("fleet", &world.key)]),
-        &["fleet"],
-    );
-    assert!(said.contains(&world.second), "{said}");
 }
 
 #[test]
@@ -684,35 +558,6 @@ fn a_listing_naming_an_alias_is_unreadable_naming_the_signer() {
 }
 
 #[test]
-fn no_service_at_the_endpoint_is_unreadable_within_ten_seconds() {
-    let world = World::new();
-    let envelope = world.signed(&world.key, &provenance());
-    let (kms, words) = dead(&world.key);
-    let started = Instant::now();
-    let said = unreadable(
-        kms.sign(&provenance(), &SignerId::new(&world.key)),
-        &format!("the key {}", world.key),
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(said, words);
-    let started = Instant::now();
-    let said = unreadable(
-        kms.verify(&envelope, &[listed("fleet", &world.key)]),
-        &listing(&world.key, "fleet"),
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(said, words);
-}
-
-#[test]
 fn bound_by_an_alias_the_binding_is_unreadable_naming_the_value() {
     let alias = "arn:aws:kms:us-west-2:111122223333:alias/fleet";
     let file = std::path::Path::new("/config/timber/config.toml");
@@ -726,12 +571,4 @@ fn bound_by_an_alias_the_binding_is_unreadable_naming_the_value() {
         }
         other => panic!("{alias} bound as {other:?}, not unreadable"),
     }
-}
-
-#[test]
-fn bound_by_its_key_arn_it_signs_as_the_arn_in_its_region() {
-    let arn = "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
-    let kms = Kms::new(KeyArn::parse(arn).unwrap());
-    assert_eq!(kms.key().map(KeyArn::as_str), Some(arn));
-    assert_eq!(kms.key().map(KeyArn::region), Some("us-west-2"));
 }

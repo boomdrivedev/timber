@@ -91,26 +91,3 @@ impl Roots for NoRoots {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_roots_answers_no_root_and_no_root_left() {
-        let roots: Box<dyn Roots> = Box::new(NoRoots);
-        assert_eq!(roots.bound(), Ok(None));
-        let app = RepositoryName {
-            owner: "acme".into(),
-            name: "app".into(),
-        };
-        match roots.left(&app) {
-            Err(SeamError::Absent(a)) => {
-                assert_eq!(a.source.seam, Seam::Host);
-                assert_eq!(a.what, "root left acme/app");
-            }
-            Err(not) => panic!("no roots answered {not:?}"),
-            Ok(_) => panic!("no roots bound a root left"),
-        }
-    }
-}

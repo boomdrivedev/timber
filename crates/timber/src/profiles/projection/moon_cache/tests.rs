@@ -4,11 +4,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use proptest::prelude::*;
 use tempfile::TempDir;
 use timber_fakes::{Alone, FakeStore, StoreOp};
 use timber_seams::{
     Artifact, ArtifactMeta, BuildId, CacheEntry, Contents, Digest, Ecosystem, EcosystemName, Holds,
-    Manifest, Output, OutputName, Pinned, Seam, SeamError, Store, Version, Why,
+    Manifest, Output, OutputName, Seam, SeamError, Store, Version, Why,
 };
 
 use super::*;
@@ -124,20 +125,6 @@ fn an_archive_packs_as_its_bytes_unchanged_with_no_metadata() {
 }
 
 #[test]
-fn a_hash_with_no_archive_is_absent_naming_its_path() {
-    let rig = Rig::new();
-    let path = rig.outputs().join("b7e1.tar.gz");
-    assert_eq!(
-        rig.projection().pack(&site(), &BuildId::new(B7E1), None),
-        Err(SeamError::absent(
-            &MoonCache::source(),
-            path.display().to_string()
-        ))
-    );
-    assert_eq!(files(&rig.checkout), [], "the pack wrote");
-}
-
-#[test]
 fn an_outputs_directory_that_is_a_file_is_unreadable_in_the_operating_systems_words() {
     let rig = Rig::new();
     fs::create_dir_all(rig.checkout.join(".moon/cache")).unwrap();
@@ -152,24 +139,6 @@ fn an_outputs_directory_that_is_a_file_is_unreadable_in_the_operating_systems_wo
             assert_eq!(u.said, Some(words));
         }
         other => panic!("answered {other:?}"),
-    }
-}
-
-#[test]
-fn a_pack_at_a_build_identity_that_is_no_task_hash_is_refused_naming_it() {
-    let rig = Rig::new();
-    for bad in ["../escape", "", "B7E1", "b7e1/x"] {
-        match rig.projection().pack(&site(), &BuildId::new(bad), None) {
-            Err(SeamError::Refused(r)) => {
-                assert_eq!(r.why, Why::Said);
-                let said = r.said.unwrap();
-                assert!(
-                    said.contains(&format!("{bad} is not a task hash")),
-                    "{said}"
-                );
-            }
-            other => panic!("{bad} answered {other:?}"),
-        }
     }
 }
 
@@ -330,118 +299,65 @@ fn an_entry_naming_a_manifest_is_refused() {
     assert_eq!(files(&rig.checkout), []);
 }
 
-#[test]
-fn an_entry_the_store_does_not_hold_is_the_stores_answer() {
-    let rig = Rig::new();
-    let entries = [CacheEntry {
-        build: BuildId::new(B7E1),
-        digest: Digest::of(b"never put"),
-    }];
-    match rig.render(&entries) {
-        Err(SeamError::Absent(a)) => assert_eq!(&a.source, rig.layout.source()),
-        other => panic!("answered {other:?}"),
-    }
-    assert!(!rig.outputs().join("b7e1.tar.gz").exists());
-}
-
 // Requirement: A build identity that is no task hash is refused
 
-#[test]
-fn a_build_identity_with_a_path_in_it_refuses_the_render_and_nothing_is_written() {
-    let rig = Rig::new();
-    let store = FakeStore::new();
-    let digest = store.put_bytes(b"archive").unwrap().digest;
-    let projection = MoonCache::new(&rig.checkout, Box::new(store.clone()));
-    let entries = [
-        CacheEntry {
-            build: BuildId::new(B7E1),
-            digest: digest.clone(),
-        },
-        CacheEntry {
-            build: BuildId::new("../escape"),
-            digest,
-        },
-    ];
-    match projection.render(
-        Contents::CacheEntries(&entries),
-        rig.checkout.to_str().unwrap(),
+/// A build identity that is no task hash: empty, or holding a character
+/// other than a lower-case hexadecimal digit, a `/` or `..` among them.
+fn no_task_hash() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just(String::new()),
+        "[0-9a-f]{0,8}[^0-9a-f][0-9a-f]{0,8}",
+        "(\\.\\./)?[0-9a-f]{1,8}/[0-9a-f./]{0,8}",
+    ]
+}
+
+proptest! {
+    /// A build identity is taken only as a task hash, lower-case
+    /// hexadecimal digits: a pack at one answers moon's archive of it,
+    /// absent naming the archive's path where moon left none, and any
+    /// other is refused naming it before anything is read or written, at
+    /// a pack and at a render among task hashes, so no entry places a
+    /// file outside moon's outputs directory
+    /// (timber-reads-sluice-and-moon-and-neither-knows-timber).
+    #[test]
+    fn a_build_identity_is_taken_only_as_a_task_hash(
+        hash in "[0-9a-f]{1,40}",
+        other in no_task_hash(),
     ) {
-        Err(SeamError::Refused(r)) => {
-            assert_eq!(r.source, MoonCache::source());
-            assert!(r.said.unwrap().contains("../escape"));
+        let rig = Rig::new();
+        let path = rig.outputs().join(format!("{hash}.tar.gz"));
+        prop_assert_eq!(
+            rig.projection().pack(&site(), &BuildId::new(hash.as_str()), None),
+            Err(SeamError::absent(&MoonCache::source(), path.display().to_string()))
+        );
+        let refused = format!("the build identity {other} is not a task hash");
+        match rig.projection().pack(&site(), &BuildId::new(other.as_str()), None) {
+            Err(SeamError::Refused(r)) => {
+                prop_assert_eq!(r.why, Why::Said);
+                let said = r.said.unwrap_or_default();
+                prop_assert!(said.contains(&refused), "{}", said);
+            }
+            answer => prop_assert!(false, "{:?} answered {:?}", other, answer),
         }
-        other => panic!("answered {other:?}"),
-    }
-    let ops: Vec<StoreOp> = store.calls().into_iter().map(|c| c.op).collect();
-    assert_eq!(ops, [StoreOp::PutBytes], "the store was read");
-    assert_eq!(files(&rig.checkout), [], "a file was written");
-    assert!(
-        !rig.checkout.join(".moon").exists(),
-        "the render made a directory"
-    );
-}
 
-#[test]
-fn serve_is_absent_naming_serving_and_asks_the_core_nothing() {
-    let rig = Rig::new();
-    let asked = std::cell::Cell::new(0);
-    for path in ["", "b7e1", "b7e1@1.4.0"] {
-        let request = Request {
-            method: "GET".into(),
-            path: path.into(),
-            base: "http://127.0.0.1:7420/o/r/moon-cache".into(),
-        };
-        let miss = |_: &Pinned| {
-            asked.set(asked.get() + 1);
-            Ok(())
-        };
-        assert_eq!(
-            rig.projection()
-                .serve(&Layout { at: "at".into() }, &request, &miss),
-            Err(SeamError::absent(&MoonCache::source(), "serving")),
-            "{path}"
-        );
+        let store = FakeStore::new();
+        let digest = store.put_bytes(b"archive").unwrap().digest;
+        let projection = MoonCache::new(&rig.checkout, Box::new(store.clone()));
+        let entries = [
+            CacheEntry { build: BuildId::new(hash.as_str()), digest: digest.clone() },
+            CacheEntry { build: BuildId::new(other.as_str()), digest },
+        ];
+        match projection.render(Contents::CacheEntries(&entries), rig.checkout.to_str().unwrap()) {
+            Err(SeamError::Refused(r)) => {
+                prop_assert_eq!(r.source, MoonCache::source());
+                let said = r.said.unwrap_or_default();
+                prop_assert!(said.contains(&refused), "{}", said);
+            }
+            answer => prop_assert!(false, "{:?} answered {:?}", other, answer),
+        }
+        let ops: Vec<StoreOp> = store.calls().into_iter().map(|c| c.op).collect();
+        prop_assert_eq!(ops, [StoreOp::PutBytes], "the store was read");
+        prop_assert_eq!(files(&rig.checkout), [], "a file was written");
+        prop_assert!(!rig.checkout.join(".moon").exists(), "the render made a directory");
     }
-    assert_eq!(asked.get(), 0, "the core was asked for a version");
-}
-
-#[test]
-fn the_pins_of_a_checkout_are_absent_naming_the_lockfile() {
-    let rig = Rig::new();
-    let absent = SeamError::absent(&MoonCache::source(), "lockfile");
-    for checkout in [rig.checkout.clone(), rig.checkout.join("no checkout")] {
-        assert_eq!(
-            rig.projection().pinned(checkout.to_str().unwrap()),
-            Err(absent.clone()),
-            "the pins of {}",
-            checkout.display()
-        );
-    }
-    assert_eq!(files(&rig.checkout), [], "a file was written");
-}
-
-#[test]
-fn what_an_artifact_requires_and_which_versions_satisfy_a_range_are_none() {
-    let rig = Rig::new();
-    rig.left(B7E1, b"archive");
-    let store = FakeStore::new();
-    let projection = MoonCache::new(&rig.checkout, Box::new(store.clone()));
-    let held = Artifact {
-        digest: Digest::of(b"archive"),
-        meta: ArtifactMeta::new(
-            Ecosystem::new(ECOSYSTEM),
-            EcosystemName::new("site"),
-            Version::new("1.0.0"),
-        )
-        .unwrap(),
-    };
-    let before = files(&rig.checkout);
-    assert_eq!(projection.requires(&held), Ok(vec![]));
-    let versions = [Version::new("1.0.0"), Version::new("1.10.0")];
-    assert_eq!(
-        projection.satisfying(&Range::new("^1"), &versions),
-        Ok(vec![])
-    );
-    assert_eq!(store.calls(), [], "the store was read");
-    assert_eq!(files(&rig.checkout), before, "the checkout was written");
 }

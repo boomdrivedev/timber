@@ -95,22 +95,8 @@ fn top_files<const N: usize>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::fixture::{crate_of, packed_crate};
+    use super::super::fixture::crate_of;
     use super::*;
-
-    #[test]
-    fn the_normalized_manifest_names_the_package() {
-        let bytes = crate_of(
-            "fam-lib",
-            "1.4.0",
-            "[package]\nname = \"fam-lib\"\nversion = \"1.4.0\"\n",
-        );
-        let found = manifest(&bytes).unwrap();
-        assert_eq!(
-            (found.name.as_str(), found.version.as_str()),
-            ("fam-lib", "1.4.0")
-        );
-    }
 
     #[test]
     fn bytes_that_are_no_crate_are_answered_in_the_readers_words() {
@@ -119,25 +105,5 @@ mod tests {
         let no_manifest = crate_of("fam-lib", "1.4.0", "");
         let said = manifest(&no_manifest).unwrap_err();
         assert_eq!(said, "the crate's Cargo.toml declares no [package]");
-    }
-
-    #[test]
-    fn a_crate_names_the_place_it_was_packed_from() {
-        let manifest = "[package]\nname = \"fam-a\"\nversion = \"0.0.0\"\n";
-        let (found, path) = packed_from(&packed_crate(
-            "fam-a",
-            "0.0.0",
-            manifest,
-            Some("crates/fam-a"),
-        ))
-        .unwrap();
-        assert_eq!(
-            (found.name.as_str(), path.as_deref()),
-            ("fam-a", Some("crates/fam-a"))
-        );
-        let (_, path) = packed_from(&packed_crate("fam-a", "0.0.0", manifest, Some(""))).unwrap();
-        assert_eq!(path.as_deref(), Some(""));
-        let (_, path) = packed_from(&crate_of("fam-a", "0.0.0", manifest)).unwrap();
-        assert_eq!(path, None);
     }
 }

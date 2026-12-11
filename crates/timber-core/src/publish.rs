@@ -59,9 +59,9 @@ use crate::cache::{cache_name, fill};
 use crate::carry::{self, Rooted};
 use crate::notes::{self, Rendered};
 use crate::{
-    claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at, recorded,
-    touched, Carried, Derived, History, Landed, Provenance, Refusing, Versioned, BOUND, LOCAL,
-    NOTES, REPOSITORY,
+    answer_json, claim, declared, derive, layout_policy_body, noted_of, paths_hold, policy_at,
+    recorded, touched, Carried, Derived, History, Landed, Provenance, Refusing, Versioned, BOUND,
+    LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -173,18 +173,6 @@ pub struct Attached {
     pub signer: SignerId,
     pub envelope: Digest,
     pub on: Digest,
-}
-
-/// An answer as a program reads it: `answer` names which of the four it
-/// is, with the value or the reason beside it. Every surface renders
-/// this one form.
-pub fn answer_json<T: Serialize>(answer: &SeamResult<T>) -> Value {
-    match answer {
-        Ok(value) => json!({ "answer": "ok", "value": value }),
-        Err(SeamError::Absent(a)) => json!({ "answer": "absent", "absent": a }),
-        Err(SeamError::Refused(r)) => json!({ "answer": "refused", "refused": r }),
-        Err(SeamError::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
-    }
 }
 
 impl Serialize for Publish {

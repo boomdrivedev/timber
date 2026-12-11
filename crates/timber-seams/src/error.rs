@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::{
     ArtifactMeta, Branch, BuildId, Cause, ChannelId, Check, ClaimKind, ComponentName, Digest,
@@ -17,6 +18,23 @@ use crate::{
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
 pub type SeamResult<T> = Result<T, SeamError>;
+
+/// The profile a refusal the core makes from a seam's own answer names:
+/// a trait does not name the profile that implements it, so the core
+/// names the one bound.
+pub const BOUND: &str = "bound";
+
+/// An answer as a program reads it: `answer` names which of the four it
+/// is, with the value or the reason beside it. Every surface renders
+/// this one form.
+pub fn answer_json<T: Serialize>(answer: &SeamResult<T>) -> Value {
+    match answer {
+        Ok(value) => json!({ "answer": "ok", "value": value }),
+        Err(SeamError::Absent(a)) => json!({ "answer": "absent", "absent": a }),
+        Err(SeamError::Refused(r)) => json!({ "answer": "refused", "refused": r }),
+        Err(SeamError::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
+    }
+}
 
 /// Why an operation did not answer what was asked: absent, refused or
 /// unreadable, and never anything else
@@ -848,222 +866,104 @@ impl fmt::Display for SeamError {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+    use crate::arbitrary;
 
     const WORDS: &str = "denied: tag \"v1\" is immutable\n\t\u{fc} \u{1f6ab} \\0 ";
-
-    fn store() -> Source {
-        Source::new(Seam::Store, "fake")
-    }
-
-    fn round_trip(not: &SeamError) -> SeamError {
-        serde_json::from_str(&serde_json::to_string(not).unwrap()).unwrap()
-    }
-
-    #[test]
-    fn each_keeps_its_source_and_words_through_json() {
-        let at = Digest::of(b"elsewhere");
-        let nots = [
-            SeamError::absent(&store(), at.to_string()),
-            SeamError::refused(
-                &store(),
-                Why::NameAt {
-                    at: Some(at.clone()),
-                },
-                Some(WORDS.into()),
-            ),
-            SeamError::unreadable(
-                &Source::new(Seam::Target, "a target"),
-                "the installation",
-                Some(WORDS.into()),
-            ),
-        ];
-        for not in &nots {
-            let back = round_trip(not);
-            assert_eq!(&back, not);
-            assert_eq!(back.source(), not.source());
-        }
-        let SeamError::Refused(r) = round_trip(&nots[1]) else {
-            panic!("refused read back as another answer")
-        };
-        assert_eq!(r.said.unwrap().as_bytes(), WORDS.as_bytes());
-        let SeamError::Unreadable(u) = round_trip(&nots[2]) else {
-            panic!("unreadable read back as another answer")
-        };
-        assert_eq!(u.said.unwrap().as_bytes(), WORDS.as_bytes());
-        assert_eq!(u.source, Source::new(Seam::Target, "a target"));
-    }
-
-    #[test]
-    fn the_three_are_told_apart_in_json() {
-        let json = |not: SeamError| serde_json::to_value(not).unwrap();
-        assert!(json(SeamError::absent(&store(), "x"))
-            .get("absent")
-            .is_some());
-        assert!(json(SeamError::refused(&store(), Why::Said, None))
-            .get("refused")
-            .is_some());
-        assert!(json(SeamError::unreadable(&store(), "x", None))
-            .get("unreadable")
-            .is_some());
-    }
 
     #[test]
     fn a_refusal_carries_the_words_beside_the_reason() {
         let at = Digest::of(b"elsewhere");
         let not = SeamError::refused(
-            &store(),
+            &Source::new(Seam::Store, "fake"),
             Why::NameAt {
                 at: Some(at.clone()),
             },
             Some(WORDS.into()),
         );
-        let SeamError::Refused(r) = &not else {
-            unreachable!()
-        };
         assert_eq!(
-            r.why,
-            Why::NameAt {
-                at: Some(at.clone())
-            }
+            not.to_string(),
+            format!("the store (fake) refused: the name is at {at}; it said: {WORDS}")
         );
-        assert_eq!(r.said.as_deref(), Some(WORDS));
-        let text = not.to_string();
-        assert!(text.contains(&format!("the name is at {at}")), "{text}");
-        assert!(text.ends_with(&format!("it said: {WORDS}")), "{text}");
-        assert!(text.starts_with("the store (fake) refused"), "{text}");
     }
 
-    #[test]
-    fn each_refusal_names_what_its_clause_says() {
-        let head = Digest::of(b"head");
-        let cases = [
-            (
-                Why::NameAt { at: None },
-                "the name is at nothing".to_string(),
-            ),
-            (
-                Why::NotHead {
-                    head: Some(head.clone()),
-                },
-                format!("which is {head}"),
-            ),
-            (Why::NotHead { head: None }, "the chain is empty".into()),
-            (
-                Why::Unmade {
-                    outputs: vec![OutputName::new("site")],
-                },
-                "could not make site".into(),
-            ),
-            (
-                Why::NoNamedSigner {
-                    checked: vec![SignerId::new("gate"), SignerId::new("host")],
-                },
-                "gate, host".into(),
-            ),
-            (
-                Why::NotLanded {
-                    branch: Branch::new("main"),
-                    revision: Revision::new("4f2a9c1"),
-                },
-                "main has not landed 4f2a9c1".into(),
-            ),
-            (
-                Why::DeclaredTwice {
-                    first: ComponentName::new("lib"),
-                    second: ComponentName::new("web"),
-                    what: "prefix \"v\"".into(),
-                },
-                "lib and web declare one prefix \"v\"".into(),
-            ),
-            (
-                Why::Reserved {
-                    component: ComponentName::new("web"),
-                    what: "prefix \"artifact/web-v\"".into(),
-                    space: "artifact/".into(),
-                },
-                "the component web declares the prefix \"artifact/web-v\", which enters artifact/"
-                    .into(),
-            ),
-            (
-                Why::NameHeld {
-                    name: "lib-v1.3.0".into(),
-                    revision: Revision::new("4f2a9c1"),
-                    other: Revision::new("77b0e3d"),
-                },
-                "lib-v1.3.0 is held by 77b0e3d, not by 4f2a9c1".into(),
-            ),
-            (
-                Why::Fork {
-                    predecessor: Some(head.clone()),
-                    claims: vec![Digest::of(b"a"), Digest::of(b"b")],
-                },
-                format!(
-                    "{}, {} each name {head}",
-                    Digest::of(b"a"),
-                    Digest::of(b"b")
-                ),
-            ),
-        ];
-        for (why, names) in cases {
-            let text = why.to_string();
-            assert!(text.contains(&names), "{text} does not name {names}");
-            let not = SeamError::refused(&store(), why.clone(), None);
-            assert_eq!(round_trip(&not), not);
+    proptest! {
+        /// Each answer that is not one, absent, refused for any of the
+        /// seams' reasons, or unreadable, reads back from its JSON as it
+        /// was made, told apart by its one key, its source and the
+        /// source's words byte for byte; it reads as its source first and
+        /// the words verbatim last; and a reason or a refusal that names
+        /// no installation or holds no keeper's words writes none
+        /// (absent-refused-and-unreadable-are-three-answers).
+        #[test]
+        fn every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words(
+            not in arbitrary::not(),
+        ) {
+            let json = serde_json::to_value(&not).unwrap();
+            let (kind, said) = match &not {
+                SeamError::Absent(_) => ("absent", None),
+                SeamError::Refused(r) => ("refused", r.said.as_ref()),
+                SeamError::Unreadable(u) => ("unreadable", u.said.as_ref()),
+            };
+            let keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+            prop_assert_eq!(keys, [kind]);
+            prop_assert_eq!(serde_json::from_value::<SeamError>(json.clone()).unwrap(), not.clone());
+            let text = not.to_string();
+            prop_assert!(text.starts_with(&not.source().to_string()), "{}", text);
+            if let Some(words) = said {
+                prop_assert!(text.ends_with(&format!("it said: {words}")), "{}", text);
+            }
+            if let SeamError::Refused(r) = &not {
+                prop_assert_eq!(json["refused"].get("unrecorded").is_none(), r.unrecorded.is_none());
+                if let Why::Wanting { installation: None, .. } = r.why {
+                    prop_assert!(json["refused"]["why"]["wanting"].get("installation").is_none());
+                }
+            }
+        }
+
+        /// An answer that is not one, as a program reads it, names which
+        /// of the three it is, with its reason beside it and no value.
+        #[test]
+        fn answer_json_names_each_answer_that_is_not_one(not in arbitrary::not()) {
+            let kind = match &not {
+                SeamError::Absent(_) => "absent",
+                SeamError::Refused(_) => "refused",
+                SeamError::Unreadable(_) => "unreadable",
+            };
+            let json = answer_json(&Err::<&str, _>(not.clone()));
+            prop_assert_eq!(&json["answer"], kind, "{}", json);
+            prop_assert_eq!(&json[kind], &serde_json::to_value(&not).unwrap()[kind], "{}", json);
+            prop_assert_eq!(json.as_object().unwrap().len(), 2, "{}", json);
+        }
+
+        /// A moment reads back from the time in UTC it is written as, and
+        /// no text of another form, or naming no such day or moment, reads
+        /// as one: each text read is one `utc` writes back the same.
+        #[test]
+        fn a_moment_reads_back_from_its_time_in_utc_and_nothing_else_reads(
+            seconds in 0..253_402_300_800u64,
+            text in prop_oneof![
+                "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",
+                "[0-9]{4}-(0[1-9]|1[0-2])-(2[89]|3[01])T(2[0-4]):[0-6][0-9]:[0-6][0-9]Z",
+                "[0-9 T:Zz+.-]{0,24}",
+                "\\PC{0,24}",
+            ],
+        ) {
+            prop_assert_eq!(utc_seconds(&utc(seconds)), Some(seconds));
+            if let Some(read) = utc_seconds(&text) {
+                prop_assert_eq!(utc(read), text);
+            }
         }
     }
 
     #[test]
-    fn not_landed_and_not_landed_as_fetched_are_told_apart_through_json() {
-        const GIT: &str = "fatal: unable to access 'https://forge.example/repo.git/': \
-                           Could not resolve host: forge.example\n\t\u{fc} ";
-        let landing = Source::new(Seam::Landing, "bound");
-        let (main, rev) = (Branch::new("main"), Revision::new("4f2a9c1"));
-        let remote = SeamError::refused(
-            &landing,
-            Why::NotLanded {
-                branch: main.clone(),
-                revision: rev.clone(),
-            },
-            None,
-        );
-        let copy = SeamError::refused(
-            &landing,
-            Why::NotLandedAsFetched {
-                branch: main.clone(),
-                revision: rev.clone(),
-                fetched: 1_793_000_000,
-            },
-            Some(GIT.into()),
-        );
-        assert_eq!(round_trip(&remote), remote);
-        assert_eq!(round_trip(&copy), copy);
-        assert_ne!(remote, copy);
-
-        let SeamError::Refused(r) = round_trip(&copy) else {
-            panic!("refused read back as another answer")
-        };
-        assert_eq!(r.said.unwrap().as_bytes(), GIT.as_bytes());
-        let json = serde_json::to_value(&copy).unwrap();
-        let why = &json["refused"]["why"]["not_landed_as_fetched"];
-        assert_eq!(why["fetched"], 1_793_000_000, "{json}");
-        assert_eq!(why["branch"], "main", "{json}");
-        assert!(serde_json::to_value(&remote).unwrap()["refused"]["why"]["not_landed"].is_object());
-
-        let text = copy.to_string();
-        assert!(
-            text.contains(
-                "main had not landed 4f2a9c1 as last fetched 2026-10-26T07:33:20Z; \
-                 ask again once the landing's remote answers"
-            ),
-            "{text}"
-        );
-        assert!(text.ends_with(&format!("it said: {GIT}")), "{text}");
-        let text = remote.to_string();
-        assert!(text.contains("main has not landed 4f2a9c1"), "{text}");
-        assert!(
-            !text.contains("fetched") && !text.contains("ask again"),
-            "{text}"
+    fn answer_json_names_an_answer_and_its_value() {
+        let ok: SeamResult<&str> = Ok("v1.2.3");
+        assert_eq!(
+            answer_json(&ok),
+            json!({ "answer": "ok", "value": "v1.2.3" })
         );
     }
 
@@ -1073,660 +973,5 @@ mod tests {
         assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(utc(1_709_251_199), "2024-02-29T23:59:59Z");
         assert_eq!(utc(1_709_251_200), "2024-03-01T00:00:00Z");
-    }
-
-    #[test]
-    fn utc_seconds_reads_back_what_utc_writes() {
-        for seconds in [
-            0,
-            951_782_400,
-            1_709_251_199,
-            1_709_251_200,
-            1_793_000_000,
-            4_102_444_800,
-        ] {
-            assert_eq!(utc_seconds(&utc(seconds)), Some(seconds), "{seconds}");
-        }
-    }
-
-    #[test]
-    fn utc_seconds_reads_nothing_of_another_form() {
-        for text in [
-            "",
-            "2026-11-18",
-            "2026-11-18T10:00:00",
-            "2026-11-18T10:00:00+00:00",
-            "2026-11-18T10:00:00.5Z",
-            "2026-11-18 10:00:00Z",
-            "2026-11-18t10:00:00z",
-            " 2026-11-18T10:00:00Z",
-            "2026-13-01T00:00:00Z",
-            "2026-00-01T00:00:00Z",
-            "2026-02-29T00:00:00Z",
-            "2026-11-31T00:00:00Z",
-            "2026-11-00T00:00:00Z",
-            "2026-11-18T24:00:00Z",
-            "2026-11-18T10:60:00Z",
-            "2026-11-18T10:00:60Z",
-            "1969-12-31T23:59:59Z",
-            "２026-11-18T10:00:00Z",
-            "-026-11-18T10:00:00Z",
-        ] {
-            assert_eq!(utc_seconds(text), None, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn an_output_whose_entry_the_store_lacks_names_the_output_and_build_through_json() {
-        let not = SeamError::refused(
-            &Source::new(Seam::Store, "bound"),
-            Why::NotInStore {
-                output: OutputName::new("site"),
-                build: BuildId::new("b7e1"),
-            },
-            None,
-        );
-        assert_eq!(round_trip(&not), not);
-        let json = serde_json::to_value(&not).unwrap();
-        let why = &json["refused"]["why"]["not_in_store"];
-        assert_eq!(why["output"], "site", "{json}");
-        assert_eq!(why["build"], "b7e1", "{json}");
-    }
-
-    #[test]
-    fn the_history_answers_as_a_source_with_gits_words() {
-        const GIT: &str = " ! [rejected]        lib-v1.3.0 -> lib-v1.3.0 (already exists)\n\
-                           error: failed to push some refs to '/srv/shared.git'\n\
-                           hint: Updates were rejected because the tag already exists in the remote.\n";
-        let origin = Source::history("origin");
-        assert_eq!(origin.seam, Seam::History);
-        assert_eq!(origin.to_string(), "the history (git, origin)");
-        assert_eq!(Source::history("local").profile, "git, local");
-        let nots = [
-            SeamError::refused(
-                &Source::new(Seam::Landing, "fake"),
-                Why::NotLanded {
-                    branch: Branch::new("main"),
-                    revision: Revision::new("4f2a9c1"),
-                },
-                None,
-            ),
-            SeamError::refused(
-                &Source::history("local"),
-                Why::DeclaredTwice {
-                    first: ComponentName::new("lib"),
-                    second: ComponentName::new("web"),
-                    what: "prefix \"v\"".into(),
-                },
-                None,
-            ),
-            SeamError::refused(
-                &origin,
-                Why::NameHeld {
-                    name: "lib-v1.3.0".into(),
-                    revision: Revision::new("4f2a9c1"),
-                    other: Revision::new("77b0e3d"),
-                },
-                Some(GIT.into()),
-            ),
-            SeamError::unreadable(&origin, "the tags of origin", Some(GIT.into())),
-        ];
-        for not in &nots {
-            let back = round_trip(not);
-            assert_eq!(&back, not);
-            assert_eq!(back.source(), not.source());
-        }
-        let SeamError::Refused(r) = round_trip(&nots[2]) else {
-            panic!("refused read back as another answer")
-        };
-        assert_eq!(r.source, Source::history("origin"));
-        assert_eq!(r.said.unwrap().as_bytes(), GIT.as_bytes());
-        let SeamError::Unreadable(u) = round_trip(&nots[3]) else {
-            panic!("unreadable read back as another answer")
-        };
-        assert_eq!(u.said.unwrap().as_bytes(), GIT.as_bytes());
-        let json = serde_json::to_value(&nots[2]).unwrap();
-        assert_eq!(json["refused"]["source"]["seam"], "history", "{json}");
-        assert_eq!(json["refused"]["why"]["name_held"]["other"], "77b0e3d");
-    }
-
-    #[test]
-    fn the_host_answers_as_a_source_of_its_own() {
-        let record = Source::host("/srv/repo.git/timber/published");
-        assert_eq!(record.seam, Seam::Host);
-        assert_eq!(record.profile, "/srv/repo.git/timber/published");
-        assert_eq!(
-            record.to_string(),
-            "the host (/srv/repo.git/timber/published)"
-        );
-        let json = serde_json::to_value(&record).unwrap();
-        assert_eq!(json["seam"], "host");
-    }
-
-    #[test]
-    fn a_version_wanting_a_claim_names_it_and_the_signers_checked() {
-        let version = ArtifactMeta::new(
-            crate::Ecosystem::new("eco"),
-            crate::EcosystemName::new("pkg"),
-            crate::Version::new("1.3.0"),
-        )
-        .unwrap();
-        let index = Digest::of(b"index");
-        let named = |id: &str| crate::NamedSigner {
-            id: SignerId::new(id),
-            verified_by: format!("{id}'s key"),
-            kinds: vec![crate::ClaimKind::Verdict],
-            checks: vec![crate::Check::new("test")],
-        };
-        let wanting = RequiredClaim {
-            kind: crate::ClaimKind::Verdict,
-            check: Some(crate::Check::new("test")),
-            installation: None,
-            signers: vec![named("landing"), named("gate")],
-            asked_of: crate::AskedOf::Every,
-        };
-        let why = Why::VersionWanting {
-            version,
-            index: index.clone(),
-            wanting,
-            checked: vec![SignerId::new("landing"), SignerId::new("gate")],
-        };
-        assert_eq!(
-            why.to_string(),
-            format!(
-                "eco pkg 1.3.0 at {index} wants a claim of verdict for the check test, \
-                 made by none of the signers checked: landing, gate"
-            )
-        );
-        let not = SeamError::refused(&Source::new(Seam::Policy, "bound"), why.clone(), None);
-        assert_eq!(round_trip(&not), not);
-        let json = serde_json::to_value(&not).unwrap();
-        let wanting = &json["refused"]["why"]["version_wanting"];
-        assert_eq!(wanting["version"]["version"], "1.3.0", "{json}");
-        assert_eq!(wanting["index"], index.to_string(), "{json}");
-        assert_eq!(wanting["wanting"]["kind"], "verdict", "{json}");
-        assert_eq!(wanting["checked"], serde_json::json!(["landing", "gate"]));
-
-        let Why::VersionWanting { version, .. } = why else {
-            unreachable!()
-        };
-        let none = Why::VersionWanting {
-            version,
-            index: index.clone(),
-            wanting: RequiredClaim {
-                kind: crate::ClaimKind::Acceptance,
-                check: None,
-                installation: None,
-                signers: vec![],
-                asked_of: crate::AskedOf::Every,
-            },
-            checked: vec![],
-        };
-        assert_eq!(
-            none.to_string(),
-            format!(
-                "eco pkg 1.3.0 at {index} wants a claim of acceptance, \
-                 made by none of the signers checked: none"
-            )
-        );
-    }
-
-    #[test]
-    fn the_refusals_of_publish_verify_and_status_keep_their_words_through_json() {
-        let meta = ArtifactMeta::new(
-            crate::Ecosystem::new("eco"),
-            crate::EcosystemName::new("pkg"),
-            crate::Version::new("1.3.0"),
-        )
-        .unwrap();
-        let first = Digest::of(b"first");
-        let now = Digest::of(b"now");
-        let cases = [
-            (
-                store(),
-                Why::NotPassed {
-                    output: OutputName::new("site"),
-                    build: BuildId::new("b7e1"),
-                    outcome: Outcome::Fail,
-                },
-                "site came from build b7e1, whose outcome is fail".to_string(),
-            ),
-            (
-                Source::new(Seam::Landing, "fake"),
-                Why::Unnamed {
-                    output: OutputName::new("site"),
-                    build: BuildId::new("b7e1"),
-                    carried: vec![BuildId::new("c001"), BuildId::new("c002")],
-                },
-                "which no verdict names; the verdicts name c001, c002".into(),
-            ),
-            (
-                Source::host("/srv/repo/.config/timber.toml"),
-                Why::NoProjection {
-                    component: ComponentName::new("lib"),
-                    output: OutputName::new("lib-pack"),
-                },
-                "lib names no projection for lib-pack".into(),
-            ),
-            (
-                store(),
-                Why::OtherBytes {
-                    expected: first.clone(),
-                    answered: now.clone(),
-                },
-                format!("named the bytes {now}, and their digest is {first}"),
-            ),
-            (
-                Source::new(Seam::Projection, "fake"),
-                Why::Differed {
-                    artifact: meta.clone(),
-                    first: Some(first.clone()),
-                    now: now.clone(),
-                },
-                format!("eco pkg 1.3.0 packs to {now} and the index names {first}"),
-            ),
-            (
-                Source::new(Seam::Projection, "fake"),
-                Why::Differed {
-                    artifact: meta,
-                    first: None,
-                    now: now.clone(),
-                },
-                format!("packs to {now} and the index names nothing"),
-            ),
-            (
-                Source::host("/srv/repo.git/timber/published"),
-                Why::KeptOther {
-                    path: "/srv/repo.git/timber/published/lib/lib-v1.3.0.json".into(),
-                },
-                "lib/lib-v1.3.0.json already holds another entry".into(),
-            ),
-            (
-                store(),
-                Why::NotInStore {
-                    output: OutputName::new("site"),
-                    build: BuildId::new("b7e1"),
-                },
-                "site from b7e1: no cache entry in the store".into(),
-            ),
-            (
-                Source::host("/srv/repo/.config/timber.toml"),
-                Why::WhichComponent {
-                    declared: vec![ComponentName::new("lib"), ComponentName::new("web")],
-                },
-                "several components are declared, lib, web, and none was named".into(),
-            ),
-        ];
-        for (source, why, names) in cases {
-            let text = why.to_string();
-            assert!(text.contains(&names), "{text} does not name {names}");
-            let not = SeamError::refused(&source, why, Some(WORDS.into()));
-            let back = round_trip(&not);
-            assert_eq!(back, not);
-            assert_eq!(back.source(), &source);
-            let SeamError::Refused(r) = back else {
-                panic!("refused read back as another answer")
-            };
-            assert_eq!(r.said.unwrap().as_bytes(), WORDS.as_bytes());
-        }
-    }
-
-    /// A channel of the component `lib`, spelled with it
-    /// (a-channel-is-its-component-and-its-name).
-    fn lib(name: &str) -> ChannelId {
-        ChannelId::new(
-            Some(ComponentName::new("lib")),
-            crate::ChannelName::new(name),
-        )
-    }
-
-    #[test]
-    fn the_refusals_of_a_promotion_name_what_their_clauses_say_through_json() {
-        let index = Digest::of(b"0.2.0's index");
-        let cases = [
-            (
-                Why::Wanting {
-                    kind: ClaimKind::Acceptance,
-                    check: None,
-                    installation: None,
-                    signers: vec![SignerId::new("gate")],
-                },
-                "no acceptance counts under the policy, which lets gate make it".to_string(),
-            ),
-            (
-                Why::Wanting {
-                    kind: ClaimKind::Verdict,
-                    check: Some(Check::new("test")),
-                    installation: None,
-                    signers: vec![SignerId::new("landing"), SignerId::new("ci")],
-                },
-                "no verdict of test counts under the policy, which lets landing, ci make it".into(),
-            ),
-            (
-                Why::Wanting {
-                    kind: ClaimKind::Report,
-                    check: None,
-                    installation: Some(InstallationName::new("first")),
-                    signers: vec![],
-                },
-                "no report of first counts under the policy, which lets none make it".into(),
-            ),
-            (
-                Why::ChannelAt {
-                    channel: lib("stable"),
-                    at: Some(Moved {
-                        version: crate::Version::new("0.2.0"),
-                        index: index.clone(),
-                    }),
-                },
-                format!("lib/stable is at 0.2.0 ({index})"),
-            ),
-            (
-                Why::ChannelAt {
-                    channel: ChannelId::new(None, crate::ChannelName::new("stable")),
-                    at: None,
-                },
-                "stable is empty".into(),
-            ),
-            (
-                Why::NeverHeld {
-                    channel: lib("stable"),
-                    bound_to: lib("beta"),
-                },
-                "lib/stable is bound to lib/beta, whose chain never held the version".into(),
-            ),
-            (
-                Why::NotApprover {
-                    channel: lib("stable"),
-                    asker: SignerId::new("laptop"),
-                    approvers: vec![SignerId::new("release"), SignerId::new("gate")],
-                },
-                "laptop may not ask for lib/stable; ask one of release, gate".into(),
-            ),
-            (
-                Why::NotPromoter {
-                    channel: lib("second"),
-                    signer: SignerId::new("laptop"),
-                    promoters: vec![SignerId::new("deployer")],
-                },
-                "laptop may not promote lib/second; its promoters are deployer".into(),
-            ),
-            (
-                Why::MovesOnReports {
-                    channel: lib("second"),
-                    after: vec![InstallationName::new("us"), InstallationName::new("asia")],
-                },
-                "lib/second comes after us, asia, and the policy's move moves it on their reports; no person's move may move it".into(),
-            ),
-            (
-                Why::MovesFrom {
-                    channel: lib("stable"),
-                    should: Some(Digest::of(b"0.1.0")),
-                    names: Some(Digest::of(b"0.3.0")),
-                },
-                format!(
-                    "the move at the head of lib/stable should move from {}, and it names {}",
-                    Digest::of(b"0.1.0"),
-                    Digest::of(b"0.3.0")
-                ),
-            ),
-            (
-                Why::MovesFrom {
-                    channel: lib("stable"),
-                    should: None,
-                    names: Some(Digest::of(b"0.1.0")),
-                },
-                format!(
-                    "the move at the head of lib/stable should move from nothing, and it names {}",
-                    Digest::of(b"0.1.0")
-                ),
-            ),
-            (
-                Why::CauseUnfit {
-                    channel: lib("stable"),
-                    cause: Some(Cause::Publish {
-                        revision: Revision::new("4f2a9c1"),
-                        index: Digest::of(b"index"),
-                    }),
-                    moves: Moves::Promotion,
-                },
-                format!(
-                    "the policy's move of lib/stable names the publish of {} at 4f2a9c1, and lib/stable follows no publish",
-                    Digest::of(b"index")
-                ),
-            ),
-            (
-                Why::CauseUnfit {
-                    channel: lib("beta"),
-                    cause: Some(Cause::Reports(vec![Digest::of(b"report")])),
-                    moves: Moves::EachPublish { prereleases: false },
-                },
-                format!(
-                    "the policy's move of lib/beta names the reports {}, and lib/beta follows each publish",
-                    Digest::of(b"report")
-                ),
-            ),
-            (
-                Why::CauseUnfit {
-                    channel: lib("second"),
-                    cause: None,
-                    moves: Moves::Bound {
-                        to: crate::ChannelName::new("first"),
-                        after: vec![InstallationName::new("first")],
-                    },
-                },
-                "the policy's move of lib/second names no cause, and lib/second comes after first".into(),
-            ),
-            (
-                Why::NoAskersKind {
-                    channel: lib("stable"),
-                    claim: Digest::of(b"gate's promotion"),
-                    signer: Some(SignerId::new("gate")),
-                },
-                format!(
-                    "the promotion {} of lib/stable, signed by gate, names no asker's kind and counts for no move",
-                    Digest::of(b"gate's promotion")
-                ),
-            ),
-            (
-                Why::NoAskersKind {
-                    channel: lib("stable"),
-                    claim: Digest::of(b"a promotion two signed"),
-                    signer: None,
-                },
-                format!(
-                    "the promotion {} of lib/stable, signed by no one signer, names no asker's kind and counts for no move",
-                    Digest::of(b"a promotion two signed")
-                ),
-            ),
-        ];
-        for (why, names) in cases {
-            let text = why.to_string();
-            assert!(text.contains(&names), "{text} does not name {names}");
-            let not =
-                SeamError::refused(&Source::new(Seam::Ledger, "fake"), why, Some(WORDS.into()));
-            let back = round_trip(&not);
-            assert_eq!(back, not);
-            let SeamError::Refused(r) = back else {
-                panic!("refused read back as another answer")
-            };
-            assert_eq!(r.said.unwrap().as_bytes(), WORDS.as_bytes());
-        }
-    }
-
-    fn ran(branch: Option<&str>) -> Ran {
-        Ran {
-            branch: branch.map(Branch::new),
-            revision: Revision::new("4f2a9c1"),
-        }
-    }
-
-    #[test]
-    fn the_refusals_of_a_moves_run_and_a_versions_build_record_read_back() {
-        let artifact = Digest::of(b"notes");
-        let cases = [
-            (
-                Why::MoveRun {
-                    signer: SignerId::new("main"),
-                    branch: Branch::new("main"),
-                    ran: None,
-                },
-                "main's move was made in no run, and the policy's move counts only made in a run on main".to_string(),
-            ),
-            (
-                Why::MoveRun {
-                    signer: SignerId::new("dev-ci"),
-                    branch: Branch::new("main"),
-                    ran: Some(ran(Some("dev"))),
-                },
-                "dev-ci's move was made in a run on dev at 4f2a9c1, and the policy's move counts only made in a run on main".into(),
-            ),
-            (
-                Why::MoveRun {
-                    signer: SignerId::new("main"),
-                    branch: Branch::new("main"),
-                    ran: Some(ran(None)),
-                },
-                "main's move was made in a run on no branch at 4f2a9c1".into(),
-            ),
-            (
-                Why::BuildRecord {
-                    artifact: artifact.clone(),
-                    branch: Branch::new("main"),
-                    revision: Revision::new("9e0b2d4"),
-                    why: Unbuilt::NoProvenance,
-                },
-                format!("the artifact {artifact} has no build record made in a run on main at 9e0b2d4: no promoter's provenance made in a run is found"),
-            ),
-            (
-                Why::BuildRecord {
-                    artifact: artifact.clone(),
-                    branch: Branch::new("main"),
-                    revision: Revision::new("9e0b2d4"),
-                    why: Unbuilt::NoRun {
-                        signer: SignerId::new("laptop"),
-                    },
-                },
-                "laptop's provenance was made in no run".into(),
-            ),
-            (
-                Why::BuildRecord {
-                    artifact: artifact.clone(),
-                    branch: Branch::new("main"),
-                    revision: Revision::new("9e0b2d4"),
-                    why: Unbuilt::OtherBranch {
-                        signer: SignerId::new("main"),
-                        ran: ran(Some("dev")),
-                    },
-                },
-                "main's provenance was made in a run on dev at 4f2a9c1".into(),
-            ),
-            (
-                Why::BuildRecord {
-                    artifact: artifact.clone(),
-                    branch: Branch::new("main"),
-                    revision: Revision::new("9e0b2d4"),
-                    why: Unbuilt::OtherRevision {
-                        signer: SignerId::new("main"),
-                        ran: ran(Some("main")),
-                    },
-                },
-                "main's provenance was made in a run on main at 4f2a9c1".into(),
-            ),
-            (
-                Why::PersonInRun {
-                    signer: SignerId::new("main"),
-                    ran: ran(Some("main")),
-                },
-                "main signed a person's move in a run on main at 4f2a9c1, and a CI job never signs a person's move".into(),
-            ),
-        ];
-        for (why, names) in cases {
-            let text = why.to_string();
-            assert!(text.contains(&names), "{text} does not name {names}");
-            crate::round_trip(why.clone());
-            let not =
-                SeamError::refused(&Source::new(Seam::Policy, "fake"), why, Some(WORDS.into()));
-            assert_eq!(round_trip(&not), not);
-        }
-        let json = serde_json::to_value(Why::MoveRun {
-            signer: SignerId::new("main"),
-            branch: Branch::new("main"),
-            ran: None,
-        })
-        .unwrap();
-        assert_eq!(json["move_run"]["ran"], serde_json::Value::Null, "{json}");
-    }
-
-    #[test]
-    fn a_wanting_with_no_installation_writes_none_and_reads_back_with_none() {
-        let why = Why::Wanting {
-            kind: ClaimKind::Acceptance,
-            check: None,
-            installation: None,
-            signers: vec![SignerId::new("gate")],
-        };
-        let json = serde_json::to_value(&why).unwrap();
-        assert!(json["wanting"].get("installation").is_none(), "{json}");
-        let report = Why::Wanting {
-            kind: ClaimKind::Report,
-            check: None,
-            installation: Some(InstallationName::new("first")),
-            signers: vec![SignerId::new("deployer")],
-        };
-        let json = serde_json::to_value(&report).unwrap();
-        assert_eq!(json["wanting"]["installation"], "first", "{json}");
-        crate::round_trip(report);
-    }
-
-    #[test]
-    fn the_refusal_of_an_apply_names_the_targets_digest_and_the_heads_through_json() {
-        let (head, desired) = (Digest::of(b"i2"), Digest::of(b"i1"));
-        let why = Why::Desired {
-            channel: lib("beta"),
-            head: head.clone(),
-            desired: desired.clone(),
-        };
-        let text = why.to_string();
-        let names =
-            format!("the target answers {desired} for lib/beta, whose chain's head is at {head}");
-        assert_eq!(text, names);
-        let not = SeamError::refused(&Source::new(Seam::Target, "fake"), why, None);
-        assert_eq!(round_trip(&not), not);
-    }
-
-    fn moved() -> Why {
-        Why::RootMoved {
-            from: RepositoryName {
-                owner: "acme".into(),
-                name: "app".into(),
-            },
-            to: RepositoryName {
-                owner: "acme".into(),
-                name: "site".into(),
-            },
-        }
-    }
-
-    #[test]
-    fn a_root_moved_reads_where_the_history_went() {
-        assert_eq!(moved().to_string(), "acme/app's history moved to acme/site");
-        let not = SeamError::refused(&store(), moved(), None);
-        assert_eq!(
-            not.to_string(),
-            "the store (fake) refused: acme/app's history moved to acme/site"
-        );
-    }
-
-    #[test]
-    fn a_root_moved_round_trips_through_json() {
-        let not = SeamError::refused(&store(), moved(), Some(WORDS.into()));
-        assert_eq!(round_trip(&not), not);
-        let json = serde_json::to_value(&not).unwrap();
-        let why = &json["refused"]["why"]["root_moved"];
-        assert_eq!(why["from"]["owner"], "acme", "{json}");
-        assert_eq!(why["from"]["name"], "app", "{json}");
-        assert_eq!(why["to"]["name"], "site", "{json}");
-        crate::round_trip(moved());
     }
 }

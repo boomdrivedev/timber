@@ -7,9 +7,10 @@
 //! candidate; and a fresh clone bound to the same layout, sluice and a
 //! key publishes the landed revision, offering the bytes the first
 //! clone's tasks wrote, with moon running none of them, and moving no
-//! channel. With one archive gone before the push, the publish is
-//! refused naming its output. The tasks write random bytes, so bytes a
-//! task made again would differ. The hosts are homes, configuration
+//! channel. A run whose archive is gone before the push is the moon
+//! profile's unit tests', and the publish's refusal of an output the
+//! store does not hold the core's. The tasks write random bytes, so bytes
+//! a task made again would differ. The hosts are homes, configuration
 //! directories and state directories in the scratch directory, and the
 //! binary runs with none of the `SLUICE_*` or `MOON_*` variables of a
 //! gate that may be running these tests. Needs moon, sluice and
@@ -296,64 +297,4 @@ fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
     for (_, task, _) in OUTPUTS {
         assert_eq!(status(&report, task), "cached", "{task}");
     }
-}
-
-#[test]
-fn an_archive_gone_before_the_push_refuses_its_output() {
-    let pool = Pool::new();
-    let (job, _) = pool.job();
-    let report: Value =
-        serde_json::from_slice(&fs::read(job.path.join(".moon/cache/runReport.json")).unwrap())
-            .unwrap();
-    let hash = report["actions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|a| a["label"] == "RunTask(site:make)")
-        .and_then(|a| {
-            a["operations"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|o| o["meta"]["type"] == "hash-generation")
-        })
-        .and_then(|o| o["meta"]["hash"].as_str())
-        .unwrap()
-        .to_string();
-    fs::remove_file(
-        job.path
-            .join(".moon/cache/outputs")
-            .join(format!("{hash}.tar.gz")),
-    )
-    .unwrap();
-    let (code, pushed) = pool.push_left(&job);
-    assert_eq!(code, Some(0), "{pushed}");
-    let entries = pushed["value"]["entries"].as_array().unwrap();
-    assert!(
-        entries.iter().all(|e| e["build"] != hash.as_str()),
-        "the build whose archive is gone was pushed: {pushed}"
-    );
-    fs::remove_dir_all(&job.path).unwrap();
-
-    let landed = pool.gate.submit(&pool.candidate);
-    let (_, code, published) = pool.publish(&landed);
-    assert_eq!(code, Some(1), "{published}");
-    let component = component(&published);
-    assert_eq!(component["answer"], "refused", "{published}");
-    let why = &component["refused"]["why"]["not_in_store"];
-    assert_eq!(why["output"], "site", "{published}");
-    assert_eq!(why["build"], hash.as_str(), "{published}");
-    let names: Vec<String> =
-        serde_json::from_slice::<Value>(&fs::read(pool.layout.join("index.json")).unwrap())
-            .unwrap()["manifests"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|m| m["annotations"]["org.opencontainers.image.ref.name"].as_str())
-            .map(str::to_string)
-            .collect();
-    assert!(
-        names.iter().all(|n| n.starts_with("cache/")),
-        "the refused publish named {names:?}"
-    );
 }

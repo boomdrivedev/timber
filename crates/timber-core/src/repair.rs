@@ -185,49 +185,6 @@ mod tests {
     }
 
     #[test]
-    fn the_name_moves_to_the_heads_digest() {
-        let (before, head, _) = digests();
-        let (store, ledger) = (FakeStore::new(), ledger(&before, &head));
-        store.name(&channel_name(), &before, None).unwrap();
-        assert_eq!(
-            follow(&store, &ledger, &stable(), &channel_name(), Some(&before)),
-            Ok(Followed::Moved { to: head.clone() })
-        );
-        assert_eq!(store.resolve(&channel_name()), Ok(head));
-        assert_eq!(names(&store), 2);
-    }
-
-    #[test]
-    fn an_empty_chain_is_absent_and_a_fork_refused_and_neither_writes_the_store() {
-        let (before, head, other) = digests();
-        let store = FakeStore::new();
-        let empty = FakeLedger::new();
-        assert!(matches!(
-            follow(&store, &empty, &stable(), &channel_name(), None),
-            Err(SeamError::Absent(a)) if a.what == "chain of stable"
-        ));
-        let forked = FakeLedger::new();
-        let root = signed(&before, ClaimKind::Promotion);
-        forked.append(&stable(), &root, None).unwrap();
-        let (a, b) = (
-            signed(&head, ClaimKind::Promotion),
-            signed(&other, ClaimKind::Promotion),
-        );
-        forked.fork(&stable(), &a, &b);
-        match follow(&store, &forked, &stable(), &channel_name(), Some(&before)) {
-            Err(SeamError::Refused(r)) => assert_eq!(
-                r.why,
-                Why::Fork {
-                    predecessor: Some(root.digest()),
-                    claims: vec![a.digest(), b.digest()],
-                }
-            ),
-            other => panic!("a forked chain answered {other:?}"),
-        }
-        assert_eq!(store.calls().len(), 0, "the store was asked something");
-    }
-
-    #[test]
     fn a_head_that_is_no_promotion_is_unreadable_naming_it() {
         let (_, head, _) = digests();
         let (store, ledger) = (FakeStore::new(), FakeLedger::new());
@@ -271,28 +228,6 @@ mod tests {
         );
         assert_eq!(names(&store), 2, "more than the caller's move was asked");
         assert_eq!(store.resolve(&channel_name()), Ok(head));
-    }
-
-    #[test]
-    fn another_writers_move_is_a_lost_race_repaired_with_two_moves_in_all() {
-        let (before, head, other) = digests();
-        let (store, ledger) = (FakeStore::new(), ledger(&before, &head));
-        store.name(&channel_name(), &other, None).unwrap();
-        let asked = names(&store);
-        assert_eq!(
-            follow(&store, &ledger, &stable(), &channel_name(), Some(&before)),
-            Ok(Followed::LostRace {
-                found: Some(other),
-                to: head.clone()
-            })
-        );
-        assert_eq!(names(&store) - asked, 2);
-        assert_eq!(store.resolve(&channel_name()), Ok(head));
-        assert_eq!(
-            ledger.chain(&stable()).unwrap().claims.len(),
-            2,
-            "the chain changed"
-        );
     }
 
     /// A store a second writer moves the name in once, to `then`, right

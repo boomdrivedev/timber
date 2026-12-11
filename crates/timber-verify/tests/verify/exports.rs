@@ -1,0 +1,450 @@
+//! The example exports under `tests/exports/<case>/`: each the folder
+//! `export/` of an export's documents, the trusted root `trust.toml`, the
+//! moment `at` and the answer `answer.json`, the text that
+//! `timber verify --export --json` prints for them. Each case is replayed
+//! through `module::verify`, and its text compared with `answer.json`.
+//!
+//! With `TIMBER_VERIFY_EXPORTS=write`, the program writes every case again
+//! first: it makes each key in memory, signs the documents' heads and
+//! steps with it, writes the documents, the root, the moment and the
+//! answer, and keeps no private key (no-credential-in-the-repository).
+//! Each moment is the one the `timber` crate's unit tests read their clock
+//! at, so the binary's answer is the example's too.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use serde_json::{json, Value};
+use ssh_key::rand_core::{OsRng, RngCore};
+use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
+use timber_seams::{
+    canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
+};
+use timber_verify::export::{chain_of, Document, Event};
+use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
+
+/// The moment of every case, the one the `timber` crate's unit tests read
+/// their clock at.
+const AT: &str = "2026-12-03T12:34:56Z";
+
+/// The folder of the cases.
+fn cases_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/exports")
+}
+
+/// Each case's folder, in the order of its name.
+fn cases() -> Vec<PathBuf> {
+    let mut cases: Vec<PathBuf> = fs::read_dir(cases_folder())
+        .expect("the example exports are there")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    cases.sort();
+    cases
+}
+
+/// A case's export as the module takes it: the JSON text of an object of
+/// each document's file name and its text.
+pub fn export_of(case: &Path) -> String {
+    let mut documents = serde_json::Map::new();
+    for entry in fs::read_dir(case.join("export")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        documents.insert(name, Value::String(fs::read_to_string(&path).unwrap()));
+    }
+    serde_json::to_string(&documents).unwrap()
+}
+
+/// The first line at which `text` and `written` differ, by its number and
+/// each side of it; none where they are the same text.
+fn first_difference(text: &str, written: &str) -> Option<String> {
+    if text == written {
+        return None;
+    }
+    let (ours, theirs): (Vec<&str>, Vec<&str>) =
+        (text.split('\n').collect(), written.split('\n').collect());
+    let at = (0..ours.len().max(theirs.len()))
+        .find(|&n| ours.get(n) != theirs.get(n))
+        .unwrap_or(0);
+    Some(format!(
+        "line {}: answered {:?}, written {:?}",
+        at + 1,
+        ours.get(at).unwrap_or(&"(no line)"),
+        theirs.get(at).unwrap_or(&"(no line)")
+    ))
+}
+
+#[test]
+fn each_example_answers_as_written() {
+    if std::env::var("TIMBER_VERIFY_EXPORTS").as_deref() == Ok("write") {
+        write_every_case();
+    }
+    let cases = cases();
+    assert!(!cases.is_empty(), "no example export");
+    let mut differ = Vec::new();
+    for case in &cases {
+        let name = case.file_name().unwrap().to_string_lossy();
+        let trust = fs::read_to_string(case.join("trust.toml")).unwrap();
+        let at = fs::read_to_string(case.join("at")).unwrap();
+        let written = fs::read_to_string(case.join("answer.json")).unwrap();
+        let text = timber_verify::module::verify(&export_of(case), &trust, at.trim_end());
+        if let Some(line) = first_difference(&text, &written) {
+            differ.push(format!("{name}: {line}"));
+        }
+    }
+    assert!(
+        differ.is_empty(),
+        "each answer is not its example's:\n{}",
+        differ.join("\n")
+    );
+}
+
+/// An Ed25519 key that signs tree heads, made in memory.
+fn stage_key() -> ed25519_dalek::SigningKey {
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    ed25519_dalek::SigningKey::from_bytes(&seed)
+}
+
+/// `key`'s public half in base64, as the trusted root gives a head key.
+fn head_key(key: &ed25519_dalek::SigningKey) -> String {
+    STANDARD.encode(key.verifying_key().as_bytes())
+}
+
+/// The checkpoint of `origin` at `size` with `root`, signed by `key` as a
+/// C2SP signed note under the origin, as the cloud's object signs one.
+fn signed_head(origin: &str, size: u64, root: [u8; 32], key: &ed25519_dalek::SigningKey) -> String {
+    let public = [&[1u8][..], key.verifying_key().as_bytes()].concat();
+    let skey = format!(
+        "PRIVATE+KEY+{origin}+{:08x}+{}",
+        signed_note::key_id(origin, &public),
+        STANDARD.encode([&[1u8][..], &key.to_bytes()[..]].concat())
+    );
+    let signer = signed_note::StandardSigner::new(&skey).unwrap();
+    let text = format!("{origin}\n{size}\n{}\n", STANDARD.encode(root));
+    let mut note = signed_note::Note::new(text.as_bytes(), &[]).unwrap();
+    note.add_sigs(&[&signer]).unwrap();
+    String::from_utf8(note.to_bytes()).unwrap()
+}
+
+/// An event of no step, numbered `number`.
+fn noted(number: u64) -> Event {
+    Event {
+        number,
+        parent: number - 1,
+        name: "v1.Noted".into(),
+        args: json!({ "n": number }),
+        client: "c1".into(),
+        session: "s1".into(),
+    }
+}
+
+/// A claim of `kind` about `index`.
+fn claim(kind: ClaimKind, index: &Digest) -> Claim {
+    Claim {
+        subject: index.clone(),
+        kind,
+        revision: Revision::new("4f2a9c1"),
+        build: None,
+        body: json!({ "channel": "stable" }),
+    }
+}
+
+/// `claim` signed with the host key `key` as timber's host key profile
+/// signs it, the signature naming `signer`.
+fn host_signed(claim: &Claim, key: &PrivateKey, signer: &str) -> Envelope {
+    let payload = claim.payload();
+    let sig = key
+        .sign(NAMESPACE, HashAlg::Sha512, &pae(IN_TOTO, &payload))
+        .and_then(|sig| sig.to_pem(LineEnding::LF))
+        .unwrap();
+    Envelope::signed(
+        IN_TOTO,
+        payload,
+        Signature {
+            signer: SignerId::new(signer),
+            keyid: String::new(),
+            sig: sig.into_bytes(),
+            material: None,
+        },
+    )
+}
+
+/// The promotion of `stable` to `index` by `envelope`, as event `number`.
+fn promoted(number: u64, index: &Digest, envelope: &Envelope) -> Event {
+    Event {
+        name: "v1.Promoted".into(),
+        args: json!({
+            "repository": "acme/app",
+            "component": "lib",
+            "channel": "stable",
+            "index": index,
+            "digest": envelope.digest(),
+            "predecessor": null,
+            "envelope": STANDARD.encode(canonical(envelope)),
+        }),
+        ..noted(number)
+    }
+}
+
+/// The report of `index` running in production by `envelope`, as event
+/// `number`.
+fn reported(number: u64, index: &Digest, envelope: &Envelope) -> Event {
+    Event {
+        name: "v1.Reported".into(),
+        args: json!({
+            "repository": "acme/app",
+            "component": "lib",
+            "installation": "production",
+            "channel": "stable",
+            "index": index,
+            "digest": envelope.digest(),
+            "envelope": STANDARD.encode(canonical(envelope)),
+        }),
+        ..noted(number)
+    }
+}
+
+/// The document of `store`, of `class`, with `events` and a head at each
+/// of `heads`' sizes signed by its key, its root the tree's at that size
+/// where the events give one, and none of the tree's otherwise.
+fn document(
+    store: &str,
+    class: &str,
+    events: Vec<Event>,
+    heads: &[(u64, &ed25519_dalek::SigningKey)],
+) -> Document {
+    let mut document = Document {
+        store: store.into(),
+        class: class.into(),
+        events,
+        heads: Vec::new(),
+        before: Vec::new(),
+        consistency: Vec::new(),
+        included: Vec::new(),
+    };
+    let roots = chain_of(&document).roots;
+    let origin = document.origin();
+    document.heads = heads
+        .iter()
+        .map(|(size, key)| {
+            let root = roots.get(size).map_or([0; 32], |root| root.0);
+            signed_head(&origin, *size, root, key)
+        })
+        .collect();
+    document
+}
+
+/// `document` as its file holds it.
+fn text(document: &Document) -> String {
+    let mut text = serde_json::to_string_pretty(document).unwrap();
+    text.push('\n');
+    text
+}
+
+/// The keys every case is made with, made in memory for one write.
+struct Keys {
+    stage: ed25519_dalek::SigningKey,
+    stranger: ed25519_dalek::SigningKey,
+    ops: PrivateKey,
+}
+
+impl Keys {
+    fn new() -> Keys {
+        Keys {
+            stage: stage_key(),
+            stranger: stage_key(),
+            ops: PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap(),
+        }
+    }
+
+    /// A trusted root giving the stage's key, `ops` with `options` before
+    /// its key, and `more`.
+    fn trust(&self, options: &str, more: &str) -> String {
+        let public = self.ops.public_key().to_openssh().unwrap();
+        format!(
+            "[heads]\nkeys = [\"{}\"]\n\n[signers.ops]\nssh = \"{options}{public} ops\"\nkinds = [\"promotion\", \"report\"]\n{more}",
+            head_key(&self.stage)
+        )
+    }
+
+    /// timber's store: a promotion and a report by ops at events 2 and 3
+    /// of 4, its heads at 2 and 4 signed by the stage.
+    fn timber(&self) -> Vec<Event> {
+        let index = Digest::of(b"an index");
+        let promotion = host_signed(&claim(ClaimKind::Promotion, &index), &self.ops, "ops");
+        let report = host_signed(&claim(ClaimKind::Report, &index), &self.ops, "ops");
+        vec![
+            noted(1),
+            promoted(2, &index, &promotion),
+            reported(3, &index, &report),
+            noted(4),
+        ]
+    }
+
+    /// Boom's store, its head at 3 signed by the stage.
+    fn boom(&self) -> Document {
+        document(
+            "boom_d1",
+            "BoomStore",
+            vec![noted(1), noted(2), noted(3)],
+            &[(3, &self.stage)],
+        )
+    }
+}
+
+/// The envelope a GitHub Actions job signed under Sigstore's public-good
+/// instance, as timber carries it, signed as `ci`:
+/// `crates/timber/tests/keyless/public_good_attestation.sigstore.json`,
+/// sigstore-verify 0.18's own test bundle
+/// `test_data/bundles/conda-attestation.sigstore.json`
+/// (sigstore/sigstore-rust, Apache-2.0), read as it is. It holds no
+/// credential: its certificate lived ten minutes in 2025, and its entry is
+/// in the public log for good. Its statement is a conda package's
+/// attestation, no claim of timber's form, so a step that carries it is
+/// told as failing at its claim before any signer is asked, in both
+/// builds alike.
+fn public_good() -> Envelope {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../timber/tests/keyless/public_good_attestation.sigstore.json");
+    let bundle: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let dsse = &bundle["dsseEnvelope"];
+    let decode = |field: &Value| STANDARD.decode(field.as_str().unwrap()).unwrap();
+    Envelope::signed(
+        dsse["payloadType"].as_str().unwrap(),
+        decode(&dsse["payload"]),
+        Signature {
+            signer: SignerId::new("ci"),
+            keyid: String::new(),
+            sig: decode(&dsse["signatures"][0]["sig"]),
+            material: Some(bundle["verificationMaterial"].clone()),
+        },
+    )
+}
+
+/// The case `name`: its documents, each a file name and its text, and its
+/// trusted root; written with its moment and its answer.
+fn write_case(name: &str, documents: &[(&str, String)], trust: &str) {
+    let case = cases_folder().join(name);
+    let export = case.join("export");
+    if export.exists() {
+        fs::remove_dir_all(&export).unwrap();
+    }
+    fs::create_dir_all(&export).unwrap();
+    for (file, text) in documents {
+        fs::write(export.join(file), text).unwrap();
+    }
+    fs::write(case.join("trust.toml"), trust).unwrap();
+    fs::write(case.join("at"), format!("{AT}\n")).unwrap();
+    let answer = timber_verify::module::verify(&export_of(&case), trust, AT);
+    fs::write(case.join("answer.json"), answer).unwrap();
+}
+
+/// Every case, written again from keys made in memory now.
+fn write_every_case() {
+    let keys = Keys::new();
+    let trust = keys.trust("", "");
+
+    // An export that holds: timber's store and Boom's, every check holding.
+    let holds = document(
+        "timber_d1",
+        "TimberStore",
+        keys.timber(),
+        &[(2, &keys.stage), (4, &keys.stage)],
+    );
+    write_case(
+        "holds",
+        &[
+            ("timber_d1.json", text(&holds)),
+            ("boom_d1.json", text(&keys.boom())),
+        ],
+        &trust,
+    );
+
+    // A head that no key the trusted root gives signed.
+    let another = document(
+        "timber_d1",
+        "TimberStore",
+        keys.timber(),
+        &[(2, &keys.stage), (4, &keys.stranger)],
+    );
+    write_case(
+        "head-of-another-key",
+        &[("timber_d1.json", text(&another))],
+        &trust,
+    );
+
+    // An event changed after its head was signed.
+    let mut changed = document(
+        "timber_d1",
+        "TimberStore",
+        keys.timber(),
+        &[(2, &keys.stage), (4, &keys.stage)],
+    );
+    changed.events[3].args = json!({ "n": 40 });
+    write_case(
+        "event-changed-after-its-head",
+        &[("timber_d1.json", text(&changed))],
+        &trust,
+    );
+
+    // A head beyond the events, with no proof that ties it to them.
+    let unproved = document(
+        "timber_d1",
+        "TimberStore",
+        keys.timber(),
+        &[(4, &keys.stage), (6, &keys.stage)],
+    );
+    write_case(
+        "unproved-head",
+        &[("timber_d1.json", text(&unproved))],
+        &trust,
+    );
+
+    // A document that does not read, beside one that does.
+    write_case(
+        "unreadable-document",
+        &[
+            ("timber_d1.json", "no JSON\n".to_string()),
+            ("boom_d1.json", text(&keys.boom())),
+        ],
+        &trust,
+    );
+
+    // A signer whose listing's valid-before is before the moment.
+    write_case(
+        "lapsed-signer",
+        &[("timber_d1.json", text(&holds))],
+        &keys.trust("valid-before=\\\"20260101Z\\\" ", ""),
+    );
+
+    // A promotion whose envelope is the public-good bundle, the trusted
+    // root giving the workflow that signed it.
+    let index = Digest::of(b"an index");
+    let workflow = document(
+        "timber_d1",
+        "TimberStore",
+        vec![noted(1), promoted(2, &index, &public_good()), noted(3)],
+        &[(3, &keys.stage)],
+    );
+    write_case(
+        "workflow-identity",
+        &[("timber_d1.json", text(&workflow))],
+        &keys.trust(
+            "",
+            "\n[signers.ci]\nworkflow = \"https://github.com/prefix-dev/sigstore-example/.github/workflows/action.yaml@refs/heads/main\"\nkinds = [\"promotion\"]\n",
+        ),
+    );
+
+    // A trusted root whose [sigstore] names the files of an instance.
+    write_case(
+        "sigstore-in-files",
+        &[("timber_d1.json", text(&holds))],
+        &keys.trust(
+            "",
+            "\n[sigstore]\nroot = \"/etc/timber/sigstore/trusted_root.json\"\nsigning = \"/etc/timber/sigstore/signing_config.json\"\n",
+        ),
+    );
+}

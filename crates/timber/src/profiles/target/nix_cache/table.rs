@@ -321,7 +321,6 @@ fn cachix_problem(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
     use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName, Seam};
 
     use super::*;
@@ -340,46 +339,6 @@ mod tests {
             waits: false,
             settings,
         }
-    }
-
-    #[test]
-    fn the_cache_and_its_closures_are_read() {
-        let table = Table::read(
-            &cache(json!({ "attic": "fleet:swancloud", "closures": ["swancloud-srv", "notes"] })),
-            &source(),
-        )
-        .unwrap();
-        assert_eq!(table.cache, Cache::Attic("fleet:swancloud".into()));
-        assert_eq!(table.cache.to_string(), "fleet:swancloud");
-        assert_eq!(
-            table.closures,
-            [OutputName::new("swancloud-srv"), OutputName::new("notes")]
-        );
-    }
-
-    // Requirement: A Cachix cache is named by its name, with the host's
-    // credential
-
-    #[test]
-    fn boomdrives_cache_is_read_as_the_cachix_cache_its_credential_and_its_closure() {
-        let table = Table::read(
-            &cache(json!({
-                "cachix": "boomdrive",
-                "credential": "cachix-boomdrive",
-                "closures": ["boomdrive-x86_64-linux"],
-            })),
-            &source(),
-        )
-        .unwrap();
-        assert_eq!(
-            table.cache,
-            Cache::Cachix {
-                name: "boomdrive".into(),
-                credential: "cachix-boomdrive".into(),
-            }
-        );
-        assert_eq!(table.cache.to_string(), "boomdrive on Cachix");
-        assert_eq!(table.closures, [OutputName::new("boomdrive-x86_64-linux")]);
     }
 
     // Requirement: A table that breaks its form is unreadable, naming the

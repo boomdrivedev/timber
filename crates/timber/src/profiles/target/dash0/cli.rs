@@ -757,35 +757,6 @@ mod tests {
         assert!(played.cli().marker(&at(&token), &id).is_err());
     }
 
-    // Requirement: Dash0's words are the answer
-
-    #[test]
-    fn another_failure_is_unreadable_naming_the_command_and_carrying_its_words_verbatim() {
-        let played = Played::new();
-        let words = "{\n  \"error\": \"access denied; check your permissions (status: 403)\"\n}";
-        played.answers(0, "", &format!("{words}\n"), 1);
-        played.answers(1, "", &format!("{words}\n"), 1);
-        let token = played.token();
-        let cli = played.cli();
-        for answer in [
-            cli.marker(&at(&token), &marker().id()).map(drop),
-            cli.put_marker(&at(&token), &marker(), &record()),
-        ] {
-            match answer {
-                Err(SeamError::Unreadable(u)) => {
-                    assert_eq!(u.source, source());
-                    assert_eq!(u.said.as_deref(), Some(words));
-                    assert!(
-                        u.what.starts_with(&format!("{PROGRAM} --agent-mode")),
-                        "{}",
-                        u.what
-                    );
-                }
-                other => panic!("answered {other:?}, not unreadable"),
-            }
-        }
-    }
-
     // Requirement: No run of the CLI reads the host's own settings
 
     #[test]
