@@ -885,12 +885,12 @@ impl FakeWorld {
     }
 
     /// A promotion of `beta` to `version` at `index` naming `ci`, by
-    /// `signer`, as [`FakeWorld::attach_promotion`] makes it, forged as
-    /// made in a run of main's workflow on `main` at the world's start and
-    /// attached to the index; and `signer`'s provenance of that revision,
-    /// made in the same run, attached to each artifact the index names,
-    /// the version's build record: a move each apply counts, and so a
-    /// layout (a-given-layout-admits-what-a-counted-move-reached). The
+    /// `signer`, as [`FakeWorld::attach_promotion`] makes it, made in a run
+    /// of main's workflow on `main` at the world's start
+    /// ([`FakeWorld::on_main`]); and `signer`'s provenance of that
+    /// revision, made in the same run, attached to each artifact the index
+    /// names, the version's build record: a move each apply counts, and so
+    /// a layout (a-given-layout-admits-what-a-counted-move-reached). The
     /// promotion's envelope.
     pub fn attach_counted_promotion(
         &self,
@@ -898,27 +898,66 @@ impl FakeWorld {
         version: &str,
         signer: &str,
     ) -> Envelope {
-        let ran = timber_seams::Ran {
-            branch: Some(self.main.clone()),
-            revision: self.start.clone(),
-        };
-        let forged = |envelope: Envelope| FakeSigner::forge_run(&envelope, Some(&ran));
-        let store = &self.fakes.store;
-        let body = self.promotion_body(index, version, Some(timber_seams::Asker::Ci), signer);
-        let moves = forged(self.theirs(index, ClaimKind::Promotion, body, signer));
-        store
-            .attach(index, &moves)
-            .expect("the fake store holds the index");
-        let Ok(Held::Manifest(Manifest::Index(meta))) = store.read(index) else {
+        let ran = self.on_main();
+        let asker = Some(timber_seams::Asker::Ci);
+        let moves = self.attach_promotion_made_in(index, version, asker, signer, Some(&ran));
+        let Ok(Held::Manifest(Manifest::Index(meta))) = self.fakes.store.read(index) else {
             panic!("{index} holds no index the fake store reads");
         };
         for artifact in meta.artifacts() {
-            let built = self.theirs(&artifact.digest, ClaimKind::Provenance, Value::Null, signer);
-            store
-                .attach(&artifact.digest, &forged(built))
-                .expect("the fake store holds the artifact");
+            self.attach_provenance_made_in(&artifact.digest, signer, Some(&ran));
         }
         moves
+    }
+
+    /// The run of main's workflow on `main` at the world's start, which a
+    /// counted `ci` move and its version's build record are made in.
+    pub fn on_main(&self) -> timber_seams::Ran {
+        timber_seams::Ran {
+            branch: Some(self.main.clone()),
+            revision: self.start.clone(),
+        }
+    }
+
+    /// A promotion as [`FakeWorld::attach_promotion`] makes it, its
+    /// signature forged as made in `ran`, none for no run, and attached to
+    /// the index; the envelope.
+    pub fn attach_promotion_made_in(
+        &self,
+        index: &Digest,
+        version: &str,
+        asker: Option<timber_seams::Asker>,
+        signer: &str,
+        ran: Option<&timber_seams::Ran>,
+    ) -> Envelope {
+        let body = self.promotion_body(index, version, asker, signer);
+        let moves =
+            FakeSigner::forge_run(&self.theirs(index, ClaimKind::Promotion, body, signer), ran);
+        self.fakes
+            .store
+            .attach(index, &moves)
+            .expect("the fake store holds the index");
+        moves
+    }
+
+    /// `signer`'s provenance of `artifact` at the world's start, its
+    /// signature forged as made in `ran`, none for no run, and attached to
+    /// it; the envelope.
+    pub fn attach_provenance_made_in(
+        &self,
+        artifact: &Digest,
+        signer: &str,
+        ran: Option<&timber_seams::Ran>,
+    ) -> Envelope {
+        let built = FakeSigner::forge_run(
+            &self.theirs(artifact, ClaimKind::Provenance, Value::Null, signer),
+            ran,
+        );
+        self.fakes
+            .store
+            .attach(artifact, &built)
+            .expect("the fake store holds the artifact");
+        built
     }
 
     /// The body of a promotion of `beta` to `version` at `index`, naming

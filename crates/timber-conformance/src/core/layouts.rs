@@ -34,7 +34,7 @@ use timber_seams::{
     Store, Version, Why,
 };
 
-use crate::world::{FakeWorld, FILE, HOST};
+use crate::world::{chuck, FakeWorld, CHUCK, FILE, HOST};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "layouts";
@@ -161,6 +161,18 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[47, 9],
             run: a_promotion_that_names_no_kind_over_the_fakes,
+        },
+        Scenario {
+            name: "a ci promotion counted as its move over the fakes",
+            plays: None,
+            cites: &[47, 9],
+            run: a_ci_promotion_counted_as_its_move_over_the_fakes,
+        },
+        Scenario {
+            name: "a person promotion counted as its move over the fakes",
+            plays: None,
+            cites: &[47, 9],
+            run: a_person_promotion_counted_as_its_move_over_the_fakes,
         },
     ]
 }
@@ -1230,5 +1242,154 @@ fn a_promotion_that_names_no_kind_over_the_fakes(world: &FakeWorld) {
         renders(world),
         [vec![artifact.digest]],
         "the render was given other than the version a promotion naming ci reached"
+    );
+}
+
+/// The words beside `pin`'s refusal, none where it has none.
+fn said(pin: &PinAnswer) -> String {
+    match &pin.answer {
+        Err(SeamError::Refused(r)) => r.said.clone().unwrap_or_default(),
+        other => panic!("{:?} answered {other:?}, not refused", pin.pin),
+    }
+}
+
+/// The given policy for layouts requiring a promotion by `main`, the
+/// clone synced for `main`: of four versions whose indexes carry a
+/// promotion by `main` naming `ci`, the one made in a run on `main` whose
+/// artifact carries `main`'s provenance made in that run is held; the
+/// same move with its artifact carrying no such provenance, one made in
+/// no run, and one made in a run on `dev` are each refused naming the
+/// promotion, the words naming why, as the check of a move words it
+/// (a-given-layout-admits-what-a-counted-move-reached,
+/// a-channel-move-is-signed-by-whoever-makes-it).
+fn a_ci_promotion_counted_as_its_move_over_the_fakes(world: &FakeWorld) {
+    let revision = landed(world, None);
+    given_at(
+        world,
+        &revision,
+        vec![promotion()],
+        vec![named(MAIN, &[ClaimKind::Promotion])],
+    );
+    let on_main = world.on_main();
+    let on_dev = timber_seams::Ran {
+        branch: Some(timber_seams::Branch::new("dev")),
+        revision: world.start.clone(),
+    };
+    let (_, held) = site(world, "1.0.0", true);
+    let (unbuilt, unbuilt_artifact) = site(world, "1.1.0", false);
+    world.attach_promotion_made_in(&unbuilt, "1.1.0", Some(Asker::Ci), MAIN, Some(&on_main));
+    for (version, ran) in [("1.2.0", None), ("1.3.0", Some(&on_dev))] {
+        let (index, artifact) = site(world, version, false);
+        world.attach_promotion_made_in(&index, version, Some(Asker::Ci), MAIN, ran);
+        world.attach_provenance_made_in(&artifact.digest, MAIN, Some(&on_main));
+    }
+    world.lockfile(
+        FILE,
+        &[
+            ("site", "1.0.0"),
+            ("site", "1.1.0"),
+            ("site", "1.2.0"),
+            ("site", "1.3.0"),
+        ],
+    );
+    let synced = synced(world, &revision, 1, &[]);
+    let layout = refreshed(&synced);
+
+    let counted = pin(layout, "1.0.0");
+    assert!(
+        counted.answer.is_ok(),
+        "the version main's workflow moved in a run on main with its build record answered {:?}",
+        counted.answer
+    );
+    assert_eq!(
+        counted.policy,
+        Some(PolicyOf::Given {
+            revision: Some(revision.clone())
+        })
+    );
+    for (version, why) in [
+        (
+            "1.1.0",
+            format!(
+                "the artifact {} has no build record made in a run on main",
+                unbuilt_artifact.digest
+            ),
+        ),
+        ("1.2.0", "main's move was made in no run".to_string()),
+        ("1.3.0", "main's move was made in a run on dev".to_string()),
+    ] {
+        let refused = pin(layout, version);
+        let (claim, checked) = wanting(refused);
+        assert_eq!(
+            (claim.kind, checked),
+            (ClaimKind::Promotion, vec![SignerId::new(MAIN)]),
+            "{version} was refused naming another claim or signers"
+        );
+        let words = said(refused);
+        assert!(
+            words.contains(&why),
+            "{version}'s refusal does not say {why}: {words}"
+        );
+    }
+    assert_eq!(
+        renders(world),
+        [vec![held.digest]],
+        "the render was given other than the version a counted move reached"
+    );
+}
+
+/// The given policy for layouts whose file names `chuck`, a member under
+/// `acme`, and `desk`, listed by a host key, for promotion: of two
+/// versions whose indexes carry a promotion naming `person`, neither
+/// artifact carrying a provenance made in a run, the one `chuck` signed
+/// is held, and the one `desk` signed is refused naming the promotion,
+/// the words naming `desk` and that a person's move is signed by a member
+/// (a-given-layout-admits-what-a-counted-move-reached,
+/// offering-is-never-trusting).
+fn a_person_promotion_counted_as_its_move_over_the_fakes(world: &FakeWorld) {
+    let revision = landed(world, None);
+    let desk = NamedSigner {
+        verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv desk@laptop".into(),
+        ..named("desk", &[ClaimKind::Promotion])
+    };
+    let by_the_file = RequiredClaim {
+        signers: vec![],
+        ..promotion()
+    };
+    given_at(world, &revision, vec![by_the_file], vec![chuck(), desk]);
+    let (by_chuck, held) = site(world, "1.0.0", false);
+    world.attach_promotion_made_in(&by_chuck, "1.0.0", Some(Asker::Person), CHUCK, None);
+    let (by_desk, _) = site(world, "1.1.0", false);
+    world.attach_promotion_made_in(&by_desk, "1.1.0", Some(Asker::Person), "desk", None);
+    world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
+    let synced = synced(world, &revision, 1, &[]);
+    let layout = refreshed(&synced);
+
+    let counted = pin(layout, "1.0.0");
+    assert!(
+        counted.answer.is_ok(),
+        "the version a member's yes moved answered {:?}",
+        counted.answer
+    );
+    let refused = pin(layout, "1.1.0");
+    let (claim, checked) = wanting(refused);
+    assert_eq!(
+        (claim.kind, checked),
+        (
+            ClaimKind::Promotion,
+            vec![SignerId::new(CHUCK), SignerId::new("desk")]
+        ),
+        "the host key's move was refused naming another claim or signers"
+    );
+    let words = said(refused);
+    assert!(
+        words.contains("desk signed a person's move")
+            && words.contains("a person's move is signed by a member"),
+        "the refusal does not name desk as no member: {words}"
+    );
+    assert_eq!(
+        renders(world),
+        [vec![held.digest]],
+        "the render was given other than the version a member's yes moved"
     );
 }
