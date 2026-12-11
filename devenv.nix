@@ -328,6 +328,19 @@ let
     assert pkgs.biome.version == "2.5.13";
     pkgs.biome;
 
+  # wasm-opt, which builds timber-verify as a WebAssembly module for size
+  # (crates/timber-verify/build-wasm.sh; booms-webassembly-judge-is-built-for-size):
+  # binaryen of the flake's nixpkgs, as flake.lock locks it, the build the
+  # flake's timber-verify-wasm runs, so verify:module and the flake's
+  # package run one wasm-opt. nixpkgs names no binaryen by its release, and
+  # this shell's nixpkgs gives another. Asserted to be this release, which
+  # root:toolchain and nix:test read (tools-at-their-pinned-versions).
+  flakePkgs =
+    (import ./nix/inputs.nix { }).inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+  binaryen =
+    assert flakePkgs.binaryen.version == "132";
+    flakePkgs.binaryen;
+
   # The lint gate.
   lint = pkgs.writeShellApplication {
     name = "lint";
@@ -478,6 +491,13 @@ in
     shellcheck
     actionlint
     biome
+    # The bindings of timber-verify as a WebAssembly module
+    # (crates/timber-verify/test-wasm.sh): the release of the crate
+    # wasm-bindgen that crates/timber-verify/Cargo.toml pins with
+    # `=0.2.127`, which root:toolchain holds to the version Cargo.lock locks.
+    pkgs.wasm-bindgen-cli_0_2_127
+    # wasm-opt, which builds that module for size, the flake's binaryen.
+    binaryen
   ]
   ++ lib.optional (sluice != null) sluice;
 
@@ -493,6 +513,16 @@ in
   # timbers-flake-gives-a-module-for-the-bindings-file).
   env.TIMBER_FLAKE_NIX = "${flakeNix}/bin/nix";
   env.TIMBER_FLAKE_INPUTS = builtins.toJSON (import ./nix/inputs.nix { }).paths;
+
+  # The programs verify:module runs, by their store paths, which its key
+  # names, so a test of the module replays only where it was built and
+  # replayed by these same programs
+  # (a-test-tasks-key-changes-only-with-what-its-tests-read): the
+  # wasm-bindgen CLI and wasm-opt that build the module, and the bun that
+  # holds it to the example exports.
+  env.TIMBER_VERIFY_WASM_BINDGEN = "${pkgs.wasm-bindgen-cli_0_2_127}/bin/wasm-bindgen";
+  env.TIMBER_VERIFY_WASM_OPT = "${binaryen}/bin/wasm-opt";
+  env.TIMBER_VERIFY_BUN = "${bun}/bin/bun";
 
   # The tools layer's tests run the pinned sluice, ssh-keygen, registries and
   # attic by these paths: in a moon task, moon's Rust toolchain puts cargo's

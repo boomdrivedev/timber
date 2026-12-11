@@ -31,8 +31,7 @@ use timber_seams::{
 };
 
 use crate::bindings::unreadable;
-use crate::profiles::policy::file::signer;
-use crate::profiles::signer::{instance, read_sigstore, unreaching};
+use crate::profiles::signer::{instance, unreaching};
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -336,99 +335,28 @@ pub struct Trust {
     pub profiles: Vec<Box<dyn Signer>>,
 }
 
-/// The trusted root at `file`, its `~/` paths expanded against `home`:
-/// `[heads] keys`, each a 32-byte Ed25519 public key in base64, none
-/// where it gives none; each `[signers.<id>]` in the policy file's form;
-/// and `[sigstore]` in the bindings file's form, Sigstore's public-good
-/// instance where it gives none. The signer profiles are built verify-only,
-/// as `status` builds them, and reach no service. Unreadable naming the
-/// file, and the table or key where one is wrong, where the file cannot be
-/// read, is no TOML, holds a table besides these three, or holds a key that
-/// is not 32 bytes of base64 or a signer of no form.
+/// The trusted root at `file`, read by timber-verify's reader of a
+/// trusted root from the file's text, each answer naming the file, its
+/// `~/` paths expanded against `home`; and the signer profiles built
+/// verify-only, as `status` builds them, under the Sigstore instance its
+/// `[sigstore]` names, whose files are read here, or Sigstore's
+/// public-good instance where it names none, reaching no service.
+/// Unreadable naming the file where it cannot be read, and as the reader
+/// answers where what it holds does not read.
 pub fn trust(file: &Path, home: Option<&Path>) -> SeamResult<Trust> {
     let text = fs::read_to_string(file).map_err(|e| unreadable(file, None, e.to_string()))?;
-    let table: toml::Table =
-        toml::from_str(&text).map_err(|e| unreadable(file, None, e.to_string()))?;
-    if let Some(other) = table
-        .keys()
-        .find(|k| !matches!(k.as_str(), "heads" | "signers" | "sigstore"))
-    {
-        return Err(unreadable(
-            file,
-            Some(&format!("[{other}]")),
-            format!(
-                "[{other}] is no table of a trusted root, which reads [heads], \
-                 [signers.<id>] and [sigstore] alone"
-            ),
-        ));
-    }
-    let heads = match table.get("heads") {
-        Some(heads) => head_keys(file, heads)?,
-        None => Vec::new(),
-    };
-    let mut signers = Vec::new();
-    if let Some(listed) = table.get("signers") {
-        let listed = listed
-            .as_table()
-            .ok_or_else(|| unreadable(file, Some("[signers]"), "[signers] is not a table"))?;
-        for (id, listing) in listed {
-            let at = format!("[signers.{id}]");
-            let listing = listing
-                .as_table()
-                .ok_or_else(|| unreadable(file, Some(&at), format!("{at} is not a table")))?;
-            signers.push(signer(id, listing).map_err(|e| unreadable(file, Some(&at), e))?);
-        }
-    }
-    let sigstore = match table.get("sigstore") {
-        Some(sigstore) => {
-            let sigstore = sigstore
-                .as_table()
-                .ok_or_else(|| unreadable(file, Some("[sigstore]"), "[sigstore] is not a table"))?;
-            Some(read_sigstore(file, home, sigstore)?)
-        }
-        None => None,
-    };
-    let instance = instance(file, sigstore.as_ref())?;
+    let read = timber_verify::trust::trust(&text, &file.display().to_string(), home)?;
+    let instance = instance(file, read.sigstore.as_ref())?;
     Ok(Trust {
-        heads,
-        signers,
+        heads: read.heads,
+        signers: read.signers,
         profiles: unreaching(&instance),
     })
-}
-
-/// `[heads]` of the trusted root at `file`: its `keys`, each a head key.
-fn head_keys(file: &Path, heads: &toml::Value) -> SeamResult<Vec<HeadKey>> {
-    let at = "[heads] keys";
-    let heads = heads
-        .as_table()
-        .ok_or_else(|| unreadable(file, Some("[heads]"), "[heads] is not a table"))?;
-    if let Some(other) = heads.keys().find(|k| k.as_str() != "keys") {
-        return Err(unreadable(
-            file,
-            Some(&format!("[heads] {other}")),
-            format!("[heads] names {other}, and reads keys alone"),
-        ));
-    }
-    let Some(keys) = heads.get("keys") else {
-        return Ok(Vec::new());
-    };
-    let keys = keys
-        .as_array()
-        .ok_or_else(|| unreadable(file, Some(at), format!("{at} is not a list")))?;
-    keys.iter()
-        .map(|key| {
-            let text = key
-                .as_str()
-                .ok_or_else(|| unreadable(file, Some(at), format!("{key} is not a string")))?;
-            HeadKey::parse(text).map_err(|why| unreadable(file, Some(at), why))
-        })
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use tempfile::TempDir;
-    use timber_seams::{ClaimKind, SignerId};
 
     use super::*;
 
@@ -451,14 +379,9 @@ mod tests {
     }
 
     #[test]
-    fn trust_reads_heads_signers_and_sigstore() {
-        // design 6's example, its Sigstore instance the production
-        // instance's files.
+    fn root_names_the_files_of_its_sigstore_instance_and_binds_every_profile() {
         let (dir, file) = written(
             r#"
-[heads]
-keys = ["fyONZHWdVX+QlNmJn6F7885mcFV/8LrfJ4cXLjNP0+I="]
-
 [signers.main]
 workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"
 kinds = ["promotion", "link"]
@@ -485,32 +408,6 @@ signing = "~/sigstore/signing_config.json"
         )
         .unwrap();
         let trust = trust(&file, Some(dir.path())).unwrap();
-        assert_eq!(
-            trust.heads,
-            [HeadKey::parse("fyONZHWdVX+QlNmJn6F7885mcFV/8LrfJ4cXLjNP0+I=").unwrap()]
-        );
-        let signers: Vec<(SignerId, Vec<ClaimKind>)> = trust
-            .signers
-            .iter()
-            .map(|s| (s.id.clone(), s.kinds.clone()))
-            .collect();
-        assert_eq!(
-            signers,
-            [
-                (
-                    SignerId::new("main"),
-                    vec![ClaimKind::Promotion, ClaimKind::Link]
-                ),
-                (
-                    SignerId::new("ops"),
-                    vec![ClaimKind::Promotion, ClaimKind::Report]
-                ),
-            ]
-        );
-        assert_eq!(
-            trust.signers[0].verified_by,
-            "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"
-        );
         assert_eq!(trust.profiles.len(), 3);
         assert!(trust.profiles.iter().any(|p| p.reads(&trust.signers[0])));
         assert!(trust.profiles.iter().any(|p| p.reads(&trust.signers[1])));
@@ -521,59 +418,14 @@ signing = "~/sigstore/signing_config.json"
     }
 
     #[test]
-    fn trust_short_key_is_unreadable() {
-        let (_dir, file) =
-            written("[heads]\nkeys = [\"fyONZHWdVX+QlNmJn6F7885mcFV/8LrfJ4cXLjNP0w==\"]\n");
-        let (what, said) = unread(trust(&file, None));
-        assert_eq!(what, format!("{}, [heads] keys", file.display()));
-        assert_eq!(
-            said,
-            "`fyONZHWdVX+QlNmJn6F7885mcFV/8LrfJ4cXLjNP0w==` is 31 bytes, and an Ed25519 \
-             public key is 32"
-        );
-    }
-
-    #[test]
-    fn trust_with_no_head_key_reads() {
-        let (_dir, file) = written("[signers.ops]\nkey = \"ops-key\"\nkinds = [\"report\"]\n");
-        let trust = trust(&file, None).unwrap();
-        assert!(trust.heads.is_empty());
-        assert_eq!(trust.signers.len(), 1);
-        let (_dir, file) = written("[heads]\n");
-        assert!(super::trust(&file, None).unwrap().heads.is_empty());
-        let (_dir, file) = written("");
-        let trust = super::trust(&file, None).unwrap();
-        assert!(trust.heads.is_empty() && trust.signers.is_empty());
-    }
-
-    #[test]
-    fn trust_unknown_table_is_unreadable() {
-        let (_dir, file) = written("[policy]\nchannels = []\n");
-        let (what, said) = unread(trust(&file, None));
-        assert_eq!(what, format!("{}, [policy]", file.display()));
-        assert!(
-            said.contains("reads [heads], [signers.<id>] and [sigstore] alone"),
-            "{said}"
-        );
-        let (_dir, file) = written("[heads]\nkey = []\n");
-        let (what, _) = unread(trust(&file, None));
-        assert_eq!(what, format!("{}, [heads] key", file.display()));
-        let (_dir, file) = written("[signers.ops]\nkinds = [\"report\"]\n");
-        let (what, said) = unread(trust(&file, None));
-        assert_eq!(what, format!("{}, [signers.ops]", file.display()));
-        assert!(said.contains("names no key that verifies it"), "{said}");
-    }
-
-    #[test]
-    fn trust_file_that_does_not_read_is_unreadable() {
+    fn root_file_that_does_not_read_is_unreadable_naming_it() {
         let dir = TempDir::new().unwrap();
         let missing = dir.path().join("trust.toml");
         let (what, said) = unread(trust(&missing, None));
         assert_eq!(what, missing.display().to_string());
         assert!(!said.is_empty());
-        let (_dir, file) = written("[heads\nkeys = 1");
-        let (what, said) = unread(trust(&file, None));
-        assert_eq!(what, file.display().to_string());
-        assert!(!said.is_empty());
+        let (_dir, file) = written("[heads]\nkeys = [\"AAAA\"]\n");
+        let (what, _) = unread(trust(&file, None));
+        assert_eq!(what, format!("{}, [heads] keys", file.display()));
     }
 }

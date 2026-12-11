@@ -1,6 +1,6 @@
 ---
-source: crates/timber/src/profiles/signer/workflow/listing.rs
-expression: "crate::wrong::answers([(\"verify\".to_string(), listed(&listing))])"
-input_file: crates/timber/src/profiles/signer/workflow/wrong/a-repository-with-no-owner.txt
+source: crates/timber-verify/src/profiles/signer/workflow/listing.rs
+expression: verify_answers(listed(&listing))
+input_file: crates/timber-verify/src/profiles/signer/workflow/wrong/a-repository-with-no-owner.txt
 ---
 verify: the signer (workflow identity) could not read the workflow identity the policy lists for the signer main; it said: https://github.com/shop/.github/workflows/ci.yml@refs/heads/main names no repository as <owner>/<repo>; a workflow identity is https://github.com/<owner>/<repo>/.github/workflows/<file>@<ref>

@@ -11,7 +11,8 @@
       "!site/**/*.astro",
       "!site/mock",
       "!plugins/herdr/tests/docs",
-      "!nix/tests/files"
+      "!nix/tests/files",
+      "!crates/timber-verify/tests/exports"
     ]
   },
   "formatter": {

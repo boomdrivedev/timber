@@ -21,7 +21,10 @@
 //! nothing. It uses no `git2`, reads no file and no clock, and asks no
 //! seam but the signer seam, whose profiles are bound verify-only and
 //! reach no service. The binary reads the export's folder and the trusted
-//! root, and renders the answer.
+//! root, and renders the answer. It builds for `wasm32-unknown-unknown`
+//! too, the module that the page runs to check each link of a history as
+//! it opens (the-page-checks-each-link-of-a-history-as-it-opens), so the
+//! page and the binary run this one check.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -32,11 +35,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
 use signed_note::{Note, NoteError, StandardVerifier, Verifier, VerifierList};
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signer,
-    SignerId, Source,
+    answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Seam, SeamError,
+    SeamResult, Signer, SignerId, Source, BOUND,
 };
 
-use crate::{answer_json, BOUND};
 use tlog_tiles::Checkpoint;
 
 /// A store's document in a drive's export: the store's id, its object's

@@ -4,8 +4,11 @@
 # toolchain, at whatever version that host has
 # (tools-at-their-pinned-versions). check-toolchain.sh holds the channel
 # to .prototools. 1.99.1 is the least release that builds LiveStore's Rust
-# client, which timber's store for each drive takes.
+# client, which timber's store for each drive takes. The target
+# wasm32-unknown-unknown builds timber-verify as the WebAssembly module
+# that the page runs (the-page-checks-each-link-of-a-history-as-it-opens).
 [toolchain]
 channel = "1.99.1"
 components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

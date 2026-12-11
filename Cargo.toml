@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/timber-seams",
+  "crates/timber-verify",
   "crates/timber-core",
   "crates/timber-fakes",
   "crates/timber-conformance",
@@ -37,7 +38,9 @@ clap = { version = "4", features = ["derive", "env"] }
 docker_credential = "1.4"
 # The Ed25519 public key of each stage that signs a drive's tree heads,
 # as the trusted root gives it, of which signed_note makes each origin's
-# verifier key: at the major version signed_note takes.
+# verifier key: at the major version signed_note takes. It also verifies
+# an Ed25519 signature for sigstore-rust in the WebAssembly module, where
+# aws-lc does not build.
 ed25519-dalek = "2"
 flate2 = "1"
 git-cliff-core = { version = "2.14", default-features = false, features = [
@@ -50,9 +53,15 @@ http = "1"
 # (wrong-input-is-one-table-of-cases-for-each-input), reading the cases
 # from the table's folder.
 insta = { version = "1.49", features = ["glob"] }
+# The moment of a check, which the WebAssembly module of timber-verify is
+# given in RFC 3339, at the release sigstore-rust takes.
+jiff = "1"
 libc = "0.2"
 nodejs-semver = "4.2"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+# Verifies an ECDSA P-384 signature for sigstore-rust in the WebAssembly
+# module, where aws-lc does not build, at p256's release.
+p384 = { version = "0.13", features = ["ecdsa"] }
 regex = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
@@ -70,14 +79,19 @@ sha1 = "0.10"
 signed_note = "=0.2.0"
 sha2 = "0.10"
 # The workflow identity signer (C.9): sigstore-rust's crates at one
-# release with their default backend, signing through a Sigstore
-# instance with a CI job's ID token and verifying a bundle under a trusted
-# root timber is given, reaching no service, the public-good instance's
-# root and signing configuration embedded.
-sigstore-sign = "0.18"
-sigstore-trust-root = "0.18"
-sigstore-types = "0.18"
-sigstore-verify = "0.18"
+# release, signing through a Sigstore instance with a CI job's ID token
+# and verifying a bundle under a trusted root timber is given, reaching no
+# service, the public-good instance's root and signing configuration
+# embedded. Each is declared with no default feature, and each crate
+# names the features it takes: the binary takes their defaults, aws-lc's
+# backend among them, and timber-verify takes aws-lc's backend for the
+# machine alone, so its WebAssembly build takes no aws-lc, which builds
+# for no WebAssembly target.
+sigstore-crypto = { version = "0.18", default-features = false }
+sigstore-sign = { version = "0.18", default-features = false }
+sigstore-trust-root = { version = "0.18", default-features = false }
+sigstore-types = { version = "0.18", default-features = false }
+sigstore-verify = { version = "0.18", default-features = false }
 # The tests' stand-in Sigstore instance writes its certificates, the
 # workflow identity signer's certificate authority's, in X.509's DER.
 x509-cert = "0.2"
@@ -137,3 +151,18 @@ large_enum_variant = "allow"
 # own words verbatim (absent-refused-and-unreadable-are-three-answers), so
 # it is as large as they are.
 result_large_err = "allow"
+
+# The WebAssembly module's build, which crates/timber-verify/build-wasm.sh
+# builds with (booms-webassembly-judge-is-built-for-size): the release
+# profile, optimised for size, with link-time optimisation in one codegen
+# unit and no debug data. It strips the debug data alone and keeps the
+# symbols, as a module stripped of its symbols loses the section that names
+# the features of WebAssembly that rustc used, which wasm-opt reads and
+# then strips. timber's own build, the release profile, is built for speed.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+debug = false
+strip = "debuginfo"

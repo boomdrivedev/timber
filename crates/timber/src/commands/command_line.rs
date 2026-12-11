@@ -3042,6 +3042,87 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     assert!(printed.contains("trust.toml, [heads] keys"), "{printed}");
 }
 
+// Requirement: The answer names a document by its file name
+
+#[test]
+fn verify_export_names_a_document_by_its_file_name() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(export.folder().join("timber_d1.json"), "no JSON").unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &["--json"]);
+    assert_eq!(code, 3, "{printed}");
+    let json: Value = serde_json::from_str(&printed).unwrap();
+    let unread = &json["value"]["stores"][1];
+    assert_eq!(unread["answer"], "unreadable", "{json}");
+    assert_eq!(
+        unread["unreadable"]["source"],
+        json!({ "seam": "host", "profile": "timber_d1.json" }),
+        "{json}"
+    );
+    assert_eq!(
+        unread["unreadable"]["what"], "the export's document timber_d1.json",
+        "{json}"
+    );
+    assert_eq!(
+        json["value"]["stores"][0]["value"]["file"], "flume_d1.json",
+        "{json}"
+    );
+    // No part of the answer names the folder that the binary read.
+    let folder = export.dir.path().display().to_string();
+    assert!(!printed.contains(&folder), "{printed}");
+}
+
+// Requirement: Both builds are held to the example exports
+
+/// The example exports the binary answers as the module does: each but
+/// `sigstore-in-files`, whose `[sigstore]` names files that the module
+/// reads none of and the binary reads.
+fn example_exports() -> Vec<PathBuf> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../timber-verify/tests/exports");
+    let mut cases: Vec<PathBuf> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|case| case.is_dir() && !case.ends_with("sigstore-in-files"))
+        .collect();
+    cases.sort();
+    cases
+}
+
+#[test]
+fn verify_export_prints_each_examples_answer() {
+    let cases = example_exports();
+    assert!(cases.len() > 1, "{cases:?}");
+    for case in cases {
+        let (export, trust) = (case.join("export"), case.join("trust.toml"));
+        let cli = Cli::try_parse_from([
+            "timber",
+            "verify",
+            "--export",
+            export.to_str().unwrap(),
+            "--trust",
+            trust.to_str().unwrap(),
+            "--json",
+        ])
+        .unwrap();
+        let mut out = Vec::new();
+        run(&cli, &Export::unbound(), &case, &mut out);
+        let printed = String::from_utf8(out).unwrap();
+        let written = fs::read_to_string(case.join("answer.json")).unwrap();
+        let differ = printed
+            .lines()
+            .zip(written.lines())
+            .position(|(ours, theirs)| ours != theirs);
+        assert!(
+            printed == written,
+            "{}: line {}: printed {:?}, written {:?}",
+            case.display(),
+            differ.unwrap_or(printed.lines().count().min(written.lines().count())) + 1,
+            differ.map(|n| printed.lines().nth(n)),
+            differ.map(|n| written.lines().nth(n)),
+        );
+    }
+}
+
 #[test]
 fn verify_export_empty_folder_exits_4() {
     let export = Export::new();
